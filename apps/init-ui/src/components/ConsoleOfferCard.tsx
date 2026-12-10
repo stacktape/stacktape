@@ -198,7 +198,8 @@ export function ConsoleOfferCard({
       {failed ? (
         <>
           <Alert tone="danger" title="Could not connect the AWS account. Your app is unaffected.">
-            {explained.length > 0 && <FailureExplanationText explanations={explained} />}
+            {/* Only why: the advice is about deploying, and the deploy worked. */}
+            {explained.length > 0 && <FailureExplanationText explanations={explained} part="cause" />}
             <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
           </Alert>
           {/* In a terminal it would meet the same refusal from AWS. */}
@@ -210,7 +211,7 @@ export function ConsoleOfferCard({
           )}
         </>
       ) : needsOrganization ? (
-        <Alert tone="danger" title="Couldn't connect. Create an org in the Console.">
+        <Alert tone="danger" title="Couldn't connect. You aren't in any organization yet.">
           Create one in{' '}
           <a
             className="wizard-link"

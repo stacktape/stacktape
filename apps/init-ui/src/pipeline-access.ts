@@ -10,7 +10,7 @@ const GITHUB_OIDC = 'token.actions.githubusercontent.com';
 const MAX_IAM_NAME = 64;
 
 /** The branches the written GitHub workflow deploys from. */
-const GITHUB_BRANCHES = ['main', 'master'];
+export const PIPELINE_BRANCHES = ['main', 'master'];
 
 const identityNameOf = (projectName: string, stage: string): string =>
   `${projectName}-${stage}-deploy`.replace(/[^\w+=,.@-]/g, '-').slice(-MAX_IAM_NAME);
@@ -66,7 +66,7 @@ export const pipelineAccess = ({
         Condition: {
           StringEquals: {
             [`${GITHUB_OIDC}:aud`]: 'sts.amazonaws.com',
-            [`${GITHUB_OIDC}:sub`]: GITHUB_BRANCHES.map((branch) => `repo:${repository}:ref:refs/heads/${branch}`)
+            [`${GITHUB_OIDC}:sub`]: PIPELINE_BRANCHES.map((branch) => `repo:${repository}:ref:refs/heads/${branch}`)
           }
         }
       }

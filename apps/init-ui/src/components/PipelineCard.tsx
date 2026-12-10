@@ -1,10 +1,12 @@
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
-import { CopyIconButton } from '@stacktape/ui-react/copy-button';
-import { BiGitBranch } from 'react-icons/bi';
-import { pipelineAccess } from '../pipeline-access';
+import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
+import { Fragment, useState } from 'react';
+import { BiChevronRight, BiGitBranch } from 'react-icons/bi';
+import { PIPELINE_BRANCHES, pipelineAccess } from '../pipeline-access';
 import type { WizardState } from '../session';
+import { Expand } from './Expand';
 import { Row } from './RowList';
 import { groupedAccount } from './TargetFacts';
 
@@ -102,6 +104,7 @@ function StepsLeft({
   written: NonNullable<WizardState['pipeline']>;
   stage: string;
 }) {
+  const [showCommands, setShowCommands] = useState(false);
   const hostName = HOST_NAMES[written.host] ?? written.host;
   const label = HOST_LABELS[written.host] ?? written.host;
   const isGitHub = written.host === 'github';
@@ -139,11 +142,43 @@ function StepsLeft({
               Let {hostName} deploy to AWS account {accountId === undefined ? '' : groupedAccount(accountId)}
             </span>
             <span className="w-quiet">
-              {isGitHub
-                ? `Creates a role with administrator access, which only pushes to the main branch of ${repository} can use. If AWS says the provider already exists, go on with the next line.`
-                : 'Creates a user with administrator access and its access key.'}
+              {isGitHub ? (
+                <>
+                  Creates a role with administrator access, which only pushes to{' '}
+                  {PIPELINE_BRANCHES.map((branch, index) => (
+                    <Fragment key={branch}>
+                      {index > 0 ? ' or ' : ''}
+                      <span className="wizard-code">{branch}</span>
+                    </Fragment>
+                  ))}{' '}
+                  of {repository} can use. If AWS says the provider already exists, go on with the next line.
+                </>
+              ) : (
+                'Creates a user with administrator access and its access key.'
+              )}
             </span>
-            <CommandLine command={access.commands} fill label="Copy the commands that give it access" />
+            <span className="w-step-do">
+              <CopyButton
+                ariaLabel="Copy the commands that give it access"
+                copiedLabel="Copied"
+                label={`Copy ${access.commands.split('\n').length} AWS commands`}
+                value={access.commands}
+                variant="secondary"
+              />
+              <button
+                aria-controls="pipeline-access"
+                aria-expanded={showCommands}
+                className="w-disclosure"
+                onClick={() => setShowCommands(!showCommands)}
+                type="button"
+              >
+                <BiChevronRight aria-hidden className="w-chevron" size={16} />
+                Show the commands
+              </button>
+            </span>
+            <Expand id="pipeline-access" isOpen={showCommands}>
+              <CommandLine command={access.commands} fill label="Copy the commands" />
+            </Expand>
           </li>
         )}
         <li>

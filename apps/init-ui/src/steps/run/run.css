@@ -477,6 +477,8 @@
     line-height: 18px;
     white-space: pre;
     mask-image: linear-gradient(90deg, black 85%, transparent);
+    /* A long line is cut off here rather than making the row as wide as it is. */
+    contain: inline-size;
   }
 
   /* ── AWS resources, by part of the app ──────────────────────────────────────────────────── */
@@ -489,7 +491,7 @@
   }
 
   .r-group {
-    overflow: hidden;
+    overflow: clip;
     border: 1px solid var(--w-line);
     border-radius: var(--w-radius-small);
     background: rgba(255, 255, 255, 0.015);
@@ -506,11 +508,13 @@
 
   .r-group-head {
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto auto 18px;
+    grid-template-columns: 20px minmax(0, 1fr) auto 18px;
+    grid-template-areas:
+      'icon title time chevron'
+      'icon status time chevron';
     gap: 0 10px;
     align-items: center;
     width: 100%;
-    min-height: 40px;
     padding: 8px 10px 8px 12px;
     border: none;
     background: none;
@@ -524,6 +528,23 @@
     background: var(--w-hover);
   }
 
+  /* An open part can be several screens long: its name and the way to close it stay in view. */
+  .r-group.is-open > .r-group-head {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-panel);
+  }
+
+  .r-group-head .r-time {
+    grid-area: time;
+  }
+
+  .r-group-head .r-chevron {
+    grid-area: chevron;
+  }
+
   .r-group-head:focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: -2px;
@@ -533,12 +554,15 @@
     display: grid;
     width: 20px;
     height: 20px;
+    grid-area: icon;
+    align-self: start;
     place-items: center;
     color: var(--w-muted);
   }
 
   .r-group-title {
     display: flex;
+    grid-area: title;
     align-items: baseline;
     gap: 8px;
     min-width: 0;
@@ -562,28 +586,34 @@
     white-space: nowrap;
   }
 
-  .r-group-count {
+  /* What the part waits for, its one resource in progress, and how many are done. */
+  .r-group-status {
+    display: flex;
+    grid-area: status;
+    align-items: center;
+    gap: 0 14px;
+    min-width: 0;
     color: var(--w-subtle);
     font-size: 12px;
-    line-height: 18px;
+    line-height: 20px;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
 
-  /* What a folded part waits for: its one resource in progress, under its name. */
-  .r-group-now {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    gap: 0 10px;
-    align-items: center;
-    margin: -4px 0 0;
-    padding: 0 38px 10px 42px;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
+  .r-group-for {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .r-group-now .r-time {
+  .r-group-now {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--w-text);
+  }
+
+  .r-group-since {
     color: var(--w-brand-text);
   }
 
@@ -594,18 +624,17 @@
   .r-resources {
     margin: 0;
     padding: 4px 0 6px;
-    border-top: 1px solid var(--w-line);
     list-style: none;
   }
 
   /* Type, then the logical ID: the type says what it is, the ID which one, as CloudFormation names it. */
   .r-res {
     display: grid;
-    grid-template-columns: 16px minmax(0, 210px) minmax(0, 1fr) auto;
+    grid-template-columns: 16px minmax(0, 170px) minmax(0, 1fr) auto;
     gap: 0 12px;
     align-items: center;
     min-height: 28px;
-    padding: 0 28px 0 16px;
+    padding: 4px 28px 4px 16px;
   }
 
   .r-res:hover {
@@ -622,13 +651,11 @@
   }
 
   .r-res-id {
-    overflow: hidden;
     color: var(--w-subtle);
     font-family: var(--w-mono);
     font-size: 12px;
-    line-height: 20px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 18px;
+    overflow-wrap: anywhere;
   }
 
   .r-res.is-running .r-time {
@@ -833,6 +860,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* What wrote the line, after it: where there is no column for it. */
+  .r-line-of {
+    display: none;
+    color: var(--w-subtle);
+  }
+
   .r-line.is-success .r-line-mark {
     color: var(--w-ok);
   }
@@ -912,6 +945,10 @@
     .r-line-source {
       display: none;
     }
+
+    .r-line-of {
+      display: inline;
+    }
   }
 
   /* ── The parts of the app, where the picture would be too small to read ─────────────────── */
@@ -984,6 +1021,22 @@
     opacity: 0.6;
   }
 
+  /* The header says it where it has the room. */
+  .r-stopped-mark {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+    color: var(--w-warn);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .r-stopped-mark .w-top-dot {
+    flex: none;
+    background: var(--w-warn);
+  }
+
   .r-stopped-text {
     margin: 6px 0 0;
     color: var(--w-muted);
@@ -992,6 +1045,9 @@
   }
 
   .r-stopped-link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-top: 14px;
   }
 
@@ -1103,9 +1159,31 @@
   }
 
   .r-lines pre > span {
-    display: block;
+    display: flex;
     min-width: max-content;
     padding-right: 14px;
+  }
+
+  .r-lines-text {
+    min-width: 0;
+  }
+
+  .r-lines-sign {
+    flex: none;
+    width: 20px;
+    user-select: none;
+  }
+
+  .r-lines pre > .is-removed {
+    background: var(--w-error-soft);
+  }
+
+  .r-lines-more {
+    margin: 0;
+    padding: 0 14px 10px;
+    color: var(--w-subtle);
+    font-size: 13px;
+    line-height: 20px;
   }
 
   .r-lines pre > .is-marked {
@@ -1114,8 +1192,9 @@
   }
 
   .r-lines-number {
-    display: inline-block;
-    width: 44px;
+    flex: none;
+    box-sizing: content-box;
+    width: 30px;
     padding-right: 14px;
     color: var(--w-faint);
     text-align: right;
@@ -1136,6 +1215,14 @@
   .w-steps-left .w-quiet {
     display: block;
     margin-top: 2px;
+  }
+
+  .w-steps-left .w-step-do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-top: 8px;
   }
 
   /* ── A failed deploy ─────────────────────────────────────────────────────────────────────── */
@@ -1276,12 +1363,21 @@
       order: 1;
     }
 
+    .r-stopped-mark {
+      display: flex;
+    }
+
     .r-side .r-activity {
       flex: none;
     }
 
     .r-side .r-activity-scroll {
       overflow: visible;
+    }
+
+    /* Here the page scrolls rather than the list. */
+    .r-side .r-group.is-open > .r-group-head {
+      top: var(--w-header-h);
     }
 
     .r-side .r-activity[data-view='log'] .r-activity-panel {
@@ -1298,6 +1394,16 @@
 
     .r-facts .is-link {
       margin-left: 0;
+    }
+
+    /* A line of the file wraps under itself instead of running out of the panel. */
+    .r-lines pre > span {
+      min-width: 0;
+    }
+
+    .r-lines-text {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
 
     .w-run .w-run-diagram.r-parts {
@@ -1335,6 +1441,16 @@
       padding: 0 14px;
     }
 
+    .r-group-title {
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+
+    .r-group-name {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
     /* The type over the logical ID, the time beside both. */
     .r-res {
       grid-template-columns: 16px minmax(0, 1fr) auto;
@@ -1364,49 +1480,13 @@
       grid-area: time;
     }
 
-    .r-group-head {
-      grid-template-columns: 20px minmax(0, 1fr) auto 18px;
-      grid-template-areas:
-        'icon title time chevron'
-        'icon count time chevron';
-      gap: 0 10px;
-    }
-
-    /* An open part can be several screens long here: its name and the way to close it stay in view. */
-    .r-group.is-open {
-      overflow: clip;
-    }
-
-    .r-group.is-open > .r-group-head {
-      position: sticky;
-      z-index: 2;
-      top: var(--w-header-h);
-      background: var(--w-panel);
-    }
-
-    .r-group-icon {
-      grid-area: icon;
-      align-self: start;
-    }
-
-    .r-group-title {
-      grid-area: title;
-    }
-
-    .r-group-count {
-      grid-area: count;
-    }
-
-    .r-group-head .r-time {
-      grid-area: time;
-    }
-
-    .r-group-head .r-chevron {
-      grid-area: chevron;
-    }
-
     .r-step-line {
       grid-template-columns: 16px minmax(0, 1fr) auto;
+    }
+
+    .r-step-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .r-step-detail {

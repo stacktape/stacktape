@@ -60,6 +60,7 @@ export function LivePanel({
   const events = deployment.events as Array<{ ts?: string }>;
   const elapsed = Date.parse(events.at(-1)?.ts ?? '') - Date.parse(deployment.startedAt ?? events[0]?.ts ?? '');
   const estimate = estimateOf(state);
+  const savedSecrets = state.secrets?.set.length ?? 0;
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
   const leftOut = leftOutSecrets(state).map(({ variable }) => variable);
@@ -119,7 +120,8 @@ export function LivePanel({
                   {estimate.unpriced.length > 0
                     ? ` Without ${estimate.unpriced.join(', ')}, which has no price.`
                     : ''}{' '}
-                  To stop paying, remove the deployment at the end of this page.
+                  To stop paying, remove the deployment at the end of this page
+                  {savedSecrets > 0 ? ' and delete its saved secrets' : ''}.
                 </InfoTip>
               </dd>
             </div>
@@ -142,11 +144,7 @@ export function LivePanel({
           <p className="w-live-note">
             The first attempt failed. {capitalize(agentNameOf(state) ?? 'the agent')} changed{' '}
             <CodeNames names={repair.changedResources ?? [target.configPath]} /> in{' '}
-            <span className="w-code">{target.configPath}</span> and deployed again
-            {repair.price === undefined
-              ? ''
-              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after}`}
-            .
+            <span className="w-code">{target.configPath}</span> and deployed again.
           </p>
         )}
       </section>
@@ -313,7 +311,7 @@ function ManageDeployment({
           <div>
             <h2 className="w-manage-title">Remove this deployment</h2>
             <p className="w-quiet">
-              Deletes this stack from AWS. Any saved secrets stay.
+              Deletes this stack from AWS. Any saved secrets stay, at $0.40/month each.
               {data.length > 0 && (
                 <>
                   {' '}
@@ -500,7 +498,7 @@ function CodingAgentRow({
       label={`Add Stacktape to ${label}`}
       title={
         <>
-          Add Stacktape to {label}
+          {isAdded ? `Added to ${label}` : `Add Stacktape to ${label}`}
           <InfoTip about={`adding Stacktape to ${label}`} placement="bottom">
             Adds the Stacktape MCP server to {label}'s user settings, not this repo (same as{' '}
             <span className="w-code">{command}</span>). {label} can then deploy or delete stacks and read logs.

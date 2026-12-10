@@ -333,8 +333,9 @@ const slowestOf = (resources: readonly DeployResource[]): DeployResource | undef
     .toSorted((left, right) => (left.startedAt ?? '').localeCompare(right.startedAt ?? ''))[0];
 
 /**
- * One part of the app and the AWS resources it is made of. Folded, it is one line with the resource it waits for
- * under it; opened, every resource in the order AWS started them, so nothing in the list changes places.
+ * One part of the app and the AWS resources it is made of: its name, and under it what it waits for and how far it is.
+ * Both lines are always there, so a part that has nothing running for a moment does not move the ones below it. Opened,
+ * every resource in the order AWS started them.
  */
 function GroupBlock({
   group,
@@ -379,17 +380,21 @@ function GroupBlock({
           <span className="r-group-part">{title}</span>
           {group.name !== SHARED_GROUP && <span className="r-group-name">{group.name}</span>}
         </span>
-        <span className="r-group-count">{count}</span>
+        <span className="r-group-status">
+          {waitsFor !== undefined && (
+            <span className="r-group-now">
+              <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
+              <span className="r-group-for" title={waitsFor.id}>
+                {awsTypeName(waitsFor.type)}
+              </span>
+              <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
+            </span>
+          )}
+          <span className="r-group-count">{count}</span>
+        </span>
         <span className="r-time">{timeText(group.startedAt, group.endedAt, live && group.running > 0, now)}</span>
         <BiChevronRight aria-hidden className="r-chevron" size={18} />
       </button>
-      {waitsFor !== undefined && !isOpen && (
-        <p className="r-group-now">
-          <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
-          <span title={waitsFor.id}>{awsTypeName(waitsFor.type)}</span>
-          <span className="r-time">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
-        </p>
-      )}
       <Expand isOpen={isOpen}>
         <ul aria-label={`AWS resources of ${title}`} className="r-resources">
           {group.resources.map((resource) => {

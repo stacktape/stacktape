@@ -224,6 +224,9 @@ export function DeployLog({
                     </span>
                     <span className="r-line-text">
                       <Highlighted query={needle} text={entry.text} />
+                      {entry.source !== undefined && entry.level !== 'output' && (
+                        <span className="r-line-of"> · {sourceLabel(entry.source)}</span>
+                      )}
                     </span>
                   </div>
                 ))}

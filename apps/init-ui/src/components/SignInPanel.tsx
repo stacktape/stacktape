@@ -201,7 +201,10 @@ export function SignInPanel({
             Cancel
           </Button>
         </div>
-        <p className="wizard-signin-footnote">Never approve a code someone else sent you.</p>
+        <p className="wizard-signin-footnote">
+          On another device, open <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span>{' '}
+          and enter the code. Never approve a code someone else sent you.
+        </p>
       </div>
     );
   }
