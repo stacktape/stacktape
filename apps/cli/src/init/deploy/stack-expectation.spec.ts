@@ -155,7 +155,7 @@ describe('enforcing the reviewed target inside deploy', () => {
         expectation: approveUpdate(`${STACK_ID}-replacement`),
         observation: observation()
       })
-    ).toThrow('changed since you approved');
+    ).toThrow('changed after review');
     expect(() =>
       assertDeployTargetExpectation({
         expectation: approveUpdate(STACK_ID),
@@ -174,6 +174,6 @@ describe('enforcing the reviewed target inside deploy', () => {
     expect(() => parseDeployTargetExpectation(JSON.stringify({ ...expected, configSha256: 'not-a-digest' }))).toThrow(
       'verify the stack check'
     );
-    expect(() => parseDeployTargetExpectation('not json')).toThrow('read the stack check data');
+    expect(() => parseDeployTargetExpectation('not json')).toThrow('read the stack check');
   });
 });

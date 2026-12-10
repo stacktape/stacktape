@@ -93,7 +93,7 @@ export function DeploySteps({
         <li className="r-phase is-running">
           <div className="r-phase-head is-static">
             <StatusMark status="running" />
-            <span className="r-phase-label">Starting the deploy</span>
+            <span className="r-phase-label">Starting deploy</span>
           </div>
         </li>
       )}
@@ -239,7 +239,7 @@ function StepRow({
         <span className="r-time">{timeText(step.startedAt, step.endedAt, live && step.status === 'running', now)}</span>
       </div>
       {tail.length > 0 && (
-        <pre aria-label={`Latest output of ${step.label}`} className="r-step-tail">
+        <pre aria-label={`Latest output from ${step.label}`} className="r-step-tail">
           {tail.join('\n')}
         </pre>
       )}
@@ -279,7 +279,7 @@ function DeployPhaseBody({
       {groups.length === 0 && phase.status === 'running' && (
         <p className="r-empty">
           <StatusMark size="small" status="running" />
-          Waiting for AWS to start the first resources
+          Waiting for AWS to start
         </p>
       )}
       {groups.length > 0 && (
@@ -305,7 +305,7 @@ function DeployPhaseBody({
 const groupTitle = (group: ResourceGroup, context: RunContext): { title: string; icon: ReactNode } => {
   const resource = context.resources[group.name];
   if (group.name === SHARED_GROUP || resource === undefined) {
-    return { title: 'Shared setup', icon: <BiNetworkChart size={16} /> };
+    return { title: 'Shared resources', icon: <BiNetworkChart size={16} /> };
   }
   return {
     title: capitalized(partName(group.name, resource, context.services)),
@@ -363,8 +363,8 @@ function GroupBlock({
   const count =
     deleted.length > 0
       ? live || group.running > 0
-        ? `${removed} of ${group.resources.length} removed`
-        : `${removed} removed`
+        ? `${removed} of ${group.resources.length} deleted`
+        : `${removed} deleted`
       : group.running === 0
         ? `${group.done} done`
         : `${group.done} of ${group.resources.length} done`;
@@ -396,7 +396,7 @@ function GroupBlock({
         <BiChevronRight aria-hidden className="r-chevron" size={18} />
       </button>
       <Expand isOpen={isOpen}>
-        <ul aria-label={`AWS resources of ${title}`} className="r-resources">
+        <ul aria-label={`AWS resources for ${title}`} className="r-resources">
           {group.resources.map((resource) => {
             const resourceStatus = statusOf(resource, live, isFailed);
             return (
@@ -408,7 +408,7 @@ function GroupBlock({
                 </span>
                 <span className="r-time">
                   {resourceStatus === 'removed'
-                    ? 'removed'
+                    ? 'deleted'
                     : timeText(
                         epoch(resource.startedAt),
                         epoch(resource.endedAt),

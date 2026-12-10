@@ -54,9 +54,9 @@ export function RunStep({
       : seen;
   const ready = names.filter((name) => statuses[name] === 'ready').length;
   const caption = isLive ? undefined : isStopped ? (
-    'Last seen'
+    'Last known status'
   ) : isFailing ? (
-    'This attempt failed'
+    'This deploy failed'
   ) : update ? (
     'Your app keeps running'
   ) : (
@@ -64,7 +64,7 @@ export function RunStep({
       <strong>
         {ready} of {names.length}
       </strong>{' '}
-      {names.length === 1 ? 'part' : 'parts'} of your app ready
+      {names.length === 1 ? 'resource' : 'resources'} ready
     </>
   );
   const identity = state.awsIdentity;
@@ -83,13 +83,13 @@ export function RunStep({
           ) : (
             <h1 className="w-title">
               {isStopped
-                ? `${cli('init')} was stopped`
+                ? `${cli('init')} stopped`
                 : deployment.status === 'repairing'
                   ? deployment.repairStep === 'waiting'
                     ? 'Deploying again'
-                    : 'Checking what failed'
+                    : 'Checking why it failed'
                   : isRollingBack(model)
-                    ? `The deploy to ${deployment.stage} failed`
+                    ? `Deploy to ${deployment.stage} failed`
                     : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}
             </h1>
           )}

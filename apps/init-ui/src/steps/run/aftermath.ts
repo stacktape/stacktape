@@ -54,7 +54,7 @@ export const preparedText = (state: WizardState, model: DeployModel): string | u
   ].join(' and ');
   return prepared === ''
     ? undefined
-    : `${prepared.charAt(0).toUpperCase()}${prepared.slice(1)} prepared on AWS may remain.`;
+    : `${prepared.charAt(0).toUpperCase()}${prepared.slice(1)} prepared on AWS may still exist.`;
 };
 
 /**
