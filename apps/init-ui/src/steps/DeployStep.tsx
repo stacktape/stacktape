@@ -157,8 +157,9 @@ export function DeployStep({
   }, [onCheckTarget, stage, region]);
 
   // The read-only target check runs by itself once there is a file and an AWS identity, and again after the stage
-  // changes (after a pause, so typing a stage name does not fire a check per letter).
+  // changes (then after a pause, so typing a stage name does not fire a check per letter).
   const checkedFor = useRef<string | undefined>(undefined);
+  const typedStage = useRef(stage);
   useEffect(() => {
     if (file === undefined || state.awsIdentity?.available !== true || stage === '' || isLocked) return;
     const key = `${file.path}|${stage}|${region}|${state.awsIdentity.accountId}`;
@@ -167,10 +168,14 @@ export function DeployStep({
       checkedFor.current = key;
       return;
     }
-    const timer = setTimeout(() => {
-      checkedFor.current = key;
-      void onCheckTarget(stage, region);
-    }, 450);
+    const timer = setTimeout(
+      () => {
+        checkedFor.current = key;
+        typedStage.current = stage;
+        void onCheckTarget(stage, region);
+      },
+      typedStage.current === stage ? 0 : 450
+    );
     return () => clearTimeout(timer);
   }, [file, state.awsIdentity, stage, region, target, isLocked, onCheckTarget]);
 
@@ -732,7 +737,7 @@ export function DeployStep({
                       {secretsState === 'waiting'
                         ? `${plan.entries.length} ${plan.entries.length === 1 ? 'value' : 'values'} your app reads.`
                         : areSavedByUser
-                          ? 'You saved them in AWS yourself.'
+                          ? 'You marked these as saved in AWS (not checked).'
                           : plan.entries.length === 0
                             ? `${leftOut.length} left out: ${leftOut.map((secret) => secret.variable).join(', ')}.`
                             : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} left out`}.`}

@@ -662,7 +662,7 @@ test('a stack left behind by a failed first deploy says how to clear it, and can
   await expect(page.getByText('A failed first deploy left this stack behind')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled();
-  await expect(nextStep(page)).toContainText('fix the stack that is in the way');
+  await expect(nextStep(page)).toContainText('resolve the blocked stack');
 });
 
 test('a stack that is already there is named with what the update changes; deleting data needs a tick', async ({
