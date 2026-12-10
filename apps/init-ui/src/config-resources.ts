@@ -18,7 +18,15 @@ export const resourcesOf = (state: WizardState): ConfigResources => {
         typeof parsed.resources === 'object' &&
         parsed.resources !== null
       ) {
-        return parsed.resources as ConfigResources;
+        // A hand-edited resource may leave `properties` out, or be half typed; every screen reads it.
+        return Object.fromEntries(
+          Object.entries(parsed.resources as Record<string, Partial<ConfigResources[string]> | null>)
+            .filter(([, resource]) => typeof resource?.type === 'string')
+            .map(([name, resource]) => [
+              name,
+              { ...resource, type: resource!.type!, properties: resource!.properties ?? {} }
+            ])
+        );
       }
     } catch {
       // Falls back to the composition.
