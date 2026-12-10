@@ -2227,7 +2227,7 @@
       display: flex;
       justify-content: center;
       justify-self: stretch;
-      height: 24px;
+      height: 20px;
       background: color-mix(in srgb, var(--w-warn) 14%, var(--w-chrome));
       color: var(--w-warn);
     }
