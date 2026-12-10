@@ -361,7 +361,9 @@ function GroupBlock({
   const status = isFailed ? 'failed' : group.running === 0 ? 'done' : live ? 'running' : 'stopped';
   const count =
     deleted.length > 0
-      ? `${removed} of ${group.resources.length} removed`
+      ? group.running > 0
+        ? `${removed} of ${group.resources.length} removed`
+        : `${removed} removed`
       : group.running === 0
         ? `${group.done} done`
         : `${group.done} of ${group.resources.length} done`;

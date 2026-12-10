@@ -60,8 +60,9 @@ export function DeployPanel({
         {isStopped ? (
           <>
             <p className="w-run-op">
-              {reachedAws(model) ? 'The deploy goes on without this page' : 'The deploy stopped'}
-              {elapsed === undefined ? '' : ` after ${clock(elapsed)}`}
+              {reachedAws(model)
+                ? 'The deploy goes on without this page'
+                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}`}
             </p>
             <StoppedDeploy model={model} state={state} update={update} />
           </>
