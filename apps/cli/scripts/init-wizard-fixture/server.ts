@@ -68,6 +68,8 @@ export type WizardFixtureScenario = {
   docker?: boolean;
   /** Only the `default` profile on this machine, instead of three to switch between. */
   singleProfile?: boolean;
+  /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
+  cliCommand?: string;
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
@@ -324,6 +326,7 @@ const main = async () => {
     repositoryPath,
     repositoryRoot,
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
+    ...(scenario.cliCommand === undefined ? {} : { cliCommand: scenario.cliCommand }),
     ...(scenario.price === false ? { estimateCost: async () => undefined } : {}),
     agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }

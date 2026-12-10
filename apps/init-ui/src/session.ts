@@ -7,6 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
+import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -111,6 +112,8 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Production when absent. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
   /** How the project can be read. Chosen on the first screen. */
   agents?: WizardAgentOption[];
   choice?: { agentId: string; modelId: string };
@@ -451,11 +454,12 @@ export const connect = async (): Promise<Session> => {
 
   if (!response.ok) {
     throw new SessionError(
-      'Either this link was already opened in another browser, or stacktape init has stopped. Run stacktape init in your project again to start a new session.'
+      `Either this link was already opened in another browser, or stacktape init has stopped. Run ${cli('init')} in your project again to start a new session.`
     );
   }
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
+  setCliCommand(state.cliCommand ?? 'stacktape');
   let current = state;
   const listeners = new Set<(next: WizardState) => void>();
 
