@@ -75,6 +75,31 @@ const managerFor = (config: StacktapeConfig, guardrails: GuardrailDefinition[] =
   return manager;
 };
 
+test('a guardrail for production stages stops only those, and a config cannot declare itself out of it', () => {
+  const unprotected = (stageType?: 'production' | 'non-production') => {
+    const config = protectedConfig();
+    config.deploymentConfig.terminationProtection = false;
+    return { ...config, ...(stageType && { stackConfig: { stageType } }) };
+  };
+  const blocks = (stage: string, stageType?: 'production' | 'non-production') => {
+    const manager = managerFor(unprotected(stageType), [
+      { type: 'require-stack-termination-protection', scope: 'PRODUCTION_STAGES', properties: { enabled: true } }
+    ]);
+    manager.setStackContext({ ...context, stage });
+    try {
+      manager.validateGuardrails({ hasConfig: true });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  expect(blocks('production')).toBe(true);
+  expect(blocks('staging')).toBe(false);
+  expect(blocks('acme')).toBe(false);
+  expect(blocks('acme', 'production')).toBe(true);
+  expect(blocks('production', 'non-production')).toBe(true);
+});
+
 test('an authored production stack satisfies its policy; removing each protection rejects the normalized config', () => {
   const safe = managerFor(protectedConfig());
   expect(() => safe.validateGuardrails({ hasConfig: true })).not.toThrow();
@@ -481,6 +506,12 @@ test('a stage named constructor reads no Console stage type from the prototype',
   }
   expect(lookup({ constructor: 'production' }, 'constructor')).toBe('production');
   expect(lookup({ main: 'not-a-type' }, 'main')).toBeUndefined();
+  // What the last deploy declared is kept apart from what was chosen in the Console.
+  const { deployedStageTypeOf } = await import('./console-stage-type');
+  const api = { name: 'api', consoleStageTypes: {}, deployedStageTypes: { main: 'production' } };
+  expect(consoleStageTypeOf({ projects: [api], projectName: 'api', stage: 'main' })).toBeUndefined();
+  expect(deployedStageTypeOf({ projects: [api], projectName: 'api', stage: 'main' })).toBe('production');
+  expect(deployedStageTypeOf({ projects: [api], projectName: 'api', stage: 'constructor' })).toBeUndefined();
   // With no type, a `constructor` stage's name says neither, so its database is protected.
   expect(resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'constructor' })).toBe(true);
 });

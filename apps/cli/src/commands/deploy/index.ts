@@ -859,6 +859,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       const receipt = await recordSecurityReport({
         findings: securityAssessment.findings,
         exposure: securityAssessment.exposure,
+        resourceSizes: securityAssessment.resourceSizes,
         ...(securityInventory ? { inventory: securityInventory } : {})
       });
       if (!receipt.accepted) {
