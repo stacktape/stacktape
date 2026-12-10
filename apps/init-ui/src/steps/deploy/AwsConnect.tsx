@@ -336,7 +336,7 @@ function KeysForm({
           onChange={(event) => {
             setKeyId(event.target.value);
             setEdited(true);
-            setProblems((current) => ((current.secret === undefined ? {} : { secret: current.secret })));
+            setProblems((current) => (current.secret === undefined ? {} : { secret: current.secret }));
           }}
           placeholder="AKIA…"
           reserveMessageSpace={false}
@@ -352,7 +352,7 @@ function KeysForm({
           onChange={(event) => {
             setSecret(event.target.value);
             setEdited(true);
-            setProblems((current) => ((current.keyId === undefined ? {} : { keyId: current.keyId })));
+            setProblems((current) => (current.keyId === undefined ? {} : { keyId: current.keyId }));
           }}
           reserveMessageSpace={false}
           rootClassName={secretProblem === undefined ? '' : 'is-wrong'}
@@ -443,7 +443,7 @@ function Disclosure({
   children: ReactNode;
 }) {
   return (
-    <div>
+    <div className="w-fold">
       <button aria-controls={id} aria-expanded={isOpen} className="w-disclosure" onClick={onToggle} type="button">
         <BiChevronRight aria-hidden className="w-chevron" size={16} />
         {label}

@@ -138,22 +138,6 @@ export const stackChanges = (
 };
 
 /**
- * Whole-dollar amounts that add up to their rounded total: each is rounded down, and the dollars left over go to the
- * amounts that lost the most. An amount under a dollar keeps its cents, as the total does.
- */
-export const addUp = (amounts: Readonly<Record<string, number>>, total: number): Record<string, number> => {
-  const entries = Object.entries(amounts);
-  const rounded = new Map(entries.map(([name, amount]) => [name, Math.floor(amount)]));
-  let missing = Math.round(total) - [...rounded.values()].reduce((sum, amount) => sum + amount, 0);
-  for (const [name] of entries.toSorted(([, left], [, right]) => (right % 1) - (left % 1))) {
-    if (missing <= 0) break;
-    rounded.set(name, rounded.get(name)! + 1);
-    missing -= 1;
-  }
-  return Object.fromEntries(rounded);
-};
-
-/**
  * A stage name as it is typed: lower case, with spaces, slashes, dots and underscores as dashes and anything else
  * dropped. `isChanged` says the name is not what was typed, so the page can say which characters work.
  */

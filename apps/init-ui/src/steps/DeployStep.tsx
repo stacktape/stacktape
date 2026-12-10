@@ -35,7 +35,8 @@ import { MigrationSection, runnableMigration, type Migration } from './deploy/Mi
 import { Section, type SectionState } from './deploy/Section';
 import { StackStatus } from './deploy/StackStatus';
 import { deletesData, StackUpdate } from './deploy/StackUpdate';
-import { monthlySuffix, plainList, splitMonthly } from './review-model';
+import { plainList } from './review-model';
+import './deploy/deploy.css';
 
 type Expectation = { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
 
@@ -579,15 +580,13 @@ export function DeployStep({
 
   const [showTerminal, setShowTerminal] = useState(false);
   const hasDatabase = Object.values(resources).some((resource) => resource.type === 'relational-database');
-  const estimate = isUpdate
+  const duration = isUpdate
     ? 'a few minutes'
     : hasDatabase
       ? migrationDecision?.chosen === 'release-command'
         ? '12–18 min'
         : '10–15 min'
       : '3–6 min';
-  const price = state.composition?.price;
-  const monthly = price === undefined ? undefined : splitMonthly(price.monthly);
   const existingFilename = shownFile?.existingPath?.split(/[\\/]/).at(-1);
   const updateNotice = (idSuffix: string) =>
     shownTarget?.status === 'updateable' && isConnected ? (
@@ -610,7 +609,7 @@ export function DeployStep({
     ) : undefined;
   const summary = (inSide: boolean) => (
     <DeploySummary
-      estimate={estimate}
+      duration={duration}
       isUpdate={isUpdate}
       notice={updateNotice(inSide ? '-side' : '')}
       region={region}
@@ -644,13 +643,6 @@ export function DeployStep({
             </>
           )}
         </p>
-        {!isReady && monthly?.amount !== undefined && (
-          // On a phone the bar holds only the button while something is missing; the estimate waits here.
-          <p className="w-hero-price">
-            Estimated <strong>{monthly.amount}/month</strong>
-            {monthly.usage ? ' + usage' : ''} on AWS
-          </p>
-        )}
       </header>
 
       <div className="w-deploy-grid">
@@ -676,8 +668,10 @@ export function DeployStep({
                         identity={isSwitching ? undefined : identity}
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
+                        isRechecking={busy === 'recheck'}
                         onEditFile={onEditFile}
                         onProfile={onAwsProfile}
+                        onRecheck={() => void recheck()}
                         onRegion={onRegion}
                         onStageChange={(typed) => {
                           setStackChanged(false);
@@ -900,7 +894,7 @@ export function DeployStep({
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
         note={<span>{note}</span>}
-        price={<MonthlyPrice state={state} suffix={monthlySuffix} />}
+        price={<MonthlyPrice state={state} />}
       >
         {deployButton('w-big')}
       </ActionBar>

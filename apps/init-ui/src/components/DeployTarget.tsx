@@ -1,9 +1,12 @@
+import { Button } from '@stacktape/ui-react/button';
+import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useState, type ReactNode } from 'react';
 import { FaAws } from 'react-icons/fa';
 import type { WizardAwsProfile, WizardState } from '../session';
 import { cleanStage, FIELD } from '../steps/deploy/deploy-readiness';
+import { Expand } from './Expand';
 import { InfoTip } from './InfoTip';
 import { regionLabel, RegionPicker } from './RegionPicker';
 import { groupedAccount } from './TargetFacts';
@@ -81,6 +84,8 @@ export function DeployTarget({
   onRegion,
   onStageChange,
   onEditFile,
+  isRechecking,
+  onRecheck,
   showRegionAndStage,
   stageProblem,
   stackLine
@@ -97,6 +102,9 @@ export function DeployTarget({
   onStageChange: (stage: string) => void;
   /** Opens the file, where a hand-edited one sets the region. */
   onEditFile: () => void;
+  /** Looks for profiles and checks the account again. */
+  isRechecking: boolean;
+  onRecheck: () => void;
   /** False while there are no working credentials: the page asks for those first. */
   showRegionAndStage: boolean;
   /** Why this stage name cannot be deployed to. */
@@ -106,6 +114,7 @@ export function DeployTarget({
 }) {
   /** Something typed into the stage was changed or dropped, so the page says which characters work. */
   const [showStageRule, setShowStageRule] = useState(false);
+  const [showAnother, setShowAnother] = useState(false);
   const profiles = state.awsProfiles?.available ?? [];
   const current = state.awsProfiles?.selected ?? identity?.profile;
   const isEdited = state.configEdit !== undefined;
@@ -134,9 +143,8 @@ export function DeployTarget({
 
   const accountHelp = (
     <InfoTip about="the AWS account">
-      The AWS profile’s credentials decide the account: the stack is created there, and AWS bills that account. Profiles
-      come from <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>. To
-      add one, run <span className="w-code">aws configure --profile name</span>, then Check again.
+      The AWS profile decides the account: the stack is created there, and AWS bills it. Profiles come from{' '}
+      <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
     </InfoTip>
   );
 
@@ -188,7 +196,32 @@ export function DeployTarget({
                 <span className="w-target-hint-id">Account {groupedAccount(identity.accountId)} · </span>
               )}
               Signed in as {principal}
+              <span aria-hidden className="w-target-hint-dot">
+                {' · '}
+              </span>
+              <button
+                aria-controls="deploy-another-account"
+                aria-expanded={showAnother}
+                className="w-link"
+                onClick={() => setShowAnother(!showAnother)}
+                type="button"
+              >
+                Use another account
+              </button>
             </p>
+          )}
+          {principal !== undefined && (
+            <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
+              <div className="w-target-another">
+                <p className="w-check-meta">Add it as an AWS profile in a terminal. Then it is in this list.</p>
+                <CommandLine command="aws configure --profile other" fill label="Copy the command" />
+                <div>
+                  <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
+                    Look for it
+                  </Button>
+                </div>
+              </div>
+            </Expand>
           )}
         </div>
       </div>

@@ -130,7 +130,7 @@ export function SecretsList({
         ))}
       </ul>
       {folds && (
-        <div>
+        <div className="w-fold">
           <button
             aria-controls="secrets-filled"
             aria-expanded={mustShow}

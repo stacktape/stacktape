@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { SecretEntry } from '../../secrets-model';
-import { addUp, cleanStage, deployTodos, stackChanges, stackProblemOf, todoText } from './deploy-readiness';
+import { cleanStage, deployTodos, stackChanges, stackProblemOf, todoText } from './deploy-readiness';
 
 const secret = (variable: string): SecretEntry => ({
   name: variable.toLowerCase(),
@@ -107,17 +107,6 @@ describe('what an update changes', () => {
 
   it('is unknown when the stack does not say what it runs', () => {
     expect(stackChanges(updateable(), resources)).toBeUndefined();
-  });
-});
-
-describe('prices in whole dollars', () => {
-  it.each([
-    [{ a: 10.6, b: 20.6 }, 31.2],
-    [{ a: 13.14, b: 18.4, c: 26.28 }, 57.82],
-    [{ a: 33.33, b: 33.33, c: 33.34 }, 100]
-  ])('%p add up to %p', (amounts, total) => {
-    const rounded = Object.values(addUp(amounts, total));
-    expect(rounded.reduce((sum, amount) => sum + amount, 0)).toBe(Math.round(total));
   });
 });
 
