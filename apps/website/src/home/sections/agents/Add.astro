@@ -1,0 +1,159 @@
+---
+import { AGENT_MARKS } from '../../heroes/label/agent-marks';
+import Card from '../rail/Card.astro';
+import { ADD } from './agents';
+
+/*
+ * The one command, and what it found on this machine: four coding agents, each with its mark in grey, as the hero
+ * shows them, and each connected. The ticks are the picture's only teal. The last row names the other three agents
+ * the command sets up.
+ *
+ * While the card plays, the command is typed and the agents are connected one after the other.
+ */
+const agents = ADD.agents.map((agent) => ({
+  ...agent,
+  path: AGENT_MARKS.find((mark) => mark.name === agent.mark)?.path
+}));
+const summary = `${ADD.command}: ${ADD.agents.map(({ name }) => name).join(', ')}, each ${ADD.connected.toLowerCase()}. ${ADD.also}.`;
+---
+
+<Card point="a4" title={ADD.title} line={ADD.line} motion={2400}>
+  <div class="ad rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar rail-mono">
+      <span><i>$</i><b>{ADD.command}</b></span>
+    </p>
+    <ul class="ad__agents">
+      {
+        agents.map((agent, at) => (
+          <li style={`--ad-at: ${at}`}>
+            <svg class="ad__mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d={agent.path} />
+            </svg>
+            <svg class="rail-mark" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <path d="M3 8.5l3.2 3.2L13 4.8" />
+            </svg>
+            <b>{agent.name}</b>
+            <span>{ADD.connected}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="ad__also">{ADD.also}</p>
+  </div>
+</Card>
+
+<style>
+  .ad .rail-sheet__bar {
+    justify-content: flex-start;
+  }
+
+  .ad .rail-sheet__bar i {
+    margin-inline-end: 0.75em;
+    color: var(--ag-faint);
+    font-style: normal;
+  }
+
+  .ad .rail-sheet__bar b {
+    display: inline-block;
+    color: var(--brand-text);
+    font-weight: 500;
+    vertical-align: bottom;
+  }
+
+  /* The agents, two to a row: each one's mark and tick over its name and state. */
+  .ad__agents {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ad__agents li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 0.4375rem;
+    padding: 0.8125rem 0.875rem 0.75rem;
+    border-block-end: 1px solid var(--rail-hair);
+    color: var(--ag-quiet);
+    font-size: 0.75rem;
+  }
+
+  .ad__agents li:nth-child(odd) {
+    border-inline-end: 1px solid var(--rail-hair);
+  }
+
+  .ad__mark {
+    fill: var(--ag-soft);
+  }
+
+  .ad__agents b {
+    grid-column: 1 / -1;
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .ad__agents span {
+    grid-column: 1 / -1;
+    margin-block-start: -0.3125rem;
+  }
+
+  .ad .ad__also {
+    padding: 0.5625rem 0.875rem 0.625rem;
+    color: var(--ag-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: tighter tiles, so the last row stays inside the stage. */
+  @container rail-stage (max-width: 18rem) {
+    .ad__agents li {
+      padding-block: 0.625rem 0.5625rem;
+    }
+  }
+
+  /* The command is typed; then the agents are connected one after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .ad .rail-sheet__bar b {
+      animation: ad-type 0.6s 0.15s steps(17, end) both;
+    }
+
+    :global(.rail-card[data-play]) .ad__agents li {
+      animation: ad-find 0.3s calc(var(--ad-at) * 0.18s + 0.85s) both;
+    }
+
+    :global(.rail-card[data-play]) .ad__agents :is(.rail-mark, span) {
+      animation: ad-connect 0.3s calc(var(--ad-at) * 0.18s + 1.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .ad__agents .rail-mark {
+      stroke-dasharray: 16;
+    }
+
+    :global(.rail-card[data-play]) .ad__also {
+      animation: ad-find 0.3s 2s both;
+    }
+  }
+
+  @keyframes ad-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes ad-find {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ad-connect {
+    from {
+      opacity: 0;
+      stroke-dashoffset: 16;
+    }
+  }
+</style>

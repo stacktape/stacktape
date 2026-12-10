@@ -1,274 +1,249 @@
 ---
 /**
- * The packaging benchmark: how long Stacktape, AWS CDK and Serverless Framework take to package Stacktape's starter
- * applications. The numbers come from `src/data/packaging-benchmark.json`, which `node bench/run.ts export-website`
- * writes in https://github.com/stacktape/packaging-benchmark. SST is not in the tables: its numbers measure a
- * different operation, and the repository publishes them with that caveat.
+ * The packaging benchmark as a report: what was measured and when, how, then every result as a card of charts, and
+ * what the benchmark leaves out. `benchmark/benchmark.ts` holds the numbers and their order.
  */
-import PlainPage from '../components/PlainPage.astro';
-import data from '../data/packaging-benchmark.json';
+import { APPLICATIONS, CONTAINER_CHARTS, GROWTH, METHOD } from '../benchmark/benchmark';
+import Chart from '../benchmark/Chart.astro';
+import Result from '../benchmark/Result.astro';
+import PageHead from '../blog/PageHead.astro';
+import SitePage from '../blog/SitePage.astro';
+import { codeParts } from '../home/code-text';
 
-const TOOL_NAMES: Record<string, string> = {
-  stacktape: 'Stacktape',
-  cdk: 'AWS CDK',
-  serverless: 'Serverless Framework'
-};
+/** How the numbers were taken: the rule every configuration follows, then the three measurements of every chart. */
+const HOW = [
+  {
+    title: 'Nothing tuned',
+    line: "Each application is written for each tool the way that tool's users write it: its documented defaults and bundler, and the plugin its users use where one is needed."
+  },
+  {
+    title: 'Cold package',
+    line: "The tool's build output and caches in the project are deleted before each run."
+  },
+  {
+    title: 'After a one-line change',
+    line: "One line of a handler is changed before each run, with the tool's caches in place."
+  },
+  {
+    title: 'First-deploy upload',
+    line: 'The packages a first deployment uploads, zipped the same way for every tool.'
+  }
+];
 
-const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
-const size = (bytes: number) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
-const measuredOn = new Date(`${data.measuredOn}T00:00:00Z`).toLocaleDateString('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC'
-});
-/** The bar of one tool, as a share of the slowest measured tool for the same application. */
-const share = (value: number, values: (number | null)[]) =>
-  value / Math.max(...values.filter((v): v is number => v !== null));
+/** What the charts do not say. */
+const LEFT_OUT = [
+  { title: 'SST is not compared here', line: METHOD.sstCaveat },
+  {
+    title: 'Nothing is deployed',
+    line: 'The benchmark does not measure cold starts, run time or deployment time, and it does not deploy the packages, so it says nothing about whether each one works in Lambda.'
+  }
+];
 ---
 
-<PlainPage
+<SitePage
   noindex
   title="Packaging benchmark"
   description="How long Stacktape, AWS CDK and Serverless Framework take to package eight real applications for AWS Lambda, and how much a first deployment uploads."
-  lead="How long Stacktape, AWS CDK and Serverless Framework take to package eight of Stacktape's starter applications for AWS Lambda, and how much a first deployment uploads."
 >
-  <p>
-    Each application is written for each tool the way that tool's users write it: its documented defaults and
-    bundler, the plugin its users use where one is needed, nothing tuned. Times are the median of {data.samples} runs
-    on one machine ({data.machine}), measured on {measuredOn} with Stacktape {data.stacktapeVersion} (commit{' '}
-    <code>{data.stacktapeCommit.slice(0, 8)}</code>), AWS CDK {data.toolVersions['aws-cdk']} (aws-cdk-lib {
-      data.toolVersions['aws-cdk-lib']
-    }) and Serverless Framework {data.toolVersions.serverless}. The configurations, every sample and the commands to
-    run it again are in the <a href={data.source}>packaging-benchmark repository</a>, which Stacktape maintains.
-  </p>
-  <ul>
-    <li><strong>Cold package</strong>: the tool's build output and caches in the project are deleted before each run.</li>
-    <li>
-      <strong>After a one-line change</strong>: one line of a handler is changed before each run, with the tool's
-      caches in place.
-    </li>
-    <li>
-      <strong>First-deploy upload</strong>: the packages a first deployment uploads, zipped the same way for every
-      tool.
-    </li>
-  </ul>
+  <div class="bpk site-frame">
+    <PageHead
+      centred
+      taped="Packaging"
+      after="benchmark"
+      frame={`Stacktape, AWS CDK and Serverless Framework packaged eight of Stacktape's starter applications for AWS Lambda on ${METHOD.measuredOn}.`}
+      claim="How long each took, and how much a first deployment uploads."
+    >
+      <div class="bpk-method">
+        <dl>
+          {
+            METHOD.facts.map(({ name, value, detail }) => (
+              <div>
+                <dt>{name}</dt>
+                <dd>
+                  {value}
+                  {detail && <span>{detail}</span>}
+                </dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="bpk-method__source">
+          The configurations, every sample and the commands to run it again are in the{' '}
+          <a class="page-link" href={METHOD.source}>packaging-benchmark repository</a>, which Stacktape maintains.
+        </p>
+      </div>
+    </PageHead>
 
-  {
-    data.applications.map((app) => {
-      const colds = app.tools.map((tool) => tool.coldMs);
-      return (
-        <section class="bench">
-          <h2>{app.name}</h2>
-          <p>{app.description}</p>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Tool</th>
-                <th scope="col">Cold package</th>
-                <th scope="col" class="bench__num">
-                  After a one-line change
-                </th>
-                <th scope="col" class="bench__num">
-                  First-deploy upload
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {app.tools.map((tool) =>
-                tool.coldMs === null || tool.oneEditMs === null || tool.firstDeployBytes === null ? (
-                  <tr>
-                    <th scope="row">{TOOL_NAMES[tool.tool]}</th>
-                    <td colspan="3" class="bench__missing">
-                      {tool.notMeasured}
-                    </td>
-                  </tr>
-                ) : (
-                  <tr>
-                    <th scope="row">{TOOL_NAMES[tool.tool]}</th>
-                    <td>
-                      <span class="bench__cold">
-                        <span class="bench__track">
-                          <span
-                            class:list={['bench__bar', { 'bench__bar--stacktape': tool.tool === 'stacktape' }]}
-                            style={`--share: ${share(tool.coldMs, colds)}`}
-                          />
-                        </span>
-                        <span class="bench__num">{seconds(tool.coldMs)}</span>
-                      </span>
-                    </td>
-                    <td class="bench__num">{seconds(tool.oneEditMs)}</td>
-                    <td class="bench__num">{size(tool.firstDeployBytes)}</td>
-                  </tr>
-                )
-              )}
-            </tbody>
-          </table>
-        </section>
-      );
-    })
-  }
+    <section class="bpk-points bpk-how" aria-labelledby="bpk-how-title">
+      <h2 id="bpk-how-title" class="bpk__label">How it was measured</h2>
+      <ul>
+        {
+          HOW.map(({ title, line }) => (
+            <li>
+              <h3 class="home-point__title">{title}</h3>
+              <p class="home-point__line">{line}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
 
-  <h2>Containers</h2>
-  <p>
-    The Express API as a long-running service, built four ways. One sample per cell. The dependency change moves{' '}
-    <code>express</code> from 5.2.1 to 5.2.0. A push is what a registry that already holds the previous image receives.
-  </p>
-  <table>
-    <thead>
-      <tr>
-        <th scope="col">Build</th>
-        <th scope="col" class="bench__num">Image, compressed</th>
-        <th scope="col" class="bench__num">Cold build</th>
-        <th scope="col" class="bench__num">Rebuild after a source edit</th>
-        <th scope="col" class="bench__num">Rebuild after a dependency change</th>
-      </tr>
-    </thead>
-    <tbody>
+    <div class="bpk-results">
       {
-        data.containers.map((container) => (
-          <tr>
-            <th scope="row">
-              {container.build}
-              <span class="bench__base">{container.runtimeBase}</span>
-            </th>
-            <td class="bench__num">{size(container.imageCompressedBytes)}</td>
-            <td class="bench__num">{seconds(container.coldBuildMs)}</td>
-            <td class="bench__num">
-              {seconds(container.sourceEditRebuildMs)}
-              <span class="bench__base">{size(container.pushAfterSourceEditBytes)} pushed</span>
-            </td>
-            <td class="bench__num">
-              {seconds(container.dependencyChangeRebuildMs)}
-              <span class="bench__base">{size(container.pushAfterDependencyChangeBytes)} pushed</span>
-            </td>
-          </tr>
+        APPLICATIONS.map((app) => (
+          <Result beside title={app.name} line={app.description} columns={app.charts.length} missing={app.missing}>
+            {app.charts.map((chart) => (
+              <Chart {chart} />
+            ))}
+          </Result>
         ))
       }
-    </tbody>
-  </table>
+      <Result
+        title="Containers"
+        line="The Express API as a long-running service, built four ways. One sample per cell. The dependency change moves `express` from 5.2.1 to 5.2.0. A push is what a registry that already holds the previous image receives."
+        columns={2}
+      >
+        {CONTAINER_CHARTS.map((chart) => <Chart {chart} stacked />)}
+      </Result>
+      <Result
+        title="Appendix: an API growing one function per route"
+        line={GROWTH.description}
+        columns={GROWTH.charts.length}
+      >
+        {GROWTH.charts.map((chart) => <Chart {chart} stacked />)}
+      </Result>
+    </div>
 
-  <h2>Appendix: an API growing one function per route</h2>
-  <p>{data.appendix.description}</p>
-  <table>
-    <thead>
-      <tr>
-        <th scope="col">Functions</th>
-        <th scope="col" class="bench__num">Stacktape</th>
-        <th scope="col" class="bench__num">AWS CDK</th>
-        <th scope="col" class="bench__num">Serverless Framework</th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        data.appendix.rows.map((row) => (
-          <tr>
-            <th scope="row">{row.functions}</th>
-            <td class="bench__num">{row.stacktapeMs === null ? '-' : seconds(row.stacktapeMs)}</td>
-            <td class="bench__num">{row.cdkMs === null ? '-' : seconds(row.cdkMs)}</td>
-            <td class="bench__num">{row.serverlessMs === null ? '-' : seconds(row.serverlessMs)}</td>
-          </tr>
-        ))
-      }
-    </tbody>
-  </table>
-
-  <h2>What is not in these tables</h2>
-  <p>
-    SST is not compared here. {data.sstCaveat.replaceAll('`', '')} The benchmark also does not measure cold starts,
-    run time or deployment time, and it does not deploy the packages, so it says nothing about whether each one works
-    in Lambda.
-  </p>
-</PlainPage>
+    <section class="bpk-points bpk-out" aria-labelledby="bpk-out-title">
+      <h2 id="bpk-out-title" class="bpk__label">What is not in these results</h2>
+      <ul>
+        {
+          LEFT_OUT.map(({ title, line }) => (
+            <li>
+              <h3 class="home-point__title">{title}</h3>
+              <p class="home-point__line">
+                {codeParts(line).map(({ part, code }) => (code ? <code>{part}</code> : part))}
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+  </div>
+</SitePage>
 
 <style>
-  .bench {
-    margin: 0 0 8px;
+  .bpk {
+    padding-block: var(--page-pad-start) var(--page-pad-end);
   }
 
-  table {
-    width: 100%;
-    margin: 0 0 24px;
-    border-collapse: collapse;
-    font-size: 15px;
+  /*
+   * When and on what the benchmark ran: a dark panel a step above the page, lit along its upper edge, as the home
+   * page's start card is. A fact's name is quiet and its value is in mono.
+   */
+  .bpk-method {
+    inline-size: 33rem;
+    max-inline-size: 100%;
+    border: 1px solid var(--home-card-border);
+    background: var(--home-card);
+    box-shadow: var(--home-card-shadow);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
-  th,
-  td {
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--stp-border-subtle);
-    text-align: left;
-    vertical-align: middle;
+  .bpk-method dl {
+    padding: 0.625rem 0;
   }
 
-  thead th {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--stp-text-muted);
+  .bpk-method dl > div {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: 0 1rem;
+    padding: 0.375rem 1.375rem;
   }
 
-  tbody th {
-    font-weight: 500;
-    color: var(--stp-text-primary);
+  .bpk-method dt {
+    color: var(--home-quiet);
   }
 
-  td {
-    color: var(--stp-text-primary);
+  .bpk-method dd {
+    color: var(--brand-text);
+    font: 0.75rem / 1.6 var(--home-mono);
+    font-variant-ligatures: none;
   }
 
-  thead th.bench__num {
-    white-space: normal;
-  }
-
-  tbody th {
-    min-width: 11em;
-  }
-
-  .bench__num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .bench__cold {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .bench__track {
-    flex: 1;
-    min-width: 80px;
-  }
-
-  .bench__bar {
+  .bpk-method dd span {
     display: block;
-    width: calc(var(--share) * 100%);
-    min-width: 2px;
-    height: 8px;
-    border-radius: var(--stp-radius-small);
-    background: var(--stp-text-secondary);
-    opacity: 0.9;
+    color: var(--home-quiet);
   }
 
-  .bench__bar--stacktape {
-    background: var(--stp-color-brand);
+  .bpk-method__source {
+    padding: 0.875rem 1.375rem 1rem;
+    border-block-start: 1px solid var(--home-line);
+    color: var(--home-quiet);
   }
 
-  .bench__missing {
-    font-size: 14px;
-    color: var(--stp-text-muted);
+  /* A part's small quiet title, as the home page's ending sets them. */
+  .bpk__label {
+    margin-block-end: 1.25rem;
+    color: var(--home-quiet);
+    font: 600 0.875rem / 1.3 var(--brand-font-heading);
   }
 
-  .bench__base {
-    display: block;
-    font-size: 13px;
-    font-weight: 400;
-    color: var(--stp-text-muted);
+  /* Points side by side, each under a hairline: four in a row, then two, then one. */
+  .bpk-points ul {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2rem clamp(1.5rem, 3.5vw, 3.5rem);
   }
 
-  code {
-    font-size: 0.9em;
+  .bpk-points li {
+    padding-block-start: 1.125rem;
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .bpk-points code {
+    color: var(--brand-text);
+    font: 0.9em var(--home-mono);
+  }
+
+  .bpk-how {
+    margin-block-start: clamp(3.5rem, 7vw, 6rem);
+  }
+
+  .bpk-results {
+    display: grid;
+    gap: 1rem;
+    margin-block-start: clamp(3rem, 6vw, 5rem);
+  }
+
+  .bpk-out {
+    margin-block-start: clamp(4rem, 8vw, 7rem);
+  }
+
+  .bpk .bpk-out ul {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  }
+
+  .bpk-out .home-point__line {
+    --home-point-measure: 40em;
+  }
+
+  @media (max-width: 68rem) {
+    .bpk-points ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 36rem) {
+    .bpk-points ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 30rem) {
+    .bpk-method dl > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

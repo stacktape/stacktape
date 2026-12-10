@@ -19,7 +19,7 @@ type Props = {
   themeColor?: string;
 };
 
-const { title, description, noindex = true, htmlClass, themeColor = '#161c1c' } = Astro.props;
+const { title, description, noindex = true, htmlClass, themeColor = '#0f1414' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://stacktape.com').href;
 ---
 

@@ -3,10 +3,11 @@
  *
  * The sample is `stacktape dev --stage dev` for acme/shop in us-east-1. Next to the page's sample resources (`web`,
  * `api`, `worker`, `mainDb`, `cache`, `jobQueue`) it has a bucket and a Lambda function, because those are the parts
- * dev mode leaves in AWS. What runs where, the dev box, its prices and the public URL follow
+ * dev mode leaves in AWS. What runs where, the dev box, its prices, the public URL and `--remote-resources` follow
  * `apps/docs/content/local-development/dev-mode-overview.mdx`; the database reset follows
- * `apps/docs/content/using-with-ai/mcp-server-setup.mdx`. Nothing here is a measurement of ours except what those pages
- * state.
+ * `apps/docs/content/using-with-ai/mcp-server-setup.mdx`; the tunnel follows `apps/docs/content/cli/bastion-tunnel.mdx`
+ * and prints what `apps/cli/src/commands/bastion-tunnel/index.ts` prints. Nothing here is a measurement of ours except
+ * what those pages state.
  */
 
 export const HEADLINE = { before: 'Local dev that', taped: 'mirrors AWS' };
@@ -20,133 +21,116 @@ const REGION = 'us-east-1';
 
 /**
  * The lead: the stack as `stacktape dev` splits it. A part has its name in the config, its Stacktape resource type (for
- * the icon) and how dev mode runs it. The picture has two rows, and each row is one direction of the
- * wiring: the local services call the real queue and bucket, and the deployed function reaches the local database
- * through the dev box.
+ * the icon) and how dev mode runs it.
  */
 export const SPLIT = {
   title: 'Same config, laptop to AWS',
   line: '`stacktape dev` uses your production config. Containers, frontends and databases run locally. The rest is in AWS.',
-  laptop: {
-    name: 'Your laptop',
-    command: 'stacktape dev --stage dev',
-    services: [
-      { name: 'web', type: 'hosting-bucket', runs: 'Vite dev server' },
-      { name: 'api', type: 'web-service', runs: 'Docker container' },
-      { name: 'worker', type: 'worker-service', runs: 'Docker container' }
-    ],
-    stores: [
-      { name: 'cache', type: 'redis', runs: 'Redis in Docker' },
-      { name: 'mainDb', type: 'relational-database', runs: 'Postgres in Docker' }
-    ]
-  },
+  command: 'stacktape dev --stage dev',
+  local: [
+    { name: 'web', type: 'hosting-bucket', runs: 'Vite dev server' },
+    { name: 'api', type: 'web-service', runs: 'Docker container' },
+    { name: 'worker', type: 'worker-service', runs: 'Docker container' },
+    { name: 'mainDb', type: 'relational-database', runs: 'Postgres in Docker' },
+    { name: 'cache', type: 'redis', runs: 'Redis in Docker' }
+  ],
   aws: {
     name: 'Your AWS account',
-    stack: 'Dev stack',
     region: REGION,
-    called: [
+    parts: [
       { name: 'jobQueue', type: 'sqs-queue', runs: 'SQS queue' },
-      { name: 'uploads', type: 'bucket', runs: 'S3 bucket' }
-    ],
-    devBox: { name: 'dev box', type: 'bastion', runs: 'Small EC2 instance' },
-    fn: { name: 'reports', type: 'function', runs: 'Lambda function' }
-  },
-  out: 'Calls the real queue and bucket',
-  back: { label: 'Encrypted tunnel', rest: 'The function reads your local database' },
-  /** One variable of `mainDb`, and its value in each place. The name is the same; only the value changes. */
-  variable: {
-    lead: 'Same environment variable in both places',
-    name: 'STP_MAIN_DB_CONNECTION_STRING',
-    local: { where: 'On your laptop', value: 'postgres://…@localhost:5432/shop' },
-    deployed: { where: 'Deployed', value: 'postgres://…@….rds.amazonaws.com:5432/shop' }
+      { name: 'uploads', type: 'bucket', runs: 'S3 bucket' },
+      { name: 'reports', type: 'function', runs: 'Lambda function' }
+    ]
   }
 } as const;
 
 /**
- * Two loops by their steps, each a row. No timing is published for either, so the picture counts steps and shows
- * none. `between` marks the steps that stand between an edit and its test.
+ * Watch mode after one file is saved, then a reset of the local database. No timing of a rebuild is published, so the
+ * picture shows none. The tables are in the order a database lists them.
  */
-export const LOOPS = {
+export const REBUILD = {
   title: 'Rebuild locally, reset in milliseconds',
   line: 'Watch mode rebuilds only the service you edited. A database reset takes milliseconds and keeps your migrations.',
-  loops: [
-    {
-      key: 'deploy',
-      label: 'Deploy to test',
-      steps: [
-        { name: 'Edit', between: false },
-        { name: 'Package', between: true },
-        { name: 'Upload', between: true },
-        { name: 'CloudFormation', between: true },
-        { name: 'Test', between: false }
-      ]
-    },
-    {
-      key: 'dev',
-      label: 'stacktape dev --watch',
-      steps: [
-        { name: 'Edit', between: false },
-        { name: 'Rebuild api', between: true },
-        { name: 'Test', between: false }
-      ]
-    }
-  ],
+  watch: {
+    command: 'stacktape dev --watch',
+    saved: 'orders.ts saved',
+    services: [
+      { name: 'web', state: 'Running', rebuilt: false },
+      { name: 'api', state: 'Rebuilt', rebuilt: true },
+      { name: 'worker', state: 'Running', rebuilt: false }
+    ]
+  },
   /** `mainDb` before and after a reset: every row goes, the tables and the migration history stay. */
   reset: {
-    label: 'Database reset',
     database: 'mainDb',
-    took: 'milliseconds',
+    label: 'reset',
+    took: 'in milliseconds',
+    kept: 'Kept',
     tables: [
-      { name: 'orders', rows: 1204, kept: false },
+      { name: '_prisma_migrations', rows: 14, kept: true },
       { name: 'customers', rows: 311, kept: false },
-      { name: '_prisma_migrations', rows: 14, kept: true }
-    ],
-    kept: 'Kept'
+      { name: 'orders', rows: 1204, kept: false }
+    ]
   }
 } as const;
 
-/**
- * A team of four, as two bills. The first has no price: no measured cost of a full dev stack is published, so it says
- * what runs, and bills, around the clock. The second bill's figures are the docs' own.
- */
-const DEVELOPERS = 4;
-const PER_DEVELOPER = ['api', 'worker', 'mainDb', 'cache'] as const;
-const PARTS = DEVELOPERS * PER_DEVELOPER.length;
-
-export const COST = {
+/** The dev box's two states with the docs' own prices, and what runs on the laptops instead of in AWS. */
+export const DEV_BOX = {
   title: 'About a cent an hour',
   line: 'Local containers and databases cost $0 on AWS. The shared dev box stops itself after 30 idle minutes.',
-  team: `${DEVELOPERS} developers`,
-  parts: PER_DEVELOPER,
-  inAws: {
-    label: 'One AWS dev stack per developer',
-    what: `${PARTS} containers and databases`,
-    state: 'Billed 24 hours a day'
-  },
-  local: {
-    label: 'stacktape dev',
-    rows: [
-      { what: `The same ${PARTS}, on ${DEVELOPERS} laptops`, price: '$0', per: 'on AWS', taped: false },
-      { what: 'Shared dev box, while someone works', price: 'about $0.01', per: 'an hour', taped: true },
-      { what: 'Shared dev box, stopped', price: 'about $0.75', per: 'a month', taped: false }
-    ]
-  },
-  note: 'AWS still bills what the dev stack uses, such as Lambda invocations.'
+  name: 'dev box',
+  shared: 'Shared by the team',
+  running: { state: 'Running', about: 'about', price: '$0.01', per: 'an hour' },
+  idle: { label: 'Idle', minutes: 30, unit: 'min' },
+  stopped: { state: 'Stopped', about: 'about', price: '$0.75', per: 'a month' },
+  local: { where: 'On your laptop', parts: ['api', 'worker', 'mainDb', 'cache'], price: '$0', per: 'on AWS' }
 } as const;
 
-/** Two senders reach the local `api` through one address. The address is a Lambda function URL in the dev stack. */
+/** A webhook reaches the local `api` through one address. The address is a Lambda function URL in the dev stack. */
 export const PUBLIC_URL = {
   title: 'Fixed HTTPS URLs for webhooks',
   line: '`--public` gives a local service a fixed HTTPS URL, so webhooks and deployed Lambdas reach `localhost`.',
-  senders: [
-    { name: 'Stripe', what: 'Webhook' },
-    { name: 'reports', what: 'Deployed Lambda' }
-  ],
-  url: { scheme: 'https://', host: `k3vq…2mfa.lambda-url.${REGION}.on.aws` },
+  sender: 'Stripe',
+  what: 'Webhook',
   fixed: 'Never changes',
-  target: { name: 'api', address: 'localhost:3000', where: 'On your laptop' },
-  flags: [
-    { flag: '--password', does: 'asks visitors for a password' },
-    { flag: '--websockets', does: 'adds WebSockets' }
+  url: { scheme: 'https://', host: `k3vq…2mfa.lambda-url.${REGION}.on.aws` },
+  target: { name: 'api', address: 'localhost:3000' },
+  request: { line: 'POST /webhooks/stripe', status: '200' }
+} as const;
+
+/**
+ * The two databases of the sample and where each runs in a session started with the flag. A database named in
+ * `--remote-resources` is the deployed one of the dev stack, not another stage's.
+ */
+export const REMOTE = {
+  title: 'Mix local and cloud databases',
+  line: 'Databases run in Docker by default. Pass `--remote-resources` to use the deployed one in AWS instead.',
+  command: 'stacktape dev',
+  flag: '--remote-resources mainDb',
+  places: ['In Docker', 'In AWS'],
+  databases: [
+    { name: 'mainDb', engine: 'Postgres', remote: true },
+    { name: 'cache', engine: 'Redis', remote: false }
   ]
+} as const;
+
+/**
+ * A tunnel to the private production database, and a database client that connects through it. The second line of the
+ * terminal is the mapping the command prints.
+ */
+export const TUNNEL = {
+  title: 'Tunnel into private databases',
+  line: '`stacktape bastion tunnel` forwards a private database or Redis to `127.0.0.1` over SSM, without SSH keys.',
+  command: 'stacktape bastion tunnel mainDb',
+  resource: 'mainDb',
+  local: { host: '127.0.0.1', port: '5433' },
+  client: {
+    name: 'New connection',
+    connected: 'Connected',
+    fields: [
+      { label: 'Database', value: 'shop' },
+      { label: 'User', value: 'shop_app' }
+    ]
+  }
 } as const;

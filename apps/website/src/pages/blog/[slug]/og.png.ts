@@ -1,12 +1,12 @@
 import type { APIRoute, GetStaticPaths } from 'astro';
 import { renderOpenGraphImage } from '../../../blog/og/render.ts';
-import { getBlogPosts, legacyListedPosts, seriesLabel } from '../../../blog/posts.ts';
+import { getBlogPosts, legacyListedPosts, postLabel } from '../../../blog/posts.ts';
 
 /** `/blog/<slug>/og.png`: every post's link preview image, drafts included so their previews can be checked. */
 export const getStaticPaths = (async () => [
   ...(await getBlogPosts()).map(({ id, data }) => ({
     params: { slug: id },
-    props: { title: data.title, label: data.series ? seriesLabel(data.series) : undefined }
+    props: { title: data.title, label: postLabel(data) }
   })),
   ...legacyListedPosts.map(({ slug, title }) => ({ params: { slug }, props: { title, label: undefined } }))
 ]) satisfies GetStaticPaths;

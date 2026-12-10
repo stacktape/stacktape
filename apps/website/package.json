@@ -11,7 +11,7 @@
     "media:record": "node media/scripts/record.ts",
     "media:record:all": "node media/scripts/record.ts --all",
     "preview": "astro preview --port 9002",
-    "test": "node --test tests/site-release.test.ts",
+    "test": "node --test tests/pricing-fee.test.ts tests/site-release.test.ts",
     "typecheck": "astro check"
   },
   "dependencies": {

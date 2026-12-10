@@ -1,221 +1,191 @@
 ---
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import { FINDINGS } from './security';
 
 /*
- * Two things a deploy reports. First a finding, drawn where the problem is: the line of the config that holds a
- * credential, the point's one grey label stuck over its value because the value never leaves the repository, and the
- * line that replaces it. Then what the internet can reach in the stage, as a plain list: each resource and who can
- * reach it, with the one that should not be open in the tone of what is wrong.
+ * Two findings from the Console's list, one under the other. The first is the secret: where it is, the variable, and
+ * the edit that fixes it, with the value covered. The second is a bucket that anyone can read, and it runs off the
+ * stage.
+ *
+ * A finding's severity is the page's red; the line that fixes the secret is the picture's one teal thing. While the
+ * card plays, the findings arrive and the fix is written in.
  */
-const { secret, exposure } = FINDINGS;
-const tone = (type: string) => `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'compute'})`;
-const summary = `${secret.severity} finding: ${secret.title}. ${secret.variable} on ${secret.where}. ${secret.fact}. Fix: ${secret.variable}: ${secret.fix}. ${exposure.label} of ${exposure.stage}: ${exposure.rows
-  .map(({ name, reach, note }) => `${name}, ${reach}${note ? `, ${note}` : ''}`)
-  .join('; ')}.`;
+const { secret, exposed } = FINDINGS;
+/** The rest of the secret's value, covered. */
+const COVER = '•'.repeat(10);
+const summary = `${secret.severity}, ${secret.where}: ${secret.title}. ${secret.variable} is set in plain text; the fix is ${secret.fix}. ${exposed.severity}, ${exposed.where}: ${exposed.title}. ${exposed.reach}.`;
 ---
 
-<article class="fd" data-home-point="p3">
-  <h3 class="home-point__title">{FINDINGS.title}</h3>
-  <p class="home-point__line">{FINDINGS.line}</p>
-  <figure class="fd__figure" role="img" aria-label={summary}>
-    <div class="fd__secret">
+<Card point="p3" title={FINDINGS.title} line={FINDINGS.line} motion={2400} fade="bottom">
+  <div class="fd" role="img" aria-label={summary}>
+    <div class="fd__finding rail-sheet">
       <p class="fd__head">
-        <span class="sec-severity">{secret.severity}</span>
-        <b>{secret.title}</b>
+        <span class="fd__severity">{secret.severity}</span>
+        <b class="rail-mono">{secret.where}</b>
       </p>
-      <pre class="fd__code"><span class="fd__row"><i> </i>{secret.where}:</span><span class="fd__row"><i> </i>  environment:</span><span class="fd__row fd__row--cut"><i>−</i>    {secret.variable}: {secret.prefix}<Label tilt={-1.4} class="fd__fact">{secret.fact}</Label></span><span class="fd__row fd__row--add"><i>+</i>    {secret.variable}: {secret.fix}</span></pre>
+      <p class="fd__title">{secret.title}</p>
+      <p class="fd__edit rail-mono">
+        <span class="fd__variable">{secret.variable}:</span>
+        <span class="fd__was"><i>-</i>{secret.prefix}{COVER}</span>
+        <span class="fd__fix"><i>+</i><b style={`--fd-chars: ${secret.fix.length}`}>{secret.fix}</b></span>
+      </p>
     </div>
-    <div class="fd__exposure">
-      <p class="fd__caption">{exposure.label}<span>{exposure.stage}</span></p>
-      <ul class="fd__rows">
-        {
-          exposure.rows.map((row) => (
-            <li class:list={['fd__reach', row.flagged && 'is-flagged']}>
-              <span class="fd__tile" style={`--fd-tone: ${tone(row.type)}`}>
-                <ResourceIcon resourceType={row.type} size={14} />
-              </span>
-              <code>{row.name}</code>
-              <span class="fd__who">
-                {row.reach}
-                {row.note ? <small>{row.note}</small> : null}
-              </span>
-            </li>
-          ))
-        }
-      </ul>
+    <div class="fd__finding fd__finding--next rail-sheet">
+      <p class="fd__head">
+        <span class="fd__severity fd__severity--medium">{exposed.severity}</span>
+        <b class="rail-mono">{exposed.where}</b>
+      </p>
+      <p class="fd__title">{exposed.title}</p>
+      <p class="fd__reach">{exposed.reach}</p>
     </div>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
+  :global(.rail-card__stage):has(.fd) {
+    --rail-fade: 3rem;
+  }
+
   .fd {
-    container-type: inline-size;
+    display: grid;
+    gap: 0.625rem;
   }
 
-  .fd__figure {
-    margin-block-start: 1.25rem;
+  .fd__finding {
+    padding: 0.75rem 0.875rem 0.875rem;
   }
 
-  /* The finding: how bad and what, then the place in the config in the hero's command slot. */
+  /* How bad a finding is, and the resource it is on. */
   .fd__head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.125rem 0.75rem;
-    color: var(--brand-text);
-    font-size: 0.875rem;
-    line-height: 1.45;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .fd__severity {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--home-bad);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .fd__severity::before {
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    content: '';
+    background: currentColor;
+  }
+
+  .fd__severity--medium {
+    color: var(--home-soft);
   }
 
   .fd__head b {
-    font-weight: 600;
-  }
-
-  .fd__code {
-    margin-block-start: 0.5rem;
-    padding-block: 0.4375rem;
-    overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 8%);
-    background: var(--sec-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-    color: var(--sec-quiet);
-    font: 0.8125rem / 1.65 var(--sec-mono);
-    font-variant-ligatures: none;
-  }
-
-  .fd__row {
-    display: block;
-    padding-inline-end: 0.875rem;
-  }
-
-  .fd__row i {
-    display: inline-block;
-    inline-size: 1.875rem;
-    font-style: normal;
-    text-align: center;
-  }
-
-  .fd__row--cut {
-    background: color-mix(in srgb, var(--sec-bad), transparent 90%);
-    color: var(--sec-bad);
-  }
-
-  .fd__row--add {
-    background: color-mix(in srgb, var(--sec-good), transparent 89%);
-    color: color-mix(in srgb, var(--sec-good), white 30%);
-  }
-
-  /* The value itself is not shown: a grey label is stuck over it, with the fact about it. */
-  .fd :global(.fd__fact) {
-    margin-block: -0.5em;
-    margin-inline-start: 0.125rem;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    vertical-align: 0.02em;
-    transform-origin: 0 50%;
-  }
-
-  .fd__exposure {
-    margin-block-start: 1.25rem;
-  }
-
-  .fd__caption {
-    display: flex;
-    align-items: baseline;
-    gap: 0.625rem;
-    color: var(--sec-soft);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-
-  .fd__caption span {
-    color: var(--sec-quiet);
+    color: var(--home-quiet);
     font-weight: 400;
   }
 
-  /* A resource a row: its icon, its name, who can reach it, and a note. */
-  .fd__rows {
-    margin-block-start: 0.375rem;
-  }
-
-  .fd__reach {
-    display: grid;
-    grid-template-columns: auto 4.5rem minmax(0, 1fr);
-    align-items: center;
-    column-gap: 0.625rem;
-    padding-block: 0.4375rem;
-    border-block-start: 1px solid var(--sec-line);
-    font-size: 0.8125rem;
-    line-height: 1.35;
-  }
-
-  .fd__reach code {
+  .fd__title {
+    margin-block-start: 0.25rem;
     color: var(--brand-text);
-    font: 500 0.8125rem var(--sec-mono);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-wrap: balance;
   }
 
-  .fd__who {
-    color: var(--sec-soft);
-  }
-
-  .fd__reach small {
-    margin-inline-start: 0.5rem;
-    color: var(--sec-quiet);
-    font-size: 0.75rem;
+  /* The edit: the variable, the value it has, and the reference that replaces it. */
+  .fd__edit {
+    display: grid;
+    margin-block-start: 0.625rem;
+    border: 1px solid var(--rail-hair);
+    background: var(--home-well);
+    line-height: 1.7;
     white-space: nowrap;
   }
 
-  .fd__tile {
-    display: grid;
-    place-items: center;
-    inline-size: 1.5rem;
-    block-size: 1.5rem;
-    border: 1px solid color-mix(in srgb, var(--fd-tone), transparent 70%);
-    background: color-mix(in srgb, var(--fd-tone), transparent 90%);
-    color: var(--fd-tone);
+  .fd__edit span {
+    padding-inline: 0.625rem;
+    overflow: hidden;
   }
 
-  /* Open and it should not be: the tone of what is wrong. */
-  .fd__reach.is-flagged :is(.fd__who, small) {
-    color: var(--sec-bad);
+  .fd__variable {
+    padding-block-start: 0.25rem;
+    color: var(--home-quiet);
   }
 
-  .fd__reach.is-flagged small {
-    font-weight: 600;
+  .fd i {
+    display: inline-block;
+    inline-size: 1.125rem;
+    font-style: normal;
+    opacity: 0.7;
   }
 
-  @container (max-width: 26rem) {
-    .fd__code {
-      font-size: 0.75rem;
+  .fd__was {
+    color: var(--home-quiet);
+  }
+
+  .fd__fix {
+    padding-block-end: 0.125rem;
+    background: var(--rail-teal-ground);
+    box-shadow: inset 2px 0 var(--brand-teal);
+    color: var(--brand-text);
+  }
+
+  .fd__fix b {
+    display: inline-block;
+    font-weight: 400;
+  }
+
+  .fd__reach {
+    margin-block-start: 0.25rem;
+    color: var(--home-quiet);
+  }
+
+  /* The findings arrive one after the other, and the fix is written in. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .fd__finding {
+      animation: fd-arrive 0.4s 0.1s both;
     }
 
-    .fd__row i {
-      inline-size: 1.375rem;
+    :global(.rail-card[data-play]) .fd__finding--next {
+      animation-delay: 1.7s;
     }
 
-    .fd :global(.fd__fact) {
-      font-size: 0.75rem;
+    :global(.rail-card[data-play]) .fd__fix {
+      animation: fd-mark 0.25s 0.75s both;
     }
 
-    .fd__reach {
-      grid-template-columns: auto 3.75rem minmax(0, 1fr);
-      column-gap: 0.5rem;
+    :global(.rail-card[data-play]) .fd__fix b {
+      animation: fd-write 0.7s 0.85s steps(var(--fd-chars)) both;
     }
   }
 
-  /* The narrowest phones: the label over the value a size smaller, so that it stays inside the code. */
-  @container (max-width: 21rem) {
-    .fd__row i {
-      inline-size: 1.125rem;
+  @keyframes fd-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+  }
+
+  @keyframes fd-mark {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fd-write {
+    from {
+      clip-path: inset(0 100% 0 0);
     }
 
-    .fd :global(.fd__fact) {
-      padding-inline: 0.5em;
-      font-size: 0.6875rem;
+    to {
+      clip-path: inset(0);
     }
   }
 </style>

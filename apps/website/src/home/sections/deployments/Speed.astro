@@ -1,124 +1,243 @@
 ---
-import Bars from './Bars.astro';
-import { seconds, SOURCE, SPEED } from './deployments';
+import Card from '../rail/Card.astro';
+import { seconds, SPEED } from './deployments';
 
 /*
  * The section's lead: the measured time of a code change, to a container on the left and to 25 functions on the
  * right, against every tool that was measured, fastest first. Both charts share one scale, so a bar on the left
- * compares with a bar on the right. Under the card, one quiet line says when the times were measured and links to the
- * method and the raw data.
+ * compares with a bar on the right. Stacktape's row is the bright one and its bar the only teal. Under the charts, one
+ * quiet line says when the times were measured and links to the method and the raw data.
+ *
+ * While the card plays, the deploys race: every bar grows at the same speed, so the shortest is done first, and a
+ * time shows when its bar arrives.
+ *
+ * As a standard card (a narrow window) the container's chart stands over the functions' chart, which runs off the
+ * stage and fades out after Stacktape's row.
  */
-const ceiling = Math.max(...SPEED.charts.flatMap(({ rows }) => rows.map((row) => row.seconds)));
-const summaryOf = ({ name, what, note, rows }: (typeof SPEED.charts)[number]) =>
-  `${name}: ${what}. Seconds until the changed code serves: ${rows
+const { charts, source } = SPEED;
+const ceiling = Math.max(...charts.flatMap(({ rows }) => rows.map((row) => row.seconds)));
+/** How long one measured second takes while the card plays, in seconds. */
+const PACE = 0.034;
+const summaryOf = ({ name, what, note, rows }: (typeof charts)[number]) =>
+  `${name}: ${what}. Seconds until the changed code is live: ${rows
     .map((row) => `${row.name}${row.own && note ? ` ${note}` : ''} ${seconds(row.seconds)}`)
     .join(', ')}.`;
 ---
 
-<article class="dpls" data-home-point="p1">
-  <h3 class="home-point__title">{SPEED.title}</h3>
-  <p class="home-point__line dpls__line">{SPEED.line}</p>
-  <figure class="dpls__card">
+<Card point="p1" title={SPEED.title} line={SPEED.line} wide motion={3000}>
+  <div class="spd rail-sheet">
     {
-      SPEED.charts.map((chart) => (
-        <div class="dpls__chart" role="img" aria-label={summaryOf(chart)}>
-          <p class="dpls__head">
+      charts.map((chart) => (
+        <div class="spd__chart" role="img" aria-label={summaryOf(chart)}>
+          <p class="spd__head">
             <b>{chart.name}</b>
             <span>{chart.what}</span>
+            <span class="spd__brief">{chart.brief}</span>
           </p>
-          <Bars rows={chart.rows} ceiling={ceiling} note={chart.note} lead />
+          <ol>
+            {chart.rows.map((row) => (
+              <li
+                class:list={['spd__row', row.own && 'spd__row--own']}
+                style={`--spd-share: ${(row.seconds / ceiling).toFixed(4)}; --spd-time: ${(row.seconds * PACE).toFixed(2)}s`}
+              >
+                <span class="spd__name">{row.name}</span>
+                <span class="spd__track">
+                  <i class="spd__bar" />
+                  <span class="spd__value">
+                    <b>{seconds(row.seconds)}</b> s{row.own && chart.note ? <small>{chart.note}</small> : null}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
       ))
     }
-  </figure>
-  <p class="dpls__source">
-    <span>{SOURCE.text}</span>
-    <a href={SOURCE.href} rel="noopener">
-      {SOURCE.link}
-      <svg viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true">
-        <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
-      </svg>
-    </a>
-  </p>
-</article>
+    <p class="spd__source">
+      {source.text}
+      <a href={source.href} rel="noopener">
+        {source.link}
+        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true">
+          <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
+        </svg>
+      </a>
+    </p>
+  </div>
+</Card>
 
 <style>
-  .dpls .dpls__line {
-    max-inline-size: 44em;
-  }
-
-  /* The section's one card: the two charts, a hairline between them. */
-  .dpls__card {
+  /* One sheet: the two charts side by side with a hairline between them, and the source under both. */
+  .spd {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-block-start: 1rem;
-    border: 1px solid rgb(255 255 255 / 9%);
-    background: linear-gradient(180deg, #1a2020, #161b1b);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 4%),
-      0 16px 32px -20px rgb(0 0 0 / 60%);
   }
 
-  .dpls__chart {
-    padding: clamp(0.875rem, 1.6cqi, 1.125rem) clamp(1rem, 2.6cqi, 2rem) clamp(0.875rem, 1.5cqi, 1rem);
+  .spd__chart {
+    padding: 0.8125rem 1.125rem 0.75rem;
   }
 
-  .dpls__chart + .dpls__chart {
-    border-inline-start: 1px solid var(--dpl-line);
+  .spd__chart + .spd__chart {
+    border-inline-start: 1px solid var(--rail-hair);
   }
 
   /* What was deployed: its kind, and what exactly. */
-  .dpls__head {
+  .spd__head {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0 0.625rem;
-    margin-block-end: 0.5rem;
-    color: var(--dpl-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
+    gap: 0.5rem;
+    margin-block-end: 0.375rem;
+    overflow: hidden;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
 
-  .dpls__head b {
+  .spd__head b {
     color: var(--brand-text);
-    font-size: 0.9375rem;
+    font-size: 0.8125rem;
     font-weight: 600;
   }
 
-  .dpls__source {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.5rem;
-    margin-block-start: 0.625rem;
-    color: var(--dpl-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.5;
+  .spd__brief {
+    display: none;
   }
 
-  .dpls__source a {
+  /* A tool's row: its name, then its bar on the line every bar starts on, and its seconds after the bar. */
+  .spd__row {
+    display: grid;
+    grid-template-columns: 5.375rem minmax(0, 1fr);
+    align-items: center;
+    block-size: 1.75rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .spd__track {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    block-size: 100%;
+    border-inline-start: 1px solid var(--rail-border-lit);
+  }
+
+  /* A bar is as long as its seconds, and leaves room after the longest one for its number. */
+  .spd__bar {
+    flex: none;
+    inline-size: calc((100% - 3.25rem) * var(--spd-share));
+    block-size: 0.5rem;
+    background: #3a4343;
+    transform-origin: 0 50%;
+  }
+
+  .spd__value b {
+    font-weight: 400;
+  }
+
+  /* Stacktape's row: its name bright, its bar teal, its seconds the chart's one figure. */
+  .spd__row--own .spd__name {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .spd__row--own .spd__bar {
+    background: var(--brand-teal);
+  }
+
+  .spd__row--own .spd__value {
+    color: var(--home-soft);
+  }
+
+  .spd__row--own .spd__value b {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  /* The condition Stacktape's container time was measured under. */
+  .spd__value small {
+    margin-inline-start: 0.5rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .spd__source {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 0.5rem;
+    padding: 0.4375rem 1.125rem 0.5rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .spd__source a {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    color: var(--dpl-quiet);
+    color: var(--home-soft);
     text-decoration: underline;
     text-decoration-color: rgb(255 255 255 / 22%);
     text-underline-offset: 0.2em;
   }
 
-  .dpls__source a:hover {
+  .spd__source a:hover {
     color: var(--brand-text);
     text-decoration-color: currentColor;
   }
 
-  /* One chart over the other. */
-  @container (max-width: 52rem) {
-    .dpls__card {
+  /* The standard card: one chart over the other, cut where the stage ends and fading out there. */
+  @container rail-stage (max-width: 36rem) {
+    .spd {
       grid-template-columns: minmax(0, 1fr);
+      block-size: calc(var(--rail-stage) - var(--rail-pad));
+      overflow: hidden;
+      border-block-end: 0;
+      mask-image: linear-gradient(#000 calc(100% - 2.75rem), transparent);
     }
 
-    .dpls__chart + .dpls__chart {
+    .spd__chart {
+      padding: 0.625rem 0.875rem 0.5rem;
+    }
+
+    .spd__chart + .spd__chart {
+      border-block-start: 1px solid var(--rail-hair);
       border-inline-start: 0;
-      border-block-start: 1px solid var(--dpl-line);
+    }
+
+    .spd__row {
+      block-size: 1.4375rem;
+    }
+
+    .spd__head span {
+      display: none;
+    }
+
+    .spd__head .spd__brief {
+      display: inline;
+    }
+  }
+
+  /* The deploys race: every bar grows at the same speed, and a time shows when its bar arrives. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .spd__bar {
+      animation: spd-grow var(--spd-time) 0.2s linear both;
+    }
+
+    :global(.rail-card[data-play]) .spd__value {
+      animation: spd-show 0.25s calc(var(--spd-time) + 0.2s) both;
+    }
+  }
+
+  @keyframes spd-grow {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes spd-show {
+    from {
+      opacity: 0;
     }
   }
 </style>

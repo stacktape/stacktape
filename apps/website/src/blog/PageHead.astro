@@ -1,0 +1,85 @@
+---
+/**
+ * A page's head in the home sections' style: a Montserrat headline with one word on teal tape, and an opener under it
+ * with a soft half and a bright half. What stands beside the head on a wide screen is the slot.
+ */
+import Label from '../home/sections/infrastructure/Label.astro';
+
+type Props = {
+  /** The headline's words before and after the taped one. */
+  before?: string;
+  taped: string;
+  after?: string;
+  /** The opener's soft half, then its bright half. */
+  frame: string;
+  claim: string;
+  /** What stands beside the head is as tall as the head or taller: the two are centred on each other. */
+  centred?: boolean;
+};
+
+const { before, taped, after, frame, claim, centred = false } = Astro.props;
+---
+
+<header class:list={['page-head', centred && 'page-head--centred']}>
+  <div class="page-head__words">
+    <h1 class="page-head__title">
+      {before}
+      <Label tone="teal" tilt={-1.5} class="page-head__taped">{taped}</Label>
+      {after}
+    </h1>
+    <p class="page-head__opener">{frame} <span>{claim}</span></p>
+  </div>
+  {Astro.slots.has('default') && <div class="page-head__aside"><slot /></div>}
+</header>
+
+<style>
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 2rem clamp(2rem, 6vw, 6rem);
+  }
+
+  .page-head--centred {
+    align-items: center;
+  }
+
+  .page-head__words {
+    flex: 1 1 28rem;
+    min-inline-size: 0;
+  }
+
+  /* The logo's white words, with one of them on the page's one piece of teal tape. */
+  .page-head__title {
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 clamp(2rem, 1.35rem + 2.6vw, 3.25rem) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+  }
+
+  .page-head :global(.page-head__taped) {
+    margin-inline: -0.04em 0.06em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .page-head__opener {
+    max-inline-size: 42em;
+    margin-block-start: clamp(1rem, 1.6vw, 1.375rem);
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .page-head__opener span {
+    color: var(--brand-text);
+  }
+
+  .page-head__aside {
+    flex: none;
+    max-inline-size: 100%;
+  }
+</style>

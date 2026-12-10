@@ -1,215 +1,186 @@
 ---
-import Label from '../infrastructure/Label.astro';
-import Bars from './Bars.astro';
-import { GIT_PUSH, seconds } from './deployments';
+import Card from '../rail/Card.astro';
+import { GIT_PUSH } from './deployments';
 
 /*
- * One push, as a checklist: the command, then the project's five services, ticked where the runner built them and
- * dimmed where it left them alone. The grey label marks the fact a pipeline of one's own would not have: there is no
- * pipeline file. Beside it, the measured time from that push to live against the two platforms measured the same way.
- * The second measured push, of one service, is a line of text under the bars.
+ * One push and what it built: the command on top, then the repository with the time from the push to live, then the
+ * project's five services, ticked where the runner built them and dimmed where it left them alone. The list runs off
+ * the stage, so its last row fades out.
+ *
+ * The ticks are the picture's teal and the time its brightest thing. While the card plays, the command is typed, the
+ * changed services are built one after the other, and the seconds run up to the time.
  */
-const { push, runner, bars } = GIT_PUSH;
-const ceiling = Math.max(...bars.shown.rows.map((row) => row.seconds));
-const built = runner.services.filter(({ changed }) => changed);
-const times = (rows: typeof bars.shown.rows) => rows.map((row) => `${row.name} ${seconds(row.seconds)} s`).join(', ');
-const flowSummary = `${push.command} to ${push.repository}, with no pipeline file. The runner builds ${built.length} of ${runner.services.length} services: ${built.map(({ name }) => name).join(', ')}. The others are unchanged. ${runner.where}, ${runner.machine}. ${runner.facts}`;
-const barsSummary = `${bars.caption}. ${bars.shown.name}: ${times(bars.shown.rows)}. ${bars.condition}`;
+const { command, repository, branch, live, services } = GIT_PUSH;
+const MARKS = { built: 'M3 8.5l3.2 3.2L13 4.8', same: 'M4 8h8' };
+const built = services.filter(({ changed }) => changed);
+const summary = `${command} to ${repository}: ${built.map(({ name }) => name).join(', ')} are built, ${services
+  .filter(({ changed }) => !changed)
+  .map(({ name }) => name)
+  .join(' and ')} are unchanged. ${live.says} ${live.seconds} seconds.`;
 ---
 
-<article class="dplg" data-home-point="p2">
-  <div class="dplg__words">
-    <h3 class="home-point__title">{GIT_PUSH.title}</h3>
-    <p class="home-point__line">{GIT_PUSH.line}</p>
+<Card point="p2" title={GIT_PUSH.title} line={GIT_PUSH.line} motion={3200} fade="bottom">
+  <div class="gp rail-sheet" role="img" aria-label={summary}>
+    <p class="gp__command rail-mono"><i>$</i><span>{command}</span></p>
+    <p class="rail-sheet__bar">
+      <span><b class="rail-mono">{repository}</b> · {branch}</span>
+      <span class="gp__live">
+        <i>{live.says}</i>
+        <b><span class="rail-count" style={`--gp-seconds: ${live.seconds}`}>{live.seconds}</span> s</b>
+      </span>
+    </p>
+    <ul>
+      {
+        services.map((service, at) => (
+          <li class:list={['gp__service', !service.changed && 'gp__service--same']} style={`--gp-at: ${at}`}>
+            <svg class="rail-mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d={service.changed ? MARKS.built : MARKS.same} />
+            </svg>
+            <span class="rail-mono">{service.name}</span>
+            <small>{service.changed ? GIT_PUSH.built : GIT_PUSH.skipped}</small>
+          </li>
+        ))
+      }
+    </ul>
   </div>
-  <div class="dplg__picture">
-    <div class="dplg__run" role="img" aria-label={flowSummary}>
-      <Label tilt={1.6} class="dplg__fact">{push.fact}</Label>
-      <p class="dplg__command">
-        <span><i>$</i>{push.command}</span>
-        <small>{push.repository}</small>
-      </p>
-      <ul class="dplg__services">
-        {
-          runner.services.map((service) => (
-            <li class:list={{ 'is-built': service.changed }}>
-              {service.changed ? (
-                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
-                  <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
-                  <path d="M3 6h6" stroke="currentColor" stroke-width="1.4" />
-                </svg>
-              )}
-              <code>{service.name}</code>
-              <small>{service.changed ? runner.built : runner.skipped}</small>
-            </li>
-          ))
-        }
-      </ul>
-      <p class="dplg__runner">
-        <span>{runner.where} <code>{runner.machine}</code></span>
-        <span>{runner.facts}</span>
-      </p>
-    </div>
-    <div class="dplg__times">
-      <div role="img" aria-label={barsSummary}>
-        <p class="dpl-tag dplg__caption">{bars.caption}</p>
-        <Bars rows={bars.shown.rows} ceiling={ceiling} />
-      </div>
-      <p class="dplg__notes">
-        <span>{bars.shown.name}. {bars.condition}</span>
-        <span>{bars.also.name}: {times(bars.also.rows)}.</span>
-      </p>
-    </div>
-  </div>
-</article>
+</Card>
 
 <style>
-  /* The words on the left, the picture beside them. */
-  .dplg {
-    display: grid;
-    grid-template-columns: minmax(0, 0.38fr) minmax(0, 1fr);
-    align-items: center;
-    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+  :global(.rail-card__stage):has(.gp) {
+    --rail-fade: 2.5rem;
   }
 
-  .dplg__picture {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-    column-gap: clamp(1.5rem, 3.4cqi, 3rem);
-  }
-
-  /* The push, on the flat surface of a quiet picture. */
-  .dplg__run {
-    position: relative;
-    border: 1px solid var(--dpl-line);
-    background: var(--dpl-surface);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  .dplg :global(.dplg__fact) {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-end: -0.5rem;
-    translate: 0 -55%;
-    font-size: 0.8125rem;
-    transform-origin: 100% 50%;
-  }
-
-  .dplg__command {
+  /* The push, as it was typed: a line of a terminal sunk into the sheet's top. */
+  .gp__command {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.5rem 0.875rem;
-    border-block-end: 1px solid var(--dpl-line);
+    gap: 0.625rem;
+    padding: 0.5625rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 22%);
     color: var(--brand-text);
-    font-family: var(--dpl-mono);
-    font-variant-ligatures: none;
+    font-size: 0.8125rem;
     white-space: nowrap;
   }
 
-  .dplg__command i {
-    margin-inline-end: 0.75em;
-    color: var(--dpl-faint);
+  .gp__command i {
+    color: var(--home-faint);
     font-style: normal;
-    user-select: none;
   }
 
-  .dplg__command small {
-    color: var(--dpl-faint);
-    font-size: 1em;
+  .gp .rail-sheet__bar b {
+    color: var(--home-soft);
+    font-weight: 500;
   }
 
-  /* The project's services: what changed is built, the rest is left as it is. */
-  .dplg__services {
-    display: grid;
-    padding: 0.375rem 0.875rem;
+  /* From the push to live. */
+  .gp__live {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    color: var(--home-soft);
   }
 
-  .dplg__services li {
+  .gp__live i {
+    font-style: normal;
+  }
+
+  .gp__live b {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .gp ul {
+    padding: 0.25rem 0.875rem;
+  }
+
+  /* A service: built, or left as it was. */
+  .gp__service {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: 0.625rem;
-    padding-block: 0.0625rem;
-    color: var(--dpl-faint);
-  }
-
-  .dplg__services small {
-    font-size: 1em;
-  }
-
-  .dplg__services code {
-    font: 1em / 1.4 var(--dpl-mono);
-  }
-
-  .dplg__services .is-built {
-    color: var(--dpl-soft);
-  }
-
-  .dplg__services .is-built code {
+    gap: 0.625rem;
+    padding-block: 0.4375rem;
     color: var(--brand-text);
   }
 
-  .dplg__services .is-built svg {
-    color: var(--brand-teal);
+  .gp__service + .gp__service {
+    border-block-start: 1px solid var(--rail-hair);
   }
 
-  /* Where it was built. */
-  .dplg__runner {
-    display: grid;
-    gap: 0.0625rem;
-    padding: 0.4375rem 0.875rem 0.5rem;
-    border-block-start: 1px solid var(--dpl-line);
-    color: var(--dpl-quiet);
+  .gp__service small {
+    color: var(--home-soft);
     font-size: 0.75rem;
-    line-height: 1.45;
   }
 
-  .dplg__runner code {
-    margin-inline-start: 0.25rem;
-    color: var(--dpl-faint);
-    font: 1em var(--dpl-mono);
+  .gp__service--same,
+  .gp__service--same small {
+    color: var(--home-faint);
   }
 
-  .dplg__caption {
-    margin-block-end: 0.5rem;
+  .gp__service--same :global(.rail-mark) {
+    stroke: var(--home-faint);
   }
 
-  /* What the bars were measured on, and the other push that was measured. */
-  .dplg__notes {
-    display: grid;
-    gap: 0.125rem;
-    margin-block-start: 0.625rem;
-    color: var(--dpl-quiet);
-    font-size: 0.75rem;
-    line-height: 1.5;
-    font-variant-numeric: tabular-nums;
-  }
+  /* The command is typed, the changed services are built in turn, and the seconds run up. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .gp__command span {
+      animation: gp-type 0.55s 0.15s steps(20) both;
+    }
 
-  /* The words over the picture. */
-  @container (max-width: 66rem) {
-    .dplg {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 1.5rem;
+    :global(.rail-card[data-play]) .gp__service:not(.gp__service--same) {
+      animation: gp-build 0.3s calc(var(--gp-at) * 0.55s + 1s) both;
+    }
+
+    :global(.rail-card[data-play]) .gp__service:not(.gp__service--same) :global(.rail-mark) {
+      stroke-dasharray: 16;
+      animation: gp-tick 0.3s calc(var(--gp-at) * 0.55s + 1.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .gp__live :global(.rail-count) {
+      animation: gp-count 2s 0.75s linear both;
+    }
+
+    :global(.rail-card[data-play]) .gp__live i {
+      animation: gp-live 0.3s 2.75s both;
     }
   }
 
-  /* A phone: the push over its times. */
-  @container (max-width: 40rem) {
-    .dplg__picture {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 1.25rem;
+  @keyframes gp-type {
+    from {
+      clip-path: inset(0 100% 0 0);
     }
 
-    .dplg :global(.dplg__fact) {
-      inset-inline-end: -0.375rem;
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes gp-build {
+    from {
+      opacity: 0.3;
+    }
+  }
+
+  @keyframes gp-tick {
+    from {
+      stroke-dashoffset: 16;
+    }
+  }
+
+  @keyframes gp-count {
+    from {
+      --rail-count: 0;
+    }
+
+    to {
+      --rail-count: var(--gp-seconds);
+    }
+  }
+
+  @keyframes gp-live {
+    from {
+      opacity: 0;
     }
   }
 </style>

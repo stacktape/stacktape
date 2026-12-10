@@ -1,0 +1,179 @@
+---
+import Card from '../rail/Card.astro';
+import { TRACES } from './data';
+
+/*
+ * One request as its trace, the way a trace is always drawn: a row for each span, placed on the request's time from
+ * left to right and as long as it took. The query that takes most of the request is the picture's teal, and its time
+ * the brightest number. The trace runs off the stage.
+ *
+ * While the card plays, the request happens: every span is drawn when it started and for as long as it ran.
+ */
+const { spans, total, unit } = TRACES;
+const [request] = spans;
+/** How long the whole request takes while the card plays, in seconds. */
+const PLAYS_FOR = 1.9;
+const summary = `${TRACES.kind} of ${request.does}, ${total} ${unit}: ${spans
+  .slice(1)
+  .map(({ service, does, from, to }) => `${service} ${does} ${to - from} ${unit}`)
+  .join(', ')}.`;
+---
+
+<Card point="a1" title={TRACES.title} line={TRACES.line} motion={2600} fade="bottom">
+  <div class="tr rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <span>{TRACES.kind} · <b class="rail-mono">{request.does}</b></span>
+      <span>{total} {unit}</span>
+    </p>
+    <ol>
+      {
+        spans.map((span) => (
+          <li
+            class:list={['tr__span', span.slow && 'tr__span--slow']}
+            style={`--tr-from: ${span.from / total}; --tr-to: ${span.to / total}; --tr-plays: ${PLAYS_FOR}s`}
+          >
+            <span class="tr__what">
+              <b class="rail-mono">{span.service}</b>
+              <small class="rail-mono">{span.does}</small>
+            </span>
+            <span class="tr__time">
+              <i />
+              <span>
+                {span.to - span.from} {unit}
+              </span>
+            </span>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.tr) {
+    --rail-fade: 2.25rem;
+  }
+
+  .tr .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .tr ol {
+    padding: 0.25rem 0.875rem 1.25rem;
+  }
+
+  /* A span: what ran, then its bar on the request's time. */
+  .tr__span {
+    display: grid;
+    grid-template-columns: 6.25rem minmax(0, 1fr);
+    align-items: center;
+    padding-block: 0.4375rem;
+  }
+
+  .tr__span + .tr__span {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .tr__what {
+    display: grid;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .tr__what b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .tr__what small {
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+  }
+
+  /* The request's time, from its start on the left to its end on the right. */
+  .tr__time {
+    position: relative;
+    block-size: 1.375rem;
+    background: linear-gradient(var(--rail-hair), var(--rail-hair)) 0 50% / 100% 1px no-repeat;
+  }
+
+  .tr__time i {
+    position: absolute;
+    inset-block: 0.3125rem;
+    inset-inline-start: calc(var(--tr-from) * 100%);
+    inline-size: max(3px, (var(--tr-to) - var(--tr-from)) * 100%);
+    background: #4a5454;
+    transform-origin: 0 50%;
+  }
+
+  /* A span's time stands after its bar, or inside the end of a bar that leaves no room after it. */
+  .tr__time span {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--tr-to) * 100% + 0.4375rem);
+    display: flex;
+    align-items: center;
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+
+  /* A time beside its bar covers the row's line under it. */
+  .tr__span:not(.tr__span--slow) .tr__time span {
+    box-shadow: 0 0 0 0.25rem var(--rail-sheet);
+    background: var(--rail-sheet);
+    block-size: 1rem;
+    inset-block: 0.1875rem;
+  }
+
+  .tr__span:first-child .tr__time span {
+    display: none;
+  }
+
+  .tr__span:last-child .tr__time span {
+    inset-inline: auto calc(100% - var(--tr-from) * 100% + 0.4375rem);
+  }
+
+  /* The slow one. */
+  .tr__span--slow .tr__time i {
+    background: #1f8f8f;
+  }
+
+  .tr__span--slow .tr__time span {
+    inset-inline: auto calc(100% - var(--tr-to) * 100% + 0.4375rem);
+    color: var(--brand-text);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  /* A phone: a narrower column of names. */
+  @container rail-stage (max-width: 19.5rem) {
+    .tr__span {
+      grid-template-columns: 5.5rem minmax(0, 1fr);
+    }
+  }
+
+  /* The request happens: every span is drawn when it started, for as long as it ran. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .tr__time i {
+      animation: tr-run calc((var(--tr-to) - var(--tr-from)) * var(--tr-plays)) calc(var(--tr-from) * var(--tr-plays) + 0.2s) linear both;
+    }
+
+    :global(.rail-card[data-play]) .tr__time span {
+      animation: tr-say 0.25s calc(var(--tr-to) * var(--tr-plays) + 0.2s) both;
+    }
+  }
+
+  @keyframes tr-run {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes tr-say {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

@@ -1,16 +1,15 @@
 ---
 /**
- * A blog post: the plain page's reading column with the post's date and author, an "On this page" list for long
- * posts, previous and next links inside a series, and the post's own Open Graph image. MDX and legacy HTML posts both
- * render through it.
+ * A blog post: a reading column in the page's centre with the title block over it, the way back to the index beside
+ * the title, an "On this page" list beside long posts, and the previous and next post at the end. MDX and legacy HTML
+ * posts both render through it. `post-body.css` sets the post's own text.
  */
 import type { MarkdownHeading } from 'astro';
-import Tape from '../brand/Tape.astro';
-import PlainPage from '../components/PlainPage.astro';
+import Label from '../home/sections/infrastructure/Label.astro';
 import type { AuthorKey } from './authors.ts';
-import { authorName, formatDate } from './posts.ts';
-
-type Link = { href: string; title: string };
+import './post-body.css';
+import { authorName, formatDate, type PostLink } from './posts.ts';
+import SitePage from './SitePage.astro';
 
 type Props = {
   slug: string;
@@ -18,12 +17,12 @@ type Props = {
   description: string;
   date: Date;
   author: AuthorKey;
-  /** What sits next to "Blog" above the title: the series day or the release. */
+  /** What stands above the title: the series day or the release. */
   label?: string;
   draft?: boolean;
   headings?: MarkdownHeading[];
-  previous?: Link;
-  next?: Link;
+  previous?: PostLink;
+  next?: PostLink;
 };
 
 const { slug, title, description, date, author, label, draft = false, headings = [], previous, next } = Astro.props;
@@ -32,48 +31,55 @@ const toc = headings.filter((heading) => heading.depth === 2);
 const showToc = toc.length >= 4;
 ---
 
-<PlainPage
-  reading
-  {title}
-  {description}
-  lead={description}
-  noindex={draft}
-  image={`/blog/${slug}/og.png`}
-  imageAlt={title}
->
+<SitePage {title} {description} noindex={draft} image={`/blog/${slug}/og.png`} imageAlt={title}>
   <link slot="head" rel="alternate" type="application/rss+xml" title="Stacktape blog" href="/blog/rss.xml" />
-  <p slot="eyebrow" class="post-crumbs">
-    <a href="/blog">Blog</a>
-    {label && <span>{label}</span>}
-    {draft && <Tape tone="gray">Draft</Tape>}
-  </p>
+  <article class="post site-frame">
+    <a class="post-back" href="/blog">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+        <path d="M13 8H3.5M7.5 4l-4 4 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"></path>
+      </svg>
+      All posts
+    </a>
 
-  <p class="post-meta">
-    <time datetime={date.toISOString().slice(0, 10)}>{formatDate(date)}</time>
-    <span aria-hidden="true">·</span>
-    <span>{authorName(author)}</span>
-  </p>
+    <header class="post-head">
+      {
+        (label || draft) && (
+          <p class="post-head__labels">
+            {label && (
+              <Label tone="teal" tilt={-1.5}>
+                {label}
+              </Label>
+            )}
+            {draft && <Label tone="grey">Draft</Label>}
+          </p>
+        )
+      }
+      <h1 class="post-head__title">{title}</h1>
+      <p class="post-head__lead">{description}</p>
+      <p class="post-head__meta">
+        <time datetime={date.toISOString().slice(0, 10)}>{formatDate(date)}</time>
+        <span>{authorName(author)}</span>
+      </p>
+    </header>
 
-  {
-    showToc && (
-      <details class="post-toc post-toc--inline">
-        <summary>On this page</summary>
-        <ol>
-          {toc.map((heading) => (
-            <li>
-              <a href={`#${heading.slug}`}>{heading.text}</a>
-            </li>
-          ))}
-        </ol>
-      </details>
-    )
-  }
-
-  <div class="post">
     {
       showToc && (
-        <aside class="post-toc post-toc--rail" aria-label="On this page">
-          <nav>
+        <details class="post-toc post-toc--inline">
+          <summary>On this page</summary>
+          <ol>
+            {toc.map((heading) => (
+              <li>
+                <a href={`#${heading.slug}`}>{heading.text}</a>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )
+    }
+    {
+      showToc && (
+        <aside class="post-toc post-toc--rail">
+          <nav aria-label="On this page" data-post-toc>
             <p class="post-toc__title">On this page</p>
             <ol>
               {toc.map((heading) => (
@@ -86,32 +92,34 @@ const showToc = toc.length >= 4;
         </aside>
       )
     }
-    <article class="post-body">
+
+    <div class="post-body">
       <slot />
-    </article>
-  </div>
+    </div>
 
-  {
-    (previous || next) && (
-      <nav class="post-series" aria-label="Series">
-        {previous && (
-          <a class="post-series__link" href={previous.href} rel="prev">
-            <span class="post-series__dir">Previous</span>
-            <span>{previous.title}</span>
-          </a>
-        )}
-        {next && (
-          <a class="post-series__link post-series__link--next" href={next.href} rel="next">
-            <span class="post-series__dir">Next</span>
-            <span>{next.title}</span>
-          </a>
-        )}
-      </nav>
-    )
-  }
-
-  <p class="post-back"><a href="/blog">Back to the blog</a></p>
-</PlainPage>
+    <footer class="post-end">
+      {
+        (previous || next) && (
+          <nav class="post-end__posts" aria-label="More posts">
+            {previous && (
+              <a class="post-end__post" href={previous.href} rel="prev">
+                <span class="post-end__dir">Previous post</span>
+                <span class="post-end__title">{previous.title}</span>
+              </a>
+            )}
+            {next && (
+              <a class="post-end__post post-end__post--next" href={next.href} rel="next">
+                <span class="post-end__dir">Next post</span>
+                <span class="post-end__title">{next.title}</span>
+              </a>
+            )}
+          </nav>
+        )
+      }
+      <a class="page-link" href="/blog">All posts</a>
+    </footer>
+  </article>
+</SitePage>
 
 <script>
   import { COPY_ICON, copyCommand } from '../brand/copy-command.ts';
@@ -145,83 +153,165 @@ const showToc = toc.length >= 4;
       }, result.duration);
     });
   }
+
+  /** The list beside the post marks the section being read: the last heading that has passed the top of the window. */
+  const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-post-toc] a')];
+  const sections = tocLinks.map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))));
+  const markSection = () => {
+    const line = window.innerHeight * 0.3;
+    const current = sections.findLastIndex((section) => section && section.getBoundingClientRect().top <= line);
+    tocLinks.forEach((link, index) => link.toggleAttribute('data-current', index === current));
+  };
+  if (tocLinks.length) {
+    document.addEventListener('scroll', markSection, { passive: true });
+    markSection();
+  }
 </script>
 
 <style>
-  .post-crumbs {
-    display: flex;
-    flex-wrap: wrap;
+  /* One reading column in the middle of the frame. The way back and the section list take the room beside it. */
+  .post {
+    --post-column: 40rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--post-column)) minmax(0, 1fr);
+    column-gap: clamp(1.5rem, 4vw, 4rem);
+    padding-block: var(--page-pad-start) var(--page-pad-end);
+  }
+
+  .post-head,
+  .post-toc--inline,
+  .post-body,
+  .post-end {
+    grid-column: 2;
+  }
+
+  /* The way back to the index, at the frame's left edge on the title's first line. */
+  .post-back {
+    display: inline-flex;
+    grid-area: 1 / 1;
     align-items: center;
-    gap: var(--brand-space-2) var(--brand-space-3);
-    margin: 0;
-    color: var(--brand-muted);
-    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
-  }
-
-  .post-crumbs a {
-    color: var(--brand-teal);
+    align-self: start;
+    justify-self: start;
+    gap: 0.5rem;
+    min-block-size: 1.75rem;
+    color: var(--home-quiet);
+    font: 600 0.875rem / 1 var(--brand-font-heading);
     text-decoration: none;
+    transition: color 0.2s;
   }
 
-  .post-crumbs a:hover {
+  .post-back:hover {
     color: var(--brand-text);
   }
 
-  .post-crumbs > span:not(.tape)::before {
-    margin-inline-end: var(--brand-space-3);
-    color: var(--brand-subtle);
-    font-weight: var(--brand-weight-body);
-    content: '/';
+  .post-head {
+    grid-row: 1;
   }
 
-  .post-meta {
+  .post-head__labels {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--brand-space-2);
-    margin: calc(-1 * var(--brand-space-2)) 0 var(--brand-space-6);
-    padding-block-end: var(--brand-space-5);
-    border-block-end: 1px solid var(--brand-border);
-    color: var(--brand-subtle);
-    font-size: var(--brand-type-sm);
+    align-items: center;
+    gap: 0.5rem 0.875rem;
+    margin-block-end: 1.375rem;
+    font-size: 0.9375rem;
   }
 
-  .post {
-    position: relative;
+  .post-head__title {
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 clamp(1.875rem, 1.3rem + 2.3vw, 2.875rem) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .post-head__lead {
+    margin-block-start: clamp(1rem, 1.8vw, 1.375rem);
+    color: var(--home-soft);
+    font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .post-head__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    margin-block-start: clamp(1.5rem, 2.6vw, 2rem);
+    padding-block-end: clamp(1.5rem, 2.6vw, 2rem);
+    border-block-end: 1px solid var(--home-line);
+    color: var(--home-quiet);
+    font-size: 0.875rem;
+  }
+
+  .post-head__meta time {
+    color: var(--home-soft);
+  }
+
+  .post-body {
+    grid-row: 3;
+    min-inline-size: 0;
+    margin-block-start: clamp(2rem, 3.4vw, 2.75rem);
   }
 
   /* ── On this page ─────────────────────────────────────────────────────────────────────────── */
 
-  .post-toc ol {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
   .post-toc a {
     display: block;
-    padding-block: var(--brand-space-1);
-    color: var(--brand-muted);
-    font-size: var(--brand-type-sm);
+    color: var(--home-quiet);
+    font-size: 0.875rem;
     line-height: 1.4;
     text-decoration: none;
+    transition: color 0.2s;
   }
 
   .post-toc a:hover {
     color: var(--brand-text);
   }
 
+  /* Beside the column on wide screens: as tall as the post's text, so the list stays while the post scrolls. */
+  .post-toc--rail {
+    display: none;
+    grid-area: 3 / 3;
+    justify-self: end;
+    inline-size: min(100%, 14rem);
+    margin-block-start: clamp(2rem, 3.4vw, 2.75rem);
+  }
+
+  .post-toc--rail nav {
+    position: sticky;
+    inset-block-start: 6.5rem;
+  }
+
+  .post-toc__title {
+    margin-block-end: 0.75rem;
+    color: var(--home-quiet);
+    font: 600 0.8125rem / 1.3 var(--brand-font-heading);
+  }
+
+  .post-toc--rail a {
+    padding: 0.375rem 0 0.375rem 0.875rem;
+    border-inline-start: 1px solid var(--home-line);
+  }
+
+  .post-toc--rail a[data-current] {
+    border-inline-start-color: var(--brand-text);
+    color: var(--brand-text);
+  }
+
+  /* Under the title on narrower screens: closed, with the grey plus the post's collapsed lists have. */
   .post-toc--inline {
-    margin-block: calc(-1 * var(--brand-space-3)) var(--brand-space-6);
-    border-block-end: 1px solid var(--brand-border);
+    grid-row: 2;
+    border-block-end: 1px solid var(--home-line);
   }
 
   .post-toc--inline summary {
     display: flex;
     align-items: center;
-    gap: var(--brand-space-3);
-    padding-block: 0 var(--brand-space-4);
+    justify-content: space-between;
+    min-block-size: 3.25rem;
     color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+    font: 600 0.9375rem / 1.3 var(--brand-font-heading);
     list-style: none;
     cursor: pointer;
   }
@@ -230,48 +320,74 @@ const showToc = toc.length >= 4;
     display: none;
   }
 
-  /* The same chevron as the collapsed lists in the post. */
-  .post-toc--inline summary::before {
-    width: 0.45em;
-    height: 0.45em;
-    margin-inline: 0.1em 0.15em;
-    border-right: 1.5px solid var(--brand-teal);
-    border-bottom: 1.5px solid var(--brand-teal);
-    transform: rotate(-45deg);
-    content: '';
+  .post-toc--inline summary::after {
+    color: var(--home-quiet);
+    font: 500 1.125rem / 1 var(--home-mono);
+    content: '+';
   }
 
-  .post-toc--inline[open] summary::before {
-    transform: rotate(45deg);
+  .post-toc--inline[open] summary::after {
+    content: '−';
   }
 
   .post-toc--inline ol {
-    padding-block-end: var(--brand-space-4);
+    padding-block-end: 1rem;
   }
 
-  /* Beside the column on wide screens: as tall as the post, so the list can stick while the post scrolls. */
-  .post-toc--rail {
-    display: none;
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: calc(100% + var(--brand-space-8));
-    width: 13rem;
+  .post-toc--inline a {
+    padding-block: 0.4375rem;
   }
 
-  .post-toc--rail nav {
-    position: sticky;
-    top: var(--brand-space-6);
-    padding-inline-start: var(--brand-space-4);
-    border-inline-start: 1px solid var(--brand-border);
+  /* ── The end: the previous and next post, and the way back ────────────────────────────────── */
+
+  .post-end {
+    grid-row: 4;
+    margin-block-start: clamp(3.5rem, 7vw, 5.5rem);
+    padding-block-start: clamp(1.75rem, 3vw, 2.5rem);
+    border-block-start: 1px solid var(--home-line);
+    font-size: 0.9375rem;
   }
 
-  .post-toc__title {
-    margin: 0 0 var(--brand-space-2);
+  .post-end__posts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-block-end: 1.75rem;
+  }
+
+  .post-end__post {
+    display: grid;
+    align-content: start;
+    gap: 0.5rem;
+    padding: 1.125rem 1.25rem 1.25rem;
+    border: 1px solid var(--page-card-border);
+    background: var(--page-card);
+    text-decoration: none;
+    transition: border-color 0.25s;
+  }
+
+  .post-end__post:hover {
+    border-color: var(--page-lit);
+  }
+
+  .post-end__post--next {
+    grid-column: 2;
+    text-align: end;
+  }
+
+  .post-end__dir {
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+  }
+
+  .post-end__title {
     color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+    font: 600 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
 
-  @media (min-width: 84rem) {
+  @media (min-width: 80rem) {
     .post-toc--rail {
       display: block;
     }
@@ -281,345 +397,41 @@ const showToc = toc.length >= 4;
     }
   }
 
-  /* ── Series and the way back ──────────────────────────────────────────────────────────────── */
+  /* No room beside the column: the way back stands over the title. */
+  @media (max-width: 68rem) {
+    .post {
+      column-gap: 0;
+    }
 
-  .post-series {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: var(--brand-space-4);
-    margin-block-start: var(--brand-space-8);
-  }
+    .post-back {
+      grid-area: auto / 2;
+      margin-block-end: 1.75rem;
+    }
 
-  .post-series__link {
-    display: grid;
-    gap: var(--brand-space-1);
-    padding: var(--brand-space-4) var(--brand-space-5);
-    border: 1px solid var(--brand-border);
-    color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-base) / 1.4 var(--brand-font-heading);
-    text-decoration: none;
-  }
-
-  .post-series__link:hover {
-    background: var(--brand-surface);
-  }
-
-  .post-series__link--next {
-    grid-column: -2;
-    text-align: end;
-  }
-
-  .post-series__dir {
-    color: var(--brand-subtle);
-    font: var(--brand-weight-body) var(--brand-type-sm) / 1.4 var(--brand-font-body);
-  }
-
-  .post-back {
-    margin-block: var(--brand-space-7) 0;
-    font-size: var(--brand-type-sm);
-  }
-
-  .post-series + .post-back {
-    margin-block-start: var(--brand-space-5);
-  }
-
-  /* ── The post's text ──────────────────────────────────────────────────────────────────────── */
-
-  .post-body {
-    font-size: 1.0625rem;
-    line-height: 1.7;
-  }
-
-  .post-body :global(:where(p, ul, ol, blockquote)) {
-    margin-block-end: var(--brand-space-5);
-  }
-
-  .post-body :global(:where(h2, h3)) {
-    position: relative;
-  }
-
-  .post-body :global(:where(h2)) {
-    margin-block: var(--brand-space-8) var(--brand-space-4);
-    font-size: 1.625rem;
-    line-height: 1.2;
-  }
-
-  .post-body :global(:where(h3)) {
-    margin-block: var(--brand-space-6) var(--brand-space-3);
-    font-size: 1.1875rem;
-    line-height: 1.3;
-  }
-
-  .post-body > :global(:first-child) {
-    margin-block-start: 0;
-  }
-
-  .post-body :global(.post-heading__anchor) {
-    margin-inline-start: 0.35em;
-    color: var(--brand-subtle);
-    font-weight: var(--brand-weight-body);
-    text-decoration: none;
-    opacity: 0;
-  }
-
-  .post-body :global(.post-heading:hover .post-heading__anchor),
-  .post-body :global(.post-heading__anchor:focus-visible) {
-    opacity: 1;
-  }
-
-  .post-body :global(.post-heading__anchor:hover) {
-    color: var(--brand-teal);
-  }
-
-  @media (hover: none) {
-    .post-body :global(.post-heading__anchor) {
-      display: none;
+    .post-head,
+    .post-toc--inline,
+    .post-body,
+    .post-end {
+      grid-row: auto;
     }
   }
 
-  .post-body :global(:where(strong)) {
-    color: var(--brand-text);
-    font-weight: var(--brand-weight-label);
-  }
+  @media (max-width: 36rem) {
+    .post-end__posts {
+      grid-template-columns: minmax(0, 1fr);
+    }
 
-  .post-body :global(:where(li) > :where(p)) {
-    margin-block-end: var(--brand-space-2);
-  }
-
-  .post-body :global(:where(blockquote)) {
-    margin-inline: 0;
-    padding-inline-start: var(--brand-space-5);
-    border-inline-start: 2px solid var(--brand-border);
-  }
-
-  .post-body :global(:where(hr)) {
-    margin-block: var(--brand-space-7);
-    border: 0;
-    border-block-start: 1px solid var(--brand-border);
-  }
-
-  .post-body :global(:where(img)) {
-    display: block;
-    height: auto;
-    margin-inline: auto;
-  }
-
-  /* Inline code: a quiet well, never across a line break mid-identifier. */
-  .post-body :global(:where(:not(pre) > code)) {
-    padding: 0.1em 0.35em;
-    background: var(--brand-surface);
-    font-size: 0.86em;
-    overflow-wrap: anywhere;
-  }
-
-  /* ── Code blocks (src/blog/shiki.ts draws them) ───────────────────────────────────────────── */
-
-  .post-body :global(.code) {
-    margin-block: var(--brand-space-5);
-    border: 1px solid var(--brand-border);
-    background: var(--brand-inset);
-  }
-
-  .post-body :global(.code__bar) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--brand-space-3);
-    min-height: 2.5rem;
-    padding-inline: var(--brand-space-4) var(--brand-space-1);
-    border-block-end: 1px solid var(--brand-border);
-  }
-
-  .post-body :global(.code__title) {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--brand-subtle);
-    font: var(--brand-weight-label) var(--brand-type-xs) / 1.3 var(--brand-font-heading);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .post-body :global(.code__title--file) {
-    color: var(--brand-muted);
-    font: var(--brand-weight-body) var(--brand-type-xs) / 1.3 var(--brand-font-mono);
-  }
-
-  .post-body :global(.code__copy) {
-    display: inline-grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--brand-subtle);
-    cursor: pointer;
-  }
-
-  .post-body :global(.code__copy:hover) {
-    color: var(--brand-text);
-  }
-
-  .post-body :global(.code pre) {
-    margin: 0;
-    padding: var(--brand-space-4) 0;
-    background: transparent !important;
-    font-size: 0.8125rem;
-    line-height: 1.7;
-  }
-
-  .post-body :global(.code pre code) {
-    display: grid;
-    min-width: max-content;
-    font-size: inherit;
-  }
-
-  .post-body :global(.code .line) {
-    min-height: 1.7em;
-    padding-inline: var(--brand-space-4);
-    border-inline-start: 2px solid transparent;
-  }
-
-  .post-body :global(.code .line.highlighted) {
-    border-inline-start-color: var(--brand-teal);
-    background: rgb(54 190 190 / 9%);
-  }
-
-  .post-body :global(.code .line.diff.add) {
-    border-inline-start-color: #3fb27f;
-    background: rgb(63 178 127 / 11%);
-  }
-
-  .post-body :global(.code .line.diff.remove) {
-    border-inline-start-color: #eb6161;
-    background: rgb(235 97 97 / 10%);
-  }
-
-  .post-body :global(.code .line.diff.remove > span) {
-    opacity: 0.75;
-  }
-
-  /* Notation diffs mark the line itself; draw the sign so the colour is not the only cue. */
-  .post-body :global(.code pre.has-diff .line::before) {
-    display: inline-block;
-    width: 1.5ch;
-    margin-inline-start: -0.5ch;
-    color: var(--brand-subtle);
-    content: ' ';
-    user-select: none;
-  }
-
-  .post-body :global(.code pre.has-diff .line.diff.add::before) {
-    color: #3fb27f;
-    content: '+';
-  }
-
-  .post-body :global(.code pre.has-diff .line.diff.remove::before) {
-    color: #eb6161;
-    content: '-';
-  }
-
-  /* Terminal output is text the reader does not type: one quiet colour instead of shell highlighting. */
-  .post-body :global(.code .line.output),
-  .post-body :global(.code .line.output span) {
-    color: var(--brand-subtle) !important;
-  }
-
-  /* ── Tables and collapsed lists ───────────────────────────────────────────────────────────── */
-
-  .post-body :global(.post-table) {
-    margin-block: var(--brand-space-5);
-    overflow-x: auto;
-  }
-
-  .post-body :global(.post-table table) {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--brand-type-sm);
-    line-height: 1.5;
-  }
-
-  .post-body :global(.post-table :where(th, td)) {
-    padding: var(--brand-space-3) var(--brand-space-4) var(--brand-space-3) 0;
-    border-block-end: 1px solid var(--brand-border);
-    text-align: start;
-    vertical-align: top;
-  }
-
-  .post-body :global(.post-table th) {
-    border-block-end-color: var(--brand-subtle);
-    color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-xs) / 1.4 var(--brand-font-heading);
-    white-space: nowrap;
-  }
-
-  .post-body :global(.post-table td) {
-    color: var(--brand-muted);
-  }
-
-  .post-body :global(.post-table :where(th, td):last-child) {
-    padding-inline-end: 0;
-  }
-
-  .post-body :global(.post-table td code) {
-    overflow-wrap: normal;
-    white-space: nowrap;
-  }
-
-  .post-body :global(:where(details)) {
-    margin-block: var(--brand-space-5);
-    border-block: 1px solid var(--brand-border);
-  }
-
-  .post-body :global(:where(details) > summary) {
-    display: flex;
-    align-items: center;
-    gap: var(--brand-space-3);
-    padding-block: var(--brand-space-4);
-    color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-base) / 1.4 var(--brand-font-heading);
-    list-style: none;
-    cursor: pointer;
-  }
-
-  .post-body :global(:where(details) > summary::-webkit-details-marker) {
-    display: none;
-  }
-
-  .post-body :global(:where(details) > summary::before) {
-    flex: none;
-    width: 0.45em;
-    height: 0.45em;
-    margin-inline: 0.1em 0.15em;
-    border-right: 1.5px solid var(--brand-teal);
-    border-bottom: 1.5px solid var(--brand-teal);
-    transform: rotate(-45deg);
-    transition: transform 120ms ease;
-    content: '';
-  }
-
-  .post-body :global(:where(details[open]) > summary::before) {
-    transform: rotate(45deg);
-  }
-
-  .post-body :global(:where(details) > :not(summary)) {
-    margin-block-end: var(--brand-space-4);
+    .post-end__post--next {
+      grid-column: auto;
+      text-align: start;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .post-body :global(:where(details) > summary::before) {
+    .post-back,
+    .post-toc a,
+    .post-end__post {
       transition: none;
-    }
-  }
-
-  @media (max-width: 40rem) {
-    .post-body {
-      font-size: 1rem;
-    }
-
-    .post-body :global(:where(h2)) {
-      margin-block-start: var(--brand-space-7);
-      font-size: 1.375rem;
     }
   }
 </style>

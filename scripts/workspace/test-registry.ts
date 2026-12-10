@@ -3840,7 +3840,7 @@ export const lanes: readonly Lane[] = [
     command: ['pnpm', '--filter', '@stacktape/website', 'test'],
     level: 'process',
     tier: 'change',
-    tests: ['apps/website/tests/site-release.test.ts'],
+    tests: ['apps/website/tests/site-release.test.ts', 'apps/website/tests/pricing-fee.test.ts'],
     requires: [],
     release: 'every-candidate',
     proves: 'The release build and CDN preserve legacy addresses and exclude review pages.',
@@ -6133,7 +6133,7 @@ export const slices: readonly Slice[] = [
     status: 'active',
     journeys: ['J12'],
     paths: ['apps/website/**'],
-    tests: ['apps/website/tests/site-release.test.ts'],
+    tests: ['apps/website/tests/site-release.test.ts', 'apps/website/tests/pricing-fee.test.ts'],
     lanes: ['website', 'website-2', 'website-release']
   },
   {

@@ -2,21 +2,25 @@
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
 import '../section.css';
+import Rail from '../rail/Rail.astro';
 import GitPush from './GitPush.astro';
 import Migration from './Migration.astro';
 import Previews from './Previews.astro';
+import Resize from './Resize.astro';
+import Rollback from './Rollback.astro';
 import Speed from './Speed.astro';
 import { HEADLINE, OPENER } from './deployments';
 
 /*
- * The home page's section on deployments, in the language of the label hero: a quiet dark page and the logo's tape.
- * Its sizes come from the page's shared scale (`sections/scale.css`). Teal tape appears once, on the claim in the
- * headline; a point has at most one piece of grey tape, on the fact that matters most in its picture. Every word and
- * number is in `deployments.ts`.
+ * The home page's section on deployments, in the language of the label hero and at the sections' shared scale
+ * (`scale.css`). Every word and number is in `deployments.ts`.
  *
- * One thing is loud: Stacktape's own time in the lead chart. Four pictures, each of its own kind: two bar charts of
- * the measured deploy times, a push as the list of services it built, the comments Stacktape leaves on a pull request,
- * and the stage's two releases while a migration fails.
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a benchmark's bars, a push and what it built, a pull request's
+ * conversation, a failed task's output, a list of releases, and one timeline done two ways.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: Stacktape's own time,
+ * a service that was built, an hour awake, the version that keeps serving, the release that is live, a short pause.
  */
 ---
 
@@ -29,50 +33,26 @@ import { HEADLINE, OPENER } from './deployments';
       </h2>
       <p class="dpl__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <div class="dpl__points">
-      <Speed />
-      <GitPush />
-      <div class="dpl__pair">
-        <Previews />
-        <Migration />
-      </div>
-    </div>
   </div>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`}>
+    <Speed />
+    <GitPush />
+    <Previews />
+    <Migration />
+    <Rollback />
+    <Resize />
+  </Rail>
 </section>
 
-<style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
-  .dpl {
-    --dpl-gutter: var(--home-gutter);
-    --dpl-font: var(--home-font);
-    --dpl-mono: var(--home-mono);
-    --dpl-soft: var(--home-soft);
-    --dpl-quiet: var(--home-quiet);
-    --dpl-faint: var(--home-faint);
-    --dpl-line: var(--home-line);
-    --dpl-surface: var(--home-surface);
-    --dpl-well: var(--home-well);
-    /* Every other tool's bar, and what failed. Teal is Stacktape's own. */
-    --dpl-other: #3a4343;
-    --dpl-fail: var(--home-bad);
-    --home-point-measure: 36em;
-    border-block-start: 1px solid var(--dpl-line);
-  }
-
-  /* A quiet name over a picture or over a part of one. */
-  .dpl .dpl-tag {
-    color: var(--dpl-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-</style>
-
 <style>
-  .dpl__frame {
-    container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--dpl-gutter));
-    margin-inline: auto;
+  .dpl {
     padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .dpl__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
   }
 
   /* The logo's white words, with the claim on the section's one piece of teal tape. */
@@ -93,7 +73,7 @@ import { HEADLINE, OPENER } from './deployments';
   .dpl__opener {
     max-inline-size: 40em;
     margin-block-start: 0.875rem;
-    color: var(--dpl-soft);
+    color: var(--home-soft);
     font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
@@ -105,25 +85,5 @@ import { HEADLINE, OPENER } from './deployments';
 
   .dpl__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  .dpl__points {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--home-point-gap);
-  }
-
-  /* The pull request and the releases share a row. */
-  .dpl__pair {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: clamp(2.5rem, 6cqi, 5.5rem);
-  }
-
-  @container (max-width: 60rem) {
-    .dpl__pair {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: var(--home-point-gap);
-    }
   }
 </style>

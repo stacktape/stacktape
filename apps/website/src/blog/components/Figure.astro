@@ -20,8 +20,8 @@ type Props = {
 const { src, caption, alt = caption, framed = false } = Astro.props;
 if (!src || typeof src !== 'object') throw new Error('Figure needs `src`: an image imported from the post folder.');
 if (!caption?.trim()) throw new Error(`Figure ${src.src} needs a caption.`);
-// The reading column is 43rem (688 px); a framed image loses its 1 px edges.
-const sizes = '(min-width: 46rem) 688px, calc(100vw - 2rem)';
+// A figure is as wide as the post's boxes: the 40rem column and its bleed, 682 px. A framed image loses its 1 px edges.
+const sizes = '(min-width: 46rem) 682px, calc(100vw - 2rem)';
 const widths = [390, 688, 1032, 1376].filter((width) => width <= src.width);
 ---
 
@@ -34,7 +34,7 @@ const widths = [390, 688, 1032, 1376].filter((width) => width <= src.width);
 
 <style>
   .figure {
-    margin: var(--brand-space-6) 0;
+    margin: 2.25rem 0;
   }
 
   .figure__media :global(img) {
@@ -43,18 +43,11 @@ const widths = [390, 688, 1032, 1376].filter((width) => width <= src.width);
     height: auto;
   }
 
-  /* A window's edge: a hairline, the page colour and the site's shadow. */
+  /* A window's edge: a hairline, the page colour and the sheet's shadow. */
   .figure__media--framed {
     overflow: hidden;
-    border: 1px solid var(--brand-border);
+    border: 1px solid var(--page-sheet-border);
     background: var(--brand-page);
-    box-shadow: var(--brand-shadow);
-  }
-
-  figcaption {
-    margin-block-start: var(--brand-space-3);
-    color: var(--brand-subtle);
-    font-size: var(--brand-type-sm);
-    line-height: 1.5;
+    box-shadow: var(--page-sheet-shadow);
   }
 </style>

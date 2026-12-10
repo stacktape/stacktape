@@ -1,89 +1,423 @@
 ---
-import { formatDate, getListedPosts } from '../../blog/posts.ts';
-import PlainPage from '../../components/PlainPage.astro';
+/**
+ * The blog's index. The newest post leads on a card, with its sections on a sheet beside its words; every earlier post
+ * is a row under it, newest first. MDX posts and the legacy posts are listed together; drafts are reachable by URL but
+ * not listed.
+ */
+import { render } from 'astro:content';
+import PageHead from '../../blog/PageHead.astro';
+import { authorName, formatDate, getBlogPosts, getListedPosts } from '../../blog/posts.ts';
+import SitePage from '../../blog/SitePage.astro';
+import Label from '../../home/sections/infrastructure/Label.astro';
 
-/** MDX posts and the legacy posts together, newest first. Drafts are reachable by URL but not listed. */
-const POSTS = (await getListedPosts()).map(({ slug, title, date }) => ({
-  href: `/blog/${slug}`,
+const [newest, ...earlier] = (await getListedPosts()).map(({ slug, title, description, date, author, label }) => ({
+  slug,
   title,
-  date: formatDate(date),
-  datetime: date.toISOString().slice(0, 10)
+  description,
+  label,
+  href: `/blog/${slug}`,
+  day: formatDate(date),
+  datetime: date.toISOString().slice(0, 10),
+  by: authorName(author)
 }));
+/** The lead post's sections, where it is an MDX post: the legacy HTML posts have no anchors to link to. */
+const entry = newest && (await getBlogPosts()).find((post) => post.id === newest.slug);
+const sections = entry ? (await render(entry)).headings.filter((heading) => heading.depth === 2) : [];
+const FOLLOW = [
+  { label: 'RSS feed', href: '/blog/rss.xml' },
+  { label: 'CLI release notes on GitHub', href: 'https://github.com/stacktape/stacktape/releases' }
+];
 ---
 
-<PlainPage
-  title="Blog"
-  description="Writing from the Stacktape team about deploying to AWS."
-  lead="Writing from the Stacktape team about deploying and running applications on AWS."
->
+<SitePage title="Blog" description="Writing from the Stacktape team about deploying to AWS.">
   <link slot="head" rel="alternate" type="application/rss+xml" title="Stacktape blog" href="/blog/rss.xml" />
-  <ul class="posts">
+  <div class="bx site-frame">
+    <PageHead
+      before="The Stacktape"
+      taped="blog"
+      frame="Writing from the Stacktape team"
+      claim="about deploying and running applications on AWS."
+    >
+      <ul class="bx__follow">
+        {
+          FOLLOW.map(({ label, href }) => (
+            <li>
+              <a class="page-link" {href}>{label}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </PageHead>
+
     {
-      POSTS.map((post) => (
-        <li>
-          <a href={post.href}>
-            <span class="post-title">{post.title}</span>
-            <time class="post-date" datetime={post.datetime}>{post.date}</time>
-            <span class="post-arrow" aria-hidden="true">→</span>
-          </a>
-        </li>
-      ))
+      newest && (
+        <article class:list={['bx-lead', sections.length > 0 && 'bx-lead--sheet']}>
+          <div class="bx-lead__words">
+            <p class="bx-lead__kicker">
+              <span>Latest post</span>
+              {newest.label && <Label tone="grey">{newest.label}</Label>}
+            </p>
+            <h2 class="bx-lead__title">
+              <a href={newest.href}>{newest.title}</a>
+            </h2>
+            <p class="bx-lead__line">{newest.description}</p>
+            <p class="bx-lead__foot">
+              <span class="bx__meta">
+                <time datetime={newest.datetime}>{newest.day}</time>
+                <span>{newest.by}</span>
+              </span>
+              <span class="bx-lead__read" aria-hidden="true">
+                Read the post
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
+                  <path d="M3 8h9.5M8.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+                </svg>
+              </span>
+            </p>
+          </div>
+          {sections.length > 0 && (
+            <nav class="bx-lead__sheet" aria-label={`Sections of ${newest.title}`}>
+              <p class="bx-lead__bar">
+                <span>In this post</span>
+                <span>{sections.length} sections</span>
+              </p>
+              <ol>
+                {sections.map((section, index) => (
+                  <li>
+                    <a href={`${newest.href}#${section.slug}`}>
+                      <span class="bx-lead__nth">{String(index + 1).padStart(2, '0')}</span>
+                      <span class="bx-lead__section">{section.text}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+        </article>
+      )
     }
-  </ul>
-  <p>
-    CLI release notes are on <a href="https://github.com/stacktape/stacktape/releases">GitHub</a>. Follow new posts with
-    the <a href="/blog/rss.xml">RSS feed</a>.
-  </p>
-</PlainPage>
+
+    {
+      earlier.length > 0 && (
+        <section class="bx-list" aria-labelledby="bx-earlier">
+          <h2 id="bx-earlier" class="bx-list__label">
+            Earlier posts
+          </h2>
+          <ul>
+            {earlier.map((post) => (
+              <li>
+                <article class="bx-row">
+                  <p class="bx__meta bx-row__meta">
+                    <time datetime={post.datetime}>{post.day}</time>
+                    <span>{post.by}</span>
+                  </p>
+                  <div class="bx-row__words">
+                    <h3 class="bx-row__title">
+                      <a href={post.href}>{post.title}</a>
+                    </h3>
+                    <p class="bx-row__line">{post.description}</p>
+                  </div>
+                  <svg class="bx-row__arrow" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                    <path d="M3 8h9.5M8.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+                  </svg>
+                </article>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+  </div>
+</SitePage>
 
 <style>
-  .posts {
-    margin: 0 0 var(--brand-space-5);
-    padding: 0;
-    border-block-start: 1px solid var(--brand-border);
-    list-style: none;
+  .bx {
+    padding-block: var(--page-pad-start) var(--page-pad-end);
   }
 
-  .posts li {
-    border-block-end: 1px solid var(--brand-border);
+  /* Where else to follow the work: two quiet links beside the head. */
+  .bx__follow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    font-size: 0.9375rem;
   }
 
-  .posts a {
+  /* A post's date and who wrote it. */
+  .bx__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.625rem;
+    color: var(--home-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .bx__meta time {
+    color: var(--home-soft);
+  }
+
+  /*
+   * The newest post: a card a step above the page. Its words stand on the left and its sections on a sheet on the
+   * right, so a visitor sees what the post covers before opening it. The whole card opens the post; a section's row
+   * opens the post at that section.
+   */
+  .bx-lead {
+    --bx-pad: clamp(1.5rem, 3vw, 2.75rem);
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: baseline;
-    gap: var(--brand-space-4);
-    padding: var(--brand-space-5) var(--brand-space-3);
+    margin-block-start: clamp(2.5rem, 5vw, 4.5rem);
+    border: 1px solid var(--page-card-border);
+    background: var(--page-card);
+    transition: border-color 0.25s;
+  }
+
+  .bx-lead:hover {
+    border-color: var(--page-lit);
+  }
+
+  .bx-lead--sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
+  }
+
+  .bx-lead__words {
+    display: flex;
+    flex-direction: column;
+    padding: var(--bx-pad);
+  }
+
+  .bx-lead__kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.875rem;
+    color: var(--home-quiet);
+    font: 600 0.875rem / 1.3 var(--brand-font-heading);
+  }
+
+  .bx-lead__kicker :global(.s1-label) {
+    font-size: 0.8125rem;
+  }
+
+  .bx-lead__title {
+    max-inline-size: 22em;
+    margin-block-start: clamp(1.125rem, 2vw, 1.75rem);
     color: var(--brand-text);
+    font: 700 clamp(1.5rem, 1.15rem + 1.3vw, 2.125rem) / 1.18 var(--brand-font-heading);
+    letter-spacing: -0.032em;
+    text-wrap: balance;
+  }
+
+  .bx :is(.bx-lead__title, .bx-row__title) a {
+    color: inherit;
     text-decoration: none;
   }
 
-  .posts a:hover {
-    background: var(--brand-surface);
+  /* The title's link covers its card or its row. */
+  .bx :is(.bx-lead__title, .bx-row__title) a::after {
+    position: absolute;
+    inset: 0;
+    content: '';
   }
 
-  .post-title {
-    font: var(--brand-weight-label) var(--brand-type-lead) / 1.35 var(--brand-font-heading);
+  .bx :is(.bx-lead__title, .bx-row__title) a:focus-visible {
+    outline: none;
   }
 
-  .post-date {
-    color: var(--brand-muted);
-    font-size: var(--brand-type-sm);
+  .bx :is(.bx-lead__title, .bx-row__title) a:focus-visible::after {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: -2px;
   }
 
-  .post-arrow {
+  .bx-lead__line {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: clamp(1rem, 0.95rem + 0.2vw, 1.0625rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .bx-lead__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-block-start: auto;
+    padding-block-start: clamp(1.75rem, 3vw, 2.75rem);
+  }
+
+  .bx-lead__read {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--home-soft);
+    font: 600 0.875rem / 1 var(--brand-font-heading);
+    transition: color 0.2s;
+  }
+
+  .bx-lead__read svg {
     color: var(--brand-teal);
   }
 
-  @media (max-width: 36rem) {
-    .posts a {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--brand-space-2) var(--brand-space-4);
+  .bx-lead:hover .bx-lead__read {
+    color: var(--brand-text);
+  }
+
+  /* The sheet: the post's sections, numbered, each a link. It stands above the card's own link. */
+  .bx-lead__sheet {
+    position: relative;
+    z-index: 1;
+    align-self: center;
+    margin: calc(0.75 * var(--bx-pad));
+    margin-inline-start: 0;
+    border: 1px solid var(--page-sheet-border);
+    background: var(--page-sheet);
+    box-shadow: var(--page-sheet-shadow);
+  }
+
+  .bx-lead__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-block-size: 2.25rem;
+    padding-inline: 1rem;
+    border-block-end: 1px solid var(--page-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .bx-lead__sheet li + li {
+    border-block-start: 1px solid var(--page-hair);
+  }
+
+  .bx-lead__sheet a {
+    display: flex;
+    align-items: baseline;
+    gap: 0.875rem;
+    padding: 0.5625rem 1rem;
+    color: var(--home-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-decoration: none;
+    transition:
+      color 0.2s,
+      background-color 0.2s;
+  }
+
+  .bx-lead__sheet a:hover {
+    background: rgb(255 255 255 / 3%);
+    color: var(--brand-text);
+  }
+
+  .bx-lead__sheet a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .bx-lead__nth {
+    flex: none;
+    color: var(--home-quiet);
+    font: 0.75rem var(--home-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bx-lead__sheet a:hover .bx-lead__nth {
+    color: var(--brand-teal);
+  }
+
+  /* Every earlier post: a row under a hairline, with its date in front, its title and its description. */
+  .bx-list {
+    margin-block-start: clamp(3.5rem, 7vw, 6rem);
+  }
+
+  .bx-list__label {
+    margin-block-end: 1.125rem;
+    color: var(--home-quiet);
+    font: 600 0.875rem / 1.3 var(--brand-font-heading);
+  }
+
+  .bx-list ul {
+    border-block-end: 1px solid var(--home-line);
+  }
+
+  .bx-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.5rem clamp(1.5rem, 4vw, 4rem);
+    padding: 1.625rem 0;
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .bx-row__meta {
+    flex-direction: column;
+    padding-block-start: 0.1875rem;
+  }
+
+  .bx-row__title {
+    color: var(--brand-text);
+    font: 600 var(--home-point-title-size) / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  .bx-row__line {
+    max-inline-size: 46em;
+    margin-block-start: 0.4375rem;
+    color: var(--home-soft);
+    font-size: 1rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .bx-row__arrow {
+    margin-block-start: 0.375rem;
+    color: var(--home-faint);
+    transition:
+      color 0.2s,
+      translate 0.2s;
+  }
+
+  .bx-row:hover .bx-row__arrow {
+    color: var(--brand-teal);
+    translate: 0.25rem 0;
+  }
+
+  @media (max-width: 60rem) {
+    .bx-lead--sheet {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .post-arrow {
-      grid-column: 2;
-      grid-row: 1;
+    .bx-lead__sheet {
+      margin: 0 var(--bx-pad) var(--bx-pad);
+    }
+  }
+
+  @media (max-width: 44rem) {
+    .bx-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding-block: 1.375rem;
+    }
+
+    .bx-row__meta {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      padding: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bx-lead,
+    .bx-lead__read,
+    .bx-lead__sheet a,
+    .bx-row__arrow {
+      transition: none;
+    }
+
+    .bx-row:hover .bx-row__arrow {
+      translate: none;
     }
   }
 </style>

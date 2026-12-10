@@ -1,0 +1,145 @@
+---
+import Card from '../rail/Card.astro';
+import { BILL } from './section2';
+
+/*
+ * A bill, as the Console splits AWS spend: the project and its month on top with the total, a line for each stage,
+ * and under the first stage a line for each of its resources. Leaders run from every name to its amount, as on a
+ * printed bill. The bill runs off the stage, so its last lines fade out.
+ *
+ * The picture has no teal: nothing here is switched on or saved, it is only read. While the card plays, the bill is
+ * split level by level: the stages first, then the first stage's resources.
+ */
+const [open] = BILL.stages;
+const summary = `${BILL.project}, ${BILL.month}: ${BILL.total}. ${BILL.stages.map(({ name, cost }) => `${name} ${cost}`).join(', ')}. In ${open?.name}: ${open?.resources.map(({ name, cost }) => `${name} ${cost}`).join(', ')}.`;
+---
+
+<Card point="a4" title={BILL.title} line={BILL.line} motion={2200} fade="bottom">
+  <div class="bl rail-sheet" role="img" aria-label={summary}>
+    <p class="bl__head">
+      <span>
+        <b>{BILL.project}</b>
+        <small>{BILL.month}</small>
+      </span>
+      <strong>{BILL.total}</strong>
+    </p>
+    <ul>
+      {
+        BILL.stages.map((stage, at) => (
+          <li class="bl__stage" style={`--bl-at: ${at}`}>
+            <p class="bl__line">
+              <span class="rail-mono">{stage.name}</span>
+              <b>{stage.cost}</b>
+            </p>
+            {stage.resources.length > 0 ? (
+              <ul class="bl__resources">
+                {stage.resources.map((resource, row) => (
+                  <li class="bl__line" style={`--bl-row: ${row}`}>
+                    <span class="rail-mono">{resource.name}</span>
+                    <b>{resource.cost}</b>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.bl) {
+    --rail-fade: 2.5rem;
+  }
+
+  /* Whose bill it is and for which month, with the total. */
+  .bl__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5625rem 1rem;
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .bl__head span {
+    display: grid;
+  }
+
+  .bl__head b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .bl__head small {
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+  }
+
+  .bl__head strong {
+    color: var(--brand-text);
+    font: 700 1.25rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .bl > ul {
+    padding: 0.375rem 1rem;
+  }
+
+  /* A line of the bill: a name, a leader, an amount. */
+  .bl__line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding-block: 0.25rem;
+    color: var(--brand-text);
+  }
+
+  .bl__line::after {
+    flex: 1;
+    order: 1;
+    border-block-end: 1px dotted var(--rail-border-lit);
+    content: '';
+    translate: 0 -0.1875rem;
+  }
+
+  .bl__line b {
+    order: 2;
+    font-weight: 600;
+  }
+
+  /* A stage's resources, set in from its own line and a step quieter. */
+  .bl__resources {
+    margin: 0 0 0.25rem 0.3125rem;
+    padding-inline-start: 0.75rem;
+    border-inline-start: 1px solid var(--rail-hair);
+  }
+
+  .bl__resources .bl__line {
+    padding-block: 0.0625rem;
+    color: var(--s2-soft);
+  }
+
+  .bl__resources b {
+    color: var(--s2-soft);
+    font-weight: 400;
+  }
+
+  /* The bill is split level by level: the stages, then the first stage's resources. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .bl__stage > .bl__line {
+      animation: bl-split 0.35s calc(var(--bl-at) * 0.14s + 0.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .bl__resources .bl__line {
+      animation: bl-split 0.3s calc(var(--bl-row) * 0.12s + 0.9s) both;
+    }
+  }
+
+  @keyframes bl-split {
+    from {
+      opacity: 0;
+      translate: -0.375rem 0;
+    }
+  }
+</style>
