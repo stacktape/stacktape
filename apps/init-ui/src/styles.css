@@ -1773,7 +1773,8 @@
     min-height: 0;
     margin: -4px;
     padding: 4px;
-    overflow: hidden;
+    /* Not `hidden`: that can still be scrolled, by focusing a field in it, and the content stays cut off. */
+    overflow: clip;
     opacity: 0;
     transition: opacity 120ms var(--w-ease);
   }

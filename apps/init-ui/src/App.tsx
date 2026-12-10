@@ -183,14 +183,14 @@ export function App() {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
     void run(label, () => session.start(agentId, modelId, again), 'That analysis could not be started.');
   };
-  /** Whether the deploy started: it does not when AWS no longer has what the page showed. */
+  /** `changed`: the deploy did not start, because AWS no longer has what the page showed. */
   const deployTo = async (
     deployStage: string,
     region: string,
     expected: Parameters<Session['deploy']>[2]
-  ): Promise<boolean> => {
+  ): Promise<'started' | 'changed' | 'failed'> => {
     let isStarted = false;
-    await run(
+    const isAnswered = await run(
       'deploy',
       async () => {
         const next = await session.deploy(deployStage, region, expected);
@@ -198,7 +198,7 @@ export function App() {
       },
       "Couldn't start the deploy. Check the terminal, then try again."
     );
-    return isStarted;
+    return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
   };
   /**
    * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
