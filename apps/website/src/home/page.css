@@ -1,29 +1,11 @@
 /*
- * The home page's frame: what `pages/index.astro` sets around its hero and sections. The page is one dark surface set
- * in Geist, so the shared header and footer take its colours and typeface here instead of the site's lighter page
- * colour and system font, and the body behind the sections is the sections' own colour.
+ * The home page's frame: what `pages/index.astro` sets around its hero and sections, beyond the site's own colours and
+ * typefaces (`brand/tokens.css`).
  */
-@font-face {
-  font-family: 'Label Geist';
-  src: url('./heroes/label/fonts/geist-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 .home-page {
   /* A wider frame than the site's default 76rem. */
   --site-width: 88rem;
-  /* The header stands on the colour the hero starts with, the footer on the colour the last section ends with. */
-  --site-header-surface: #0f1414;
-  --site-footer-surface: #0c1010;
-  --site-bar-line: rgb(255 255 255 / 8%);
-  --site-bar-font: 'Label Geist', var(--brand-font-body);
   scroll-padding-top: 5rem;
-}
-
-.home-page body {
-  background: #0c1010;
 }
 
 /*

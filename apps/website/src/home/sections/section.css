@@ -4,22 +4,6 @@
  * Each section's root carries the `home-section` class, imports this file, and keeps only its own values. A section
  * that names these values with its own prefix (`--ag-soft`) points that name at the shared one.
  */
-@font-face {
-  font-family: 'Label Geist';
-  src: url('../heroes/label/fonts/geist-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Label Geist Mono';
-  src: url('../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 .home-section {
   --home-gutter: var(--site-gutter, var(--brand-space-5));
   --home-font: 'Label Geist', var(--brand-font-body);
