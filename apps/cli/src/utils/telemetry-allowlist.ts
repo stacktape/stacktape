@@ -61,6 +61,8 @@ export const ACCOUNT_FREE_TELEMETRY_FIELDS = {
     'verification_inconclusive_services',
     'verification_skipped_services'
   ],
+  [ANALYTICS_EVENTS.initAccountBoxShown]: [...COMMON_FIELDS, 'screen'],
+  [ANALYTICS_EVENTS.initDeployStartedWithoutAccount]: [...COMMON_FIELDS, 'screen'],
   [ANALYTICS_EVENTS.cliConsoleHintShown]: [...COMMON_FIELDS, 'hint']
 } as const satisfies Partial<Record<keyof ProductAnalyticsEventMap, readonly string[]>>;
 
@@ -134,10 +136,10 @@ export const getTimeZone = (
 
 /**
  * Raised whenever the CLI starts to send more without an account, so that every install sees the notice again before it
- * does. Version 1 is the notice of CLI 4.0 to 4.2.
+ * does. Version 1 is the notice of CLI 4.0 to 4.2, version 2 the one before the init wizard's sign-up box.
  */
-export const TELEMETRY_NOTICE_VERSION = 2;
+export const TELEMETRY_NOTICE_VERSION = 3;
 
 /** What the first-run notice says; it is shown once, before anything is sent. */
 export const TELEMETRY_NOTICE =
-  'Stacktape sends anonymous usage data to improve the CLI: the command, how long it took, how it ended (with the error code and category), the types and number of resources you deploy, how `stacktape init` went and what types of things it found, which Console hints you saw, the CLI version, your OS, architecture and time zone, whether it runs in a terminal, CI, a hosted workspace or a coding agent, and random IDs of this install and run. It never sends names or IDs of your projects, stacks, stages or AWS accounts, and never paths, configuration or error messages. Your approximate location (country and city) is derived from your IP address, which is not stored. If you sign in later, this data is linked to your user. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';
+  'Stacktape sends anonymous usage data to improve the CLI: the command, how long it took, how it ended (with the error code and category), the types and number of resources you deploy, how `stacktape init` went and what types of things it found, which Console hints and sign-up boxes you saw, the CLI version, your OS, architecture and time zone, whether it runs in a terminal, CI, a hosted workspace or a coding agent, and random IDs of this install and run. It never sends names or IDs of your projects, stacks, stages or AWS accounts, and never paths, configuration or error messages. Your approximate location (country and city) is derived from your IP address, which is not stored. If you sign in later, this data is linked to your user. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';

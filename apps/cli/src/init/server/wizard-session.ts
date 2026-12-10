@@ -48,6 +48,8 @@ import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import type { AccountFreeRun } from '@application-services/global-state-manager/runner-credentials';
 import type { StacktapeAccount } from '../deploy/stacktape-account';
+import type { InitAccountEvent } from '../telemetry';
+import { ANALYTICS_EVENTS, type InitAccountScreen } from '@stacktape/analytics/events';
 import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from '../pricing';
@@ -216,6 +218,7 @@ export const startWizardSession = async ({
   dockerAvailable,
   machineRegion,
   stacktapeAccount,
+  onAccountEvent,
   signIn,
   connectConsole,
   gitHost,
@@ -370,6 +373,8 @@ export const startWizardSession = async ({
    * Console and the page links there; signed out, it runs on local AWS credentials and the page offers the Console.
    */
   stacktapeAccount?: () => Promise<StacktapeAccount>;
+  /** Counts what happens around the page's sign-up box. Categories only. */
+  onAccountEvent?: (event: InitAccountEvent) => void;
   /**
    * How to sign in to Stacktape without leaving the page.
    *
@@ -896,6 +901,9 @@ export const startWizardSession = async ({
   let signInFlow: WizardSignInFlow | undefined;
   /** A sign-in on this page saved an API key, whether or not the account check has seen it yet. */
   let savedApiKey = false;
+  /** The screen whose sign-up box the page showed last, and the screens it was counted on. */
+  let accountBoxScreen: InitAccountScreen = 'deploy';
+  const accountBoxScreens = new Set<InitAccountScreen>();
   let deployment: WizardDeployment | undefined;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
@@ -1553,6 +1561,14 @@ export const startWizardSession = async ({
     signInFlow = createWizardSignIn({
       dependencies: signIn,
       onChange: () => publish(buildState()),
+      onSignedIn: ({ method, isNewAccount }) => {
+        // After a deploy that worked, the sign-in belongs to the Console offer, not to the box.
+        if (deployment?.status === 'succeeded') return;
+        onAccountEvent?.({
+          name: isNewAccount ? ANALYTICS_EVENTS.initAccountSignedUp : ANALYTICS_EVENTS.initAccountSignedIn,
+          properties: { screen: accountBoxScreen, method }
+        });
+      },
       confirmAccount: async () => {
         // Nothing is cleared meanwhile: a deploy that could start before the sign-in can still start now.
         savedApiKey = true;
@@ -1795,6 +1811,12 @@ export const startWizardSession = async ({
         deployedThroughConsole = deploysThroughConsole();
         const decidedRun = accountFreeRun();
         const startedThroughConsole = deployedThroughConsole;
+        if (account?.signedIn === false) {
+          onAccountEvent?.({
+            name: ANALYTICS_EVENTS.initDeployStartedWithoutAccount,
+            properties: { screen: accountBoxScreen }
+          });
+        }
         const runOfThisDeploy = (): AccountFreeRun | undefined =>
           decidedRun ?? (!startedThroughConsole && apiKeyMayAppear() ? {} : undefined);
         deployment = {
@@ -2099,6 +2121,12 @@ export const startWizardSession = async ({
         };
 
         void runWithRepairs();
+      },
+      onAccountBoxShown: (screen) => {
+        accountBoxScreen = screen;
+        if (accountBoxScreens.has(screen)) return;
+        accountBoxScreens.add(screen);
+        onAccountEvent?.({ name: ANALYTICS_EVENTS.initAccountBoxShown, properties: { screen } });
       },
       onCodingAgentSetup: async () => {
         if (codingAgentSetup === undefined || choice === undefined) return;

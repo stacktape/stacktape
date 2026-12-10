@@ -117,6 +117,28 @@ export const reportTelemetryAs = ({ signedIn, userId, organizationId }: Stacktap
       : undefined;
 };
 
+/** What the sign-up box of the wizard reports: which screen it was on, and how someone signed in there. */
+export type InitAccountEvent = {
+  [
+    Name in
+      | typeof ANALYTICS_EVENTS.initAccountBoxShown
+      | typeof ANALYTICS_EVENTS.initAccountSignedUp
+      | typeof ANALYTICS_EVENTS.initAccountSignedIn
+      | typeof ANALYTICS_EVENTS.initDeployStartedWithoutAccount
+  ]: {
+    name: Name;
+    properties: ProductAnalyticsEventMap[Name];
+  };
+}[
+  | typeof ANALYTICS_EVENTS.initAccountBoxShown
+  | typeof ANALYTICS_EVENTS.initAccountSignedUp
+  | typeof ANALYTICS_EVENTS.initAccountSignedIn
+  | typeof ANALYTICS_EVENTS.initDeployStartedWithoutAccount];
+
+export const reportInitAccountEvent = ({ name, properties }: InitAccountEvent): void => {
+  void captureTelemetryEvent(name, properties).catch(() => {});
+};
+
 /** Send the session summary, if there is one. Fire-and-forget by design. */
 export const reportInitTelemetry = async (
   state: WizardState,

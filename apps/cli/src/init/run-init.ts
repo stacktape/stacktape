@@ -60,7 +60,7 @@ import { startWizardSession, toTimelineEntry } from './server/wizard-session';
 import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
-import { reportInitTelemetry, reportTelemetryAs } from './telemetry';
+import { reportInitAccountEvent, reportInitTelemetry, reportTelemetryAs } from './telemetry';
 import {
   agentStepLine,
   deployedLine,
@@ -666,6 +666,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     awsProfiles: () => getAwsProfileDescriptions(),
     dockerAvailable: () => isDockerRunning(),
     machineRegion: regionForNewConfig(options.machineRegion),
+    onAccountEvent: reportInitAccountEvent,
     stacktapeAccount: async () => {
       const account = await resolveStacktapeAccount();
       reportTelemetryAs(account);
