@@ -1,0 +1,221 @@
+import type { ReactNode } from 'react';
+import { BiInfoCircle } from 'react-icons/bi';
+import { WithCode } from '../../components/FailureExplanation';
+import { InfoTip } from '../../components/InfoTip';
+import { resourcesOf } from '../../config-resources';
+import { cli, stackCommand } from '../../deploy-commands';
+import { clock, type DeployModel } from '../../deploy-model';
+import type { WizardState } from '../../session';
+import { reachedAws } from './aftermath';
+import { DeployActivity } from './DeployActivity';
+import { StatusMark, type RunContext } from './DeploySteps';
+import { failureReason } from './failure';
+import { activeOperation, deployPercent, isRollingBack, usualTime, type PartStatus } from './run-state';
+import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackNameOf, stackTarget, StackLink } from './target';
+
+/**
+ * The right side of the Deploying screen: what is happening now and how long it takes, then every step of it, with
+ * the log one tab away.
+ */
+export function DeployPanel({
+  state,
+  model,
+  context,
+  statuses,
+  update,
+  now,
+  isStopped
+}: {
+  state: WizardState;
+  model: DeployModel;
+  context: RunContext;
+  statuses: Readonly<Record<string, PartStatus>>;
+  update: boolean;
+  now: number;
+  /** `stacktape init` has ended: nothing here moves any more. */
+  isStopped: boolean;
+}) {
+  const deployment = state.deployment!;
+  const { resources, services } = context;
+  const startedAt = deployment.startedAt ?? (deployment.events[0] as { ts?: string } | undefined)?.ts;
+  const elapsed = startedAt === undefined ? undefined : Math.max(0, now - Date.parse(startedAt));
+  const repairing = deployment.status === 'repairing';
+  const rollingBack = isRollingBack(model);
+  const usual = usualTime(
+    resources,
+    update,
+    Object.values(resources).some((resource) => resource.properties.releaseCommand !== undefined)
+  );
+  const isLate = elapsed !== undefined && elapsed > usual.overMinutes * 60_000;
+  const fix = deployment.repairs?.findLast((repair) => repair.applied);
+  const operation = activeOperation({ model, resources, statuses, services, update });
+
+  return (
+    <aside aria-label="Deploy progress" className="w-card w-run-side r-side">
+      <div
+        {...(isStopped ? { 'aria-live': 'polite' as const } : {})}
+        className={`w-run-now${rollingBack && !isStopped ? ' is-failed' : ''}`}
+      >
+        {isStopped ? (
+          <>
+            <p className="w-run-op">
+              {reachedAws(model) ? 'The deploy goes on without this page' : 'The deploy stopped'}
+              {elapsed === undefined ? '' : ` after ${clock(elapsed)}`}
+            </p>
+            <StoppedDeploy model={model} state={state} update={update} />
+          </>
+        ) : repairing ? (
+          <RepairSteps model={model} state={state} />
+        ) : (
+          <>
+            {deployment.repairs !== undefined && deployment.repairs.length > 0 && (
+              <p className="r-attempt">
+                Attempt {deployment.repairs.length + 1}
+                {fix !== undefined && (
+                  <>
+                    {' '}
+                    · {capitalize(agentNameOf(state) ?? 'the agent')} changed{' '}
+                    <CodeNames names={fix.changedResources ?? [stackTarget(state).configPath]} />
+                  </>
+                )}
+              </p>
+            )}
+            {/* Room for two lines of title: it changes every few seconds, and what is under it stays put. */}
+            <div className="w-run-what">
+              <p aria-live="polite" className="w-run-op" title={operation.title}>
+                {operation.title}
+              </p>
+              <p className="w-run-op-detail" title={operation.detail}>
+                {operation.detail}
+              </p>
+            </div>
+            <p className={`w-run-time${isLate && !rollingBack ? ' is-late' : ''}`}>
+              <strong>{elapsed === undefined ? '—' : clock(elapsed)}</strong>
+              {rollingBack
+                ? ''
+                : isLate
+                  ? `Longer than the usual ${usual.words}. AWS is still working on it.`
+                  : `Usually ${usual.words}`}
+            </p>
+            <progress
+              aria-label="Deploy progress"
+              className={`w-run-meter${rollingBack ? ' is-failed' : ''}`}
+              max={100}
+              value={Math.max(2, deployPercent(model, resources, now, update))}
+            />
+          </>
+        )}
+      </div>
+      <DeployActivity
+        context={context}
+        failed={repairing}
+        initialView={repairing ? 'log' : 'steps'}
+        key={repairing ? 'repairing' : 'deploying'}
+        live={!isStopped && !repairing}
+        model={model}
+      />
+      {!isStopped && (
+        <p className="w-run-tab">
+          <BiInfoCircle aria-hidden size={14} />
+          <span>
+            You can close this tab. Keep <span className="w-code">{cli('init')}</span> running in your terminal until
+            the deploy ends.
+          </span>
+          <InfoTip about="stopping the deploy">
+            Ctrl+C in that terminal stops it only until AWS starts creating resources. After that, AWS finishes or
+            undoes the deploy by itself.
+          </InfoTip>
+        </p>
+      )}
+    </aside>
+  );
+}
+
+/** The agent fixing a failed attempt, as three steps: what failed, the fix, and deploying it. */
+function RepairSteps({ state, model }: { state: WizardState; model: DeployModel }) {
+  const deployment = state.deployment!;
+  const agentName = capitalize(agentNameOf(state) ?? 'the agent');
+  const isFixed = deployment.repairStep === 'waiting';
+  const attempt = (deployment.repairs?.length ?? 0) + (isFixed ? 0 : 1);
+  const changed = deployment.repairs?.at(-1)?.changedResources ?? [stackTarget(state).configPath];
+  const failed = model.notices.findLast((notice) => notice.level === 'error')?.message;
+  const steps: Array<{ status: 'failed' | 'running' | 'done' | 'pending'; label: ReactNode; detail?: ReactNode }> = [
+    {
+      status: 'failed',
+      label: attempt === 1 ? 'The first attempt failed' : `Attempt ${attempt} failed`,
+      detail: <WithCode text={failureReason(deployment.outcome?.message ?? failed ?? '', resourcesOf(state))} />
+    },
+    isFixed
+      ? {
+          status: 'done',
+          label: (
+            <>
+              {agentName} changed <CodeNames names={changed} />
+            </>
+          )
+        }
+      : { status: 'running', label: `${agentName} is reading your code again`, detail: state.timeline.at(-1)?.label },
+    isFixed
+      ? {
+          status: 'running',
+          label: 'Deploying again soon',
+          detail: 'AWS clears the failed attempt first, which takes a few minutes.'
+        }
+      : { status: 'pending', label: 'Deploy again' }
+  ];
+  return (
+    <ol aria-label="Fixing the deploy" className="r-repair">
+      {steps.map((step) => (
+        <li className={`is-${step.status}`} key={step.status}>
+          <StatusMark status={step.status} />
+          <span>
+            <span className="r-repair-label">{step.label}</span>
+            {step.detail !== undefined && <span className="r-repair-detail">{step.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * `stacktape init` ended while its deploy ran. Before CloudFormation started that ends the deploy; after it, AWS goes
+ * on by itself, and the page can only say where to look and what to run.
+ */
+function StoppedDeploy({ state, model, update }: { state: WizardState; model: DeployModel; update: boolean }) {
+  const target = stackTarget(state);
+  const onAws = reachedAws(model);
+  return (
+    <>
+      <p className="r-stopped-text">
+        {onAws ? (
+          <>
+            AWS is still {update ? 'updating' : 'creating'} <span className="w-code">{stackNameOf(state)}</span> by
+            itself. What it creates is billed, and this page cannot see how it goes.
+          </>
+        ) : update ? (
+          `Nothing changed on AWS. ${target.stage} runs the version from before.`
+        ) : (
+          'AWS had not started creating your app.'
+        )}
+      </p>
+      {onAws && (
+        <div className="r-stopped-link">
+          <StackLink state={state}>Watch it in the AWS console</StackLink>
+        </div>
+      )}
+      <LabelledCommand
+        command={stackCommand('deploy', target)}
+        copyLabel="Copy the deploy command"
+        label={onAws ? 'When AWS is done, finish the deploy:' : 'Deploy again from your project’s folder:'}
+      />
+      {onAws && !update && (
+        <LabelledCommand
+          command={stackCommand('delete', target)}
+          copyLabel="Copy the delete command"
+          label="Or delete everything it created:"
+        />
+      )}
+    </>
+  );
+}

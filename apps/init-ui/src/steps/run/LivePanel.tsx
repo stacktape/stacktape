@@ -1,0 +1,521 @@
+import { Alert } from '@stacktape/ui-react/alert';
+import { Button, ButtonLink } from '@stacktape/ui-react/button';
+import { CommandLine } from '@stacktape/ui-react/command-line';
+import { Fragment, useState } from 'react';
+import { BiBot, BiCheck, BiChevronRight, BiCodeAlt, BiCopy, BiData, BiKey, BiLinkExternal } from 'react-icons/bi';
+import { ConsoleOfferCard } from '../../components/ConsoleOfferCard';
+import { Expand } from '../../components/Expand';
+import { InfoTip } from '../../components/InfoTip';
+import { PipelineCard } from '../../components/PipelineCard';
+import { Row } from '../../components/RowList';
+import { cli, deletionProtectedResources, stackCommand } from '../../deploy-commands';
+import { spokenDuration, type DeployModel } from '../../deploy-model';
+import type { SignInRequest, WizardState } from '../../session';
+import { splitMonthly } from '../review-model';
+import { DeployActivity } from './DeployActivity';
+import type { RunContext } from './DeploySteps';
+import { addressLabels, dataResources, isPublicDatabase, pendingMigration, spoken } from './live';
+import { agentNameOf, capitalize, CodeNames, databaseAddressCommand, LabelledCommand, stackTarget } from './target';
+
+/** The right side of Live: the app's addresses and price, what to do next, and how to see or remove the deploy. */
+export function LivePanel({
+  state,
+  model,
+  context,
+  update,
+  busy,
+  isStopped,
+  onPipeline,
+  onConnectCodingAgent,
+  onRecheck,
+  onSignIn,
+  onConsoleConnection
+}: {
+  state: WizardState;
+  model: DeployModel;
+  context: RunContext;
+  update: boolean;
+  busy: string | undefined;
+  /** `stacktape init` has ended. The app is live either way; only what the page would ask of it is off. */
+  isStopped: boolean;
+  onPipeline: (stage: string, region: string) => void;
+  onConnectCodingAgent: () => void;
+  onRecheck: () => void;
+  onSignIn: (request: SignInRequest) => Promise<WizardState>;
+  onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState | undefined>;
+}) {
+  const deployment = state.deployment!;
+  const { resources } = context;
+  const target = stackTarget(state);
+  const addresses = addressLabels(deployment.urls ?? [], resources);
+  const events = deployment.events as Array<{ ts?: string }>;
+  const elapsed = Date.parse(events.at(-1)?.ts ?? '') - Date.parse(deployment.startedAt ?? events[0]?.ts ?? '');
+  const price = state.composition?.price;
+  const monthly = price === undefined ? undefined : splitMonthly(price.monthly);
+  const repair = deployment.repairs?.findLast((entry) => entry.applied);
+  const migration = pendingMigration(state);
+  const leftOut = state.dismissedSecrets ?? [];
+  // A deploy that ran signed in is in the Console already, so it is a way to look at the app, not a next step.
+  const isInConsole = (state.consoleConnection?.status ?? 'linked') === 'linked';
+  const stageUrl = `${state.consoleUrl ?? 'https://console.stacktape.com'}/projects/${state.projectName}/${deployment.stage}/overview`;
+
+  return (
+    <div className="r-live w-enter">
+      <section aria-label="Live" className="w-card w-live">
+        {addresses.length === 0 ? (
+          <p className="w-live-note">
+            It has no web address to open.
+            {isPublicDatabase(resources) && ' Its database accepts connections from the internet, with the password.'}
+          </p>
+        ) : (
+          // One row per address, the same for one or several: what it is, the address, Open and Copy.
+          <ul aria-label="Addresses" className="w-live-addresses">
+            {addresses.map((entry, index) => (
+              <li className={index === 0 ? 'is-primary' : undefined} key={entry.url}>
+                <span className="w-live-where">
+                  <span className="w-live-label">{entry.label}</span>
+                  <a className="w-live-url" href={entry.url} rel="noreferrer" target="_blank" title={entry.url}>
+                    <UrlText url={entry.url} />
+                  </a>
+                </span>
+                <span className="w-live-row-actions">
+                  <ButtonLink
+                    className={index === 0 ? 'w-big' : undefined}
+                    href={entry.url}
+                    icon={<BiLinkExternal size={index === 0 ? 15 : 14} />}
+                    iconPosition="end"
+                    rel="noreferrer"
+                    target="_blank"
+                    variant={index === 0 ? 'primary' : 'secondary'}
+                  >
+                    {entry.action}
+                  </ButtonLink>
+                  <CopyAddress isBig={index === 0} label={entry.label} url={entry.url} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <dl className="r-facts">
+          {monthly?.amount !== undefined && (
+            <div className="is-price">
+              <dt>Estimated cost</dt>
+              <dd>
+                <span>
+                  <strong>{monthly.amount}</strong>/month{monthly.usage ? ' + usage' : ''}
+                </span>
+                <InfoTip about="the price">
+                  AWS list prices in {deployment.region}, for what runs all month.
+                  {monthly.usage ? ' Traffic, requests and storage are billed on top, by use.' : ''}
+                </InfoTip>
+              </dd>
+            </div>
+          )}
+          {elapsed > 0 && (
+            <div>
+              <dt>{update ? 'Updated in' : 'Deployed in'}</dt>
+              <dd>{spokenDuration(elapsed)}</dd>
+            </div>
+          )}
+          {isInConsole && (
+            <div className="is-link">
+              <a href={stageUrl} rel="noreferrer" target="_blank">
+                Open in the Stacktape Console <BiLinkExternal aria-hidden size={14} />
+              </a>
+            </div>
+          )}
+        </dl>
+        {repair !== undefined && (
+          <p className="w-live-note">
+            The first attempt failed. {capitalize(agentNameOf(state) ?? 'the agent')} changed{' '}
+            <CodeNames names={repair.changedResources ?? [target.configPath]} /> in{' '}
+            <span className="w-code">{target.configPath}</span> and deployed again
+            {repair.price === undefined
+              ? ''
+              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after} a month`}
+            .
+          </p>
+        )}
+      </section>
+
+      <h2 className="w-next-title">Next steps</h2>
+      <ul className="w-card w-next">
+        {migration !== undefined && (
+          <Row
+            description={
+              <>
+                The new database is empty until you run <span className="w-code">{migration.command}</span> against it.
+              </>
+            }
+            icon={<BiData size={17} />}
+            label="Run your migrations"
+            title="Run your migrations first"
+          >
+            {migration.database !== undefined && (
+              <>
+                <LabelledCommand
+                  command={databaseAddressCommand(migration.database, target)}
+                  copyLabel="Copy the command that prints the database address"
+                  label="Get the database address:"
+                />
+                <LabelledCommand
+                  command={`${migration.variable ?? 'DATABASE_URL'}="<database address>" ${migration.command}`}
+                  copyLabel="Copy the migration command"
+                  label="Run the migrations with it:"
+                />
+              </>
+            )}
+          </Row>
+        )}
+        {leftOut.length > 0 && (
+          <Row
+            description={
+              <>
+                <CodeNames names={leftOut} /> {leftOut.length === 1 ? 'is' : 'are'} not set on AWS. If your app needs{' '}
+                {leftOut.length === 1 ? 'it' : 'one'}, add it to <span className="w-code">{target.configPath}</span> and
+                deploy again.
+              </>
+            }
+            icon={<BiKey size={17} />}
+            title={leftOut.length === 1 ? 'A secret you left out' : `${leftOut.length} secrets you left out`}
+          />
+        )}
+        {state.gitHost !== undefined && (
+          <PipelineCard
+            isBusy={busy === 'pipeline'}
+            isLocked={isStopped}
+            onWrite={onPipeline}
+            region={deployment.region}
+            stage={deployment.stage}
+            state={state}
+          />
+        )}
+        {!isInConsole && (
+          <ConsoleOfferCard
+            isLocked={isStopped}
+            isRechecking={busy === 'recheck'}
+            onConnect={() => onConsoleConnection('connect')}
+            onDismiss={() => void onConsoleConnection('dismiss')}
+            onRecheck={onRecheck}
+            onSignIn={onSignIn}
+            stage={deployment.stage}
+            stageUrl={stageUrl}
+            state={state}
+          />
+        )}
+        {state.codingAgentSetup !== undefined && (
+          <CodingAgentRow
+            isBusy={busy === 'coding-agent'}
+            isLocked={isStopped}
+            onConnect={onConnectCodingAgent}
+            setup={state.codingAgentSetup}
+            stage={deployment.stage}
+          />
+        )}
+        <Row
+          description={`Run this after you change your code. It updates ${deployment.stage} in place.`}
+          icon={<BiCodeAlt size={17} />}
+          title="Deploy from your terminal"
+        >
+          <CommandLine command={stackCommand('deploy', target)} fill label="Copy the deploy command" />
+        </Row>
+      </ul>
+      <p className="r-live-terminal">
+        {isStopped ? (
+          <>
+            <span className="w-code">{cli('init')}</span> was stopped, so the buttons above are off. Your app keeps
+            running.
+          </>
+        ) : (
+          <>
+            When you are done here, you can stop <span className="w-code">{cli('init')}</span> in your terminal. Your
+            app keeps running.
+          </>
+        )}
+      </p>
+
+      <ManageDeployment context={context} model={model} state={state} update={update} />
+    </div>
+  );
+}
+
+/** What the deploy did, and removing it: two quiet rows at the end. */
+function ManageDeployment({
+  state,
+  model,
+  context,
+  update
+}: {
+  state: WizardState;
+  model: DeployModel;
+  context: RunContext;
+  update: boolean;
+}) {
+  const target = stackTarget(state);
+  const { resources } = context;
+  // `stacktape delete` refuses a stack with a protected resource, so the removal says what to change first.
+  const protectedNames = deletionProtectedResources(resources, target.stage);
+  const data = dataResources(resources);
+  const savedSecrets = state.secrets?.set.length ?? 0;
+  const [showRemoval, setShowRemoval] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const changed = model.resources.filter((resource) => resource.status === 'complete' && resource.action !== 'DELETE');
+
+  return (
+    <>
+      <section aria-label="Deploy details" className="w-manage">
+        <div className="w-manage-head">
+          <div>
+            <h2 className="w-manage-title">What the deploy did</h2>
+            <p className="w-quiet">
+              {changed.length > 0
+                ? `${changed.length} AWS ${changed.length === 1 ? 'resource' : 'resources'} ${update ? 'changed' : 'created'}.`
+                : 'Its steps and its log.'}
+            </p>
+          </div>
+          <button
+            aria-controls="deploy-details"
+            aria-expanded={showDetails}
+            className="w-disclosure"
+            onClick={() => setShowDetails(!showDetails)}
+            type="button"
+          >
+            <BiChevronRight aria-hidden className="w-chevron" size={16} />
+            Deploy details
+          </button>
+        </div>
+        <Expand id="deploy-details" isOpen={showDetails}>
+          <DeployActivity
+            className="is-inline"
+            context={context}
+            initiallyOpen={['DEPLOY']}
+            live={false}
+            model={model}
+          />
+        </Expand>
+      </section>
+
+      <section aria-label="Manage this deployment" className="w-manage">
+        <div className="w-manage-head">
+          <div>
+            <h2 className="w-manage-title">Remove this deployment</h2>
+            <p className="w-quiet">
+              Deletes everything this deploy created on AWS.
+              {data.length > 0 && (
+                <>
+                  {' '}
+                  <strong>
+                    The data in <CodeNames names={data} /> is deleted too, and no backup is kept.
+                  </strong>
+                </>
+              )}{' '}
+              Your code
+              {savedSecrets > 0 ? ` and the ${savedSecrets === 1 ? 'secret' : 'secrets'} you saved stay` : ' stays'}.
+              {protectedNames.length > 0 && (
+                <>
+                  {' '}
+                  Deletion protection is on for <CodeNames names={protectedNames} />, so{' '}
+                  <span className="w-code">stacktape delete</span> refuses until you turn it off.
+                </>
+              )}
+            </p>
+          </div>
+          <button
+            aria-controls="delete-command"
+            aria-expanded={showRemoval}
+            className="w-disclosure"
+            onClick={() => setShowRemoval(!showRemoval)}
+            type="button"
+          >
+            <BiChevronRight aria-hidden className="w-chevron" size={16} />
+            {protectedNames.length > 0 ? 'Delete steps' : 'Delete command'}
+          </button>
+        </div>
+        <Expand id="delete-command" isOpen={showRemoval}>
+          {protectedNames.length === 0 ? (
+            <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+          ) : (
+            <ol className="w-manage-steps">
+              <li>
+                <span className="w-quiet">
+                  In <span className="w-code">{target.configPath}</span>, set{' '}
+                  <span className="w-code">deletionProtection: false</span> on <CodeNames names={protectedNames} />,
+                  then deploy:
+                </span>
+                <CommandLine command={stackCommand('deploy', target)} fill label="Copy the deploy command" />
+              </li>
+              <li>
+                <span className="w-quiet">Delete the stack:</span>
+                <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+              </li>
+            </ol>
+          )}
+          {savedSecrets > 0 && (
+            <p className="w-quiet r-remove-secrets">
+              A saved secret costs $0.40 a month until you delete it, with{' '}
+              <span className="w-code">{cli(`secret delete <name> --region ${target.region}`)}</span>.
+            </p>
+          )}
+        </Expand>
+      </section>
+    </>
+  );
+}
+
+/**
+ * An address without its scheme, wrapping after a dot or a slash: a long one reads "acme-portal-dev-7f3a9c." over
+ * "stacktape-app.com", not broken inside a name.
+ */
+function UrlText({ url }: { url: string }) {
+  const parts = url.replace(/^https:\/\//, '').split(/(?<=[./])/);
+  return (
+    <>
+      {parts.map((part, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- positions in a fixed string.
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          <span className="w-url-part">{part}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function CopyAddress({ url, label, isBig = false }: { url: string; label: string; isBig?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      aria-label={`Copy the ${spoken(label)} address`}
+      className={isBig ? 'w-big' : undefined}
+      icon={copied ? <BiCheck size={15} /> : <BiCopy size={14} />}
+      onClick={() =>
+        void (async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          } catch {
+            // The address is on screen to select by hand.
+          }
+        })()
+      }
+      variant="secondary"
+    >
+      {/* The icon answers, so the button keeps its width. */}
+      Copy
+    </Button>
+  );
+}
+
+/** What a person can ask once Stacktape is in their coding agent: each is a tool the Stacktape MCP server has. */
+const AGENT_PROMPTS = (stage: string) => [
+  `Deploy my latest changes to ${stage}`,
+  `Show me the errors in the ${stage} logs from the last hour`,
+  'Run this app on my machine'
+];
+
+/** One example request, copied on a click so it can be pasted into the agent. */
+function PromptChip({ prompt }: { prompt: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <li>
+      <button
+        className={`r-prompt${copied ? ' is-copied' : ''}`}
+        onClick={() =>
+          void (async () => {
+            try {
+              await navigator.clipboard.writeText(prompt);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1800);
+            } catch {
+              // The words are on screen to type.
+            }
+          })()
+        }
+        title="Copy"
+        type="button"
+      >
+        <span className="r-prompt-text">“{prompt}”</span>
+        <span aria-hidden className="r-prompt-copy">
+          {copied ? <BiCheck size={14} /> : <BiCopy size={13} />}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * Adding Stacktape to the coding agent picked on the Start step, as a next-step row.
+ *
+ * The button runs `stacktape mcp add` for that agent: it registers the Stacktape MCP server in the agent's settings
+ * for this user. The row says what that gives in the words a person would type to the agent, because "connect" and
+ * "MCP server" do not say what changes; the technical part is in the tooltip.
+ */
+function CodingAgentRow({
+  setup,
+  stage,
+  isBusy,
+  isLocked,
+  onConnect
+}: {
+  setup: NonNullable<WizardState['codingAgentSetup']>;
+  stage: string;
+  isBusy: boolean;
+  isLocked: boolean;
+  onConnect: () => void;
+}) {
+  const { label, status, detail, command } = setup;
+  const isAdded = status === 'connected';
+  return (
+    <Row
+      action={
+        isAdded ? (
+          <span className="w-saved">
+            <BiCheck aria-hidden size={16} /> Added
+          </span>
+        ) : (
+          <Button
+            disabled={isLocked}
+            isLoading={!isLocked && (isBusy || status === 'running')}
+            onClick={onConnect}
+            variant="secondary"
+          >
+            {status === 'failed' ? 'Try again' : `Add to ${label}`}
+          </Button>
+        )
+      }
+      description={
+        isAdded ? (
+          <>{detail} Then ask it, for example:</>
+        ) : (
+          `So you can ask ${label} to deploy ${stage}, or to find the errors in its logs.`
+        )
+      }
+      icon={<BiBot size={17} />}
+      label={`Use Stacktape from ${label}`}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          Use Stacktape from {label}
+          <InfoTip about={`adding Stacktape to ${label}`}>
+            Adds the Stacktape MCP server to {label}’s settings for your user, not to this repository: the same as
+            running <span className="w-code">{command}</span>. Its tools can deploy and delete stacks, so {label} uses
+            them under the permissions you gave it.
+          </InfoTip>
+        </span>
+      }
+    >
+      {isAdded ? (
+        <ul aria-label={`Things to ask ${label}`} className="r-prompts">
+          {AGENT_PROMPTS(stage).map((prompt) => (
+            <PromptChip key={prompt} prompt={prompt} />
+          ))}
+        </ul>
+      ) : status === 'failed' ? (
+        <Alert tone="danger" title={`Stacktape was not added to ${label}`}>
+          {/* What to run by hand is left out: it fails on the same settings file. The button above tries again. */}
+          {(detail ?? '').split(' To set it up by hand:', 1)[0]}
+        </Alert>
+      ) : null}
+    </Row>
+  );
+}

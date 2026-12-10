@@ -11,7 +11,8 @@ import { connect, SessionError, type Session, type WizardState } from './session
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
-import { DeployFailedStep, DeployingStep, LiveStep } from './steps/RunStep';
+import { DeployFailedStep } from './steps/run/DeployFailedStep';
+import { RunStep } from './steps/RunStep';
 import { StartStep } from './steps/StartStep';
 import { Workspace } from './workspace/Workspace';
 
@@ -70,7 +71,7 @@ const LAYOUT: Record<Screen, Layout> = {
   review: 'workspace',
   deploy: 'form',
   deploying: 'workspace',
-  live: 'form',
+  live: 'workspace',
   failed: 'form'
 };
 
@@ -387,9 +388,6 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && (
-        <DeployingStep isStopped={isLocked} model={model} state={state} />
-      )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
@@ -403,8 +401,8 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'live' && model !== undefined && (
-        <LiveStep
+      {(screen === 'deploying' || screen === 'live') && model !== undefined && (
+        <RunStep
           busy={busy}
           isStopped={isLocked}
           model={model}

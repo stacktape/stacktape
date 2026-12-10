@@ -1,4 +1,4 @@
-import type { FailureExplanation } from '@stacktape/console-api/failure-explanations';
+import { explainFailure, type FailureExplanation } from '@stacktape/console-api/failure-explanations';
 import type { ConfigResources } from '../../config-resources';
 import type { WizardState } from '../../session';
 
@@ -88,15 +88,32 @@ export const failureStory = (
   };
 };
 
-/** The error's first lines, without the wrapper and the numbering CloudFormation's summary has. */
-export const failureSummary = (message: string): string =>
+/** The error's lines, without the wrapper and the numbering CloudFormation's summary has. */
+export const errorLines = (message: string): string[] =>
   message
     .replace(/^Stack action \w+ failed\.\s*/, '')
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '' && !/^\d+\.(\s+\S+)?$/.test(line))
-    .slice(0, 3)
-    .join(' ') || 'The deploy failed.';
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== '' && !/^\s*\d+\.(\s+\S+)?$/.test(line));
+
+/** What the shared explanations say about it, and the failures that only happen on the machine running the wizard. */
+export const explainDeployFailure = (message: string): FailureExplanation[] =>
+  /cannot connect to the docker daemon|is the docker daemon running/i.test(message)
+    ? [
+        {
+          id: 'docker-not-running',
+          cause: 'Docker is not running on this machine, and Stacktape builds your app’s container image with it.',
+          action: 'Start Docker, then deploy again.'
+        }
+      ]
+    : explainFailure(message);
+
+/** Why it failed, in one sentence. Names from the file are in backticks. */
+export const failureReason = (message: string, resources: ConfigResources): string =>
+  failureStory(message, resources)?.happened ??
+  explainDeployFailure(message)[0]?.cause ??
+  errorLines(message)[0] ??
+  'The deploy failed.';
 
 /** The configuration as it was deployed: the hand-edited text when there is one, else the generated one. */
 export const writtenConfig = (state: WizardState): string => {
@@ -115,7 +132,8 @@ export const configExcerpt = (text: string, names: readonly (string | undefined)
   const lines = text.split('\n');
   for (const name of names) {
     if (name === undefined) continue;
-    const at = lines.findIndex((line) => new RegExp(`(^|[^\\w-])${RegExp.escape(name)}([^\\w-]|$)`).test(line));
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    const at = lines.findIndex((line) => new RegExp(`(^|[^\\w-])${escaped}([^\\w-]|$)`).test(line));
     if (at < 0) continue;
     // `- name: X` is followed by its value on the next line.
     const end = /^\s*value\b/.test(lines[at + 1] ?? '') ? at + 1 : at;
