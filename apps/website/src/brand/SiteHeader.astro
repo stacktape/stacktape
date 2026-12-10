@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { ButtonLink } from '@stacktape/ui-react/button';
 import Logo from './Logo.astro';
 import './site.css';
@@ -16,13 +17,13 @@ const links = [
   { label: 'Pricing', href: '/pricing' },
   { label: 'Blog', href: '/blog' },
   { label: 'GitHub', href: 'https://github.com/stacktape/stacktape' },
-  { label: 'Console', href: 'https://console.stacktape.com' }
+  { label: 'Console', href: getConsoleUrl({ source: 'website', placement: 'header' }) }
 ];
 const path = Astro.url.pathname.replace(/\/$/, '');
 const current = (href: string) => (path === href ? 'page' : path.startsWith(`${href}/`) ? 'true' : undefined);
 ---
 
-<header class="brand-header" data-start-on-page={startOnPage || undefined}>
+<header class="brand-header" {...ctaPlacement('header')} data-start-on-page={startOnPage || undefined}>
   <div class="site-frame site-frame--bar header-inner">
     <a class="home" href="/" aria-label="Stacktape home"><Logo alt="" /></a>
     <nav class="desktop-nav" aria-label="Main">

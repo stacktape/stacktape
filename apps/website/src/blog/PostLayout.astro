@@ -122,6 +122,7 @@ const showToc = toc.length >= 4;
 </SitePage>
 
 <script>
+  import { trackCopiedCode } from '../analytics.ts';
   import { COPY_ICON, copyCommand } from '../brand/copy-command.ts';
 
   /**
@@ -145,6 +146,7 @@ const showToc = toc.length >= 4;
     if (!pre || !path) continue;
     button.addEventListener('click', async () => {
       const result = await copyCommand(codeText(pre), pre);
+      if (result.state === 'copied') trackCopiedCode({ code: codeText(pre), element: pre });
       path.setAttribute('d', COPY_ICON[result.state]);
       button.setAttribute('aria-label', result.state === 'copied' ? 'Copied' : 'Copy failed');
       setTimeout(() => {

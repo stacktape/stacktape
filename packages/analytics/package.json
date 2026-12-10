@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     "./events": "./src/events.ts",
+    "./marketing": "./src/marketing.ts",
     "./posthog": "./src/posthog.ts",
     "./privacy": "./src/privacy.ts",
     "./web": "./src/web.ts"

@@ -1,7 +1,9 @@
 <script>
-import { getPostHogIngestionHost, POSTHOG_PRODUCTION_PROJECT_TOKEN } from '@stacktape/analytics/posthog';
+import { trackCtaClicks } from '@stacktape/analytics/marketing';
+  import { getPublicSitePostHog } from '@stacktape/analytics/posthog';
   import { getCookielessPostHogConfig } from '@stacktape/analytics/web';
   import posthog from 'posthog-js';
+  import { trackMarketingAnalyticsEvent } from '@/utils/analytics';
 
   declare global {
     interface Window {
@@ -9,22 +11,26 @@ import { getPostHogIngestionHost, POSTHOG_PRODUCTION_PROJECT_TOKEN } from '@stac
     }
   }
 
-  const explicitToken = import.meta.env.PUBLIC_POSTHOG_PROJECT_TOKEN;
-  const isProductionHost = window.location.hostname === 'docs.stacktape.com';
-  const enabled = Boolean(explicitToken) || (import.meta.env.PROD && isProductionHost);
+  const settings = getPublicSitePostHog({
+    hostname: window.location.hostname,
+    productionHosts: ['docs.stacktape.com'],
+    isProductionBuild: import.meta.env.PROD,
+    explicitToken: import.meta.env.PUBLIC_POSTHOG_PROJECT_TOKEN,
+    explicitHost: import.meta.env.PUBLIC_POSTHOG_HOST,
+    explicitEnvironment: import.meta.env.PUBLIC_POSTHOG_ENVIRONMENT
+  });
 
-  if (enabled && !window.stacktapePostHogInitialized) {
+  if (settings && !window.stacktapePostHogInitialized) {
     window.stacktapePostHogInitialized = true;
-    const environment = import.meta.env.PUBLIC_POSTHOG_ENVIRONMENT || (isProductionHost ? 'production' : 'preview');
-
     posthog.init(
-      explicitToken || POSTHOG_PRODUCTION_PROJECT_TOKEN,
+      settings.token,
       getCookielessPostHogConfig({
-        apiHost: import.meta.env.PUBLIC_POSTHOG_HOST || getPostHogIngestionHost(environment),
+        apiHost: settings.apiHost,
         app: 'docs',
         capturePageview: 'history_change',
-        environment
+        environment: settings.environment
       })
     );
+    trackCtaClicks({ track: trackMarketingAnalyticsEvent, defaultPlacement: 'docs_content' });
   }
 </script>

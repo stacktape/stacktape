@@ -3651,6 +3651,7 @@ export const lanes: readonly Lane[] = [
       'apps/init-ui/src/steps/ReviewStep.spec.ts',
       'apps/vscode-extension/src/language-server/references.test.ts',
       'apps/vscode-extension/src/language-server/schema-resolver.test.ts',
+      'packages/analytics/src/marketing.test.ts',
       'packages/analytics/src/posthog.test.ts',
       'packages/analytics/src/privacy.test.ts',
       'packages/analytics/src/web.test.ts',
@@ -7385,6 +7386,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.spec.ts',
       'apps/cli/src/utils/telemetry-allowlist.spec.ts',
       'apps/console/api/src/integrations/posthog.test.ts',
+      'packages/analytics/src/marketing.test.ts',
       'packages/analytics/src/posthog.test.ts',
       'packages/analytics/src/privacy.test.ts',
       'packages/analytics/src/web.test.ts'

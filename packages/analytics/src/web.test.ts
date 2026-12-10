@@ -32,6 +32,10 @@ test('browser events carry the app and environment and are scrubbed before they 
       $referrer: 'https://[REDACTED]@git.example.com/repo'
     }
   });
+  // posthog-js puts these two on every event. PostHog drops an event without its token, and answers 400 to a masked flag.
+  const routing = { token: 'phc_public', $cookieless_mode: true };
+  expect(config.before_send({ event: '$pageview', properties: routing })?.properties).toEqual(routing);
+  expect(config.before_send({ event: '$exception', properties: routing })?.properties).toEqual(routing);
   // Exceptions get the stricter error masking: identifiers and home paths, not only credentials.
   expect(
     config.before_send({

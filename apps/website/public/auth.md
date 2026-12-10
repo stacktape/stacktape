@@ -71,7 +71,7 @@ is the supported path: the user confirms a code in their own browser session, as
 - Signing in with the CLI: https://docs.stacktape.com/cli/login
 - Using the CLI without an account: https://docs.stacktape.com/getting-started/open-source-cli
 - Stacktape tools for coding agents (MCP): https://docs.stacktape.com/using-with-ai/mcp-server-setup
-- Sign up or sign in: https://console.stacktape.com/sign-up
+- Sign up or sign in: https://console.stacktape.com/sign-up?utm_source=website&utm_content=auth_md
 - Terms: https://stacktape.com/terms-of-use
 - Privacy: https://stacktape.com/privacy-policy
 - Support: support@stacktape.com

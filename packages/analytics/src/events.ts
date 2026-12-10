@@ -2,6 +2,7 @@ export const ANALYTICS_SCHEMA_VERSION = 1;
 
 export const ANALYTICS_EVENTS = {
   marketingCtaClicked: 'marketing_cta_clicked',
+  installCommandCopied: 'install_command_copied',
   cliCommandCompleted: 'cli_command_completed',
   stackOperationCompleted: 'stack_operation_completed',
   userSignedUp: 'user_signed_up',
@@ -39,8 +40,41 @@ export const getCommonEventProperties = ({
 
 export type MarketingAnalyticsEventMap = {
   [ANALYTICS_EVENTS.marketingCtaClicked]: {
-    cta: 'sign_up' | 'github';
-    placement: 'docs_header' | 'website';
+    cta:
+      | 'sign_up'
+      /** The Console's front page, which shows its sign-in. */
+      | 'console'
+      | 'get_started'
+      | 'starter_projects'
+      | 'docs'
+      | 'pricing'
+      | 'github'
+      | 'book_call'
+      | 'contact';
+    /** Where the visitor clicked. Links to the Console's sign-up carry the same value as `utm_content`. */
+    placement:
+      | 'header'
+      | 'home_hero'
+      | 'home_closing'
+      | 'pricing_plans'
+      | 'pricing_managed_spend'
+      | 'pricing_closing'
+      | 'not_found'
+      | 'footer'
+      /** Anywhere else on a website page, such as a blog post. */
+      | 'content'
+      | 'docs_header'
+      | 'docs_home_hero'
+      | 'docs_home_open_source'
+      | 'docs_home_pricing'
+      | 'docs_home_closing'
+      /** Anywhere else on a docs page. */
+      | 'docs_content';
+  };
+  [ANALYTICS_EVENTS.installCommandCopied]: {
+    placement: MarketingAnalyticsEventMap['marketing_cta_clicked']['placement'];
+    /** The kind of command, never its text. `agent_prompt` is the home page's setup prompt for coding agents. */
+    method: 'npx' | 'npm' | 'pnpm' | 'bun' | 'uv' | 'uvx' | 'curl' | 'powershell' | 'agent_prompt';
   };
 };
 

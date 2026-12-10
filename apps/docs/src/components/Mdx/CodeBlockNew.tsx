@@ -8,6 +8,7 @@ import { IconButton } from '@stacktape/ui-react/icon-button';
 import type { InstallPlatform } from '@stacktape/ui-react/install-platform';
 import { detectInstallPlatform } from '@stacktape/ui-react/install-platform';
 import { colors } from '@/styles/variables';
+import { trackCopiedCode } from '@/utils/analytics';
 import { marked } from 'marked';
 import { convertYamlToTypescript } from '@/utils/yaml-to-typescript';
 import { loadTwoslashFsMap, TWOSLASH_COMPILER_OPTIONS } from './twoslash-types';
@@ -918,6 +919,7 @@ export function CodeBlockNew({ tabs, lang, intellisense = false, stacktapeConfig
     setIsCopiedShown(true);
     setTimeout(() => setIsCopiedShown(false), 1000);
     await copyToClipboard(processedCode.copyCode);
+    trackCopiedCode(processedCode.copyCode, codeContainerRef.current);
   };
 
   const handleTabClick = (index: number) => {
