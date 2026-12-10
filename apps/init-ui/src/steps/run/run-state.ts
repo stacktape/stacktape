@@ -215,13 +215,13 @@ const partsNamed = (names: readonly string[], resources: ConfigResources, servic
   return named.length === 2 ? `${named[0]} and ${named[1]}` : `${named[0]} and ${named.length - 1} more`;
 };
 
-/** The last line a workload's build printed: it says best what it is doing. */
-const lastOutput = (model: DeployModel, instance: string): string | undefined =>
-  model.log
-    .findLast(
-      (entry) => entry.level === 'output' && entry.source !== undefined && entry.source.split('.')[0] === instance
-    )
-    ?.text.trim();
+/** What the phases around CloudFormation do, for the line under their title. */
+const PHASE_DETAILS: Readonly<Record<string, string>> = {
+  INITIALIZE: 'Checking your configuration and the AWS account.',
+  BUILD_AND_PACKAGE: 'This runs on your machine.',
+  UPLOAD: 'Into your own AWS account.',
+  POST_DEPLOY: 'Reading the addresses of your app.'
+};
 
 const firstLine = (text: string) => text.split('\n', 1)[0]!.trim();
 
@@ -240,7 +240,7 @@ export const activeOperation = ({
   update: boolean;
 }): { title: string; detail?: string } => {
   const running = model.phases.find((phase) => phase.status === 'running');
-  if (running === undefined) return { title: 'Starting the deploy' };
+  if (running === undefined) return { title: 'Starting the deploy', detail: PHASE_DETAILS.INITIALIZE! };
   if (isRollingBack(model)) {
     const cause = model.notices.findLast((notice) => notice.level === 'error')?.message;
     return {
@@ -252,21 +252,27 @@ export const activeOperation = ({
     const step = running.steps.findLast((candidate) => candidate.status === 'running');
     const verb = running.id === 'BUILD_AND_PACKAGE' ? 'Building' : running.id === 'UPLOAD' ? 'Uploading' : undefined;
     const title = step?.instance !== undefined && verb !== undefined ? `${verb} ${step.instance}` : running.label;
-    const latest = step?.instance === undefined ? undefined : lastOutput(model, step.instance);
-    const detail = latest ?? (running.message === title ? '' : running.message);
-    return { title, ...(detail === '' ? {} : { detail }) };
+    const detail = PHASE_DETAILS[running.id];
+    return { title, ...(detail === undefined ? {} : { detail }) };
   }
   const names = Object.keys(resources);
   const creating = names.filter((name) => statuses[name] === 'creating');
   const updating = names.filter((name) => statuses[name] === 'updating');
   const worked = creating.length > 0 ? creating : updating;
-  if (worked.length === 0) return { title: 'Waiting on AWS' };
+  if (worked.length === 0) {
+    // A release command runs as a step of its own, after everything else is there.
+    const step = running.steps.findLast((one) => one.status === 'running' && !one.key.startsWith('UPDATE_STACK::'));
+    if (step !== undefined) return { title: step.label, detail: 'In your AWS account.' };
+    return model.resources.length === 0
+      ? { title: 'Waiting for AWS', detail: 'The first resources start in less than a minute.' }
+      : { title: 'Finishing on AWS', detail: 'The last of the AWS resources.' };
+  }
   return {
     title: `${creating.length > 0 ? 'Creating' : 'Updating'} ${partsNamed(worked, resources, services)}`,
     ...(creating.some((name) => isDatabase(resources[name]))
-      ? { detail: 'A new database takes AWS 8–10 minutes. It is usually the longest part.' }
+      ? { detail: "A new database often takes AWS 8–10 minutes. It's usually the longest part." }
       : update
         ? { detail: 'Your app keeps running while it changes.' }
-        : {})
+        : { detail: 'In your AWS account.' })
   };
 };

@@ -3,6 +3,8 @@ import { MonacoEditor } from '@stacktape/ui-react/monaco-editor';
 import { getYamlModelPath } from '@stacktape/ui-react/monaco-yaml/model-path';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { ConfigProblem } from '../session';
+import { plainMessage } from './config-problems';
 import { changedLines } from './line-diff';
 import { monaco, sharedMonaco, stacktapeYaml } from './monaco-setup';
 import { loadStacktapeTypes } from './monaco-typescript';
@@ -11,12 +13,11 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 const YAML_PATH = getYamlModelPath({ editorNumber: 1, intellisense: true });
 const TYPESCRIPT_PATH = 'file:///stacktape.ts';
 
-export type EditorProblems = {
-  count: number;
-  /** How many of them are errors; the rest are warnings. */
-  errors: number;
-  first?: { line: number; message: string };
-};
+/** A line the language's own rules mark: the schema's for YAML, the types' for TypeScript. */
+export type EditorProblem = { line: number; message: string; isError: boolean };
+
+/** Monaco's owner of the marks this file puts on lines a deploy would refuse. */
+const CHECK_OWNER = 'stacktape-check';
 
 /** A faint note at the end of a line: "Postgres database · $14/mo" after `mainDatabase:`. */
 export type EditorLabel = { line: number; text: string };
@@ -38,8 +39,8 @@ export type ConfigEditorHandle = {
    * has not been placed. Without a pointer to hover with, this is how docs are read.
    */
   showDocs: (fallbackLine?: number) => void;
-  /** Moves to the next problem and shows it, from the cursor. */
-  nextProblem: () => void;
+  /** Puts the cursor on a line and shows it in the middle of the editor. */
+  goToLine: (line: number) => void;
 };
 
 /** A YAML key on a line, `  type:` or `- name:`: where it starts and ends, 1-based columns. */
@@ -93,18 +94,16 @@ const mark = (from: number, to: number, className: string) => ({
   }
 });
 
-/** The problems on a model, as the status bar counts them: errors and warnings, not hints. */
-const problemsOf = (markers: readonly MonacoEditorTypes.IMarker[]): EditorProblems => {
-  const relevant = markers
-    .filter((marker) => marker.severity >= monaco.MarkerSeverity.Warning)
-    .toSorted((left, right) => left.startLineNumber - right.startLineNumber);
-  const first = relevant[0];
-  return {
-    count: relevant.length,
-    errors: relevant.filter((marker) => marker.severity === monaco.MarkerSeverity.Error).length,
-    ...(first === undefined ? {} : { first: { line: first.startLineNumber, message: first.message } })
-  };
-};
+/** The marks on a model, as the panel says them: errors and warnings, not hints. */
+const problemsOf = (model: MonacoEditorTypes.ITextModel): EditorProblem[] =>
+  monaco.editor
+    .getModelMarkers({ resource: model.uri })
+    .filter((marker) => marker.owner !== CHECK_OWNER && marker.severity >= monaco.MarkerSeverity.Warning)
+    .map((marker) => ({
+      line: marker.startLineNumber,
+      message: plainMessage(marker.message, model.getValueInRange(marker)),
+      isError: marker.severity === monaco.MarkerSeverity.Error
+    }));
 
 /**
  * The configuration file in Monaco, YAML or TypeScript, editable with the language's own help: the Stacktape schema
@@ -125,6 +124,7 @@ export default function ConfigFileEditor({
   readOnlyMessage,
   onChange,
   onProblems,
+  problems,
   onReady,
   labels,
   sections,
@@ -149,7 +149,10 @@ export default function ConfigFileEditor({
   /** Said when someone types into the read-only editor. */
   readOnlyMessage?: string;
   onChange?: (value: string) => void;
-  onProblems?: (problems: EditorProblems) => void;
+  /** What the language's own rules say about the text. */
+  onProblems?: (problems: EditorProblem[]) => void;
+  /** What a deploy would refuse, marked on its lines like the language's own problems. */
+  problems?: readonly ConfigProblem[];
   onReady?: (handle: ConfigEditorHandle) => void;
   labels?: readonly EditorLabel[];
   sections?: readonly EditorSection[];
@@ -177,6 +180,8 @@ export default function ConfigFileEditor({
 }) {
   const [path] = useState(() => modelPath ?? (language === 'yaml' ? YAML_PATH : TYPESCRIPT_PATH));
   const [editor, setEditor] = useState<MonacoEditorTypes.IStandaloneCodeEditor | null>(null);
+  /** Tab indents only while someone is typing; before that, and after Escape, it moves on to the next control. */
+  const [isTyping, setTyping] = useState(false);
   // The TypeScript editor opens once the `stacktape` types are there, so `import ... from 'stacktape'` never shows
   // an error that is gone a second later.
   const [types, setTypes] = useState<'loading' | 'ready' | 'failed'>(language === 'typescript' ? 'loading' : 'ready');
@@ -203,26 +208,54 @@ export default function ConfigFileEditor({
   // Problems: the schema's for the Stacktape YAML (which leaves directives alone), the type checker's for TypeScript.
   useEffect(() => {
     if (path !== YAML_PATH) return;
-    stacktapeYaml.setModelSettings(YAML_PATH, {
-      isIntellisenseEnabled: true,
-      rootSchemaIdentifier: null,
-      onDiagnostics: (diagnostics) => onProblemsRef.current?.(problemsOf(diagnostics as MonacoEditorTypes.IMarker[]))
-    });
+    stacktapeYaml.setModelSettings(YAML_PATH, { isIntellisenseEnabled: true, rootSchemaIdentifier: null });
     return () => stacktapeYaml.removeModelSettings(YAML_PATH);
   }, [path]);
+  const reportsProblems = onProblems !== undefined;
   useEffect(() => {
-    if (editor === null || language !== 'typescript') return;
-    const report = () => {
-      const model = editor.getModel();
-      if (model !== null) onProblemsRef.current?.(problemsOf(monaco.editor.getModelMarkers({ resource: model.uri })));
+    const model = editor?.getModel();
+    if (model === null || model === undefined || !reportsProblems) return;
+    // Half a word is a problem to the editor and not to the person typing it: what it says counts once they pause.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const report = (after: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => !model.isDisposed() && onProblemsRef.current?.(problemsOf(model)), after);
     };
-    report();
-    const listener = monaco.editor.onDidChangeMarkers((uris) => {
-      const model = editor.getModel();
-      if (model !== null && uris.some((uri) => uri.toString() === model.uri.toString())) report();
+    report(0);
+    const typing = model.onDidChangeContent(() => report(800));
+    const marking = monaco.editor.onDidChangeMarkers((uris) => {
+      if (uris.some((uri) => uri.toString() === model.uri.toString())) report(300);
     });
-    return () => listener.dispose();
-  }, [editor, language]);
+    return () => {
+      clearTimeout(timer);
+      typing.dispose();
+      marking.dispose();
+    };
+  }, [editor, reportsProblems]);
+  useEffect(() => {
+    const model = editor?.getModel();
+    if (model === null || model === undefined) return;
+    monaco.editor.setModelMarkers(
+      model,
+      CHECK_OWNER,
+      (problems ?? []).flatMap((problem) => {
+        if (problem.line === undefined || problem.line > model.getLineCount()) return [];
+        return [
+          {
+            severity: monaco.MarkerSeverity.Error,
+            message: problem.hint === undefined ? problem.message : `${problem.message} ${problem.hint}`,
+            startLineNumber: problem.line,
+            startColumn: model.getLineFirstNonWhitespaceColumn(problem.line) || 1,
+            endLineNumber: problem.line,
+            endColumn: model.getLineMaxColumn(problem.line)
+          }
+        ];
+      })
+    );
+    return () => {
+      if (!model.isDisposed()) monaco.editor.setModelMarkers(model, CHECK_OWNER, []);
+    };
+  }, [editor, problems]);
 
   // A value that arrives from outside (a setting changed, edits discarded) flashes the lines it changed. Text the user
   // typed comes back as the same value and flashes nothing.
@@ -281,14 +314,14 @@ export default function ConfigFileEditor({
             label.line >= 1 &&
             label.line <= model.getLineCount() &&
             // The label's sans-serif letters are narrower than the code's: about 0.85 of a column each.
-            model.getLineMaxColumn(label.line) + 2 + Math.ceil(label.text.length * 0.85) <= columns
+            model.getLineMaxColumn(label.line) + 4 + Math.ceil(label.text.length * 0.85) <= columns
         )
         .map((label) => ({
           range: new monaco.Range(label.line, 1, label.line, model.getLineMaxColumn(label.line)),
           options: {
             showIfCollapsed: true,
             after: {
-              content: `\u2003${label.text}`,
+              content: label.text,
               inlineClassName: 'ws-editor-label',
               cursorStops: monaco.editor.InjectedTextCursorStops.None
             },
@@ -399,10 +432,10 @@ export default function ConfigFileEditor({
       <div className="ws-editor-loading">
         {types === 'loading' ? (
           <>
-            <Spinner /> Loading the stacktape types…
+            <Spinner /> Loading Stacktape types…
           </>
         ) : (
-          'The stacktape types could not be loaded. Reload the page to try again.'
+          "Couldn't load Stacktape types. Reload the page to try again."
         )}
       </div>
     );
@@ -422,6 +455,19 @@ export default function ConfigFileEditor({
           const instance = mounted as unknown as MonacoEditorTypes.IStandaloneCodeEditor;
           setEditor(instance);
           let tapDocs: ReturnType<typeof setTimeout> | undefined;
+          const typing = [
+            instance.onDidChangeModelContent((event) => {
+              if (event.isFlush || !instance.hasTextFocus()) return;
+              setTyping(true);
+              // The docs a tap opened are over the line being typed.
+              clearTimeout(tapDocs);
+              if (docsOnTapRef.current) instance.trigger('stacktape.wizard.docs', 'editor.action.hideHover', {});
+            }),
+            instance.onDidBlurEditorWidget(() => setTyping(false)),
+            instance.onKeyDown((event) => {
+              if (event.keyCode === monaco.KeyCode.Escape) setTyping(false);
+            })
+          ];
           const selections = instance.onDidChangeCursorSelection((event) => {
             if (event.source !== 'modelChange') userSelection.current = event.selection;
             // A tap that puts the cursor on a key opens its docs; a drag that selects text does not.
@@ -481,15 +527,21 @@ export default function ConfigFileEditor({
               if (placed !== null) openDocs(instance, placed.positionLineNumber, placed.positionColumn);
               else openDocs(instance, fallbackLine ?? 1);
             },
-            nextProblem: () => {
-              instance.focus();
-              instance.trigger('stacktape.wizard.problems', 'editor.action.marker.next', {});
+            goToLine: (line) => {
+              const model = instance.getModel();
+              if (model === null) return;
+              const at = Math.min(Math.max(1, line), model.getLineCount());
+              instance.setPosition({ lineNumber: at, column: model.getLineFirstNonWhitespaceColumn(at) || 1 });
+              instance.revealLineInCenter(at, monaco.editor.ScrollType.Smooth);
+              // A touch screen's keyboard would cover the line it is asked to show.
+              if (!docsOnTapRef.current) instance.focus();
             }
           });
           return () => {
             clearTimeout(fade);
             clearTimeout(tapDocs);
             selections.dispose();
+            for (const listener of typing) listener.dispose();
             setEditor(null);
           };
         }}
@@ -512,6 +564,8 @@ export default function ConfigFileEditor({
           // The docs card opens under the key, so the key and the lines above it stay in view.
           hover: { delay: 250, above: false },
           fixedOverflowWidgets: true,
+          // YAML's only offer behind the bulb is to open the schema; TypeScript's are fixes.
+          ...(language === 'yaml' ? { lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.Off } } : {}),
           scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
           codeLens: false,
           lineNumbers,
@@ -526,6 +580,7 @@ export default function ConfigFileEditor({
           hideCursorInOverviewRuler: true,
           // Suggestions come from the schema or the types, not from words seen elsewhere in the file.
           suggest: { showWords: false },
+          tabFocusMode: !isTyping,
           ...(readOnlyMessage === undefined ? {} : { readOnlyMessage: { value: readOnlyMessage } })
         }}
         path={path}

@@ -1798,7 +1798,6 @@ describe('signing in to Stacktape from the page', () => {
 
 describe('what the page sets besides choices', () => {
   type PageState = WizardState & {
-    configEdit?: { yaml: string; error?: string };
     secrets?: WizardState['secrets'];
     awsKeys?: { status: string; profile?: string };
     configFile?: { path: string; filename: string };
@@ -1946,7 +1945,7 @@ describe('what the page sets besides choices', () => {
     }
   });
 
-  it('writes and deploys hand-edited YAML, keeps settings off while edited, and goes back to generated', async () => {
+  it("writes hand-edited YAML as typed, makes the page's own changes around the edits, and goes back to generated", async () => {
     const written: Array<{ contents?: string; replaces?: string }> = [];
     session = await startWizardSession({
       projectName: 'demo',
@@ -1967,20 +1966,156 @@ describe('what the page sets besides choices', () => {
     // The reply carries a revision, or the page would drop it as older than what it holds.
     expect(reply.state.revision).toBeGreaterThan(0);
     expect(reply.state.configEdit).toEqual({ yaml: edited });
-    // A setting would regenerate the file over the edit, so it is refused while the edit stands.
-    const refused = await post('/api/preferences', { key: 'capacity', value: 'performance' });
-    expect(refused.state.preferences?.capacity).not.toBe('performance');
-
     await post('/api/write', { format: 'yaml' });
     await post('/api/write', { format: 'yaml' });
     expect(written[0]).toEqual({ contents: edited });
     // A second save replaces the session's own file instead of writing a second one beside it.
     expect(written[1]).toEqual({ contents: edited, replaces: '/repo/stacktape.yml' });
 
+    // A choice composes the file again: its lines change, the edit stays.
+    const changed = await post('/api/preferences', { key: 'capacity', value: 'performance' });
+    expect(changed.state.preferences?.capacity).toBe('performance');
+    expect(changed.state.composition!.configText!.yaml).not.toBe(generated);
+    expect(changed.state.configEdit).toEqual({
+      yaml: `${changed.state.composition!.configText!.yaml}# tuned by hand\n`
+    });
+    await post('/api/preferences', { key: 'capacity', value: 'balanced' });
+
+    // The region is the file's own, so picking another changes it there.
+    const moved = await post('/api/region', { region: 'us-east-1' });
+    expect(moved.state.configEdit?.yaml).toContain('region: us-east-1');
+    expect(moved.state.region).toBe('us-east-1');
+
     expect((await post('/api/config-text', { yaml: 'resources: [' })).state.configEdit?.error).toBeDefined();
     const reset = await post('/api/config-text', { yaml: null });
     expect(reset.state.configEdit).toBeUndefined();
     expect(reset.state.configFile).toBeUndefined();
+  });
+
+  it('leaves a hand-edited file alone when a choice would change the same lines, and says so', async () => {
+    session = await startWizardSession({ projectName: 'demo', result: factsFor() });
+    const { post } = await connect();
+    const before = (await post('/api/region', { region: 'eu-west-1' })).state;
+    const cpu = /cpu: .*/.exec(before.composition!.configText!.yaml)![0];
+    const edited = before.composition!.configText!.yaml.replace(cpu, 'cpu: 4');
+    await post('/api/config-text', { yaml: edited });
+    const refused = await post('/api/preferences', { key: 'capacity', value: 'performance' });
+    expect(refused.state.preferences).toEqual(before.preferences);
+    expect(refused.state.composition!.configText!.yaml).toBe(before.composition!.configText!.yaml);
+    expect(refused.state.configEdit).toEqual({ yaml: edited, refused: expect.any(String) });
+    // The next change to the text is a fresh start.
+    expect((await post('/api/config-text', { yaml: `${edited}\n` })).state.configEdit?.refused).toBeUndefined();
+  });
+
+  it('checks an edited file by compiling it, and keeps the last one that worked beside one that does not', async () => {
+    const written: string[] = [];
+    const held: Array<() => void> = [];
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: factsFor(),
+      estimateCost: async (yaml: string) => ({ flatMonthly: yaml.includes('broken') ? 1 : 30 }) as never,
+      templatePreview: async ({ config }) => {
+        const names = Object.keys(config.resources as object);
+        if (names.includes('slow')) await new Promise<void>((resolve) => held.push(resolve));
+        if (names.includes('elsewhere')) return { ok: false, error: 'Needs AWS.', isInconclusive: true };
+        return names.includes('broken')
+          ? { ok: false, error: 'Cannot resolve resource `nope` referenced by `$ResourceParam`.' }
+          : { ok: true, text: '', owners: {} };
+      },
+      write: async ({ contents }) => {
+        written.push(contents ?? '');
+        return { path: '/repo/stacktape.yml', filename: 'stacktape.yml' };
+      }
+    });
+    const { post, get } = await connect();
+    const until = async (met: (state: PageState) => boolean): Promise<PageState> => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const state = (await get('/api/state')) as PageState;
+        if (met(state)) return state;
+        await Bun.sleep(20);
+      }
+      throw new Error('The state never got there.');
+    };
+    const generated = (await post('/api/region', { region: 'eu-west-1' })).state.composition!.configText!.yaml;
+    const named = (name: string) => `${generated.replace('  api:', `  ${name}:`)}# $ResourceParam('nope')\n`;
+
+    const asked = await post('/api/config-text', { yaml: named('broken') });
+    expect(asked.state.configEdit).toMatchObject({ check: 'checking', workingYaml: generated });
+    const broken = await until((state) => state.configEdit?.check === 'invalid');
+    const lines = named('broken').split('\n');
+    expect(broken.configEdit).toMatchObject({
+      problems: [
+        { message: 'There is no resource called nope.', line: lines.findIndex((line) => line.includes("'nope'")) + 1 }
+      ],
+      workingYaml: generated
+    });
+    // What it costs is what the last file that worked costs, and nothing saves the one that does not.
+    expect((broken.composition as { price?: { flatMonthly?: number } }).price?.flatMonthly).toBe(30);
+    await post('/api/write', { format: 'yaml' });
+    expect(written).toEqual([]);
+
+    // Putting it right makes it the one on screen.
+    await post('/api/config-text', { yaml: named('web') });
+    const fixed = await until((state) => state.configEdit?.check === 'valid');
+    expect(fixed.configEdit).toEqual({ yaml: named('web'), check: 'valid' });
+
+    // A setting changed on the page needs no wait.
+    const resized = await post('/api/setting', { resource: 'web', setting: 'size', value: '1/2048' });
+    expect(resized.state.configEdit).toMatchObject({ check: 'valid' });
+
+    // What only AWS can answer is not a mistake in the file.
+    await post('/api/config-text', { yaml: named('elsewhere') });
+    await until((state) => state.configEdit?.check === 'valid');
+
+    // A file that deploys nothing is one.
+    await post('/api/config-text', { yaml: 'region: eu-west-1\nresources: {}\n' });
+    const empty = await until((state) => state.configEdit?.check === 'invalid');
+    expect(empty.configEdit?.problems).toEqual([{ message: 'There are no resources to deploy.', line: 2 }]);
+
+    // A save that comes while a file is being checked waits for the answer.
+    await post('/api/config-text', { yaml: named('slow') });
+    const saving = post('/api/write', { format: 'yaml' });
+    await Bun.sleep(50);
+    expect(written).toEqual([]);
+    for (const release of held) release();
+    await saving;
+    expect(written).toEqual([named('slow')]);
+  });
+
+  it('makes the changes of the page in hand-edited TypeScript, and in the other format when asked', async () => {
+    session = await startWizardSession({ projectName: 'demo', result: factsFor() });
+    const { post, get } = await connect();
+    await post('/api/region', { region: 'eu-west-1' });
+    type Text = { configText?: { typescript?: string } };
+    let typescript: string | undefined;
+    for (let attempt = 0; attempt < 50 && typescript === undefined; attempt += 1) {
+      typescript = (((await get('/api/state')) as PageState).composition as Text | undefined)?.configText?.typescript;
+      if (typescript === undefined) await Bun.sleep(50);
+    }
+    const edited = `// my notes\n${typescript!.replace(/minInstances: \d+/, 'minInstances: Math.max(1, 1)')}`;
+    const taken = await post('/api/config-text', { typescript: edited });
+    // A value the code works out has no one place to write another into; every other setting is still there to change.
+    expect(taken.state.configEdit?.lockedSettings).toEqual({ api: ['minInstances'] });
+
+    const resized = await post('/api/setting', { resource: 'api', setting: 'size', value: '1/2048' });
+    expect(resized.state.configEdit?.typescript).toBe(
+      edited.replace(/cpu: [\d.]+/, 'cpu: 1').replace(/memory: \d+/, 'memory: 2048')
+    );
+    expect(resized.state.configEdit?.yaml).toContain('memory: 2048');
+    const refused = await post('/api/setting', { resource: 'api', setting: 'minInstances', value: 2 });
+    expect(refused.state.configEdit?.typescript).toBe(resized.state.configEdit?.typescript);
+    expect(refused.state.configEdit?.refused).toBeDefined();
+
+    const moved = await post('/api/region', { region: 'us-east-1' });
+    expect(moved.state.configEdit?.typescript).toContain("region: 'us-east-1'");
+    expect(moved.state.region).toBe('us-east-1');
+
+    const asYaml = await post('/api/config-text', { format: 'yaml' });
+    expect(asYaml.state.configEdit?.typescript).toBeUndefined();
+    expect(asYaml.state.configEdit?.yaml).toContain('memory: 2048');
+    const back = await post('/api/config-text', { format: 'typescript' });
+    expect(back.state.configEdit?.typescript).toContain('memory: 2048');
+    expect(back.state.configEdit?.typescript).toContain("region: 'us-east-1'");
   });
 
   it('writes hand-edited TypeScript as typed, and follows the configuration it defines', async () => {

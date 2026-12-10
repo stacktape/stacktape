@@ -17,13 +17,13 @@ export const blockedTargetCopy = (
   if (target.reason === 'foreign-stack') {
     return {
       title: 'Another tool owns a stack with this name',
-      body: `${name} exists in this account and region, but Stacktape did not create it. Pick another stage name above.`
+      body: `Another tool already has a stack named ${name} here. Pick another stage name.`
     };
   }
   if (target.reason === 'identity-mismatch') {
     return {
       title: 'This stack belongs to another project or stage',
-      body: `${name} was deployed by Stacktape for a different project or stage. Pick another stage name above.`
+      body: `Another project already has a stack named ${name} here. Pick another stage name.`
     };
   }
   if (target.reason === 'incomplete-stack-data') {
@@ -35,13 +35,13 @@ export const blockedTargetCopy = (
   if (status === 'DELETE_IN_PROGRESS') {
     return {
       title: 'AWS is still removing this stack',
-      body: `${name} is being deleted, usually what a failed deploy created. Wait a few minutes, then check again.`
+      body: 'It takes a few minutes. This page keeps checking.'
     };
   }
   if (status.endsWith('_IN_PROGRESS')) {
     return {
       title: 'Another change to this stack is still running',
-      body: `AWS is still working on ${name}. Wait until it finishes, then check again.`
+      body: 'This page keeps checking until it is done.'
     };
   }
   if (['ROLLBACK_COMPLETE', 'ROLLBACK_FAILED', 'CREATE_FAILED'].includes(status)) {

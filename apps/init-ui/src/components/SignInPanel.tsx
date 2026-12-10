@@ -189,18 +189,15 @@ export function SignInPanel({
               openConsoleTab(signIn.verificationUriComplete);
             }}
             ref={reopenButton}
-            variant="secondary"
+            variant={wasTabBlocked ? 'primary' : 'secondary'}
           >
-            Open the Console tab again
+            {wasTabBlocked ? 'Open Console tab' : 'Open the Console tab again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
           </Button>
         </div>
-        <p className="wizard-signin-footnote">
-          On another device, open <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span>{' '}
-          and enter the code. Never approve a code someone else sent you.
-        </p>
+        <p className="wizard-signin-footnote">Never approve a code someone else sent you.</p>
       </div>
     );
   }
@@ -211,7 +208,7 @@ export function SignInPanel({
         <div>
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
-            The AWS account on this machine is connected to the one you pick. Switch later with{' '}
+            Your AWS account will connect to the organization you pick. Switch later with{' '}
             <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>

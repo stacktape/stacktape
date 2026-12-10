@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { BiCheck } from 'react-icons/bi';
 
 /**
  * One next step after a deploy: an icon, what it is and why in one line, its action at the right, and anything that
@@ -13,6 +14,7 @@ export function Row({
   description,
   action,
   label,
+  isDone = false,
   children
 }: {
   icon: ReactNode;
@@ -21,6 +23,8 @@ export function Row({
   /** A button or link, aligned to the row's first line. */
   action?: ReactNode;
   label?: string;
+  /** It is set up: the icon's square shows a check instead. */
+  isDone?: boolean;
   children?: ReactNode;
 }) {
   const content = (
@@ -39,8 +43,8 @@ export function Row({
   );
   return (
     <li className="w-next-row">
-      <span aria-hidden className="w-next-icon">
-        {icon}
+      <span aria-hidden className={`w-next-icon${isDone ? ' is-done' : ''}`}>
+        {isDone ? <BiCheck size={18} /> : icon}
       </span>
       {label === undefined ? (
         <div className="min-w-0">{content}</div>

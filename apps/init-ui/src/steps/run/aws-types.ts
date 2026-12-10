@@ -81,14 +81,14 @@ const NAMES: Readonly<Record<string, string>> = {
 const PURPOSES: Readonly<Record<string, string>> = {
   'AWS::RDS::DBInstance': 'The database server itself.',
   'AWS::RDS::DBSubnetGroup': 'Which parts of the network the database runs in.',
-  'AWS::RDS::DBParameterGroup': 'The database engine’s settings.',
+  'AWS::RDS::DBParameterGroup': "The database engine's settings.",
   'AWS::EC2::VPC': 'The private network your app runs in.',
   'AWS::EC2::Subnet': 'One part of the private network, in one availability zone.',
-  'AWS::EC2::InternetGateway': 'The network’s way out to the internet.',
+  'AWS::EC2::InternetGateway': "The network's way out to the internet.",
   'AWS::EC2::SecurityGroup': 'Firewall rules: who may connect, on which ports.',
   'AWS::IAM::Role': 'Permissions: what this part may do in your AWS account.',
   'AWS::IAM::Policy': 'Permissions attached to a role.',
-  'AWS::Logs::LogGroup': 'Where this part’s logs are kept.',
+  'AWS::Logs::LogGroup': "Where this part's logs are kept.",
   'AWS::Lambda::Function': 'Code that runs on demand.',
   'AWS::Lambda::Url': 'The address the function answers on.',
   'AWS::CloudFront::Distribution': 'The CDN in front of your site: HTTPS, caching, the public address.',
@@ -101,7 +101,7 @@ const PURPOSES: Readonly<Record<string, string>> = {
   'AWS::Events::Rule': 'A rule that reacts to an event or runs on a schedule.',
   'AWS::CloudWatch::Alarm': 'An alarm that watches a metric.',
   'AWS::ECS::Service': 'Keeps your containers running.',
-  'AWS::ECS::TaskDefinition': 'How to run your container: image, memory, environment.',
+  'AWS::ECS::TaskDefinition': 'How to run your container: image, memory, environment variables.',
   'AWS::ApiGatewayV2::Api': 'The public HTTPS entry point.',
   'AWS::AutoScaling::AutoScalingGroup': 'Keeps the server running, and replaces it if it fails.'
 };

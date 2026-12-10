@@ -61,6 +61,17 @@ describe('the review summary', () => {
     ).toBe('An Express app with a background worker.');
   });
 
+  it('stops naming a database the file no longer has', () => {
+    const scanned = state({
+      services: [service({ framework: 'fastapi' })],
+      dependencies: [{ name: 'database', kind: 'postgres', consumedBy: ['app'], source: 'probe', evidence: [] }]
+    });
+    expect(summarise(scanned, { resources: { app: { type: 'web-service' } } })).toBe('A FastAPI app.');
+    expect(
+      summarise(scanned, { resources: { app: { type: 'web-service' }, db: { type: 'relational-database' } } })
+    ).toBe('A FastAPI app, using a Postgres database.');
+  });
+
   it('describes a function-only import without pretending it contains services', () => {
     expect(
       summarise(
@@ -99,7 +110,7 @@ describe('resource names in the workspace and on the diagram', () => {
     [{ type: 'web-service', properties: {} }, undefined, 'Web service'],
     [{ type: 'worker-service', properties: {} }, 'Go', 'Go worker'],
     [{ type: 'bastion', properties: {} }, undefined, 'Database access server'],
-    [{ type: 'bucket', properties: {} }, undefined, 'File storage']
+    [{ type: 'bucket', properties: {} }, undefined, 'Storage bucket']
   ])('names %j built with %p as %p', (resource, technology, name) => {
     expect(resourceTitle(resource, technology)).toBe(name);
   });

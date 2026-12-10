@@ -201,7 +201,9 @@ const hintFor = (state: WizardState, service: Service | undefined, citations: re
 
 export const storyOf = (state: WizardState, name: string, resource: Resources[string]): ResourceStory => {
   const service = serviceFor(state, name);
-  const technology = technologyOf(service);
+  // The only service there is runs in the app resource, whatever the file calls it: the name Deploy gives it too.
+  const services = state.facts?.services ?? [];
+  const technology = technologyOf(service ?? (services.length === 1 ? services[0] : undefined));
   const provenance = state.composition?.provenance[name];
   const plainName = resourceTitle(resource, technology);
   // A runtime's own reason is about Stacktape ("first-class support for Next.js"); say what it runs instead.

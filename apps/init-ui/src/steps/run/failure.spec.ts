@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'bun:test';
+import { buildDeployModel, type DeployEvent } from '../../deploy-model';
+import type { WizardState } from '../../session';
+import { aftermathOf } from './aftermath';
+import { configExcerpt, errorLines, failedPartOf } from './failure';
+
+type Deployment = NonNullable<WizardState['deployment']>;
+
+const failedWith = (code: string): Deployment => ({
+  stage: 'dev',
+  region: 'eu-west-1',
+  status: 'failed',
+  commandLine: 'stacktape deploy',
+  lines: [],
+  events: [],
+  outcome: { ok: false, code, message: 'it failed' }
+});
+
+const reached = (...phases: string[]) =>
+  buildDeployModel(
+    phases.map((phase): DeployEvent => ({ type: 'event', status: 'started', phase, eventType: phase, message: phase })),
+    [],
+    'failed'
+  );
+
+describe('what a failed deploy leaves on AWS', () => {
+  it('is nothing when it stopped before AWS was asked for anything', () => {
+    const model = reached('INITIALIZE', 'BUILD_AND_PACKAGE');
+    expect(aftermathOf(failedWith('STACK_ERROR'), model, false)).toBe('nothing');
+  });
+
+  it('is removed after a first deploy and put back after an update', () => {
+    const model = reached('INITIALIZE', 'DEPLOY');
+    const failed = failedWith('STACK_ERROR');
+    expect(aftermathOf(failed, model, false)).toBe('removed');
+    expect(aftermathOf(failed, model, true)).toBe('restored');
+  });
+
+  it('is the running app when only a step after the deploy failed', () => {
+    const model = reached('INITIALIZE', 'DEPLOY', 'POST_DEPLOY');
+    expect(aftermathOf(failedWith('AFTER_DEPLOY_HOOK_FAILED'), model, false)).toBe('live');
+  });
+
+  it('is unknown when nothing watched AWS to the end, so the page does not promise there is no bill', () => {
+    const model = reached('INITIALIZE', 'DEPLOY');
+    expect(aftermathOf(failedWith('USER_INTERRUPTION'), model, false)).toBe('unknown');
+  });
+});
+
+describe('the error as the page shows it', () => {
+  it('leaves out the wrapper, the numbering and the request IDs', () => {
+    expect(
+      errorLines(
+        'Stack action create failed.\n\n1. app\n     Resource AppService: Invalid size (RequestToken: 1a-2b, HandlerErrorCode: InvalidRequest)\n     Pick another.'
+      )
+    ).toEqual(['Resource AppService: Invalid size', 'Pick another.']);
+  });
+
+  it('names the part of the app that failed, when the file has it', () => {
+    const resources = { app: { type: 'web-service', properties: {} } } as never;
+    expect(failedPartOf('Stack action create failed.\n\n1. app\n  no', resources)).toBe('app');
+    expect(failedPartOf('1. somethingElse', resources)).toBeUndefined();
+  });
+
+  it('finds the lines of the file the fix is about', () => {
+    const lines = configExcerpt('resources:\n  app:\n    environment:\n      - name: URL\n        value: x\n', ['URL']);
+    expect(lines?.filter((line) => line.isMarked).map((line) => line.number)).toEqual([4, 5]);
+  });
+});

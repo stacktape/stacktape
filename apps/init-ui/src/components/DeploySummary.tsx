@@ -1,87 +1,81 @@
+import { settingsForResource } from '@stacktape/config-inference/compose/resource-settings';
+import { isProductionStageName } from '@stacktape/console-api/stages';
+import { Badge } from '@stacktape/ui-react/badge';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import type { ReactNode } from 'react';
+import { BiKey } from 'react-icons/bi';
 import type { ConfigResources } from '../config-resources';
-import { partName } from '../part-names';
+import { deletionProtectedResources } from '../deploy-commands';
+import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
-import { splitMonthly } from '../steps/review-model';
-import { fixedPriceLabel } from '../workspace/resource-story';
+import { estimateOf, resourcePrice } from '../steps/review-costs';
+import { resourceFacts, resourceTitle } from '../steps/review-model';
+import { storiesOf } from '../workspace/resource-story';
 import { groupedAccount } from './TargetFacts';
-
-/** What people open and call first, then what runs behind it, then where data lives, then the rest. */
-const RANK: Readonly<Record<string, number>> = {
-  'hosting-bucket': 0,
-  'web-service': 1,
-  'http-api-gateway': 1,
-  function: 2,
-  'private-service': 2,
-  'worker-service': 2,
-  'multi-container-workload': 2,
-  'batch-job': 2,
-  'relational-database': 3,
-  'mongo-db-atlas-cluster': 3,
-  'dynamo-db-table': 3,
-  'redis-cluster': 4,
-  'upstash-redis': 4,
-  bucket: 4
-};
-const rankOf = (type: string) => RANK[type] ?? (type.endsWith('-web') ? 0 : 5);
-
-/** A resource's monthly price as the summary prints it: "$28/mo", "Usage", or nothing while it is unknown. */
-const priceWords = (price: string | undefined): string | undefined => {
-  if (price === undefined) return undefined;
-  if (price === 'pay-per-use') return 'Usage';
-  return price.startsWith('$') ? fixedPriceLabel(price) : undefined;
-};
 
 /**
  * What the Deploy click commits to, as a short receipt: where (account, region, the stack), the parts it creates with
- * what each costs, the monthly total, and how long it takes. `action` is the Deploy button when the summary carries it.
+ * what each costs, the monthly total, and how long it takes. The parts, their names and their prices are the ones
+ * Review lists. `action` is the Deploy button when the summary carries it.
  */
 export function DeploySummary({
   state,
   resources,
   region,
+  stage,
   stackName,
   isUpdate,
-  estimate,
+  duration,
+  notice,
   action,
   footnote
 }: {
   state: WizardState;
   resources: ConfigResources;
   region: string;
+  stage: string;
   stackName: string;
   isUpdate: boolean;
   /** "10–15 min". */
-  estimate: string;
+  duration: string;
+  /** Right above the action: what an update changes. */
+  notice?: ReactNode;
   action?: ReactNode;
   /** Under the action: what is still missing, or what the click does. */
   footnote?: ReactNode;
 }) {
   const identity = state.awsIdentity?.available === true ? state.awsIdentity : undefined;
-  const services = (state.facts?.services ?? []) as ReadonlyArray<{
-    name: string;
-    framework?: string;
-    language?: string;
-  }>;
   const price = state.composition?.price;
-  const monthly = price === undefined ? undefined : splitMonthly(price.monthly);
-  const parts = Object.entries(resources).toSorted(([, left], [, right]) => rankOf(left.type) - rankOf(right.type));
+  const parts = resourceOrder(resources);
+  const estimate = estimateOf(
+    state,
+    parts.map(([name]) => name)
+  );
+  const stories = storiesOf(state, resources);
+  const context = { engineVersions: state.engineVersions ?? {} };
   const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
-  // A release command runs in a one-off task of its own, which the deploy creates too.
-  const released = parts.filter(([, resource]) => resource.properties.releaseCommand !== undefined);
+  const isProduction = isProductionStageName(stage);
+  const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
+  const organization = state.stacktapeAccount?.signedIn === true ? state.stacktapeAccount.organization : undefined;
 
   return (
     <section aria-label="Deploy summary" className="w-summary">
       <header className="w-summary-head">
         <p className="w-summary-eyebrow">{isUpdate ? 'Deploy updates' : 'Deploy creates'}</p>
-        <p className="w-summary-stack">{stackName}</p>
+        <p className="w-summary-stack">
+          {stackName}
+          {isProduction && (
+            <Badge size="small" tone="brand">
+              Production
+            </Badge>
+          )}
+        </p>
         <p className="w-summary-where">
           {account !== undefined
             ? account
             : state.awsIdentity === undefined
               ? 'Checking the AWS account…'
-              : 'No working AWS credentials yet'}
+              : 'No working AWS login yet'}
           <span aria-hidden> · </span>
           {region}
         </p>
@@ -89,51 +83,68 @@ export function DeploySummary({
 
       <ul className="w-summary-parts">
         {parts.map(([name, resource]) => {
-          const cost = priceWords(price?.byResource[name]);
+          const cost = resourcePrice(price, name);
           return (
             <li key={name}>
               <ResourceIcon resourceType={resource.type} size={20} />
               <span className="w-summary-part">
-                <span className="w-summary-part-name">{name}</span>
-                <span className="w-summary-part-kind">{partName(name, resource, services)}</span>
+                <span className="w-summary-part-name">{stories[name]?.plainName ?? resourceTitle(resource)}</span>
+                <span className="w-summary-part-kind">
+                  {resourceFacts(resource, settingsForResource(resource, context))}
+                </span>
               </span>
-              <span className={`w-summary-part-price${cost === 'Usage' ? ' is-usage' : ''}`}>{cost ?? ''}</span>
+              <span className={`w-summary-part-price${cost?.amount === undefined ? ' is-usage' : ''}`}>
+                {cost?.text ?? ''}
+              </span>
             </li>
           );
         })}
-        {released.map(([name]) => (
-          <li key={`${name}-release`}>
-            <ResourceIcon resourceType="worker-service" size={20} />
+        {estimate?.secrets !== undefined && (
+          <li>
+            <BiKey aria-hidden className="w-summary-key" size={18} />
             <span className="w-summary-part">
-              <span className="w-summary-part-name">{name} release task</span>
-              <span className="w-summary-part-kind">runs the migration before each deploy</span>
+              <span className="w-summary-part-name">Secrets</span>
+              <span className="w-summary-part-kind">AWS Secrets Manager</span>
             </span>
-            <span className="w-summary-part-price is-usage">Per run</span>
+            <span className="w-summary-part-price">{estimate.secrets.text}</span>
           </li>
-        ))}
+        )}
       </ul>
 
       <dl className="w-summary-totals">
         <div>
           <dt>Estimated</dt>
           <dd>
-            {monthly?.amount === undefined ? (
+            {estimate === undefined ? (
               <span className="w-summary-pending">
-                {state.composition?.priceUnavailable ? 'Not available' : 'Pricing…'}
+                {state.composition?.priceUnavailable === true ? 'No estimate for this file' : 'Calculating…'}
               </span>
             ) : (
               <>
-                <strong>{monthly.amount}</strong>/month{monthly.usage ? ' + usage' : ''}
+                <strong>{estimate.totalText}</strong>/month{estimate.usage ? ' + usage' : ''}
               </>
             )}
           </dd>
         </div>
         <div>
-          <dt>Takes about</dt>
-          <dd>{estimate}</dd>
+          <dt>Usually takes</dt>
+          <dd>{duration}</dd>
         </div>
+        {isProtected && (
+          <div>
+            <dt>Protected</dt>
+            <dd>From deletion</dd>
+          </div>
+        )}
+        {organization !== undefined && (
+          <div>
+            <dt>In the Console</dt>
+            <dd>{organization}</dd>
+          </div>
+        )}
       </dl>
 
+      {notice !== undefined && <div className="w-summary-notice">{notice}</div>}
       {action !== undefined && <div className="w-summary-action">{action}</div>}
       {footnote !== undefined && <div className="w-summary-foot">{footnote}</div>}
     </section>

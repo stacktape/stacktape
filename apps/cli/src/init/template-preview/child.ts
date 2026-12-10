@@ -3,7 +3,7 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { stringifyToYaml } from '@utils/yaml';
 import { RESULT_MARKER, type TemplatePreviewRequest, type TemplatePreviewResult } from './protocol';
-import { synthesizeTemplatePreview } from './synthesize';
+import { askedForAws, synthesizeTemplatePreview } from './synthesize';
 
 type MapResource = {
   cloudformationChildResources: Record<string, unknown>;
@@ -95,7 +95,8 @@ export const runTemplatePreviewChild = async () => {
     // The configuration arrives as an object, not a file: the CLI's "Config at `null`" names no file worth naming.
     result = {
       ok: false,
-      error: message.replace(/^Config \([^)]*\) at `null` is invalid\./, 'The configuration is invalid.')
+      error: message.replace(/^Config \([^)]*\) at `null` is invalid\./, 'The configuration is invalid.'),
+      ...(askedForAws(error) ? { isInconclusive: true as const } : {})
     };
   }
   // Exits once the line is handed to the pipe: an exit with output still queued would cut a large template short.

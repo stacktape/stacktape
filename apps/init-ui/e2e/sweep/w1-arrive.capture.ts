@@ -103,6 +103,9 @@ flow(
       reach: async () => {
         await page.reload();
         await analyzeButton(page).waitFor();
+        // The CLI serves the fonts too.
+        await page.evaluate(() => document.fonts.ready);
+        await pause(page, 1000);
         await wizard.stop();
         await page.locator('.w-stopped').waitFor({ timeout: 30_000 });
       }
@@ -640,6 +643,25 @@ flow(
         await second.goto(other.url);
         await analyzeButton(second).click();
         await second.locator('.rv-row').first().waitFor({ timeout: 15_000 });
+      }
+    });
+  }
+);
+
+flow(
+  'A part of the page does not load',
+  { project: 'saas-starter', account: 'signed-out', agents: ['claude-code'] },
+  async ({ page, start, shoot }) => {
+    await page.route('**/assets/Diagram*', (route) => route.abort());
+    await start();
+    await shoot({
+      title: 'A part of the page did not load',
+      note: 'They pressed “Analyze my project” and one file of the page (the diagram’s) failed to load from the CLI. Rare; it happened by itself on a busy machine.',
+      sizes: ['desktop', 'phone'],
+      viewportOnly: true,
+      reach: async () => {
+        await analyzeButton(page).click();
+        await pause(page, 8000);
       }
     });
   }

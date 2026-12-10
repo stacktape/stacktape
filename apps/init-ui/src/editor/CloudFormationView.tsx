@@ -34,7 +34,7 @@ const useTemplate = (session: Session, source: string | undefined) => {
       const next = await session.readTemplate().catch((): TemplatePreview => ({
         status: 'failed',
         config: source,
-        error: 'stacktape init did not answer. Is it still running?'
+        error: "Couldn't reach stacktape init. Check that it's still running in your terminal."
       }));
       if (!isCurrent) return;
       setTemplate(next);
@@ -61,11 +61,14 @@ export type TemplateStatus = 'compiling' | 'stale' | 'failed' | { stage: string;
 export const useCloudFormation = ({
   session,
   source,
+  isBlocked,
   focus
 }: {
   session: Session;
-  /** The configuration the CLI holds, as YAML, while the template is shown and the file is valid: each compiles. */
+  /** The configuration the CLI holds, as YAML, while the template is shown and the file works: each compiles. */
   source: string | undefined;
+  /** The file has a problem, so there is nothing newer to wait for. */
+  isBlocked: boolean;
   /** The resource picked on the diagram; undefined leaves the group the user picked. */
   focus: string | undefined;
 }) => {
@@ -100,11 +103,11 @@ export const useCloudFormation = ({
   }, [ready, layout, group]);
 
   const status: TemplateStatus =
-    isLoading || (template === undefined && source !== undefined)
+    isLoading || (template === undefined && !isBlocked)
       ? 'compiling'
       : ready === undefined
         ? 'failed'
-        : source === undefined || ready.config !== source
+        : isBlocked || source === undefined || ready.config !== source
           ? 'stale'
           : { stage: ready.stage, region: ready.region };
   return {
@@ -184,7 +187,7 @@ export function TemplateGroupSelect({
     <Select
       className={`ws-cf-select is-${placement}`}
       hideLabel
-      label="Show the AWS resources of"
+      label="Show AWS resources for"
       menuAlignment={placement === 'head' ? 'end' : 'start'}
       name={`template-group-${placement}`}
       onChange={(selected) => {
@@ -201,10 +204,13 @@ export function TemplateGroupSelect({
 /** The template itself, read-only, a heading above each group saying what its resources are for. */
 export function CloudFormationView({
   cf,
-  stories
+  stories,
+  fix
 }: {
   cf: CloudFormation;
   stories: Readonly<Record<string, ResourceStory>>;
+  /** While the file has a problem: where it is, and the way there. */
+  fix: { label: string; go: () => void } | undefined;
 }) {
   const { template, view, groups, layout } = cf;
   // A heading above each group, in the template itself: what the next resources are for.
@@ -231,7 +237,17 @@ export function CloudFormationView({
     });
   }, [view, groups, stories]);
 
-  if (template === undefined || (cf.ready === undefined && cf.isLoading)) {
+  if (cf.ready === undefined && fix !== undefined) {
+    return (
+      <div className="ws-cf-empty">
+        <strong>The file has a problem</strong>
+        <button className="ws-textbutton" onClick={fix.go} type="button">
+          {fix.label}
+        </button>
+      </div>
+    );
+  }
+  if (cf.ready === undefined && (template === undefined || cf.isLoading)) {
     return (
       <div className="ws-editor-loading">
         <Spinner /> Compiling the CloudFormation template…
@@ -241,10 +257,14 @@ export function CloudFormationView({
   if (cf.ready === undefined || view === undefined || layout === undefined) {
     return (
       <div className="ws-cf-empty">
-        <strong>No template to show</strong>
-        <span>
-          {template.status === 'failed' ? template.error : template.status === 'unavailable' ? template.detail : ''}
-        </span>
+        <strong>This file does not compile</strong>
+        <p className="ws-cf-error">
+          {template?.status === 'failed'
+            ? template.error.replaceAll('`', '')
+            : template?.status === 'unavailable'
+              ? template.detail
+              : ''}
+        </p>
       </div>
     );
   }

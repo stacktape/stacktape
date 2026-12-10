@@ -4,12 +4,16 @@ import {
   canGenerateSecret,
   firstSentence,
   generateSecretValue,
+  hasUsableValue,
   initialDraft,
-  isReadyDraft,
+  isShownValue,
+  leftOutSecrets,
   localValueReason,
-  maybeUnneededReason,
   planSecrets,
-  secretsNextText,
+  secretFailure,
+  shortPath,
+  startsOpen,
+  valueSources,
   type SecretEntry
 } from './secrets-model';
 
@@ -276,42 +280,66 @@ describe('the one list of secrets', () => {
     expect(initialDraft(entry('SMTP_PASSWORD', 'secret'), undefined)).toBeUndefined();
   });
 
-  it('keeps a value that points at this machine out of a save of all of them', () => {
-    expect(isReadyDraft({ value: 'sk_test_123', origin: 'env' })).toBe(true);
-    expect(isReadyDraft({ value: 'http://localhost:8000', origin: 'env' })).toBe(false);
-    expect(isReadyDraft({ value: '  ', origin: 'typed' })).toBe(false);
-    expect(isReadyDraft(undefined)).toBe(false);
+  it('leads with the rows that need the customer: empty, or with a value that looks like one for this machine', () => {
+    expect(startsOpen(undefined)).toBe(true);
+    expect(startsOpen({ value: ' ', origin: 'env' })).toBe(true);
+    expect(startsOpen({ value: 'http://localhost:8000', origin: 'env' })).toBe(true);
+    expect(startsOpen({ value: 'sk_test_123', origin: 'env' })).toBe(false);
+    expect(startsOpen({ value: 'x', origin: 'random' })).toBe(false);
   });
 
-  it.each([
-    [[entry('SMTP_PASSWORD', 'secret')], {}, 'enter SMTP_PASSWORD'],
-    [[entry('NATS_URL', 'outside'), entry('RMQ_URL', 'outside')], {}, 'enter 2 service URLs'],
-    [[entry('NATS_URL', 'outside'), entry('SMTP_PASSWORD', 'secret')], {}, 'enter 2 values'],
-    [[entry('DOMAIN', 'setting')], { domain: { value: 'localhost', origin: 'env' } }, 'change 1 local value'],
-    [[entry('AUTH_SECRET', 'secret', true)], { auth_secret: { value: 'x', origin: 'random' } }, 'save 1 secret'],
-    [
-      [entry('AUTH_SECRET', 'secret', true), entry('STRIPE_SECRET_KEY', 'secret')],
-      { auth_secret: { value: 'x', origin: 'random' }, stripe_secret_key: { value: 'sk', origin: 'typed' } },
-      'save 2 secrets'
-    ],
-    [[entry('DOMAIN', 'setting')], { domain: { value: 'shop.com', origin: 'env' } }, 'save 1 value']
-  ] as const)('next for %p', (remaining, drafts, expected) => {
-    expect(secretsNextText(remaining, drafts)).toBe(expected);
+  it('deploys with any value except an address AWS cannot reach', () => {
+    expect(hasUsableValue(entry('DOMAIN', 'setting'), { value: 'localhost', origin: 'env' })).toBe(true);
+    expect(hasUsableValue(entry('RMQ_URL', 'outside'), { value: 'amqp://localhost', origin: 'env' })).toBe(false);
+    expect(hasUsableValue(entry('RMQ_URL', 'outside'), { value: 'amqps://mq.acme.io', origin: 'typed' })).toBe(true);
+    expect(hasUsableValue(entry('API_KEY', 'secret'), { value: '  ', origin: 'typed' })).toBe(false);
+    expect(hasUsableValue(entry('API_KEY', 'secret'), undefined)).toBe(false);
   });
 
-  it.each([
-    ['STRIPE_WEBHOOK_SECRET', undefined, 'lib/stripe.ts', 'Only webhooks need it. Leave it out until you set one up.'],
-    [
-      'SIGNING_KEY',
-      undefined,
-      'app/api/webhooks/github.ts',
-      'Only webhooks need it. Leave it out until you set one up.'
-    ],
-    ['SENTRY_DSN', undefined, 'sentry.ts', 'It is for error reporting or analytics. The app usually runs without it.'],
-    ['FEATURE_KEY', { required: false }, 'app.ts', 'Your code has a fallback for it.'],
-    ['STRIPE_SECRET_KEY', { required: true }, 'lib/payments/stripe.ts', undefined],
-    ['AUTH_SECRET', undefined, 'lib/auth/session.ts', undefined]
-  ] as const)('whether %s looks unneeded', (name, fact, file, expected) => {
-    expect(maybeUnneededReason(name, fact, { file })).toBe(expected);
+  it('shows what a person reads or types elsewhere, and hides keys', () => {
+    expect(isShownValue(entry('FIRST_SUPERUSER_PASSWORD', 'secret'))).toBe(true);
+    expect(isShownValue(entry('RMQ_URL', 'outside'))).toBe(true);
+    expect(isShownValue(entry('STRIPE_SECRET_KEY', 'secret'))).toBe(false);
+  });
+
+  it('sums up where the values come from', () => {
+    const rows = ['A', 'B', 'C', 'D'].map((name) => entry(name, 'secret'));
+    expect(
+      valueSources(
+        rows,
+        { a: { value: 'x', origin: 'random' }, b: { value: 'x', origin: 'env' }, c: { value: 'x', origin: 'typed' } },
+        new Set(['d']),
+        '.env.local'
+      )
+    ).toBe('1 random, 1 from .env.local, 1 typed here and 1 already in AWS');
+    expect(valueSources([rows[0]!], { a: { value: 'x', origin: 'random' } }, new Set(), undefined)).toBe('1 random');
+  });
+
+  it('keeps the file a value is read in short', () => {
+    expect(shortPath('lib/stripe.ts', 3)).toBe('lib/stripe.ts:3');
+    expect(shortPath('app/(dashboard)/settings/payments/stripe.ts', 14)).toBe('…/payments/stripe.ts:14');
+  });
+
+  it('tells an AWS refusal from any other failure', () => {
+    expect(secretFailure('User: arn:aws:iam::1:user/dev is not authorized to perform: x').isPermission).toBe(true);
+    expect(secretFailure('connect ETIMEDOUT')).toEqual({ text: 'connect ETIMEDOUT', isPermission: false });
+  });
+
+  it('says why a variable that was left out may not be needed', () => {
+    const state = {
+      dismissedSecrets: ['stripe_webhook_secret', 'api_key'],
+      dismissedVariables: { stripe_webhook_secret: 'STRIPE_WEBHOOK_SECRET' },
+      facts: {
+        services: [{ environmentVariables: [{ name: 'STRIPE_WEBHOOK_SECRET', evidence: [{ file: 'a.ts', line: 1 }] }] }]
+      }
+    } as unknown as WizardState;
+    expect(leftOutSecrets(state)).toEqual([
+      {
+        name: 'stripe_webhook_secret',
+        variable: 'STRIPE_WEBHOOK_SECRET',
+        reason: 'Only webhooks need it. Leave it out until you set one up.'
+      },
+      { name: 'api_key', variable: 'API_KEY', reason: undefined }
+    ]);
   });
 });

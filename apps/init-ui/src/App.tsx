@@ -12,7 +12,8 @@ import { connect, LinkUsedError, SessionError, type ConnectionState, type Sessio
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
-import { DeployFailedStep, DeployingStep, LiveStep } from './steps/RunStep';
+import { DeployFailedStep } from './steps/run/DeployFailedStep';
+import { RunStep } from './steps/RunStep';
 import { useNow } from './steps/run/use-now';
 import { StartStep } from './steps/StartStep';
 import { Workspace } from './workspace/Workspace';
@@ -29,7 +30,7 @@ const LAYOUT: Record<Screen, Layout> = {
   review: 'workspace',
   deploy: 'form',
   deploying: 'workspace',
-  live: 'form',
+  live: 'workspace',
   failed: 'form'
 };
 
@@ -55,6 +56,8 @@ export function App() {
   const { step, go, open } = useNavigation(state);
   const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
   const [stage, setStage] = useState('dev');
+  /** The line of the file a failed deploy sends the person to. */
+  const [fileLine, setFileLine] = useState<number | undefined>();
   /** The analysis result is still being told on the workspace: the navigation stays on Analyze until it ends. */
   const [isRevealing, setRevealing] = useState(false);
 
@@ -67,7 +70,9 @@ export function App() {
         setState(connected.state);
         open(connected.state);
         if (connected.state.configFile !== undefined) setFormat(connected.state.configFile.format);
-        if (connected.state.deployment !== undefined) setStage(connected.state.deployment.stage);
+        // The stage that was typed survives a reload: the CLI remembers the one it looked at last.
+        const reached = connected.state.deployment?.stage ?? connected.state.deployTarget?.stage;
+        if (reached !== undefined) setStage(reached);
         unsubscribe = connected.subscribe(setState, setConnection);
       } catch (error: unknown) {
         setFailure(error instanceof LinkUsedError ? 'link-used' : 'unreachable');
@@ -77,6 +82,7 @@ export function App() {
   }, [open]);
 
   const deploymentStatus = state?.deployment?.status;
+  useEffect(() => setFileLine(undefined), [deploymentStatus]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);
@@ -185,14 +191,22 @@ export function App() {
       "Couldn't start the analysis. Check your terminal and try again."
     );
   };
-  const deployTo = (deployStage: string, region: string, expected: Parameters<Session['deploy']>[2]) => {
-    void run(
+  /** Whether the deploy started: it does not when AWS no longer has what the page showed. */
+  const deployTo = async (
+    deployStage: string,
+    region: string,
+    expected: Parameters<Session['deploy']>[2]
+  ): Promise<boolean> => {
+    let isStarted = false;
+    await run(
       'deploy',
       async () => {
-        await session.deploy(deployStage, region, expected);
+        const next = await session.deploy(deployStage, region, expected);
+        isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
       "Couldn't start the deploy. Check your terminal and try again."
     );
+    return isStarted;
   };
   /**
    * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
@@ -236,13 +250,13 @@ export function App() {
       isFrozen={isStopped && step !== 'run' && screen !== 'empty'}
       layout={LAYOUT[screen]}
       notice={
-        // While the CLI does not answer, that is the only thing to say. Start shows its own failure by its button.
-        actionFailure !== undefined && connection === 'connected' && screen !== 'start'
+        // While the CLI does not answer, that is the only thing to say. Start and Deploy say a failure where it happened.
+        actionFailure !== undefined && connection === 'connected' && screen !== 'start' && screen !== 'deploy'
           ? { text: actionFailure.text, onDismiss: () => setActionFailure(undefined) }
           : undefined
       }
-      // Analyze turns into Review in place: one page.
-      page={screen === 'analyze' ? 'review' : screen}
+      // Analyze turns into Review in place, and Deploying into Live: one page each.
+      page={screen === 'analyze' ? 'review' : screen === 'live' ? 'deploying' : screen}
       path={pathFor(state, step, isStopped ? undefined : go, isRevealing)}
       projectName={state.projectName}
       repositoryPath={state.repositoryPath}
@@ -286,8 +300,8 @@ export function App() {
           format={format}
           isLocked={isLocked || isDeployed}
           isStopped={isStopped}
-          onConfigText={(yaml) =>
-            void run('config-text', () => session.setConfigText(yaml), 'The edited file could not be sent.')
+          onConfigText={(edit) =>
+            run('config-text', () => session.setConfigText(edit), 'The edited file could not be sent.')
           }
           onContinue={() =>
             void (async () => {
@@ -301,6 +315,7 @@ export function App() {
           }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onFormatChange={setFormat}
+          openAtLine={fileLine}
           onSetting={(change) =>
             void run('setting', () => session.setSetting(change), 'That setting could not be applied.')
           }
@@ -328,20 +343,23 @@ export function App() {
       {screen === 'deploy' && (
         <DeployStep
           busy={busy}
+          failure={
+            actionFailure === undefined ? undefined : { label: actionFailure.action, message: actionFailure.text }
+          }
           isLocked={isLocked}
           onAwsKeys={(id, secret) =>
-            void run('aws-keys', () => session.saveAwsKeys(id, secret), 'The keys could not be saved.')
+            void run(
+              'aws-keys',
+              () => session.saveAwsKeys(id, secret),
+              'Couldn’t save the access key. Check it, or set AWS up in a terminal.'
+            )
           }
           onAwsProfile={(profile) =>
-            void run('aws-profile', () => session.setAwsProfile(profile), 'That AWS profile could not be used.')
+            void run('aws-profile', () => session.setAwsProfile(profile), 'Couldn’t use that AWS profile.')
           }
-          onDismissSecret={async (name, dismissed) => {
-            await run(
-              `dismiss-${name}`,
-              () => session.dismissSecret(name, dismissed),
-              dismissed ? 'The secret could not be removed.' : 'The secret could not be put back.'
-            );
-          }}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), 'Couldn’t start the AWS sign-in.')
+          }
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -349,20 +367,32 @@ export function App() {
               // The target line says "could not be checked" from the state; nothing more to show here.
             }
           }}
-          onConfirmSecrets={() => void run('secrets', () => session.confirmSecrets(true), 'Could not record that.')}
+          onConfirmSecrets={(confirmed) =>
+            void run('secrets', () => session.confirmSecrets(confirmed), 'Couldn’t save that choice. Try again.')
+          }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onDeploy={deployTo}
+          onDismissSecret={async (name, dismissed) => {
+            await run(
+              `dismiss-${name}`,
+              () => session.dismissSecret(name, dismissed),
+              dismissed ? 'Couldn’t leave that secret out. Try again.' : 'Couldn’t add that secret back. Try again.'
+            );
+          }}
+          onEditFile={() => go('review')}
           onLoadEnvironment={session.readEnvironmentValues}
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
-          onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
-          onSecret={async (name, value) => {
+          onRecheck={async () => {
+            await run('recheck', () => session.recheck(), 'Couldn’t check again. Try once more.');
+          }}
+          onRegion={(region) => void run('region', () => session.setRegion(region), 'Couldn’t switch to that region.')}
+          onSecret={async (name, value, replace) => {
             try {
-              const next = await session.setSecret(name, value, false);
-              return next.secrets?.set.includes(name) === true;
+              const next = await session.setSecret(name, value, replace);
+              return next.secrets?.set.includes(name) === true && next.secrets.failures?.[name] === undefined;
             } catch (error) {
               setActionFailure({
                 action: 'secret',
-                text: error instanceof SessionError ? error.message : 'The secret could not be saved.'
+                text: error instanceof SessionError ? error.message : 'Couldn’t save the secret. Try again.'
               });
               return false;
             }
@@ -372,29 +402,31 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && (
-        <DeployingStep isStopped={isStopped} model={model} state={state} />
-      )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
           model={model}
-          onBackToFile={() => {
+          onBackToDeploy={() => go('deploy')}
+          onBackToFile={(line) => {
+            setFileLine(line);
             go('review');
-            setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
           state={state}
         />
       )}
-      {screen === 'live' && model !== undefined && (
-        <LiveStep
+      {(screen === 'deploying' || screen === 'live') && model !== undefined && (
+        <RunStep
           busy={busy}
           isStopped={isStopped}
           model={model}
           onConnectCodingAgent={() =>
-            void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')
+            void run(
+              'coding-agent',
+              () => session.connectCodingAgent(),
+              `Could not connect the coding agent. Try again or run ${cli('mcp add')}.`
+            )
           }
           onConsoleConnection={async (action) => {
             let next: WizardState | undefined;
@@ -404,13 +436,17 @@ export function App() {
                 next = await session.consoleConnection(action);
               },
               action === 'connect'
-                ? 'Connecting to the Console could not be started.'
-                : 'Could not set the offer aside.'
+                ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+                : 'Could not dismiss the Console offer. Try again.'
             );
             return next;
           }}
           onPipeline={(pipelineStage, region) =>
-            void run('pipeline', () => session.pipeline(pipelineStage, region), 'The pipeline could not be written.')
+            void run(
+              'pipeline',
+              () => session.pipeline(pipelineStage, region),
+              'Could not write the pipeline file. Check folder permissions and try again.'
+            )
           }
           onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
           onSignIn={(request) => session.signIn(request)}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createdList, partName } from './part-names';
+import { createdList, partName, resourceOrder } from './part-names';
 
 const resource = (type: string, properties: Record<string, unknown> = {}) => ({ type, properties });
 
@@ -79,6 +79,25 @@ describe('createdList', () => {
         },
         {}
       )
-    ).toBe('a DynamoDB table, a file storage bucket, a Redis cache and 2 more parts');
+    ).toBe('a DynamoDB table, a storage bucket, a Redis cache and 2 more parts');
+  });
+});
+
+describe('resourceOrder', () => {
+  it('lists what people open first, then what runs behind it, the data, and what Stacktape adds last', () => {
+    const names = resourceOrder({
+      databaseBastion: resource('bastion'),
+      uploads: resource('bucket'),
+      mainDatabase: resource('relational-database'),
+      jobs: resource('worker-service'),
+      api: resource('web-service'),
+      web: resource('nextjs-web')
+    }).map(([name]) => name);
+    expect(names).toEqual(['web', 'api', 'jobs', 'mainDatabase', 'uploads', 'databaseBastion']);
+  });
+
+  it("keeps the file's order among resources of one kind, so a setting never moves a row", () => {
+    const names = resourceOrder({ second: resource('function'), first: resource('function') }).map(([name]) => name);
+    expect(names).toEqual(['second', 'first']);
   });
 });

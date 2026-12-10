@@ -7,7 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
-import { setCliCommand } from './deploy-commands';
+import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -182,6 +182,8 @@ export type WizardState = {
   };
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been written. */
   pipeline?: {
     filename: string;
@@ -212,9 +214,18 @@ export type WizardState = {
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
      * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
+    repairs?: Array<{
+      attempt: number;
+      applied: boolean;
+      needsApproval?: true;
+      changedResources?: string[];
+      /** The estimated monthly price before and after, when the repair changed it. */
+      price?: { before: string; after: string };
+    }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+    repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
   };
@@ -362,7 +373,27 @@ export type CostLine = {
  * credentials masked. `not-shown` names the file and says why its text is not there.
  */
 /** A hand edit of the configuration, as the CLI holds it (`WizardState['configEdit']` in the CLI). */
-export type ConfigEdit = { yaml: string; typescript?: string; error?: string; errorLine?: number };
+export type ConfigEdit = {
+  yaml: string;
+  typescript?: string;
+  error?: string;
+  errorLine?: number;
+  /** What compiling it says. Absent while the text does not parse, or when this CLI cannot compile. */
+  check?: 'checking' | 'valid' | 'invalid';
+  problems?: ConfigProblem[];
+  /** The last configuration that worked, while this one is not known to. */
+  workingYaml?: string;
+  /** Settings the file's own code decides, by resource. */
+  lockedSettings?: Record<string, string[]>;
+  /** Why the last change asked for outside the text was not made to it. */
+  refused?: string;
+};
+
+/** Something a deploy would refuse, and the line of the edited text it is on. */
+export type ConfigProblem = { message: string; hint?: string; line?: number };
+
+/** What the page asks of the file's text: an edit, the same file in the other format, or the generated one (`null`). */
+export type ConfigTextEdit = { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null;
 
 /** The template the configuration compiles to (`WizardTemplatePreview` in the CLI). */
 export type TemplatePreview =
@@ -454,7 +485,7 @@ export type Session = {
   consoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState>;
   answer: (questionId: string, value: string) => Promise<WizardState>;
   /** Replaces the generated configuration with hand-edited text, or goes back to the generated one with `null`. */
-  setConfigText: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState>;
+  setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
   /** The CloudFormation template the configuration under review compiles to, compiled offline by the CLI. */
   readTemplate: () => Promise<TemplatePreview>;
   /**
@@ -587,7 +618,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('The pipeline could not be written.');
+        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -598,7 +629,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError('The coding agent could not be connected.');
+        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -656,7 +687,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not re-check the sign-ins.');
+        throw new SessionError('Could not check your sign-in status. Try again.');
       }
       publish((await checked.json()) as WizardState);
       return current;
@@ -681,7 +712,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That sign-in step could not be sent.');
+        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -693,7 +724,9 @@ export const connect = async (): Promise<Session> => {
       });
       if (!changed.ok) {
         throw new SessionError(
-          action === 'connect' ? 'Connecting to the Console could not be started.' : 'Could not set the offer aside.'
+          action === 'connect'
+            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+            : 'Could not dismiss the Console offer. Try again.'
         );
       }
       publish((await changed.json()) as WizardState);
