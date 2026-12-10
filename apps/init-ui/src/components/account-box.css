@@ -1,0 +1,214 @@
+/*
+ * The offer of a Stacktape account on the Deploy step and after a failed deploy. Quieter than what it sits beside: no
+ * brand colour, and its own button never looks like the Deploy button.
+ */
+
+@layer components {
+  .w-account {
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-account-pitch {
+    padding: 16px 20px 0;
+  }
+
+  .w-account-title {
+    margin: 0;
+    color: var(--w-text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .w-account-lead {
+    margin: 4px 0 0;
+    color: var(--w-muted);
+  }
+
+  .w-account-list {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .w-account-list li {
+    position: relative;
+    padding-left: 16px;
+    color: var(--w-text);
+  }
+
+  .w-account-list li + li {
+    margin-top: 2px;
+  }
+
+  .w-account-list li::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: 2px;
+    width: 4px;
+    height: 4px;
+    background: var(--w-subtle);
+  }
+
+  .w-account-free {
+    margin: 8px 0 0;
+    color: var(--w-subtle);
+  }
+
+  .w-account-form {
+    padding: 16px 20px;
+  }
+
+  .w-account-step {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* Email, password and the button on one line; the button lines up with the fields, under no label. */
+  .w-account-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 136px;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .w-account-submit.stp-ui-button {
+    margin-top: 23px;
+  }
+
+  .w-account-ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-height: var(--stp-control-height, 36px);
+  }
+
+  .w-account-ways .w-link,
+  .w-account-foot .w-link {
+    color: var(--w-muted);
+  }
+
+  .w-account-ways .w-link:hover,
+  .w-account-foot .w-link:hover {
+    color: var(--w-text);
+  }
+
+  .w-account-switch {
+    margin-left: auto;
+  }
+
+  .w-account-code-label {
+    min-height: 18px;
+    margin-bottom: -7px;
+    color: var(--w-text);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-code {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+  }
+
+  .w-account-code .stp-ui-text-field {
+    width: 150px;
+  }
+
+  .w-account-code .stp-ui-text-field__control {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2em;
+  }
+
+  .w-account-step > div:empty {
+    display: none;
+  }
+
+  .w-account-busy {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    color: var(--w-muted);
+  }
+
+  .w-account-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 20px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-account-terms {
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .w-account-done {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-done > svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--w-ok);
+  }
+
+  @media (max-width: 760px) {
+    .w-account-pitch,
+    .w-account-form,
+    .w-account-foot {
+      padding-inline: 16px;
+    }
+
+    .w-account-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .w-account-submit.stp-ui-button {
+      margin-top: 0;
+    }
+
+    .w-account-ways > .stp-ui-button {
+      flex: 1 1 100%;
+    }
+
+    .w-account-code .stp-ui-text-field {
+      flex: 1;
+    }
+
+    .w-account-switch {
+      margin-left: 0;
+    }
+  }
+
+  /* Fingers: every control is at least 44 px tall. */
+  @media (max-width: 760px), (pointer: coarse) {
+    .w-account {
+      --stp-control-height: 44px;
+    }
+
+    .w-account-ways .w-link,
+    .w-account-skip {
+      min-height: 44px;
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
+import { AccountBox, type AccountActions } from '../components/AccountBox';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
@@ -96,7 +97,8 @@ export function DeployStep({
   onDecision,
   onRegion,
   onEditFile,
-  onLoadEnvironment
+  onLoadEnvironment,
+  accountActions
 }: {
   state: WizardState;
   busy: string | undefined;
@@ -123,6 +125,7 @@ export function DeployStep({
   onLoadEnvironment: () => Promise<
     { file: string; values: Array<{ name: string; value: string }> } | { file: undefined }
   >;
+  accountActions: AccountActions;
 }) {
   const file = state.configFile;
   const region = file?.region ?? state.region ?? 'eu-west-1';
@@ -950,6 +953,15 @@ export function DeployStep({
 
           {/* Only on a narrow screen, where the side summary has no room. */}
           {summary(false)}
+
+          <AccountBox
+            {...accountActions}
+            busy={busy}
+            isLocked={isFormLocked}
+            onDeployWithout={() => void press()}
+            screen="deploy"
+            state={state}
+          />
 
           <div className="w-terminal">
             <button

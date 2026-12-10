@@ -61,7 +61,11 @@ export function DeploySummary({
   const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
   const isProduction = isProductionStageName(stage);
   const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
-  const organization = state.stacktapeAccount?.signedIn === true ? state.stacktapeAccount.organization : undefined;
+  // A deploy to an AWS account that is not connected is not in the Console.
+  const organization =
+    state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.deploysThroughConsole !== false
+      ? state.stacktapeAccount.organization
+      : undefined;
 
   return (
     <section aria-label="Deploy summary" className="w-summary">

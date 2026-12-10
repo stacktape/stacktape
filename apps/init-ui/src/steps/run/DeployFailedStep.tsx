@@ -4,6 +4,7 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { useMemo, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
+import { AccountBox, type AccountActions } from '../../components/AccountBox';
 import { Expand } from '../../components/Expand';
 import { WithCode } from '../../components/FailureExplanation';
 import { resourcesOf } from '../../config-resources';
@@ -104,7 +105,8 @@ export function DeployFailedStep({
   isStopped,
   onDeployAgain,
   onBackToDeploy,
-  onBackToFile
+  onBackToFile,
+  accountActions
 }: {
   state: WizardState;
   model: DeployModel;
@@ -115,6 +117,7 @@ export function DeployFailedStep({
   onBackToDeploy: () => void;
   /** Opens the configuration at a line of it. */
   onBackToFile: (line: number) => void;
+  accountActions: AccountActions;
 }) {
   const deployment = state.deployment!;
   const message = deployment.outcome?.message ?? '';
@@ -327,6 +330,18 @@ export function DeployFailedStep({
             command={stackCommand('deploy', target)}
             copyLabel="Copy deploy command"
             label="Run this in your project folder to deploy again:"
+          />
+        </div>
+      )}
+
+      {!isStopped && (
+        <div className="r-after-fix">
+          <AccountBox
+            {...accountActions}
+            busy={busy}
+            isLocked={busy === 'deploy'}
+            screen="deploy_failed"
+            state={state}
           />
         </div>
       )}
