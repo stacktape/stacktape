@@ -436,8 +436,9 @@
     color: var(--w-muted);
   }
 
+  /* No price slot: the line under the name says it is not created, with room for the variable that points at it. */
   .rv-row--external {
-    grid-template-columns: minmax(0, 1fr) auto 20px;
+    grid-template-columns: minmax(0, 1fr) 20px;
   }
 
   .rv-row[data-unknown] {

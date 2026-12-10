@@ -403,7 +403,9 @@ export function ReviewPane({
                 The last {filename} that worked
               </output>
             ) : (
-              !hasPicked && (
+              // A picture of many resources fills its frame: the hint would sit on a node, and the rows open the same.
+              !hasPicked &&
+              entries.length <= 3 && (
                 <p className="rv-diagram-hint">
                   {isTouch ? 'Tap a resource to change it' : 'Click a resource to change it'}
                 </p>

@@ -789,7 +789,6 @@ export function ResourceRows({
                   ))}
                 </small>
               </span>
-              <span className="rv-price rv-price--muted">Not in the price</span>
               {entry.about !== undefined && (
                 <InfoTip about={entry.label} placement="bottom-end">
                   {entry.about}
