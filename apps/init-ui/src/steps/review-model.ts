@@ -139,7 +139,7 @@ export const summarise = (
 
   const appPhrase =
     services.length === 0
-      ? 'nothing that runs'
+      ? 'no running services'
       : services.length === 1
         ? staticSites.length === 1
           ? named(services[0], 'site')
