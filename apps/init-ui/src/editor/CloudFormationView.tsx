@@ -34,7 +34,7 @@ const useTemplate = (session: Session, source: string | undefined) => {
       const next = await session.readTemplate().catch((): TemplatePreview => ({
         status: 'failed',
         config: source,
-        error: "Couldn't reach stacktape init. Check that it's still running in your terminal."
+        error: "Couldn't reach stacktape init. Make sure it's still running in your terminal."
       }));
       if (!isCurrent) return;
       setTemplate(next);
@@ -173,7 +173,7 @@ export function TemplateGroupSelect({
     icon: groupIcon(key, owner, stories, 18),
     valueLabel: (
       <span className="ws-cf-value">
-        <span className="ws-cf-value-name">{key === ALL ? 'All' : key === STACK ? 'Stack' : label}</span>
+        <span className="ws-cf-value-name">{key === ALL ? 'All' : key === STACK ? 'Shared' : label}</span>
         <span className="ws-cf-value-count">{count}</span>
       </span>
     )
@@ -190,7 +190,7 @@ export function TemplateGroupSelect({
     <Select
       className={`ws-cf-select is-${placement}`}
       hideLabel
-      label="Show AWS resources for"
+      label="Filter template by resource"
       menuAlignment={opensTowards === 'left' ? 'end' : 'start'}
       name={`template-group-${placement}`}
       onChange={(selected) => {
@@ -243,7 +243,7 @@ export function CloudFormationView({
   if (cf.ready === undefined && fix !== undefined) {
     return (
       <div className="ws-cf-empty">
-        <strong>Fix the file to see CloudFormation</strong>
+        <strong>Fix the file to see the template</strong>
         {fix.message !== undefined && <p className="ws-cf-error">{fix.message}</p>}
         <button className="ws-textbutton" onClick={fix.go} type="button">
           {fix.label}
@@ -254,14 +254,14 @@ export function CloudFormationView({
   if (cf.ready === undefined && (template === undefined || cf.isLoading)) {
     return (
       <div className="ws-editor-loading">
-        <Spinner /> Compiling the CloudFormation template…
+        <Spinner /> Compiling CloudFormation template…
       </div>
     );
   }
   if (cf.ready === undefined || view === undefined || layout === undefined) {
     return (
       <div className="ws-cf-empty">
-        <strong>Couldn't compile the file</strong>
+        <strong>Couldn't compile the template</strong>
         <p className="ws-cf-error">
           {template?.status === 'failed'
             ? template.error.replaceAll('`', '')
@@ -286,7 +286,7 @@ export function CloudFormationView({
             {...(view.lineMap === undefined ? {} : { lineNumberMap: view.lineMap })}
             modelPath={`file:///cloudformation-${cf.group.replace(/\W/g, '-')}.yaml`}
             readOnly
-            readOnlyMessage="This is what the configuration compiles to. Change the configuration instead."
+            readOnlyMessage="This template is read-only. Edit the file instead."
             sections={sections}
             stickyScroll
             value={view.text}

@@ -208,15 +208,13 @@ const withoutNetwork = async <Result>(operation: () => Promise<Result>): Promise
       region: 'us-east-1'
     });
   }
-  const refuse = (destination: unknown): never => {
+  const refuse = (): never => {
     wasRefused = true;
     throw new Error(
-      `Couldn't reach ${String(destination)}: preview runs offline without contacting AWS or the internet.`
+      "Couldn't reach AWS or the internet because preview runs offline. You can still continue to deploy."
     );
   };
-  globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => refuse(input), {
-    preconnect: (input: Parameters<typeof fetch.preconnect>[0]) => refuse(input)
-  });
+  globalThis.fetch = Object.assign(async () => refuse(), { preconnect: refuse });
   http.request = refuse as unknown as typeof http.request;
   http.get = refuse as unknown as typeof http.get;
   https.request = refuse as unknown as typeof https.request;

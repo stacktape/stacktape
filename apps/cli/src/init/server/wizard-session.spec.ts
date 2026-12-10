@@ -2091,7 +2091,7 @@ describe('what the page sets besides choices', () => {
     const lines = named('broken').split('\n');
     expect(broken.configEdit).toMatchObject({
       problems: [
-        { message: 'There is no resource called nope.', line: lines.findIndex((line) => line.includes("'nope'")) + 1 }
+        { message: "There's no resource named nope.", line: lines.findIndex((line) => line.includes("'nope'")) + 1 }
       ],
       workingYaml: generated
     });
@@ -2116,7 +2116,9 @@ describe('what the page sets besides choices', () => {
     // A file that deploys nothing is one.
     await post('/api/config-text', { yaml: 'region: eu-west-1\nresources: {}\n' });
     const empty = await until((state) => state.configEdit?.check === 'invalid');
-    expect(empty.configEdit?.problems).toEqual([{ message: 'There are no resources to deploy.', line: 2 }]);
+    expect(empty.configEdit?.problems).toEqual([
+      { message: 'The file has no resources. Add at least one to deploy.', line: 2 }
+    ]);
 
     // A save that comes while a file is being checked waits for the answer.
     await post('/api/config-text', { yaml: named('slow') });
