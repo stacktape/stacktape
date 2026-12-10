@@ -52,7 +52,7 @@ export const plainNote = (gap: { subject: string; message: string }, configPath 
       key: subject,
       file: 'deployment files',
       title: `\`${name}\` will run without a health check on AWS`,
-      body: `Your deployment files check it with \`${command}\`, written for a Dockerfile that Stacktape does not build it from. To add a check, set \`internalHealthCheck\` under \`${name}\` in ${configPath}.`
+      body: `Your deployment files run \`${command}\` in a container from your Dockerfile image. Stacktape builds \`${name}\` another way, so that command may not be in the image. Set \`internalHealthCheck\` under \`${name}\` in ${configPath} to add a health check.`
     };
   }
   const notImported = /^(`.+`) from (\S+) won't be deployed\. Add (?:it|them) to your config/.exec(message);

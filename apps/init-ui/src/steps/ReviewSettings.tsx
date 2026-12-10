@@ -449,7 +449,7 @@ function PriceBreakdown({
       {perMillion !== undefined && (
         <div data-example="true">
           <dt>1M requests at 100 ms each</dt>
-          <dd>≈ {exactMoney(perMillion)}</dd>
+          <dd>~{exactMoney(perMillion)}</dd>
         </div>
       )}
     </dl>

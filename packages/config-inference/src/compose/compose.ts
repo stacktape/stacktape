@@ -1234,7 +1234,8 @@ export const composeConfig = ({
         // SQLite's default journal handles writers on two machines through file locks; WAL does not.
         gaps.push({
           subject: `${dependency.name}.journal`,
-          message: `SQLite on the attached disk needs its default journal mode. If your code turns on WAL (PRAGMA journal_mode = WAL), turn it off: during a deploy the new copy of the app starts before the old one stops, and WAL cannot be shared between two machines.`
+          message:
+            "SQLite on the attached disk can't use WAL mode. During a deploy, the new copy of your app starts before the old one stops. WAL can't be shared between two machines. If your code turns on WAL (PRAGMA journal_mode = WAL), turn it off and use SQLite's default journal mode."
         });
         if (dependency.addressedBy.length === 0) {
           gaps.push({

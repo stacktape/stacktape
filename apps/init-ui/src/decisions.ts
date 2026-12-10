@@ -140,7 +140,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
         : 'Create new on AWS',
     consequence: (value, parameters) =>
       value === 'point-at-existing'
-        ? 'Nothing new is created.'
+        ? "Stacktape won't create a new one or touch yours. Your app uses its address."
         : `Stacktape creates a separate, empty ${dependencyName(parameters)} on AWS. No data is copied.`
   },
 
@@ -261,7 +261,10 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
         : value === 'service-startup'
           ? 'When the app starts'
           : 'Run manually',
-    consequence: (value) => (value === 'deploy-hook' ? 'Nothing for you to remember.' : undefined)
+    consequence: (value) =>
+      value === 'deploy-hook'
+        ? "Stacktape runs your migration command as part of a deploy. You don't have to."
+        : undefined
   },
 
   'service-deployment-intent': {
