@@ -93,7 +93,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   // Nothing picked, the panel beside the picture is the monthly estimate and a row per resource with its size and price.
   const overview = page.getByRole('complementary', { name: 'Overview' });
-  await expect(overview.getByRole('region', { name: 'Monthly cost' })).toContainText(/\$\d+/);
+  await expect(overview.getByRole('region', { name: 'Estimated cost' })).toContainText(/\$\d+/);
   const databaseRow = overview
     .getByRole('list', { name: 'Resources' })
     .getByRole('button', { name: /Postgres database/ });
@@ -268,7 +268,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
   const amounts = await rows.locator('.rv-price').allTextContents();
   const sum = amounts.reduce((total, text) => total + Number(/\$(\d+)/.exec(text)?.[1] ?? 0), 0);
-  await expect(page.getByRole('region', { name: 'Monthly cost' })).toContainText(new RegExp(`\\$${sum}\\s*/mo`));
+  await expect(page.getByRole('region', { name: 'Estimated cost' })).toContainText(new RegExp(`\\$${sum}\\s*/mo`));
 
   // The wheel over the picture scrolls the page it is on, not the picture.
   const pane = page.locator('.ws-left');

@@ -193,7 +193,7 @@ export function ReviewPane({
   if (selected !== undefined && !hasPicked) setHasPicked(true);
 
   const lockedReason = isLocked
-    ? 'Not while stacktape init is disconnected or deploying'
+    ? 'Unavailable while stacktape init is disconnected or deploying'
     : isBroken
       ? `Fix ${filename} first`
       : undefined;
@@ -352,7 +352,7 @@ export function ReviewPane({
                 }
               >
                 <Diagram
-                  ariaLabel={`Diagram of what ${filename} creates on AWS`}
+                  ariaLabel={'Diagram of proposed AWS resources'}
                   config={config}
                   // The rows and the settings say what each resource is; the picture only points.
                   focusDimming="soft"
@@ -561,7 +561,7 @@ function ProjectSettings({
           </output>
         )}
         <PlainSettingRow
-          about="Where on AWS this runs. Pick the one closest to your users. Prices differ a little by region."
+          about="AWS region for your app. Pick the one closest to your users; prices vary by region."
           label="Region"
         >
           <RegionPicker

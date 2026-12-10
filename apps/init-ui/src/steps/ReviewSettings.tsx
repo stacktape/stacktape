@@ -272,7 +272,7 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>
         {invalid
-          ? 'A domain like app.example.com'
+          ? 'Enter a valid domain, like app.example.com'
           : trimmed === ''
             ? '\u00A0'
             : 'Needs a Route 53 hosted zone for this domain in the AWS account you deploy to'}
@@ -427,7 +427,7 @@ function PriceBreakdown({
       {keyedLines(lines).map(({ line, key }, index) => (
         <div data-usage={line.monthly === undefined ? 'true' : undefined} key={key}>
           <dt>{costLineLabel(line)}</dt>
-          <dd>{line.monthly === undefined ? (usageRate(line) ?? 'By use') : `${amounts[index]}/mo`}</dd>
+          <dd>{line.monthly === undefined ? (usageRate(line) ?? 'Pay per use') : `${amounts[index]}/mo`}</dd>
         </div>
       ))}
       {amount !== undefined && lines.filter((line) => line.monthly !== undefined).length > 1 && (
@@ -611,7 +611,7 @@ export function ResourcePanel({
       {settings.length === 0 && (
         <p className="rv-empty">
           {isKnown ? (
-            'Nothing to set here. Edit its block in the file for anything else.'
+            'No settings here. Edit this resource in the file for anything else.'
           ) : (
             <>
               Stacktape has no resource type <code>{resource.type}</code>. Correct <code>type</code> in its block.
@@ -832,12 +832,12 @@ export function CostCard({
 }) {
   const unpriced = estimate?.unpriced ?? [];
   return (
-    <section aria-label="Monthly cost" className="rv-costs">
+    <section aria-label="Estimated cost" className="rv-costs">
       <p className="rv-eyebrow">Estimated monthly cost</p>
       <p className="rv-total">
         {estimate !== undefined ? (
           <>
-            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /mo`} />
+            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /month`} />
             {estimate.usage && (
               <Tooltip
                 content="Requests, data sent to visitors and storage that grows are billed on top, by use."
@@ -851,7 +851,7 @@ export function CostCard({
         ) : hasNoPrice ? (
           <span className="rv-total-missing">No estimate for this file</span>
         ) : (
-          <span aria-label="Pricing" className="rv-skeleton rv-skeleton--total" />
+          <span aria-label="Estimating…" className="rv-skeleton rv-skeleton--total" />
         )}
       </p>
       {estimate !== undefined && (
@@ -902,8 +902,7 @@ function TrafficExamples({
       <p className="rv-traffic-title">
         With traffic
         <InfoTip about="the traffic estimate" placement="bottom-start">
-          The fixed amount plus requests at 100 ms each. Data sent out to visitors is billed on top (the first 100 GB a
-          month are free).
+          Fixed estimate plus requests at 100 ms each. Data sent out to visitors is billed on top.
         </InfoTip>
       </p>
       <dl className="rv-traffic-rows">
