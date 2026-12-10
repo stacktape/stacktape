@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement } from '@stacktape/analytics/marketing';
 import { CommandBox } from '../../../brand/CommandBox';
 import CommandField from '../../../brand/CommandField.astro';
 import { COMMANDS } from '../../../brand/install-commands';
@@ -15,7 +16,7 @@ import { CLOSING } from './ending';
 const { headline, line, commandLabel, note, web } = CLOSING;
 ---
 
-<section class="end__part end-cl home-command" id="closing" aria-labelledby="end-cl-title">
+<section class="end__part end-cl home-command" {...ctaPlacement('home_closing')} id="closing" aria-labelledby="end-cl-title">
   <div class="end__frame">
     <div class="end-cl__grid">
       <div class="end-cl__words">

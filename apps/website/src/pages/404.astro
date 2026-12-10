@@ -1,5 +1,6 @@
 ---
 /** The CDN serves this for any path that does not exist (see `errorDocument` in stacktape.yml). */
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { ButtonLink } from '@stacktape/ui-react/button';
 import Tape from '../brand/Tape.astro';
 import PlainPage from '../components/PlainPage.astro';
@@ -7,10 +8,10 @@ import PlainPage from '../components/PlainPage.astro';
 
 <PlainPage noindex title="Page not found" description="This page does not exist.">
   <Tape slot="eyebrow" tone="gray">404</Tape>
-  <div slot="intro" class="recovery">
+  <div slot="intro" class="recovery" {...ctaPlacement('not_found')}>
     <ButtonLink href="/" variant="primary" className="brand-button">Back to the homepage</ButtonLink>
     <span>
-      or go to the <a href="https://docs.stacktape.com">Docs</a> or the <a href="https://console.stacktape.com">Console</a>
+      or go to the <a href="https://docs.stacktape.com">Docs</a> or the <a href={getConsoleUrl({ source: 'website', placement: 'not_found' })}>Console</a>
     </span>
   </div>
 </PlainPage>

@@ -3,10 +3,11 @@
  * (packages/console-api/src/billing.ts, apps/docs/content/stacktape-console/billing-and-subscription.mdx); the amounts
  * are computed in `fee.ts`. In a line, what stands between backticks is code.
  */
+import { getConsoleUrl, type MarketingPlacement } from '@stacktape/analytics/marketing';
 import { billFor, dollars, FREE_LIMIT } from './fee';
 
 const DOCS = 'https://docs.stacktape.com';
-const SIGN_UP = 'https://console.stacktape.com/sign-up?utm_source=website&utm_content=pricing';
+const signUp = (placement: MarketingPlacement) => getConsoleUrl({ path: '/sign-up', source: 'website', placement });
 const OPEN_SOURCE_CLI = `${DOCS}/getting-started/open-source-cli`;
 const BOOK_A_CALL = 'https://cal.com/stacktape/30min';
 
@@ -54,7 +55,7 @@ export const PLANS: Plan[] = [
       'Unlimited team members, deployments and stacks',
       'No credit card'
     ],
-    action: { label: 'Create a free account', href: SIGN_UP, primary: true }
+    action: { label: 'Create a free account', href: signUp('pricing_plans'), primary: true }
   },
   {
     kind: 'Console',
@@ -152,7 +153,7 @@ export const MANAGED = {
   },
   links: {
     before: 'Plans are chosen and changed in the',
-    console: { label: 'Console', href: 'https://console.stacktape.com' },
+    console: { label: 'Console', href: getConsoleUrl({ source: 'website', placement: 'pricing_managed_spend' }) },
     between: 'See the',
     docs: { label: 'billing documentation', href: `${DOCS}/stacktape-console/billing-and-subscription` },
     after: 'for the details.'
@@ -188,7 +189,7 @@ export const CLOSING = {
     plan: 'Free',
     kind: 'Console',
     price: '$0',
-    action: { label: 'Create a free account', href: SIGN_UP },
+    action: { label: 'Create a free account', href: signUp('pricing_closing') },
     note: 'No credit card required.'
   },
   others: {
