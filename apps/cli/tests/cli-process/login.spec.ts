@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { buildOperationsCli } from '../../scripts/operations/cli-process';
 import {
   developerIdentity,
@@ -168,7 +169,7 @@ test('login prints the address and code, waits for approval, and stores a CLI se
   expect(device.polls).toHaveLength(4);
   expect(exchangeCalls(api)).toEqual([
     { sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true },
-    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations' }
+    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations', machineName: hostname() }
   ]);
   expect(await storedKey(home, api.endpoint)).toBe(LOOPBACK_API_KEY);
   if (process.platform !== 'win32') {
@@ -236,7 +237,11 @@ test('a user in several organizations chooses one in the terminal', async () => 
 
   expect(await child.exited, stripAnsi(screen)).toBe(0);
   expect(stripAnsi(screen)).toContain('Login successful!');
-  expect(exchangeCalls(api).at(-1)).toEqual({ sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations' });
+  expect(exchangeCalls(api).at(-1)).toEqual({
+    sessionToken: LOOPBACK_SESSION_TOKEN,
+    organizationId: 'org_operations',
+    machineName: hostname()
+  });
   expect(await storedKey(home, api.endpoint)).toBe(LOOPBACK_API_KEY);
   expect(screen).not.toContain(LOOPBACK_SESSION_TOKEN);
 }, 120_000);
@@ -270,7 +275,8 @@ test('without a terminal, a user in several organizations is told to name one, a
   expect(signedIn.output).toContain('Login successful!');
   expect(exchangeCalls(second.api).at(-1)).toEqual({
     sessionToken: LOOPBACK_SESSION_TOKEN,
-    organizationId: 'org_operations'
+    organizationId: 'org_operations',
+    machineName: hostname()
   });
   expect(await storedKey(home, second.api.endpoint)).toBe(LOOPBACK_API_KEY);
 }, 120_000);
