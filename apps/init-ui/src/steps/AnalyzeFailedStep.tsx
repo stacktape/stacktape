@@ -1,6 +1,7 @@
 import { Button } from '@stacktape/ui-react/button';
 import { useState } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
+import { cli } from '../deploy-commands';
 import type { WizardState } from '../session';
 
 /**
@@ -83,7 +84,7 @@ export function AnalyzeFailedStep({
           ? `Add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
           : usesAi
             ? 'It may have been a one-off.'
-            : 'If it keeps stopping, run stacktape init --headless in a terminal to see the full output.'}
+            : `If it keeps stopping, run ${cli('init --headless')} in a terminal to see the full output.`}
       </p>
     </div>
   );

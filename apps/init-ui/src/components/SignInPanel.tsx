@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
+import { cli } from '../deploy-commands';
 import { SessionError, type SignInRequest, type WizardSignIn, type WizardState } from '../session';
 import { isOpenableSignInAddress, organizationLabel } from '../sign-in';
 
@@ -104,7 +105,7 @@ export function SignInPanel({
 
   const apiKeyRoute = (
     <p className="wizard-signin-footnote">
-      Prefer an API key? Run <span className="wizard-code whitespace-nowrap">stacktape login</span> in a terminal, then{' '}
+      Prefer an API key? Run <span className="wizard-code whitespace-nowrap">{cli('login')}</span> in a terminal, then{' '}
       <QuietAction disabled={isRechecking} onClick={onRecheck}>
         {isRechecking ? 'checking…' : 'check again'}
       </QuietAction>
@@ -116,7 +117,7 @@ export function SignInPanel({
     return (
       <div className={frame}>
         <p className="w-quiet">
-          Run <span className="wizard-code">stacktape login</span> in a terminal, then come back here.
+          Run <span className="wizard-code">{cli('login')}</span> in a terminal, then come back here.
         </p>
         <div>
           <Button isLoading={isRechecking} onClick={onRecheck} variant="secondary">
@@ -202,7 +203,7 @@ export function SignInPanel({
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
             The AWS account on this machine is connected to the one you pick. Switch later with{' '}
-            <span className="wizard-code">stacktape login</span>.
+            <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>
         <ul className="wizard-organizations">

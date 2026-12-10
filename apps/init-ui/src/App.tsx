@@ -4,6 +4,7 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import logo from './assets/logo.svg';
 import { StepPath, type PathStep, type PathStepStatus } from './components/StepPath';
+import { cli } from './deploy-commands';
 import { buildDeployModel, type DeployEvent } from './deploy-model';
 import { connect, SessionError, type Session, type WizardState } from './session';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
@@ -118,7 +119,7 @@ export function App() {
         setFailure(
           error instanceof SessionError
             ? error.message
-            : 'This page could not reach stacktape init. If you stopped it, run stacktape init in your project again.'
+            : `This page could not reach stacktape init. If you stopped it, run ${cli('init')} in your project again.`
         );
       }
     })();
@@ -195,7 +196,7 @@ export function App() {
             <p className="w-lede">{failure}</p>
           </header>
           <p className="w-field-label">Start it again in your project’s folder</p>
-          <CommandLine command="stacktape init" label="Copy the command" />
+          <CommandLine command={cli('init')} label="Copy the command" />
         </div>
       </Frame>
     );

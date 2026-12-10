@@ -1,4 +1,18 @@
 import { inferStageNameKind } from '@stacktape/console-api/stages';
+
+/**
+ * How a Stacktape command is typed on this machine, as the CLI reports it once the page has connected. Until then
+ * `npx stacktape`, which works with or without an installed CLI.
+ */
+let cliProgram = 'npx stacktape';
+
+export const setCliCommand = (program: string): void => {
+  cliProgram = program;
+};
+
+/** A Stacktape command as the customer types it: `cli('init')` is "npx stacktape init" for someone who came that way. */
+export const cli = (args: string): string => `${cliProgram} ${args}`;
+
 /**
  * Copyable stack commands shown by the wizard.
  *
@@ -21,7 +35,7 @@ export const quoteArgument = (argument: string): string => (argument.includes(' 
 
 export const stackCommand = (action: 'deploy' | 'delete' | 'stack recover', target: StackCommandTarget): string =>
   [
-    'stacktape',
+    ...cliProgram.split(' '),
     ...action.split(' '),
     '--config',
     target.configPath,
@@ -39,7 +53,9 @@ export const stackCommand = (action: 'deploy' | 'delete' | 'stack recover', targ
 
 /** The command that creates one secret. The value is prompted for, so it never lands in shell history. */
 export const secretCommand = (name: string, region: string, awsAccount?: string): string =>
-  `stacktape secret set ${name} --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(awsAccount)}`}`;
+  cli(
+    `secret set ${name} --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(awsAccount)}`}`
+  );
 
 /**
  * Resources whose configuration turns deletion protection on for this stage, by name.

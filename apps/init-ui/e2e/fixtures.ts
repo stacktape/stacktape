@@ -30,6 +30,7 @@ export type WizardScenario = {
   awsKeys?: 'succeed' | 'fail';
   docker?: boolean;
   singleProfile?: boolean;
+  cliCommand?: string;
 };
 
 export type ScriptedWizard = {

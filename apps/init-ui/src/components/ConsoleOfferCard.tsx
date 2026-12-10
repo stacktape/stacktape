@@ -4,6 +4,7 @@ import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { BiCheck, BiLinkExternal } from 'react-icons/bi';
 import { TbLayoutDashboard } from 'react-icons/tb';
+import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
 import { CommandLine } from '@stacktape/ui-react/command-line';
@@ -84,8 +85,8 @@ export function ConsoleOfferCard({
       <Row
         description={
           <>
-            To add this stage to the Stacktape Console later, run <span className="wizard-code">stacktape connect</span>
-            . Nothing is redeployed.
+            To add this stage to the Stacktape Console later, run <span className="wizard-code">{cli('connect')}</span>.
+            Nothing is redeployed.
           </>
         }
         icon={icon}
@@ -221,7 +222,7 @@ export function ConsoleOfferCard({
             {offer.detail}
           </Alert>
           <p className="w-quiet">Or run the same in a terminal:</p>
-          <CommandLine command="stacktape connect" label="Copy the command" />
+          <CommandLine command={cli('connect')} label="Copy the command" />
         </>
       )}
     </Row>
