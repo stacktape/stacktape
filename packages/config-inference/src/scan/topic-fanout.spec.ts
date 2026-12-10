@@ -52,7 +52,7 @@ const queueOf = (resources: Record<string, { properties: Record<string, unknown>
   (resources[name]!.properties.events as Array<{ properties: { sqsQueueName: string } }>)[0]!.properties.sqsQueueName;
 
 const SHARED_QUEUE =
-  "audit and billing both consume jobQueue, so each message reaches only one of them. If each consumer must receive every message, give each its own queue subscribed to notificationsTopic before deploying. For audit: add auditQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point audit's sqs event at auditQueue, and add auditQueueSubscription to cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('auditQueue', 'arn') } }. Do the same for billing. Add RawMessageDelivery: true to a subscription only if its handler parses the published message from the record body rather than SNS's envelope.";
+  "audit and billing both read from jobQueue, so each message goes to only one of them. If every consumer needs every message, give each one its own queue subscribed to notificationsTopic before you deploy. For audit, add auditQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point audit's sqs event to auditQueue, and add auditQueueSubscription under cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('auditQueue', 'arn') } }. Repeat this for billing. Only add RawMessageDelivery: true if the handler reads the message directly from the record body instead of the SNS envelope.";
 
 describe('consumers sharing one queue', () => {
   it.each([
@@ -63,7 +63,7 @@ describe('consumers sharing one queue', () => {
         'README.md':
           '# Parcel\n\nCreating a parcel publishes its id to PARCEL_TOPIC_ARN (SNS), which fans out to billingQueue and auditQueue.\n'
       },
-      ' README.md line 3 names billingQueue and auditQueue in a sentence about a topic.'
+      ' README.md line 3 mentions billingQueue and auditQueue alongside a topic.'
     ],
     [
       'a README saying the opposite',
@@ -71,7 +71,7 @@ describe('consumers sharing one queue', () => {
         'README.md':
           '# Parcel\n\nThe SNS topic does not fan out to billingQueue and auditQueue; both compete on jobQueue.\n'
       },
-      ' README.md line 3 names billingQueue, auditQueue and jobQueue in a sentence about a topic.'
+      ' README.md line 3 mentions billingQueue, auditQueue and jobQueue alongside a topic.'
     ],
     [
       // The envelope can be read in a helper the handler imports, so no delivery format is safe to guess.
@@ -83,7 +83,7 @@ describe('consumers sharing one queue', () => {
           "const { payloadOf } = await import('./envelope');\n    console.log('audit', payloadOf(record.body).id);"
         )
       },
-      ' README.md line 1 names billingQueue and auditQueue in a sentence about a topic.'
+      ' README.md line 1 mentions billingQueue and auditQueue alongside a topic.'
     ]
   ])(
     'with %s, they keep sharing it and the result says each needs its own subscribed queue',
@@ -98,7 +98,7 @@ describe('consumers sharing one queue', () => {
       expect(gaps.filter(({ subject }) => subject === 'jobQueue.consumers')).toEqual([
         {
           subject: 'jobQueue.consumers',
-          message: `${SHARED_QUEUE}${hint} Leave it as is only if they share the work on purpose.`
+          message: `${SHARED_QUEUE}${hint} Leave this as is if they are meant to share the work.`
         }
       ]);
     }

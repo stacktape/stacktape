@@ -31,7 +31,8 @@ describe('the copy itself', () => {
       expect(summary.length).toBeGreaterThan(8);
       // And it always justifies itself: a decision with no consequence explained is one the user
       // cannot evaluate, which is the whole reason for showing it rather than hiding it.
-      expect(detail.length).toBeGreaterThan(30);
+      // The start command is the exception: its value is on the row and says it all.
+      if (kind !== 'command-unknown') expect(detail.length).toBeGreaterThan(30);
       expect(detail).not.toBe(summary);
     });
 
@@ -78,7 +79,7 @@ describe('the copy itself', () => {
     const parameters = { provider: 'aws', basis: 'deployment-manifest', dependencyKind: 'postgres' };
 
     expect(copy.summary(parameters, 'point-at-existing')).toContain('declared');
-    expect(copy.detail(parameters, 'point-at-existing')).toContain('can’t show if it’s already deployed');
+    expect(copy.detail(parameters, 'point-at-existing')).toContain("can't show if it already exists");
     expect(copy.detail(parameters, 'point-at-existing')).not.toContain('has your data');
   });
 
@@ -91,7 +92,9 @@ describe('the copy itself', () => {
     };
 
     expect(copy.summary(parameters, 'create-new')).toBe('Creating a new queue on AWS');
-    expect(copy.consequence?.('create-new', parameters)).toBe('A separate, empty queue is created on AWS.');
+    expect(copy.consequence?.('create-new', parameters)).toBe(
+      'Stacktape creates a separate, empty queue on AWS. No data is copied.'
+    );
   });
 });
 

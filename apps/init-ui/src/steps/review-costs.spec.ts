@@ -94,7 +94,7 @@ describe('the money on the Review step', () => {
   it('names what a price is made of in words, the instance first', () => {
     expect(costLinesOf(price, 'mainDatabase').map(costLineLabel)).toEqual([
       'Instance db.t4g.small',
-      'Public IP address',
+      'Public IPv4 address',
       'Storage · 20 GB'
     ]);
     expect(costLineLabel({ name: 'RDS-instance-db.t4g.small-postgres', priceModel: 'flat', quantity: 2 })).toBe(
@@ -229,7 +229,7 @@ describe('what a resource is, for people who know AWS', () => {
     expect(resourceFacts({ type: 'nextjs-web', properties: {} }, [])).toBe('Lambda · CloudFront · S3');
     // Its name says what the access server is for; the line under it is what the money buys, like every other row.
     expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toBe('Amazon EC2');
-    expect(resourceFacts({ type: 'relational-databse', properties: {} }, [])).toBe('Not a Stacktape resource type');
+    expect(resourceFacts({ type: 'relational-databse', properties: {} }, [])).toBe('Unknown resource type');
   });
 
   it('names the service behind it and sums up its size', () => {

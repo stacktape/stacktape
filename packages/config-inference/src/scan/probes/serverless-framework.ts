@@ -451,10 +451,10 @@ const routeProtection = (
   if (apiProtection !== undefined) return apiProtection;
   // A setting init cannot resolve counts as protection.
   const isPrivate = declaredSwitch(http.private, scope);
-  if (isPrivate === UNRESOLVED) return 'a private setting init cannot resolve';
+  if (isPrivate === UNRESOLVED) return "a private setting Stacktape couldn't resolve";
   if (isPrivate === true) return 'an API key (private: true)';
   const authorizer = selectBranch(http.authorizer, scope);
-  if (authorizer === UNRESOLVED) return 'an authorizer init cannot resolve';
+  if (authorizer === UNRESOLVED) return "an authorizer Stacktape couldn't resolve";
   if (authorizer === undefined || authorizer === null) return undefined;
   const type = typeof authorizer === 'string' ? authorizer : isRecord(authorizer) ? authorizer.type : undefined;
   if (typeof type === 'string' && type.toLowerCase() === 'aws_iam') return 'aws-iam';
@@ -495,7 +495,7 @@ const scheduleTriggers = (schedule: RecordValue, scope: TemplateScope): Function
   ) {
     return rates.map((rate) => ({
       type: 'unmapped',
-      sourceType: `the schedule ${rate} with an input init cannot resolve`
+      sourceType: `the schedule ${rate} with an input Stacktape couldn't resolve`
     }));
   }
   const settings = {
@@ -665,7 +665,7 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
       } else if (options.filterPatterns !== undefined) {
         triggers.push({
           type: 'unmapped',
-          sourceType: `messages from the ${queueName} queue that match its filterPatterns, which Stacktape cannot filter`
+          sourceType: `messages from the ${queueName} queue that match its filterPatterns, which Stacktape can't filter`
         });
       } else {
         triggers.push({
@@ -687,7 +687,7 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
       if (options.filterPolicyScope === 'MessageBody') {
         triggers.push({
           type: 'unmapped',
-          sourceType: `messages from the ${topicName} topic whose body matches its filterPolicy, which Stacktape cannot filter`
+          sourceType: `messages from the ${topicName} topic whose body matches its filterPolicy, which Stacktape can't filter`
         });
       } else {
         const declaredPolicy =
@@ -696,7 +696,7 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
         if (declaredPolicy !== undefined && filterPolicy === undefined) {
           triggers.push({
             type: 'unmapped',
-            sourceType: `messages from the ${topicName} topic that match a filterPolicy init cannot resolve`
+            sourceType: `messages from the ${topicName} topic that match a filterPolicy Stacktape couldn't resolve`
           });
         } else {
           triggers.push({
@@ -727,7 +727,7 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
       if (!readable) {
         triggers.push({
           type: 'unmapped',
-          sourceType: `objects in the ${bucketName} bucket that match key rules init cannot resolve`
+          sourceType: `objects in the ${bucketName} bucket that match key rules Stacktape couldn't resolve`
         });
       } else {
         const keyPrefix = rules.map((rule) => (rule as RecordValue).prefix).find((value) => typeof value === 'string');
@@ -748,11 +748,11 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
           : event.stream !== undefined
             ? 'a Kinesis or DynamoDB stream event'
             : event.s3 !== undefined
-              ? 'an S3 event whose bucket is external or plugin-managed'
+              ? 'an S3 event for an external or plugin-managed bucket'
               : event.sqs !== undefined
-                ? 'an SQS event whose queue reference could not be resolved'
+                ? "an SQS event whose queue reference Stacktape couldn't resolve"
                 : event.sns !== undefined
-                  ? 'an SNS event whose topic reference could not be resolved'
+                  ? "an SNS event whose topic reference Stacktape couldn't resolve"
                   : declaredType === undefined
                     ? `a ${Object.keys(event)[0] ?? 'declared'} event`
                     : undefined;

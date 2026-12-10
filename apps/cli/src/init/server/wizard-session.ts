@@ -1429,7 +1429,7 @@ export const startWizardSession = async ({
     if (facts === undefined) return;
     for (const gap of composed.gaps) {
       const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
-      if (service === undefined || !gap.message.includes('nothing we found runs')) continue;
+      if (service === undefined || !gap.message.includes('but nothing in your project runs "')) continue;
       const raised = raiseMigrationDecision(facts, service);
       if (raised === undefined) continue;
       facts = raised;

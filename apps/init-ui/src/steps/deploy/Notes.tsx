@@ -55,7 +55,10 @@ export function Notes({ notes }: { notes: readonly PlainNote[] }) {
  * happens without it, then the command and where it goes. Any other wording is shown whole.
  */
 export function MigrationNote({ message }: { message: string }) {
-  const known = /^Make (\S+) run "([^"]+)" before it starts its server/.exec(message);
+  const known =
+    /^Stacktape can't run SQLite migrations for (\S+) during the deploy .+ Run "([^"]+)" before starting the server/.exec(
+      message
+    );
   if (known === null) return <p className="w-check-meta">{withCode(message.replace(/"([^"]+)"/g, '`$1`'))}</p>;
   const [, service, command] = known;
   return (

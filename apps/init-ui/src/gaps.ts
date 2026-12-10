@@ -43,59 +43,60 @@ const isPlural = (quotedList: string) => /`[^`]+`(?:, | and )`/.test(quotedList)
 export const plainNote = (gap: { subject: string; message: string }, configPath = 'stacktape.yml'): PlainNote => {
   const { subject, message } = gap;
   const health =
-    /^Your deployment files check (.+?)'s health with (.+?), but (\S+) is not packaged from the Dockerfile that command was written for, so it has no health check\./.exec(
+    /^(\S+) will run without a health check on AWS\. Your deployment files check .+? with (.+) for a Dockerfile Stacktape doesn't use\./.exec(
       message
     );
   if (health !== null) {
-    const [, , command, name] = health;
+    const [, name, command] = health;
     return {
       key: subject,
       file: 'deployment files',
-      title: `\`${name}\` runs without a health check on AWS`,
+      title: `\`${name}\` will run without a health check on AWS`,
       body: `Your deployment files check it with \`${command}\`, written for a Dockerfile that Stacktape does not build it from. To add a check, set \`internalHealthCheck\` under \`${name}\` in ${configPath}.`
     };
   }
-  const notImported = /^(\S+) declares (.+?), which init did not import from it\./.exec(message);
+  const notImported = /^(`.+`) from (\S+) won't be deployed\. Add (?:it|them) to your config/.exec(message);
   if (notImported !== null) {
-    const [, file, keys] = notImported;
+    const [, keys, file] = notImported;
     const plural = isPlural(keys!);
     const them = plural ? 'them' : 'it';
     return {
       key: subject,
       file,
-      title: `${keys} from ${file} ${plural ? 'are' : 'is'} not deployed`,
-      body: `${file} runs ${them}, but ${configPath} does not. If your app needs ${them} on AWS, add ${them} to ${configPath}.`
+      title: `${keys} from ${file} won't be deployed`,
+      body: `${file} defines ${them}, but ${configPath} doesn't. Add ${them} to ${configPath} if your app needs ${them} on AWS.`
     };
   }
-  const notCarried = /^(\S+): init did not carry (.+?) of `([^`]+)`(?:: (.+?))?\. Before deploying/.exec(message);
+  const notCarried = /^(`.+`) on `([^`]+)` in (\S+) won't apply on AWS(?:: (.+?))?\. Add /.exec(message);
   if (notCarried !== null) {
-    const [, file, keys, object, consequence] = notCarried;
+    const [, keys, object, file, consequence] = notCarried;
     const network = /^networks\.(.+)$/.exec(object!)?.[1];
     if (network !== undefined && keys === '`external`') {
       return {
         key: subject,
         file,
-        title: `The \`${network}\` network from ${file} is not created`,
-        body: `${file} expects it to exist outside this project. Stacktape connects this stack's services itself, so the deploy does not need it, unless something outside the project reaches them through it.`
+        title: `The \`${network}\` network from ${file} won't be created`,
+        body: `${file} expects an external network. Stacktape connects services in this stack on its own. You can ignore this unless something outside this project uses that network.`
       };
     }
     return {
       key: subject,
       file,
-      title: `${keys} of \`${object}\` in ${file} is not carried over`,
-      body: `${consequence === undefined ? '' : `${sentenceCase(consequence)}. `}If the app depends on it, set the Stacktape equivalent in ${configPath}.`
+      title: `${keys} on \`${object}\` in ${file} won't apply on AWS`,
+      body: `${consequence === undefined ? '' : `${sentenceCase(consequence)}. `}Add the equivalent setting in ${configPath} if your app needs this.`
     };
   }
-  const omitted = /^(\S+): init left `([^`]+)` out because it did not carry (.+?)(?:: (.+?))?\. Before deploying/.exec(
-    message
-  );
+  const omitted =
+    /^`([^`]+)` from (\S+) won't be deployed because Stacktape couldn't convert (.+?)(?:: (.+?))?\. Add it to your config/.exec(
+      message
+    );
   if (omitted !== null) {
-    const [, file, object, keys, consequence] = omitted;
+    const [, object, file, keys, consequence] = omitted;
     return {
       key: subject,
       file,
-      title: `\`${object}\` from ${file} is not deployed`,
-      body: `It uses ${keys}, which Stacktape couldn't carry over${consequence === undefined ? '' : `: ${consequence}`}. Add an equivalent setting in ${configPath} if you need it.`
+      title: `\`${object}\` from ${file} won't be deployed`,
+      body: `It uses ${keys}, which Stacktape couldn't convert${consequence === undefined ? '' : `: ${consequence}`}. If you need it on AWS, add it to ${configPath} with an equivalent setting.`
     };
   }
   const first = /^(.+?[.!?])(?:\s+(?=[A-Z`"])|$)/s.exec(message.trim());

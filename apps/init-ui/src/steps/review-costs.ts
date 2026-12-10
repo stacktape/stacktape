@@ -108,7 +108,7 @@ export const costLineLabel = (line: CostLine): string => {
     return `Storage${line.quantity === undefined ? '' : ` · ${Number(line.quantity.toFixed(1))} GB`}`;
   }
   if (name.startsWith('RDS-serverless')) return 'Serverless capacity';
-  if (name === 'EC2-public-ip') return 'Public IP address';
+  if (name === 'EC2-public-ip') return 'Public IPv4 address';
   const ec2 = /^EC2-instance-(.+?)-(Linux|Windows)$/.exec(name);
   if (ec2 !== null) return `Server ${ec2[1]}`;
   if (name.startsWith('ECS-cpu'))
@@ -116,13 +116,13 @@ export const costLineLabel = (line: CostLine): string => {
   if (name.startsWith('ECS-memory')) {
     return `Memory${line.quantity === undefined ? '' : ` · ${Number(line.quantity.toFixed(2))} GB`}`;
   }
-  if (name === 'ECS-storage') return 'Container disk';
+  if (name === 'ECS-storage') return 'Temporary disk';
   const cache = /^ElastiCache-instance-(.+)$/.exec(name);
   if (cache !== null) return `Node ${cache[1]}${quantity === undefined ? '' : ` × ${quantity}`}`;
   if (name === 'ElastiCache-serverless') return 'Serverless cache';
   if (name === 'Lambda-execution-time' || name === 'Lambda-edge-execution-time') return 'Compute time';
   if (name === 'Lambda-price-per-request' || name === 'Lambda-edge-price-per-request') return 'Requests';
-  if (name === 'Lambda-price-for-storage') return 'Function disk';
+  if (name === 'Lambda-price-for-storage') return 'Extra temporary disk';
   if (name.startsWith('CloudFront')) return 'CDN requests';
   if (name === 'S3-storage') return 'File storage';
   if (name === 'S3-put-requests') return 'Uploads';
@@ -297,12 +297,12 @@ const SHARED_PARTS: Readonly<Record<string, { label: string; detail: string; abo
     label: 'Service discovery',
     detail: 'AWS Cloud Map',
     about:
-      'Lets your services find each other by name in the private network. AWS bills one private DNS zone for the whole stack.'
+      'This lets your services call each other by name in the private network. AWS bills one private DNS zone for the whole stack.'
   },
   'vpc nat': {
     label: 'NAT',
-    detail: 'Private network',
-    about: 'Lets what runs in the private network reach the internet.'
+    detail: 'Outbound internet access',
+    about: 'This lets resources in the private network reach the internet. You pay for it once per stack.'
   }
 };
 

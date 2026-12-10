@@ -200,7 +200,7 @@ describe('resource settings', () => {
     expect(edge).toMatchObject({ useEdgeLambda: true });
     expect(edge).not.toHaveProperty('warmServerInstances');
     expect(settingWrites({ type: 'nextjs-web', properties: edge }, { setting: 'streaming', value: true })).toEqual({
-      refused: 'Not available while it renders at the edge (Lambda@Edge)'
+      refused: 'Unavailable while Render near visitors is on'
     });
     // The primary's size carries to its read copies.
     const replicated = applySetting(RESOURCES.mainDatabase!, { setting: 'readReplicas', value: 1 })!;

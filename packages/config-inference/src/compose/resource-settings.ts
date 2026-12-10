@@ -182,7 +182,7 @@ const customDomain: Definition = {
   awsTerm: 'Custom domain (Route 53 + ACM)',
   path: 'customDomains',
   about:
-    'Serves it on your own domain with a TLS certificate and DNS records made for you. The domain needs a Route 53 hosted zone in this AWS account. Without one it gets an AWS address.',
+    'Stacktape adds the DNS record and a free TLS certificate for your domain. The domain must already have a Route 53 DNS zone in this AWS account. Leave this empty to use an AWS address.',
   control: 'domain',
   options: () => [],
   read: (properties) => {
@@ -220,14 +220,14 @@ const ENGINE_NAMES: Readonly<Record<string, string>> = {
 };
 
 const DATABASE_SIZES: ReadonlyArray<{ size: string; vcpu: number; memory: number; note?: string }> = [
-  { size: 'db.t4g.micro', vcpu: 2, memory: 1, note: 'burstable' },
-  { size: 'db.t4g.small', vcpu: 2, memory: 2, note: 'burstable' },
-  { size: 'db.t4g.medium', vcpu: 2, memory: 4, note: 'burstable' },
-  { size: 'db.t4g.large', vcpu: 2, memory: 8, note: 'burstable' },
-  { size: 'db.m7g.large', vcpu: 2, memory: 8, note: 'steady CPU' },
-  { size: 'db.m7g.xlarge', vcpu: 4, memory: 16, note: 'steady CPU' },
-  { size: 'db.r7g.large', vcpu: 2, memory: 16, note: 'extra memory' },
-  { size: 'db.r7g.xlarge', vcpu: 4, memory: 32, note: 'extra memory' }
+  { size: 'db.t4g.micro', vcpu: 2, memory: 1, note: 'Burstable' },
+  { size: 'db.t4g.small', vcpu: 2, memory: 2, note: 'Burstable' },
+  { size: 'db.t4g.medium', vcpu: 2, memory: 4, note: 'Burstable' },
+  { size: 'db.t4g.large', vcpu: 2, memory: 8, note: 'Burstable' },
+  { size: 'db.m7g.large', vcpu: 2, memory: 8, note: 'Steady CPU' },
+  { size: 'db.m7g.xlarge', vcpu: 4, memory: 16, note: 'Steady CPU' },
+  { size: 'db.r7g.large', vcpu: 2, memory: 16, note: 'Extra memory' },
+  { size: 'db.r7g.xlarge', vcpu: 4, memory: 32, note: 'Extra memory' }
 ];
 
 const PRIMARY = 'engine.properties.primaryInstance';
@@ -285,11 +285,11 @@ const RELATIONAL_DATABASE: Definition[] = [
   {
     id: 'instanceSize',
     group: 'size',
-    label: 'Instance',
+    label: 'Server size',
     awsTerm: 'Instance class',
     path: `${PRIMARY}.instanceSize`,
     about:
-      'The machine the database runs on. Burstable (t4g) sizes are cheapest and fine until the CPU stays busy; m7g keeps a steady CPU, r7g has extra memory. You can resize later; it restarts the database for a few minutes.',
+      't4g is the cheapest option, but runs at full speed only in bursts. m7g gives steady CPU, and r7g adds extra memory. Changing the size later restarts the database for a few minutes.',
     control: 'size',
     priced: true,
     options: (properties) =>
@@ -327,7 +327,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Allocated storage (GB)',
     path: 'engine.properties.storage.initialSize',
     about:
-      'Disk space the database starts with. It grows on its own when free space runs low, up to 200 GB or twice this size, whichever is more.',
+      "Your database starts with this disk size. It grows automatically when nearly full, up to 200 GB or twice this size, whichever is more. AWS can't shrink it later.",
     control: 'choice',
     priced: true,
     options: (properties) =>
@@ -354,7 +354,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Multi-AZ',
     path: `${PRIMARY}.multiAz`,
     about:
-      'A second copy in another data center, kept in sync. If the database or its data center fails, the standby takes over in a minute or two. Doubles the database cost.',
+      'AWS keeps a synced copy in another data center that takes over in a minute or two if the database fails. Without it, a failure means downtime until restart. It doubles the server and disk cost.',
     control: 'toggle',
     priced: true,
     options: () => ON_OFF('Off', 'On', 'A failure means downtime until it restarts', 'Fails over in a minute or two'),
@@ -368,7 +368,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Read replicas',
     path: 'engine.properties.readReplicas',
     about:
-      'Extra copies that serve reads, each with its own address, the same size as the main instance. Useful when reads outgrow one machine. Each one costs as much as the main instance.',
+      'AWS adds copies of the same size for read queries, each with its own address. Your app must send reads to them explicitly. Each copy costs as much as the main database.',
     control: 'choice',
     priced: true,
     advanced: true,
@@ -400,8 +400,16 @@ const RELATIONAL_DATABASE: Definition[] = [
     priced: true,
     preference: 'databaseAccess',
     options: () => [
-      { value: 'public', label: 'Internet', detail: 'Password and TLS required' },
-      { value: 'private', label: 'Private network', detail: 'No public address. Adds a database access server.' }
+      {
+        value: 'public',
+        label: 'Internet',
+        detail: 'Connections need the generated password. Your laptop and functions can connect directly.'
+      },
+      {
+        value: 'private',
+        label: 'Private network',
+        detail: 'No public address. Adds a database access server.'
+      }
     ],
     read: (properties) => {
       const mode = stringAt(properties, 'accessibility.accessibilityMode', 'internet');
@@ -413,11 +421,11 @@ const RELATIONAL_DATABASE: Definition[] = [
   {
     id: 'backupRetention',
     group: 'data',
-    label: 'Backups kept',
+    label: 'Keep backups',
     awsTerm: 'Backup retention',
     path: 'automatedBackupRetentionDays',
     about:
-      'How many days of automatic daily backups AWS keeps. You can restore to any minute in that window. Backup storage up to your database size is included.',
+      'AWS takes automatic daily backups and keeps them for this many days. You can restore to any minute in that window. Backup storage up to your database size is included.',
     control: 'choice',
     options: (properties) =>
       withCurrent(
@@ -435,7 +443,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Deletion protection',
     path: 'deletionProtection',
     about:
-      'Refuses to delete the database, even when the stack is deleted, until you turn this off. Costs nothing; keeps a mistyped command from losing your data.',
+      'AWS blocks deleting this database, even when you delete the stack, until you turn this off. It costs nothing and stops an accidental delete from wiping your data.',
     // Three values, as the file has them: a switch would show the default, `production`, as off.
     control: 'choice',
     options: () => [
@@ -443,7 +451,8 @@ const RELATIONAL_DATABASE: Definition[] = [
       {
         value: 'production',
         label: 'Production',
-        detail: 'Protects every stage except non-production names like dev, staging, test, preview, or pr-12.'
+        detail:
+          'This protects every stage except names like dev, staging, test, preview, or pr-12. Unknown names like main are also protected.'
       },
       { value: 'always', label: 'Every stage' }
     ],
@@ -461,11 +470,11 @@ const RELATIONAL_DATABASE: Definition[] = [
   {
     id: 'version',
     group: 'runtime',
-    label: (properties) => `${ENGINE_NAMES[engineType(properties)] ?? 'Engine'} version`,
+    label: (properties) => `${ENGINE_NAMES[engineType(properties)] ?? 'Database'} version`,
     awsTerm: 'Engine version',
     path: 'engine.properties.version',
     about:
-      'The major version. AWS keeps it on the newest minor release of that version, so security fixes arrive without you doing anything.',
+      'Choose the major version. AWS updates it to the newest minor release during the weekly maintenance window unless you turn off minor version upgrades.',
     control: 'choice',
     options: (properties, context) => {
       const current = stringAt(properties, 'engine.properties.version', '');
@@ -489,7 +498,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Auto minor version upgrade',
     path: 'engine.properties.disableAutoMinorVersionUpgrade',
     about:
-      'AWS applies minor releases (16.4 to 16.5) in the maintenance window. Turn it off only if you test every minor release yourself.',
+      'AWS installs newer minor releases during the weekly maintenance window. Turn this off if you want to test minor releases before upgrading.',
     control: 'toggle',
     advanced: true,
     options: () => ON_OFF('Off', 'On'),
@@ -508,11 +517,11 @@ const RELATIONAL_DATABASE: Definition[] = [
   }),
   databaseAlarm({
     id: 'alarmCpu',
-    label: 'Busy CPU',
+    label: 'High CPU',
     awsTerm: 'CPUUtilization > 80%',
     about: 'Raises an alarm when the CPU stays above 80% for ten minutes, a sign the instance is too small.',
     trigger: { type: 'database-cpu-utilization', properties: { thresholdPercent: 80 } },
-    description: 'Database CPU above 80%'
+    description: 'Database CPU is above 80%'
   }),
   databaseAlarm({
     id: 'alarmFreeMemory',
@@ -537,7 +546,7 @@ const SSR_TYPES = new Set([
 ]);
 
 const usesEdge = (properties: Properties): boolean => booleanAt(properties, 'useEdgeLambda', false);
-const EDGE_REASON = 'Not available while it renders at the edge (Lambda@Edge)';
+const EDGE_REASON = 'Unavailable while Render near visitors is on';
 
 const lambdaMemory = (path: string, fallback: number, about: string): Definition => ({
   id: 'memory',
@@ -564,7 +573,7 @@ const lambdaMemory = (path: string, fallback: number, about: string): Definition
 const lambdaTimeout = (path: string, fallback: number, choices: number[]): Definition => ({
   id: 'timeout',
   group: 'runtime',
-  label: 'Time limit per request',
+  label: 'Request time limit',
   awsTerm: 'Lambda timeout',
   path,
   about: 'How long one request may run before it is stopped. A request that takes longer gets an error.',
@@ -583,7 +592,7 @@ const SSR_SITE: Definition[] = [
   lambdaMemory(
     'serverLambda.memory',
     1024,
-    'Memory for the function that renders your pages. AWS scales CPU with memory: 1,769 MB is 1 full vCPU. More memory runs requests faster, though each second costs more; you still pay per use.'
+    'Your page renderer runs on AWS Lambda and costs nothing while idle. AWS scales CPU with memory, and 1,769 MB gives 1 full vCPU. More memory costs more per second, but requests finish sooner.'
   ),
   lambdaTimeout('serverLambda.timeout', 30, [10, 20, 30]),
   customDomain
@@ -593,11 +602,11 @@ const NEXTJS_ONLY: Definition[] = [
   {
     id: 'warmInstances',
     group: 'runtime',
-    label: 'Kept warm',
+    label: 'Warm copies',
     awsTerm: 'Warm server instances',
     path: 'warmServerInstances',
     about:
-      'Copies of the page renderer kept started, so the first visitor after a quiet spell does not wait for a cold start (about a second). A small function pings them every few minutes.',
+      "A small function pings these copies of your page renderer every few minutes. That reduces cold starts, so the first visitor after a quiet period doesn't wait about a second.",
     control: 'choice',
     options: (properties) =>
       withCurrent(
@@ -618,8 +627,7 @@ const NEXTJS_ONLY: Definition[] = [
     label: 'Stream responses',
     awsTerm: 'Response streaming',
     path: 'streamingEnabled',
-    about:
-      'Sends each page as it renders, so the first bytes arrive sooner, and allows responses up to 20 MB instead of 6 MB.',
+    about: 'Your site sends each page to the visitor as it renders. Responses can also be up to 20 MB instead of 6 MB.',
     control: 'toggle',
     options: () => ON_OFF('Off', 'On'),
     read: (properties) => booleanAt(properties, 'streamingEnabled', false),
@@ -633,7 +641,7 @@ const NEXTJS_ONLY: Definition[] = [
     awsTerm: 'Lambda@Edge',
     path: 'useEdgeLambda',
     about:
-      'Renders pages in CloudFront locations around the world instead of one region. Lower latency far from the region; slower deploys, no streaming and no warm copies.',
+      'Pages render in CloudFront locations worldwide instead of one region. Visitors far from your region get faster pages, but deploys take longer and warm copies and streaming are turned off.',
     control: 'toggle',
     advanced: true,
     options: () => ON_OFF('Off', 'On'),
@@ -662,7 +670,7 @@ const containerSize = (properties: Properties): string =>
 /** One copy only: the app keeps its data on a disk only one copy can write to. */
 const pinnedToOneCopy = (properties: Properties): string | undefined =>
   Array.isArray(properties.volumeMounts) && properties.volumeMounts.length > 0
-    ? 'Runs as one copy: it keeps its data on a disk only one copy can write to'
+    ? 'Runs as 1 copy because only one copy can write to the disk'
     : undefined;
 
 const CONTAINER: Definition[] = [
@@ -673,7 +681,7 @@ const CONTAINER: Definition[] = [
     awsTerm: 'Fargate task size',
     path: 'resources',
     about:
-      'What each copy of the app gets. It runs on AWS Fargate, billed per second while running. Resizing replaces copies one by one.',
+      'Each copy runs on AWS Fargate and is billed per second while running. Changing size starts new copies before stopping old ones, so your app stays up.',
     control: 'size',
     priced: true,
     options: (properties) =>
@@ -702,7 +710,7 @@ const CONTAINER: Definition[] = [
     awsTerm: 'Minimum instances',
     path: 'scaling.minInstances',
     about:
-      'How many copies run even when it is quiet. With two or more, a failed copy or a deploy never takes the app down. Each copy costs the same.',
+      'With 1 copy, a crash causes downtime until AWS starts a new one. With 2 or more, other copies keep serving. Deploys stay up even with 1 copy. Each copy costs the same.',
     control: 'choice',
     priced: true,
     options: (properties) =>
@@ -726,18 +734,18 @@ const CONTAINER: Definition[] = [
   {
     id: 'maxInstances',
     group: 'reliability',
-    label: 'Adds copies up to',
+    label: 'Scale up to',
     awsTerm: 'Maximum instances',
     path: 'scaling.maxInstances',
     about:
-      'When busy, AWS starts more copies, up to this many, and stops them when traffic drops. You pay only while they run.',
+      'When traffic rises, AWS starts more copies up to this limit and stops them when traffic drops. You only pay for extra copies while they run.',
     control: 'choice',
     options: (properties) => {
       const minimum = numberAt(properties, 'scaling.minInstances', 1);
       return withCurrent(
         [1, 2, 3, 5, 10].map((count) => {
           const option: SettingOption = { value: count, label: String(count) };
-          if (count < minimum) option.disabledReason = 'Fewer than the copies always running';
+          if (count < minimum) option.disabledReason = 'This option is below Copies always running.';
           return option;
         }),
         numberAt(properties, 'scaling.maxInstances', 1)
@@ -750,10 +758,11 @@ const CONTAINER: Definition[] = [
   {
     id: 'cpuTarget',
     group: 'reliability',
-    label: 'Adds a copy when CPU passes',
+    label: 'Scale at CPU',
     awsTerm: 'Target CPU utilization',
     path: 'scaling.scalingPolicy.keepAvgCpuUtilizationUnder',
-    about: 'The average CPU at which another copy starts. Lower reacts sooner to a spike and runs more copies.',
+    about:
+      'AWS starts another copy when average CPU passes this mark. A lower number reacts sooner to spikes, but runs more copies.',
     control: 'choice',
     advanced: true,
     options: () => [50, 70, 80].map((percent) => ({ value: percent, label: `${percent}%` })),
@@ -762,7 +771,7 @@ const CONTAINER: Definition[] = [
     disabled: (properties) =>
       pinnedToOneCopy(properties) ??
       (numberAt(properties, 'scaling.maxInstances', 1) <= numberAt(properties, 'scaling.minInstances', 1)
-        ? 'Only applies when it can add copies'
+        ? 'Only applies when AWS can add extra copies'
         : undefined)
   }
 ];
@@ -777,7 +786,7 @@ const BUCKET: Definition[] = [
     awsTerm: 'Versioning',
     path: 'versioning',
     about:
-      'Keeps every earlier version of a file when it is overwritten or deleted, so a mistake can be undone. Old versions are billed as storage.',
+      'The bucket keeps earlier versions when files are replaced or deleted, so you can undo mistakes. AWS bills old versions as storage.',
     control: 'toggle',
     options: () => ON_OFF('Off', 'On'),
     read: (properties) => booleanAt(properties, 'versioning', false),
@@ -792,7 +801,7 @@ const FILESYSTEM: Definition[] = [
     label: 'Daily backups',
     awsTerm: 'AWS Backup',
     path: 'backupEnabled',
-    about: 'AWS Backup copies the disk every day and keeps the copies for 35 days. Billed per GB of backup.',
+    about: 'AWS copies this disk every day and keeps backups for 35 days. You pay per GB of backup storage.',
     control: 'toggle',
     options: () => ON_OFF('Off', 'On'),
     read: (properties) => booleanAt(properties, 'backupEnabled', false),
@@ -804,10 +813,11 @@ const BASTION: Definition[] = [
   {
     id: 'instanceSize',
     group: 'size',
-    label: 'Instance',
+    label: 'Server size',
     awsTerm: 'EC2 instance type',
     path: 'instanceSize',
-    about: 'The small server you and your migrations reach the private database through. The smallest is plenty.',
+    about:
+      'Your laptop and migrations connect to the private database through this server. The smallest size is plenty.',
     control: 'size',
     priced: true,
     options: (properties) =>
@@ -829,10 +839,10 @@ const REDIS: Definition[] = [
   {
     id: 'instanceSize',
     group: 'size',
-    label: 'Node',
+    label: 'Cache size',
     awsTerm: 'Node type',
     path: 'engine.properties.instanceSize',
-    about: 'The machine the cache runs on. Pick by memory: the cache holds everything in it.',
+    about: 'Choose a size based on memory because Redis keeps all cached data in memory.',
     control: 'size',
     priced: true,
     options: (properties) =>
@@ -856,7 +866,7 @@ const REDIS: Definition[] = [
     awsTerm: 'Replica nodes',
     path: 'engine.properties.numReplicaNodes',
     about:
-      'Copies of the cache in other data centers. One takes over if the main node fails. Each costs as much as the main node.',
+      'AWS keeps extra copies of your Redis cache, and one takes over if the main node fails. Each copy costs as much as the main node.',
     control: 'choice',
     priced: true,
     options: () => [0, 1, 2].map((count) => ({ value: count, label: count === 0 ? 'None' : String(count) })),
@@ -875,7 +885,7 @@ const FUNCTION: Definition[] = [
   lambdaMemory(
     'memory',
     1024,
-    'Memory for each function run. AWS scales CPU with memory: 1,769 MB is 1 full vCPU. You pay per request and per GB-second.'
+    'Functions cost nothing while idle. AWS scales CPU with memory, and 1,769 MB gives 1 full vCPU. More memory costs more per second, but runs finish sooner.'
   ),
   lambdaTimeout('timeout', 10, [10, 30, 60, 300, 900])
 ];

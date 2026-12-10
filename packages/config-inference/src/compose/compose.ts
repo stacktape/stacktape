@@ -81,18 +81,18 @@ export type CompositionGap = {
 
 /** What leaving a declared setting out would change, as the second half of a gap sentence. */
 const IMPORT_CONCERN_CONSEQUENCES: Record<ImportConcern, string> = {
-  access: 'without it the route would accept callers your source refuses',
-  condition: 'it exists only while its condition is true, and init could not prove that it is',
-  profile: 'Compose starts it only when that profile is selected',
-  network: 'it would run outside the network your source puts it in',
-  storage: 'the files it keeps there would not survive or would not be there',
-  'failure-handling': 'failed events would no longer go to their declared retries or dead-letter target',
-  execution: 'it would run with other limits, ordering or concurrency than declared',
-  identity: 'users would sign in without that protection',
-  encryption: 'its data would not use the declared encryption key',
-  'container-security': 'the container would run with fewer restrictions than declared',
-  'code-integrity': 'unsigned code would be accepted',
-  permissions: 'Stacktape would give it broader AWS permissions than your source does'
+  access: 'without it, the route would accept requests your original file blocks',
+  condition: "it only exists when its condition is true, and Stacktape couldn't evaluate it",
+  profile: 'Compose only starts it when that profile is selected',
+  network: 'it would run outside the network set in your original file',
+  storage: "files stored there wouldn't persist or wouldn't be available",
+  'failure-handling': "failed events wouldn't use the retries or dead-letter target in your file",
+  execution: 'it would run with different limits, ordering, or concurrency than configured',
+  identity: 'users could sign in without that protection',
+  encryption: "its data wouldn't use your configured encryption key",
+  'container-security': 'the container would run with fewer restrictions than configured',
+  'code-integrity': 'unsigned code would be allowed',
+  permissions: 'Stacktape would give it broader AWS permissions than your original file'
 };
 
 const quotedList = (values: readonly string[]): string => {
@@ -103,16 +103,16 @@ const quotedList = (values: readonly string[]): string => {
 const importGapMessage = ({ file, object, keys, effect, concern }: ImportGap): string => {
   const consequence = concern === undefined ? '' : `: ${IMPORT_CONCERN_CONSEQUENCES[concern]}`;
   if (effect === 'omitted') {
-    return `${file}: init left \`${object}\` out because it did not carry ${quotedList(keys)}${consequence}. Before deploying, add it to the configuration with an equivalent setting, or leave it out on purpose.`;
+    return `\`${object}\` from ${file} won't be deployed because Stacktape couldn't convert ${quotedList(keys)}${consequence}. Add it to your config with an equivalent setting before you deploy if you need it.`;
   }
   if (effect === 'not-imported') {
-    return `${file} declares ${quotedList(keys)}, which init did not import from it. Before deploying, check that the configuration has what the app needs from ${keys.length === 1 ? 'it' : 'them'}.`;
+    return `${quotedList(keys)} from ${file} won't be deployed. Add ${keys.length === 1 ? 'it' : 'them'} to your config before you deploy if your app needs ${keys.length === 1 ? 'it' : 'them'} on AWS.`;
   }
-  return `${file}: init did not carry ${quotedList(keys)} of \`${object}\`${consequence}. Before deploying, set the Stacktape equivalent, or confirm the app works without ${keys.length === 1 ? 'it' : 'them'}.`;
+  return `${quotedList(keys)} on \`${object}\` in ${file} won't apply on AWS${consequence}. Add ${keys.length === 1 ? 'the equivalent setting' : 'equivalent settings'} to your config before you deploy if your app needs ${keys.length === 1 ? 'it' : 'them'}.`;
 };
 
 const nonServiceListenerMessage = ({ path, packagePath }: NonServiceListener): string =>
-  `${path} listens only on the loopback address, which nothing outside its own container can reach, and no start script, Procfile, Dockerfile or deployment file runs ${packagePath}. init took it for a command-line tool or library and created no service for it. If it is a service, make it listen on all interfaces (0.0.0.0) and add it with the command that starts it.`;
+  `Stacktape didn't create a service for ${packagePath}. ${path} only listens on the loopback address (localhost), which nothing outside the container can reach, and nothing in your project runs it. Stacktape treated it as a CLI tool or library. If it should run as a service, bind it to 0.0.0.0 and add it to your config with its start command.`;
 
 /** A setting the code reads with no fallback, which nothing in the configuration sets. */
 export type UnsetSetting = {
@@ -799,11 +799,11 @@ const composeDependency = (
           ]
         }
       },
-      reason: `Your code connects to a ${rdsEngine === 'mariadb' ? 'MariaDB' : dependencyLabel(dependency.kind)} database.${
+      reason: `Your code connects to ${rdsEngine === 'mariadb' ? 'MariaDB' : dependencyLabel(dependency.kind)}.${
         resolved.movedOffPin
-          ? ` Version ${dependency.engineVersion} is no longer offered on RDS, so ${resolved.version} is used instead.`
+          ? ` AWS RDS no longer supports version ${dependency.engineVersion}, so this uses version ${resolved.version}.`
           : ''
-      }${dependency.sizeHint?.instance?.startsWith('db.') === true ? ' Sized as your existing infrastructure declares.' : ''}`
+      }${dependency.sizeHint?.instance?.startsWith('db.') === true ? ' The size comes from your deployment files.' : ''}`
     };
   }
 
@@ -826,7 +826,7 @@ const composeDependency = (
             defaultUserPassword: secretReference(projectName, dependency.name)
           }
         },
-        reason: 'Your code connects to Redis. It runs on Valkey, the Redis-compatible engine AWS maintains.'
+        reason: 'Your code connects to Redis. On AWS this runs on Valkey, a Redis-compatible engine.'
       };
     case 'object-storage':
       return {
@@ -850,9 +850,9 @@ const composeDependency = (
               : {})
           }
         },
-        reason: `Your code reads and writes object storage.${
+        reason: `Your code reads and writes files in object storage.${
           browserUploadMethods.length > 0
-            ? ` Browsers upload to it with presigned URLs, so it accepts cross-origin ${browserUploadMethods.join(' and ')} requests.`
+            ? ` Browsers upload directly using presigned URLs, so cross-origin ${browserUploadMethods.join(' and ')} requests are allowed.`
             : ''
         }`
       };
@@ -871,14 +871,14 @@ const composeDependency = (
             ...(streamType === undefined ? {} : { streamType })
           }
         },
-        reason: `${dependency.tableKey === undefined ? 'Your code uses DynamoDB' : 'Your deployment files declare this table and its key'}${dependency.tableKey === undefined && dependency.itemKey !== undefined ? ` and addresses items by ${dependency.itemKey.partitionKey}` : ''}.${
-          streamType === undefined ? '' : ' A function reads its stream of changes.'
+        reason: `${dependency.tableKey === undefined ? 'Your code uses DynamoDB' : 'Your deployment files declare this table and its key'}${dependency.tableKey === undefined && dependency.itemKey !== undefined ? ` and looks up items by ${dependency.itemKey.partitionKey}` : ''}.${
+          streamType === undefined ? '' : ' One of your functions listens to its change stream.'
         }`
       };
     case 'event-bus':
       return {
         resource: { type: 'event-bus', properties: {} },
-        reason: 'Your code publishes events that another of your functions handles.'
+        reason: 'Your code publishes events that one of your functions handles.'
       };
     case 'websocket-api':
       return {
@@ -894,14 +894,14 @@ const composeDependency = (
         // hold users, or serve only sandboxes: Stacktape neither reuses it nor creates a replacement on its own.
         const declared =
           amplify.declaration === undefined
-            ? 'Nothing in the repository creates that pool, so it is probably an existing one with its users.'
-            : `${amplify.declaration.file} line ${amplify.declaration.line} declares a pool with defineAuth, which Amplify deploys, not Stacktape.`;
+            ? 'Nothing in this repository creates that pool, so it likely already exists with users.'
+            : `${amplify.declaration.file} line ${amplify.declaration.line} defines a pool with defineAuth, which Amplify deploys.`;
         const usernames = [
           ...(amplify.loginWith?.includes('email') ? ['allowEmailAsUserName: true'] : []),
           ...(amplify.loginWith?.includes('phone') ? ['allowPhoneNumberAsUserName: true'] : [])
         ];
         return {
-          unsupported: `Your code signs users in through Amplify (aws-amplify/auth), which takes its user pool from Amplify.configure() or amplify_outputs.json. ${declared} init created no pool: Stacktape does not reuse a pool Amplify deployed and does not move its users to a new one. To keep signing in to that pool, leave Amplify configured as it is. To use a new, empty pool instead, add userPool: { type: user-auth-pool${usernames.length === 0 ? '' : `, properties: { ${usernames.join(', ')} }`} } and pass $ResourceParam('userPool', 'id') and $ResourceParam('userPool', 'clientId') to Amplify.configure().`
+          unsupported: `Stacktape didn't create a Cognito user pool for Amplify sign-in. Your code signs users in through aws-amplify/auth using Amplify.configure() or amplify_outputs.json. ${declared} Stacktape won't reuse an Amplify user pool or move its users. To keep using your existing pool, leave Amplify configured as it is. To start with a new empty pool instead, add userPool: { type: user-auth-pool${usernames.length === 0 ? '' : `, properties: { ${usernames.join(', ')} }`} } and pass $ResourceParam('userPool', 'id') and $ResourceParam('userPool', 'clientId') to Amplify.configure().`
         };
       }
       return dependency.userPoolOwnership === 'project'
@@ -910,17 +910,17 @@ const composeDependency = (
               type: 'user-auth-pool',
               properties: userPoolProperties(dependency)
             },
-            reason: `Your code signs users in with Cognito, and the repository creates its own user pool, so this creates the pool and the app client ${client} names.`
+            reason: `Your code signs users in with Cognito, and your repository defines a user pool. This creates the pool and the app client for ${client}.`
           }
         : {
-            unsupported: `Your code signs users in with a Cognito user pool through ${variables.join(' and ')}. Nothing in the repository creates that pool, so it is probably an existing one with its users, and init created none and set no value. Before deploying, set ${variables.join(' and ')} to your pool's values. If this project should own a new, empty pool, add a user-auth-pool resource and set ${client} to $ResourceParam('<pool name>', 'clientId').`
+            unsupported: `Stacktape didn't create a Cognito user pool for ${variables.join(' and ')}. Nothing in this repository creates that pool, so it likely already exists with users. Set ${variables.join(' and ')} to your pool's values before you deploy. If you want a new empty pool instead, add a user-auth-pool resource and set ${client} to $ResourceParam('<pool name>', 'clientId').`
           };
     }
     case 'state-machine':
       return {
         // The states are written once the functions have their resource names; a placeholder until then.
         resource: { type: 'state-machine', properties: { definition: PLACEHOLDER_DEFINITION } },
-        reason: 'Your code starts executions of a Step Functions workflow.'
+        reason: 'Your code runs a Step Functions workflow.'
       };
     case 'queue': {
       const settings = dependency.queueSettings;
@@ -941,14 +941,14 @@ const composeDependency = (
         },
         reason:
           settings?.fifo === true
-            ? 'Your deployment files declare a FIFO queue, so it keeps message order and drops duplicate messages.'
-            : 'Your code uses Amazon SQS.'
+            ? 'Your deployment files declare a FIFO queue. It keeps message order and removes duplicates.'
+            : 'Your code sends or reads messages with Amazon SQS.'
       };
     }
     case 'topic':
       return {
         resource: { type: 'sns-topic', properties: {} },
-        reason: 'Your code publishes to an SNS topic.'
+        reason: 'Your code publishes messages to an SNS topic.'
       };
     case 'search':
       return {
@@ -957,21 +957,21 @@ const composeDependency = (
       };
     case 'email':
       return {
-        unsupported: 'Sending email uses SES, which is configured on your domain rather than created as a resource.'
+        unsupported: 'Email uses Amazon SES, which you set up on your domain instead of as a stack resource.'
       };
     case 'kafka':
       return {
-        unsupported: 'Managed Kafka is not something Stacktape creates for you yet.'
+        unsupported: "Stacktape doesn't create managed Kafka clusters yet."
       };
     case 'nats':
       return {
         unsupported:
-          'Your app needs a NATS server, which Stacktape does not create. Use a hosted NATS service and give the app its address through the secret below.'
+          "Stacktape doesn't create a NATS server. Use a hosted NATS service. Before you deploy, pass its address through the secret below."
       };
     case 'amqp':
       return {
         unsupported:
-          'Your app needs a RabbitMQ broker, which Stacktape does not create. Use a hosted one (Amazon MQ runs RabbitMQ) and give the app its URL through the secret below.'
+          "Stacktape doesn't create a RabbitMQ broker. Use a hosted broker like Amazon MQ. Before you deploy, pass its URL through the secret below."
       };
     case 'mongodb':
       return {
@@ -986,7 +986,7 @@ const composeDependency = (
       };
     default:
       return {
-        unsupported: `No Stacktape resource corresponds to ${dependency.kind}.`
+        unsupported: `Stacktape doesn't have a resource for ${dependency.kind}.`
       };
   }
 };
@@ -1160,7 +1160,7 @@ export const composeConfig = ({
         if (dependency.addressedBy.length === 0) {
           gaps.push({
             subject: `dependency:${dependency.name}`,
-            message: `We left the existing ${dependency.kind} resource alone, but the repository does not show which environment variable gives your app its address. Add that variable before deploying so the app can still reach it.`
+            message: `Your app needs the connection address for your existing ${dependency.kind}. Stacktape left that resource alone and couldn't tell which environment variable points to it. Add that variable before you deploy so your app can connect.`
           });
         }
         // Leaving it alone still leaves the application needing its address. Nothing creates it, so
@@ -1178,7 +1178,7 @@ export const composeConfig = ({
             });
             gaps.push({
               subject: `${serviceName}.${variableName}`,
-              message: `${variableName} points at the database you already have, which we are leaving alone. Put its value in the ${secretName} secret before deploying.`
+              message: `${variableName} points to your existing database. Stacktape won't create or change it. Enter its value in the ${secretName} secret before you deploy.`
             });
           }
           externalVariables.set(serviceName, forService);
@@ -1225,7 +1225,7 @@ export const composeConfig = ({
         if (resources[sqliteVolumeName] === undefined) {
           resources[sqliteVolumeName] = { type: 'efs-filesystem', properties: { backupEnabled: true } };
           provenance[sqliteVolumeName] = {
-            reason: `Your app keeps its data in a SQLite file. This disk is mounted at ${SQLITE_DIRECTORIES['persistent-volume']} and keeps the file through deploys and restarts.`,
+            reason: `Your app stores data in a SQLite file. This disk mounts at ${SQLITE_DIRECTORIES['persistent-volume']} and keeps the file through deploys and restarts.`,
             evidence: dependency.evidence.slice(0, 3)
           };
         }
@@ -1239,14 +1239,14 @@ export const composeConfig = ({
         if (dependency.addressedBy.length === 0) {
           gaps.push({
             subject: `${dependency.name}.path`,
-            message: `Your code opens its SQLite file at a path that no setting controls. Change it to ${filePath} so the file is kept on the disk.`
+            message: `Your SQLite file path is hardcoded in your code. Change it to ${filePath} before you deploy so your data is saved on the attached disk.`
           });
         }
       }
       if (!mountable && consumers.length > 0) {
         gaps.push({
           subject: `${dependency.name}.ephemeral`,
-          message: `${consumers.map((service) => service.name).join(', ')} cannot mount a disk, so its SQLite file starts empty on every deploy and is not shared between requests. Move this data to a database before you rely on it.`
+          message: `${consumers.map((service) => service.name).join(', ')} can't mount a disk for SQLite. The SQLite file starts empty on every deploy and isn't shared between requests. Move this data to a database before relying on it.`
         });
       }
       // A release-time migration cannot reach a file inside the app, and an empty file on a fresh
@@ -1255,7 +1255,7 @@ export const composeConfig = ({
         if (!dependency.consumedBy.includes(migration.serviceName) || migration.runsAt === 'service-startup') continue;
         gaps.push({
           subject: `${migration.serviceName}.migrations`,
-          message: `Make ${migration.serviceName} run "${migration.command}" before it starts its server, for example at the start of its start command. The SQLite file is only reachable from inside the running app, so the deploy cannot migrate it for you.`
+          message: `Stacktape can't run SQLite migrations for ${migration.serviceName} during the deploy because the database file is only reachable inside the running app. Run "${migration.command}" before starting the server, such as at the start of ${migration.serviceName}'s start command.`
         });
       }
       continue;
@@ -1327,14 +1327,14 @@ export const composeConfig = ({
           : `${writtenAttributes.slice(0, -1).join(', ')} ${conjunction} ${writtenAttributes.at(-1)}`;
       gaps.push({
         subject: `${dependency.name}.primaryKey`,
-        message: `Your code writes items with ${listed('and')} to ${name}, but no request names the table's key. Its partition key is the placeholder pk, which these items do not have, so DynamoDB rejects every write. Before deploying, set primaryKey.partitionKey to ${writtenAttributes.length === 1 ? `${listed('or')}, if that identifies an item` : `whichever of ${listed('or')} identifies an item`}.`
+        message: `DynamoDB will reject writes to ${name} until you set its partition key. Stacktape set it to the placeholder pk, which your items don't have. Your code writes ${listed('and')}, so set primaryKey.partitionKey to ${writtenAttributes.length === 1 ? `${listed('or')} before you deploy if that identifies each item` : `whichever of ${listed('or')} identifies each item before you deploy`}.`
       });
     }
     if (dependency.kind === 'mongodb') {
       gaps.push({
         subject: `${dependency.name}.provider`,
         message:
-          'Stacktape can create this MongoDB cluster, but MongoDB Atlas is a separate service. Before deploying, add your Atlas organization ID and API keys under providerConfig.mongoDbAtlas, and keep the private key in a Stacktape secret.'
+          'MongoDB Atlas needs your Atlas API keys before you deploy. MongoDB Atlas is a separate service with its own account and bill. Add your Atlas organization ID and API keys under providerConfig.mongoDbAtlas, and store the private key in a secret.'
       });
     }
   }
@@ -1350,7 +1350,7 @@ export const composeConfig = ({
     if (targetName === undefined && deadLetter.queueArn === undefined) {
       gaps.push({
         subject: `${dependency.name}.redrivePolicy`,
-        message: `Your deployment files send messages that keep failing on ${queueName} to a dead-letter queue init did not create. Before deploying, set its redrivePolicy to a queue that exists, or failed messages are lost when they expire.`
+        message: `${queueName} is missing the dead-letter queue from your deployment files. Without it, messages that keep failing are lost when they expire. Set redrivePolicy on ${queueName} to an existing queue before you deploy.`
       });
       continue;
     }
@@ -1376,7 +1376,7 @@ export const composeConfig = ({
     const count = requirement.maxReceiveCount;
     gaps.push({
       subject: `${dependency.name}.redrivePolicy`,
-      message: `${requirement.file} line ${requirement.line} mentions a dead-letter queue${ambiguous ? '' : ` for ${queueName}`}${count === undefined ? '' : ` after ${count} failed ${count === 1 ? 'receive' : 'receives'}`}. init does not add one from README text${ambiguous ? ', and the line does not say which queue it means' : ''}. If ${ambiguous ? 'one of your queues' : queueName} should keep failed messages, add ${deadLetterName} as an sqs-queue and set redrivePolicy on ${target} to { targetSqsQueueName: ${deadLetterName}, maxReceiveCount: ${count ?? '<failed receives>'} } before deploying. Without it, a message that keeps failing is retried until it expires and is then lost.`
+      message: `${requirement.file} line ${requirement.line} mentions a dead-letter queue${ambiguous ? '' : ` for ${queueName}`}${count === undefined ? '' : ` after ${count} failed ${count === 1 ? 'attempt' : 'attempts'}`}. Stacktape doesn't create queues from README text${ambiguous ? ", and that line doesn't name which queue" : ''}. Without a dead-letter queue, messages that keep failing are retried until they expire and are lost. To keep them, add ${deadLetterName} as an sqs-queue and set redrivePolicy on ${target} to { targetSqsQueueName: ${deadLetterName}, maxReceiveCount: ${count ?? '<failed receives>'} } before you deploy.`
     });
   }
 
@@ -1391,7 +1391,7 @@ export const composeConfig = ({
     };
     provenance[bastionResourceName] = {
       reason:
-        'Your database has no public address, so this small keyless jump box provides encrypted access for local database tools.',
+        'Your database has no public address, so this small server lets your local database tools connect over an encrypted tunnel.',
       evidence: facts.dependencies
         .filter((dependency) => {
           const resourceName = dependencyResourceNames.get(dependency.name);
@@ -1446,7 +1446,7 @@ export const composeConfig = ({
       properties: {}
     };
     provenance[httpApiGatewayName] = {
-      reason: 'Your function handlers declare HTTP routes, so they share one pay-per-request API gateway.',
+      reason: 'Your functions handle HTTP routes, so they share one pay-per-request API gateway.',
       evidence: httpTriggeredServices.flatMap((service) => service.evidence).slice(0, 3)
     };
   }
@@ -1535,8 +1535,8 @@ export const composeConfig = ({
       subject: `${dependencyName}.definition`,
       message:
         candidates.length === 0
-          ? `Your code starts ${resourceName}, a Step Functions workflow, but init cannot tell which states it runs. Its definition is a Pass placeholder; replace it with your workflow's states before deploying.`
-          : `Your code starts ${resourceName}, a Step Functions workflow, but init cannot tell which states it runs or in which order. Its definition is a Pass placeholder. These functions are invoked by nothing else and may be its Task states: ${candidates.join(', ')}. Add them as Task states with Resource: $ResourceParam('<function>', 'arn').`
+          ? `\`${resourceName}\` has a placeholder Step Functions definition. Your code starts this workflow, but Stacktape couldn't tell which states it runs, so it added a \`Pass\` placeholder. Replace it with your workflow states before deploying.`
+          : `\`${resourceName}\` has a placeholder Step Functions definition. Stacktape couldn't tell which states it runs or in what order, so it added a \`Pass\` placeholder. These functions have no other trigger and may be its \`Task\` states: ${candidates.join(', ')}. Add them as \`Task\` states using \`Resource: $ResourceParam('<function>', 'arn')\`.`
     });
   }
 
@@ -1569,8 +1569,8 @@ export const composeConfig = ({
     const example = `${first}Queue`;
     const subscription =
       topicNames.length === 1
-        ? `give each its own queue subscribed to ${topic} before deploying. For ${first}: add ${example} as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('${topic}', 'arn') } } }], point ${first}'s sqs event at ${example}, and add ${example}Subscription to cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('${topic}', 'arn'), Endpoint: $ResourceParam('${example}', 'arn') } }. Do the same for ${rest.join(' and ')}. Add RawMessageDelivery: true to a subscription only if its handler parses the published message from the record body rather than SNS's envelope`
-        : 'publish to an SNS topic and give each its own queue subscribed to it before deploying';
+        ? `give each one its own queue subscribed to ${topic} before you deploy. For ${first}, add ${example} as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('${topic}', 'arn') } } }], point ${first}'s sqs event to ${example}, and add ${example}Subscription under cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('${topic}', 'arn'), Endpoint: $ResourceParam('${example}', 'arn') } }. Repeat this for ${rest.join(' and ')}. Only add RawMessageDelivery: true if the handler reads the message directly from the record body instead of the SNS envelope`
+        : 'publish to an SNS topic and give each consumer its own subscribed queue before you deploy';
     const hint = facts.dependencies.find((dependency) => dependency.name === dependencyName)?.fanoutHint;
     const queues =
       hint === undefined
@@ -1580,7 +1580,7 @@ export const composeConfig = ({
           : `${hint.queues.slice(0, -1).join(', ')} and ${hint.queues.at(-1)}`;
     gaps.push({
       subject: `${queueName}.consumers`,
-      message: `${listed} consume ${queueName}, so each message reaches only one of them. If each consumer must receive every message, ${subscription}.${hint === undefined ? '' : ` ${hint.file} line ${hint.line} names ${queues} in a sentence about a topic.`} Leave it as is only if they share the work on purpose.`
+      message: `${listed} read from ${queueName}, so each message goes to only one of them. If every consumer needs every message, ${subscription}.${hint === undefined ? '' : ` ${hint.file} line ${hint.line} mentions ${queues} alongside a topic.`} Leave this as is if they are meant to share the work.`
     });
   }
 
@@ -1594,7 +1594,7 @@ export const composeConfig = ({
     const where = consumers.length === 0 ? 'its consumer' : consumers.join(' and ');
     gaps.push({
       subject: `${dependency.name}.address`,
-      message: `${file} line ${line} sets ${setting} to a fixed Redis address, so ${where} would not reach ${resourceName}, the Redis init created. Before deploying, read the address from an environment variable there, for example os.environ['REDIS_URL'], and set REDIS_URL to $ResourceParam('${resourceName}', 'connectionString') in ${where}'s environment.`
+      message: `${file} line ${line} hardcodes the Redis address in ${setting}. Because it's hardcoded, ${where} won't reach ${resourceName}. Before you deploy, read the address from an environment variable such as os.environ['REDIS_URL'], and set REDIS_URL to $ResourceParam('${resourceName}', 'connectionString') in the environment variables for ${where}.`
     });
   }
 
@@ -1717,27 +1717,27 @@ export const composeConfig = ({
         // The kept-external branch above says this better, naming the provider it is leaving alone.
         !gaps.some((gap) => gap.subject === `${service.name}.${variable.name}`)
       ) {
-        // A dependency Stacktape does not create already has its own note ("Your app needs a RabbitMQ
-        // broker..."); that note names the secret instead of a second note saying the same thing.
+        // A dependency Stacktape does not create already has its own note ("Stacktape doesn't create a
+        // RabbitMQ broker..."); that note names the secret instead of a second note saying the same thing.
         const unsupportedNote = gaps.find(
           (gap) => gap.subject === variable.dependencyName && gap.message.includes('through the secret below')
         );
         if (unsupportedNote !== undefined) {
           unsupportedNote.message = unsupportedNote.message.replace(
             'through the secret below.',
-            `through the ${variable.name.toLowerCase()} secret, which you create before deploying.`
+            `through the ${variable.name.toLowerCase()} secret.`
           );
         } else {
           gaps.push({
             subject: `${service.name}.${variable.name}`,
-            message: `${variable.name} points at something we are not creating, so put its value in the ${variable.name.toLowerCase()} secret before deploying.`
+            message: `Set the ${variable.name.toLowerCase()} secret because Stacktape doesn't create what ${variable.name} points to.`
           });
         }
       }
       if (variable.role === 'build-time' && !buildAddresses.some((address) => address.name === variable.name)) {
         gaps.push({
           subject: `${service.name}.${variable.name}`,
-          message: `${variable.name} is needed while your app builds, not while it runs. Set it as a build argument.`
+          message: `${variable.name} is needed at build time. Set it as a build argument instead of a runtime environment variable.`
         });
       }
       if (
@@ -1748,7 +1748,7 @@ export const composeConfig = ({
       ) {
         gaps.push({
           subject: `${service.name}.${variable.name}`,
-          message: `${variable.name} expects ${variable.targetServiceProperty === 'hostport' ? 'a host and port' : `a service ${variable.targetServiceProperty}`}, but Stacktape exposes the deployed service as a complete URL. Update this variable explicitly before deploying.`
+          message: `${variable.name} expects ${variable.targetServiceProperty === 'hostport' ? 'a host and port' : `a service ${variable.targetServiceProperty}`} instead of a full URL. Stacktape provides the deployed service as a complete URL, so set ${variable.name} yourself before you deploy.`
         });
       }
     }
@@ -1769,7 +1769,7 @@ export const composeConfig = ({
       selfTriggerVariables.add(variable.name);
       gaps.push({
         subject: `${service.name}.${variable.name}`,
-        message: `${variable.name} names a ${label}, and the only ${label} init found is the one that invokes ${service.name}. Pointing ${variable.name} at it would invoke ${service.name} again with every write, so init left it unset. Add a separate ${label} for it, with connectTo and ${variable.name} on ${service.name}, before deploying.`
+        message: `${variable.name} on ${service.name} is unset so it won't trigger itself. The only ${label} Stacktape found already triggers ${service.name}, so every write would invoke ${service.name} again. Add a separate ${label}, add it to connectTo on ${service.name}, and set ${variable.name} before you deploy.`
       });
     }
     for (const variable of service.environmentVariables) {
@@ -1787,7 +1787,7 @@ export const composeConfig = ({
           param.kind === 'param' ? `$ResourceParam('<${messaging.kind} name>', '${param.param}')` : 'its address';
         gaps.push({
           subject: `${service.name}.${variable.name}`,
-          message: `${variable.name} names ${messaging.label}, but no ${messaging.call} call in the code takes its target from it, so init created none. If the app owns it, add an ${messaging.resourceType}, list it in connectTo on ${name} and set ${variable.name} to ${address}. If it belongs to another project, set ${variable.name} to its address. Do this before deploying.`
+          message: `Stacktape didn't create ${messaging.label} for ${variable.name}. No ${messaging.call} call in your code uses it as a target. Before you deploy, add an ${messaging.resourceType}, list it in connectTo on ${name}, and set ${variable.name} to ${address} if this app owns it. If another project owns it, set ${variable.name} to its address.`
         });
         continue;
       }
@@ -1800,7 +1800,7 @@ export const composeConfig = ({
       ) {
         gaps.push({
           subject: `${service.name}.${variable.name}`,
-          message: `${service.name} reads ${variable.name}, an address nothing in the configuration sets, and init could not tell which service it points at. Before deploying, set ${variable.name} in ${name}'s environment: $ResourceParam('<resource name>', 'url') for one of your services, or the address of an outside one.`
+          message: `${service.name} reads ${variable.name}, which isn't set in your config. Stacktape couldn't tell which service it points to. Before you deploy, set ${variable.name} in ${name}'s environment variables to $ResourceParam('<resource name>', 'url') for a service in this stack, or to an external address.`
         });
         continue;
       }
@@ -1816,12 +1816,12 @@ export const composeConfig = ({
       const [setting] = declaredRuntimeSettings;
       gaps.push({
         subject: `${service.name}.${setting!.name}`,
-        message: `${setting!.name} is set in a deployment file. Init never copies values from those files because they can also contain credentials. Before deploying, set the ${setting!.secretName} Stacktape secret to the intended value.`
+        message: `${setting!.name} wasn't copied from your deployment file. Stacktape never copies values from deployment files because they can contain credentials. Set the ${setting!.secretName} secret before you deploy.`
       });
     } else if (declaredRuntimeSettings.length > 1) {
       gaps.push({
         subject: `${service.name}.runtime-settings`,
-        message: `These app settings have values in deployment files: ${declaredRuntimeSettings.map((setting) => setting.name).join(', ')}. Init never copies values from those files because they can also contain credentials. Before deploying, set their matching Stacktape secrets: ${declaredRuntimeSettings.map((setting) => setting.secretName).join(', ')}.`
+        message: `${declaredRuntimeSettings.map((setting) => setting.name).join(', ')} weren't copied from your deployment files. Stacktape never copies values from deployment files because they can contain credentials. Before you deploy, set these secrets: ${declaredRuntimeSettings.map((setting) => setting.secretName).join(', ')}.`
       });
     }
 
@@ -1852,7 +1852,7 @@ export const composeConfig = ({
       if (droppedAllow) {
         gaps.push({
           subject: `${service.name}.iamRoleStatements`,
-          message: `${service.name}'s deployment files grant it access to resources init did not create, so those permissions are not in its iamRoleStatements. Before deploying, add statements for the resources it still needs.`
+          message: `\`${service.name}\` is missing some IAM permissions. Your deployment files grant it access to resources Stacktape didn't create, so those permissions aren't in \`iamRoleStatements\`. Before deploying, add statements for any resources it still needs.`
         });
       }
     }
@@ -1863,7 +1863,7 @@ export const composeConfig = ({
     ) {
       gaps.push({
         subject: `${service.name}.internalHealthCheck`,
-        message: `Your deployment files check ${service.name}'s health with ${service.containerHealthCheck.command.slice(1).join(' ')}, but ${name} is not packaged from the Dockerfile that command was written for, so it has no health check. Before deploying, add an internalHealthCheck its image can run, or package it from its Dockerfile.`
+        message: `${name} will run without a health check on AWS. Your deployment files check ${service.name} with ${service.containerHealthCheck.command.slice(1).join(' ')} for a Dockerfile Stacktape doesn't use. Before you deploy, add an internalHealthCheck its image can run, or package it from that Dockerfile.`
       });
     }
     const servesUrl = service.functionTriggers.some((trigger) => trigger.type === 'url');
@@ -1873,7 +1873,7 @@ export const composeConfig = ({
     }
     provenance[name] = {
       reason: servesUrl
-        ? `${classification.reason} Its function URL is public (authMode NONE): anyone with the URL can call it. Set url.authMode to AWS_IAM to require signed requests.`
+        ? `${classification.reason} Its URL is public, so anyone with the address can call it. Set url.authMode to AWS_IAM to require signed requests.`
         : classification.reason,
       evidence: classification.evidence
     };
@@ -1897,7 +1897,7 @@ export const composeConfig = ({
       if (!VOLUME_RESOURCE_TYPES.has(classification.resourceType)) {
         gaps.push({
           subject: `${service.name}.volume`,
-          message: `${service.name} keeps files in the ${volume.name} volume at ${volume.mountPath}, but it runs as a ${classification.resourceType}, which has no disk that survives a restart. Before deploying, move that data to a bucket or a database.`
+          message: `Files in ${service.name}'s ${volume.name} volume won't survive restarts. ${service.name} writes to ${volume.mountPath} in that volume, but a ${classification.resourceType} doesn't have a persistent disk. Move this data to a bucket or database before you deploy.`
         });
         continue;
       }
@@ -1910,7 +1910,7 @@ export const composeConfig = ({
       ) {
         gaps.push({
           subject: `${service.name}.volume`,
-          message: `${service.name} mounts ${volume.subpath} of the ${volume.name} volume at ${volume.mountPath}, a path outside the volume, so we did not mount it. Before deploying, give it a subpath inside the volume.`
+          message: `Stacktape didn't mount the ${volume.name} volume on ${service.name}. Mounting ${volume.subpath} at ${volume.mountPath} points outside the volume. Change it to a subpath inside the volume before you deploy.`
         });
         continue;
       }
@@ -1920,7 +1920,7 @@ export const composeConfig = ({
         persistentVolumeResources.set(volume.name, filesystemName);
         resources[filesystemName] = { type: 'efs-filesystem', properties: { backupEnabled: true } };
         provenance[filesystemName] = {
-          reason: `Your Compose file keeps the ${volume.name} volume, so this disk keeps its files through deploys and restarts. It starts empty: copy existing files onto it if the app needs them.`,
+          reason: `Your Compose file defines a ${volume.name} volume, so this disk keeps those files through deploys and restarts. It starts empty, so copy any existing files over if your app needs them.`,
           evidence: service.evidence.slice(0, 2)
         };
       }
@@ -1960,7 +1960,7 @@ export const composeConfig = ({
     if (classification.resourceType === 'hosting-bucket' && unreadOutputConfig !== undefined) {
       gaps.push({
         subject: `${service.name}.uploadDirectoryPath`,
-        message: `${unreadOutputConfig} decides where the build writes, in a way init could not read, so uploadDirectoryPath: ${service.servesStaticAssets!.path} is only the default. Set it to the directory your build writes before deploying.`
+        message: `Stacktape couldn't read the build output folder in ${unreadOutputConfig}. It defaulted uploadDirectoryPath to ${service.servesStaticAssets!.path}. Set uploadDirectoryPath to the folder your build writes to before you deploy.`
       });
     }
     for (const note of service.listenerNotes ?? []) {
@@ -1971,19 +1971,19 @@ export const composeConfig = ({
       ) {
         gaps.push({
           subject: `${service.name}.port`,
-          message: `${note.path} sets the port ${name} listens on with an expression init could not read, so Stacktape routes its traffic to port ${DEFAULT_SERVICE_PORT}. Set port to the port it listens on before deploying.`
+          message: `Stacktape couldn't read the port for ${name} in ${note.path}, so it defaulted to ${DEFAULT_SERVICE_PORT}. Update port to match what ${name} listens on before you deploy.`
         });
       }
       if (note.kind === 'tcp-microservice') {
         gaps.push({
           subject: service.name,
-          message: `${note.path} starts ${name} as a NestJS microservice that accepts TCP or gRPC connections, not HTTP. init made it a worker-service, which other services cannot reach. Give it an HTTP interface, or configure how its clients connect, before deploying.`
+          message: `Other services won't be able to reach ${name} on AWS. ${note.path} starts ${name} as a NestJS TCP or gRPC microservice instead of HTTP, so Stacktape configured it as a worker-service. Give it an HTTP interface or set up how clients connect to it before you deploy.`
         });
       }
       if (note.kind === 'no-http-server' && classification.resourceType === 'worker-service') {
         gaps.push({
           subject: service.name,
-          message: `${name} depends on an HTTP framework, but ${note.path}, which its start script runs, starts no HTTP server, so init made it a worker-service. If it does serve HTTP, change its type to web-service and set its port.`
+          message: `${name} is configured as a worker-service because ${note.path} starts no HTTP server. It depends on an HTTP framework, so if it actually serves HTTP, change its type to web-service and set its port before you deploy.`
         });
       }
     }
@@ -2000,7 +2000,7 @@ export const composeConfig = ({
     ) {
       gaps.push({
         subject: service.name,
-        message: `We could not work out how to start ${service.name}. Set the start command in the configuration.`
+        message: `Stacktape couldn't find the start command for ${service.name}. Set its start command in your config before you deploy.`
       });
     }
     if (
@@ -2016,7 +2016,7 @@ export const composeConfig = ({
     ) {
       gaps.push({
         subject: service.name,
-        message: `We found the ${service.name} handler but no event that invokes it. Add its HTTP, queue, topic, bucket or schedule trigger.`
+        message: `Nothing triggers \`${service.name}\` yet. Add an HTTP, queue, topic, bucket, or schedule event in your config.`
       });
     }
     if (
@@ -2026,7 +2026,7 @@ export const composeConfig = ({
     ) {
       gaps.push({
         subject: `${service.name}.vpc-internet-access`,
-        message: `${service.name} joins the VPC to reach a private dependency. AWS functions in a VPC cannot call public APIs directly; choose internet-reachable database access or add outbound networking if this code calls a third-party service.`
+        message: `\`${service.name}\` runs in the VPC to reach a private dependency. Lambda functions in a VPC can't reach the public internet. If it calls a third-party service, choose internet-reachable database access or add outbound networking.`
       });
     }
     // Without the project's own pool there is nothing init can attach; the route stays as it is on main, public.
@@ -2036,7 +2036,7 @@ export const composeConfig = ({
     ) {
       gaps.push({
         subject: `${service.name}.authorizer`,
-        message: `${service.name} reads the claims of a JWT authorizer, but init found no user pool this project creates, so its route has no authorizer: anyone can call it and the claims arrive empty. Before deploying, add a cognito authorizer for your user pool, or a lambda authorizer that checks your tokens, to its http-api-gateway event.`
+        message: `\`${service.name}\` has no authorizer yet, so anyone can call its route. The function reads JWT claims, but this project doesn't create a user pool, so those claims will arrive empty. Before deploying, add a \`cognito\` authorizer for your user pool, or a \`lambda\` authorizer that checks your tokens, to its \`http-api-gateway\` event.`
       });
     }
     for (const trigger of service.functionTriggers) {
@@ -2045,7 +2045,7 @@ export const composeConfig = ({
       if (missing.length === 0) continue;
       gaps.push({
         subject: `${service.name}.route`,
-        message: `${service.name} reads the path ${missing.length === 1 ? 'parameter' : 'parameters'} ${missing.join(', ')}, but init could not tell its route, so it takes every request on ${trigger.path} and ${missing.length === 1 ? 'that parameter arrives' : 'those parameters arrive'} empty. Before deploying, set its http-api-gateway event to the route that defines ${missing.map((parameter) => `{${parameter}}`).join(' and ')}.`
+        message: `\`${service.name}\` reads the path ${missing.length === 1 ? 'parameter' : 'parameters'} ${missing.join(', ')}, which will arrive empty. Stacktape couldn't find its exact route, so it matches all requests on \`${trigger.path}\`. Before deploying, update its \`http-api-gateway\` event to the route that defines ${missing.map((parameter) => `{${parameter}}`).join(' and ')}.`
       });
     }
     for (const trigger of service.functionTriggers) {
@@ -2059,8 +2059,8 @@ export const composeConfig = ({
           subject: `${service.name}.trigger`,
           message:
             trigger.reason === 'protected-route'
-              ? `${service.name} serves ${trigger.sourceType}. Stacktape cannot reproduce that protection, so we left the route out rather than make it public. Before deploying, add it back to the function's http-api-gateway events with a Stacktape authorizer (cognito, lambda or aws-iam).`
-              : `Your deployment files disable ${trigger.sourceType} for ${service.name}, so we left it out and it does not start running. Add it to the function's events when you want it on.`
+              ? `\`${service.name}\` serves ${trigger.sourceType}. Stacktape can't reproduce that protection, so it left the route out instead of making it public. Before deploying, add the route to its \`http-api-gateway\` events with a \`cognito\`, \`lambda\`, or \`aws-iam\` authorizer.`
+              : `Your deployment files disable ${trigger.sourceType} for \`${service.name}\`. Stacktape left it out so it won't start running on AWS. Add it to the function's \`events\` when you want to enable it.`
         });
         continue;
       }
@@ -2068,22 +2068,22 @@ export const composeConfig = ({
         subject: service.name,
         message:
           trigger.sourceType === UNROUTED_HTTP_SOURCE
-            ? `${service.name} handles HTTP requests, and so do other handlers, but the code does not say which route each one serves. Add an http-api-gateway event with its method and path to each of them before deploying; only one handler can take the catch-all route.`
+            ? `\`${service.name}\` handles HTTP requests, but its route isn't in the code. Other HTTP handlers in this project are missing routes too, and only one can use the catch-all route. Before deploying, add an \`http-api-gateway\` event with its method and path to each one.`
             : trigger.sourceType === DIRECT_INVOCATION_SOURCE
-              ? `Your code invokes ${service.name} directly with the Lambda Invoke API. Before deploying, give the workload that calls it connectTo: [${name}] and pass it the function's ARN with $ResourceParam('${name}', 'arn').`
-              : `${service.name} is invoked by ${trigger.sourceType}. Init cannot translate that trigger yet. Add its Stacktape equivalent before deploying.`
+              ? `Your code calls \`${service.name}\` directly with the Lambda Invoke API. Before deploying, add \`connectTo: [${name}]\` to the calling resource and pass the function ARN with \`$ResourceParam('${name}', 'arn')\`.`
+              : `\`${service.name}\` is invoked by ${trigger.sourceType}. Stacktape can't translate that trigger yet, so it isn't in your config. Add it before deploying.`
       });
     }
     for (const routeKey of duplicateWebsocketRoutes.get(service.name) ?? []) {
       gaps.push({
         subject: `${service.name}.route`,
-        message: `${service.name} and another function both handle the WebSocket route ${routeKey}, which one API cannot hold twice. We left it off ${service.name}; handle it in one function before deploying.`
+        message: `\`${service.name}\` and another function both use the WebSocket route \`${routeKey}\`. One API can't map the same route twice, so Stacktape left it off \`${service.name}\`. Keep that route on one function before deploying.`
       });
     }
     for (const route of duplicateRoutes.get(service.name) ?? []) {
       gaps.push({
         subject: `${service.name}.route`,
-        message: `${service.name} and another function both declare the HTTP route ${route}, which one API cannot hold twice. We left it off ${service.name}; give it its own route before deploying.`
+        message: `\`${service.name}\` and another function both use the HTTP route \`${route}\`. One API can't map the same route twice, so Stacktape left it off \`${service.name}\`. Give \`${service.name}\` its own route before deploying.`
       });
     }
   }
@@ -2093,7 +2093,7 @@ export const composeConfig = ({
     const { serviceName } = assumption.parameters as { serviceName?: string };
     gaps.push({
       subject: `${serviceName}.schedule`,
-      message: `${serviceName} looks like a scheduled job, but nothing in the code says how often it runs. We wrote no schedule, so it deploys and runs in stacktape dev but never on its own. Add a schedule event, for example rate(1 day), when you know.`
+      message: `\`${serviceName}\` won't run on a schedule yet. It looks like a scheduled job, but the code doesn't say how often it runs. You can still deploy it and run it in \`stacktape dev\`. Add a \`schedule\` event, like \`rate(1 day)\`, when you know the interval.`
     });
   }
 
@@ -2113,7 +2113,7 @@ export const composeConfig = ({
     if (consumersWithoutAddress.length === 0) continue;
     gaps.push({
       subject: `${dependency.name}.address`,
-      message: `${consumersWithoutAddress.join(', ')} uses ${dependencyLabel(dependency.kind)}, but the code does not read a configurable address for it. Stacktape will create it and grant access; update the app to read the connection details injected by connectTo before deploying.`
+      message: `Your code for ${consumersWithoutAddress.join(', ')} doesn't read a configurable address for ${dependencyLabel(dependency.kind)}. Stacktape will create it and grant access. Before you deploy, update your app to read the connection details from connectTo.`
     });
   }
 
@@ -2125,12 +2125,12 @@ export const composeConfig = ({
       subject: deployment.tool,
       message:
         deployment.tool === 'cloudflare-workers'
-          ? 'This project uses Cloudflare Workers runtime APIs and bindings. Init cannot translate those APIs into runnable AWS handlers safely, so it generated no AWS resources for them. Adapt the handlers and D1, R2, Queue, Durable Object, and service bindings before deploying with Stacktape.'
+          ? "Stacktape didn't generate AWS resources for Cloudflare Workers. This project uses Cloudflare Workers APIs and bindings, which Stacktape can't convert into AWS handlers. Update the handlers and any D1, R2, Queue, Durable Object, or service bindings before you deploy with Stacktape."
           : deployment.tool === 'pulumi' && unresolvedPulumiCompute
-            ? 'This Pulumi program declares AWS compute, but init could not safely connect its handlers to their events. It left weak, unconsumed SDK hints out instead of creating orphaned queues, tables, topics, or buckets. Add the functions and triggers explicitly before deploying.'
+            ? "Stacktape didn't connect the AWS functions in this Pulumi project. Stacktape couldn't safely match the handlers to their event triggers, so it skipped guessing unused queues, tables, topics, and buckets. Add the functions and triggers to your config before you deploy."
             : AWS_DEPLOYMENT_TOOLS.has(deployment.tool)
-              ? `This project has ${label} deployment files. What we wrote is a separate stack: it does not read, change, or take over anything those files may manage.`
-              : `This project has ${label} deployment config. If an app is already running there, deploying this creates a second copy on AWS and leaves the current one untouched.`
+              ? `This project has ${label} files. Deploying with Stacktape creates a separate stack and leaves anything those files manage untouched.`
+              : `This project has ${label} config. If your app is already running there, deploying with Stacktape creates a separate copy on AWS and leaves the existing one untouched.`
     });
   }
 
@@ -2154,14 +2154,14 @@ export const composeConfig = ({
           serviceResourceNames.has(service.name)
       );
       const raw =
-        'an AWS::Lambda::Function with PackageType: Image under cloudformationResources, and push the image to ECR yourself';
+        'an `AWS::Lambda::Function` with `PackageType: Image` under `cloudformationResources`, and push the image to ECR yourself';
       const zipName = zipFunction === undefined ? undefined : serviceResourceNames.get(zipFunction.name);
       gaps.push({
         subject: handler.path,
         message:
           zipFunction === undefined
-            ? `${handler.path} builds a container-image Lambda function. Stacktape packages functions as zip archives only, so init created nothing for it. To deploy it, add ${raw}.`
-            : `${handler.path} builds a container-image Lambda function. Stacktape packages functions as zip archives only, so init deploys the ${zipName} function from ${zipFunction.functionEntrypoint} as a zip archive and runs no container for the Dockerfile. That works when the handler needs nothing the image adds. If it needs the image, replace the ${zipName} function with ${raw}.`
+            ? `\`${handler.path}\` builds a container-image Lambda function that wasn't added. Stacktape only packages functions as zip archives. To deploy it, add ${raw}.`
+            : `\`${zipName}\` will deploy as a zip archive instead of \`${handler.path}\`. Stacktape only packages functions as zip archives, so it deploys \`${zipName}\` from \`${zipFunction.functionEntrypoint}\` without building the Dockerfile. This works if the handler doesn't need anything the image adds. If it does, replace \`${zipName}\` with ${raw}.`
       });
       continue;
     }
@@ -2170,7 +2170,7 @@ export const composeConfig = ({
       const className = posix.basename(handler.path, '.java');
       gaps.push({
         subject: handler.path,
-        message: `${className} is in ${handler.packageName === undefined ? 'the default package' : `package ${handler.packageName}`}, but Stacktape currently builds a Java handler from the class's folder: ${folder}.${className}::handleRequest. Lambda cannot load that class, so every invocation fails. Until Stacktape builds the handler from the package, put ${className} in package ${folder}.`
+        message: `\`${className}\` is in ${handler.packageName === undefined ? 'the default package' : `package ${handler.packageName}`}, so Lambda can't load it. Stacktape currently builds Java handlers from the folder name (\`${folder}.${className}::handleRequest\`), so every invocation fails. Put \`${className}\` in package \`${folder}\` until Stacktape builds the handler from the package.`
       });
       continue;
     }
@@ -2179,9 +2179,9 @@ export const composeConfig = ({
       message:
         handler.reason === 'no-build-file'
           ? handler.language === 'Go'
-            ? `${handler.path} looks like a Go Lambda handler, but init found no go.mod that builds it, so it created no function for it. If it should deploy, add a go.mod for it and a function with buildpack packaging and entryfilePath: ${handler.path}.`
-            : `${handler.path} looks like a ${handler.language} Lambda handler, but init found no ${handler.language === 'Java' ? 'pom.xml or build.gradle' : '.csproj project file'} that builds it, so it created no function for it. If it should deploy, add a function with buildpack packaging, its entryfilePath and its handlerFunction.`
-          : `${handler.path} looks like a ${handler.language} Lambda handler. Init does not create ${handler.language} functions yet. If it should deploy, add a function with buildpack packaging and entryfilePath: ${handler.path}.`
+            ? `Stacktape didn't add \`${handler.path}\` because no \`go.mod\` builds it. It looks like a Go Lambda handler. To deploy it, add a \`go.mod\` file and a function with buildpack packaging and \`entryfilePath: ${handler.path}\`.`
+            : `Stacktape didn't add \`${handler.path}\` because no ${handler.language === 'Java' ? 'pom.xml or build.gradle' : '.csproj project file'} builds it. It looks like a ${handler.language} Lambda handler. To deploy it, add a function with buildpack packaging, \`entryfilePath\`, and \`handlerFunction\`.`
+          : `Stacktape didn't add \`${handler.path}\` because it doesn't create ${handler.language} functions yet. If it's a Lambda handler you want to deploy, add a function with buildpack packaging and \`entryfilePath: ${handler.path}\`.`
     });
   }
 
@@ -2473,7 +2473,7 @@ const buildServiceResource = ({
         ...(requiresVpc ? { joinDefaultVpc: true } : {}),
         alarms: [
           {
-            description: 'Function errors stay above 10%',
+            description: 'Function error rate is above 10%',
             trigger: {
               type: 'lambda-error-rate',
               properties: { thresholdPercent: 10 }
@@ -2587,7 +2587,7 @@ const buildServiceResource = ({
             loadBalancing: { type: 'application-load-balancer' },
             alarms: [
               {
-                description: 'Web service returns errors on more than 10% of requests',
+                description: 'Web service error rate is above 10%',
                 trigger: { type: 'application-load-balancer-error-rate', properties: { thresholdPercent: 10 } },
                 evaluation: { period: 300, evaluationPeriods: 3, breachedPeriods: 2 },
                 includeInHistory: true
@@ -2598,7 +2598,7 @@ const buildServiceResource = ({
           ? {
               alarms: [
                 {
-                  description: 'Web service p95 latency stays above 5 seconds',
+                  description: 'Slowest 5% of web service requests take over 5 seconds',
                   trigger: {
                     type: 'http-api-gateway-latency',
                     properties: { thresholdMilliseconds: 5000, statistic: 'p95' }

@@ -14,7 +14,7 @@ export type MigrationOption = {
 const LABELS: Record<MigrationTiming, string> = {
   'release-command': 'Before each deploy goes live',
   'deploy-hook': 'Right after each deploy',
-  manual: 'I run it myself',
+  manual: 'Run manually',
   'service-startup': 'When the app starts'
 };
 
@@ -82,8 +82,8 @@ export const migrationOptions = ({
           option(
             'release-command',
             withoutDocker
-              ? 'Needs Docker, which is not running on this machine.'
-              : `${runner === 'site' ? 'In AWS, from an image Docker builds here. ' : ''}If it fails, the deploy stops and the running version keeps serving.`,
+              ? "Docker isn't running on this machine. Start Docker to use this option."
+              : `${runner === 'site' ? 'Docker builds an image on this machine to run it in AWS. ' : ''}If it fails, the deploy stops and the current version keeps serving.`,
             withoutDocker
           )
         ]),
@@ -93,11 +93,18 @@ export const migrationOptions = ({
           option(
             'deploy-hook',
             runner === 'site'
-              ? 'From this machine, without Docker. The first requests can hit the old tables.'
-              : 'From this machine. The first requests can hit the old tables.'
+              ? 'Stacktape runs it from this machine without Docker. The first requests can hit the old tables.'
+              : 'Stacktape runs it from this machine. The first requests can hit the old tables.'
           )
         ]),
-    ...(chosen === 'service-startup' ? [option('service-startup', 'The app already does it.')] : []),
-    option('manual', isUpdate ? 'New migrations wait until you do.' : 'The app starts without its tables until you do.')
+    ...(chosen === 'service-startup'
+      ? [option('service-startup', 'Your app already runs migrations on startup.')]
+      : []),
+    option(
+      'manual',
+      isUpdate
+        ? "New migrations won't apply until you run the command yourself."
+        : 'Your app starts without its tables until you run the migration command.'
+    )
   ];
 };

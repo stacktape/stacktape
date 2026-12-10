@@ -253,7 +253,7 @@ export const composeMigrationHooks = ({
       if (deployed && !usesSqlite && runsNowhere(migration, assumptions, services)) {
         gaps.push({
           subject: `${migration.serviceName}.migrations`,
-          message: `${resourceName} depends on ${toolLabel(migration.tool)}, but nothing we found runs "${migration.command}". Set it as ${resourceName}'s releaseCommand, or run it at the start of ${resourceName}'s start command.`
+          message: `${resourceName} uses ${toolLabel(migration.tool)}, but nothing in your project runs "${migration.command}". Set it as releaseCommand on ${resourceName}, or run it at the start of ${resourceName}'s start command.`
         });
       }
       continue;
@@ -262,7 +262,7 @@ export const composeMigrationHooks = ({
     if (!isRunnableMigrationCommand(migration.command)) {
       gaps.push({
         subject: `${migration.serviceName}.migrations`,
-        message: `We found ${migration.tool} migrations for ${migration.serviceName} but did not wire the command "${migration.command}" automatically. Set it as the service's releaseCommand once you have reviewed it.`
+        message: `Stacktape didn't add the ${migration.tool} migration command for ${migration.serviceName}. Review "${migration.command}" first, then set it as releaseCommand on ${migration.serviceName} if it's safe to run on deploy.`
       });
       continue;
     }
@@ -341,7 +341,7 @@ export const composeMigrationHooks = ({
     if (usesPrivateDatabase && bastionResourceName === undefined) {
       gaps.push({
         subject: `${migration.serviceName}.migrations`,
-        message: `The migration for ${migration.serviceName} needs a private database, but no bastion was composed. Add a bastion and a tunneled local script before deploying.`
+        message: `Migrations for ${migration.serviceName} can't reach its private database. Stacktape didn't add a bastion to your config. Add a bastion and a tunneled local script before you deploy.`
       });
       continue;
     }
