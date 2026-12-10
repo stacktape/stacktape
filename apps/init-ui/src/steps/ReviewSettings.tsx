@@ -906,7 +906,7 @@ export function CostCard({
               {unpriced.map((name) => (
                 <code key={name}>{name}</code>
               ))}{' '}
-              (no estimate){' '}
+              (no estimate).{' '}
             </span>
           ) : null}
           AWS list prices in {estimate.region}

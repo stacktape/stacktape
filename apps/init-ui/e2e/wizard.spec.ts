@@ -728,7 +728,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
 
   await wizard.stop();
   await expect(page.getByText('stacktape init stopped').first()).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(/Run this in your project folder to deploy again/)).toBeVisible();
+  await expect(page.getByText(/Run this in your project folder to deploy again:/)).toBeVisible();
 });
 
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
@@ -1026,9 +1026,9 @@ test('signed out, it deploys without an account, then offers the Console and con
   const manage = page.getByRole('region', { name: 'Delete this stack' });
   await expect(manage).toContainText('All data in mainDatabase is deleted too, with no backup.');
   await expect(manage).not.toContainText('Deletion protection is on');
-  await manage.getByRole('button', { name: 'Show delete command', exact: true }).click();
+  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
   await expect(manage.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
-  await manage.getByRole('button', { name: 'Show delete command', exact: true }).click();
+  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
   await expect(offer).toContainText('free up to $200/month of Stacktape-managed AWS spend');

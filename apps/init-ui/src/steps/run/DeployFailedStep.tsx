@@ -326,7 +326,7 @@ export function DeployFailedStep({
           <LabelledCommand
             command={stackCommand('deploy', target)}
             copyLabel="Copy deploy command"
-            label="Run this in your project folder to deploy again"
+            label="Run this in your project folder to deploy again:"
           />
         </div>
       )}

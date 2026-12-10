@@ -340,7 +340,7 @@ function ManageDeployment({
             type="button"
           >
             <BiChevronRight aria-hidden className="w-chevron" size={16} />
-            {protectedNames.length > 0 ? 'Show delete steps' : 'Show delete command'}
+            {protectedNames.length > 0 ? 'Delete steps' : 'Delete command'}
           </button>
         </div>
         <Expand id="delete-command" isOpen={showRemoval}>

@@ -60,7 +60,7 @@ const showLog = (page: Page) =>
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
 const openDelete = async (page: Page) => {
-  await page.getByRole('button', { name: /^Show delete (command|steps)$/ }).click();
+  await page.getByRole('button', { name: /^Delete (command|steps)$/ }).click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 };
@@ -511,7 +511,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Run this in your project folder to deploy again').waitFor({ timeout: 20_000 });
+      await page.getByText('Run this in your project folder to deploy again:').waitFor({ timeout: 20_000 });
     }
   });
 });
@@ -808,7 +808,7 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
   );
   await shoot({
     title: 'Delete command opened',
-    note: 'They pressed "Show delete command" at the end of the page.',
+    note: 'They opened "Delete command" at the end of the page.',
     viewportOnly: true,
     reach: () => openDelete(page)
   });
