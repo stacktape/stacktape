@@ -2771,6 +2771,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/services/queryClient.test.ts',
       'apps/console/ui/src/finished-operations.test.ts',
       'apps/console/ui/src/phone-routes.test.ts',
+      'apps/console/ui/src/components/Header/find-catalog.test.ts',
+      'apps/console/ui/src/components/Header/find-queries.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-polling.test.ts',
       'apps/console/ui/src/pages/AwsAccountsPage/pending-connection-poll.test.ts',
       'apps/console/ui/src/pages/GitIntegrations/git-connections.test.ts',
@@ -7471,6 +7473,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/isolated-phone-floors.test.ts',
       'apps/console/ui/e2e/isolated-errors.test.ts',
       'apps/console/ui/src/phone-routes.test.ts',
+      'apps/console/ui/src/components/Header/find-catalog.test.ts',
+      'apps/console/ui/src/components/Header/find-queries.test.ts',
       'apps/console/ui/src/services/request-errors.test.ts',
       'apps/console/ui/src/services/queryClient.test.ts',
       'apps/console/ui/src/finished-operations.test.ts'
