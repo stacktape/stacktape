@@ -80,14 +80,22 @@ export function BarPrice({
     return (
       <span className="w-bar-amount">
         <small>{pending ? 'Pricing…' : 'Price unavailable'}</small>
-        {!pending && help !== undefined && <InfoTip about="the price">{help}</InfoTip>}
+        {!pending && help !== undefined && (
+          <InfoTip about="the price" isInBar>
+            {help}
+          </InfoTip>
+        )}
       </span>
     );
   }
   return (
     <span aria-live="polite" className="w-bar-amount">
       <AnimatedPrice className="w-bar-figure" text={suffix === undefined ? amount : `${amount} ${suffix}`} />
-      {help !== undefined && <InfoTip about="the price">{help}</InfoTip>}
+      {help !== undefined && (
+        <InfoTip about="the price" isInBar>
+          {help}
+        </InfoTip>
+      )}
     </span>
   );
 }
