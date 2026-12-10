@@ -19,8 +19,8 @@ describe('a blocked deploy target', () => {
   it.each([
     ['unsafe-status', 'ROLLBACK_COMPLETE', 'A failed first deploy left this stack behind', 'delete'],
     ['unsafe-status', 'CREATE_FAILED', 'A failed first deploy left this stack behind', 'delete'],
-    ['unsafe-status', 'DELETE_FAILED', 'An earlier delete of this stack did not finish', 'delete'],
-    ['unsafe-status', 'DELETE_IN_PROGRESS', 'AWS is still removing this stack', undefined],
+    ['unsafe-status', 'DELETE_FAILED', "An earlier stack delete didn't finish", 'delete'],
+    ['unsafe-status', 'DELETE_IN_PROGRESS', 'AWS is still deleting this stack', undefined],
     ['unsafe-status', 'UPDATE_IN_PROGRESS', 'Another change to this stack is still running', undefined],
     ['unsafe-status', 'UPDATE_ROLLBACK_FAILED', 'This stack is stuck after a failed update', 'rollback'],
     ['foreign-stack', 'CREATE_COMPLETE', 'Another tool owns a stack with this name', undefined],

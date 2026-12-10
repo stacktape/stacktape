@@ -4,7 +4,7 @@ import { StatusIcon, type CheckStatus } from '../../components/StatusIcon';
 
 /**
  * Where a part of the Deploy step stands: done, waiting for the customer, being checked, stopped, or waiting for an
- * earlier part. The mark says it; only a stopped or waiting part says it in words too.
+ * earlier part. The mark says it.
  */
 export type SectionState = 'ready' | 'todo' | 'waiting' | 'checking' | 'blocked' | 'note';
 
@@ -26,7 +26,6 @@ export function Section({
   title,
   label,
   state,
-  stateWords,
   summary,
   isOpen,
   onToggle,
@@ -37,8 +36,6 @@ export function Section({
   /** The title in plain words, for the name of the "Change" button. */
   label: string;
   state: SectionState;
-  /** Beside the title, for a part that is stopped or waiting. */
-  stateWords?: string | undefined;
   /** One line for a closed part: what it is set to. */
   summary?: ReactNode;
   isOpen: boolean;
@@ -50,16 +47,13 @@ export function Section({
     <li className={`w-check is-${state}${isOpen ? ' is-open' : ''}`} id={`deploy-${id}`}>
       <div className="w-check-head">
         <StatusIcon status={ICON[state]} />
-        <h2 className="w-check-title">
-          {title}
-          {stateWords !== undefined && <span className={`w-state is-${state}`}>{stateWords}</span>}
-        </h2>
+        <h2 className="w-check-title">{title}</h2>
         {onToggle !== undefined && (
           <span className="w-check-aside">
             <button
               aria-controls={`deploy-${id}-content`}
               aria-expanded={isOpen}
-              aria-label={`${isOpen ? 'Close' : 'Change'}: ${label}`}
+              aria-label={`${isOpen ? 'Close' : 'Change'} ${label}`}
               className="w-link w-small w-check-change"
               onClick={onToggle}
               type="button"

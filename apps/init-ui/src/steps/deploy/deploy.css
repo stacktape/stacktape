@@ -118,13 +118,6 @@
     color: var(--w-muted);
   }
 
-  .w-state {
-    color: var(--w-subtle);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-  }
-
   .w-check-aside {
     display: inline-flex;
     align-items: center;

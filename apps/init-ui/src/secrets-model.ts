@@ -407,7 +407,7 @@ export const valueSources = (
   const parts = [
     ...(random === 0 ? [] : [`${random} random`]),
     ...(of('env') === 0 ? [] : [`${of('env')} from ${environmentFile ?? '.env'}`]),
-    ...(of('typed') === 0 ? [] : [`${of('typed')} typed here`]),
+    ...(of('typed') === 0 ? [] : [`${of('typed')} entered`]),
     ...(saved === 0 ? [] : [`${saved} already in AWS`])
   ];
   return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
@@ -423,5 +423,5 @@ export const shortPath = (file: string, line: number): string => {
 /** Why a secret could not be saved, in plain words; `permission` when this AWS login is not allowed to. */
 export const secretFailure = (detail: string): { text: string; isPermission: boolean } =>
   /not authorized|AccessDenied|access denied/i.test(detail)
-    ? { text: "Couldn't save secrets: this AWS profile lacks permission.", isPermission: true }
+    ? { text: "Couldn't save secrets. This AWS profile doesn't have permission.", isPermission: true }
     : { text: detail, isPermission: false };

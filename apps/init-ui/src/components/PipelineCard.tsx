@@ -59,7 +59,7 @@ export function PipelineCard({
       <Row
         description={
           <>
-            Finish these steps, and a push to <Branches host={written.host} /> deploys{' '}
+            Finish these steps in order so pushes to <Branches host={written.host} /> deploy{' '}
             <span className="wizard-code">{stage}</span>.
           </>
         }
@@ -80,13 +80,13 @@ export function PipelineCard({
           onClick={() => onWrite(stage, region)}
           variant="secondary"
         >
-          Write a {HOST_LABELS[host!] ?? host} file
+          Create {HOST_LABELS[host!] ?? host} file
         </Button>
       }
       description={
         <>
-          This project pushes to {HOST_NAMES[host!] ?? host}. Deploy <span className="wizard-code">{stage}</span> when{' '}
-          <Branches host={host!} /> changes.
+          Create a local {HOST_NAMES[host!] ?? host} pipeline file to deploy{' '}
+          <span className="wizard-code">{stage}</span> whenever <Branches host={host!} /> changes.
         </>
       }
       icon={<BiGitBranch size={17} />}
@@ -141,10 +141,10 @@ function StepsLeft({
         rel="noreferrer"
         target="_blank"
       >
-        {label}
+        {label} secrets
       </a>
     ) : (
-      label
+      `${label} ${isGitHub ? 'secrets' : 'variables'}`
     );
   return (
     <>
@@ -152,21 +152,22 @@ function StepsLeft({
         {access !== undefined && (
           <li>
             <span>
-              Let {hostName} deploy to AWS account {accountId === undefined ? '' : groupedAccount(accountId)}
+              Let {hostName} deploy to your AWS account {accountId === undefined ? '' : groupedAccount(accountId)}
             </span>
             <span className="w-quiet">
               {isGitHub ? (
                 <>
-                  Creates a role with administrator access. Only pushes to <Branches host={written.host} /> of{' '}
-                  {repository} can use it. If AWS says the provider already exists, skip to the next command.
+                  These commands create an AWS role with administrator access. Only pushes to{' '}
+                  <Branches host={written.host} /> in {repository} can use it. If AWS says the provider already exists,
+                  skip the first command.
                 </>
               ) : (
-                'Creates a user with administrator access and its access key.'
+                'These commands create an AWS user with administrator access and an access key.'
               )}
             </span>
             <span className="w-step-do">
               <CopyButton
-                ariaLabel="Copy the commands that give it access"
+                ariaLabel="Copy AWS access commands"
                 copiedLabel="Copied"
                 label={`Copy ${access.commands.split('\n').length} AWS commands`}
                 value={access.commands}
@@ -180,11 +181,11 @@ function StepsLeft({
                 type="button"
               >
                 <BiChevronRight aria-hidden className="w-chevron" size={16} />
-                Show the commands
+                Show commands
               </button>
             </span>
             <Expand id="pipeline-access" isOpen={showCommands}>
-              <CommandLine command={access.commands} fill label="Copy the commands" />
+              <CommandLine command={access.commands} fill label="Copy AWS commands" />
             </Expand>
           </li>
         )}
@@ -197,15 +198,15 @@ function StepsLeft({
                 <span className="wizard-code">{name}</span>
               </span>
             ))}{' '}
-            to {isGitHub ? <>the secrets of {place}</> : <>the variables of {place}</>}
+            to {place}
           </span>
           {access?.roleArn !== undefined ? (
             <span className="w-value">
               <span className="wizard-code">{access.roleArn}</span>
-              <CopyIconButton label="Copy the role’s ARN" value={access.roleArn} />
+              <CopyIconButton label="Copy role ARN" value={access.roleArn} />
             </span>
           ) : access !== undefined ? (
-            <span className="w-quiet">The last command prints both. Keep them masked.</span>
+            <span className="w-quiet">The last command prints both values. Keep them masked.</span>
           ) : (
             secrets.map(({ name, description }) => (
               <span className="w-quiet" key={name}>
@@ -215,24 +216,23 @@ function StepsLeft({
           )}
           {optional.map(({ name }) => (
             <span className="w-quiet" key={name}>
-              To see these deploys in the Stacktape Console, add a Stacktape API key as{' '}
-              <span className="wizard-code">{name}</span> too.
+              Add a Stacktape API key as <span className="wizard-code">{name}</span> if you also want to see these
+              deploys in the Console.
             </span>
           ))}
         </li>
         <li>
           <span>
-            Commit <span className="wizard-code">{written.filename}</span> and push it to{' '}
-            <Branches host={written.host} />
+            Commit <span className="wizard-code">{written.filename}</span> and push to <Branches host={written.host} />
           </span>
         </li>
       </ol>
       {written.existingPath !== undefined && (
-        <Alert tone="info" title="You already had a pipeline">
-          <span className="wizard-code">{written.existingPath}</span> was left as it is.{' '}
+        <Alert tone="info" title="Existing pipeline file">
+          Stacktape left <span className="wizard-code">{written.existingPath}</span> unchanged.{' '}
           {isGitHub
-            ? 'Both run on a push, so delete the one you do not want.'
-            : `${hostName} runs only that file, so copy the new steps into it.`}
+            ? "Both files will run on a push, so delete the one you don't want."
+            : `${hostName} only runs that file, so copy the new steps into it.`}
         </Alert>
       )}
     </>

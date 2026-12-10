@@ -17,7 +17,7 @@ const KIND_WORDS: Record<WizardAwsProfile['kind'], string> = {
   sso: 'SSO sign-in',
   keys: 'Access key',
   role: 'Assumed role',
-  other: 'Profile'
+  other: 'AWS profile'
 };
 
 /**
@@ -33,7 +33,7 @@ export const principalWords = (arn: string): string => {
   if (assumed !== null) {
     const [, role, session] = assumed;
     const permissionSet = /^AWSReservedSSO_(.+)_[0-9a-f]+$/.exec(role!)?.[1];
-    return permissionSet === undefined ? `${session} · role ${role}` : `${session} · ${permissionSet}`;
+    return permissionSet === undefined ? `${session} (role ${role})` : `${session} · ${permissionSet}`;
   }
   return resource || arn;
 };
@@ -45,7 +45,7 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
     <span className="w-acct">
       {profile !== undefined && <span className="w-acct-profile">{profile}</span>}
       {checking ? (
-        <span className="w-acct-id">Checking who this is…</span>
+        <span className="w-acct-id">Checking account…</span>
       ) : identity.available ? (
         <>
           <span className={`w-acct-name${identity.accountAlias === undefined ? ' is-id' : ''}`}>
@@ -61,7 +61,7 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
             ? 'No credentials'
             : /expired/i.test(identity.detail)
               ? 'Session expired'
-              : 'Not accepted'}
+              : 'Rejected by AWS'}
         </span>
       )}
     </span>
@@ -131,7 +131,7 @@ export function DeployTarget({
         known?.accountAlias === undefined ? undefined : groupedAccount(known.accountId),
         KIND_WORDS[profile.kind],
         known === undefined ? profile.region : undefined,
-        isCurrent && identity?.available === false && identity.reason === 'rejected' ? 'not accepted by AWS' : undefined
+        isCurrent && identity?.available === false && identity.reason === 'rejected' ? 'rejected by AWS' : undefined
       ]
         .filter(Boolean)
         .join(' · '),
@@ -143,7 +143,7 @@ export function DeployTarget({
 
   const accountHelp = (
     <InfoTip about="the AWS account">
-      The AWS profile decides the account: the stack is created there, and AWS bills it. Profiles come from{' '}
+      Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from{' '}
       <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
     </InfoTip>
   );
@@ -213,11 +213,11 @@ export function DeployTarget({
           {principal !== undefined && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
               <div className="w-target-another">
-                <p className="w-check-meta">Add it as an AWS profile in a terminal to see it in this list.</p>
-                <CommandLine command="aws configure --profile other" fill label="Copy the command" />
+                <p className="w-check-meta">Run this in your terminal to add another AWS profile.</p>
+                <CommandLine command="aws configure --profile other" fill label="Copy command" />
                 <div>
                   <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
-                    Refresh list
+                    Refresh profiles
                   </Button>
                 </div>
               </div>
@@ -247,8 +247,8 @@ export function DeployTarget({
             <span className="w-target-label">
               Stage
               <InfoTip about="stages">
-                A separate copy of the app with its own resources, such as dev or production. The stack is named after
-                the project and the stage.
+                Each stage is a separate copy of your app, such as dev or production, with its own resources and AWS
+                bill. The stack is named after your project and stage.
               </InfoTip>
             </span>
             <div className="w-target-control">
@@ -268,7 +268,7 @@ export function DeployTarget({
                 {...(stageProblem !== undefined
                   ? { message: stageProblem, messageTone: 'error' as const }
                   : showStageRule
-                    ? { message: 'Up to 12 lowercase letters, numbers, or dashes.' }
+                    ? { message: 'Use up to 12 lowercase letters, numbers, or dashes.' }
                     : {})}
               />
             </div>

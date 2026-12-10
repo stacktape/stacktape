@@ -44,7 +44,7 @@ export function StackStatus({
     target.status === 'blocked'
       ? blockedTargetCopy(target)
       : {
-          title: 'The stack could not be checked',
+          title: "Couldn't check the stack",
           body: target.status === 'unverified' ? target.detail : ''
         };
   if (problem === 'busy') {
@@ -67,7 +67,7 @@ export function StackStatus({
         <CommandLine
           command={stackCommand(copy.fix === 'delete' ? 'delete' : 'stack recover', commandTarget)}
           fill
-          label="Copy the command"
+          label="Copy command"
         />
       )}
       <div className="w-check-again">
@@ -76,13 +76,13 @@ export function StackStatus({
         </Button>
         {link !== undefined && (
           <a className="w-link inline-flex items-center gap-1" href={link} rel="noreferrer" target="_blank">
-            Open the stack in AWS <BiLinkExternal aria-hidden size={12} />
+            Open stack in AWS <BiLinkExternal aria-hidden size={12} />
           </a>
         )}
         <span aria-live="polite" className="w-quiet">
           {lastCheck === undefined || isChecking
             ? ''
-            : `Checked ${lastCheck.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}: no change.`}
+            : `Checked at ${lastCheck.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}. No change.`}
         </span>
       </div>
     </div>

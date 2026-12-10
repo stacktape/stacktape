@@ -120,7 +120,7 @@ const DEPLOY_PHASES = ['INITIALIZE', 'BUILD_AND_PACKAGE', 'UPLOAD', 'DEPLOY', 'P
 const PHASE_LABELS: Record<string, string> = {
   INITIALIZE: 'Getting ready',
   BUILD_AND_PACKAGE: 'Building your code',
-  UPLOAD: 'Uploading',
+  UPLOAD: 'Uploading to AWS',
   DEPLOY: 'Creating AWS resources',
   POST_DEPLOY: 'Finishing up'
 };
@@ -136,7 +136,7 @@ const labelForPhase = (phase: string, action?: CloudFormationProgress['action'])
   phase === 'DEPLOY' && action === 'update'
     ? 'Updating AWS resources'
     : phase === 'DEPLOY' && (action === 'rollback' || action === 'delete')
-      ? 'Rolling back AWS resources'
+      ? 'Undoing AWS changes'
       : (PHASE_LABELS[phase] ?? humanize(phase));
 
 /**
@@ -147,18 +147,18 @@ const STEP_LABELS: Record<string, string> = {
   LOAD_AWS_CREDENTIALS: 'AWS credentials',
   LOAD_USER_DATA: 'Stacktape account',
   LOAD_CONFIG_FILE: 'Configuration',
-  LOAD_METADATA_FROM_AWS: 'What is deployed now',
+  LOAD_METADATA_FROM_AWS: 'Current stack state',
   INSTALL_DEPENDENCIES: 'Dependencies',
   RESOLVE_CONFIG: 'CloudFormation template',
-  CREATE_RESOURCES_FOR_ARTIFACTS: 'Storage for the build',
-  SYNC_BUCKET: 'Site files',
+  CREATE_RESOURCES_FOR_ARTIFACTS: 'Build storage',
+  SYNC_BUCKET: 'Static site files',
   UPDATE_STACK: 'CloudFormation stack',
   ROLLBACK_STACK: 'Rollback',
-  REFETCH_STACK_DATA: 'Deployed stack',
+  REFETCH_STACK_DATA: 'App addresses',
   INVALIDATE_CACHE: 'CDN cache',
   RUN_RELEASE_COMMAND: 'Release command',
-  DELETE_OBSOLETE_ARTIFACTS: 'Old build artifacts',
-  RUN_SCRIPT: 'Script'
+  DELETE_OBSOLETE_ARTIFACTS: 'Old builds',
+  RUN_SCRIPT: 'Custom script'
 };
 
 /** What a workload's operations make, for its row: the last one it reported wins. */
@@ -169,7 +169,7 @@ const WORK_KINDS: Record<string, string> = {
   BUILD_HOSTING_BUCKET: 'Static site build',
   BUILD_IMAGE: 'Docker image',
   BUILD_CODE: 'Code bundle',
-  UPLOAD_IMAGE: 'Container image',
+  UPLOAD_IMAGE: 'Docker image',
   UPLOAD_PACKAGE: 'Package'
 };
 
@@ -192,7 +192,7 @@ const usefulDetail = (
     return message.replace(/^AWS credentials loaded\s*/i, '').replace(/^\((.*)\)$/, '$1') || undefined;
   }
   if (eventType === 'RESOLVE_CONFIG') return /\((\d+ AWS resources?)\)/.exec(message)?.[1];
-  if (eventType === 'INVALIDATE_CACHE') return 'Cache clear started';
+  if (eventType === 'INVALIDATE_CACHE') return 'Clear started';
   if (
     /^(Building code|Artifact uploaded|Container image uploaded|Deployment artifacts uploaded|Stack data refreshed|AWS metadata loaded|Deployment successful\.)$/.test(
       message
@@ -422,7 +422,7 @@ export const buildDeployModel = (
   for (const resource of resources) {
     const verb =
       resource.action === 'DELETE'
-        ? ['Removing', 'Removed']
+        ? ['Deleting', 'Deleted']
         : resource.action === 'UPDATE'
           ? ['Updating', 'Updated']
           : ['Creating', 'Created'];

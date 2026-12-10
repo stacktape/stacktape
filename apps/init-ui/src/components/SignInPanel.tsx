@@ -33,7 +33,7 @@ function QuietAction({
   );
 }
 
-const CLI_UNREACHABLE = 'Could not reach the Stacktape CLI. Check that it is still running in your terminal.';
+const CLI_UNREACHABLE = "Couldn't reach the Stacktape CLI. Check that it's still running in your terminal.";
 
 /** Opens the Console tab without giving it a handle back to this page. */
 const openConsoleTab = (address: string) => {
@@ -110,13 +110,13 @@ export function SignInPanel({
     setWasRechecked(true);
     onRecheck();
   };
-  const recheckAnswer = wasRechecked && !isRechecking && <output>Still not signed in.</output>;
+  const recheckAnswer = wasRechecked && !isRechecking && <output>Not signed in yet</output>;
 
   const apiKeyRoute = (
     <p className="wizard-signin-footnote">
-      Prefer an API key? Run <span className="wizard-code whitespace-nowrap">{cli('login')}</span> in a terminal, then{' '}
+      To use an API key, run <span className="wizard-code whitespace-nowrap">{cli('login')}</span> in a terminal, then{' '}
       <QuietAction disabled={isRechecking} onClick={recheck}>
-        {isRechecking ? 'checking…' : 'check again'}
+        {isRechecking ? 'checking...' : 'check again'}
       </QuietAction>
       . {recheckAnswer}
     </p>
@@ -125,8 +125,8 @@ export function SignInPanel({
   if (signIn === undefined) {
     return (
       <div className={frame}>
-        <p className="w-quiet">Sign in from a terminal, then come back here.</p>
-        <CommandLine command={cli('login')} label="Copy the command" />
+        <p className="w-quiet">Run this command in a terminal to sign in, then come back here.</p>
+        <CommandLine command={cli('login')} label="Copy sign-in command" />
         <div className="flex flex-wrap items-center gap-3">
           <Button isLoading={isRechecking} onClick={recheck} variant="secondary">
             Check again
@@ -174,17 +174,17 @@ export function SignInPanel({
       <div className={frame}>
         <div className="flex items-center gap-3">
           <Spinner />
-          <strong className="font-semibold">Waiting for approval in the Console tab</strong>
+          <strong className="font-semibold">Waiting for approval in the Console</strong>
         </div>
         <p className="w-quiet">
           {wasTabBlocked
-            ? 'Your browser blocked the new tab. Open it below, sign in, and approve this code if it shows the same one.'
-            : 'Sign in there, then approve this code if the Console shows the same one.'}
+            ? 'Your browser blocked the new tab. Open it below, sign in, and approve this code if it matches.'
+            : 'Sign in or create an account in the Console, then approve this code if it matches.'}
         </p>
         <output aria-label="Sign-in code" className="wizard-signin-code">
           {signIn.userCode}
         </output>
-        <p className="w-quiet">Expires at {expiresAt}. This page continues by itself once you approve.</p>
+        <p className="w-quiet">This code expires at {expiresAt}. This page updates on its own after you approve.</p>
         {problem}
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -195,15 +195,16 @@ export function SignInPanel({
             ref={reopenButton}
             variant={wasTabBlocked ? 'primary' : 'secondary'}
           >
-            {wasTabBlocked ? 'Open Console tab' : 'Open the Console tab again'}
+            {wasTabBlocked ? 'Open Console tab' : 'Open Console again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
           </Button>
         </div>
         <p className="wizard-signin-footnote">
-          On another device, open <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span>{' '}
-          and enter the code. Never approve a code someone else sent you.
+          To sign in on another device, open{' '}
+          <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span> and enter this code.
+          Never approve a code someone else sent you.
         </p>
       </div>
     );
@@ -215,7 +216,7 @@ export function SignInPanel({
         <div>
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
-            Your AWS account will connect to the organization you pick. Switch later with{' '}
+            Your AWS account will connect to the organization you choose. You can switch later with{' '}
             <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>
@@ -253,7 +254,7 @@ export function SignInPanel({
   return (
     <div className={frame}>
       <p className="w-quiet">
-        Opens the Console in a new tab. Sign in or create an account there, then approve this machine.
+        This opens the Console in a new tab. Sign in or create an account there, then approve this machine.
       </p>
       {problem}
       <Button
