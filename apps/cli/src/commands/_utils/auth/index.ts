@@ -72,7 +72,7 @@ const runBrowserSignIn = async ({
   openInBrowser: boolean;
   organizationId: string | undefined;
 }): Promise<AuthResult> => {
-  const started = await startDeviceSignIn();
+  const started = await startDeviceSignIn(organizationId === undefined ? {} : { organizationId });
   if (started.ok === false) {
     return { success: false, error: deviceSignInFailureMessage(started) };
   }
