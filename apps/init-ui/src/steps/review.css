@@ -9,7 +9,7 @@
 
 @layer components {
   .rv {
-    --rv-inspector-w: clamp(360px, 25vw, 720px);
+    --rv-inspector-w: clamp(380px, 27vw, 720px);
     --rv-row-x: 18px;
     /* A head that stays in view needs a flat fill: the panel's own is a gradient. */
     --rv-head-fill: rgb(33, 39, 39);
@@ -71,10 +71,10 @@
     outline-offset: 2px;
   }
 
-  /* The corner the picture's own zoom buttons are not in. */
+  /* The corner an isometric picture leaves empty: it runs from the lower left to the upper right. */
   .rv-diagram-hint {
     position: absolute;
-    bottom: 10px;
+    top: 10px;
     left: 14px;
     display: flex;
     align-items: center;
@@ -136,15 +136,27 @@
     min-height: 200px;
   }
 
-  /* The rows are as tall as they are; with many resources they scroll and the picture keeps half the column. */
+  /* The rows are as tall as they are, so what is not created is on the first view; past two thirds of the column
+     they scroll, and their last lines fade at the lower edge instead of being cut by it. */
   .rv-list-panel {
     flex: 0 1 auto;
     min-height: 0;
-    max-height: 52%;
+    max-height: 66%;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     container-type: inline-size;
+  }
+
+  .rv-list-panel::after {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 20px;
+    margin-top: -20px;
+    background: linear-gradient(180deg, transparent, rgb(29, 35, 35));
+    content: '';
+    pointer-events: none;
   }
 
   .rv-inspector {
@@ -157,6 +169,19 @@
     scrollbar-width: thin;
     /* The panel that holds settings sizes its rows to itself, not to the window. */
     container-type: inline-size;
+  }
+
+  /* More below: the panel's last lines fade at its lower edge instead of being cut by it. */
+  .rv[data-columns='3'] .rv-inspector::after {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    flex: none;
+    height: 24px;
+    margin-top: -24px;
+    background: linear-gradient(180deg, transparent, rgb(29, 35, 35));
+    content: '';
+    pointer-events: none;
   }
 
   /* ── Narrower: one column that scrolls as a page ─────────────────────────────────────────────── */
@@ -601,6 +626,55 @@
     margin-bottom: 4px;
   }
 
+  .rv-group-count {
+    padding: 0 6px;
+    background: var(--w-code-fill);
+    color: var(--w-muted);
+    letter-spacing: 0;
+  }
+
+  /* A choice the analysis marked as worth checking before deploying. */
+  .rv-flag {
+    margin-left: 4px;
+    padding: 0 6px;
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  /* Under the rows: how many such choices there are, and the way to them. */
+  .rv-attention {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin: -4px 0 10px;
+    padding: 8px 10px;
+    border: 0;
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .rv-attention span {
+    flex: 1;
+  }
+
+  .rv-attention:hover {
+    background: color-mix(in srgb, var(--w-warn) 16%, transparent);
+  }
+
+  .rv-attention:focus-visible {
+    outline: 2px solid var(--w-brand-line);
+    outline-offset: 2px;
+  }
+
   .rv-group-note {
     margin: 4px 0 2px;
     color: var(--w-muted);
@@ -633,7 +707,7 @@
 
   .rv-setting-label {
     display: grid;
-    flex: 1 1 140px;
+    flex: 1 1 100px;
     gap: 1px;
     min-width: 0;
   }
@@ -648,10 +722,10 @@
     line-height: 20px;
   }
 
+  /* AWS's name for the setting, in the text font: monospace would promise a key of the file. */
   .rv-setting-term {
     overflow: hidden;
-    color: var(--w-faint);
-    font-family: var(--w-mono);
+    color: var(--w-subtle);
     font-size: 11.5px;
     line-height: 16px;
     white-space: nowrap;
@@ -703,8 +777,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* An option and, under it, what it would change the price by: two lines whether or not there is a price, so the
-     control is one size before the estimate arrives, after it, and whichever option is picked. */
+  /* An option and, under it, what it would change the price by. The control is as tall with a price as without one,
+     and an option as wide as a price, so nothing moves when the estimate arrives or another option is picked. */
   .rv-segmented--priced {
     --stp-tab-height: 42px;
   }
@@ -716,10 +790,12 @@
     white-space: nowrap;
   }
 
+  .rv-segmented--priced .rv-option {
+    min-width: 62px;
+  }
+
   .rv-segmented--priced .rv-option-price {
-    min-width: 7ch;
     line-height: 12px;
-    text-align: center;
   }
 
   .rv-toggle {
@@ -858,12 +934,43 @@
     border-top: 0;
   }
 
+  .rv-resource-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  /* Why nothing here can be changed right now, said once. */
+  .rv-locked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--w-warn);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: right;
+  }
+
+  .rv-locked svg {
+    flex: none;
+  }
+
+  .rv-group-note.rv-locked {
+    margin: 4px 0 2px;
+    text-align: left;
+  }
+
   .rv-back {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 2px;
     min-height: 28px;
-    margin: 0 -6px 8px;
+    margin: 0 -6px;
     padding: 4px 8px 4px 2px;
     border: 0;
     background: none;
@@ -899,17 +1006,16 @@
     grid-area: icon;
   }
 
+  /* The title is never cut: a long name takes a second line. */
   .rv-resource-name {
     grid-area: name;
     min-width: 0;
     margin: 0;
-    overflow: hidden;
     color: var(--w-text-strong);
     font-size: 17px;
     font-weight: 600;
     line-height: 22px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   /* The price, and beside it the help mark that says what it is made of. */
@@ -939,20 +1045,6 @@
   .rv-resource-sub code {
     font-family: var(--w-mono);
     font-size: 0.92em;
-  }
-
-  /* Why nothing here can be changed right now: once, where the resource's own line was. */
-  .rv-resource-locked {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--w-warn);
-    font-weight: 500;
-    white-space: normal;
-  }
-
-  .rv-resource-locked svg {
-    flex: none;
   }
 
   /* What a price is made of, in the help mark's tooltip: a short bill, amounts to the right. */
@@ -985,6 +1077,13 @@
     color: var(--w-muted);
   }
 
+  .rv-breakdown [data-total] {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--w-line-strong);
+    font-weight: 600;
+  }
+
   .rv-breakdown [data-example] {
     margin-top: 4px;
     padding-top: 6px;
@@ -1006,8 +1105,8 @@
 
   .rv-more {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    align-items: flex-start;
+    gap: 6px;
     width: 100%;
     padding: 14px var(--rv-row-x);
     border: 0;
@@ -1025,20 +1124,25 @@
     color: var(--w-brand-text);
   }
 
-  .rv-more-names {
+  .rv-more-text {
+    display: grid;
     flex: 1;
+    gap: 1px;
     min-width: 0;
-    overflow: hidden;
+  }
+
+  /* What is folded away, in full: the names wrap rather than end in the middle of a word. */
+  .rv-more-names {
     color: var(--w-subtle);
     font-size: 12.5px;
     font-weight: 500;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    line-height: 17px;
     transition: opacity 160ms var(--w-ease);
   }
 
   .rv-more svg {
     flex: none;
+    margin: 1px 0 0 -4px;
     color: var(--w-subtle);
     transition: transform 200ms var(--w-ease);
   }
@@ -1049,7 +1153,7 @@
   }
 
   .rv-more[aria-expanded='true'] svg {
-    transform: rotate(180deg);
+    transform: rotate(90deg);
   }
 
   .rv-overview {
@@ -1181,9 +1285,43 @@
       height: clamp(200px, 28vh, 248px);
     }
 
+    /* A size on a phone is two lines: its name and price, then everything it has, never cut. */
     .rv-size {
-      grid-template-columns: minmax(104px, auto) minmax(0, 1fr) auto;
-      gap: 8px;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 8px;
+    }
+
+    .rv-size-detail {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      overflow: visible;
+      white-space: normal;
+    }
+
+    .rv-size-tag {
+      display: inline-block;
+    }
+
+    /* A finger's worth of height for every choice. */
+    .rv-sizes .stp-ui-radio {
+      min-height: 48px;
+    }
+
+    .rv .stp-ui-tabs--segmented {
+      --stp-tab-height: 40px;
+    }
+
+    .rv .rv-segmented--priced {
+      --stp-tab-height: 46px;
+    }
+
+    .rv-back {
+      min-height: 40px;
+    }
+
+    /* What a row says is never cut on a phone: the facts wrap under the name. */
+    .rv-row-name small {
+      white-space: normal;
     }
 
     /* A finger needs the whole width of a select, and its options the room to be read. */

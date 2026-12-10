@@ -150,6 +150,8 @@ export const useConfigDraft = ({
     editedFormat,
     gate,
     problems,
+    /** The text does not parse, or does not run. */
+    isUnreadable: draft === undefined && edit?.error !== undefined,
     /** Why the last change asked for outside the text was not made to it. */
     refused: draft === undefined ? edit?.refused : undefined,
     /** Text on screen that the CLI has not answered for. */

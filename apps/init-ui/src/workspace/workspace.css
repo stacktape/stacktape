@@ -31,6 +31,10 @@
     --ws-code-popup-border: rgb(56, 66, 66);
     --ws-code-popup-selected: rgb(43, 58, 58);
     --ws-code-scrollbar: rgba(255, 255, 255, 0.08);
+    --ws-code-added: rgba(63, 178, 127, 0.12);
+    --ws-code-added-text: rgba(63, 178, 127, 0.14);
+    --ws-code-removed: rgba(229, 115, 122, 0.11);
+    --ws-code-removed-text: rgba(229, 115, 122, 0.14);
     /* One accent ties a finding together: its line of code, what the head row says it is, its key in the file, the
      * picked node in the diagram. */
     --ws-accent: color-mix(in srgb, var(--w-brand) 15%, transparent);
@@ -1030,6 +1034,7 @@
   }
 
   .ws-editor-format {
+    flex: none;
     --stp-tab-height: 26px;
     --stp-tab-padding-x: 9px;
     --stp-tab-font-size: 12px;
@@ -1116,7 +1121,7 @@
   }
 
   /* A line of text only (the template's): a block, so a long one ends in an ellipsis. */
-  span.ws-statusbar-note:not(:has(*)) {
+  span.ws-statusbar-note:not(:has(.stp-ui-spinner)) {
     display: block;
   }
 
@@ -1320,8 +1325,12 @@
       min-width: 44px;
     }
 
+    .ws-editor-head {
+      height: 56px;
+    }
+
     .ws-editor-format {
-      --stp-tab-height: 36px;
+      --stp-tab-height: 38px;
       --stp-tab-padding-x: 14px;
     }
   }
@@ -1339,7 +1348,8 @@
       display: none;
     }
 
-    .ws-statusbar-readonly {
+    .ws-statusbar-readonly,
+    .ws-status-wide {
       display: none;
     }
   }
@@ -1358,6 +1368,14 @@
   }
 
   @container ws-editor (max-width: 500px) {
+    .ws-editor-tabs {
+      --stp-tab-font-size: 13px;
+    }
+
+    .ws-editor-head-end:not([data-fills]) .ws-editor-format {
+      --stp-tab-padding-x: 6px;
+    }
+
     .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
       display: none;
     }
@@ -1777,6 +1795,12 @@
 
     .ws-switch {
       flex: none;
+      --stp-tab-height: 44px;
+    }
+
+    /* Three names on a phone: each takes its own width, not a third. */
+    .ws-switch .stp-ui-tab {
+      flex: 1 1 auto;
     }
 
     .ws-left,
@@ -1791,7 +1815,7 @@
     /* The page scrolls, so nothing gives the editor a height: it takes the window's, under the tabs. */
     .ws-editor {
       flex: none;
-      height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 190px));
+      height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
     /* While it reads, the tree has most of the screen; the file under it is one row until something is found. */
@@ -1824,6 +1848,12 @@
   @media (max-width: 600px) {
     .ws-meta-wide {
       display: none;
+    }
+
+    .ws-switch {
+      --stp-tab-font-size: 12px;
+      --stp-tab-padding-x: 3px;
+      --stp-tab-gap: 4px;
     }
 
     /* Until something is found, the file is one row that says it is waiting. */

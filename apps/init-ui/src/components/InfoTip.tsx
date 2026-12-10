@@ -6,12 +6,13 @@ import { GoQuestion } from 'react-icons/go';
  * The help mark: a `?` beside a control or a line, with the explanation in a tooltip, as the Console does it.
  *
  * Explanations live here rather than in paragraphs above a control. The mark takes keyboard focus and names what it
- * explains, because the explanation is nowhere else on the page.
+ * explains, because the explanation is nowhere else on the page. It opens below the mark, from its left edge, as the
+ * Console's help does: above, it covers the heading or the number it explains.
  */
 export function InfoTip({
   about,
   children,
-  placement = 'top',
+  placement = 'bottom-start',
   size = 14
 }: {
   /** What it explains, for screen readers: "About secrets". */

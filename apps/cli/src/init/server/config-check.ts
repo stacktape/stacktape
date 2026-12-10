@@ -1,4 +1,4 @@
-import { isCollection, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { isCollection, isMap, isScalar, isSeq, LineCounter, parse as parseYaml, parseDocument } from 'yaml';
 import { lineInTypescript, readTypescriptConfig } from './typescript-edit';
 
 /** Something in an edited configuration that a deploy would refuse. */
@@ -10,7 +10,7 @@ export type ConfigProblem = {
   line?: number;
 };
 
-type Located = { message: string; hint?: string; path?: string[]; token?: string; resource?: string };
+type Located = { message: string; hint?: string; path?: string[]; token?: string; resource?: string; isMissing?: true };
 
 const plain = (text: string): string => text.replaceAll(/`([^`]*)`/g, '$1').trim();
 
@@ -25,7 +25,12 @@ const humanise = (text: string, resource: string | undefined, path: string[]): L
   const missing = /^Required property(?: `([^`]+)`)? is missing/.exec(text);
   if (missing !== null) {
     const full = missing[1] === undefined ? path : keysOf(missing[1]);
-    return { message: `${full.at(-1) ?? 'A property'} is missing.`, path: full, ...(resource ? { resource } : {}) };
+    return {
+      message: `${full.at(-1) ?? 'A property'} is missing.`,
+      path: full,
+      isMissing: true,
+      ...(resource ? { resource } : {})
+    };
   }
   const badType = /^Invalid resource type `"([^"]*)"`/.exec(text);
   if (badType !== null) {
@@ -129,6 +134,36 @@ const lineOfToken = (text: string, token: string, from = 1): number | undefined 
   return index === -1 ? undefined : index + 1;
 };
 
+/** How many single-letter changes turn one word into the other. */
+const changesBetween = (left: string, right: string): number => {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (const [row, letter] of [...left].entries()) {
+    const current = [row + 1];
+    for (let column = 1; column <= right.length; column += 1) {
+      const replaced = previous[column - 1]! + (letter === right[column - 1] ? 0 : 1);
+      current.push(Math.min(current[column - 1]! + 1, previous[column]! + 1, replaced));
+    }
+    previous = current;
+  }
+  return previous[right.length]!;
+};
+
+/** The key written where `path` should be, when one beside it is that name misspelled. */
+const misspelled = (yaml: string, path: readonly string[]): string | undefined => {
+  let parent: unknown;
+  try {
+    parent = parseYaml(yaml);
+  } catch {
+    return undefined;
+  }
+  for (const key of path.slice(0, -1)) parent = (parent as Record<string, unknown> | null | undefined)?.[key];
+  if (typeof parent !== 'object' || parent === null) return undefined;
+  const name = path.at(-1)!;
+  return Object.keys(parent).find(
+    (key) => changesBetween(key.toLowerCase(), name.toLowerCase()) <= Math.min(2, Math.floor(name.length / 3))
+  );
+};
+
 /** An edited file: its text in YAML or TypeScript, and the configuration it defines. */
 type Edited = { yaml: string; typescript?: string };
 
@@ -137,6 +172,20 @@ const lineFinder = async (edit: Edited): Promise<(path: readonly string[]) => nu
   const typescript = await readTypescriptConfig(edit.typescript);
   return (path) => lineInTypescript(typescript, path);
 };
+
+const YAML_ERRORS: ReadonlyArray<[RegExp, string]> = [
+  [/end with a \]/, 'A [ is not closed.'],
+  [/end with a \}/, 'A { is not closed.'],
+  [/^Missing closing ['"]/, 'A quote is not closed.'],
+  [/^(Implicit map keys need to be followed|Implicit keys need to be on a single line)/, 'A colon is missing.'],
+  [/^(All (mapping|sequence) items must start|Nested mappings are not allowed)/, 'The indentation does not line up.'],
+  [/^Map keys must be unique/, 'This key is in the block twice.'],
+  [/^Tabs are not allowed/, 'Indent with spaces, not tabs.']
+];
+
+/** What the YAML parser says, without the words of the YAML specification where there are plain ones. */
+export const plainYamlError = (message: string): string =>
+  YAML_ERRORS.find(([pattern]) => pattern.test(message))?.[1] ?? message;
 
 /** A file that compiles and deploys nothing. */
 export const nothingToDeploy = async (edit: Edited): Promise<ConfigProblem> => {
@@ -148,7 +197,18 @@ export const nothingToDeploy = async (edit: Edited): Promise<ConfigProblem> => {
 export const configProblems = async (error: string, edit: Edited): Promise<ConfigProblem[]> => {
   const text = edit.typescript ?? edit.yaml;
   const lineOf = await lineFinder(edit);
-  return problemsIn(error).map(({ message, hint, path, token, resource }) => {
+  return problemsIn(error).map((problem) => {
+    const written =
+      problem.isMissing === true && problem.path !== undefined ? misspelled(edit.yaml, problem.path) : undefined;
+    const { message, hint, path, token, resource } =
+      written === undefined
+        ? problem
+        : {
+            ...problem,
+            message: `${written} is not a property Stacktape knows.`,
+            hint: `Did you mean ${problem.path!.at(-1)}?`,
+            path: [...problem.path!.slice(0, -1), written]
+          };
     const start = resource === undefined ? undefined : lineOf(['resources', resource]);
     const line =
       (path === undefined || path.length === 0 ? undefined : lineOf(path)) ??

@@ -401,7 +401,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     preference: 'databaseAccess',
     options: () => [
       { value: 'public', label: 'Internet', detail: 'Password and TLS required' },
-      { value: 'private', label: 'Private network', detail: 'VPC only, through a bastion' }
+      { value: 'private', label: 'Private network', detail: 'No public address. Adds a database access server.' }
     ],
     read: (properties) => {
       const mode = stringAt(properties, 'accessibility.accessibilityMode', 'internet');
@@ -436,10 +436,27 @@ const RELATIONAL_DATABASE: Definition[] = [
     path: 'deletionProtection',
     about:
       'Refuses to delete the database, even when the stack is deleted, until you turn this off. Costs nothing; keeps a mistyped command from losing your data.',
-    control: 'toggle',
-    options: () => ON_OFF('Off', 'On'),
-    read: (properties) => booleanAt(properties, 'deletionProtection', false),
-    write: writeOrDefault('deletionProtection', false)
+    // Three values, as the file has them: a switch would show the default, `production`, as off.
+    control: 'choice',
+    options: () => [
+      { value: 'off', label: 'Off' },
+      {
+        value: 'production',
+        label: 'Production',
+        detail: 'On for production stages. Stages named dev, staging, test or preview can be deleted.'
+      },
+      { value: 'always', label: 'Every stage' }
+    ],
+    read: (properties) => {
+      const value = readPath(properties, ['deletionProtection']);
+      return value === true ? 'always' : value === 'production' ? 'production' : 'off';
+    },
+    write: (value) => [
+      {
+        path: ['deletionProtection'],
+        ...(value === 'off' ? {} : { value: value === 'always' ? true : 'production' })
+      }
+    ]
   },
   {
     id: 'version',
