@@ -15,6 +15,7 @@
 import { ANALYTICS_EVENTS, type ProductAnalyticsEventMap } from '@stacktape/analytics/events';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { captureTelemetryEvent } from '@utils/telemetry';
+import type { StacktapeAccount } from './deploy/stacktape-account';
 import type { WizardState } from './server/wizard-server';
 
 type InitCompleted = ProductAnalyticsEventMap[typeof ANALYTICS_EVENTS.initCompleted];
@@ -103,6 +104,17 @@ export const initTelemetryEvent = (
     existing_deployment_tools: (facts.existingDeployments ?? []).map((deployment) => deployment.tool),
     ...(agentSkipped === true ? { agent_skipped: true } : {})
   };
+};
+
+/**
+ * Reports the rest of this process's telemetry as the signed-in person. A wizard learns who that is from a child
+ * process, and can be signed in to while it runs.
+ */
+export const reportTelemetryAs = ({ signedIn, userId, organizationId }: StacktapeAccount): void => {
+  globalStateManager.telemetryReporter =
+    signedIn && userId !== undefined
+      ? { userId, ...(organizationId === undefined ? {} : { organizationId }) }
+      : undefined;
 };
 
 /** Send the session summary, if there is one. Fire-and-forget by design. */

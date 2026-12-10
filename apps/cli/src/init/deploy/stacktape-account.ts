@@ -17,15 +17,20 @@ import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-
 import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
 import { resolveSelfCommand } from './run-deploy';
 
-export type StacktapeAccount =
-  | {
-      signedIn: true;
-      detail: string;
-      /** Who `info:whoami` said this machine is, so the wizard can name the account it will deploy as. */
-      email?: string;
-      organization?: string;
-    }
-  | { signedIn: false; detail: string };
+export type StacktapeAccount = {
+  signedIn: boolean;
+  detail: string;
+  /** Who `info:whoami` said this machine is, so the wizard can name the account it will deploy as. */
+  email?: string;
+  organization?: string;
+  userId?: string;
+  organizationId?: string;
+  /**
+   * The AWS account IDs with an active connection to the organization. Absent when that is not known, or when the user
+   * sees only some of the organization's accounts, so an account missing here may be connected all the same.
+   */
+  connectedAwsAccountIds?: string[];
+};
 
 const readString = (container: unknown, key: string): string | undefined => {
   if (typeof container !== 'object' || container === null) return undefined;
@@ -38,16 +43,28 @@ const readString = (container: unknown, key: string): string | undefined => {
  *
  * A command's return value arrives under `result` in the event's data, not at its top level.
  */
-export const identityFrom = (data: unknown): { email?: string; organization?: string } => {
+export const identityFrom = (data: unknown): Omit<StacktapeAccount, 'signedIn' | 'detail'> => {
   if (typeof data !== 'object' || data === null) return {};
   const { result } = data as { result?: unknown };
   if (typeof result !== 'object' || result === null) return {};
-  const { user, organization } = result as { user?: unknown; organization?: unknown };
+  const { user, organization, connectedAwsAccounts, isAwsAccountScoped } = result as Record<string, unknown>;
   const email = readString(user, 'email');
   const organizationName = readString(organization, 'name');
+  const userId = readString(user, 'id');
+  const organizationId = readString(organization, 'id');
   return {
     ...(email === undefined ? {} : { email }),
-    ...(organizationName === undefined ? {} : { organization: organizationName })
+    ...(organizationName === undefined ? {} : { organization: organizationName }),
+    ...(userId === undefined ? {} : { userId }),
+    ...(organizationId === undefined ? {} : { organizationId }),
+    ...(Array.isArray(connectedAwsAccounts) && isAwsAccountScoped !== true
+      ? {
+          connectedAwsAccountIds: connectedAwsAccounts
+            .filter((connection) => readString(connection, 'state') === 'ACTIVE')
+            .map((connection) => readString(connection, 'awsAccountId'))
+            .filter((id) => id !== undefined)
+        }
+      : {})
   };
 };
 
@@ -139,12 +156,19 @@ export const resolveStacktapeAccount = async ({
  * It creates the connection's CloudFormation stack and waits for the Console to activate it, which takes a minute or
  * two, hence the long timeout.
  */
-export const connectConsole = async ({ timeoutMs = 10 * 60_000 }: { timeoutMs?: number } = {}): Promise<{
+export const connectConsole = async ({
+  profile,
+  timeoutMs = 10 * 60_000
+}: {
+  /** The AWS profile the deploy used; absent for the one the CLI picks by itself. */
+  profile?: string;
+  timeoutMs?: number;
+} = {}): Promise<{
   ok: boolean;
   detail: string;
 }> => {
   const result = await runCliForResult({
-    args: ['connect'],
+    args: ['connect', ...(profile === undefined ? [] : ['--profile', profile])],
     timeoutMs,
     timeoutMessage: "Couldn't confirm the connection in 10 minutes. Run stacktape connect in your terminal to finish."
   });

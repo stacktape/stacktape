@@ -485,6 +485,47 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
   expect(api.connections).toEqual([]);
 });
 
+test('a run told to leave the API key aside works as without an account and reports as the signed-in user', async () => {
+  const aws = await startAwsFake();
+  const api = await startApiListener();
+  const posthog = await startPostHogFake();
+  const { home, project } = await createProject();
+  // Signed in: the key is stored on this machine, and in the environment as well.
+  await mkdir(join(home, '.stacktape'), { recursive: true });
+  await writeFile(
+    join(home, '.stacktape', 'persisted-state.json'),
+    JSON.stringify({ systemId: 'install-id', cliArgsDefaults: {}, otherDefaults: {}, apiKey: 'stored-key' })
+  );
+  const run = await runCli({
+    home,
+    cwd: project,
+    args: ['deploy', '--projectName', 'starter', '--stage', 'test', '--region', 'eu-west-1', '--agent'],
+    output: [],
+    apiEndpoint: api.endpoint,
+    awsEndpoint: aws.endpoint,
+    environment: {
+      STP_ACCOUNT_FREE_RUN: JSON.stringify({ userId: 'user-1', organizationId: 'org-1' }),
+      STACKTAPE_API_KEY: 'environment-key',
+      STACKTAPE_CREDENTIAL_STORE: 'file',
+      STP_DISABLE_TELEMETRY: '0',
+      POSTHOG_PROJECT_TOKEN: 'account-free-spec',
+      POSTHOG_HOST: posthog.host,
+      CI: ''
+    }
+  });
+  // It reached AWS with the local credentials, where the fake refuses the deploy, and never asked Stacktape.
+  expect(aws.actions, run.output).toContain('GetCallerIdentity');
+  expect(run.error?.code, run.output).not.toContain('AWS_ACCOUNT');
+  expect(api.connections).toEqual([]);
+
+  const [{ event, distinct_id, properties }] = await posthog.takeEvents(1);
+  expect({ event, distinct_id }).toEqual({ event: 'cli_command_completed', distinct_id: 'user-1' });
+  // What a signed-in run reports, which the account-free allowlist would drop.
+  expect(properties).toMatchObject({ command: 'deploy', outcome: 'error', $groups: { organization: 'org-1' } });
+  expect(properties).toHaveProperty('args_keys');
+  expect(properties).not.toHaveProperty('$process_person_profile');
+});
+
 test('signing in links the install ID to the user once, and never in CI', async () => {
   const aws = await startAwsFake();
   const posthog = await startPostHogFake();

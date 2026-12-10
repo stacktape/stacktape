@@ -258,7 +258,17 @@ export type WizardState = {
    * `email` and `organization` are who the account check found, when it said: enough for the page
    * to confirm which account a deploy will run as.
    */
-  stacktapeAccount?: { signedIn: boolean; detail: string; email?: string; organization?: string };
+  stacktapeAccount?: {
+    signedIn: boolean;
+    detail: string;
+    email?: string;
+    organization?: string;
+    /**
+     * Signed in: whether deploys from this page go through the Console, which records them for the organization. False
+     * while the AWS account they go to is not connected to it: they then run on this machine's AWS credentials alone.
+     */
+    deploysThroughConsole?: boolean;
+  };
   /**
    * Where signing in from this page has got to. Absent when the session cannot sign anyone in, which
    * leaves the terminal as the only way.

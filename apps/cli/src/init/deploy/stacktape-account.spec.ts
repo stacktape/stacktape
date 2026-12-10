@@ -9,11 +9,26 @@ describe('the identity the wizard shows after signing in', () => {
         user: { id: 'user-1', name: 'Jane Doe', email: 'jane@acme.test' },
         organization: { id: 'org-1', name: 'Acme' },
         role: 'Owner',
-        connectedAwsAccounts: []
+        isAwsAccountScoped: false,
+        connectedAwsAccounts: [
+          { id: 'connection-1', name: 'production', awsAccountId: '111111111111', state: 'ACTIVE' },
+          // A connection that was started and never finished.
+          { id: 'connection-2', name: 'dev', awsAccountId: '222222222222', state: 'PENDING' }
+        ]
       }
     };
 
-    expect(identityFrom(data)).toEqual({ email: 'jane@acme.test', organization: 'Acme' });
+    expect(identityFrom(data)).toEqual({
+      email: 'jane@acme.test',
+      organization: 'Acme',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      connectedAwsAccountIds: ['111111111111']
+    });
+    // A user who sees only some of the organization's accounts: one that is missing may still be connected.
+    expect(identityFrom({ result: { ...data.result, isAwsAccountScoped: true } })).not.toHaveProperty(
+      'connectedAwsAccountIds'
+    );
   });
 
   test.each([

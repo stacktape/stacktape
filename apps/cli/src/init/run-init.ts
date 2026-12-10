@@ -60,7 +60,7 @@ import { startWizardSession, toTimelineEntry } from './server/wizard-session';
 import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
-import { reportInitTelemetry } from './telemetry';
+import { reportInitTelemetry, reportTelemetryAs } from './telemetry';
 import {
   agentStepLine,
   deployedLine,
@@ -666,8 +666,20 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     awsProfiles: () => getAwsProfileDescriptions(),
     dockerAvailable: () => isDockerRunning(),
     machineRegion: regionForNewConfig(options.machineRegion),
-    stacktapeAccount: () => resolveStacktapeAccount(),
-    ...(options.signIn === undefined ? {} : { signIn: options.signIn, connectConsole: () => connectConsole() }),
+    stacktapeAccount: async () => {
+      const account = await resolveStacktapeAccount();
+      reportTelemetryAs(account);
+      return account;
+    },
+    ...(options.signIn === undefined
+      ? {}
+      : {
+          signIn: options.signIn,
+          connectConsole: ({ profile }) =>
+            connectConsole(
+              (profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }
+            )
+        }),
     ...(repository === undefined ? {} : { gitHost: repository.host }),
     ...(repository?.slug === undefined ? {} : { gitRepository: repository.slug }),
     ...(repository === undefined
@@ -732,7 +744,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         };
       }
     },
-    inspectDeployTarget: async ({ configFile, stage, region, profile }) => {
+    inspectDeployTarget: async ({ configFile, stage, region, profile, accountFreeRun }) => {
       const controller = new AbortController();
       const finished = inspectDeployTarget({
         request: {
@@ -741,6 +753,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           projectName,
           stage,
           region,
+          ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
           ...(profile === undefined ? {} : { profile }),
           ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
         },
@@ -762,6 +775,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       keepPartialProgress,
       targetExpectation,
       urlResourceNames,
+      accountFreeRun,
       onEvent,
       onLine,
       onCommand
@@ -773,6 +787,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         stage,
         region,
         projectName,
+        ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
         ...(profile === undefined ? {} : { profile }),
         ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
         ...(targetExpectation === undefined ? {} : { targetExpectation }),
@@ -840,6 +855,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 stage,
                 region,
                 resourceName,
+                ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
                 ...(profile === undefined ? {} : { profile }),
                 ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
               }
@@ -859,12 +875,13 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
     templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
-    setSecret: async ({ name, value, region, replace, profile }) => {
+    setSecret: async ({ name, value, region, replace, profile, accountFreeRun }) => {
       const stored = await setSecretWithCli({
         name,
         value,
         region,
         replace,
+        ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
         ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
         ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
       });

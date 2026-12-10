@@ -8,7 +8,8 @@ import { accountFreeTelemetryWouldSend, markTelemetryNoticeShown } from '@utils/
  * output cannot show it, so such a run sends nothing and a later run with readable output shows it.
  */
 export const showTelemetryNoticeOnce = async () => {
-  if (!globalStateManager.isAccountFree || !accountFreeTelemetryWouldSend()) return;
+  if (!globalStateManager.isAccountFree || globalStateManager.telemetryReporter || !accountFreeTelemetryWouldSend())
+    return;
   if ((globalStateManager.persistedState?.telemetryNoticeVersion ?? 0) >= TELEMETRY_NOTICE_VERSION) {
     markTelemetryNoticeShown();
     return;

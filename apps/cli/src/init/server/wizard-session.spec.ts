@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { composeConfig } from '@stacktape/config-inference/compose';
 import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema, type ProjectFacts } from '@stacktape/config-inference/facts';
 import type { GreenfieldResult } from '../missions/greenfield';
+import type { StacktapeAccount } from '../deploy/stacktape-account';
 import { INIT_TARGET_SCHEMA_VERSION } from '../deploy/stack-expectation';
 import type { WizardState } from './wizard-server';
 import { startWizardSession, toTimelineEntry, type WizardSession } from './wizard-session';
@@ -1481,7 +1482,7 @@ describe('signing in to Stacktape from the page', () => {
         }
       }),
       // The account check reads what was saved, the way `info:whoami` reads the persisted key.
-      stacktapeAccount: async () =>
+      stacktapeAccount: async (): Promise<StacktapeAccount> =>
         savedKeys.length === 0
           ? { signedIn: false, detail: 'Not signed in.' }
           : { signedIn: true, detail: 'Signed in.', email: 'dev@example.com', organization: 'Acme' }
@@ -1495,7 +1496,12 @@ describe('signing in to Stacktape from the page', () => {
 
   const open = async (
     fake: Pick<Awaited<ReturnType<typeof fakeStacktape>>, 'dependencies' | 'stacktapeAccount'>,
-    { connectConsole }: { connectConsole?: () => Promise<{ ok: boolean; detail: string }> } = {}
+    {
+      connectConsole,
+      ...overrides
+    }: {
+      connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
+    } & Pick<Partial<Parameters<typeof startWizardSession>[0]>, 'awsAccount' | 'awsIdentity' | 'deploy'> = {}
   ) => {
     let deployCalls = 0;
     session = await startWizardSession({
@@ -1513,7 +1519,8 @@ describe('signing in to Stacktape from the page', () => {
       },
       stacktapeAccount: fake.stacktapeAccount,
       signIn: fake.dependencies,
-      ...(connectConsole === undefined ? {} : { connectConsole })
+      ...(connectConsole === undefined ? {} : { connectConsole }),
+      ...overrides
     });
     const origin = `http://127.0.0.1:${session.server.port}`;
     const token = new URL(session.server.url).hash.replace('#token=', '');
@@ -1649,6 +1656,145 @@ describe('signing in to Stacktape from the page', () => {
     expect(deployed.consoleConnection).toEqual({ status: 'linked' });
     await page.post('/api/console-connection/connect');
     expect(connectCalls).toBe(0);
+  });
+
+  describe('signing up does not change the deploy', () => {
+    const awsIdentity = async () => ({
+      available: true as const,
+      accountId: '111111111111',
+      arn: 'arn',
+      region: 'eu-west-1'
+    });
+    type SessionInput = Parameters<typeof startWizardSession>[0];
+
+    /** Runs one deploy and answers what each kind of child would have been told. */
+    const deployAs = async (
+      account: Partial<Awaited<ReturnType<NonNullable<SessionInput['stacktapeAccount']>>>>,
+      overrides: Pick<Partial<SessionInput>, 'awsAccount'> = {}
+    ) => {
+      const fake = await fakeStacktape();
+      const runs: unknown[] = [];
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({ signedIn: true, detail: 'Signed in.', organization: 'Acme', ...account })
+        },
+        {
+          awsIdentity,
+          ...overrides,
+          deploy: async ({ accountFreeRun }) => {
+            runs.push(accountFreeRun?.());
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      const deployed = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      return { runs, deployed, sent: await page.sentToPage() };
+    };
+
+    it('deploys without the API key while the AWS account is not connected, then offers the Console', async () => {
+      const { runs, deployed, sent } = await deployAs({
+        userId: 'user-secret-id',
+        organizationId: 'org-secret-id',
+        connectedAwsAccountIds: ['222222222222']
+      });
+      expect(runs).toEqual([{ userId: 'user-secret-id', organizationId: 'org-secret-id' }]);
+      expect(deployed.consoleConnection).toEqual({ status: 'offered' });
+      expect(deployed.stacktapeAccount).toEqual({
+        signedIn: true,
+        detail: 'Signed in.',
+        organization: 'Acme',
+        deploysThroughConsole: false
+      });
+      for (const hidden of ['user-secret-id', 'org-secret-id', '222222222222']) expect(sent).not.toContain(hidden);
+    });
+
+    for (const { title, connectedAwsAccountIds, overrides = {} } of [
+      { title: 'the AWS account is connected', connectedAwsAccountIds: ['111111111111'] },
+      { title: 'the connected accounts are not known' },
+      {
+        title: 'the run names a connected account',
+        connectedAwsAccountIds: ['222222222222'],
+        overrides: { awsAccount: 'production' }
+      }
+    ]) {
+      it(`deploys as before when ${title}`, async () => {
+        const { runs, deployed } = await deployAs(
+          connectedAwsAccountIds === undefined ? {} : { connectedAwsAccountIds },
+          overrides
+        );
+        expect(runs).toEqual([undefined]);
+        expect(deployed.consoleConnection).toEqual({ status: 'linked' });
+      });
+    }
+
+    it('keeps a deploy that started signed out as it was when a sign-in finishes meanwhile', async () => {
+      const fake = await fakeStacktape();
+      let finishDeploy: () => void = () => {};
+      const runs: unknown[] = [];
+      const page = await open(fake, {
+        awsIdentity,
+        deploy: async ({ accountFreeRun }) => {
+          runs.push(accountFreeRun?.());
+          await new Promise<void>((resolve) => {
+            finishDeploy = resolve;
+          });
+          // The reads of the addresses, which start after the sign-in.
+          runs.push(accountFreeRun?.());
+          return { ok: true, code: 'OK', message: 'Deployed.' };
+        }
+      });
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await page.signIn('start');
+      await page.until((candidate) => candidate.stacktapeAccount?.signedIn === true);
+      finishDeploy();
+      const deployed = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      expect(runs).toEqual([undefined, {}]);
+      expect(deployed.consoleConnection).toEqual({ status: 'offered' });
+    });
+
+    it('deploys through the Console once the account is connected', async () => {
+      const fake = await fakeStacktape();
+      const connectedAwsAccountIds: string[] = [];
+      const runs: unknown[] = [];
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            connectedAwsAccountIds: [...connectedAwsAccountIds]
+          })
+        },
+        {
+          awsIdentity,
+          connectConsole: async () => {
+            connectedAwsAccountIds.push('111111111111');
+            return { ok: true, detail: 'Connected.' };
+          },
+          deploy: async ({ accountFreeRun }) => {
+            runs.push(accountFreeRun?.());
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      const deploy = () =>
+        page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await deploy();
+      await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      await page.post('/api/console-connection/connect');
+      await page.until((candidate) => candidate.stacktapeAccount?.deploysThroughConsole === true);
+      await deploy();
+      await page.until((candidate) => candidate.consoleConnection?.status === 'linked');
+      expect(runs).toEqual([{}, undefined]);
+    });
   });
 
   it('says why connecting failed, and "Not now" sets the offer aside', async () => {
