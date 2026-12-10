@@ -47,6 +47,13 @@ const configYaml = (page: Page) =>
     return state.composition?.configText?.yaml ?? '';
   });
 
+/** The configuration as edited by hand. */
+const editedYaml = (page: Page) =>
+  page.evaluate(async () => {
+    const state = (await (await fetch('/api/state')).json()) as { configEdit?: { yaml?: string } };
+    return state.configEdit?.yaml ?? '';
+  });
+
 const deployButton = (page: Page) => page.getByRole('button', { name: /^Deploy to / });
 
 /** Starts noting whether the AWS account section shows "Checking…" at any moment from now on. */
@@ -346,6 +353,35 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
+});
+
+test('a hand edit takes nothing away from Deploy: the region and the migration are still chosen there', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await page.locator('#config-file .monaco-editor').first().locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n# tuned by hand\n');
+  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await continueToDeploy(page);
+
+  const migrations = page.locator('#deploy-migrations');
+  await expect(migrations).toContainText('runs before each deploy goes live');
+  expect(await editedYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
+  await migrations.getByRole('button', { name: /Change/ }).click();
+  await choose(page, /I run it myself/);
+  await expect.poll(() => editedYaml(page)).not.toContain('releaseCommand');
+  await page.getByRole('combobox', { name: 'Region' }).click();
+  await page.getByRole('option', { name: /eu-central-1/ }).click();
+  await expect.poll(() => editedYaml(page)).toContain('region: eu-central-1');
+  // Neither change took the edit, or the other.
+  const edited = await editedYaml(page);
+  expect(edited).toContain('# tuned by hand');
+  expect(edited).not.toContain('releaseCommand');
+  await expect(migrations.getByRole('radio', { name: /I run it myself/ })).toBeChecked();
 });
 
 test('a file with a problem cannot be deployed: the panel names the line, and fixing it opens the way', async ({

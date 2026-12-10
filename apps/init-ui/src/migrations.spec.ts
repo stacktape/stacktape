@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { chosenTiming, migrationOptions, timingToAnswer } from './migrations';
+import { chosenTiming, isMigrationSetByFile, migrationOptions, timingToAnswer } from './migrations';
 
 const shown = (options: ReturnType<typeof migrationOptions>) =>
   options.map((option) => `${option.value}${option.isRecommended ? '*' : ''}${option.isDisabled ? ' (off)' : ''}`);
@@ -43,5 +43,20 @@ describe('when migrations can run', () => {
   it('does not say an app that already runs has no tables', () => {
     expect(manual(false)).toContain('without its tables');
     expect(manual(true)).not.toContain('without its tables');
+  });
+
+  it('knows when a hand-edited file does something else than the choice', () => {
+    const command = 'npx prisma migrate deploy';
+    const isSetByFile = (chosen: string | undefined, text: string) =>
+      isMigrationSetByFile({ chosen, runner: 'container', command, text });
+    const runs = `releaseCommand: ${command}`;
+    // An edit that has nothing to do with migrations leaves the choice where it was.
+    expect(isSetByFile(undefined, 'resources: {}')).toBe(false);
+    expect(isSetByFile('deploy-hook', runs)).toBe(false);
+    expect(isSetByFile('manual', 'resources: {}')).toBe(false);
+    expect(isSetByFile('service-startup', 'resources: {}')).toBe(false);
+    // The user wrote it into the file, or took it out.
+    expect(isSetByFile(undefined, runs)).toBe(true);
+    expect(isSetByFile('deploy-hook', 'resources: {}')).toBe(true);
   });
 });

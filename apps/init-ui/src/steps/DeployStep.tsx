@@ -12,6 +12,7 @@ import { SecretsList } from '../components/SecretsList';
 import { resourcesOf } from '../config-resources';
 import { deletionProtectedResources, secretCommand, stackCommand } from '../deploy-commands';
 import { gapsToList, plainNote, type PlainNote } from '../gaps';
+import { isMigrationSetByFile } from '../migrations';
 import {
   hasUsableValue,
   initialDraft,
@@ -334,6 +335,12 @@ export function DeployStep({
   const migrationNote = migration === undefined ? gaps.find((gap) => gap.subject.endsWith('.migrations')) : undefined;
   const noInternet = gaps.filter((gap) => gap.subject.endsWith('.vpc-internet-access'));
   const configPath = file?.filename ?? shownFile?.filename ?? 'stacktape.yml';
+  // A hand-edited file that does something else than the choice made here: the row reports what the file does.
+  const editedText = state.configEdit?.typescript ?? state.configEdit?.yaml;
+  const migrationInFile =
+    migration !== undefined && editedText !== undefined && isMigrationSetByFile({ ...migration, text: editedText })
+      ? { filename: configPath, text: editedText }
+      : undefined;
   const unsetNames = [...new Set((state.composition?.unsetSettings ?? []).map((setting) => setting.variableName))];
   const notes: PlainNote[] = [
     ...gaps
@@ -401,7 +408,7 @@ export function DeployStep({
     target: shownTarget,
     missingSecrets: areSavedByUser ? [] : missingSecrets,
     canSaveSecrets,
-    needsMigrationChoice: migration !== undefined && migration.chosen === undefined && !isEdited,
+    needsMigrationChoice: migration !== undefined && migration.chosen === undefined && migrationInFile === undefined,
     needsRemovalConsent
   });
   /** Deploy was pressed with something missing: the missing fields say so. */
@@ -828,12 +835,8 @@ export function DeployStep({
                 <MigrationSection
                   busy={busy}
                   docker={state.docker?.available}
-                  edited={
-                    state.configEdit === undefined
-                      ? undefined
-                      : { filename: configPath, text: state.configEdit.typescript ?? state.configEdit.yaml }
-                  }
-                  failure={failureOf(migration.decisionId)}
+                  edited={migrationInFile}
+                  failure={failureOf(migration.decisionId) ?? state.configEdit?.refused}
                   isLocked={isFormLocked}
                   isOpen={isOpen('migrations')}
                   isUpdate={isUpdate}

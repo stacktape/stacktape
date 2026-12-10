@@ -26,6 +26,25 @@ export const chosenTiming = (chosen: string, runner: MigrationRunner): Migration
       ? chosen
       : 'manual';
 
+/**
+ * Whether a hand-edited file does something else than the choice made in the wizard: it runs a migration nobody chose,
+ * or no longer runs the one that was chosen. (One the app runs as it starts is the app's own, not the file's.)
+ */
+export const isMigrationSetByFile = ({
+  chosen,
+  runner,
+  command,
+  text
+}: {
+  chosen: string | undefined;
+  runner: MigrationRunner;
+  command: string;
+  text: string;
+}): boolean => {
+  const timing = chosen === undefined ? 'manual' : chosenTiming(chosen, runner);
+  return timing === 'service-startup' ? false : text.includes(command) === (timing === 'manual');
+};
+
 /** The decision's value for an option. */
 export const timingToAnswer = (timing: MigrationTiming, runner: MigrationRunner): string =>
   timing === 'release-command' && runner === 'container' ? 'deploy-hook' : timing;
