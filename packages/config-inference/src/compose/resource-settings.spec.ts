@@ -223,14 +223,14 @@ describe('resource settings', () => {
   it('refuse anything it did not offer', () => {
     const database = RESOURCES.mainDatabase!;
     expect(settingWrites(database, { setting: 'instanceSize', value: 'db.x2iedn.32xlarge' })).toEqual({
-      refused: 'That is not one of the options.'
+      refused: 'Couldn’t apply that value. Choose one of the listed options.'
     });
     expect(settingWrites(database, { setting: 'masterUserPassword', value: 'x' })).toEqual({
       refused: 'That setting does not apply to this resource.'
     });
     expect('refused' in settingWrites(database, { setting: 'access', value: 'private' })).toBe(true);
     expect(settingWrites(RESOURCES.site!, { setting: 'customDomain', value: 'https://example.com' })).toEqual({
-      refused: 'https://example.com is not a domain name.'
+      refused: 'Couldn’t use https://example.com. Enter a valid domain, like app.example.com.'
     });
     expect(settingsForResource({ type: 'sns-topic', properties: {} })).toEqual([]);
   });

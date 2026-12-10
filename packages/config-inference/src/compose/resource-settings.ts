@@ -395,7 +395,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Accessibility mode',
     path: 'accessibility.accessibilityMode',
     about:
-      'Internet: a public address, and only the generated password over TLS gets in. Simplest from your laptop. Private network: no public address; Stacktape adds a small access server (bastion) you and your migrations connect through.',
+      'Internet: public address, protected by a generated password and TLS; simplest from your laptop. Private network: no public address; Stacktape adds a database access server (bastion) for you and your migrations.',
     control: 'choice',
     priced: true,
     preference: 'databaseAccess',
@@ -417,7 +417,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Backup retention',
     path: 'automatedBackupRetentionDays',
     about:
-      'How many days of automatic daily backups AWS keeps. You can restore the database to any minute within them. Backup storage up to the size of the database is free.',
+      'How many days of automatic daily backups AWS keeps. You can restore to any minute in that window. Backup storage up to your database size is included.',
     control: 'choice',
     options: (properties) =>
       withCurrent(
@@ -473,7 +473,7 @@ const RELATIONAL_DATABASE: Definition[] = [
       return withCurrent(
         lines.slice(0, 5).map((line, index) => {
           const option: SettingOption = { value: line, label: line };
-          if (index === 0) option.detail = 'newest';
+          if (index === 0) option.detail = 'Newest';
           return option;
         }),
         current
@@ -583,7 +583,7 @@ const SSR_SITE: Definition[] = [
   lambdaMemory(
     'serverLambda.memory',
     1024,
-    'Memory for the function that renders your pages. AWS gives CPU in proportion: 1769 MB is one full vCPU. More memory makes each request faster and each second of it dearer; you pay per request either way.'
+    'Memory for the function that renders your pages. AWS scales CPU with memory: 1,769 MB is 1 full vCPU. More memory runs requests faster, though each second costs more; you still pay per use.'
   ),
   lambdaTimeout('serverLambda.timeout', 30, [10, 20, 30]),
   customDomain
@@ -673,7 +673,7 @@ const CONTAINER: Definition[] = [
     awsTerm: 'Fargate task size',
     path: 'resources',
     about:
-      'What each copy of the app gets. It runs on AWS Fargate, billed per second for as long as it runs. Resizing replaces the copies one by one, without downtime.',
+      'What each copy of the app gets. It runs on AWS Fargate, billed per second while running. Resizing replaces copies one by one.',
     control: 'size',
     priced: true,
     options: (properties) =>
@@ -856,7 +856,7 @@ const REDIS: Definition[] = [
     awsTerm: 'Replica nodes',
     path: 'engine.properties.numReplicaNodes',
     about:
-      'Copies of the cache in other data centers. One takes over if the main node fails. Each costs as much as it.',
+      'Copies of the cache in other data centers. One takes over if the main node fails. Each costs as much as the main node.',
     control: 'choice',
     priced: true,
     options: () => [0, 1, 2].map((count) => ({ value: count, label: count === 0 ? 'None' : String(count) })),
@@ -875,7 +875,7 @@ const FUNCTION: Definition[] = [
   lambdaMemory(
     'memory',
     1024,
-    'Memory for each run of the function. AWS gives CPU in proportion: 1769 MB is one full vCPU. You pay per request and per GB-second.'
+    'Memory for each function run. AWS scales CPU with memory: 1,769 MB is 1 full vCPU. You pay per request and per GB-second.'
   ),
   lambdaTimeout('timeout', 10, [10, 30, 60, 300, 900])
 ];
@@ -951,17 +951,20 @@ export const settingWrites = (
   const properties = resource.properties ?? {};
   const definition = definitionsFor(resource).find((candidate) => candidate.id === change.setting);
   if (definition === undefined) return { refused: 'That setting does not apply to this resource.' };
-  if (definition.preference !== undefined) return { refused: 'That setting is changed through its preference.' };
+  if (definition.preference !== undefined)
+    return { refused: 'Couldn’t change that setting directly. Update the related option instead.' };
   const disabled = definition.disabled?.(properties);
   if (disabled !== undefined) return { refused: disabled };
   if (definition.control === 'domain') {
-    if (typeof change.value !== 'string') return { refused: 'A domain is text.' };
+    if (typeof change.value !== 'string')
+      return { refused: 'Couldn’t save the domain. Enter a valid domain name, like app.example.com.' };
     const domain = change.value.trim();
-    if (domain !== '' && !isDomainName(domain)) return { refused: `${domain} is not a domain name.` };
+    if (domain !== '' && !isDomainName(domain))
+      return { refused: `Couldn’t use ${domain}. Enter a valid domain, like app.example.com.` };
     return { writes: definition.write(domain, properties) };
   }
   const option = definition.options(properties, context).find((candidate) => candidate.value === change.value);
-  if (option === undefined) return { refused: 'That is not one of the options.' };
+  if (option === undefined) return { refused: 'Couldn’t apply that value. Choose one of the listed options.' };
   if (option.disabledReason !== undefined) return { refused: option.disabledReason };
   return { writes: definition.write(change.value, properties) };
 };
