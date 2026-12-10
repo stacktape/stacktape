@@ -18,6 +18,9 @@ type Phase = 'scan' | 'reveal' | 'review';
 /** What the panel shows: the file, or the CloudFormation template it compiles to. */
 export type ConfigView = 'file' | 'template';
 
+/** A file name longer than this leaves a narrow panel's head no room for the rest (`stacktape.generated.yml`). */
+const LONG_FILENAME = 16;
+
 const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: 'TypeScript' };
 
 /** YAML and TypeScript. An edited file is rewritten in the other one, which it has to work for. */
@@ -65,6 +68,7 @@ export function ConfigPanel({
   jump,
   onFormatChange,
   isLocked,
+  isDeployed,
   isTouch,
   stories,
   selected,
@@ -85,6 +89,8 @@ export function ConfigPanel({
   onFormatChange: (format: ConfigFormat) => void;
   /** Disconnected from the CLI, or a deploy is running: nothing can be changed. */
   isLocked: boolean;
+  /** Locked because this is what runs on AWS now. */
+  isDeployed: boolean;
   /** Nothing to hover with: a tap on a key opens its docs. */
   isTouch: boolean;
   stories: Readonly<Record<string, ResourceStory>>;
@@ -190,13 +196,16 @@ export function ConfigPanel({
         labels={labels}
         language={language}
         onChange={draft.change}
-        onProblems={setInEditor}
+        // While the file is being written, half of it is in the editor: what is wrong with that half says nothing.
+        {...(isReview ? { onProblems: setInEditor } : {})}
         onReady={ready}
         problems={draft.problems}
         readOnly={!isReview || isLocked}
         readOnlyMessage={
           isReview
-            ? 'Not editable while stacktape init is disconnected or deploying.'
+            ? isDeployed
+              ? `Already deployed. To change it, edit ${filename} in your project and deploy again.`
+              : 'Not editable while stacktape init is disconnected or deploying.'
             : 'Editable once the config finishes generating.'
         }
         resourceNames={keyLines}
@@ -208,7 +217,10 @@ export function ConfigPanel({
 
   return (
     <>
-      <header className="ws-editor-head">
+      <header
+        className="ws-editor-head"
+        data-long={isReview && !hasOuterTabs && filename.length > LONG_FILENAME ? 'true' : undefined}
+      >
         {!isReview ? (
           <span className="ws-editor-file">
             <FileIcon path={filename} />
@@ -243,7 +255,7 @@ export function ConfigPanel({
         ) : (
           <span className="ws-editor-head-end" data-fills={hasOuterTabs ? 'true' : undefined}>
             {showsTemplate ? (
-              <TemplateGroupSelect cf={cf} stories={stories} />
+              <TemplateGroupSelect cf={cf} opensTowards={hasOuterTabs ? 'right' : 'left'} stories={stories} />
             ) : (
               <Tabs
                 appearance="segmented"

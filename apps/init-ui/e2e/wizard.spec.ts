@@ -163,18 +163,26 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   // The secrets are one list. The app's own session key already holds a random value, never shown.
   await expect(secretField(page, 'AUTH_SECRET')).not.toHaveValue('');
-  await expect(page.locator('#secret-auth_secret')).toContainText('Random value');
+  await expect(page.locator('#secret-auth_secret')).toContainText('Random');
   // A webhook signing key the app can start without is left out of the file; Add puts it in, Skip takes it out.
   await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
   expect(await configYaml(page)).not.toContain('STRIPE_WEBHOOK_SECRET');
   await page.getByRole('button', { name: 'Add STRIPE_WEBHOOK_SECRET' }).click();
   await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toBeVisible();
   expect(await configYaml(page)).toContain("$Secret('stripe_webhook_secret')");
+  await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toBeFocused();
   await page.getByRole('button', { name: 'Skip STRIPE_WEBHOOK_SECRET' }).click();
   await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add STRIPE_WEBHOOK_SECRET' })).toBeFocused();
+  // The row stays where it was, and so does the focus.
+  await page.getByRole('button', { name: 'Skip STRIPE_SECRET_KEY' }).click();
+  await expect(page.getByRole('button', { name: 'Add STRIPE_SECRET_KEY' })).toBeFocused();
+  await expect(page.locator('.w-secret').first()).toHaveAttribute('id', 'secret-stripe_secret_key');
+  await page.getByRole('button', { name: 'Add STRIPE_SECRET_KEY' }).click();
+  await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   // Nothing is saved before the deploy; the page says the click saves them.
-  await expect(page.getByText('Saves 2 secrets in your AWS account first.').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('Saves 2 secrets first.').filter({ visible: true })).toBeVisible();
   // The migration has its answer already: a Next.js site runs it as a release command, and the file says so.
   await expect(page.locator('#deploy-migrations')).toContainText('npx drizzle-kit migrate runs before each deploy');
   expect(await configYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');

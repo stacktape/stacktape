@@ -83,11 +83,20 @@ export const migrationOptions = ({
             'release-command',
             withoutDocker
               ? 'Needs Docker, which is not running on this machine.'
-              : 'If it fails, the deploy stops and the running version keeps serving.',
+              : `${runner === 'site' ? 'In AWS, from an image Docker builds here. ' : ''}If it fails, the deploy stops and the running version keeps serving.`,
             withoutDocker
           )
         ]),
-    ...(runner === 'container' ? [] : [option('deploy-hook', 'From this machine, once the new version is live.')]),
+    ...(runner === 'container'
+      ? []
+      : [
+          option(
+            'deploy-hook',
+            runner === 'site'
+              ? 'From this machine, without Docker. The first requests can meet the old tables.'
+              : 'From this machine. The first requests can meet the old tables.'
+          )
+        ]),
     ...(chosen === 'service-startup' ? [option('service-startup', 'The app already does it.')] : []),
     option('manual', isUpdate ? 'New migrations wait until you do.' : 'The app starts without its tables until you do.')
   ];

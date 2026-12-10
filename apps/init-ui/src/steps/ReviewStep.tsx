@@ -59,6 +59,9 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
 
 const DECISIONS_ID = 'review-decisions';
 
+/** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
+const LOOKED_AT = new Set<string>();
+
 /** The region a hand-edited file declares at its top level, when it says one plainly. */
 const regionIn = (yaml: string | undefined): string | undefined =>
   yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
@@ -186,28 +189,47 @@ export function ReviewPane({
   }, [state.facts?.dependencies, state.facts?.decisions, state.composition?.gaps]);
 
   // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
+  // A choice is looked at once its control was used, whichever answer was given: its mark and its count go away.
+  const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set(LOOKED_AT));
+  const onLooked = useCallback((id: string) => {
+    if (LOOKED_AT.has(id)) return;
+    LOOKED_AT.add(id);
+    setLooked(new Set(LOOKED_AT));
+  }, []);
   const notable = (state.facts?.decisions ?? []).filter(
     (decision) =>
       decision.notable &&
+      !looked.has(decision.id) &&
       DECISION_COPY[decision.kind] !== undefined &&
       decision.alternatives.length > 1 &&
       decision.alternatives.includes(decision.chosen)
   ).length;
   const openDecisions = () => {
     if (selected !== undefined) onSelect(selected);
-    // After the overview is back on screen.
+    // After the overview is back on screen: the first choice still to look at, lit, with the keyboard on its control.
     requestAnimationFrame(() => {
-      const section = document.getElementById(DECISIONS_ID);
-      section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      section?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true });
+      const row = document.querySelector<HTMLElement>(`#${DECISIONS_ID} .rv-setting[data-flagged]`);
+      if (row === null) return;
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row.removeAttribute('data-marked');
+      requestAnimationFrame(() => row.setAttribute('data-marked', 'true'));
+      row
+        .querySelector<HTMLElement>('.rv-setting-control [aria-selected="true"], .rv-setting-control input')
+        ?.focus({ preventScroll: true });
     });
   };
   // The picture says once how it is used; after the first resource was opened it has been said.
   const [hasPicked, setHasPicked] = useState(false);
   if (selected !== undefined && !hasPicked) setHasPicked(true);
 
+  // Review is read-only for three different reasons, and says which one it is.
+  const deployStatus = state.deployment?.status;
   const lockedReason = isLocked
-    ? "Can't edit while disconnected or deploying"
+    ? deployStatus === 'succeeded'
+      ? 'Read-only: this is what was deployed'
+      : deployStatus === 'running' || deployStatus === 'repairing'
+        ? 'Read-only while the deploy runs'
+        : 'Read-only while stacktape init is disconnected'
     : isBroken
       ? `Fix ${filename} to edit`
       : undefined;
@@ -318,6 +340,8 @@ export function ReviewPane({
   const list = (
     <ResourceRows
       attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
+      // Said once, beside the list's name, where it covers nothing; gone after the first resource was opened.
+      hint={hasPicked || isBroken ? undefined : isTouch ? 'Tap one to change it' : 'Click one to change it'}
       entries={entries}
       estimate={estimate}
       external={external}
@@ -402,15 +426,7 @@ export function ReviewPane({
                 <BiErrorCircle aria-hidden size={14} />
                 Showing last valid {filename}
               </output>
-            ) : (
-              // A picture of many resources fills its frame: the hint would sit on a node, and the rows open the same.
-              !hasPicked &&
-              entries.length <= 3 && (
-                <p className="rv-diagram-hint">
-                  {isTouch ? 'Tap a resource to change it' : 'Click a resource to change it'}
-                </p>
-              )
-            )}
+            ) : null}
           </section>
           {threeColumns && <div className="ws-panel rv-list-panel">{list}</div>}
         </div>
@@ -460,7 +476,9 @@ export function ReviewPane({
                 accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
                 busy={busy}
                 lockedReason={lockedReason}
+                looked={looked}
                 onDecision={onDecision}
+                onLooked={onLooked}
                 onRegion={onRegion}
                 state={state}
               />
@@ -486,7 +504,9 @@ function Choice({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  if (options.length > 3 || options.some((option) => option.label.length > 24)) {
+  // Side by side only while every option can be read whole in the narrowest panel; a select otherwise.
+  const letters = options.reduce((sum, option) => sum + option.label.length, 0);
+  if (options.length > 3 || letters > 42 || options.some((option) => option.label.length > 24)) {
     const choices: Array<SelectOption<string>> = options.map((option) => ({
       value: option.value,
       label: option.label
@@ -540,7 +560,9 @@ function ProjectSettings({
   busy,
   lockedReason,
   accessRow,
+  looked,
   onDecision,
+  onLooked,
   onRegion
 }: {
   state: WizardState;
@@ -548,7 +570,10 @@ function ProjectSettings({
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
   accessRow: ReactNode;
+  /** The choices whose control was used: they are no longer marked to check. */
+  looked: ReadonlySet<string>;
   onDecision: (id: string, value: string) => void;
+  onLooked: (id: string) => void;
   onRegion: (region: string) => void;
 }) {
   // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
@@ -583,6 +608,7 @@ function ProjectSettings({
         <PlainSettingRow
           about="AWS region for your app. Pick the one closest to your users; prices vary by region."
           label="Region"
+          wide
         >
           <RegionPicker
             hideLabel
@@ -590,7 +616,7 @@ function ProjectSettings({
             onChange={onRegion}
             // A hand-edited file says its own region; the select shows what the file says.
             value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-            width={220}
+            width="100%"
           />
         </PlainSettingRow>
         {existing.length > 0 && (
@@ -615,14 +641,12 @@ function ProjectSettings({
             return (
               <PlainSettingRow
                 about={copy.detail(decision.parameters, decision.chosen)}
-                flag={decision.notable ? 'Check' : undefined}
+                flag={decision.notable && !looked.has(decision.id) ? 'Check' : undefined}
                 key={decision.id}
                 label={label}
-                // A select takes the row's width: under the name, where it cannot push the name's mark out.
-                wide={
-                  decision.alternatives.length > 3 ||
-                  decision.alternatives.some((value) => copy.option(value, decision.parameters).length > 24)
-                }
+                onUse={decision.notable ? () => onLooked(decision.id) : undefined}
+                // Every choice has its name on a line of its own and its control under it, at the same edge.
+                wide
               >
                 <Choice
                   disabled={decisionsOff}

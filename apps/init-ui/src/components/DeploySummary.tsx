@@ -3,7 +3,7 @@ import { isProductionStageName } from '@stacktape/console-api/stages';
 import { Badge } from '@stacktape/ui-react/badge';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import type { ReactNode } from 'react';
-import { BiKey } from 'react-icons/bi';
+import { BiNetworkChart, BiKey } from 'react-icons/bi';
 import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
@@ -99,6 +99,20 @@ export function DeploySummary({
             </li>
           );
         })}
+        {/* A release command runs in a task of its own, which the deploy creates and AWS bills too. */}
+        {parts.map(([name, resource]) => {
+          const release = releaseCommandOf(resource.properties);
+          return release === undefined ? undefined : (
+            <li key={`${name}-release`}>
+              <ResourceIcon resourceType="multi-container-workload" size={20} />
+              <span className="w-summary-part">
+                <span className="w-summary-part-name">Release task</span>
+                <span className="w-summary-part-kind">{release}, before each deploy</span>
+              </span>
+              <span className="w-summary-part-price is-usage">Per run</span>
+            </li>
+          );
+        })}
         {estimate?.secrets !== undefined && (
           <li>
             <BiKey aria-hidden className="w-summary-key" size={18} />
@@ -109,6 +123,17 @@ export function DeploySummary({
             <span className="w-summary-part-price">{estimate.secrets.text}</span>
           </li>
         )}
+        {/* What the whole stack shares: part of the total, so a row like the others, as on Review. */}
+        {estimate?.shared.map((part) => (
+          <li key={part.key}>
+            <BiNetworkChart aria-hidden className="w-summary-key" size={18} />
+            <span className="w-summary-part">
+              <span className="w-summary-part-name">{part.label}</span>
+              <span className="w-summary-part-kind">{part.detail}</span>
+            </span>
+            <span className="w-summary-part-price">{part.text}</span>
+          </li>
+        ))}
       </ul>
 
       <dl className="w-summary-totals">
@@ -117,7 +142,7 @@ export function DeploySummary({
           <dd>
             {estimate === undefined ? (
               <span className="w-summary-pending">
-                {state.composition?.priceUnavailable === true ? 'No estimate for this file' : 'Calculating…'}
+                {state.composition?.priceUnavailable === true ? 'Price estimate unavailable' : 'Calculating…'}
               </span>
             ) : (
               <>
@@ -150,3 +175,12 @@ export function DeploySummary({
     </section>
   );
 }
+
+/** The command a service runs before its new version takes traffic, when the file gives it one. */
+const releaseCommandOf = (properties: Record<string, unknown>): string | undefined => {
+  const { releaseCommand } = properties;
+  if (typeof releaseCommand === 'string') return releaseCommand;
+  return typeof releaseCommand === 'object' && releaseCommand !== null
+    ? String((releaseCommand as { command?: unknown }).command ?? 'the release command')
+    : undefined;
+};

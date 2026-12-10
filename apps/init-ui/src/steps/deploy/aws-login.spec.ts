@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { awsProblemOf, keyProblems, stackConsoleUrl } from './aws-login';
+import { awsProblemOf, keyProblems, keyRefusal, stackConsoleUrl } from './aws-login';
 
 const rejected = (detail: string) => awsProblemOf({ available: false, reason: 'rejected', detail });
 
@@ -20,6 +20,11 @@ describe('a pasted access key', () => {
   it('is checked by field before it is sent', () => {
     expect(keyProblems('AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY')).toEqual({});
     expect(Object.keys(keyProblems('wrong', 'short'))).toEqual(['keyId', 'secret']);
+  });
+
+  it('refused by AWS says which of the two to copy again', () => {
+    expect(Object.keys(keyRefusal('SignatureDoesNotMatch: The request signature we calculated'))).toEqual(['secret']);
+    expect(Object.keys(keyRefusal('InvalidClientTokenId: The security token is invalid'))).toEqual(['keyId']);
   });
 });
 

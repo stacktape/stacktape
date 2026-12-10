@@ -1201,7 +1201,7 @@ flow('Prices unavailable', { ...SAAS, price: false }, async (context) => {
     note: 'Stacktape could not estimate any price for this project (prices ship with the CLI, so this is rare).',
     reach: async () => {
       await reviewOf(context)();
-      await page.getByText('No estimate for this file').first().waitFor({ timeout: 20_000 });
+      await page.getByText('Price estimate unavailable').first().waitFor({ timeout: 20_000 });
     }
   });
   await shoot({

@@ -3,13 +3,13 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { Expand } from '../../components/Expand';
 import { FailureExplanationText } from '../../components/FailureExplanation';
 import type { WizardState } from '../../session';
-import { awsProblemOf, keyProblems, keysProfile, profileKind, type AwsProblem } from './aws-login';
+import { awsProblemOf, keyProblems, keyRefusal, keysProfile, profileKind, type AwsProblem } from './aws-login';
 import { FIELD } from './deploy-readiness';
 
 type AwsPath = 'sso' | 'keys';
@@ -60,8 +60,14 @@ export function AwsConnect({
   const [path, setPath] = useState<AwsPath | undefined>();
   const [otherLogin, setOtherLogin] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
+  // Kept here: the form moves when the key was saved and AWS refused it, and what was typed must not be lost then.
+  const [typedKey, setTypedKey] = useState<TypedKey>({ id: '', secret: '' });
   const signInFirst = problem === 'expired' && kind === 'sso';
-  const keysFirst = (problem === 'expired' || problem === 'invalid') && kind === 'keys';
+  // Keys that expire are temporary: whatever wrote them to ~/.aws (a company's sign-in tool) writes the next ones too.
+  const refreshFirst = problem === 'expired' && kind === 'keys';
+  const keysFirst = problem === 'invalid' && kind === 'keys';
+  /** The key AWS refuses is the one that was just pasted here. */
+  const isKeyRefused = state.awsKeys?.status === 'saved' && identity.profile === state.awsKeys.profile;
   const profileName = identity.profile ?? 'default';
   const profile = <span className="w-code">{profileName}</span>;
   const others = (state.awsProfiles?.available ?? []).filter((other) => other.name !== profileName).slice(0, 3);
@@ -81,11 +87,38 @@ export function AwsConnect({
     <KeysForm
       busy={busy}
       failure={failure}
-      identity={identity}
       isLocked={isLocked}
       onAwsKeys={onAwsKeys}
+      onType={setTypedKey}
+      refused={isKeyRefused ? keyRefusal(identity.detail) : undefined}
       state={state}
+      typed={typedKey}
     />
+  );
+  const companySteps = (
+    <ol className="w-steps-list">
+      {state.awsCli?.installed === false && (
+        <Step>
+          <a
+            className="w-link inline-flex items-center gap-1"
+            href="https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Install the AWS CLI <BiLinkExternal aria-hidden size={12} />
+          </a>
+          , which is not on this machine.
+        </Step>
+      )}
+      <Step
+        extra={
+          <CommandLine command={`aws configure sso --profile ${profileName}`} fill label="Copy the sign-in command" />
+        }
+      >
+        Run this in a terminal. It asks for your company's SSO start URL, then signs you in.
+      </Step>
+      <Step extra={check(keysFirst ? 'secondary' : 'primary')}>Come back here.</Step>
+    </ol>
   );
   const choices = (
     <fieldset className="w-choice-cards" id={problem === 'missing' ? FIELD.aws : undefined}>
@@ -99,33 +132,7 @@ export function AwsConnect({
         onSelect={() => setPath('sso')}
         value="sso"
       >
-        <ol className="w-steps-list">
-          {state.awsCli?.installed === false && (
-            <Step>
-              <a
-                className="w-link inline-flex items-center gap-1"
-                href="https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-                rel="noreferrer"
-                target="_blank"
-              >
-                Install the AWS CLI <BiLinkExternal aria-hidden size={12} />
-              </a>
-              , which is not on this machine.
-            </Step>
-          )}
-          <Step
-            extra={
-              <CommandLine
-                command={`aws configure sso --profile ${profileName}`}
-                fill
-                label="Copy the sign-in command"
-              />
-            }
-          >
-            Run this in a terminal. It asks for your company's SSO start URL, then signs you in.
-          </Step>
-          <Step extra={check('primary')}>Come back here.</Step>
-        </ol>
+        {companySteps}
       </ChoiceCard>
       <ChoiceCard
         description="Paste an access key ID and secret from your AWS account."
@@ -147,7 +154,12 @@ export function AwsConnect({
         {problem === 'missing' ? (
           'No AWS profile on this machine. Use one that can create resources (AdministratorAccess on a personal account).'
         ) : problem === 'expired' ? (
-          <>The AWS session for profile {profile} expired.</>
+          <>
+            The AWS session for profile {profile} expired.
+            {refreshFirst && ' Its keys were temporary: get new ones the way you got these, then check again.'}
+          </>
+        ) : problem === 'invalid' && isKeyRefused ? (
+          <>AWS does not accept the key you entered.</>
         ) : problem === 'invalid' ? (
           <>AWS rejected the access key for profile {profile}. It may have been deleted or replaced.</>
         ) : problem === 'denied' ? (
@@ -190,10 +202,13 @@ export function AwsConnect({
           <Disclosure
             id="aws-other-login"
             isOpen={otherLogin}
-            label="Use another AWS login"
+            label={keysFirst ? 'Sign in through your company instead' : 'Use another AWS login'}
             onToggle={() => setOtherLogin(!otherLogin)}
           >
-            <div className="w-aws-other">{choices}</div>
+            <div className="w-aws-other">
+              {/* The access key form is already on the page: what is left is signing in through a company. */}
+              {keysFirst ? companySteps : choices}
+            </div>
           </Disclosure>
           <Disclosure
             id="aws-detail"
@@ -302,40 +317,51 @@ function SignIn({
   );
 }
 
-/** An access key, checked as it is sent and saved as a profile on this machine. A problem shows under its field. */
+type TypedKey = { id: string; secret: string };
+
+/**
+ * An access key, checked as it is sent and saved as a profile on this machine. A problem shows under its field, and
+ * what was typed stays until AWS accepts it.
+ */
 function KeysForm({
   state,
-  identity,
+  typed,
+  refused,
   busy,
   isLocked,
   failure,
+  onType,
   onAwsKeys
 }: {
   state: WizardState;
-  identity: Extract<NonNullable<WizardState['awsIdentity']>, { available: false }>;
+  typed: TypedKey;
+  /** Why AWS refuses the key that was sent last, under the field it is about. */
+  refused: { keyId?: string; secret?: string } | undefined;
   busy: string | undefined;
   isLocked: boolean;
   failure: string | undefined;
+  onType: (typed: TypedKey) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
 }) {
-  const [keyId, setKeyId] = useState('');
-  const [secret, setSecret] = useState('');
+  const { id: keyId, secret } = typed;
   const [problems, setProblems] = useState<{ keyId?: string; secret?: string }>({});
   /** What the last attempt came to stands until something is typed. */
   const [isEdited, setEdited] = useState(false);
   const isSaving = busy === 'aws-keys' || state.awsKeys?.status === 'saving';
-  const refused =
-    state.awsKeys?.status === 'saved' && identity.reason === 'rejected' && identity.profile === state.awsKeys.profile
-      ? `The key is saved on this machine, but AWS does not accept it. Check in IAM that it is active.`
-      : undefined;
-  const attempt =
-    isEdited || isSaving
-      ? undefined
-      : (failure ?? (state.awsKeys?.status === 'saved' ? refused : state.awsKeys?.detail));
-  const secretProblem = problems.secret ?? attempt;
+  const isSettled = !isEdited && !isSaving;
+  const unsaved = isSettled && state.awsKeys?.status !== 'saved' ? (failure ?? state.awsKeys?.detail) : undefined;
+  const keyIdProblem = problems.keyId ?? (isSettled ? refused?.keyId : undefined);
+  const secretProblem = problems.secret ?? unsaved ?? (isSettled ? refused?.secret : undefined);
+  // The page above changes when the key was saved and refused, which can leave the fields out of view.
+  const form = useRef<HTMLFormElement>(null);
+  const isRefused = refused !== undefined && isSettled;
+  useEffect(() => {
+    if (isRefused) form.current?.scrollIntoView({ block: 'nearest' });
+  }, [isRefused]);
   return (
     <form
       className="w-path-body"
+      ref={form}
       onSubmit={(event) => {
         event.preventDefault();
         const found = keyProblems(keyId.trim(), secret.trim());
@@ -351,23 +377,23 @@ function KeysForm({
           disabled={isLocked || isSaving}
           label="Access key ID"
           onChange={(event) => {
-            setKeyId(event.target.value);
+            onType({ id: event.target.value, secret });
             setEdited(true);
             setProblems((current) => (current.secret === undefined ? {} : { secret: current.secret }));
           }}
           placeholder="AKIA…"
           reserveMessageSpace={false}
-          rootClassName={problems.keyId === undefined ? '' : 'is-wrong'}
+          rootClassName={keyIdProblem === undefined ? '' : 'is-wrong'}
           spellCheck={false}
           value={keyId}
-          {...(problems.keyId === undefined ? {} : { message: problems.keyId, messageTone: 'error' as const })}
+          {...(keyIdProblem === undefined ? {} : { message: keyIdProblem, messageTone: 'error' as const })}
         />
         <TextField
           autoComplete="off"
           disabled={isLocked || isSaving}
           label="Secret access key"
           onChange={(event) => {
-            setSecret(event.target.value);
+            onType({ id: keyId, secret: event.target.value });
             setEdited(true);
             setProblems((current) => (current.keyId === undefined ? {} : { keyId: current.keyId }));
           }}
@@ -397,7 +423,7 @@ function KeysForm({
           disabled={isLocked || keyId === '' || secret === ''}
           isLoading={isSaving}
           type="submit"
-          variant="primary"
+          variant={keyId === '' || secret === '' ? 'secondary' : 'primary'}
         >
           Use this key
         </Button>
