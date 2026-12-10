@@ -27,10 +27,19 @@ const waitForTarget = async (page: Page) => {
 /** The ui-react radio hides its input; the label is what gets clicked. */
 const choose = (page: Page, name: RegExp) => page.locator('label.stp-ui-radio', { hasText: name }).click();
 
-/** The migration section holds the deploy until one of its two choices is made. */
-const skipMigration = async (page: Page) => {
-  await choose(page, /I run it myself/);
+const secretField = (page: Page, variable: string) =>
+  page.getByRole('textbox', { name: `Value for ${variable}`, exact: true });
+
+/** Types a value into every secret that has none yet. */
+const fillSecrets = async (page: Page) => {
+  for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
+    // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
+    if ((await field.inputValue()) === '') await field.fill('some-value');
+  }
 };
+
+/** Opens the choice of when the database migration runs. */
+const openMigrations = (page: Page) => page.getByRole('button', { name: 'Change: database migrations' }).click();
 
 const liveHeading = (page: Page) => page.getByRole('heading', { name: 'Your app is live' });
 
@@ -47,7 +56,7 @@ const configYaml = (page: Page) =>
     return state.composition?.configText?.yaml ?? '';
   });
 
-const deployButton = (page: Page) => page.getByRole('button', { name: /^Deploy to / });
+const deployButton = (page: Page) => page.getByRole('button', { name: /^(Deploy to|Update) / });
 
 /** Starts noting whether the AWS account section shows "Checking…" at any moment from now on. */
 const watchForChecking = (page: Page) =>
@@ -136,55 +145,41 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('#deploy-aws')).toContainText('Signed in as IAM user dev');
   await expect(page.locator('#deploy-aws')).toContainText('us-east-1');
   await expect(page.getByRole('textbox', { name: 'Stage' })).toHaveValue('dev');
-  await expect(deployButton(page)).toBeDisabled();
-  // The summary names the next thing to do; the first section that needs it is open.
-  await expect(nextStep(page)).toContainText('Next: enter 2 values');
+  // The summary names the one thing left, and the Deploy button goes to it instead of being off.
+  await expect(nextStep(page)).toContainText('Next: enter STRIPE_SECRET_KEY');
+  await deployButton(page).click();
+  await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   // Review stays one click away in the header while on Deploy.
   await expect(
     page.getByRole('navigation', { name: 'Progress' }).getByRole('button', { name: /Review/ })
   ).toBeVisible();
 
   // The secrets are one list. The app's own session key already holds a random value, never shown.
-  await expect(page.getByRole('textbox', { name: 'Value for auth_secret' })).not.toHaveValue('');
-  await expect(page.locator('#secret-auth_secret')).toContainText('Random');
-  // A webhook signing key is marked as one the app may not need; its × takes it out of the config, and it can come back.
-  const webhook = page.locator('#secret-stripe_webhook_secret');
-  await expect(webhook).toContainText('May not be needed');
-  await webhook.getByRole('button', { name: 'Remove STRIPE_WEBHOOK_SECRET from the config' }).click();
-  await expect(page.getByRole('textbox', { name: 'Value for stripe_webhook_secret' })).toHaveCount(0);
-  await expect(page.locator('#deploy-secrets')).toContainText('Removed from the config');
+  await expect(secretField(page, 'AUTH_SECRET')).not.toHaveValue('');
+  await expect(page.locator('#secret-auth_secret')).toContainText('Random value');
+  // A webhook signing key the app can start without is left out of the file; Add puts it in, Skip takes it out.
+  await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
   expect(await configYaml(page)).not.toContain('STRIPE_WEBHOOK_SECRET');
-  await page.getByRole('button', { name: 'Put back' }).click();
-  await expect(page.getByRole('textbox', { name: 'Value for stripe_webhook_secret' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add STRIPE_WEBHOOK_SECRET' }).click();
+  await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toBeVisible();
   expect(await configYaml(page)).toContain("$Secret('stripe_webhook_secret')");
-  await webhook.getByRole('button', { name: 'Remove STRIPE_WEBHOOK_SECRET from the config' }).click();
-  await expect(nextStep(page)).toContainText('Next: enter STRIPE_SECRET_KEY');
-  await page.getByRole('textbox', { name: 'Value for stripe_secret_key' }).fill('sk_test_123');
-  await expect(nextStep(page)).toContainText('Next: save 2 secrets');
-  // One click saves both, one after another: each is its own request to the CLI.
-  await page.getByRole('button', { name: 'Save 2 secrets', exact: true }).click();
-  // Done, the section folds to one line and the next one opens.
-  await expect(page.locator('#deploy-secrets')).toContainText('All 2 saved in acme-dev, in us-east-1.');
-  // Its title row opens it again, and closes it.
-  const secretsToggle = page.locator('#deploy-secrets').getByRole('button', { name: /^Secrets/ });
-  await expect(secretsToggle).toHaveAttribute('aria-expanded', 'false');
-  // Anywhere on the row, here on the title's words.
-  await page.locator('#deploy-secrets .w-check-head').click({ position: { x: 80, y: 28 } });
-  await expect(secretsToggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#deploy-secrets-content')).toContainText('Saved in AWS Secrets Manager');
-  await secretsToggle.click();
-  await expect(page.locator('#deploy-secrets-content')).toBeHidden();
-  // The choice rewrites the file, and the stack is checked again for it. The page keeps the last answer meanwhile:
-  // the account section never drops back to checking, and Deploy stays on.
-  await watchForChecking(page);
-  // A Next.js site can run its migration as a release command, before each deploy goes live; the file says so.
-  await choose(page, /Before each deploy goes live/);
-  await expect(page.locator('#deploy-migrations')).toContainText(
-    'Stacktape runs npx drizzle-kit migrate before each deploy goes live, as the site’s release command.'
-  );
+  await page.getByRole('button', { name: 'Skip STRIPE_WEBHOOK_SECRET' }).click();
+  await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
+  await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
+  // Nothing is saved before the deploy; the page says the click saves them.
+  await expect(page.getByText('Saves 2 secrets in your AWS account first.').filter({ visible: true })).toBeVisible();
+  // The migration has its answer already: a Next.js site runs it as a release command, and the file says so.
+  await expect(page.locator('#deploy-migrations')).toContainText('npx drizzle-kit migrate runs before each deploy');
   expect(await configYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
+  // Another choice rewrites the file, and the stack is checked again for it. The page keeps the last answer
+  // meanwhile: the account section never drops back to checking.
+  await watchForChecking(page);
+  await openMigrations(page);
+  await choose(page, /Right after each deploy/);
+  await expect.poll(() => configYaml(page)).not.toContain('releaseCommand');
+  await choose(page, /Before each deploy goes live/);
+  await expect.poll(() => configYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
   await waitForTarget(page);
-  await expect(deployButton(page)).toBeEnabled();
   expect(await sawChecking(page)).toBe(false);
   // Ready, the summary says what the click creates, where, what it costs and how long it takes.
   const summary = page.getByRole('region', { name: 'Deploy summary' });
@@ -545,15 +540,13 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
 
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  await page.getByRole('button', { name: 'I already saved these in AWS' }).click();
-  // A migration nothing runs holds the deploy until it is turned on or deliberately skipped.
-  await expect(deployButton(page)).toBeDisabled();
-  // Without Docker the site's release command cannot be built here, so running it after the deploy is recommended.
-  await expect(page.getByRole('radio', { name: /Before each deploy goes live/ })).toBeDisabled();
-  await expect(page.locator('#deploy-migrations')).toContainText('Docker is not running on this machine');
-  await expect(page.locator('label.stp-ui-radio', { hasText: /Right after each deploy/ })).toContainText('Recommended');
-  await skipMigration(page);
   await waitForTarget(page);
+  // Without Docker the site's release command cannot be built here, so it runs after the deploy instead.
+  await expect(page.locator('#deploy-migrations')).toContainText('from this machine, right after each deploy');
+  await openMigrations(page);
+  await expect(page.getByRole('radio', { name: /Before each deploy goes live/ })).toBeDisabled();
+  await expect(page.locator('#deploy-migrations')).toContainText('Needs Docker, which is not running');
+  await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   await deployButton(page).click();
   // The failed part leads, then that AWS rolled the deploy back.
   await expect(page.getByRole('heading', { name: 'app did not start on AWS' })).toBeVisible({ timeout: 15_000 });
@@ -583,35 +576,37 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await expect(page.getByRole('heading', { level: 1, name: 'Connect AWS to deploy' })).toBeVisible();
   await expect(nextStep(page)).toContainText('Next: connect AWS');
   // Secrets are saved in the AWS account, so they wait for it.
-  await expect(page.locator('#deploy-secrets')).toContainText('Available after AWS is connected');
-  await expect(page.getByRole('textbox', { name: 'Value for auth_secret' })).toHaveCount(0);
+  await expect(page.locator('#deploy-secrets')).toContainText('After AWS is connected');
+  await expect(secretField(page, 'AUTH_SECRET')).toHaveCount(0);
   // The way in is chosen first; no field shows before that.
   await expect(page.getByRole('textbox', { name: 'Access key ID' })).toHaveCount(0);
   const choosePath = (name: RegExp) => choose(page, name);
-  await choosePath(/SSO/);
-  await expect(page.getByRole('radio', { name: /SSO/ })).toBeChecked();
-  await expect(page.getByText('aws configure sso', { exact: true })).toBeVisible();
+  await choosePath(/Through my company/);
+  await expect(page.getByRole('radio', { name: /Through my company/ })).toBeChecked();
+  await expect(page.getByText('aws configure sso --profile default')).toBeVisible();
   // Without an account: a quieter way below the two ways in, ending back on this page.
   await page.getByRole('button', { name: 'No AWS account yet?' }).click();
   await expect(page.getByRole('link', { name: /Create an AWS account/ })).toHaveAttribute(
     'href',
     /portal\.aws\.amazon\.com/
   );
-  await expect(page.getByText(/Come back to this page/)).toBeVisible();
-  await choosePath(/existing AWS access key/);
+  await expect(page.getByText(/Paste it here, under/)).toBeVisible();
+  await choosePath(/With an access key/);
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
-  await page.getByRole('button', { name: 'Save on this machine' }).click();
+  await page.getByRole('button', { name: 'Use this key' }).click();
   await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
   await waitForTarget(page);
 
-  await page.getByRole('textbox', { name: 'Value for auth_secret' }).fill('x');
-  await page.getByRole('textbox', { name: 'Value for auth_secret' }).press('Enter');
-  await expect(page.getByText(/not authorized to perform: secretsmanager:CreateSecret on auth_secret/)).toBeVisible();
-  await expect(deployButton(page)).toBeDisabled();
+  await secretField(page, 'STRIPE_SECRET_KEY').fill('x');
+  await deployButton(page).click();
+  // The deploy saves the secrets first; AWS refused, so nothing was deployed and the row says why.
+  await expect(page.getByText(/not authorized to perform: secretsmanager:CreateSecret/).first()).toBeVisible();
+  await expect(deployButton(page)).toBeEnabled();
+  await expect(page).toHaveURL(/#deploy$/);
 });
 
-test("values the project's .env sets are offered for checking: local ones are flagged, the rest saved in one click", async ({
+test("values the project's .env sets are already in their fields, and the ones for this machine are flagged", async ({
   page,
   startWizard
 }) => {
@@ -621,25 +616,17 @@ test("values the project's .env sets are offered for checking: local ones are fl
   await continueToDeploy(page);
   await waitForTarget(page);
   // The analysis notes are one folded row; opened, each says what it means for the deploy.
-  await page.getByRole('button', { name: /Worth a look/ }).click();
-  await expect(page.getByRole('region', { name: 'Worth a look' })).toContainText(
-    'backend runs without a health check on AWS'
-  );
+  await page.getByRole('button', { name: /\d+ notes about compose\.yml/ }).click();
+  await expect(page.locator('#deploy-notes')).toContainText('backend runs without a health check on AWS');
 
-  // What .env sets is already in its field, marked as coming from there; nothing leaves the page before Save.
-  await expect(page.getByRole('textbox', { name: 'Value for project_name' })).toHaveValue('Full Stack FastAPI Project');
+  // What .env sets is already in its field, marked as coming from there; nothing leaves the page before the deploy.
+  await page.getByRole('button', { name: /more with a value/ }).click();
+  await expect(secretField(page, 'PROJECT_NAME')).toHaveValue('Full Stack FastAPI Project');
   await expect(page.locator('#secret-project_name')).toContainText('.env');
-  // A value that points at this machine is flagged and stays out of the save of all of them.
-  await expect(page.locator('#secret-domain')).toContainText('Points at this machine');
-  const save = page.getByRole('button', { name: /^Save \d+ (secrets|values)$/ });
-  await save.click();
-  await expect(page.locator('#secret-project_name')).toContainText('Saved');
-  await expect(page.getByRole('textbox', { name: 'Value for domain' })).toHaveValue('localhost');
-  // Changed to a real address, it is saved like any other.
-  await page.getByRole('textbox', { name: 'Value for domain' }).fill('app.acme.io');
-  await expect(page.locator('#secret-domain')).not.toContainText('Points at this machine');
-  await page.getByRole('textbox', { name: 'Value for domain' }).press('Enter');
-  await expect(page.locator('#secret-domain')).toContainText('Saved');
+  // A value that points at this machine is flagged until it is changed.
+  await expect(page.locator('#secret-domain')).toContainText('for your machine');
+  await secretField(page, 'DOMAIN').fill('app.acme.io');
+  await expect(page.locator('#secret-domain')).not.toContainText('for your machine');
 });
 
 test('the AWS account is picked by its profile; another profile is checked, and the stack and command follow it', async ({
@@ -675,19 +662,84 @@ test('a stack left behind by a failed first deploy says how to clear it, and can
   await expect(page.getByText('A failed first deploy left this stack behind')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled();
-  await expect(deployButton(page)).toBeDisabled();
+  await expect(nextStep(page)).toContainText('fix the stack that is in the way');
 });
 
-test('a stack that is already there is named, with what updating it does', async ({ page, startWizard }) => {
-  const wizard = await startWizard({ project: 'saas-starter', target: 'updateable' });
+test('a stack that is already there is named with what the update changes; deleting data needs a tick', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    target: 'updateable',
+    deployed: [
+      { name: 'app', type: 'nextjs-web' },
+      { name: 'oldDatabase', type: 'relational-database' }
+    ]
+  });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  await expect(page.locator('#deploy-aws')).toContainText(
-    'saas-starter-dev already exists. This deploy updates it and removes anything the file no longer has.',
-    { timeout: 10_000 }
-  );
-  await expect(page.getByRole('region', { name: 'Deploy summary' })).toContainText('a few minutes');
+  const summary = page.getByRole('region', { name: 'Deploy summary' });
+  await expect(summary).toContainText('saas-starter-dev is already running. This updates it', { timeout: 10_000 });
+  await expect(summary).toContainText('Removes oldDatabase');
+  await expect(summary).toContainText('Adds mainDatabase');
+  await expect(summary).toContainText('a few minutes');
+  await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
+  // The one thing left is the tick: the button leads to it, and nothing is deployed.
+  await expect(nextStep(page)).toContainText('confirm what is deleted');
+  await page.getByRole('button', { name: 'Update dev' }).click();
+  const consent = summary.getByRole('checkbox', { name: 'Delete oldDatabase and the data in it' });
+  await expect(consent).toBeFocused();
+  await expect(page).toHaveURL(/#deploy$/);
+  await summary.locator('.w-update-consent label').first().click();
+  await expect(consent).toBeChecked();
+  await page.getByRole('button', { name: 'Update dev' }).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test('a secret that is in AWS already is kept; only Replace writes over it', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', existingSecrets: ['stripe_secret_key', 'auth_secret'] });
+  const saved: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/secrets')) saved.push(request.postData() ?? '');
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  // Nothing is missing, so the list is folded to one line.
+  await expect(page.locator('#deploy-secrets')).toContainText('2 already in AWS');
+  await page.getByRole('button', { name: 'Change: secrets' }).click();
+  await page.getByRole('button', { name: 'Replace STRIPE_SECRET_KEY' }).click();
+  await expect(page.locator('#secret-stripe_secret_key')).toContainText('gets the new value');
+  await expect(nextStep(page)).toContainText('enter STRIPE_SECRET_KEY');
+  await page.getByRole('button', { name: 'Keep STRIPE_SECRET_KEY as it is in AWS' }).click();
+  // Deployed as it is: no value is sent.
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  expect(saved).toEqual([]);
+});
+
+test('the stage typed on the Deploy step survives a reload', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await page.getByRole('textbox', { name: 'Stage' }).fill('staging');
+  // The CLI remembers the stage it looked up in AWS last.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const state = (await (await fetch('/api/state')).json()) as { deployTarget?: { stage?: string } };
+        return state.deployTarget?.stage;
+      })
+    )
+    .toBe('staging');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to staging' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Stage' })).toHaveValue('staging');
 });
 
 test('an empty folder offers app folders below it and starter projects; a failed analysis offers a way on', async ({
@@ -727,11 +779,10 @@ test('signed out, it deploys without an account, then offers the Console and con
   // A stage name is required; the button says what is missing instead of doing nothing.
   await waitForTarget(page);
   await page.getByRole('textbox', { name: 'Stage' }).fill('');
-  await expect(nextStep(page)).toContainText('a stage name');
-  await expect(deployButton(page)).toBeDisabled();
+  await expect(nextStep(page)).toContainText('enter a stage name');
   await page.getByRole('textbox', { name: 'Stage' }).fill('dev');
-  await page.getByRole('button', { name: 'I already saved these in AWS' }).click();
   await waitForTarget(page);
+  await fillSecrets(page);
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
 
@@ -766,9 +817,8 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await page.goto(wizard.url);
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  await page.getByRole('button', { name: 'I already saved these in AWS' }).click();
-  await skipMigration(page);
   await waitForTarget(page);
+  await fillSecrets(page);
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
 
