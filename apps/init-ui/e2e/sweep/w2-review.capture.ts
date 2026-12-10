@@ -878,12 +878,12 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
   });
   await shootDetails(context, 'SQLite disk');
   await shoot({
-    title: 'File storage, its settings',
-    note: 'They clicked the file storage’s row.',
+    title: 'Storage bucket, its settings',
+    note: 'They clicked the storage bucket’s row.',
     sizes: TWO,
-    reach: () => openResource(page, 'File storage')
+    reach: () => openResource(page, 'Storage bucket')
   });
-  await shootDetails(context, 'File storage');
+  await shootDetails(context, 'Storage bucket');
 });
 
 flow(

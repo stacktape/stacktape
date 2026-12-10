@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../session';
 import {
-  byMonthlyCost,
+  breakdownAmounts,
   costLineLabel,
   costLinesOf,
+  estimateOf,
+  exactMoney,
   money,
   monthlyDelta,
+  monthlyTotal,
   optionPrice,
   perMillionRequests,
   requestCount,
+  resourcePrice,
+  secretNamesIn,
   trafficExamples,
   usageRate
 } from './review-costs';
-import { awsServiceOf, sizeSummary } from './review-model';
+import { awsServiceOf, resourceFacts, sizeSummary } from './review-model';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 
@@ -49,11 +54,41 @@ const price: Price = {
 };
 
 describe('the money on the Review step', () => {
-  it('reads like a bill: whole dollars from $10, cents below', () => {
-    expect([1204.4, 32.5, 9.91, 4, 0.2].map(money)).toEqual(['$1,204', '$33', '$9.91', '$4', '$0.20']);
+  it('is one format everywhere: whole dollars from a dollar up, cents only below', () => {
+    expect([1204.4, 32.5, 9.91, 4, 0.4, 0].map(money)).toEqual(['$1,204', '$33', '$10', '$4', '$0.40', '$0']);
+    expect(exactMoney(1.867)).toBe('$1.87');
     expect(monthlyDelta(28.48)).toBe('+$28/mo');
-    expect(monthlyDelta(-4.02)).toBe('−$4.02/mo');
+    expect(monthlyDelta(-4.02)).toBe('−$4/mo');
     expect(monthlyDelta(0.3)).toBeUndefined();
+  });
+
+  it('adds up: the total is the rows as they are shown, and a breakdown is its row', () => {
+    const two: Price = { ...price, flatMonthly: 38.74, resourceFlat: { mainDatabase: 32.5, app: 0, bastion: 6.24 } };
+    // $33 + $6, not $39 from the unrounded sum.
+    expect(monthlyTotal(two)).toBe(39);
+    expect(monthlyTotal({ ...two, resourceFlat: { a: 14.4, b: 14.4 } })).toBe(28);
+    expect(monthlyTotal(undefined)).toBeUndefined();
+    const lines = costLinesOf(price, 'mainDatabase');
+    const amounts = breakdownAmounts(lines, 32.5);
+    expect(amounts).toEqual(['$26', '$4', '$3']);
+    expect(amounts.reduce((sum, amount) => sum + Number(amount.slice(1)), 0)).toBe(33);
+    // A line under a dollar would vanish in whole dollars: the bill is in cents then.
+    expect(
+      breakdownAmounts(
+        [
+          { name: 'a', priceModel: 'flat', monthly: 5.84 },
+          { name: 'b', priceModel: 'flat', monthly: 0.4 }
+        ],
+        6.24
+      )
+    ).toEqual(['$5.84', '$0.40']);
+  });
+
+  it("says a resource's price the same way on a row, in its panel and on Deploy", () => {
+    expect(resourcePrice(price, 'mainDatabase')).toEqual({ text: '$33/mo', amount: 32.5, usage: false });
+    expect(resourcePrice(price, 'app')).toEqual({ text: 'Pay per use', usage: false });
+    expect(resourcePrice(price, 'nothing')).toBeUndefined();
+    expect(resourcePrice(undefined, 'app')).toBeUndefined();
   });
 
   it('names what a price is made of in words, the instance first', () => {
@@ -80,11 +115,6 @@ describe('the money on the Review step', () => {
     expect(usageRate({ rate: 0.0000002, unit: 'Requests' })).toBe('$0.20 per 1M requests');
   });
 
-  it('lists resources like a bill: the largest fixed amount first, then pay-per-use, then unpriced', () => {
-    expect(byMonthlyCost(price, ['app', 'unknown', 'mainDatabase'])).toEqual(['mainDatabase', 'app', 'unknown']);
-    expect(byMonthlyCost(undefined, ['app', 'mainDatabase'])).toEqual(['app', 'mainDatabase']);
-  });
-
   it('prices a size by its own amount and any other choice by what it changes the total by', () => {
     const size = { id: 'instanceSize', control: 'size' as const, value: 'db.t4g.small' };
     expect(optionPrice(price, 'mainDatabase', size, 'db.t4g.micro')).toEqual({
@@ -97,7 +127,7 @@ describe('the money on the Review step', () => {
     expect(optionPrice(price, 'mainDatabase', standby, false)).toBeUndefined();
     // Going private adds the access server: the stack's total says so, not the database's own amount.
     const access = { id: 'access', control: 'choice' as const, value: 'public' };
-    expect(optionPrice(price, 'mainDatabase', access, 'private')).toEqual({ kind: 'delta', text: '+$8.35/mo' });
+    expect(optionPrice(price, 'mainDatabase', access, 'private')).toEqual({ kind: 'delta', text: '+$8/mo' });
     expect(optionPrice(undefined, 'mainDatabase', access, 'private')).toBeUndefined();
   });
 
@@ -106,15 +136,80 @@ describe('the money on the Review step', () => {
     const examples = trafficExamples(price, [{ name: 'mainDatabase' }, { name: 'app', memoryMb: 1024 }])!;
     expect(examples.map((example) => [requestCount(example.requests), money(example.total)])).toEqual([
       ['100K', '$33'],
-      ['1M', '$35'],
-      ['10M', '$61']
+      ['1M', '$36'],
+      ['10M', '$62']
     ]);
     // Nothing billed per request: no examples to give.
     expect(trafficExamples(price, [{ name: 'mainDatabase' }])).toBeUndefined();
   });
 });
 
+describe('the estimate every screen states', () => {
+  const state = (overrides: Partial<NonNullable<WizardState['composition']>> = {}, yaml?: string) =>
+    ({
+      composition: {
+        resources: { mainDatabase: { type: 'relational-database' }, app: { type: 'nextjs-web' } },
+        configText: { yaml: yaml ?? 'resources: {}\n' },
+        price,
+        ...overrides
+      }
+    }) as unknown as WizardState;
+
+  it('is the rows added up, with what is billed by use named', () => {
+    expect(estimateOf(state())).toEqual({
+      total: 33,
+      totalText: '$33',
+      usage: true,
+      unpriced: [],
+      region: 'eu-west-1'
+    });
+    expect(estimateOf({ composition: { resources: {} } } as unknown as WizardState)).toBeUndefined();
+  });
+
+  it('counts every stored secret once, at what Secrets Manager charges', () => {
+    const yaml = [
+      "STRIPE: $Secret('stripe_key')",
+      'AGAIN: $Secret("stripe_key")',
+      "SMTP: $Secret( 'smtp.password' )",
+      "NOT_ONE: $ResourceParam('mainDatabase', 'connectionString')"
+    ].join('\n');
+    expect(secretNamesIn(yaml)).toEqual(['stripe_key', 'smtp.password']);
+    expect(secretNamesIn(undefined)).toEqual([]);
+    const estimate = estimateOf(state({}, yaml))!;
+    expect(estimate.secrets).toEqual({ count: 2, monthly: 0.8, text: '$0.80/mo' });
+    expect(estimate.total).toBeCloseTo(33.8, 5);
+    expect(estimate.totalText).toBe('$34');
+  });
+
+  it('is a lower bound, and says so, when the file has a resource without a price', () => {
+    const estimate = estimateOf(state(), ['mainDatabase', 'app', 'typo'])!;
+    expect(estimate.unpriced).toEqual(['typo']);
+    expect(estimate.totalText).toBe('From $33');
+  });
+});
+
 describe('what a resource is, for people who know AWS', () => {
+  it('says under every name what the money buys, and whether a database has a public address', () => {
+    const size = [
+      {
+        id: 'instanceSize',
+        control: 'size',
+        value: 'db.t4g.micro',
+        options: [{ value: 'db.t4g.micro', label: 'db.t4g.micro' }]
+      },
+      { id: 'storage', control: 'choice', value: 20, options: [{ value: 20, label: '20 GB' }] }
+    ];
+    expect(resourceFacts({ type: 'relational-database', properties: {} }, size)).toBe(
+      't4g.micro · 20 GB · public address'
+    );
+    expect(
+      resourceFacts({ type: 'relational-database', properties: { accessibility: { accessibilityMode: 'vpc' } } }, size)
+    ).toBe('t4g.micro · 20 GB · private');
+    expect(resourceFacts({ type: 'nextjs-web', properties: {} }, [])).toBe('Lambda · CloudFront · S3');
+    expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toStartWith('Reaches the private database');
+    expect(resourceFacts({ type: 'relational-databse', properties: {} }, [])).toBe('Not a Stacktape resource type');
+  });
+
   it('names the service behind it and sums up its size', () => {
     expect(awsServiceOf({ type: 'relational-database', properties: { engine: { type: 'postgres' } } })).toBe(
       'Amazon RDS for PostgreSQL'
@@ -131,7 +226,7 @@ describe('what a resource is, for people who know AWS', () => {
         { id: 'storage', control: 'choice', value: 20, options: [{ value: 20, label: '20 GB' }] },
         { id: 'multiAz', control: 'toggle', value: true, options: [] }
       ])
-    ).toBe('db.t4g.small · 20 GB · standby');
+    ).toBe('t4g.small · 20 GB · standby');
     expect(
       sizeSummary([
         {

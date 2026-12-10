@@ -9,15 +9,65 @@ import type { CostLine, WizardState } from '../session';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 
-/** "$14", "$3.65", "$1,204": whole dollars from $10, cents below, the way a person reads a monthly bill. */
+/**
+ * An amount of the estimate, the same on every screen: "$14", "$4", "$1,204" in whole dollars, and "$0.40" for what
+ * costs under a dollar. An estimate is not exact to the cent, and whole dollars side by side can be compared.
+ */
 export const money = (amount: number): string => {
-  if (Math.abs(amount) >= 10) return `$${Math.round(amount).toLocaleString('en-US')}`;
-  return `$${amount.toFixed(2).replace(/\.00$/, '')}`;
+  if (Math.abs(amount) >= 0.995) return `$${Math.round(amount).toLocaleString('en-US')}`;
+  return amount === 0 ? '$0' : `$${amount.toFixed(2)}`;
 };
 
-/** "+$12/mo", "−$4.20/mo", or undefined for a difference too small to mention. */
+/** A price that is compared in cents: what a million requests cost at each memory size. */
+export const exactMoney = (amount: number): string =>
+  Math.abs(amount) >= 100 ? `$${Math.round(amount).toLocaleString('en-US')}` : `$${amount.toFixed(2)}`;
+
+/** "+$12/mo", "−$4/mo", or undefined for a difference too small to mention. */
 export const monthlyDelta = (delta: number): string | undefined =>
   Math.abs(delta) < 0.5 ? undefined : `${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}/mo`;
+
+/** The amount a row shows for a resource, as a number: what `money` prints, so a sum of rows can be made of it. */
+const shownAmount = (amount: number): number => (Math.abs(amount) >= 0.995 ? Math.round(amount) : amount);
+
+/**
+ * The month's fixed total as every screen shows it: the sum of the resources' amounts as their rows show them, so a
+ * reader who adds up the rows gets the total. Undefined while there is no estimate.
+ */
+export const monthlyTotal = (price: Price | undefined): number | undefined => {
+  if (price?.flatMonthly === undefined) return undefined;
+  const amounts = Object.values(price.resourceFlat ?? {});
+  return amounts.length === 0 ? price.flatMonthly : amounts.reduce((sum, amount) => sum + shownAmount(amount), 0);
+};
+
+/**
+ * A resource's fixed lines in whole dollars that add up to the amount its row shows (the largest remainders are
+ * rounded up). With a line under a dollar the lines keep their cents instead, as a bill prints them. One text per
+ * line, empty for a line billed by use.
+ */
+export const breakdownAmounts = (lines: readonly CostLine[], rowAmount: number | undefined): string[] => {
+  const fixed = lines.map((line) => line.monthly);
+  const amounts = fixed.filter((amount): amount is number => amount !== undefined);
+  if (rowAmount === undefined || amounts.some((amount) => amount > 0 && amount < 1)) {
+    return fixed.map((amount) => (amount === undefined ? '' : `$${amount.toFixed(2)}`));
+  }
+  const whole = amounts.map((amount) => Math.floor(amount));
+  let left = Math.round(rowAmount) - whole.reduce((sum, amount) => sum + amount, 0);
+  const byRemainder = amounts
+    .map((amount, index) => ({ index, remainder: amount - Math.floor(amount) }))
+    .toSorted((a, b) => b.remainder - a.remainder);
+  for (const { index } of byRemainder) {
+    if (left <= 0) break;
+    whole[index] = whole[index]! + 1;
+    left -= 1;
+  }
+  let next = 0;
+  return fixed.map((amount) => {
+    if (amount === undefined) return '';
+    const text = money(whole[next]!);
+    next += 1;
+    return text;
+  });
+};
 
 /** A rate as a person reads it: whole cents keep two places ("$0.20"), a third only when it says something ("$0.023"). */
 const rateText = (rate: number): string => {
@@ -111,11 +161,19 @@ export const billedByUse = (price: Price | undefined, resourceName: string): boo
   (price?.lines?.[resourceName] ?? []).some((line) => line.priceModel === 'pay-per-use');
 
 /**
- * The resources in the order a bill lists them: the largest fixed amount first, then those with none (billed only by
- * use, or not priced), in the order given.
+ * A resource's price in the words every screen uses: "$28/mo", "Pay per use", "Free"; `usage` when part of it is
+ * billed by use on top of the amount. Undefined while there is no estimate, or none for this resource.
  */
-export const byMonthlyCost = (price: Price | undefined, names: readonly string[]): string[] =>
-  names.toSorted((a, b) => (price?.resourceFlat?.[b] ?? -1) - (price?.resourceFlat?.[a] ?? -1));
+export const resourcePrice = (
+  price: Price | undefined,
+  resourceName: string
+): { text: string; amount?: number; usage: boolean } | undefined => {
+  const amount = price?.resourceFlat?.[resourceName];
+  if (amount === undefined) return undefined;
+  const usage = billedByUse(price, resourceName);
+  if (amount === 0) return { text: usage ? 'Pay per use' : 'Free', usage: false };
+  return { text: `${money(amount)}/mo`, amount, usage };
+};
 
 /** What an option of a priced setting costs, as the setting shows it beside the option. */
 export type OptionPrice =
@@ -183,9 +241,59 @@ export const trafficExamples = (
     }
   }
   if (perMillion === 0) return undefined;
-  return levels.map((requests) => ({ requests, total: price.flatMonthly! + (perMillion * requests) / 1_000_000 }));
+  const fixed = monthlyTotal(price) ?? price.flatMonthly;
+  return levels.map((requests) => ({ requests, total: fixed + (perMillion * requests) / 1_000_000 }));
 };
 
 /** "100K", "1M", "10M". */
 export const requestCount = (requests: number): string =>
   requests >= 1_000_000 ? `${requests / 1_000_000}M` : `${requests / 1000}K`;
+
+// ── The estimate as every screen states it ──────────────────────────────────────────────────────
+
+/** What AWS Secrets Manager charges for one stored secret a month. Every `$Secret(...)` in the file is one. */
+export const SECRET_MONTHLY = 0.4;
+
+/** The names of the secrets a configuration reads, each once: `$Secret('stripe_key')` and `$Secret("db.password")`. */
+export const secretNamesIn = (configText: string | undefined): string[] => [
+  ...new Set([...(configText ?? '').matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]!))
+];
+
+export type Estimate = {
+  /** The fixed monthly amount: the resources' amounts as their rows show them, plus the secrets. */
+  total: number;
+  /** "$62", or "From $6" when a resource in the file has no price. */
+  totalText: string;
+  /** Something is billed by use on top. */
+  usage: boolean;
+  /** Resources the file declares that have no price: the total is then a lower bound. */
+  unpriced: string[];
+  /** The stored secrets and what they cost together, when the file reads any. */
+  secrets?: { count: number; monthly: number; text: string };
+  region: string;
+};
+
+/**
+ * The month's estimate for this session's file, the one statement of it for Review, the bottom bar, the Deploy
+ * summary and Live: the total a reader gets by adding up the rows, the secrets as a row of their own, and whether a
+ * resource is missing from it. Undefined while there is no estimate.
+ */
+export const estimateOf = (state: WizardState, resourceNames?: readonly string[]): Estimate | undefined => {
+  const price = state.composition?.price;
+  const resources = monthlyTotal(price);
+  if (price === undefined || resources === undefined) return undefined;
+  const names = resourceNames ?? Object.keys(state.composition?.resources ?? {});
+  // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
+  const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
+  const count = secretNamesIn(state.configEdit?.yaml ?? state.composition?.configText?.yaml).length;
+  const secretsMonthly = count * SECRET_MONTHLY;
+  const total = resources + secretsMonthly;
+  return {
+    total,
+    totalText: `${unpriced.length > 0 ? 'From ' : ''}${money(total)}`,
+    usage: names.some((name) => billedByUse(price, name)),
+    unpriced,
+    ...(count === 0 ? {} : { secrets: { count, monthly: secretsMonthly, text: `${money(secretsMonthly)}/mo` } }),
+    region: price.region
+  };
+};

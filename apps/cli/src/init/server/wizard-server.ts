@@ -17,6 +17,7 @@ import { AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { FileView } from './file-view';
+import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
 import type { EnvironmentValues } from './environment-values';
 import {
@@ -194,10 +195,14 @@ export type WizardState = {
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
   cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
@@ -290,8 +295,23 @@ export type WizardState = {
    * A YAML edit is `yaml`. A TypeScript edit is `typescript`, with `yaml` the configuration it evaluated to last, which
    * the diagram, the price and the secrets read. `error` says why the text does not parse or evaluate, `errorLine`
    * where, when known.
+   *
+   * `check` is what compiling it says, `problems` what is wrong with it; absent when this session cannot compile.
+   * `workingYaml` is the last configuration that worked, present while this one does not: the page keeps showing it,
+   * and its price, beside the text. `lockedSettings` are the settings the file has no one place for, by resource.
+   * `refused` says why the last change asked for outside the text could not be made to it.
    */
-  configEdit?: { yaml: string; typescript?: string; error?: string; errorLine?: number };
+  configEdit?: {
+    yaml: string;
+    typescript?: string;
+    error?: string;
+    errorLine?: number;
+    check?: 'checking' | 'valid' | 'invalid';
+    problems?: ConfigProblem[];
+    workingYaml?: string;
+    lockedSettings?: Record<string, string[]>;
+    refused?: string;
+  };
   /**
    * The secrets the page may save: which exist in AWS (found there, or saved from the page in this session), and
    * whether the user said the rest do too. `lookup` says whether AWS was asked which exist; `unavailable` means these
@@ -346,6 +366,8 @@ export type WizardServerHooks = {
     agentId: string;
     modelId: string;
     mode?: 'low-cost' | 'standard' | 'production';
+    /** Read a project that already has a proposed configuration once more, and replace it. */
+    again?: boolean;
   }) => Promise<void> | void;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
@@ -392,8 +414,13 @@ export type WizardServerHooks = {
    * `onSignIn`: signing in and connecting finish minutes after the click.
    */
   onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
-  /** The configuration edited by hand, in either format, or `null` to go back to the generated one. */
-  onConfigText?: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState> | WizardState;
+  /**
+   * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
+   * the edited file in the other format.
+   */
+  onConfigText?: (
+    edit: { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null
+  ) => Promise<WizardState> | WizardState;
   /**
    * The CloudFormation template the configuration under review compiles to, for the page's read-only view. Compiled
    * on this machine without AWS; absent when the session cannot compile.
@@ -572,7 +599,8 @@ export const startWizardServer = async ({
     if (idleTimer) clearTimeout(idleTimer);
     if (reloadTimer) clearTimeout(reloadTimer);
     watcher?.close();
-    for (const stream of streams) stream.end();
+    // The goodbye tells an open page that nothing more will come, so it does not have to guess from a dead connection.
+    for (const stream of streams) stream.end('event: closed\ndata: {}\n\n');
     streams.clear();
     // `server.close()` stops accepting and then waits for every open connection — and a browser
     // holds its keep-alive socket open long after the last request. Without destroying them the CLI
@@ -790,6 +818,7 @@ export const startWizardServer = async ({
             agentId?: unknown;
             modelId?: unknown;
             mode?: unknown;
+            again?: unknown;
           };
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
@@ -809,7 +838,8 @@ export const startWizardServer = async ({
           await hooks.onStart({
             agentId: body.agentId,
             modelId: body.modelId,
-            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' })
+            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' }),
+            ...(body.again === true ? { again: true } : {})
           });
           // Whatever the hook published, which may already be further along than "started".
           json(response, 200, state);
@@ -1081,16 +1111,23 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request, 512 * 1024)) as { yaml?: unknown; typescript?: unknown };
+          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
+            yaml?: unknown;
+            typescript?: unknown;
+            format?: unknown;
+          };
           const edit =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
               : typeof body.yaml === 'string'
                 ? { yaml: body.yaml }
-                : body.yaml === null
-                  ? null
-                  : undefined;
-          const text = edit === null || edit === undefined ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
+                : body.format === 'yaml' || body.format === 'typescript'
+                  ? { format: body.format as 'yaml' | 'typescript' }
+                  : body.yaml === null
+                    ? null
+                    : undefined;
+          const text =
+            edit === null || edit === undefined || 'format' in edit ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
           if (edit === undefined || text.length > 256 * 1024) {
             json(response, 400, { error: 'Expected the configuration text, or null.' });
             return;

@@ -1,11 +1,13 @@
 import { isAbsolute, join } from 'node:path';
 import { globalStateManager } from '@application-services/global-state-manager';
+import { applicationManager } from '@application-services/application-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { selectAwsCredentialProfile } from '@application-services/global-state-manager/credential-source';
 import { resolveRegionValue } from '@application-services/global-state-manager/invocation-target';
 import { describeRegionChoice, regionForNewConfig, runInit, type MachineRegionSource } from 'src/init/run-init';
 import { openBrowser } from '../_utils/browser';
-import { isAgentMode } from '../_utils/agent-mode';
+import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
+import { requiredSecrets } from '@stacktape/config-inference/compose/required-secrets';
 import { initUsingStarterProject } from './using-starter-project';
 import { createWizardSignInDependencies } from './wizard-sign-in';
 
@@ -52,9 +54,19 @@ export const commandInit = async () => {
     environment: process.env
   });
 
+  // Blank lines space the text for a person; in the JSONL stream they would be empty log records.
+  const print = (line: string) => {
+    if (line !== '' || !isAgentMode()) tuiManager.printLines([line]);
+  };
+
   // Agent mode speaks JSONL to another program, so a browser would be pointless there whatever the
   // user asked for.
   const headless = args.headless === true || isAgentMode();
+
+  applicationManager.setInterruptionEnding(() => {
+    print('\nStopped.');
+    return { finished: false };
+  });
 
   const outcome = await runInit({
     repositoryRoot,
@@ -72,23 +84,51 @@ export const commandInit = async () => {
     ...(args.noBrowser === true ? {} : { openBrowser: async (url: string) => openBrowser(url) }),
     // Only the browser presentation has a page to sign in from; the terminal one deploys nothing.
     ...(headless ? {} : { signIn: createWizardSignInDependencies() }),
-    onOutput: (line) => tuiManager.info(line)
+    interactive: canAskForConfirmation(),
+    onOutput: print
   });
 
   if (outcome.presentation === 'browser') {
-    // The wizard owns the session from here: the server holds the state, the page answers the
-    // questions, and the process stays up until one of them decides it is finished — the user with
-    // Ctrl+C, or the server by idling out. Both ends run the same close, which reports the session
-    // before anything is torn down.
-    await new Promise<void>((resolveWhenClosed) => {
-      const stop = () => {
-        void outcome.close?.().then(resolveWhenClosed);
-      };
-      process.once('SIGINT', stop);
-      process.once('SIGTERM', stop);
-      void outcome.whenClosedItself?.then(stop);
+    // The wizard owns the session from here: the server holds the state, the page answers the questions, and the
+    // process stays up until Ctrl+C or until the server idles out. Both ends print the same last words and run the
+    // same close, which stops a running deploy and reports the session.
+    let lastWordsPrinted = false;
+    const printLastWords = () => {
+      if (lastWordsPrinted) return;
+      lastWordsPrinted = true;
+      for (const line of ['', ...(outcome.ending?.().lines ?? [])]) print(line);
+    };
+    applicationManager.setInterruptionEnding(() => {
+      const { finished, stopsDeploy } = outcome.ending!();
+      if (stopsDeploy) print('\nStopping…');
+      else printLastWords();
+      return { finished };
     });
+    applicationManager.registerCleanUpHook(async () => {
+      await outcome.close?.();
+      printLastWords();
+    });
+    await outcome.whenClosedItself;
+    return null;
   }
 
-  return null;
+  if (outcome.nothingToDeploy !== undefined) throw outcome.nothingToDeploy;
+
+  const { configFile, result, price, deployCommand } = outcome;
+  if (!isAgentMode() || configFile === undefined || result === undefined) return null;
+  const { projectName, resources } = result.composition.config;
+  return {
+    configFile: configFile.path,
+    existingConfigFile: configFile.existingPath,
+    projectName,
+    region: configFile.region,
+    resources: Object.entries(resources).map(([name, { type }]) => ({
+      name,
+      type,
+      monthlyPrice: price?.byResource[name]
+    })),
+    monthlyPrice: price?.monthly,
+    requiredSecrets: requiredSecrets(resources),
+    nextCommand: deployCommand
+  };
 };

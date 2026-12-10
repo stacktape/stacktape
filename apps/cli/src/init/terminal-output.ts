@@ -1,0 +1,422 @@
+/**
+ * What `stacktape init` prints in the terminal.
+ *
+ * With the wizard open in a browser, the terminal is its status line: where the wizard is, what it is doing, what it
+ * wrote, and how to stop. Without a browser it is the whole interface, so it ends with the command to run next.
+ */
+
+import { basename } from 'node:path';
+import { getStackName } from '@stacktape/naming/stacks';
+import type { Assumption } from '@stacktape/config-inference/compose/assumptions';
+import { requiredSecrets } from '@stacktape/config-inference/compose/required-secrets';
+import { bold, formatDuration, stripAnsi } from '@application-services/tui-manager/format/text';
+import { appendResourceRows, formatResourceType } from '../commands/init/utils/output-formatting';
+import { publicCommandLine, shellQuote } from '../config/cli/public-names';
+import type { GreenfieldResult } from './missions/greenfield';
+import type { PriceEstimate } from './pricing';
+import type { WizardState } from './server/wizard-server';
+import type { WriteConfigResult } from './write-config';
+
+/** A command as the customer types it on this machine: `cli` is how init was started (`npx stacktape`). */
+const commandLine = (cli: string, command: string, args: Record<string, unknown>): string =>
+  publicCommandLine(command, args).replace(/^stacktape/, cli);
+
+/** The same for a project folder other than the one init was started in. */
+const commandIn = (
+  directory: string | undefined,
+  cli: string,
+  command: string,
+  args: Record<string, unknown>
+): string => `${directory === undefined ? '' : `cd ${shellQuote(directory)} && `}${commandLine(cli, command, args)}`;
+
+/** Labels lined up, one value per line. */
+const labelled = (rows: ReadonlyArray<readonly [label: string, value: string]>): string[] => {
+  const width = Math.max(...rows.map(([label]) => label.length));
+  return rows.map(([label, value]) => `  ${label.padEnd(width)}  ${value}`);
+};
+
+/** The command that brings the wizard's port to the person's own machine, when they run init over SSH. */
+export const sshForwardCommand = ({
+  wizardUrl,
+  sshConnection,
+  username
+}: {
+  wizardUrl: string;
+  /** `SSH_CONNECTION`: client address and port, then this server's address and port. */
+  sshConnection: string;
+  username: string;
+}): string => {
+  const [, , address = 'this-server', sshPort = '22'] = sshConnection.split(' ');
+  const { port } = new URL(wizardUrl);
+  return `ssh -N -L ${port}:127.0.0.1:${port} ${username}@${address}${sshPort === '22' ? '' : ` -p ${sshPort}`}`;
+};
+
+export const wizardStartLines = ({
+  url,
+  opensBrowser,
+  forwardCommand,
+  waitsUnread,
+  cli
+}: {
+  url: string;
+  opensBrowser: boolean;
+  /** Set over SSH, where the address only works once the port is forwarded. */
+  forwardCommand?: string;
+  /** Nobody reads this terminal (a coding agent or a script started init), so nobody may open the link. */
+  waitsUnread: boolean;
+  cli: string;
+}): string[] => [
+  '',
+  ...(forwardCommand === undefined
+    ? []
+    : ['You are connected over SSH. Run this on your own computer first:', '', `  ${forwardCommand}`, '']),
+  opensBrowser ? 'Opening the wizard in your browser:' : 'Open the wizard in your browser:',
+  '',
+  `  ${bold(url)}`,
+  '',
+  ...(waitsUnread ? [`To run without a browser instead: ${cli} init --headless`] : []),
+  'Keep this running while you use the wizard. Ctrl+C stops it.',
+  ''
+];
+
+export const readingLine = (agentLabel: string | undefined): string =>
+  agentLabel === undefined ? 'Reading your project without AI.' : `Reading your project with ${agentLabel}.`;
+
+export const readLine = (resourceCount: number): string =>
+  resourceCount === 0 ? 'Found nothing to deploy. See the browser.' : 'Done reading. Review the result in the browser.';
+
+export const savedLine = ({ filename, existingPath }: Pick<WriteConfigResult, 'filename' | 'existingPath'>): string =>
+  existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename}. Your ${basename(existingPath)} is unchanged.`;
+
+export const deployingLine = ({
+  projectName,
+  stage,
+  region
+}: {
+  projectName: string;
+  stage: string;
+  region: string;
+}): string => `Deploying ${projectName} to stage ${stage} in ${region}. The browser shows the progress.`;
+
+export const deployedLines = (
+  durationMs: number,
+  urls: ReadonlyArray<{ resourceName: string; url: string }>
+): string[] => [
+  `Deployed in ${formatDuration(durationMs)}.`,
+  ...(urls.length === 0 ? [] : labelled(urls.map(({ resourceName, url }) => [resourceName, url] as const)))
+];
+
+const MAX_REASON_LENGTH = 200;
+
+export const deployFailedLines = (message: string): string[] => {
+  const reason = stripAnsi(message)
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line !== '');
+  const short =
+    reason !== undefined && reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH - 1)}…` : reason;
+  return [
+    short === undefined ? 'The deploy failed.' : `The deploy failed: ${short}`,
+    'See the browser for what to do.'
+  ];
+};
+
+/** A command for the stack the wizard deployed, with the same arguments the page's copyable commands have. */
+const stackCommand = (
+  { cli, directory }: { cli: string; directory?: string },
+  action: 'deploy' | 'delete',
+  state: EndingState,
+  filename: string,
+  fallbackRegion: string | undefined
+): string =>
+  commandIn(directory, cli, action, {
+    configPath: filename,
+    projectName: state.projectName,
+    stage: state.deployment?.stage ?? 'dev',
+    region: state.deployment?.region ?? fallbackRegion,
+    profile: state.awsProfiles?.selected,
+    awsAccount: state.awsAccount
+  });
+
+type EndingState = Pick<
+  WizardState,
+  'projectName' | 'configFile' | 'deployment' | 'awsProfiles' | 'awsAccount' | 'region'
+>;
+
+/**
+ * The last words of a wizard session, whoever ended it: what is on disk, what is on AWS, and the commands to go on.
+ *
+ * `finished` decides the exit code: Ctrl+C is how init is normally left, so leaving it after the file was saved, with no
+ * deploy cut short, is not an interruption.
+ */
+export const wizardEnding = ({
+  state,
+  cli,
+  deployReachedAws,
+  createsStack,
+  directory
+}: {
+  state: EndingState;
+  cli: string;
+  /** The project's folder, when init was started in another one. */
+  directory?: string;
+  /** The running deploy had already handed its changes to CloudFormation, which carries on without it. */
+  deployReachedAws: boolean;
+  /** The deploy created the stack, so removing it removes nothing that was there before init. */
+  createsStack: boolean;
+}): { lines: string[]; finished: boolean } => {
+  const { configFile, deployment } = state;
+  if (configFile === undefined) {
+    return {
+      lines: ['The wizard is closed. Nothing was saved.', ...labelled([['Start again', `${cli} init`]])],
+      finished: false
+    };
+  }
+  const target = { cli, ...(directory === undefined ? {} : { directory }) };
+  const deploy = stackCommand(target, 'deploy', state, configFile.filename, configFile.region ?? state.region);
+  if (deployment === undefined) {
+    return {
+      lines: [
+        'The wizard is closed.',
+        ...labelled([
+          ['Saved', configFile.filename],
+          ['Deploy it', deploy]
+        ])
+      ],
+      finished: true
+    };
+  }
+  const remove: Array<readonly [string, string]> = createsStack
+    ? [['Remove it', stackCommand(target, 'delete', state, configFile.filename, undefined)]]
+    : [];
+  const stackName = getStackName(state.projectName, deployment.stage);
+
+  if (deployment.status === 'succeeded') {
+    return {
+      lines: [
+        `${state.projectName} is live on stage ${deployment.stage} in ${deployment.region}.`,
+        ...labelled([
+          ...(deployment.urls ?? []).map(({ resourceName, url }) => [resourceName, url] as const),
+          ['Deploy again', deploy],
+          ...remove
+        ])
+      ],
+      finished: true
+    };
+  }
+  if (deployment.status === 'running' && deployReachedAws) {
+    return {
+      lines: [
+        `Stopped watching the deploy. AWS is still working on ${stackName} in ${deployment.region}, and bills what it creates.`,
+        ...labelled([['Follow it', cloudFormationUrl(deployment.region, stackName)], ...remove])
+      ],
+      finished: false
+    };
+  }
+  return {
+    lines: [
+      deployment.status === 'running'
+        ? 'Stopped the deploy before it changed your app on AWS.'
+        : `The deploy failed.${deployment.keptPartialProgress === true ? ' What it created is still on AWS.' : ''}`,
+      ...labelled([
+        ['Saved', configFile.filename],
+        ['Deploy again', deploy]
+      ])
+    ],
+    finished: false
+  };
+};
+
+const cloudFormationUrl = (region: string, stackName: string): string =>
+  `https://${region}.console.aws.amazon.com/cloudformation/home?region=${region}#/stacks?filteringText=${encodeURIComponent(stackName)}`;
+
+/** The decisions worth a look, each as one sentence. The wizard's fuller wording is in `apps/init-ui/src/decisions.ts`. */
+export const decisionSentence = ({ kind, chosen, parameters }: Pick<Assumption, 'kind' | 'chosen' | 'parameters'>) => {
+  const value = (key: string, fallback: string) =>
+    typeof parameters[key] === 'string' ? (parameters[key] as string) : fallback;
+  switch (kind) {
+    case 'external-database-disposition': {
+      const name = value('dependencyName', 'your database');
+      const host = value('provider', 'another provider');
+      return chosen === 'point-at-existing'
+        ? `${name}: keeps using the one on ${host}. Nothing new is created.`
+        : `${name}: a new, empty one on AWS. The one on ${host} stays as it is.`;
+    }
+    case 'sqlite-persistence':
+      return chosen === 'accept-ephemeral'
+        ? 'SQLite: the file starts empty after every deploy.'
+        : 'SQLite: the file is kept on a disk, so the app runs as one copy.';
+    case 'local-filesystem-writes':
+      return chosen === 'object-storage'
+        ? `Files ${value('serviceName', 'your app')} writes: a storage bucket is created for them.`
+        : chosen === 'persistent-volume'
+          ? `Files ${value('serviceName', 'your app')} writes: kept on a disk, so the app runs as one copy.`
+          : `Files ${value('serviceName', 'your app')} writes: lost after every deploy.`;
+    case 'environment-variable-timing':
+      return `${value('environmentVariableName', 'A variable')}: read when the app ${chosen === 'build-time' ? 'is built' : 'starts'}.`;
+    case 'unconfirmed-claim':
+      return `${value('claimedValue', 'Something')}: ${chosen === 'accept' ? 'included' : 'left out'}, but no line of your code proves it is used.`;
+    case 'migration-timing-unknown':
+      return chosen === 'deploy-hook'
+        ? 'Database migrations: run on every deploy.'
+        : chosen === 'service-startup'
+          ? 'Database migrations: run when the app starts.'
+          : 'Database migrations: not run by the deploy. You run them.';
+    case 'schedule-unknown':
+      return chosen === 'none'
+        ? `${value('serviceName', 'A job')}: has no schedule, so it does not run on its own.`
+        : `${value('serviceName', 'A job')}: runs on the schedule ${chosen}.`;
+    default:
+      return `${kind.replaceAll('-', ' ')}: ${chosen.replaceAll('-', ' ')}.`;
+  }
+};
+
+/** What a run without a browser found, before anything is saved. */
+export const describeResult = (
+  result: GreenfieldResult,
+  { price, cli }: { price?: PriceEstimate; cli: string }
+): string[] => {
+  const { config, gaps, unsetSettings, assumptions } = result.composition;
+  const lines: string[] = [];
+
+  if (result.agent !== undefined && result.agent.stopReason !== 'complete') {
+    lines.push('', 'The coding agent did not finish, so this is what Stacktape found without it.');
+    if (result.agent.errorMessage !== undefined) lines.push(`  ${result.agent.errorMessage.trim()}`);
+  }
+
+  const resources = Object.entries(config.resources);
+  if (resources.length > 0) {
+    lines.push('');
+    appendResourceRows({
+      lines,
+      heading: 'The deploy creates:',
+      rows: resources.map(([name, resource]) => ({
+        name,
+        type: formatResourceType(resource.type, resource),
+        cost: price?.byResource[name] ?? ''
+      })),
+      hasCosts: price !== undefined,
+      makeBold: bold
+    });
+    if (price !== undefined) lines.push('', `About ${price.monthly} in ${price.region}.`);
+  }
+
+  // Above the decisions: these can stop the deploy.
+  if (gaps.length > 0) {
+    lines.push('', bold('Before you deploy:'), ...gaps.map((gap) => `  ! ${gap.message}`));
+  }
+  if (unsetSettings.length > 0) {
+    lines.push(
+      '',
+      bold('Your code reads these variables and nothing sets them:'),
+      ...unsetSettings.map(({ resourceName, variableName }) => `  ${variableName} (${resourceName})`)
+    );
+  }
+  const notable = assumptions.filter((assumption) => assumption.notable);
+  if (notable.length > 0) {
+    lines.push(
+      '',
+      bold('Decided for you:'),
+      ...notable.map((assumption) => `  ${decisionSentence(assumption)}`),
+      `  To change one, run the wizard: ${cli} init`
+    );
+  }
+  return lines;
+};
+
+/** What a run without a browser saved, and the commands that come next: the last one deploys. */
+export const savedConfigLines = ({
+  configFile,
+  projectName,
+  regionChoice,
+  resources,
+  cli,
+  canPrompt,
+  region,
+  awsAccount,
+  directory
+}: {
+  configFile: WriteConfigResult;
+  projectName: string;
+  /** The region and why, as the end of a sentence. */
+  regionChoice: string;
+  resources: Record<string, unknown>;
+  cli: string;
+  /** Whether a deploy typed here could ask for a secret's value. */
+  canPrompt: boolean;
+  region: string;
+  awsAccount?: string;
+  /** The project's folder, when init was started in another one. */
+  directory?: string;
+}): string[] => {
+  const { devDependency } = configFile;
+  const secrets = requiredSecrets(resources);
+  const steps = [
+    ...(directory === undefined ? [] : [`cd ${shellQuote(directory)}`]),
+    ...(devDependency === undefined ? [] : [devDependency.installCommand]),
+    ...(secrets.length === 0 || canPrompt
+      ? []
+      : [
+          `${cli} secret set <name> --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${shellQuote(awsAccount)}`}`
+        ]),
+    headlessDeployCommand({ configFile, cli, awsAccount })
+  ];
+  return [
+    '',
+    savedLine(configFile),
+    ...labelled([
+      ['Project', projectName],
+      ['Region', regionChoice]
+    ]),
+    ...(devDependency === undefined
+      ? []
+      : [
+          devDependency.previousVersion === undefined
+            ? `Added ${devDependency.specifier} to package.json.`
+            : `Changed stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}.`
+        ]),
+    ...(secrets.length === 0
+      ? []
+      : [
+          '',
+          canPrompt ? 'The deploy asks for these secrets:' : 'Set these secrets before you deploy:',
+          `  ${secrets.join(', ')}`
+        ]),
+    '',
+    bold('Next:'),
+    ...steps.map((step) => `  ${step}`)
+  ];
+};
+
+/** The file declares the project and the region, so the deploy needs only a stage, and the file when it is a second one. */
+export const headlessDeployCommand = ({
+  configFile,
+  cli,
+  awsAccount,
+  directory
+}: {
+  configFile: WriteConfigResult;
+  cli: string;
+  awsAccount?: string;
+  directory?: string;
+}): string =>
+  commandIn(directory, cli, 'deploy', {
+    ...(configFile.existingPath === undefined ? {} : { configPath: configFile.filename }),
+    stage: 'dev',
+    awsAccount
+  });
+
+/** What to try when a run without a browser found nothing to deploy. */
+export const nothingToDeployHints = ({
+  nearbyApps,
+  gaps,
+  cli
+}: {
+  nearbyApps: readonly string[];
+  gaps: readonly string[];
+  cli: string;
+}): string[] => [
+  ...gaps,
+  ...nearbyApps.map((path) => `An app in ${path}? Run ${commandLine(cli, 'init', { projectDirectory: path })}`),
+  ...(nearbyApps.length === 0 ? [`Start from a ready-made project: ${cli} init --starter-project`] : [])
+];

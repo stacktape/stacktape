@@ -9,11 +9,12 @@ import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
 import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
-import { ConfigPanel } from '../editor/ConfigPanel';
-import { useConfigDraft, type ConfigTextEdit } from '../editor/use-config-draft';
-import type { FileView, RepositoryTree, Session, WizardState } from '../session';
+import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
+import { useConfigDraft } from '../editor/use-config-draft';
+import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewPane } from '../steps/ReviewStep';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
+import { useNow } from '../steps/run/use-now';
 import { buildTree, fileCountLabel } from './file-tree';
 import {
   allChips,
@@ -78,9 +79,9 @@ const fileHeader = (state: WizardState) =>
 export function Workspace({
   state,
   session,
-  startedAt,
   busy,
   isLocked,
+  isStopped,
   format,
   onFormatChange,
   onSetting,
@@ -88,21 +89,26 @@ export function Workspace({
   onRegion,
   onConfigText,
   onContinue,
+  onReturn,
   onRevealing
 }: {
   state: WizardState;
   session: Session;
-  startedAt: number;
   busy: string | undefined;
-  /** Disconnected from the CLI, or a deploy is running: nothing can be changed. */
+  /** Disconnected from the CLI, or deployed: nothing can be changed. */
   isLocked: boolean;
+  /** The CLI has stopped: the analysis is not going on. */
+  isStopped: boolean;
   format: 'yaml' | 'typescript';
   onFormatChange: (format: 'yaml' | 'typescript') => void;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
-  onConfigText: (edit: ConfigTextEdit) => void;
+  /** Resolves once the CLI has the text. */
+  onConfigText: (edit: ConfigTextEdit) => Promise<unknown>;
   onContinue: () => void;
+  /** Back to the deploy that runs or has finished, when this is a look back at what was deployed. */
+  onReturn?: (() => void) | undefined;
   /** The reveal is playing: the step navigation still says Analyze. */
   onRevealing: (isRevealing: boolean) => void;
 }) {
@@ -224,10 +230,6 @@ export function Workspace({
     onConfigText
   });
   const isEdited = draft.isEdited;
-  const discardEdits = () => {
-    if (!window.confirm('Discard your edits and go back to the generated file?')) return;
-    draft.discard();
-  };
   const resources: Resources = draft.resources;
   const stories = useMemo(() => storiesOf(state, resources), [state, resources]);
   const citations = useMemo(() => {
@@ -498,8 +500,10 @@ export function Workspace({
 
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  /** Stacked screens show the picture or the file, one at a time. */
-  const [stackedView, setStackedView] = useState<'architecture' | 'file'>('architecture');
+  /** Stacked screens show the picture, the file or its template, one at a time. */
+  const [showsPicture, setShowsPicture] = useState(true);
+  const [configView, setConfigView] = useState<ConfigView>('file');
+  const [jump, setJump] = useState<{ line: number | undefined } | undefined>(undefined);
   const select = useCallback(
     (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
     [resources]
@@ -580,7 +584,17 @@ export function Workspace({
       : fileCountLabel(listing.files.length, listing.truncated);
   const chips = phase === 'scan' ? [] : allChips(plan.current).slice(0, chipCount(plan.current, step));
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', state.existingConfig !== undefined);
-  const parseError = draft.error;
+  const isBlocked = phase === 'review' && draft.gate === 'blocked';
+  const brokenLine = draft.problems[0]?.line;
+  // Pressed while the file is being checked, Continue waits for the answer.
+  const [isContinuing, setContinuing] = useState(false);
+  const onContinueRef = useRef(onContinue);
+  onContinueRef.current = onContinue;
+  useEffect(() => {
+    if (!isContinuing || draft.gate === 'checking') return;
+    setContinuing(false);
+    if (draft.gate === 'open') onContinueRef.current();
+  }, [isContinuing, draft.gate]);
   // One beat per resource: when its block is written, its own price shows beside it and the estimate takes it in. The
   // last one brings the estimate's own total, the number Review's bar shows.
   const wholePrice = state.composition?.price?.monthly;
@@ -595,12 +609,20 @@ export function Workspace({
   const receipt = !usesAgent
     ? 'Analyzed without AI'
     : `Analyzed by ${agent.label}${filesRead > 0 ? ` · ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
-  const barNote =
-    parseError !== undefined
-      ? `Fix the ${draft.shown === 'yaml' ? 'YAML' : 'TypeScript'} to continue.`
-      : `Saves ${filename}`;
-  const showFile = !stacked || phase !== 'review' || stackedView === 'file';
-  const showLeft = !stacked || phase !== 'review' || stackedView === 'architecture';
+  const goToProblem = () => {
+    setShowsPicture(false);
+    setJump({ line: brokenLine });
+  };
+  const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Fix line ${brokenLine}`;
+  const barNote = isBlocked ? (
+    <button className="ws-fix" onClick={goToProblem} type="button">
+      {fixLabel} to continue
+    </button>
+  ) : (
+    `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`
+  );
+  const showFile = !stacked || phase !== 'review' || !showsPicture;
+  const showLeft = !stacked || phase !== 'review' || showsPicture;
 
   const emptyState = <EmptyCode line="The folder is empty, or everything in it is ignored." title="No files to show" />;
 
@@ -641,8 +663,8 @@ export function Workspace({
           ) : (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false })}>
-                {summarise(state, { external: false })}
+              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
+                {summarise(state, { external: false, resources })}
               </p>
               <p className="ws-head-side ws-receipt">{receipt}</p>
             </>
@@ -654,12 +676,20 @@ export function Workspace({
             appearance="segmented"
             ariaLabel="Show"
             className="ws-switch"
-            onValueChange={(value) => setStackedView(value as 'architecture' | 'file')}
+            onValueChange={(value) => {
+              setShowsPicture(value === 'architecture');
+              if (value !== 'architecture') setConfigView(value);
+            }}
             tabs={[
-              { value: 'architecture', label: 'Architecture' },
-              { value: 'file', label: filename }
+              { value: 'architecture' as const, label: 'Architecture' },
+              {
+                value: 'file' as const,
+                label: filename.replace('.generated', ''),
+                ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+              },
+              { value: 'template' as const, label: 'CloudFormation' }
             ]}
-            value={stackedView}
+            value={showsPicture ? 'architecture' : configView}
             width="fill"
           />
         )}
@@ -710,7 +740,7 @@ export function Workspace({
                             </span>
                           </>
                         )}
-                        <ScanMeta startedAt={startedAt} />
+                        <ScanMeta isStopped={isStopped} startedAt={state.analysisStartedAt} />
                       </>
                     ) : (
                       treeCount
@@ -731,13 +761,21 @@ export function Workspace({
           {phase === 'review' && (
             <ReviewPane
               busy={busy}
-              isEdited={isEdited}
               isLocked={isLocked}
-              isTyping={draft.isPending}
-              onDecision={onDecision}
-              onRegion={onRegion}
-              onSetting={onSetting}
+              onDecision={(id, value) => {
+                draft.flush();
+                onDecision(id, value);
+              }}
+              onRegion={(region) => {
+                draft.flush();
+                onRegion(region);
+              }}
+              onSetting={(change) => {
+                draft.flush();
+                onSetting(change);
+              }}
               onSelect={select}
+              outdated={isBlocked}
               progress={nodeProgress}
               resources={resources}
               selected={selected}
@@ -758,15 +796,18 @@ export function Workspace({
             bodyOverlay={phase === 'scan' && !stacked ? <Waiting lines={lineCount(header)} /> : undefined}
             draft={draft}
             filename={filename}
+            hasOuterTabs={stacked}
             isLocked={isLocked}
             isTouch={isTouch}
-            onDiscard={discardEdits}
+            jump={jump}
             onEditorReady={setEditorHandle}
             onFormatChange={onFormatChange}
+            onViewChange={setConfigView}
             phase={phase}
             selected={selected}
             session={session}
             stories={stories}
+            view={configView}
             writingHead={
               phase === 'scan' && stacked ? (
                 <span className="ws-editor-wait">
@@ -794,21 +835,42 @@ export function Workspace({
           />
         </section>
         {/* A phone's bar has room for the price and the button only: what the click does is said above it. */}
-        {phase === 'review' && stacked && <p className="ws-save-note">{barNote}</p>}
+        {phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
+          <p className="ws-save-note">{barNote}</p>
+        )}
       </div>
 
       {phase === 'review' && (
-        <div className="ws-bar-slot" data-arrived={arrived ? 'true' : undefined}>
-          <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
-            <Button
-              disabled={isLocked || parseError !== undefined || draft.isPending || busy !== undefined}
-              isLoading={busy === 'write'}
-              onClick={onContinue}
-              variant="primary"
-            >
-              Continue to deploy
-            </Button>
-          </ActionBar>
+        <div
+          className="ws-bar-slot"
+          data-arrived={arrived ? 'true' : undefined}
+          data-stale={isBlocked ? 'true' : undefined}
+        >
+          {onReturn === undefined ? (
+            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+              {isBlocked && stacked ? (
+                // A phone's bar has room for one thing: the way to the line that holds the deploy back.
+                <Button onClick={goToProblem} variant="secondary">
+                  {fixLabel}
+                </Button>
+              ) : (
+                <Button
+                  disabled={isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')}
+                  isLoading={busy === 'write' || isContinuing}
+                  onClick={() => (draft.gate === 'checking' ? setContinuing(true) : onContinue())}
+                  variant="primary"
+                >
+                  Continue to deploy
+                </Button>
+              )}
+            </ActionBar>
+          ) : (
+            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+              <Button onClick={onReturn} variant="primary">
+                {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to the deploy'}
+              </Button>
+            </ActionBar>
+          )}
         </div>
       )}
     </>
@@ -831,12 +893,11 @@ const chipCount = (plan: RevealPlan | undefined, step: number): number =>
   plan?.steps.slice(0, step + 1).reduce((sum, entry) => sum + entry.chips.length, 0) ?? 0;
 
 /** "Read-only · 0:06": what the analysis may do, and how long it has been at it. */
-function ScanMeta({ startedAt }: { startedAt: number }) {
-  const [elapsed, setElapsed] = useState(() => Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
-  useEffect(() => {
-    const timer = setInterval(() => setElapsed(Math.max(0, Math.round((Date.now() - startedAt) / 1000))), 1000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
+function ScanMeta({ startedAt, isStopped }: { startedAt: string | undefined; isStopped: boolean }) {
+  // From when the CLI began, so a page that reloads counts on.
+  const [mountedAt] = useState(() => Date.now());
+  const now = useNow(!isStopped);
+  const elapsed = Math.max(0, Math.round((now - (startedAt === undefined ? mountedAt : Date.parse(startedAt))) / 1000));
   return (
     <>
       {/* A phone's header has room for the count and the time only. */}

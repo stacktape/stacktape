@@ -428,7 +428,8 @@ async function ensureBinary() {
       }
 
       writeInstallMarker();
-      printLogo();
+      // `npx stacktape init` came to run init, so only a bare `stacktape` gets the welcome with its "run: stacktape init".
+      if (process.argv.length <= 2) printLogo();
 
       return binaryPath;
     } catch (error) {
@@ -511,6 +512,10 @@ function getGlobalBinaryPathIfVersionMatches() {
 }
 
 function executeBinary(binaryPath, args) {
+  // Ctrl+C reaches the CLI too, which finishes its work and prints its last words before it ends. The launcher waits
+  // for that instead of giving the shell its prompt back in the middle of it.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
+
   const result = spawnSync(binaryPath, args, {
     stdio: 'inherit',
     env: process.env

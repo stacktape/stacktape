@@ -1,18 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { parse as parseYaml } from 'yaml';
-import type { WizardState } from '../session';
+import { resourcesOf, workingYamlOf, type ConfigResources } from '../config-resources';
+import type { ConfigProblem, ConfigTextEdit, WizardState } from '../session';
 
 export type ConfigFormat = 'yaml' | 'typescript';
-export type ConfigTextEdit = { yaml: string } | { typescript: string } | null;
-type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
+
+/**
+ * Whether the file can be deployed.
+ *
+ * - `open`: it is the generated file, or an edit that works.
+ * - `checking`: an edit nobody has answered for yet. It takes a second or two.
+ * - `blocked`: a deploy would refuse it, or it cannot be read.
+ */
+export type ConfigGate = 'open' | 'checking' | 'blocked';
+
+/** How long the text rests before the CLI hears of it. */
+const SEND_AFTER_MS = 500;
 
 /**
  * The configuration file as the page shows and edits it, in either format.
  *
  * The generated file is the composition's, in the format picked on the panel. Once the user types, their text is a
- * draft here at once and an edit on the CLI half a second later; from then on that format is the file's, until the
- * edit is discarded. YAML drafts are parsed here, so the diagram follows every keystroke. TypeScript has to run to say
- * what it defines, so the diagram follows what the CLI made of it (`configEdit.yaml`).
+ * draft here at once and an edit on the CLI half a second later. The CLI compiles every edit: the diagram, the rows
+ * and the price follow the last one that worked, and `gate` says whether the one on screen does.
  */
 export const useConfigDraft = ({
   state,
@@ -25,11 +34,14 @@ export const useConfigDraft = ({
   format: ConfigFormat;
   /** Only the user's own typing is an edit; the reveal types into the editor too. */
   isTyping: () => boolean;
-  onConfigText: (edit: ConfigTextEdit) => void;
+  /** Resolves once the CLI has the text, with false when it does not. */
+  onConfigText: (edit: ConfigTextEdit) => Promise<unknown>;
 }) => {
   const generated = state.composition?.configText;
   const edit = state.configEdit;
   const [draft, setDraft] = useState<{ format: ConfigFormat; text: string } | undefined>(undefined);
+  /** What Undo brings back: the edits just discarded, or the file as it was in the other format. */
+  const [undoable, setUndoable] = useState<{ format: ConfigFormat; text: string; of: 'discard' | 'convert' }>();
   const sendTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(sendTimer.current), []);
 
@@ -51,69 +63,106 @@ export const useConfigDraft = ({
           ? (edit?.yaml ?? generated?.yaml)
           : generated?.yaml;
 
+  const latest = useRef(draft);
+  latest.current = draft;
+  const send = useCallback(
+    async (next: { format: ConfigFormat; text: string }) => {
+      clearTimeout(sendTimer.current);
+      sendTimer.current = undefined;
+      const { format: of, text: typed } = next;
+      const isSent = await onConfigText(
+        typed === generatedOf(of) ? null : of === 'yaml' ? { yaml: typed } : { typescript: typed }
+      );
+      // The CLI has it now, and what it made of it is the file; anything typed since is a draft of its own.
+      if (isSent !== false && latest.current === next) setDraft(undefined);
+    },
+    [generatedOf, onConfigText]
+  );
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
   const change = (next: string) => {
     if (!isTyping()) return;
-    setDraft({ format: shown, text: next });
+    const typed = { format: shown, text: next };
+    latest.current = typed;
+    setDraft(typed);
+    setUndoable(undefined);
     clearTimeout(sendTimer.current);
-    const of = shown;
-    sendTimer.current = setTimeout(
-      () => onConfigText(next === generatedOf(of) ? null : of === 'yaml' ? { yaml: next } : { typescript: next }),
-      500
-    );
+    sendTimer.current = setTimeout(() => void sendRef.current(typed), SEND_AFTER_MS);
   };
-  const discard = () => {
+  /** Sends what was just typed without waiting, before a change that has to be made to it. */
+  const flush = () => {
+    if (sendTimer.current !== undefined && latest.current !== undefined) void sendRef.current(latest.current);
+  };
+  const leave = (to: ConfigTextEdit, of: 'discard' | 'convert') => {
     clearTimeout(sendTimer.current);
+    sendTimer.current = undefined;
+    if (text !== undefined) setUndoable({ format: shown, text, of });
+    latest.current = undefined;
     setDraft(undefined);
-    onConfigText(null);
+    void onConfigText(to);
   };
-  useEffect(() => {
-    // The CLI has the same text now; the draft has done its job.
-    if (draft === undefined) return;
-    const held = draft.format === 'yaml' ? (edit?.typescript === undefined ? edit?.yaml : undefined) : edit?.typescript;
-    if (draft.text === held || (edit === undefined && draft.text === generatedOf(draft.format))) setDraft(undefined);
-  }, [draft, edit, generatedOf]);
+  const discard = () => leave(null, 'discard');
+  /** Rewrites the edited file in the other format. */
+  const convert = (to: ConfigFormat) => leave({ format: to }, 'convert');
+  const undo = () => {
+    if (undoable === undefined) return;
+    const restored = { format: undoable.format, text: undoable.text };
+    latest.current = restored;
+    setUndoable(undefined);
+    setDraft(restored);
+    void send(restored);
+  };
 
-  // The diagram, the labels and the settings follow the edited file when it parses.
-  const resources: Resources = useMemo(() => {
-    const yaml = draft?.format === 'yaml' ? draft.text : edit?.yaml;
-    if (yaml !== undefined) {
-      try {
-        const parsed = parseYaml(yaml) as { resources?: unknown } | null;
-        if (parsed !== null && typeof parsed === 'object' && typeof parsed.resources === 'object') {
-          return (parsed.resources ?? {}) as Resources;
-        }
-      } catch {
-        // Keeps the last good picture while the text does not parse.
-      }
+  // The diagram, the labels and the settings follow the file that works.
+  const workingYaml = workingYamlOf(state);
+  const resources: ConfigResources = useMemo(
+    () => resourcesOf(state),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the two parts of the state it reads.
+    [workingYaml, state.composition?.resources]
+  );
+
+  const gate: ConfigGate =
+    draft !== undefined
+      ? 'checking'
+      : edit === undefined
+        ? 'open'
+        : edit.error !== undefined || edit.check === 'invalid'
+          ? 'blocked'
+          : edit.check === 'checking'
+            ? 'checking'
+            : 'open';
+  /** What keeps the file from being deployed, once the CLI has answered for what is on screen. */
+  const problems: ConfigProblem[] = useMemo(() => {
+    if (draft !== undefined || edit === undefined) return [];
+    if (edit.error !== undefined) {
+      return [{ message: edit.error, ...(edit.errorLine === undefined ? {} : { line: edit.errorLine }) }];
     }
-    return state.composition?.resources ?? {};
-  }, [draft, edit?.yaml, state.composition?.resources]);
-
-  /** The CLI's complaint about the text it holds, once it holds what is on screen. */
-  const error =
-    draft === undefined && edit?.error !== undefined
-      ? { message: edit.error, ...(edit.errorLine === undefined ? {} : { line: edit.errorLine }) }
-      : undefined;
-  /** An edit is on its way to the CLI, or being run there: the Continue button waits for it. */
-  const isPending = draft !== undefined && isEdited;
-
-  /** The configuration the CLI holds, as YAML: what is priced, compiled and deployed. */
-  const sourceYaml = edit?.yaml ?? generated?.yaml;
-
-  /** The generated file in the shown format, what an edit is compared with. */
-  const generatedText = generatedOf(shown);
+    return edit.check === 'invalid' ? (edit.problems ?? []) : [];
+  }, [draft, edit]);
 
   return {
     shown,
     text,
-    generatedText,
+    /** The generated file in the shown format, what an edit is compared with. */
+    generatedText: generatedOf(shown),
     isEdited,
     editedFormat,
-    change,
-    discard,
+    gate,
+    problems,
+    /** Why the last change asked for outside the text was not made to it. */
+    refused: draft === undefined ? edit?.refused : undefined,
+    /** Text on screen that the CLI has not answered for. */
+    isPending: draft !== undefined,
+    /** The configuration the CLI holds, as YAML: what is compiled and deployed. */
+    sourceYaml: edit?.yaml ?? generated?.yaml,
     resources,
-    error,
-    isPending,
-    sourceYaml
+    /** What Undo would bring back, until the text changes again. */
+    undoable: draft === undefined && (undoable?.of === 'convert') === (edit !== undefined) ? undoable?.of : undefined,
+    change,
+    flush,
+    discard,
+    convert,
+    undo
   };
 };
