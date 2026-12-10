@@ -51,8 +51,7 @@ export function ReviewPane({
   progress,
   busy,
   isLocked,
-  isEdited,
-  isTyping,
+  isBroken,
   onSetting,
   onDecision,
   onRegion
@@ -68,9 +67,8 @@ export function ReviewPane({
   progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
   busy: string | undefined;
   isLocked: boolean;
-  isEdited: boolean;
-  /** The user is typing in stacktape.yml: the text the server has is a moment behind. */
-  isTyping: boolean;
+  /** The file has a problem: what is shown is the last one that worked, and nothing can be written into it. */
+  isBroken: boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
@@ -104,11 +102,9 @@ export function ReviewPane({
   const picked = selected === undefined ? undefined : entries.find((entry) => entry.name === selected);
   const lockedReason = isLocked
     ? 'Not while stacktape init is disconnected or deploying'
-    : isTyping || busy === 'write'
-      ? 'One moment'
-      : state.configEdit?.typescript !== undefined
-        ? 'Not while stacktape.ts has your edits. Discard them to use the settings'
-        : undefined;
+    : isBroken
+      ? 'Fix the file first'
+      : undefined;
 
   // A resource opened, or put down, starts at its top: beside the picture the panel scrolls itself; under it, the page
   // brings the panel's top into view when the row that opened it was further down.
@@ -214,7 +210,6 @@ export function ReviewPane({
         >
           {picked !== undefined ? (
             <ResourcePanel
-              isEdited={isEdited}
               key={picked.name}
               lockedReason={lockedReason}
               name={picked.name}
@@ -223,6 +218,7 @@ export function ReviewPane({
               pending={pending[picked.name] ?? {}}
               price={price}
               resource={picked.resource}
+              setByCode={state.configEdit?.lockedSettings?.[picked.name] ?? []}
               settings={picked.settings}
               story={stories[picked.name]}
             />
@@ -238,7 +234,6 @@ export function ReviewPane({
               />
               <ProjectSettings
                 busy={busy}
-                isEdited={isEdited}
                 lockedReason={lockedReason}
                 onDecision={onDecision}
                 onRegion={onRegion}
@@ -319,14 +314,12 @@ function Choice({
 function ProjectSettings({
   state,
   busy,
-  isEdited,
   lockedReason,
   onDecision,
   onRegion
 }: {
   state: WizardState;
   busy: string | undefined;
-  isEdited: boolean;
   lockedReason: string | undefined;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
@@ -334,7 +327,8 @@ function ProjectSettings({
   const decisions = (state.facts?.decisions ?? []).filter(
     (decision) => DECISION_COPY[decision.kind] !== undefined && decision.alternatives.length > 1
   );
-  const decisionsOff = lockedReason !== undefined || isEdited || (busy !== undefined && busy !== 'setting');
+  const decisionsOff =
+    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
   return (
     <>
       <OverviewSection title="Project">
@@ -344,7 +338,7 @@ function ProjectSettings({
         >
           <RegionPicker
             hideLabel
-            isDisabled={lockedReason !== undefined || isEdited}
+            isDisabled={lockedReason !== undefined}
             onChange={onRegion}
             value={state.region ?? 'eu-west-1'}
             width={240}
@@ -352,14 +346,7 @@ function ProjectSettings({
         </PlainSettingRow>
       </OverviewSection>
       {decisions.length > 0 && (
-        <OverviewSection
-          note={
-            isEdited
-              ? `These rewrite ${state.configEdit?.typescript === undefined ? 'stacktape.yml' : 'stacktape.ts'}, so they wait while it has your edits.`
-              : undefined
-          }
-          title="Decided for this app"
-        >
+        <OverviewSection title="Decided for this app">
           {decisions.map((decision) => {
             const copy = DECISION_COPY[decision.kind]!;
             const label = copy.label(decision.parameters);

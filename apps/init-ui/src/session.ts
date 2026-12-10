@@ -330,7 +330,27 @@ export type CostLine = {
  * credentials masked. `not-shown` names the file and says why its text is not there.
  */
 /** A hand edit of the configuration, as the CLI holds it (`WizardState['configEdit']` in the CLI). */
-export type ConfigEdit = { yaml: string; typescript?: string; error?: string; errorLine?: number };
+export type ConfigEdit = {
+  yaml: string;
+  typescript?: string;
+  error?: string;
+  errorLine?: number;
+  /** What compiling it says. Absent while the text does not parse, or when this CLI cannot compile. */
+  check?: 'checking' | 'valid' | 'invalid';
+  problems?: ConfigProblem[];
+  /** The last configuration that worked, while this one is not known to. */
+  workingYaml?: string;
+  /** Settings the file's own code decides, by resource. */
+  lockedSettings?: Record<string, string[]>;
+  /** Why the last change asked for outside the text was not made to it. */
+  refused?: string;
+};
+
+/** Something a deploy would refuse, and the line of the edited text it is on. */
+export type ConfigProblem = { message: string; hint?: string; line?: number };
+
+/** What the page asks of the file's text: an edit, the same file in the other format, or the generated one (`null`). */
+export type ConfigTextEdit = { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null;
 
 /** The template the configuration compiles to (`WizardTemplatePreview` in the CLI). */
 export type TemplatePreview =
@@ -401,7 +421,7 @@ export type Session = {
   consoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState>;
   answer: (questionId: string, value: string) => Promise<WizardState>;
   /** Replaces the generated configuration with hand-edited text, or goes back to the generated one with `null`. */
-  setConfigText: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState>;
+  setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
   /** The CloudFormation template the configuration under review compiles to, compiled offline by the CLI. */
   readTemplate: () => Promise<TemplatePreview>;
   /** Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. */

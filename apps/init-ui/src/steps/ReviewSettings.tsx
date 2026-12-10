@@ -276,18 +276,23 @@ function SettingRow({
   setting,
   value,
   price,
-  lockedReason,
+  isLocked,
+  fixedReason,
   onChange
 }: {
   resourceName: string;
   setting: ResourceSetting;
   value: SettingValue;
   price: Price | undefined;
-  lockedReason: string | undefined;
+  /** Nothing can be changed right now; the panel's head says why. */
+  isLocked: boolean;
+  /** Why this one cannot be changed. */
+  fixedReason: string | undefined;
   onChange: (value: SettingValue) => void;
 }) {
-  const reason = setting.disabledReason ?? lockedReason;
-  const props: ControlProps = { resourceName, setting, value, price, disabled: reason !== undefined, onChange };
+  const reason = setting.disabledReason ?? fixedReason;
+  const disabled = isLocked || reason !== undefined;
+  const props: ControlProps = { resourceName, setting, value, price, disabled, onChange };
   const wide = setting.control === 'size' || setting.control === 'domain';
   return (
     <div className="rv-setting" data-control={setting.control} data-wide={wide ? 'true' : undefined}>
@@ -374,8 +379,8 @@ export type ResourcePanelProps = {
   price: Price | undefined;
   /** Why nothing can be changed right now (disconnected, deploying), if so. */
   lockedReason: string | undefined;
-  /** stacktape.yml has the user's edits: settings write into them, but a change that recomposes the file waits. */
-  isEdited: boolean;
+  /** Settings the user's own code in stacktape.ts decides. */
+  setByCode: readonly string[];
   /** Values just picked, shown until the file says them. */
   pending: Readonly<Record<string, SettingValue>>;
   onSetting: (setting: string, value: SettingValue) => void;
@@ -394,7 +399,7 @@ export function ResourcePanel({
   settings,
   price,
   lockedReason,
-  isEdited,
+  setByCode,
   pending,
   onSetting,
   onBack
@@ -405,19 +410,16 @@ export function ResourcePanel({
   const memory = settings.find((setting) => setting.id === 'memory')?.value;
   const service = awsServiceOf(resource);
   const lines = costLinesOf(price, name);
-  const reasonFor = (setting: ResourceSetting) =>
-    lockedReason ??
-    (isEdited && setting.preference !== undefined
-      ? 'Not while stacktape.yml has your edits: it adds or removes resources'
-      : undefined);
-
   return (
     <div className="rv-resource">
       <header className="rv-resource-head">
-        <button className="rv-back" onClick={onBack} type="button">
-          <BiChevronLeft aria-hidden size={18} />
-          All resources
-        </button>
+        <div className="rv-resource-nav">
+          <button className="rv-back" onClick={onBack} type="button">
+            <BiChevronLeft aria-hidden size={18} />
+            All resources
+          </button>
+          {lockedReason !== undefined && <p className="rv-locked">{lockedReason}</p>}
+        </div>
         <div className="rv-resource-title">
           <ResourceTile type={resource.type} />
           <h2 className="rv-resource-name">{story?.plainName ?? name}</h2>
@@ -449,7 +451,8 @@ export function ResourcePanel({
             {inGroup.map((setting) => (
               <SettingRow
                 key={setting.id}
-                lockedReason={reasonFor(setting)}
+                fixedReason={setByCode.includes(setting.id) ? 'Your code sets this' : undefined}
+                isLocked={lockedReason !== undefined}
                 onChange={(value) => onSetting(setting.id, value)}
                 price={price}
                 resourceName={name}

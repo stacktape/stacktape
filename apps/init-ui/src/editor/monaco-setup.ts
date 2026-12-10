@@ -81,6 +81,10 @@ monaco.editor.defineTheme('stacktape-wizard', {
     'editorIndentGuide.background1': cssColor('--ws-code-guide', '#262e2e'),
     'editorHoverWidget.background': cssColor('--ws-code-popup', '#222929'),
     'editorHoverWidget.border': cssColor('--ws-code-popup-border', '#384242'),
+    // The bubble that says why a read-only file takes no typing.
+    'inputValidation.infoBackground': cssColor('--ws-code-popup', '#222929'),
+    'inputValidation.infoForeground': cssColor('--ws-code-text', '#d4d9d9'),
+    'inputValidation.infoBorder': cssColor('--ws-code-popup-border', '#384242'),
     'editorSuggestWidget.background': cssColor('--ws-code-popup', '#222929'),
     'editorSuggestWidget.border': cssColor('--ws-code-popup-border', '#384242'),
     'editorSuggestWidget.selectedBackground': cssColor('--ws-code-popup-selected', '#2b3a3a'),

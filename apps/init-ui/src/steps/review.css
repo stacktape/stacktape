@@ -631,11 +631,29 @@
     padding: 12px var(--rv-row-x) 12px;
   }
 
+  .rv-resource-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  /* Why nothing here can be changed right now, said once. */
+  .rv-locked {
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: right;
+  }
+
   .rv-back {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 2px;
-    margin: 0 -6px 10px;
+    margin: 0 -6px;
     padding: 4px 8px 4px 2px;
     border: 0;
     border-radius: 6px;
