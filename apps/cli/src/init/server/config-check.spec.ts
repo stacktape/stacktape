@@ -36,11 +36,11 @@ describe('the problems a compile finds in an edited file', () => {
       '• `/`: Invalid value `"no"` at `.resources.app.properties.environment[0].name`'
     ].join('\n');
     expect(await configProblems(error, { yaml: YAML })).toEqual([
-      { message: 'region cannot be "eu-nowhere-1".', line: 1 },
-      { message: 'relational-databse is not a resource type.', hint: 'Did you mean "relational-database"?', line: 4 },
-      { message: "instanceSiz isn't a Stacktape property.", hint: 'Did you mean instanceSize?', line: 10 },
-      { message: 'Add required property appDirectory.', line: 13 },
-      { message: 'name cannot be "no".', line: 17 }
+      { message: `region can't be "eu-nowhere-1".`, line: 1 },
+      { message: "relational-databse isn't a resource type.", hint: 'Did you mean "relational-database"?', line: 4 },
+      { message: "instanceSiz isn't a valid property here.", hint: 'Did you mean instanceSize?', line: 10 },
+      { message: 'appDirectory is required.', line: 13 },
+      { message: `name can't be "no".`, line: 17 }
     ]);
   });
 
@@ -50,7 +50,7 @@ describe('the problems a compile finds in an edited file', () => {
         'Referenced resource with name `mainDatabse` could not be resolved in the config (referenced from `app`).',
         { yaml: YAML }
       )
-    ).toEqual([{ message: 'There is no resource called mainDatabse.', line: 15 }]);
+    ).toEqual([{ message: "There's no resource named mainDatabse.", line: 15 }]);
     expect(
       await configProblems('Unknown directive `Secrt`. Only built-in and registered custom directives can be used.', {
         yaml: YAML
@@ -72,8 +72,26 @@ export default defineConfig({ projectName: 'a', region: 'eu-nowhere-1' }, () => 
     const error =
       'The configuration is invalid.\n\n• `.region`: Invalid value `"eu-nowhere-1"`\n\nResource `app` is invalid:\n• `.properties.appDirectory`: Expected string';
     expect(await configProblems(error, { yaml: '', typescript })).toEqual([
-      { message: 'region cannot be "eu-nowhere-1".', line: 3 },
+      { message: `region can't be "eu-nowhere-1".`, line: 3 },
       { message: 'Expected string', line: 5 }
+    ]);
+  });
+
+  it('says what the schema says about a value or a part of a resource, without the path', async () => {
+    const error = [
+      'Resource `app` is invalid:',
+      '• `.properties.appDirectory`: Expected `string`, received `number` (4)',
+      '• `.properties.connectTo`: Expected `array`, received `string` at `.resources.app.properties.connectTo`',
+      '• `/`: Unknown property `nme` at `.resources.app.properties.environment[0]`',
+      '• `/`: Invalid type `"postgre"` at `.resources.mainDatabase.properties.engine`',
+      '• `/`: Invalid configuration at `.resources.app.properties.environment`'
+    ].join('\n');
+    expect(await configProblems(error, { yaml: YAML })).toEqual([
+      { message: '4 must be of type string, not number.', line: 13 },
+      { message: 'This value must be of type array, not string.', line: 14 },
+      { message: "nme isn't a valid property here.", line: 17 },
+      { message: `"postgre" isn't a valid type here.`, line: 7 },
+      { message: "This part of the file isn't valid.", line: 16 }
     ]);
   });
 

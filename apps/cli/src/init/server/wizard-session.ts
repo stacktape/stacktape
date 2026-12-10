@@ -1212,7 +1212,7 @@ export const startWizardSession = async ({
       text === undefined ? undefined : await readEdit(isTypescript ? { typescript: text } : { yaml: text });
     if (count !== configEditCount || deploymentInFlight()) return false;
     if (merged === undefined || merged.error !== undefined) {
-      refuse("Couldn't apply this without overwriting your edits. Change it in the file.");
+      refuse("Couldn't apply this without overwriting your edits. Edit it in the file.");
       return false;
     }
     untweaked = without;
@@ -1273,7 +1273,7 @@ export const startWizardSession = async ({
     const isExact =
       next !== undefined && next.error === undefined && isSameConfig(resourcesOfText(next.yaml), expected);
     if (isExact) takeEdit(next, { isTrusted: edit.check !== 'checking' });
-    else refuse("Couldn't update this because your code computes it. Change it in the file.");
+    else refuse("Couldn't update this because your code computes it. Edit it in the file.");
   };
 
   /** A region written into an edited file. */
@@ -1291,7 +1291,7 @@ export const startWizardSession = async ({
         : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
     if (count !== configEditCount) return;
     if (next === undefined || next.error !== undefined || regionOfText(next.yaml) !== region) {
-      refuse("Couldn't set the region because your code computes it. Change it in the file.");
+      refuse("Couldn't set the region automatically. Edit it in the file instead.");
       return;
     }
     takeEdit(next, { isTrusted: edit.check !== 'checking' });
@@ -2264,7 +2264,7 @@ export const startWizardSession = async ({
               if (edit?.error !== undefined) {
                 return Promise.resolve({
                   status: 'unavailable',
-                  detail: 'Fix the config error to preview the template.'
+                  detail: 'The file has an error. Fix it to compile.'
                 });
               }
               const yaml = edit?.yaml ?? configText?.yaml;
@@ -2602,12 +2602,13 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
     const parsed = parseYaml(yaml) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {
-        error: yaml.trim() === '' ? 'The file is empty. Undo or discard edits.' : 'Add a resources section to the file.'
+        error:
+          yaml.trim() === '' ? 'The file is empty. Undo or use Discard edits.' : 'Add a resources section to the file.'
       };
     }
     return {};
   } catch (error) {
-    const message = error instanceof Error ? error.message.split('\n')[0]! : 'The YAML does not parse.';
+    const message = error instanceof Error ? error.message.split('\n')[0]! : "Couldn't parse this YAML.";
     const line = error instanceof YAMLParseError ? error.linePos?.[0].line : undefined;
     return {
       // The line is said once, by the page.

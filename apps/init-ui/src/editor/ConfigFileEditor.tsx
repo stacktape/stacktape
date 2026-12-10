@@ -436,7 +436,7 @@ export default function ConfigFileEditor({
             <Spinner /> Loading Stacktape types…
           </>
         ) : (
-          "Couldn't load Stacktape types. Reload the page to try again."
+          "Couldn't load Stacktape types. Reload the page. Your config won't be lost."
         )}
       </div>
     );

@@ -40,15 +40,15 @@ export const plainMessage = (message: string, written: string): string => {
     const options = allowed[1]!.split(/,\s*/).map(unquoted);
     const value = unquoted(written);
     const meant = closest(value, options);
-    if (meant !== undefined) return `${value} is not allowed here. Did you mean ${meant}?`;
+    if (meant !== undefined) return `${value} isn't allowed here. Did you mean ${meant}?`;
     return options.length <= 6
-      ? `${value === '' ? 'This' : value} is not allowed here. Use ${options.join(', ')}.`
-      : `${value === '' ? 'This' : value} is not allowed here. Ctrl+Space lists what is.`;
+      ? `${value === '' ? 'This' : value} isn't allowed here. Use one of: ${options.join(', ')}.`
+      : `${value === '' ? 'This' : value} isn't allowed here. Press Ctrl+Space to see valid values.`;
   }
   const missing = /^Missing property "([^"]+)"\.$/.exec(message);
-  if (missing !== null) return `Add required property ${missing[1]}.`;
+  if (missing !== null) return `${missing[1]} is required.`;
   const unknown = /^Property (\S+) is not allowed\.$/.exec(message);
-  if (unknown !== null) return `${unknown[1]} isn't a Stacktape property.`;
+  if (unknown !== null) return `${unknown[1]} isn't a valid property here.`;
   return message.split('\n')[0]!;
 };
 
@@ -73,12 +73,10 @@ export const shownProblems = (
     .toSorted(byLine);
   if (isUnreadable) return blocking;
   const lines = new Set(refused.map((problem) => problem.line));
-  // "Add required property instanceSize" says again what "instanceSizee … Did you mean instanceSize?" just did.
+  // "instanceSize is required" says again what "instanceSizee … Did you mean instanceSize?" just did.
   const meant = new Set(refused.flatMap((problem) => /^Did you mean (\S+)\?$/.exec(problem.hint ?? '')?.[1] ?? []));
   const others = inEditor
-    .filter(
-      ({ line, message }) => !lines.has(line) && !meant.has(/^Add required property (\S+)\.$/.exec(message)?.[1] ?? '')
-    )
+    .filter(({ line, message }) => !lines.has(line) && !meant.has(/^(\S+) is required\.$/.exec(message)?.[1] ?? ''))
     .map(({ line, message, isError }) => ({ line, message, isBlocking: isBlocked && isError }))
     .toSorted(byLine);
   return [...blocking, ...others];
