@@ -83,6 +83,24 @@ describe('resource settings', () => {
     expect(valid(RESOURCES)).toBeUndefined();
   });
 
+  it('shows delete protection as the file has it: off, production stages only, or every stage', () => {
+    const database = RESOURCES.mainDatabase!;
+    const read = (deletionProtection: unknown) =>
+      settingsForResource({ ...database, properties: { ...database.properties, deletionProtection } }, context).find(
+        (setting) => setting.id === 'deletionProtection'
+      )?.value;
+    // The composition writes `production`: a switch would have shown it as off.
+    expect([read('production'), read(true), read(false), read(undefined)]).toEqual([
+      'production',
+      'always',
+      'off',
+      'off'
+    ]);
+    const written = (value: string) =>
+      applySetting(database, { setting: 'deletionProtection', value }, context)?.deletionProtection;
+    expect([written('production'), written('always'), written('off')]).toEqual(['production', true, undefined]);
+  });
+
   it('write only configuration the Stacktape schema accepts, for every option of every setting', () => {
     const rejected: string[] = [];
     for (const [name, resource] of Object.entries(RESOURCES)) {

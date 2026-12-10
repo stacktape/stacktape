@@ -761,6 +761,7 @@ export function Workspace({
           {phase === 'review' && (
             <ReviewPane
               busy={busy}
+              isBroken={isBlocked}
               isLocked={isLocked}
               onDecision={(id, value) => {
                 draft.flush();
@@ -775,7 +776,6 @@ export function Workspace({
                 onSetting(change);
               }}
               onSelect={select}
-              outdated={isBlocked}
               progress={nodeProgress}
               resources={resources}
               selected={selected}

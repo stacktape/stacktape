@@ -133,7 +133,10 @@ describe('the money on the Review step', () => {
 
   it('turns "+ usage" into numbers at a few traffic levels', () => {
     expect(perMillionRequests(price.lines!.app!, 1024)).toBeCloseTo(1.867, 3);
-    const examples = trafficExamples(price, [{ name: 'mainDatabase' }, { name: 'app', memoryMb: 1024 }])!;
+    const resources = [{ name: 'mainDatabase' }, { name: 'app', memoryMb: 1024 }];
+    // From the total the page states: with two secrets it is $33.30, not the resources' $33.
+    expect(trafficExamples(price, resources, { fixed: 33.3, levels: [1_000_000] })![0]!.total).toBeCloseTo(36.17, 2);
+    const examples = trafficExamples(price, resources)!;
     expect(examples.map((example) => [requestCount(example.requests), money(example.total)])).toEqual([
       ['100K', '$33'],
       ['1M', '$36'],
@@ -179,6 +182,9 @@ describe('the estimate every screen states', () => {
     expect(estimate.secrets).toEqual({ count: 2, monthly: 0.8, text: '$0.80/mo' });
     expect(estimate.total).toBeCloseTo(33.8, 5);
     expect(estimate.totalText).toBe('$34');
+    // From a dollar up the secrets' row is in whole dollars, and the total is the rows as they are shown: $33 + $2.
+    const four = estimateOf(state({}, `${yaml}\nA: $Secret('a')\nB: $Secret('b')`))!;
+    expect([four.secrets?.text, four.total, four.totalText]).toEqual(['$2/mo', 35, '$35']);
   });
 
   it('is a lower bound, and says so, when the file has a resource without a price', () => {
@@ -199,14 +205,13 @@ describe('what a resource is, for people who know AWS', () => {
       },
       { id: 'storage', control: 'choice', value: 20, options: [{ value: 20, label: '20 GB' }] }
     ];
-    expect(resourceFacts({ type: 'relational-database', properties: {} }, size)).toBe(
-      't4g.micro · 20 GB · public address'
-    );
+    expect(resourceFacts({ type: 'relational-database', properties: {} }, size)).toBe('t4g.micro · 20 GB · public');
     expect(
       resourceFacts({ type: 'relational-database', properties: { accessibility: { accessibilityMode: 'vpc' } } }, size)
     ).toBe('t4g.micro · 20 GB · private');
     expect(resourceFacts({ type: 'nextjs-web', properties: {} }, [])).toBe('Lambda · CloudFront · S3');
-    expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toStartWith('Reaches the private database');
+    // Its name says what the access server is for; the line under it is what the money buys, like every other row.
+    expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toBe('Amazon EC2');
     expect(resourceFacts({ type: 'relational-databse', properties: {} }, [])).toBe('Not a Stacktape resource type');
   });
 

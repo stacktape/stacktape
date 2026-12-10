@@ -224,7 +224,14 @@ export const perMillionRequests = (lines: readonly CostLine[], memoryMb: number)
 export const trafficExamples = (
   price: Price | undefined,
   resources: ReadonlyArray<{ name: string; memoryMb?: number }>,
-  levels: readonly number[] = [100_000, 1_000_000, 10_000_000]
+  {
+    levels = [100_000, 1_000_000, 10_000_000],
+    fixed: stated
+  }: {
+    levels?: readonly number[];
+    /** The fixed amount the page states as its total (with the secrets), so the examples start from that number. */
+    fixed?: number | undefined;
+  } = {}
 ): Array<{ requests: number; total: number }> | undefined => {
   if (price?.flatMonthly === undefined) return undefined;
   let perMillion = 0;
@@ -242,7 +249,7 @@ export const trafficExamples = (
     }
   }
   if (perMillion === 0) return undefined;
-  const fixed = monthlyTotal(price) ?? price.flatMonthly;
+  const fixed = stated ?? monthlyTotal(price) ?? price.flatMonthly;
   return levels.map((requests) => ({ requests, total: fixed + (perMillion * requests) / 1_000_000 }));
 };
 
@@ -283,12 +290,16 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
   const price = state.composition?.price;
   const resources = monthlyTotal(price);
   if (price === undefined || resources === undefined) return undefined;
-  const names = resourceNames ?? Object.keys(state.composition?.resources ?? {});
+  // Without the caller's list: what the composition has and what the estimator was asked to price (a hand-edited file).
+  const names = resourceNames ?? [
+    ...new Set([...Object.keys(state.composition?.resources ?? {}), ...Object.keys(price.byResource)])
+  ];
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
   const count = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml).length;
   const secretsMonthly = count * SECRET_MONTHLY;
-  const total = resources + secretsMonthly;
+  // The secrets' row shows its amount rounded like any other row: the total is made of what the rows show.
+  const total = resources + shownAmount(secretsMonthly);
   return {
     total,
     totalText: `${unpriced.length > 0 ? 'From ' : ''}${money(total)}`,
