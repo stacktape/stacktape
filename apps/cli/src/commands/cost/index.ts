@@ -78,6 +78,7 @@ const readConsoleStageTypes = async (): Promise<{
   try {
     await stacktapeTrpcApiManager.init({ apiKey: globalStateManager.apiKey });
     const data = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
+    globalStateManager.setCurrentUserAndOrgData(data);
     return {
       organizationId: data.organization.id,
       stageTypesOf: (projectName, awsAccountId) => consoleStageTypesFor({ data, projectName, awsAccountId })

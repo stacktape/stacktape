@@ -13,7 +13,8 @@ export const ANALYTICS_EVENTS = {
   apiKeyCreated: 'api_key_created',
   organizationCreated: 'organization_created',
   stackDeploymentStarted: 'stack_deployment_started',
-  initCompleted: 'init_completed'
+  initCompleted: 'init_completed',
+  cliConsoleHintShown: 'cli_console_hint_shown'
 } as const;
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
@@ -44,6 +45,7 @@ export type MarketingAnalyticsEventMap = {
 };
 
 export type ProductAnalyticsEventMap = {
+  /** Without an account, only the fields in the CLI's `telemetry-allowlist.ts` are sent. */
   [ANALYTICS_EVENTS.cliCommandCompleted]: {
     command: string;
     args_keys: string[] | null;
@@ -70,6 +72,10 @@ export type ProductAnalyticsEventMap = {
     timezone?: string;
     platform: string;
     invocation_id: string;
+    /** `deploy` and `dev`: the resource types in the config, such as `web-service`, when it was loaded. */
+    resource_types?: string[];
+    /** `deploy` and `dev`: how many resources the config has, when it was loaded. */
+    resource_count?: number;
     $groups?: { organization: string };
   };
   [ANALYTICS_EVENTS.stackOperationCompleted]: {
@@ -157,5 +163,14 @@ export type ProductAnalyticsEventMap = {
     verification_skipped_services?: number;
     /** The offered agent was not run because the scan left nothing material open. */
     agent_skipped?: boolean;
+    invocation_id?: string;
+    /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
+    internal?: boolean;
+  };
+  /** The CLI printed a one-line suggestion of the Console to a user without an account. */
+  [ANALYTICS_EVENTS.cliConsoleHintShown]: {
+    hint: 'first_deploy' | 'stack_lock_of_another_machine';
+    /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
+    internal?: boolean;
   };
 };

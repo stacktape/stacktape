@@ -17765,14 +17765,15 @@ Yes. Use [`stacktape diff`](/cli/diff) to see the CloudFormation change set with
 
 ### What does the CLI send to Stacktape?
 
-Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, time zone, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
+Without an account, the CLI sends only anonymous usage data: for example the command name, how long it took, whether it succeeded, the types of resources you deploy, the CLI version, your operating system and a random installation ID. It never sends names, configuration or error messages. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
-- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label.
+- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label. For `deploy` and `dev`, it sends the types of resources in your config, such as `web-service`, and how many there are.
+- **When `stacktape init` ends:** the [same outcome statistics](/getting-started/open-source-cli#telemetry) as without an account.
 - **When a command fails:** the error code, its category and, for errors about AWS, your stack or the CLI itself, the error message you saw, masked as described below. Messages of errors in your configuration, code, hooks or builds are not sent, because they quote your files and command output. This tells us what went wrong, not only that something did.
 - **When the CLI crashes:** the error type, message and stack trace, the command, the names of the options you used, your operating system, CPU architecture and where it ran. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
-- **Identity:** a random ID of your machine. After `stacktape login`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user.
+- **Identity:** a random ID of your machine. After you sign in, for example with `stacktape login` or `stacktape connect`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user. Outside CI, the anonymous data this machine sent before you signed in is linked to your user too.
 
 Before an error message or a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU. With or without an account, PostHog adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
@@ -18104,18 +18105,34 @@ A hint never opens a browser or asks a question. It appears only in an interacti
 
 ## Telemetry
 
-Without an account, the CLI sends anonymous usage data, so we can see which commands fail and fix them. The first time you run the CLI, it tells you what it sends and how to turn it off, before it sends anything.
+Without an account, the CLI sends anonymous usage data, so we can see which commands fail and where people get stuck. The first time you run the CLI, it tells you what it sends and how to turn it off, before it sends anything. If a new version sends more, the CLI tells you again first.
 
-It sends only these fields:
+After every command, it sends only these fields:
 
 - the command name
-- whether the command succeeded, and the error code or class if it failed
-- the CLI version, operating system and CPU architecture
+- how long the command took
+- whether the command succeeded, and the error code and category if it failed
+- for `deploy` and `dev`, the types of resources in your config, such as `web-service` or `function`, and how many resources there are
+- the CLI version, the kind of build it is, operating system and CPU architecture
 - your time zone, such as `Europe/Prague`
-- whether it runs in CI
-- a random installation ID
+- whether it runs in a terminal and whether it runs in CI
+- which coding agent started it, such as `claude-code`, and which hosted workspace it runs in, such as `codespaces`
+- a random installation ID and a random ID of the run
+- whether it runs on one of Stacktape's own machines
 
-It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages.
+When `stacktape init` ends, it also sends how the session went:
+
+- how far it got, such as whether the config was written or the deploy worked, and the error code of a failed deploy
+- the types of frameworks, dependencies, existing deployment tools and resources it found or suggested, such as `express` or `postgres`
+- how many services, decisions, open questions and changed answers there were
+- the options you chose: coding agent, capacity, availability, data protection and database access
+- how long the analysis and the deploy took, and whether repairs and the local try-out worked
+
+When the CLI prints a hint about the Console, it sends which hint it was.
+
+It never sends project, stack, stage, resource or AWS account names or IDs, file paths, configuration contents, or error messages.
+
+The data is anonymous until you sign in. If you later run `stacktape login` or `stacktape connect` on the same machine, the data this installation sent before is linked to your Stacktape user.
 
 Our analytics service, [PostHog](https://posthog.com), adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
