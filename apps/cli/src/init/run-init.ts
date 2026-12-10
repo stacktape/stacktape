@@ -54,6 +54,7 @@ import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
 import { reportInitTelemetry } from './telemetry';
 import {
+  agentStepLine,
   deployedLines,
   deployFailedLines,
   deployingLine,
@@ -316,7 +317,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const projectName = options.projectName ?? (await projectNameFor(repositoryRoot));
   // The printed commands work where the person typed this one.
-  const directory = relative(process.cwd(), repositoryRoot);
+  const relativeRoot = relative(process.cwd(), repositoryRoot);
+  const directory = relativeRoot.startsWith('..') ? repositoryRoot : relativeRoot;
   const directoryOption = directory === '' ? {} : { directory };
   const say = options.onOutput ?? (() => {});
   const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
@@ -356,8 +358,6 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     }
   }
 
-  const timeline: Array<{ kind: string; label: string }> = [];
-
   /** The runner for one chosen agent, or none at all — probes only, which is a valid choice. */
   const runnerFor = (chosen: DetectedAgent | undefined, model: string | undefined): AgentRunner | undefined =>
     chosen === undefined
@@ -386,12 +386,10 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
 
   if (presentation === 'terminal') {
     const result = await runMission(runnerFor(agent, undefined), (event) => {
-      const entry = toTimelineEntry(event);
-      if (entry === undefined) return;
-      timeline.push(entry);
-      say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
+      const step = event.type === 'tool-call' ? agentStepLine(event) : undefined;
+      if (step !== undefined) say(step);
     });
-    if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
+    if (result.agentSkipped === true) say(AGENT_SKIPPED_NOTE);
     if (Object.keys(result.composition.config.resources).length === 0) {
       // Nothing is written: a file without resources would be taken for the user's own configuration on the next run.
       sayAll(describeResult({ ...result, composition: { ...result.composition, gaps: [] } }, { cli: cliCommand() }));
@@ -530,7 +528,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
-    timeline,
+    timeline: [],
     start: async (choice, onProgress) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
