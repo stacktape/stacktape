@@ -613,7 +613,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
       await replaceAll(
         page,
         (text) =>
-          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      engine:\n        type: redis\n        properties:\n          instanceSize: cache.t4g.micro\n  resizeImages:\n    type: function\n    properties:\n      packaging:\n        type: stacktape-lambda-buildpack\n        properties:\n          entryfilePath: src/resize.ts\n`
+          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      engine:\n        type: redis\n        properties:\n          instanceSize: cache.t4g.micro\n  resizeImages:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/resize.ts\n`
       );
       await pause(page, 3500);
       await showPicture(page);
@@ -1160,7 +1160,7 @@ flow('Prices unavailable', { ...SAAS, price: false }, async (context) => {
   const { page, shoot } = context;
   await shoot({
     title: 'Review without prices',
-    note: 'Their machine cannot reach the price service (offline, or a blocked network).',
+    note: 'Stacktape could not estimate any price for this project (prices ship with the CLI, so this is rare).',
     reach: async () => {
       await reviewOf(context)();
       await page.getByText('Price unavailable offline').first().waitFor({ timeout: 20_000 });

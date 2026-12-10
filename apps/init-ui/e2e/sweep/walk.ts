@@ -15,21 +15,15 @@ export const closeOverlay = async (page: Page) => {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 };
 
-/** Opens the tooltip of what is under the pointer, or under the finger on a phone. */
+/**
+ * Opens the tooltip of what is under the pointer. On a phone, as a tap on an iPhone does it: the page hears the pointer
+ * arrive, and the button does not take focus. (A tap in Android's Chrome focuses it, and the tooltip then stays shut:
+ * `showsForThisFocus` in ui-react's Tooltip. Tapping here would photograph nothing.)
+ */
 export const openTooltip = async (page: Page, target: Locator) => {
   await target.scrollIntoViewIfNeeded();
-  const point = () => (isPhone(page) ? target.tap() : target.hover());
-  await point();
-  const shown = tooltip(page).first();
-  try {
-    await shown.waitFor({ timeout: 2500 });
-  } catch {
-    // The page was still scrolling under the finger. Once more, from nothing pointed at.
-    await page.mouse.move(2, 2);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await point();
-    await shown.waitFor({ timeout: 2500 });
-  }
+  await (isPhone(page) ? target.dispatchEvent('mouseenter') : target.hover());
+  await tooltip(page).first().waitFor({ timeout: 4000 });
 };
 
 /** Opens a ui-react select and waits for its options. */
