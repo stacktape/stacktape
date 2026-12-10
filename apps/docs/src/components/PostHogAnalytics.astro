@@ -1,7 +1,7 @@
 <script>
 import { trackCtaClicks } from '@stacktape/analytics/marketing';
   import { getPublicSitePostHog } from '@stacktape/analytics/posthog';
-  import { getCookielessPostHogConfig } from '@stacktape/analytics/web';
+  import { getPublicSitePostHogConfig } from '@stacktape/analytics/web';
   import posthog from 'posthog-js';
   import { trackMarketingAnalyticsEvent } from '@/utils/analytics';
 
@@ -24,7 +24,7 @@ import { trackCtaClicks } from '@stacktape/analytics/marketing';
     window.stacktapePostHogInitialized = true;
     posthog.init(
       settings.token,
-      getCookielessPostHogConfig({
+      getPublicSitePostHogConfig({
         apiHost: settings.apiHost,
         app: 'docs',
         capturePageview: 'history_change',
