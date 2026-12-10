@@ -4,6 +4,7 @@ import './monaco-lean';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import TsLanguageWorker from 'monaco-editor/language/typescript/ts.worker?worker';
+import { monacoSurfaceColors } from '@stacktape/ui-react/monaco-editor';
 import { configureStacktapeMonacoYaml } from '@stacktape/ui-react/monaco-yaml';
 import YamlWorker from './yaml-worker?worker';
 
@@ -71,12 +72,10 @@ monaco.editor.defineTheme('stacktape-wizard', {
     { token: 'delimiter.ts', foreground: token('--ws-code-punctuation', '#8a9696') }
   ],
   colors: {
-    'editor.background': cssColor('--ws-code-bg', '#171c1c'),
     'editor.foreground': cssColor('--ws-code-text', '#d4d9d9'),
     'editor.lineHighlightBackground': cssColor('--ws-code-line-active', '#1f2626'),
     'editorLineNumber.foreground': cssColor('--ws-code-line-number', '#4d5858'),
     'editorLineNumber.activeForeground': cssColor('--ws-code-line-number-active', '#9aa4a4'),
-    'editorGutter.background': cssColor('--ws-code-bg', '#171c1c'),
     'editor.selectionBackground': cssColor('--ws-code-selection', '#36bebe40'),
     'editorIndentGuide.background1': cssColor('--ws-code-guide', '#262e2e'),
     'editorHoverWidget.background': cssColor('--ws-code-popup', '#222929'),
@@ -89,7 +88,6 @@ monaco.editor.defineTheme('stacktape-wizard', {
     'editorSuggestWidget.border': cssColor('--ws-code-popup-border', '#384242'),
     'editorSuggestWidget.selectedBackground': cssColor('--ws-code-popup-selected', '#2b3a3a'),
     'editorSuggestWidget.highlightForeground': cssColor('--ws-code-key', '#7fd3d3'),
-    'editorStickyScroll.background': cssColor('--ws-code-bg', '#171c1c'),
     'editorStickyScrollHover.background': cssColor('--ws-code-line-active', '#1f2626'),
     'editorStickyScroll.shadow': '#00000066',
     'editorLink.activeForeground': cssColor('--ws-code-key', '#7fd3d3'),
@@ -109,7 +107,7 @@ monaco.editor.defineTheme('stacktape-wizard', {
     'editorBracketMatch.border': '#ffffff30',
     'editorGutter.foldingControlForeground': cssColor('--ws-code-line-number', '#4d5858'),
     'scrollbarSlider.background': cssColor('--ws-code-scrollbar', '#ffffff14'),
-    'minimap.background': cssColor('--ws-code-bg', '#171c1c')
+    ...monacoSurfaceColors(cssColor('--ws-code-bg', '#171c1c'))
   }
 });
 
