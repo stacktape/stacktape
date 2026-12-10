@@ -241,6 +241,8 @@ export type WizardState = {
         stackStatus: string;
         createdAt?: string;
         updatedAt?: string;
+        /** The resources the stack runs now, by name. Absent when the stack does not say. */
+        resources?: Array<{ name: string; type: string }>;
       }
     | {
         status: 'blocked';
@@ -259,12 +261,29 @@ export type WizardState = {
    * its text, with `yaml` the configuration it evaluated to last. `error` says why the text does not parse or run.
    */
   configEdit?: ConfigEdit;
-  /** Secrets set from this page, and whether the user said the others already exist. Absent: setting is unavailable. */
-  secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
+  /**
+   * The secrets that exist where the deploy goes (found in AWS, or saved from this page), and whether the user said
+   * the others do too. `lookup`: whether AWS was asked; `unavailable` when these credentials may not list secrets.
+   * `failures`: what AWS said about each one that could not be saved. Absent: saving from the page is unavailable.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
+  };
+  /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
   /** Saving pasted AWS keys as a profile on this machine. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
-  /** Secrets removed from the configuration on the Deploy step, by name, until they are put back. */
+  /**
+   * Secrets left out of the configuration, by name, until they are put back: ones the app looks fine without, and ones
+   * the user removed. `dismissedVariables` is the variable the app reads each as.
+   */
   dismissedSecrets?: string[];
+  dismissedVariables?: Record<string, string>;
   /** Folders below the project that look like apps, offered when nothing was found here. */
   nearbyApps?: string[];
   /** What each of `nearbyApps` is written in, by folder, when its files say ("Node.js", "Go"). */
@@ -419,10 +438,17 @@ export type Session = {
   setConfigText: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState>;
   /** The CloudFormation template the configuration under review compiles to, compiled offline by the CLI. */
   readTemplate: () => Promise<TemplatePreview>;
-  /** Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. */
-  setSecret: (name: string, value: string) => Promise<WizardState>;
-  /** The secrets the configuration reads already exist. */
-  confirmSecrets: () => Promise<WizardState>;
+  /**
+   * Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. One that
+   * already exists is kept unless `replace`.
+   */
+  setSecret: (name: string, value: string, replace: boolean) => Promise<WizardState>;
+  /** The user says the secrets the configuration reads already exist, or takes that back. */
+  confirmSecrets: (confirmed: boolean) => Promise<WizardState>;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  checkSecrets: () => Promise<WizardState>;
+  /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
+  signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
@@ -642,8 +668,8 @@ export const connect = async (): Promise<Session> => {
       publish((await changed.json()) as WizardState);
       return current;
     },
-    setSecret: async (name, value) => {
-      const saved = await post('/api/secret', { name, value });
+    setSecret: async (name, value, replace) => {
+      const saved = await post('/api/secret', { name, value, replace });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(problem.error ?? 'The secret could not be saved.');
@@ -651,10 +677,22 @@ export const connect = async (): Promise<Session> => {
       publish((await saved.json()) as WizardState);
       return current;
     },
-    confirmSecrets: async () => {
-      const confirmed = await post('/api/secrets/confirm', {});
+    confirmSecrets: async (areThere) => {
+      const confirmed = await post('/api/secrets/confirm', { confirmed: areThere });
       if (!confirmed.ok) throw new SessionError('Could not record that.');
       publish((await confirmed.json()) as WizardState);
+      return current;
+    },
+    checkSecrets: async () => {
+      const checked = await post('/api/secrets/check', {});
+      if (!checked.ok) throw new SessionError('AWS could not be asked.');
+      publish((await checked.json()) as WizardState);
+      return current;
+    },
+    signInToAws: async (action) => {
+      const started = await post(`/api/aws-sign-in/${action}`, {});
+      if (!started.ok) throw new SessionError('The AWS sign-in could not be started.');
+      publish((await started.json()) as WizardState);
       return current;
     },
     saveAwsKeys: async (accessKeyId, secretAccessKey) => {

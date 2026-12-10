@@ -17,6 +17,11 @@ import { composeConfig, type CompositionResult } from '@stacktape/config-inferen
 import versionJson from '@generated/db-engine-versions/versions.json' with { type: 'json' };
 import { engineReleaseLines } from '@stacktape/config-inference/compose/engine-versions';
 import {
+  migrationRunnerOf,
+  recommendedMigrationTiming,
+  secretsToLeaveOut
+} from '@stacktape/config-inference/compose/first-deploy';
+import {
   applyWrites,
   settingsForResource,
   settingWrites,
@@ -40,6 +45,7 @@ import { summariseFailure, type DeployFailure } from '../deploy/failure';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
 import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
+import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from '../pricing';
 import { renderTypeScript, renderYaml } from '../write-config';
@@ -49,7 +55,11 @@ import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
 import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
-import { requiredSecretVariables } from '@stacktape/config-inference/compose/required-secrets';
+import {
+  requiredSecrets,
+  requiredSecretUses,
+  requiredSecretVariables
+} from '@stacktape/config-inference/compose/required-secrets';
 import {
   startWizardServer,
   type WizardAgentOption,
@@ -207,7 +217,10 @@ export const startWizardSession = async ({
   watchStatic,
   configSchemaPath,
   setSecret,
+  findSecrets,
   createAwsProfile,
+  signInToAws,
+  awsCliInstalled,
   templatePreview,
   nearbyApps,
   nearbyAppKinds,
@@ -384,9 +397,25 @@ export const startWizardSession = async ({
     name: string;
     value: string;
     region: string;
+    /** Replace the value of a secret that already exists. Otherwise one that exists is kept, and the answer says so. */
+    replace: boolean;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
-  }) => Promise<{ ok: boolean; detail: string }>;
+  }) => Promise<{ ok: boolean; detail: string; exists?: true }>;
+  /**
+   * Which of these secrets exist in the AWS account and region the deploy goes to. Undefined when that cannot be
+   * said: credentials that may not list secrets. Absent, the page asks for every secret.
+   */
+  findSecrets?: (input: { names: string[]; region: string; profile?: string }) => Promise<string[] | undefined>;
+  /**
+   * Signs in to AWS with a profile that uses SSO (`aws sso login`). Absent, the page hands out the command.
+   */
+  signInToAws?: (input: { profile: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
+    finished: Promise<{ ok: boolean; detail: string }>;
+    cancel: () => void;
+  };
+  /** Whether the AWS CLI is on this machine, asked while no AWS credentials work. */
+  awsCliInstalled?: () => Promise<boolean>;
   /**
    * Saves pasted AWS access keys as a profile on this machine, like `stacktape aws-profile:create`, and says which
    * profile it wrote. The identity is checked again afterwards. Absent, the page explains the terminal way only.
@@ -394,8 +423,6 @@ export const startWizardSession = async ({
   createAwsProfile?: (input: {
     accessKeyId: string;
     secretAccessKey: string;
-    /** The profile picked on the page, which the keys are saved as; absent for the one the CLI picks by itself. */
-    profile?: string;
   }) => Promise<{ ok: boolean; detail: string; profile?: string }>;
   /**
    * Compiles the CloudFormation template for a configuration without AWS (`template-preview/compile.ts`), for the
@@ -420,6 +447,8 @@ export const startWizardSession = async ({
   const tweaks = new Map<string, Map<string, SettingValue>>();
   /** Secrets the user removed from the configuration on the Deploy step, by name. */
   const dismissedSecrets = new Set<string>();
+  /** The variable each secret the configuration reads (or read, before it was left out) reaches the app as. */
+  const secretVariables = new Map<string, string>();
   /**
    * The composition without the secrets the user removed, and with every setting changed on the page applied, in order.
    * A setting that no longer applies is skipped.
@@ -449,13 +478,28 @@ export const startWizardSession = async ({
   let configEditCount = 0;
   /** Compiled templates by what they were compiled from, newest last: the page asks again after every change. */
   const templates = new Map<string, Promise<WizardTemplatePreview>>();
-  /** Secrets set from the page this session; the values themselves are never kept. */
+  /** Secrets that exist where the deploy goes: found there, or saved from the page. The values are never kept. */
   const secretsSet = new Set<string>();
   let secretsConfirmed = false;
+  /** What AWS said about each secret that could not be saved, by name. */
+  const secretFailures = new Map<string, string>();
+  let secretLookup: NonNullable<WizardState['secrets']>['lookup'];
+  /** The account, region and names the last lookup was for, so the same question is not asked twice. */
+  let secretLookupKey: string | undefined;
   /** The file this session last wrote, which a later save replaces. */
   let ownFile: string | undefined;
-  let secretFailure: { name: string; detail: string } | undefined;
   let awsKeys: WizardState['awsKeys'];
+  let awsSignIn: WizardState['awsSignIn'];
+  /** Stops the AWS sign-in still running, if any. */
+  let cancelAwsSignIn: (() => void) | undefined;
+  /** Counts sign-ins, so what an earlier one still says is ignored. */
+  let awsSignInAttempt = 0;
+  const stopAwsSignIn = (): void => {
+    awsSignInAttempt += 1;
+    cancelAwsSignIn?.();
+    cancelAwsSignIn = undefined;
+  };
+  let awsCli: boolean | undefined;
   let price: PriceEstimate | undefined;
   /** The last price request came back empty, so the page says so instead of waiting for it. */
   let priceUnavailable = false;
@@ -730,6 +774,9 @@ export const startWizardSession = async ({
    * it arrives a beat later, like the price.
    */
   const adoptComposition = (adopted: NonNullable<typeof composition>): void => {
+    for (const { secret, variable } of requiredSecretUses(adopted.config.resources)) {
+      if (!secretVariables.has(secret)) secretVariables.set(secret, variable);
+    }
     // Whatever produced it (an answer, a repair), the secrets the user removed stay removed.
     untweaked = withoutDismissedSecrets(adopted, dismissedSecrets);
     composition = withTweaks(untweaked);
@@ -745,6 +792,7 @@ export const startWizardSession = async ({
     // wait for pricing or TypeScript rendering to finish successfully.
     publish(buildState());
     repriceInBackground();
+    void lookUpSecrets();
   };
   /** The preview shows the file exactly as writing it would produce it, region included. */
   const renderConfigText = (next: NonNullable<typeof composition>): void => {
@@ -891,11 +939,21 @@ export const startWizardSession = async ({
           secrets: {
             set: [...secretsSet],
             confirmed: secretsConfirmed,
-            ...(secretFailure === undefined ? {} : { failure: secretFailure })
+            ...(secretLookup === undefined ? {} : { lookup: secretLookup }),
+            ...(secretFailures.size === 0 ? {} : { failures: Object.fromEntries(secretFailures) })
           }
         }),
     ...(awsKeys === undefined ? {} : { awsKeys }),
-    ...(dismissedSecrets.size === 0 ? {} : { dismissedSecrets: [...dismissedSecrets] }),
+    ...(awsSignIn === undefined ? {} : { awsSignIn }),
+    ...(awsCli === undefined ? {} : { awsCli: { installed: awsCli } }),
+    ...(dismissedSecrets.size === 0
+      ? {}
+      : {
+          dismissedSecrets: [...dismissedSecrets],
+          dismissedVariables: Object.fromEntries(
+            [...dismissedSecrets].map((name) => [name, secretVariables.get(name) ?? name.toUpperCase()])
+          )
+        }),
     ...(nearbyApps === undefined || nearbyApps.length === 0 ? {} : { nearbyApps }),
     ...(nearbyAppKinds === undefined || Object.keys(nearbyAppKinds).length === 0 ? {} : { nearbyAppKinds }),
     ...codingAgentSetupState(),
@@ -971,6 +1029,49 @@ export const startWizardSession = async ({
     identity = answer;
     followDeclaredRegion();
     publish(buildState());
+    if (answer.available) void lookUpSecrets();
+    else if (awsCliInstalled !== undefined) {
+      const installed = await awsCliInstalled().catch(() => false);
+      if (installed === awsCli) return;
+      awsCli = installed;
+      publish(buildState());
+    }
+  };
+
+  /**
+   * Asks AWS which of the secrets the configuration reads already exist where the deploy goes, so the page asks only
+   * for the rest. Once per account, region and list of names, unless asked again.
+   */
+  const lookUpSecrets = async ({ again = false }: { again?: boolean } = {}): Promise<void> => {
+    if (findSecrets === undefined || composition === undefined || identity?.available !== true) return;
+    const region = declaredRegion();
+    const names = requiredSecrets(
+      (configEdit === undefined ? undefined : resourcesOfText(configEdit.yaml)) ?? composition.config.resources
+    ).filter((name) => !secretsSet.has(name));
+    const place = `${identity.accountId}|${region}`;
+    const key = `${place}|${names.join(',')}`;
+    if (names.length === 0 || (!again && key === secretLookupKey)) return;
+    secretLookupKey = key;
+    secretLookup = 'checking';
+    publish(buildState());
+    const found = await findSecrets({ names, region, ...profileInput() }).catch(() => undefined);
+    // Another account or region was picked meanwhile: its own lookup answers.
+    if (identity?.available !== true || place !== `${identity.accountId}|${declaredRegion()}`) return;
+    for (const name of found ?? []) {
+      secretsSet.add(name);
+      secretFailures.delete(name);
+    }
+    secretLookup = found === undefined ? 'unavailable' : 'done';
+    publish(buildState());
+  };
+
+  /** What was learned about the secrets in one account and region says nothing about another. */
+  const forgetSecrets = (): void => {
+    secretsSet.clear();
+    secretsConfirmed = false;
+    secretFailures.clear();
+    secretLookup = undefined;
+    secretLookupKey = undefined;
   };
 
   /** The profiles on this machine, for the page's profile picker. Names and kinds only. */
@@ -984,6 +1085,55 @@ export const startWizardSession = async ({
     if (dockerAvailable === undefined) return;
     docker = await dockerAvailable().catch(() => false);
     publish(buildState());
+  };
+
+  /**
+   * Raises the question of when a service's migration runs: the same decision an agent raises when it is unsure, so the
+   * composer answers it from the reviewed command. False when the service has no migration to run.
+   */
+  const raiseMigrationDecision = (of: ProjectFacts, service: string): ProjectFacts | undefined => {
+    const id = `migration-timing:${service}`;
+    if (of.uncertainties.some((entry) => entry.id === id)) return of;
+    const migration = of.migrations.find((entry) => entry.serviceName === service);
+    if (migration === undefined) return undefined;
+    return {
+      ...of,
+      uncertainties: [
+        ...of.uncertainties,
+        {
+          id,
+          kind: 'migration-timing-unknown',
+          serviceName: service,
+          command: migration.command,
+          recommended: 'deploy-hook',
+          blocksDeploy: false,
+          evidence: migration.evidence,
+          source: 'probe'
+        }
+      ]
+    };
+  };
+
+  /**
+   * Settles what the first deploy can decide by itself, once the project is read: a migration that nothing runs gets
+   * the recommended way to run it, and a secret the app looks fine without is left out of the file. The Deploy step
+   * shows both, and the user can change either.
+   */
+  const settleFirstDeploy = (composed: CompositionResult): void => {
+    if (facts === undefined) return;
+    for (const gap of composed.gaps) {
+      const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
+      if (service === undefined || !gap.message.includes('nothing we found runs')) continue;
+      const raised = raiseMigrationDecision(facts, service);
+      if (raised === undefined) continue;
+      facts = raised;
+      const id = `migration-timing:${service}`;
+      answers[id] ??= recommendedMigrationTiming(migrationRunnerOf(composed.config.resources, service), docker);
+    }
+    const variables = facts.services.flatMap((service) => service.environmentVariables);
+    for (const name of secretsToLeaveOut(requiredSecretUses(composed.config.resources), variables)) {
+      dismissedSecrets.add(name);
+    }
   };
 
   /** Connects the AWS account to the Console, once signed in. Answers over the event stream. */
@@ -1060,7 +1210,8 @@ export const startWizardSession = async ({
         deployTarget = undefined;
         publish(buildState());
         await Promise.all([resolveIdentity(), resolveAccount(), resolveProfiles(), resolveDocker()]);
-        return buildState();
+        void lookUpSecrets({ again: true });
+        return publishNow();
       },
       onStart: (requested) => {
         // Both ids are looked up in the lists this session published. Nothing typed in a browser
@@ -1093,20 +1244,24 @@ export const startWizardSession = async ({
         // Deliberately not awaited: the mission takes tens of seconds and this is an HTTP handler.
         // The page is told it started, and hears the rest over the event stream.
         void start(choice, noteProgress).then(
-          (finished) => {
+          async (finished) => {
+            // Whether Docker runs decides how a site's migration runs by default; the answer is usually long in.
+            await Promise.race([dockerCheck, new Promise((resolve) => setTimeout(resolve, 1_500).unref?.())]);
             running = false;
             facts = finished.facts;
             // Recomposed here rather than taken as-is: the mission composes with defaults, and the
             // mode the user picked on the first screen is what this configuration must reflect.
-            adoptComposition(
+            const compose = () =>
               composeConfig({
-                facts: finished.facts,
+                facts: facts!,
                 projectName,
                 ...(mode === undefined ? {} : { mode }),
                 ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
+                decisions: answers,
                 engineVersions: versionJson.rds
-              })
-            );
+              });
+            settleFirstDeploy(compose());
+            adoptComposition(compose());
             publish(buildState());
           },
           (error: unknown) => {
@@ -1569,6 +1724,8 @@ export const startWizardSession = async ({
         ) {
           return buildState();
         }
+        // Secrets live in a region: the ones found in the old one say nothing about the new one.
+        if (region !== declaredRegion()) forgetSecrets();
         chosenRegion = region;
         // A written file declares the old region. Dropping its handle makes the page write it again before a deploy.
         if (configFile !== undefined && configFile.region !== region) {
@@ -1576,6 +1733,7 @@ export const startWizardSession = async ({
           deployTarget = undefined;
         }
         followDeclaredRegion();
+        void lookUpSecrets();
         return buildState();
       },
       onPreference: (change: DeploymentPreferenceChange) => {
@@ -1749,6 +1907,7 @@ export const startWizardSession = async ({
         configFile = undefined;
         deployTarget = undefined;
         repriceInBackground();
+        void lookUpSecrets();
         return publishNow();
       },
       ...(templatePreview === undefined
@@ -1793,31 +1952,66 @@ export const startWizardSession = async ({
               return compiled;
             }
           }),
-      onSecret: async ({ name, value }) => {
+      onSecret: async ({ name, value, replace }) => {
         if (setSecret === undefined) return buildState();
-        const outcome = await setSecret({ name, value, region: declaredRegion(), ...profileInput() }).catch(
+        const outcome = await setSecret({ name, value, region: declaredRegion(), replace, ...profileInput() }).catch(
           (error: unknown) => ({
             ok: false,
-            detail: error instanceof Error ? error.message : 'The secret could not be saved.'
+            detail: error instanceof Error ? error.message : 'The secret could not be saved.',
+            exists: undefined
           })
         );
         if (outcome.ok) {
           secretsSet.add(name);
-          if (secretFailure?.name === name) secretFailure = undefined;
+          secretFailures.delete(name);
         } else {
-          secretFailure = { name, detail: outcome.detail };
+          secretFailures.set(name, outcome.detail);
+          // It exists after all, so it is in AWS; what the page says is that the new value was not written.
+          if (outcome.exists === true) secretsSet.add(name);
         }
         return publishNow();
       },
-      onSecretsConfirmed: () => {
-        secretsConfirmed = true;
+      onSecretsConfirmed: (confirmed) => {
+        secretsConfirmed = confirmed;
+        return publishNow();
+      },
+      onSecretsCheck: async () => {
+        await lookUpSecrets({ again: true });
+        return publishNow();
+      },
+      onAwsSignIn: async (action) => {
+        stopAwsSignIn();
+        const profile = selectedProfile ?? identity?.profile;
+        if (action === 'cancel' || signInToAws === undefined || profile === undefined) {
+          awsSignIn = undefined;
+          return publishNow();
+        }
+        awsSignIn = { status: 'running' };
+        const attempt = awsSignInAttempt;
+        const login = signInToAws({
+          profile,
+          onPrompt: (prompt) => {
+            if (attempt !== awsSignInAttempt) return;
+            awsSignIn = { status: 'running', ...prompt };
+            publish(buildState());
+          }
+        });
+        cancelAwsSignIn = login.cancel;
+        // Not awaited: the user is in another tab for a while, and the page hears the rest over the event stream.
+        void login.finished.then(async ({ ok, detail }) => {
+          if (attempt !== awsSignInAttempt) return;
+          stopAwsSignIn();
+          awsSignIn = ok ? undefined : { status: 'failed', detail };
+          if (ok) await resolveIdentity();
+          else publish(buildState());
+        });
         return publishNow();
       },
       onAwsKeys: async (keys) => {
         if (createAwsProfile === undefined) return buildState();
         awsKeys = { status: 'saving' };
         publish(buildState());
-        const outcome = await createAwsProfile({ ...keys, ...profileInput() }).catch((error: unknown) => ({
+        const outcome = await createAwsProfile(keys).catch((error: unknown) => ({
           ok: false,
           detail: error instanceof Error ? error.message : 'The keys could not be saved.',
           profile: undefined
@@ -1828,6 +2022,12 @@ export const startWizardSession = async ({
           ...(outcome.profile === undefined ? {} : { profile: outcome.profile })
         };
         if (outcome.ok) {
+          // Saved as a profile of their own, beside the ones already there: that profile is the one to deploy with.
+          const current = selectedProfile ?? identity?.profile ?? 'default';
+          if (outcome.profile !== undefined && outcome.profile !== current) {
+            selectedProfile = outcome.profile;
+            forgetSecrets();
+          }
           identity = undefined;
           deployTarget = undefined;
           publish(buildState());
@@ -1845,10 +2045,10 @@ export const startWizardSession = async ({
         // secrets exist in it.
         identity = undefined;
         deployTarget = undefined;
-        secretsSet.clear();
-        secretsConfirmed = false;
-        secretFailure = undefined;
+        forgetSecrets();
         awsKeys = undefined;
+        stopAwsSignIn();
+        awsSignIn = undefined;
         publish(buildState());
         await resolveIdentity();
         return publishNow();
@@ -1883,30 +2083,15 @@ export const startWizardSession = async ({
         // "Run the migration on each deploy" for a migration nothing runs yet: the same decision an agent raises when it
         // is unsure, raised here by the user's click, so the composer emits the hook from the reviewed command.
         const migrationService = /^migration-timing:(.+)$/.exec(decisionId)?.[1];
-        if (migrationService !== undefined && !facts.uncertainties.some((entry) => entry.id === decisionId)) {
-          const migration = facts.migrations.find((entry) => entry.serviceName === migrationService);
+        if (migrationService !== undefined) {
+          const raised = raiseMigrationDecision(facts, migrationService);
           if (
-            migration === undefined ||
+            raised === undefined ||
             !['deploy-hook', 'release-command', 'service-startup', 'manual'].includes(value)
           ) {
             return buildState();
           }
-          facts = {
-            ...facts,
-            uncertainties: [
-              ...facts.uncertainties,
-              {
-                id: decisionId,
-                kind: 'migration-timing-unknown',
-                serviceName: migrationService,
-                command: migration.command,
-                recommended: 'deploy-hook',
-                blocksDeploy: false,
-                evidence: migration.evidence,
-                source: 'probe'
-              }
-            ]
-          };
+          facts = raised;
         }
         answers[decisionId] = value;
         // Recomposed from the original facts plus the user's decisions. Nothing is edited in place,
@@ -1933,7 +2118,7 @@ export const startWizardSession = async ({
   void resolveIdentity();
   void resolveAccount();
   void resolveProfiles();
-  void resolveDocker();
+  const dockerCheck = resolveDocker();
 
   // A session created with a finished result never goes through `onStart`, so its derived outputs —
   // the TypeScript text, the price — have to be kicked off here, now that `publish` can reach a page.
@@ -1943,7 +2128,10 @@ export const startWizardSession = async ({
 
   // However the session ends — Ctrl+C or the idle timer — a sign-in still in progress ends with it:
   // the Google listener stops, and a password or token held for the next step is forgotten.
-  void server.whenClosed.then(() => signInFlow?.reset());
+  void server.whenClosed.then(() => {
+    signInFlow?.reset();
+    stopAwsSignIn();
+  });
 
   return {
     server,

@@ -292,13 +292,31 @@ export type WizardState = {
    * where, when known.
    */
   configEdit?: { yaml: string; typescript?: string; error?: string; errorLine?: number };
-  /** Secrets set from the page in this session, by name, and whether the user said the rest already exist. */
-  secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
+  /**
+   * The secrets the page may save: which exist in AWS (found there, or saved from the page in this session), and
+   * whether the user said the rest do too. `lookup` says whether AWS was asked which exist; `unavailable` means these
+   * credentials may not list secrets. `failures` is what AWS said about each one that could not be saved.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
+  };
   /**
    * Secrets the user removed from the configuration on the Deploy step, by name: the variables that read them are gone
    * from the file, until they are put back.
    */
   dismissedSecrets?: string[];
+  /** The variable the app reads each secret left out of the file as, by secret name. */
+  dismissedVariables?: Record<string, string>;
+  /**
+   * Signing in to AWS from the page (`aws sso login` on this machine): running, with the address and the code to
+   * approve when the AWS CLI printed them, or how it failed.
+   */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Asked only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
   /** Saving pasted AWS access keys as a profile on this machine. Never carries the keys. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /** Folders below the project that look like apps of their own, for an analysis that found nothing to run. */
@@ -382,9 +400,13 @@ export type WizardServerHooks = {
    */
   onTemplate?: () => Promise<WizardTemplatePreview>;
   /** Sets one secret the configuration reads, in the user's AWS account. The value is never stored or logged here. */
-  onSecret?: (input: { name: string; value: string }) => Promise<WizardState> | WizardState;
+  onSecret?: (input: { name: string; value: string; replace: boolean }) => Promise<WizardState> | WizardState;
   /** The user says the secrets the configuration reads already exist in their AWS account. */
-  onSecretsConfirmed?: () => Promise<WizardState> | WizardState;
+  onSecretsConfirmed?: (confirmed: boolean) => Promise<WizardState> | WizardState;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  onSecretsCheck?: () => Promise<WizardState> | WizardState;
+  /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
+  onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
   /** Saves pasted AWS access keys as a profile on this machine, then checks the identity again. */
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
@@ -1097,7 +1119,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown };
+          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown; replace?: unknown };
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1108,7 +1130,11 @@ export const startWizardServer = async ({
             json(response, 400, { error: 'Expected a secret name and a value of up to 32 KB.' });
             return;
           }
-          json(response, 200, await hooks.onSecret({ name: body.name, value: body.value }));
+          json(
+            response,
+            200,
+            await hooks.onSecret({ name: body.name, value: body.value, replace: body.replace === true })
+          );
         } catch {
           json(response, 400, { error: 'Bad request.' });
         }
@@ -1124,7 +1150,35 @@ export const startWizardServer = async ({
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
           return;
         }
-        json(response, 200, await hooks.onSecretsConfirmed());
+        try {
+          const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
+          json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/secrets/check' && request.method === 'POST' && hooks.onSecretsCheck !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onSecretsCheck());
+        return;
+      }
+
+      if (
+        (url.pathname === '/api/aws-sign-in/start' || url.pathname === '/api/aws-sign-in/cancel') &&
+        request.method === 'POST' &&
+        hooks.onAwsSignIn !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
+        json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
         return;
       }
 

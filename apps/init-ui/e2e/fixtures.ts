@@ -39,13 +39,18 @@ export type WizardScenario = {
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
   projectName?: string;
   secrets?: 'succeed' | 'fail';
-  awsKeys?: 'succeed' | 'fail' | 'not-accepted';
+  awsKeys?: 'succeed' | 'fail' | 'refused' | 'not-accepted';
   docker?: boolean;
   singleProfile?: boolean;
   scanError?: string;
   nearbyApps?: Record<string, string>;
   uncertainties?: unknown[];
   cliCommand?: string;
+  profileKind?: 'keys' | 'sso';
+  awsSignIn?: 'succeed' | 'fail' | 'held';
+  awsCli?: boolean;
+  existingSecrets?: string[] | 'denied';
+  deployed?: Array<{ name: string; type: string }>;
 };
 
 export type ScriptedWizard = {
@@ -55,7 +60,7 @@ export type ScriptedWizard = {
   /** The stand-in for the Console's device page, which signing in opens in a new tab. */
   consoleOrigin: string;
   /** Lets a held step continue. */
-  release: (step: 'scan' | 'deploy' | 'aws' | 'target' | 'repair' | 'connect' | 'agent') => void;
+  release: (step: 'scan' | 'deploy' | 'aws' | 'target' | 'repair' | 'connect' | 'agent' | 'aws-sign-in') => void;
   /** Stops the CLI side, as Ctrl+C in the terminal would. */
   stop: () => Promise<void>;
 };

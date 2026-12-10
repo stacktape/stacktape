@@ -368,7 +368,7 @@ export function App() {
               // The target line says "could not be checked" from the state; nothing more to show here.
             }
           }}
-          onConfirmSecrets={() => void run('secrets', () => session.confirmSecrets(), 'Could not record that.')}
+          onConfirmSecrets={() => void run('secrets', () => session.confirmSecrets(true), 'Could not record that.')}
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onDeploy={deployTo}
           onLoadEnvironment={session.readEnvironmentValues}
@@ -376,7 +376,7 @@ export function App() {
           onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
           onSecret={async (name, value) => {
             try {
-              const next = await session.setSecret(name, value);
+              const next = await session.setSecret(name, value, false);
               return next.secrets?.set.includes(name) === true;
             } catch (error) {
               setActionFailure(error instanceof SessionError ? error.message : 'The secret could not be saved.');
