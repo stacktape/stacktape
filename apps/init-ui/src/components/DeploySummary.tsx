@@ -3,7 +3,7 @@ import { isProductionStageName } from '@stacktape/console-api/stages';
 import { Badge } from '@stacktape/ui-react/badge';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import type { ReactNode } from 'react';
-import { BiKey } from 'react-icons/bi';
+import { BiNetworkChart, BiKey } from 'react-icons/bi';
 import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
@@ -123,6 +123,17 @@ export function DeploySummary({
             <span className="w-summary-part-price">{estimate.secrets.text}</span>
           </li>
         )}
+        {/* What the whole stack shares: part of the total, so a row like the others, as on Review. */}
+        {estimate?.shared.map((part) => (
+          <li key={part.key}>
+            <BiNetworkChart aria-hidden className="w-summary-key" size={18} />
+            <span className="w-summary-part">
+              <span className="w-summary-part-name">{part.label}</span>
+              <span className="w-summary-part-kind">{part.detail}</span>
+            </span>
+            <span className="w-summary-part-price">{part.text}</span>
+          </li>
+        ))}
       </ul>
 
       <dl className="w-summary-totals">
@@ -131,7 +142,7 @@ export function DeploySummary({
           <dd>
             {estimate === undefined ? (
               <span className="w-summary-pending">
-                {state.composition?.priceUnavailable === true ? 'No estimate for this file' : 'Calculating…'}
+                {state.composition?.priceUnavailable === true ? 'Price estimate unavailable' : 'Calculating…'}
               </span>
             ) : (
               <>

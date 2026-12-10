@@ -937,6 +937,24 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     }
   });
   await shoot({
+    title: 'Left while secrets were being saved',
+    note: 'They pressed Deploy, went to Review while the secrets were being saved, and came back. The secrets are saved; nothing was deployed.',
+    reach: async () => {
+      const release = await holdRequest(page, 'secret');
+      await deployButton(page).click();
+      await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
+      await page
+        .getByRole('navigation', { name: 'Progress' })
+        .getByRole('button', { name: /Review/ })
+        .click();
+      await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
+      release();
+      await page.waitForTimeout(600);
+      await continueToDeploy(page);
+      await targetChecked(page);
+    }
+  });
+  await shoot({
     title: 'Deploy after a page reload',
     note: 'They reloaded the page on the Deploy step, after typing the Stripe key and the stage "staging".',
     viewportOnly: true,
