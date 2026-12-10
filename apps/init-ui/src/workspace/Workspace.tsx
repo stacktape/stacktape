@@ -638,19 +638,21 @@ export function Workspace({
   const receipt = !usesAgent
     ? 'Analyzed without AI'
     : wasSkipped
-      ? `Analyzed without AI, ${agent.label} was not needed`
-      : `Analyzed by ${agent.label}${filesRead > 0 ? ` · ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
+      ? `Analyzed without AI. ${agent.label} didn't run.`
+      : `Analyzed by ${agent.label}${filesRead > 0 ? `, ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
   const goToProblem = () => {
     setShowsPicture(false);
     setJump({ line: brokenLine });
   };
-  const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Fix line ${brokenLine}`;
+  const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Go to line ${brokenLine}`;
   const barNote = isBlocked ? (
     <button className="ws-fix" onClick={goToProblem} type="button">
       {brokenLine === undefined ? `${fixLabel} to continue` : `Go to error on line ${brokenLine}`}
     </button>
+  ) : draft.shown === 'typescript' && state.hasPackageJson === true ? (
+    `Saves ${filename} and updates package.json.`
   ) : (
-    `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`
+    `This saves ${filename} without deploying.`
   );
   // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
   // project already has, which of the two is written comes first on the page.
@@ -685,7 +687,7 @@ export function Workspace({
       />
     ) : phase === 'reveal' ? (
       <Button onClick={skipReveal} variant="plain">
-        Skip to review {!stacked && <kbd>Esc</kbd>}
+        Skip to Review {!stacked && <kbd>Esc</kbd>}
       </Button>
     ) : null;
 
@@ -741,7 +743,7 @@ export function Workspace({
         {stacked && phase === 'review' && (
           <Tabs
             appearance="segmented"
-            ariaLabel="Show"
+            ariaLabel="Review views"
             className="ws-switch"
             onValueChange={(value) => {
               setShowsPicture(value === 'architecture');
@@ -752,7 +754,7 @@ export function Workspace({
               {
                 value: 'file' as const,
                 // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
-                label: hasExisting ? 'File' : filename,
+                label: hasExisting ? 'Configuration' : filename,
                 ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
               },
               { value: 'template' as const, label: 'CloudFormation' }
@@ -873,11 +875,14 @@ export function Workspace({
             writingHead={
               phase === 'scan' && stacked ? (
                 <span className="ws-editor-wait">
-                  {found.length === 0 ? 'Waiting for findings' : `${found.length} found so far`}
+                  {found.length === 0 ? 'Nothing found yet' : `${found.length} found so far`}
                 </span>
               ) : (
                 phase === 'reveal' && (
-                  <span className="ws-editor-estimate" title="Estimated monthly cost of this draft, at AWS list prices">
+                  <span
+                    className="ws-editor-estimate"
+                    title="This estimate is based on AWS list prices for the current draft."
+                  >
                     {price.text === 'estimating…' ? (
                       <span className="ws-editor-estimate-label">Estimating…</span>
                     ) : (
@@ -927,7 +932,7 @@ export function Workspace({
           ) : (
             <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
               <Button onClick={onReturn} variant="primary">
-                {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to the deploy'}
+                {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to deploy'}
               </Button>
             </ActionBar>
           )}
@@ -981,9 +986,13 @@ function ScanStatus({
       <span aria-hidden className="ws-pulse" />
       <span aria-live="polite" className="ws-status-text">
         {agentLabel === undefined ? (
-          `Manifests and config files${usesAgent ? '' : ', without AI'}`
+          usesAgent ? (
+            'Stacktape is scanning your project'
+          ) : (
+            'Stacktape is scanning without AI'
+          )
         ) : activity === undefined ? (
-          `${agentLabel} is reading the code`
+          `${agentLabel} is analyzing your project`
         ) : (
           <>
             {agentLabel} {activity.text}
@@ -1141,7 +1150,7 @@ function Waiting({
   return (
     <div className="ws-waiting" style={{ top: 12 + lines * LINE_HEIGHT }}>
       {found.length > 0 && (
-        <ul aria-label="Found so far" className="ws-waiting-found">
+        <ul aria-label="Resources found" className="ws-waiting-found">
           {found.map((story) => (
             <li key={story.name}>
               <span className="ws-icon-box">
@@ -1154,8 +1163,8 @@ function Waiting({
       )}
       <p className="ws-waiting-label">
         {found.length === 0
-          ? 'Results will appear here.'
-          : `${agentLabel ?? 'Stacktape'} is checking what else your app needs`}
+          ? 'Resources will appear here'
+          : `${agentLabel ?? 'Stacktape'} is checking the rest of your app`}
       </p>
     </div>
   );
@@ -1168,7 +1177,7 @@ function Chips({ chips, filesRead }: { chips: readonly Chip[]; filesRead: number
       {chips.length === 0 ? (
         filesRead > 0 && `${filesRead} ${filesRead === 1 ? 'file' : 'files'} read`
       ) : (
-        <ul aria-label="Found so far" className="ws-found-list">
+        <ul aria-label="Resources found" className="ws-found-list">
           {chips.map((chip) => (
             <li data-kind={chip.kind} key={chip.id}>
               <span className="ws-icon-box">

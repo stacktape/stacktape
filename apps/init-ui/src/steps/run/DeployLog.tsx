@@ -101,6 +101,7 @@ export function DeployLog({
     .map((section) => Object.assign({}, section, { lines: section.lines.filter(matches) }))
     .filter((section) => !narrowed || section.lines.length > 0);
   const shownLines = visible.reduce((sum, section) => sum + section.lines.length, 0);
+  const totalLines = sections.reduce((sum, section) => sum + section.lines.length, 0);
 
   // Follow the newest line while the reader is at the bottom.
   useLayoutEffect(() => {
@@ -133,7 +134,7 @@ export function DeployLog({
     <div className={`r-log${className === undefined ? '' : ` ${className}`}`}>
       <div className="r-log-tools">
         <Tabs
-          ariaLabel="Show"
+          ariaLabel="Filter log"
           appearance="segmented"
           onValueChange={setFilter}
           size="small"
@@ -148,9 +149,9 @@ export function DeployLog({
         <label className="r-log-search">
           <BiSearch aria-hidden size={15} />
           <input
-            aria-label="Find in the deploy log"
+            aria-label="Search deploy log"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Find in the log"
+            placeholder="Search log"
             type="search"
             value={query}
           />
@@ -235,10 +236,7 @@ export function DeployLog({
         })}
       </div>
       <div className="r-log-foot">
-        <span>
-          {narrowed ? `${shownLines} of ` : ''}
-          {sections.reduce((sum, section) => sum + section.lines.length, 0)} lines
-        </span>
+        <span>{narrowed ? `${shownLines} of ${totalLines} lines` : `Lines: ${totalLines}`}</span>
         {live && !following && !narrowed && (
           <button
             className="r-log-latest"

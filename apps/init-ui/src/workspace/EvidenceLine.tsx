@@ -30,7 +30,7 @@ export function EvidenceLine({ story, citation }: { story: ResourceStory; citati
     return (
       <span className="ws-evidence">
         <span className="ws-evidence-says">
-          {story.reason === undefined ? 'Added in stacktape.yml by hand' : story.reason}
+          {story.reason === undefined ? 'Already in stacktape.yml' : story.reason}
         </span>
       </span>
     );

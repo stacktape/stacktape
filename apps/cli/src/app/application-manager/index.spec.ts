@@ -13,7 +13,7 @@ describe('normalizeCliError', () => {
 
     expect(normalized.message).toBe(message);
     expect(normalized.hints).toHaveLength(2);
-    expect(normalized.hints[0]).toStartWith('Function `api` is larger than 250 MB unzipped');
+    expect(normalized.hints[0]).toStartWith("Function `api` is over AWS Lambda's 250 MB unzipped limit");
     expect(normalized.hints[0]).toContain('https://docs.stacktape.com/packaging/function/js-bundle#');
     expect(normalized.hints[1]).toBe('You can monitor stack rollback progress in the AWS console.');
   });

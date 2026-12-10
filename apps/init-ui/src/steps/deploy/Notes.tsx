@@ -55,16 +55,19 @@ export function Notes({ notes }: { notes: readonly PlainNote[] }) {
  * happens without it, then the command and where it goes. Any other wording is shown whole.
  */
 export function MigrationNote({ message }: { message: string }) {
-  const known = /^Make (\S+) run "([^"]+)" before it starts its server/.exec(message);
+  const known =
+    /^Stacktape can't run SQLite migrations for (\S+) during the deploy .+ Run "([^"]+)" before starting the server/.exec(
+      message
+    );
   if (known === null) return <p className="w-check-meta">{withCode(message.replace(/"([^"]+)"/g, '`$1`'))}</p>;
   const [, service, command] = known;
   return (
     <>
       <p className="w-check-meta">
-        Only the running app can reach its SQLite file, so migrations can't run during deploy. Until{' '}
-        <span className="w-code">{service}</span> runs this before it starts its server, the app has no tables:
+        Only the running app can open the SQLite file, so a deploy can't migrate it. Have{' '}
+        <span className="w-code">{service}</span> run this command before its server starts:
       </p>
-      <CommandLine command={command ?? ''} fill label="Copy the migration command" />
+      <CommandLine command={command ?? ''} fill label="Copy migration command" />
     </>
   );
 }

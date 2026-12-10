@@ -160,8 +160,8 @@ const exerciseProject = async (sourceRoot: string, id: string): Promise<Syntheti
     const recognizedUnsupported =
       !hasResources &&
       ((tools.has('cloudflare-workers') &&
-        analysis.composition.gaps.some((gap) => gap.message.includes('cannot translate those APIs'))) ||
-        (tools.has('pulumi') && analysis.composition.gaps.some((gap) => gap.message.includes('orphaned queues'))));
+        analysis.composition.gaps.some((gap) => gap.message.includes("can't convert into AWS handlers"))) ||
+        (tools.has('pulumi') && analysis.composition.gaps.some((gap) => gap.message.includes('unused queues'))));
     const services = analysis.facts.services.map((service) => ({
       name: service.name,
       path: service.path,

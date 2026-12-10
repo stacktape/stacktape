@@ -95,7 +95,7 @@ export const runTemplatePreviewChild = async () => {
     // The configuration arrives as an object, not a file: the CLI's "Config at `null`" names no file worth naming.
     result = {
       ok: false,
-      error: message.replace(/^Config \([^)]*\) at `null` is invalid\./, 'The configuration is invalid.'),
+      error: message.replace(/^Config \([^)]*\) at `null` is invalid\./, 'The file has errors.'),
       ...(askedForAws(error) ? { isInconclusive: true as const } : {})
     };
   }

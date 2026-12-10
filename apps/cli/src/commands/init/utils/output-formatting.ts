@@ -15,38 +15,38 @@ export const getStackCostLabel = (summary: PriceSummary): string => `~${monthlyC
 export const formatResourceType = (type: string, resource?: any): string => {
   if (type === 'relational-database') {
     const engineType = resource?.properties?.engine?.type;
-    if (engineType?.includes('postgres')) return 'Relational database (Postgres)';
-    if (engineType?.includes('mysql')) return 'Relational database (MySQL)';
+    if (engineType?.includes('postgres')) return 'Postgres database';
+    if (engineType?.includes('mysql')) return 'MySQL database';
     return 'Relational database';
   }
 
   if (type === 'hosting-bucket') {
     const contentType = resource?.properties?.hostingContentType;
-    if (contentType === 'single-page-app') return 'Hosting bucket (SPA)';
-    if (contentType === 'gatsby-static-website') return 'Hosting bucket (Gatsby)';
-    if (contentType === 'static-website') return 'Hosting bucket (Static)';
-    return 'Hosting bucket';
+    if (contentType === 'single-page-app') return 'Single-page app';
+    if (contentType === 'gatsby-static-website') return 'Gatsby site';
+    if (contentType === 'static-website') return 'Static site';
+    return 'Static site';
   }
 
   const typeLabels: Record<string, string> = {
     'web-service': 'Web service',
     'worker-service': 'Worker service',
-    function: 'Function',
-    'nextjs-web': 'Next.js web',
-    'astro-web': 'Astro web',
-    'nuxt-web': 'Nuxt web',
-    'sveltekit-web': 'SvelteKit web',
-    'solidstart-web': 'SolidStart web',
-    'tanstack-web': 'TanStack web',
-    'remix-web': 'Remix web',
+    function: 'Lambda function',
+    'nextjs-web': 'Next.js site',
+    'astro-web': 'Astro site',
+    'nuxt-web': 'Nuxt site',
+    'sveltekit-web': 'SvelteKit site',
+    'solidstart-web': 'SolidStart site',
+    'tanstack-web': 'TanStack site',
+    'remix-web': 'Remix site',
     redis: 'Redis',
     'dynamo-db-table': 'DynamoDB table',
     'mongo-db-atlas-cluster': 'MongoDB Atlas cluster',
-    'open-search-domain': 'OpenSearch domain',
+    'open-search-domain': 'OpenSearch',
     bucket: 'S3 bucket',
     'sqs-queue': 'SQS queue',
     'sns-topic': 'SNS topic',
-    bastion: 'Bastion',
+    bastion: 'Bastion host',
     'web-app-firewall': 'Web application firewall',
     'http-api-gateway': 'HTTP API Gateway'
   };

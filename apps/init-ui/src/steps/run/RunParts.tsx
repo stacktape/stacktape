@@ -51,7 +51,7 @@ export function RunParts({
 
   if (isPhone) {
     return (
-      <section aria-label="Parts of your app" className="w-card w-run-diagram r-parts">
+      <section aria-label="App resources" className="w-card w-run-diagram r-parts">
         {caption !== undefined && <p className="r-parts-caption">{caption}</p>}
         <ul>
           {Object.entries(resources).map(([name, resource]) => (
@@ -83,7 +83,7 @@ export function RunParts({
       >
         <Diagram
           animateConnectors={isLive}
-          ariaLabel={isLive ? 'Diagram of what is running' : 'Diagram of what the deploy is creating'}
+          ariaLabel={isLive ? 'Diagram of deployed resources' : 'Diagram of resources being deployed'}
           config={{ resources } as unknown as StacktapeConfig}
           hint=""
           initialZoom={1}

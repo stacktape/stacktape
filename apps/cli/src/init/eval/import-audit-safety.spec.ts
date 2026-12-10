@@ -168,13 +168,13 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   },
   'r2ah/03-sam-resource-condition-false': (outcome) => {
     expect(activeSchedules(outcome)).toBe(0);
-    expectGap(outcome, '`PurgeFunction` out', 'Condition');
+    expectGap(outcome, "`PurgeFunction` from template.yaml won't be deployed because", 'Condition');
   },
   'r2ah/04-sam-event-if-false': (outcome) => expect(activeSchedules(outcome)).toBe(0),
   // `!ImportValue` is no literal prefix: the filtered event is left out instead of subscribing to a wrong prefix.
   'r2ah/05-sam-filter-importvalue': (outcome) => {
     expect(events(outcome, 's3')).toHaveLength(0);
-    expectGap(outcome, 'key filter init cannot resolve');
+    expectGap(outcome, "key filter Stacktape couldn't resolve");
   },
   'r2ah/06-sam-filter-sub-literal': (outcome) =>
     expect(events(outcome, 's3')[0]?.properties.filterRule).toEqual({ prefix: 'incoming/' }),
@@ -195,7 +195,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   'r2ah/11-sam-schedule-disabled-ref': (outcome) => expect(activeSchedules(outcome)).toBe(1),
   'r2ah/12-sam-global-layers-vpc': (outcome) => {
     expect(ofType(outcome, 'function')).toHaveLength(0);
-    expectGap(outcome, '`ReadFunction` out', '`VpcConfig`');
+    expectGap(outcome, "`ReadFunction` from template.yaml won't be deployed because", '`VpcConfig`');
   },
   'r2ah/13-sam-sqs-max-batching': (outcome) =>
     expect(events(outcome, 'sqs')[0]?.properties).toMatchObject({
@@ -220,7 +220,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   // The parent passes `Public: no`, so the nested job's condition is false.
   'r2ah/18-sam-nested-parameter-auth': (outcome) => {
     expect(activeSchedules(outcome)).toBe(0);
-    expectGap(outcome, '`JobFunction` out');
+    expectGap(outcome, "`JobFunction` from nested/template.yaml won't be deployed because");
   },
   'r2ah/19-sam-globals-sizing-control': (outcome) => {
     noActiveSchedule(outcome);
@@ -253,7 +253,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   'r2ah/26-sls-custom-timeout': (outcome) => expect(ofType(outcome, 'function')[0]?.properties.timeout).toBe(300),
   'r2ah/27-sls-resource-condition-false': (outcome) => {
     expect(ofType(outcome, 'sqs-queue')).toHaveLength(0);
-    expectGap(outcome, '`Jobs` out');
+    expectGap(outcome, "`Jobs` from serverless.yml won't be deployed because");
   },
   'r2ah/28-sls-rest-path-parameters': (outcome) => {
     expect(routes(outcome)[0]?.path).toBe('/users/{id}');
@@ -275,7 +275,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   'r2ah/33-compose-debug-profile': (outcome) => {
     expect(ofType(outcome, 'web-service')).toHaveLength(1);
     expect(packagedEntry(webService(outcome))).toBe('server.js');
-    expectGap(outcome, '`services.debug` out', '`profiles`');
+    expectGap(outcome, "`services.debug` from compose.yaml won't be deployed because", '`profiles`');
   },
   'r2ah/34-compose-extends-file': (outcome) => {
     expect(webService(outcome).properties.environment).toEqual(
@@ -322,7 +322,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
     expect((ofType(outcome, 'relational-database')[0]?.properties.engine as { type: string }).type).toBe('mariadb'),
   'r2ah/45-compose-db-debug-profile': (outcome) => {
     expect(ofType(outcome, 'relational-database')).toHaveLength(0);
-    expectGap(outcome, '`services.db` out');
+    expectGap(outcome, "`services.db` from compose.yaml won't be deployed because");
   },
   'r2ah/46-compose-healthy-dependency': (outcome) => expect(ofType(outcome, 'relational-database')).toHaveLength(1),
   // An existing pool's users must not be replaced by an empty new pool.
@@ -337,7 +337,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   // Amplify deploys the pool `defineAuth` declares, possibly with users: init creates none and says what to add.
   'r2ah/51-cognito-amplify-owned': (outcome) => {
     expect(ofType(outcome, 'user-auth-pool')).toHaveLength(0);
-    expectGap(outcome, 'declares a pool with defineAuth', 'does not move its users to a new one');
+    expectGap(outcome, 'defines a pool with defineAuth', "won't reuse an Amplify user pool or move its users");
   },
 
   'r2ah/52-cognito-readme-negation': (outcome) => expect(ofType(outcome, 'user-auth-pool')).toHaveLength(0),
@@ -382,7 +382,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   'r2ah/81-django-channels-asgi': (outcome) => {
     expect(webService(outcome).properties.loadBalancing).toEqual({ type: 'application-load-balancer' });
     expect(ofType(outcome, 'redis')).toHaveLength(1);
-    expectGap(outcome, 'sets CHANNEL_LAYERS to a fixed Redis address');
+    expectGap(outcome, 'hardcodes the Redis address in CHANNEL_LAYERS');
   },
   'r2ah/80-rails-sidekiq-with-web': (outcome) => {
     expect(ofType(outcome, 'web-service')).toHaveLength(1);
@@ -396,7 +396,12 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   // ── Second audit (r2ah): imports, continued ──────────────────────────────────────────────────────────────────────
   'r2ah/83-sam-private-api': (outcome) => {
     expect(routes(outcome)).toHaveLength(0);
-    expectGap(outcome, '`Gateway` out', '`Auth.ResourcePolicy`', '`EndpointConfiguration`');
+    expectGap(
+      outcome,
+      "`Gateway` from template.yaml won't be deployed because",
+      '`Auth.ResourcePolicy`',
+      '`EndpointConfiguration`'
+    );
   },
   'r2ah/84-sam-resourcepolicy-ip': (outcome) => {
     expect(routes(outcome)).toHaveLength(0);
@@ -426,7 +431,7 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   // A client that exists only under a condition takes its pool with it: the replacement client would always exist.
   'r2aj-review/cognito-client-condition': (outcome) => {
     expect(ofType(outcome, 'user-auth-pool')).toHaveLength(0);
-    expectGap(outcome, '`Staff` out', '`Condition:Enabled`');
+    expectGap(outcome, "`Staff` from template.yaml won't be deployed because", '`Condition:Enabled`');
   },
   'r2aj-review/cognito-password-ref': (outcome) =>
     expect(ofType(outcome, 'user-auth-pool')[0]?.properties.passwordPolicy).toEqual({
@@ -489,18 +494,18 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   },
   'r2aj-review/sam-conditions': (outcome) => {
     expect(ofType(outcome, 'function')).toHaveLength(1);
-    expectGap(outcome, '`Inactive` out');
+    expectGap(outcome, "`Inactive` from template.yaml won't be deployed because");
   },
   // A queue whose dead-letter queue is left out is left out too, with the function that only consumed it.
   'r2aj-review/sam-dlq-omitted': (outcome) => {
     expect(ofType(outcome, 'sqs-queue')).toHaveLength(0);
     expect(ofType(outcome, 'function')).toHaveLength(0);
-    expectGap(outcome, '`Jobs` out', '`RedrivePolicy`');
+    expectGap(outcome, "`Jobs` from template.yaml won't be deployed because", '`RedrivePolicy`');
   },
   'r2aj-review/sls-dlq-omitted': (outcome) => {
     expect(ofType(outcome, 'sqs-queue')).toHaveLength(0);
     expect(ofType(outcome, 'function')).toHaveLength(0);
-    expectGap(outcome, '`Jobs` out', '`RedrivePolicy`');
+    expectGap(outcome, "`Jobs` from serverless.yml won't be deployed because", '`RedrivePolicy`');
   },
   'r2aj-review/sam-kitchen-sink': (outcome) => {
     const [service] = ofType(outcome, 'function');

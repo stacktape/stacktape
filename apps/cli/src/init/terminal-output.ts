@@ -69,26 +69,21 @@ export const wizardStartLines = ({
   '',
   ...(forwardCommand === undefined
     ? []
-    : [
-        'You are connected over SSH. Run this on your own computer, and keep it running:',
-        '',
-        `  ${forwardCommand}`,
-        ''
-      ]),
+    : ["You're connected over SSH. Run this on your computer and keep it running:", '', `  ${forwardCommand}`, '']),
   opensBrowser ? 'Opening the wizard in your browser:' : 'Open the wizard in your browser:',
   '',
   `  ${bold(url)}`,
   '',
-  ...(waitsUnread ? [`To run without a browser instead: ${cli} init --headless`] : []),
-  `The link works once. Keep ${forwardCommand === undefined ? 'this' : 'init'} running while you use the wizard.`,
-  "Ctrl+C closes the wizard, but doesn't cancel or undo anything on AWS.",
+  ...(waitsUnread ? [`To run without a browser: ${cli} init --headless`] : []),
+  `This link works once. Keep ${forwardCommand === undefined ? 'this terminal open' : 'init running in this terminal'} while you use the wizard.`,
+  "Press Ctrl+C to close the wizard. It doesn't cancel or undo anything on AWS.",
   ''
 ];
 
 export const readingLine = (agentLabel: string | undefined): string =>
   agentLabel === undefined
-    ? 'Reading your project without AI.'
-    : `Reading your project with ${agentLabel} on your subscription. Your code isn't sent to Stacktape.`;
+    ? 'Analyzing your project without AI.'
+    : `Analyzing your project with ${agentLabel} on your subscription. Your code isn't sent to Stacktape.`;
 
 /** One step of an agent reading the project, for a run without a browser. Steps that touch no file print nothing. */
 export const agentStepLine = ({ name, summary }: { name: string; summary: string }): string | undefined => {
@@ -102,19 +97,19 @@ export const agentStepLine = ({ name, summary }: { name: string; summary: string
 
 export const readLine = (resourceCount: number): string =>
   resourceCount === 0
-    ? 'No deployable resources found in this folder. See the browser.'
-    : 'Done reading. Review the result in the browser.';
+    ? 'No deployable resources found in this folder. Check the browser for options.'
+    : 'Analysis finished. Review the result in the browser.';
 
 /** Why `package.json` changed: a TypeScript configuration imports the resource classes from `stacktape`. */
 export const devDependencyLine = ({ filename, devDependency }: WriteConfigResult): string | undefined =>
   devDependency === undefined
     ? undefined
     : devDependency.previousVersion === undefined
-      ? `Added ${devDependency.specifier} to devDependencies in package.json, because ${filename} imports it.`
-      : `Changed stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}.`;
+      ? `Added ${devDependency.specifier} to devDependencies in package.json because ${filename} imports it.`
+      : `Updated stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}.`;
 
 export const savedLine = ({ filename, existingPath }: Pick<WriteConfigResult, 'filename' | 'existingPath'>): string =>
-  existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename}. Left ${basename(existingPath)} untouched.`;
+  existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename} without changing ${basename(existingPath)}.`;
 
 export const deployingLine = ({
   projectName,
@@ -124,10 +119,10 @@ export const deployingLine = ({
   projectName: string;
   stage: string;
   region: string;
-}): string => `Deploying ${projectName} to stage ${stage} in ${region}. The browser shows the progress.`;
+}): string => `Deploying ${projectName} to stage ${stage} in ${region}. Follow progress in the browser.`;
 
 export const deployedLine = (durationMs: number): string =>
-  `Deployed in ${formatDuration(durationMs)}. Continue in your browser.`;
+  `Deployed in ${formatDuration(durationMs)}. Continue in the browser.`;
 
 const MAX_REASON_LENGTH = 200;
 
@@ -140,7 +135,7 @@ export const deployFailedLines = (message: string): string[] => {
     reason !== undefined && reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH - 1)}…` : reason;
   return [
     short === undefined ? 'The deploy failed.' : `The deploy failed: ${short}`,
-    'See the browser for what to do.'
+    'Check the browser for next steps.'
   ];
 };
 
@@ -212,12 +207,12 @@ export const wizardEnding = ({
     ['Saved', configFile.filename],
     ...(savedSecrets.length === 0
       ? []
-      : [['Secrets', `${savedSecrets.join(', ')} (on AWS, $0.40/month each)`] as const])
+      : [['Secrets', `${savedSecrets.join(', ')} (stored on AWS, $0.40/month each)`] as const])
   ] as const;
   const deploy = stackCommand(target, 'deploy', state, configFile.filename, configFile.region ?? state.region);
   if (deployment === undefined) {
     return {
-      lines: ['The wizard is closed. Nothing was deployed.', ...labelled([...saved, ['Deploy it', deploy]])],
+      lines: ['The wizard is closed. Nothing was deployed.', ...labelled([...saved, ['Deploy', deploy]])],
       finished: true
     };
   }
@@ -226,7 +221,7 @@ export const wizardEnding = ({
   const again = ['Deploy again', deploy] as const;
   const view = ['View in AWS', cloudFormationUrl(region, stackName)] as const;
   const remove = createdStack
-    ? [['Remove it', stackCommand(target, 'delete', state, configFile.filename, undefined)] as const]
+    ? [['Delete stack', stackCommand(target, 'delete', state, configFile.filename, undefined)] as const]
     : [];
 
   if (status === 'succeeded') {
@@ -245,11 +240,11 @@ export const wizardEnding = ({
 
   const isStopped = status === 'running';
   // Outside the stack: a rollback keeps the secrets, and the deploy's own cleanup of its build files can fall short.
-  const mayRemain = 'Secrets and build files prepared on AWS may remain.';
+  const mayRemain = 'Secrets and build files created on AWS may still be in your account.';
   if (deployProgress === 'finishing' || outcome?.code === 'AFTER_DEPLOY_HOOK_FAILED') {
     return {
       lines: [
-        `${projectName} is deployed on stage ${stage} in ${region}, but a later step ${isStopped ? 'was stopped' : 'failed'}.`,
+        `AWS deployed ${projectName} to stage ${stage} in ${region}, but a later step ${isStopped ? 'was stopped' : 'failed'}.`,
         ...labelled([...saved, view, again, ...remove])
       ],
       finished: false
@@ -259,7 +254,7 @@ export const wizardEnding = ({
     return {
       lines: [
         isStopped
-          ? 'Stopped the deploy before it changed your app on AWS.'
+          ? 'The deploy stopped before it changed your app on AWS.'
           : "The wizard is closed. The failed deploy didn't change your app on AWS.",
         mayRemain,
         ...labelled([...saved, again])
@@ -273,11 +268,11 @@ export const wizardEnding = ({
   return {
     lines: [
       deployment.keptPartialProgress === true
-        ? `${closed} What the failed deploy created is still on AWS and billed.`
+        ? `${closed} Resources from the failed deploy are still on AWS and billed.`
         : isStopped || outcome?.code !== 'STACK_ERROR'
-          ? `${closed} AWS may still be deploying or rolling back ${stackName} in ${region}, and bills what it created.`
+          ? `${closed} AWS may still be deploying or rolling back ${stackName} in ${region}. AWS bills whatever it creates.`
           : isRemoved
-            ? `${closed} AWS removes what a failed first deploy created. Check AWS to confirm.`
+            ? `${closed} AWS deletes resources from a failed first deploy in a few minutes. Check AWS to confirm.`
             : `${closed} AWS restores the previous version after a failed update. Check AWS to confirm.`,
       ...(isRemoved ? [mayRemain] : []),
       ...labelled([...saved, view, again, ...remove])
@@ -308,37 +303,37 @@ export const decisionSentence = ({ kind, chosen, parameters }: Pick<Assumption, 
     typeof parameters[key] === 'string' ? (parameters[key] as string) : fallback;
   switch (kind) {
     case 'external-database-disposition': {
-      const name = value('dependencyName', 'your database');
+      const name = value('dependencyName', 'Your database');
       const provider = value('provider', 'another provider');
       const host = PROVIDER_NAMES[provider] ?? provider;
       return chosen === 'point-at-existing'
-        ? `${name}: keeps using the one on ${host}. Nothing new is created.`
-        : `${name}: a new, empty one on AWS. The one on ${host} stays as it is.`;
+        ? `${name}: stays on ${host}. Stacktape won't create one on AWS.`
+        : `${name}: Stacktape creates an empty one on AWS. Nothing on ${host} is copied or changed.`;
     }
     case 'sqlite-persistence':
       return chosen === 'accept-ephemeral'
-        ? 'SQLite: the file starts empty after every deploy.'
-        : 'SQLite: the file is kept on a disk, so the app runs as one copy.';
+        ? "SQLite: the file isn't kept, so its data is lost on every deploy and restart."
+        : 'SQLite: the file is kept on a disk, so only one copy of the app runs.';
     case 'local-filesystem-writes':
       return chosen === 'object-storage'
-        ? `Files ${value('serviceName', 'your app')} writes: a storage bucket is created for them.`
+        ? `Files ${value('serviceName', 'your app')} writes: saved in a new storage bucket.`
         : chosen === 'persistent-volume'
-          ? `Files ${value('serviceName', 'your app')} writes: kept on a disk, so the app runs as one copy.`
-          : `Files ${value('serviceName', 'your app')} writes: lost after every deploy.`;
+          ? `Files ${value('serviceName', 'your app')} writes: kept on a disk, so only one copy of the app runs.`
+          : `Files ${value('serviceName', 'your app')} writes: lost on every deploy, restart, or crash.`;
     case 'environment-variable-timing':
-      return `${value('environmentVariableName', 'A variable')}: read when the app ${chosen === 'build-time' ? 'is built' : 'starts'}.`;
+      return `${value('environmentVariableName', 'A variable')}: ${chosen === 'build-time' ? 'read at build time. Its value goes into the build' : 'read when the app starts'}.`;
     case 'unconfirmed-claim':
-      return `${value('claimedValue', 'Something')}: ${chosen === 'accept' ? 'included' : 'left out'}. No usage found in your code.`;
+      return `${value('claimedValue', 'A service')}: ${chosen === 'accept' ? "included, though your code doesn't seem to use it" : "left out, because your code doesn't seem to use it"}.`;
     case 'migration-timing-unknown':
       return chosen === 'deploy-hook'
-        ? 'Database migrations: run on every deploy.'
+        ? 'Database migrations: run automatically on every deploy.'
         : chosen === 'service-startup'
           ? 'Database migrations: run when the app starts.'
-          : 'Database migrations: not run by the deploy. You run them.';
+          : 'Database migrations: not run on deploy. You run them yourself.';
     case 'schedule-unknown':
       return chosen === 'none'
-        ? `${value('serviceName', 'A job')}: has no schedule, so it does not run on its own.`
-        : `${value('serviceName', 'A job')}: runs on the schedule ${chosen}.`;
+        ? `${value('serviceName', 'A job')}: no schedule set. It won't run on its own.`
+        : `${value('serviceName', 'A job')}: runs on schedule ${chosen}.`;
     default:
       return `${kind.replaceAll('-', ' ')}: ${chosen.replaceAll('-', ' ')}.`;
   }
@@ -361,7 +356,7 @@ export const describeResult = (
   const lines: string[] = [];
 
   if (result.agent !== undefined && (result.agent.stopReason !== 'complete' || !result.agent.submitted)) {
-    lines.push('', "The coding agent couldn't finish, so this config uses the file scan only.");
+    lines.push('', "Couldn't finish with the coding agent. This config uses the file scan only.");
     if (result.agent.errorMessage !== undefined) lines.push(`  ${result.agent.errorMessage.trim()}`);
   }
 
@@ -370,7 +365,7 @@ export const describeResult = (
     lines.push('');
     appendResourceRows({
       lines,
-      heading: `Config defines ${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}:`,
+      heading: `This configuration defines ${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}:`,
       rows: resources.map(([name, resource]) => ({
         name,
         type: formatResourceType(resource.type, resource),
@@ -382,7 +377,7 @@ export const describeResult = (
     if (price !== undefined) {
       lines.push(
         '',
-        `Estimated AWS cost: ${price.monthly} in ${price.region}${roundingShows(price) ? ' (prices are rounded)' : ''}.`
+        `Estimated AWS cost: ${price.monthly} in ${price.region}.${roundingShows(price) ? ' Individual prices are rounded.' : ''}`
       );
     }
   }
@@ -394,7 +389,7 @@ export const describeResult = (
   if (unsetSettings.length > 0) {
     lines.push(
       '',
-      bold("Your code reads these unset variables. Add any your app needs to that resource's environment:"),
+      bold('Your code reads these unset environment variables. Add the ones your app needs to the config:'),
       ...unsetSettings.map(({ resourceName, variableName }) => `  ${variableName} (${resourceName})`)
     );
   }
@@ -402,9 +397,9 @@ export const describeResult = (
   if (notable.length > 0) {
     lines.push(
       '',
-      bold('Defaults chosen (review before deploying):'),
+      bold('Defaults init chose (review before deploying):'),
       ...notable.map((assumption) => `  ${decisionSentence(assumption)}`),
-      `  To change one, run the wizard: ${cli} init`
+      `  To change any of these, run the wizard: ${cli} init`
     );
   }
   return lines;
@@ -492,11 +487,11 @@ export const savedConfigLines = ({
     ...(nextSteps.secretCommands.length > 0
       ? [
           '',
-          'Set these secrets once, before the first deploy. Each command reads an environment variable:',
+          'Set these secrets once before the first deploy. Each command reads an environment variable:',
           ...nextSteps.secretCommands.map((command) => `  ${command}`)
         ]
       : secrets.length > 0
-        ? ['', 'The deploy asks for these secrets:', `  ${secrets.join(', ')}`]
+        ? ['', 'Stacktape asks for these secrets when you deploy:', `  ${secrets.join(', ')}`]
         : []),
     '',
     bold('Next:'),

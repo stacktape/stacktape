@@ -52,13 +52,13 @@ export const maybeUnneededReason = (
   fact: { required?: unknown } | undefined,
   source: { file: string } | undefined
 ): string | undefined => {
-  if (fact?.required === false) return 'Your code has a fallback for it.';
+  if (fact?.required === false) return 'Your code already has a default value for this.';
   const upper = variable.toUpperCase();
   if (/(^|_)WEBHOOKS?(_|$)/.test(upper) || (source !== undefined && isWebhookFile(source.file))) {
-    return 'Only webhooks need it. Skip it until you set one up.';
+    return 'Only webhooks need this. You can add it once you set one up.';
   }
   if (MONITORING.test(upper) || /(^|_)DSN$/.test(upper)) {
-    return 'It is for error reporting or analytics. The app usually runs without it.';
+    return 'This is for error reporting or analytics. Your app usually runs without it.';
   }
   return undefined;
 };

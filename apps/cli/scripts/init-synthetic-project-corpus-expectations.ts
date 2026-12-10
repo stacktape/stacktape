@@ -30,7 +30,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['Orders.Api', 'worker'],
     httpServices: ['Orders.Api'],
     deployments: [],
-    requiredGapFragments: ['needs a RabbitMQ broker']
+    requiredGapFragments: ["doesn't create a RabbitMQ broker"]
   },
   'bun-hono-drizzle': {
     resources: {
@@ -65,7 +65,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     ],
     httpServices: [],
     deployments: ['aws-cdk'],
-    requiredGapFragments: ['AWS CDK deployment files', 'no event that invokes it']
+    requiredGapFragments: ['AWS CDK files', 'Nothing triggers']
   },
   'cloudflare-workers-saas': {
     resources: {},
@@ -73,7 +73,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: [],
     httpServices: [],
     deployments: ['cloudflare-workers'],
-    requiredGapFragments: ['cannot translate those APIs', 'D1, R2, Queue, Durable Object']
+    requiredGapFragments: ["can't convert into AWS handlers", 'D1, R2, Queue, Durable Object']
   },
   'compose-polyglot-commerce': {
     resources: {
@@ -87,7 +87,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['polyglot-commerce-api', 'proxy', 'worker'],
     httpServices: ['polyglot-commerce-api', 'proxy'],
     deployments: [],
-    requiredGapFragments: ['Sending email uses SES']
+    requiredGapFragments: ['Email uses Amazon SES']
   },
   'deno-fresh-jobs-platform': {
     resources: {
@@ -115,7 +115,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['scheduler', 'web', 'worker'],
     httpServices: ['web'],
     deployments: [],
-    forbiddenGapFragments: ['AWS_STORAGE_BUCKET_NAME points at something we are not creating']
+    forbiddenGapFragments: ["Stacktape doesn't create what AWS_STORAGE_BUCKET_NAME points to"]
   },
   'fly-go-multiprocess': {
     resources: {
@@ -129,7 +129,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['flyGoMultiprocessApp', 'flyGoMultiprocessAppWorker'],
     httpServices: ['flyGoMultiprocessApp'],
     deployments: ['fly'],
-    requiredGapFragments: ['Fly.io deployment config']
+    requiredGapFragments: ['Fly.io config']
   },
   'go-grpc-gateway-platform': {
     resources: { bastion: 1, 'relational-database': 1, 'web-service': 1, 'worker-service': 1 },
@@ -137,7 +137,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['api', 'worker'],
     httpServices: ['api'],
     deployments: [],
-    requiredGapFragments: ['needs a NATS server'],
+    requiredGapFragments: ["doesn't create a NATS server"],
     forbiddenGapFragments: ['SQS-compatible broker']
   },
   'helm-payments-platform': {
@@ -152,7 +152,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['helm-payments-platform', 'scheduler', 'worker'],
     httpServices: ['helm-payments-platform'],
     deployments: ['kubernetes'],
-    requiredGapFragments: ['Kubernetes deployment config']
+    requiredGapFragments: ['Kubernetes config']
   },
   'heroku-rails-sidekiq': {
     resources: {
@@ -167,7 +167,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['heroku-rails-sidekiq', 'worker'],
     httpServices: ['heroku-rails-sidekiq'],
     deployments: ['heroku'],
-    requiredGapFragments: ['Heroku deployment config']
+    requiredGapFragments: ['Heroku config']
   },
   'laravel-agency-portal': {
     resources: {
@@ -196,7 +196,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['api', 'scheduler', 'worker'],
     httpServices: ['api'],
     deployments: [],
-    requiredGapFragments: ['did not wire the command']
+    requiredGapFragments: ["Stacktape didn't add the"]
   },
   'nixpacks-fastapi-celery': {
     resources: {
@@ -210,7 +210,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['nixpacks-fastapi-celery', 'scheduler', 'worker'],
     httpServices: ['nixpacks-fastapi-celery'],
     deployments: ['railway'],
-    requiredGapFragments: ['Railway deployment config']
+    requiredGapFragments: ['Railway config']
   },
   'phoenix-oban-platform': {
     resources: { bastion: 1, bucket: 1, 'relational-database': 1, 'web-service': 1, 'worker-service': 1 },
@@ -225,7 +225,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: [],
     httpServices: [],
     deployments: ['pulumi'],
-    requiredGapFragments: ['orphaned queues', 'Add the functions and triggers explicitly']
+    requiredGapFragments: ['unused queues', 'Add the functions and triggers to your config']
   },
   'rails-hotwire-platform': {
     resources: {
@@ -253,7 +253,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['djangoOpsScheduler', 'djangoOpsWeb', 'djangoOpsWorker'],
     httpServices: ['djangoOpsWeb'],
     deployments: ['render'],
-    requiredGapFragments: ['Render deployment config']
+    requiredGapFragments: ['Render config']
   },
   'rust-nats-orders': {
     resources: { bastion: 1, 'relational-database': 1, 'web-service': 1, 'worker-service': 1 },
@@ -261,7 +261,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['web', 'worker'],
     httpServices: ['web'],
     deployments: [],
-    requiredGapFragments: ['needs a NATS server'],
+    requiredGapFragments: ["doesn't create a NATS server"],
     forbiddenGapFragments: ['SQS-compatible broker']
   },
   'sam-media-pipeline': {
@@ -277,7 +277,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['cleanupScheduler', 's3Processor', 'sqsConsumer', 'streamHandler', 'uploadTicket'],
     httpServices: [],
     deployments: ['aws-sam'],
-    requiredGapFragments: ['DynamoDB event whose resource could not be resolved', 'AWS SAM deployment files']
+    requiredGapFragments: ["DynamoDB event whose resource Stacktape couldn't resolve", 'AWS SAM files']
   },
   'serverless-event-pipeline': {
     resources: { bucket: 1, 'dynamo-db-table': 2, function: 9, 'http-api-gateway': 1, 'sqs-queue': 2 },
@@ -295,11 +295,11 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     ],
     httpServices: [],
     deployments: ['serverless-framework'],
-    requiredGapFragments: ['WebSocket route', 'Serverless Framework deployment files'],
+    requiredGapFragments: ['WebSocket route', 'Serverless Framework files'],
     forbiddenGapFragments: [
-      'AUDIT_BUCKET points at something we are not creating',
-      'JOBS_TABLE points at something we are not creating',
-      'WS_CONNECTIONS_TABLE points at something we are not creating'
+      "Stacktape doesn't create what AUDIT_BUCKET points to",
+      "Stacktape doesn't create what JOBS_TABLE points to",
+      "Stacktape doesn't create what WS_CONNECTIONS_TABLE points to"
     ]
   },
   'spring-events-service': {
@@ -314,7 +314,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['web', 'worker'],
     httpServices: ['web'],
     deployments: [],
-    requiredGapFragments: ['needs a RabbitMQ broker']
+    requiredGapFragments: ["doesn't create a RabbitMQ broker"]
   },
   'sst-support-platform': {
     resources: { bucket: 1, 'dynamo-db-table': 1, function: 1, 'sqs-queue': 1 },
@@ -322,7 +322,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['staleTicketCleanup'],
     httpServices: [],
     deployments: ['sst'],
-    requiredGapFragments: ['SST deployment files']
+    requiredGapFragments: ['SST files']
   },
   'terraform-lambda-pipeline': {
     resources: {
@@ -337,7 +337,7 @@ export const SYNTHETIC_PROJECT_EXPECTATIONS = {
     services: ['apiHandler', 's3Processor', 'scheduledWorker', 'sqsProcessor', 'streamProcessor'],
     httpServices: [],
     deployments: ['terraform'],
-    requiredGapFragments: ['no event that invokes it', 'Terraform deployment files']
+    requiredGapFragments: ['Nothing triggers', 'Terraform files']
   },
   'turbo-saas-monorepo': {
     resources: {

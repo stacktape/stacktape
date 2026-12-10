@@ -16,7 +16,7 @@ import { groupedAccount } from './TargetFacts';
 
 /** Behind the help mark beside "Price unavailable": the estimate failed, which the deploy does not depend on. */
 export const NO_PRICE_HELP =
-  "Stacktape couldn't estimate the cost of these resources. The file is fine and you can deploy it, but AWS will charge for them.";
+  "Couldn't estimate the cost right now. You can still deploy, but AWS will bill you for these resources.";
 
 /**
  * What the Deploy click commits to, as a short receipt: where (account, region, the stack), the parts it creates with
@@ -66,7 +66,7 @@ export function DeploySummary({
   return (
     <section aria-label="Deploy summary" className="w-summary">
       <header className="w-summary-head">
-        <p className="w-summary-eyebrow">{isUpdate ? 'Deploy updates' : 'Deploy creates'}</p>
+        <p className="w-summary-eyebrow">{isUpdate ? 'Deploy will update' : 'Deploy will create'}</p>
         <p className="w-summary-stack">
           {stackName}
           {isProduction && (
@@ -79,8 +79,8 @@ export function DeploySummary({
           {account !== undefined
             ? account
             : state.awsIdentity === undefined
-              ? 'Checking the AWS account…'
-              : 'No working AWS profile yet'}
+              ? 'Checking AWS account…'
+              : 'No valid AWS profile'}
           <span aria-hidden> · </span>
           {region}
         </p>
@@ -111,8 +111,8 @@ export function DeploySummary({
             <li key={`${name}-release`}>
               <ResourceIcon resourceType="multi-container-workload" size={20} />
               <span className="w-summary-part">
-                <span className="w-summary-part-name">Release task</span>
-                <span className="w-summary-part-kind">Pre-deploy</span>
+                <span className="w-summary-part-name">Release command</span>
+                <span className="w-summary-part-kind">Runs during each deploy</span>
                 <span className="w-summary-part-command" title={release}>
                   {release}
                 </span>
@@ -146,14 +146,14 @@ export function DeploySummary({
 
       <dl className="w-summary-totals">
         <div>
-          <dt>Estimated</dt>
+          <dt>Estimated cost</dt>
           <dd>
             {estimate === undefined ? (
               <span className="w-summary-pending">
                 {state.composition?.priceUnavailable === true ? (
                   <>
-                    Price unavailable
-                    <InfoTip about="the price">{NO_PRICE_HELP}</InfoTip>
+                    Unavailable
+                    <InfoTip about="the cost estimate">{NO_PRICE_HELP}</InfoTip>
                   </>
                 ) : (
                   'Calculating…'
@@ -196,6 +196,6 @@ const releaseCommandOf = (properties: Record<string, unknown>): string | undefin
   const { releaseCommand } = properties;
   if (typeof releaseCommand === 'string') return releaseCommand;
   return typeof releaseCommand === 'object' && releaseCommand !== null
-    ? String((releaseCommand as { command?: unknown }).command ?? 'the release command')
+    ? String((releaseCommand as { command?: unknown }).command ?? 'Command from config')
     : undefined;
 };

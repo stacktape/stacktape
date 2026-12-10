@@ -49,7 +49,7 @@ describe('loopback-only listeners never make init worse than main', () => {
       const lost = Object.keys(main!).filter((name) => !(name in resources));
       expect(lost.length).toBeLessThanOrEqual(1);
       expect(resources).toEqual(Object.fromEntries(Object.entries(main!).filter(([name]) => !lost.includes(name))));
-      expect(result.composition.gaps.some((gap) => gap.message.startsWith(`${fixture.omitted} listens only`))).toBe(
+      expect(result.composition.gaps.some((gap) => gap.message.includes(`${fixture.omitted} only listens on`))).toBe(
         true
       );
     });

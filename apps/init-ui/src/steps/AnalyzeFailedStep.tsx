@@ -58,10 +58,10 @@ export function AnalyzeFailedStep({
   const saysMore = said !== firstLine || exitCode !== undefined;
   const [showDetails, setShowDetails] = useState(false);
   const title = outOfCredit
-    ? `${agent.label} may be out of credit`
+    ? `${agent.label} may have hit a limit`
     : usesAi
-      ? `${agent.label} stopped before it finished`
-      : 'The analysis stopped';
+      ? `${agent.label} couldn't finish the analysis`
+      : "Couldn't finish the analysis";
 
   // After a failed scan without AI, the agent on this machine is the other way on.
   const otherAgent = usesAi
@@ -107,11 +107,11 @@ export function AnalyzeFailedStep({
   );
   /** What to do before trying again, when there is something. */
   const first: ReactNode = outOfCredit ? (
-    `Check your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`}, then try again.`
+    `Check your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} balance or limits, then try again.`
   ) : usesAi ? undefined : (
     <>
-      Run <span className="wizard-code whitespace-nowrap">{cli('init --headless')}</span> in a terminal to see the full
-      output.
+      Run <span className="wizard-code whitespace-nowrap">{cli('init --headless')}</span> in your terminal to see the
+      full output.
     </>
   );
 
@@ -121,7 +121,7 @@ export function AnalyzeFailedStep({
         <h1 className="w-title">{title}</h1>
         <p className="w-lede">
           {said === '' ? (
-            'It stopped before it reported anything.'
+            'It stopped without giving an error.'
           ) : quoted ? (
             <>
               {agent.label} said: &quot;{sentence(firstLine)}&quot;
@@ -130,7 +130,7 @@ export function AnalyzeFailedStep({
             sentence(firstLine)
           )}
         </p>
-        <p className="w-lede w-lede-next">Nothing was written and nothing was created on AWS.</p>
+        <p className="w-lede w-lede-next">Nothing was written to your project or created on AWS.</p>
       </header>
 
       <div className="w-ways">{outOfCredit ? [other, retry] : [retry, other]}</div>
@@ -145,7 +145,7 @@ export function AnalyzeFailedStep({
             type="button"
           >
             <BiChevronRight aria-hidden className="w-disclosure-chevron" size={16} />
-            {showDetails ? 'Hide what it printed' : 'Show what it printed'}
+            {showDetails ? 'Hide output' : 'Show output'}
           </button>
           {showDetails && (
             <pre className="w-log">

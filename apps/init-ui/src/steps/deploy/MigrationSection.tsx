@@ -17,7 +17,7 @@ const TITLE = (
   <>
     Database migrations
     <InfoTip about="database migrations">
-      Choose when to run your migration command so the database schema matches your app.
+      Migrations create or update your database tables to match your app. Pick when your migration command runs.
     </InfoTip>
   </>
 );
@@ -82,7 +82,7 @@ export function MigrationSection({
               </>
             ) : (
               <>
-                <span className="w-code">{edited.filename}</span> does not run {command}, so you run it yourself.
+                <span className="w-code">{edited.filename}</span> doesn't run {command}, so you need to run it yourself.
               </>
             )}{' '}
             <button className="w-link" onClick={onEditFile} type="button">
@@ -116,16 +116,12 @@ export function MigrationSection({
             <>Choose when {command} runs.</>
           ) : settled === 'manual' ? (
             <>You run {command} yourself.</>
+          ) : settled === 'release-command' ? (
+            <>Each deploy runs {command} before going live.</>
+          ) : settled === 'deploy-hook' ? (
+            <>This machine runs {command} right after each deploy.</>
           ) : (
-            <>
-              {command} runs{' '}
-              {settled === 'release-command'
-                ? 'before each deploy goes live'
-                : settled === 'deploy-hook'
-                  ? 'from this machine, right after each deploy'
-                  : 'when the app starts'}
-              .
-            </>
+            <>Your app runs {command} when it starts.</>
           )}
         </p>
       }
@@ -168,7 +164,7 @@ export function MigrationSection({
             value={option.value}
           >
             {option.value === 'manual' ? (
-              <CommandLine command={migration.command} fill label="Copy the migration command" />
+              <CommandLine command={migration.command} fill label="Copy migration command" />
             ) : undefined}
           </ChoiceCard>
         ))}
@@ -178,13 +174,13 @@ export function MigrationSection({
   );
 }
 
-/** "app depends on Drizzle Kit, but nothing we found runs "npx drizzle-kit migrate". …" → the service and command. */
+/** "app uses Drizzle Kit, but nothing in your project runs "npx drizzle-kit migrate". …" → the service and command. */
 export const runnableMigration = (gap: {
   subject: string;
   message: string;
 }): { service: string; command: string } | undefined => {
   const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
-  const command = /depends on .+, but nothing we found runs "([^"]+)"/.exec(gap.message)?.[1];
+  const command = /uses .+, but nothing in your project runs "([^"]+)"/.exec(gap.message)?.[1];
   return service === undefined || command === undefined ? undefined : { service, command };
 };
 

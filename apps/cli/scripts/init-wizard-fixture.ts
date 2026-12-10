@@ -238,8 +238,14 @@ const start = async () => {
     writePipeline: async () => ({
       filename: '.github/workflows/deploy.yml',
       host: 'github',
-      authSummary: 'Assumes an IAM role through GitHub’s OIDC provider, so no AWS key is stored in your repository.',
-      requiredSecrets: [{ name: 'AWS_DEPLOY_ROLE_ARN', description: 'ARN of an IAM role your repository may assume.' }]
+      authSummary: "Assumes an IAM role through GitHub's OIDC provider, so no AWS key is stored in your repository.",
+      requiredSecrets: [
+        {
+          name: 'AWS_DEPLOY_ROLE_ARN',
+          description:
+            'Create an IAM role with GitHub as an OIDC provider that trusts this repository, and use its ARN.'
+        }
+      ]
     }),
     inspectDeployTarget: async ({ stage, region }) => ({
       schemaVersion: INIT_TARGET_SCHEMA_VERSION,

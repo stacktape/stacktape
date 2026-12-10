@@ -177,7 +177,7 @@ flow('Review as it opens', SAAS, async (context) => {
 
   const tips: Array<[string, string, () => Locator]> = [
     ['the price in the bar', 'the total in the bottom bar', () => page.locator('.w-bar .w-info')],
-    ['the traffic estimate', '“With traffic”', () => page.getByRole('button', { name: 'About the traffic estimate' })],
+    ['the traffic estimate', '“With traffic”', () => page.getByRole('button', { name: 'About traffic estimates' })],
     ['+ usage', 'the “+ usage” tag (pointed at)', () => page.locator('.rv-usage-tag')],
     ['Region', '“Region”', () => page.getByRole('button', { name: 'About region' })]
   ];
@@ -247,7 +247,7 @@ flow('The database', SAAS, async (context) => {
     note: 'They opened the help mark beside the database’s price.',
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, page.getByRole('button', { name: 'About the price' }).first())
+    reach: () => openTooltip(page, page.getByRole('button', { name: 'About this estimate' }).first())
   });
   await closeOverlay(page);
   await shootDetails(context, label);
@@ -354,7 +354,7 @@ flow('The site', SAAS, async (context) => {
     sizes: TWO,
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, page.getByRole('button', { name: 'About the price' }).first())
+    reach: () => openTooltip(page, page.getByRole('button', { name: 'About this estimate' }).first())
   });
   await closeOverlay(page);
   await shoot({
@@ -872,7 +872,7 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
   await closeOverlay(page);
   await shoot({
     title: 'The SQLite decision, what No means',
-    note: 'They pointed at “No, it’s only a cache”.',
+    note: 'They pointed at “No, reset on deploy”.',
     sizes: DESKTOP,
     overlay: true,
     hover: true,
@@ -881,7 +881,7 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
   await closeOverlay(page);
   await shootChange(context, {
     title: 'The SQLite decision, changed',
-    note: 'They chose “No, it’s only a cache”: the disk goes away.',
+    note: 'They chose “No, reset on deploy”: the disk goes away.',
     reach: () => choice.last().click()
   });
   await choice.first().click();
@@ -906,7 +906,7 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
     title: 'SQLite disk, its settings',
     note: 'They clicked the disk’s row.',
     sizes: TWO,
-    reach: () => openResource(page, 'Disk for SQLite data')
+    reach: () => openResource(page, 'SQLite data disk')
   });
   await shootDetails(context, 'SQLite disk');
   await shoot({
@@ -1142,7 +1142,7 @@ flow(
     const { shoot } = context;
     await shoot({
       title: 'Review with many decisions made for them',
-      note: 'A messier repository (uploads to disk, migrations, a database on Neon, a worker that may not belong): Stacktape decided each and lists them under “Decided for this app”.',
+      note: 'A messier repository (uploads to disk, migrations, a database on Neon, a worker that may not belong): Stacktape decided each and lists them under “Choices for this app”.',
       reach: reviewOf(context)
     });
     await shootDetails(context, 'Decisions', new Set(['Region']));
@@ -1183,9 +1183,9 @@ flow(
         const select = row.getByRole('combobox');
         if (await select.isVisible()) {
           await openSelect(page, select);
-          await pick(page, /Create a new one/);
+          await pick(page, /Create new/);
         } else {
-          await row.getByRole('tab', { name: /Create a new one/ }).click();
+          await row.getByRole('tab', { name: /Create new/ }).click();
         }
       }
     });
@@ -1201,7 +1201,7 @@ flow('Prices unavailable', { ...SAAS, price: false }, async (context) => {
     note: 'Stacktape could not estimate any price for this project (prices ship with the CLI, so this is rare).',
     reach: async () => {
       await reviewOf(context)();
-      await page.getByText('Price unavailable').first().waitFor({ timeout: 20_000 });
+      await page.getByText('Estimate unavailable').first().waitFor({ timeout: 20_000 });
     }
   });
   await shoot({
@@ -1310,7 +1310,7 @@ flow('Review: the CLI stops', SAAS, async (context) => {
     .waitFor()
     .catch(() => {});
   await page
-    .getByRole('navigation', { name: 'Progress' })
+    .getByRole('navigation', { name: 'Wizard steps' })
     .getByRole('button', { name: /Review/ })
     .click()
     .catch(() => {});

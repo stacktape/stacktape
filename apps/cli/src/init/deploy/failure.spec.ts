@@ -95,7 +95,7 @@ describe('summarising a failed deploy', () => {
         outcome: {
           ok: false,
           code: 'INIT_STACK_EXPECTATION_MISMATCH',
-          message: "Couldn't deploy: a stack with this name now exists. Recheck it in the wizard."
+          message: "Couldn't deploy because a stack with this name now exists. Click Deploy again to recheck it."
         }
       })?.worthRetrying
     ).toBe(false);

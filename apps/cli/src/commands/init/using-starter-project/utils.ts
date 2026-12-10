@@ -125,7 +125,7 @@ export const starterCommands = ({
 
 export const promptTargetDirectory = async (): Promise<string> => {
   const targetDirectory = await tuiManager.promptText({
-    message: `Where to create the project? ${tuiManager.colorize('gray', '(use "." for current directory)')}`,
+    message: `Folder for the project ${tuiManager.colorize('gray', '(use "." for current folder)')}`,
     placeholder: DEFAULT_STARTER_PROJECT_TARGET_DIRECTORY,
     defaultValue: DEFAULT_STARTER_PROJECT_TARGET_DIRECTORY
   });

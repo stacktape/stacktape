@@ -26,7 +26,7 @@ describe('the deploy phases', () => {
     expect(model.phases.map((phase) => [phase.label, phase.status])).toEqual([
       ['Getting ready', 'done'],
       ['Building your code', 'running'],
-      ['Uploading', 'pending'],
+      ['Uploading to AWS', 'pending'],
       ['Creating AWS resources', 'pending'],
       ['Finishing up', 'pending']
     ]);
@@ -75,7 +75,7 @@ describe('the deploy phases', () => {
       'Updating AWS resources'
     );
     expect(buildDeployModel([tick('rollback')], []).phases.find((phase) => phase.id === 'DEPLOY')?.label).toBe(
-      'Rolling back AWS resources'
+      'Undoing AWS changes'
     );
   });
 });

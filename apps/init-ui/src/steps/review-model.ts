@@ -89,7 +89,7 @@ const named = (
   noun: 'app' | 'site' = 'app'
 ): string => {
   const technology = technologyOf(service);
-  if (technology === undefined) return `an ${noun}`;
+  if (technology === undefined) return noun === 'site' ? 'a static site' : 'an app';
   const article = /^[aeiou]/i.test(technology) ? 'an' : 'a';
   return `${article} ${technology} ${noun}`;
 };
@@ -259,11 +259,11 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
   bastion: 'Database access server',
   'state-machine': 'Workflow',
   'user-auth-pool': 'User sign-in',
-  'open-search-domain': 'Search',
+  'open-search-domain': 'Search engine',
   'mongo-db-atlas-cluster': 'MongoDB database',
   'upstash-redis': 'Redis cache',
   'network-load-balancer': 'Load balancer',
-  'web-app-firewall': 'Firewall',
+  'web-app-firewall': 'Web firewall',
   'tanstack-web': 'TanStack Start app'
 };
 
@@ -405,7 +405,7 @@ export const exposureOf = (resource: { type: string; properties?: Record<string,
 
 /** One explanation of a public database, for its row and its badge on the diagram. */
 export const PUBLIC_DATABASE_ABOUT =
-  'This database has a public address. Only the generated password, over TLS, gets in. "Reachable from" in its settings moves it to a private network.';
+  'This database has a public address, but connecting requires the generated password. Change "Reachable from" in its settings to move it to a private network.';
 
 /**
  * A resource's size in a few words, from its settings' current values: "t4g.micro · 20 GB", "0.5 vCPU · 1 GB ×2",
@@ -452,7 +452,7 @@ export const resourceFacts = (
   settings: Parameters<typeof sizeSummary>[0]
 ): string => {
   const whole = { type: resource.type, properties: resource.properties ?? {} };
-  if (!isKnownResourceType(resource.type)) return 'Not a Stacktape resource type';
+  if (!isKnownResourceType(resource.type)) return 'Unknown resource type';
   const size = sizeSummary(settings);
   const exposure = exposureOf(whole);
   const parts = [

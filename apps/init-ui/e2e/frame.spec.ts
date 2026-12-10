@@ -14,7 +14,7 @@ const deployHeading = (page: Page) => page.getByRole('heading', { level: 1, name
 const startHeading = (page: Page) => page.getByRole('heading', { name: 'Deploy saas-starter to your AWS account' });
 /** A step in the header: a button once it can be opened. */
 const stop = (page: Page, name: RegExp) =>
-  page.getByRole('navigation', { name: 'Progress' }).getByRole('button', { name });
+  page.getByRole('navigation', { name: 'Wizard steps' }).getByRole('button', { name });
 const boxOf = async (target: Locator) => (await target.boundingBox())!;
 const shownStep = (page: Page) => page.locator('[aria-current="step"]');
 
@@ -58,7 +58,7 @@ test('the project is analyzed again another way, and the new proposal takes the 
   await page.goto(wizard.url);
   await toReview(page);
   await stop(page, /^Analyze/).click();
-  await expect(page.getByText(/Replaces the proposal/)).toBeVisible();
+  await expect(page.getByText(/A new analysis replaces your current proposal/)).toBeVisible();
   await page.locator('.w-analyzer-select').click();
   await page.getByRole('option', { name: /without AI/ }).click();
   await page.getByRole('button', { name: 'Analyze again' }).click();
@@ -87,7 +87,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
   await page.goBack();
   await expect(reviewHeading(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue to deploy' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to the deploy' }).click();
+  await page.getByRole('button', { name: 'Back to deploy' }).click();
   await expect(page).toHaveURL(/#run$/);
 });
 
@@ -104,7 +104,7 @@ test('once the CLI stops, the page freezes and says what is true for its step', 
   await expect(bar).toContainText('stacktape init has stopped. stacktape.yml is saved.', { timeout: 2_000 });
   await expect(bar.getByRole('button', { name: 'Copy deploy command' })).toBeEnabled();
   // Said once: not in the header too.
-  await expect(page.getByRole('banner')).not.toContainText('has stopped');
+  await expect(page.getByRole('banner')).not.toContainText('init stopped');
   await expect(page.locator('main')).toHaveAttribute('inert', '');
   await expect(page).toHaveTitle('Stopped · saas-starter');
 });
@@ -135,9 +135,9 @@ test('a step that fails to draw leaves the header, so another step can be opened
   await page.route('**/api/session', (route) => route.fulfill({ json: session }));
   await page.route('**/api/events', (route) => route.abort());
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'This step could not be shown' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Progress' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reload the page' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Couldn't load this step" })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Wizard steps' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible();
 });
 
 test('an analysis can be stopped, and given up on for one without AI once it takes too long', async ({
@@ -158,7 +158,7 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
   await page.clock.fastForward('01:05');
   await expect(page.locator('.ws-elapsed')).toContainText('longer than usual');
   await withoutAi.click();
-  await expect(page.locator('.ws-status')).toContainText('Manifests and config files, without AI');
+  await expect(page.locator('.ws-status')).toContainText('Stacktape is scanning without AI');
   await expect(withoutAi).toHaveCount(0);
   wizard.release('scan');
   await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });

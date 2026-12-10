@@ -157,7 +157,7 @@ const expectationError = (message: string): never => {
     category: 'STACK',
     code: 'INIT_STACK_EXPECTATION_MISMATCH',
     message,
-    hints: 'Return to the init wizard, click Check again, and review the stack before deploying.'
+    hints: 'Go back to the wizard and click Deploy again to recheck the stack before deploying.'
   });
 };
 
@@ -185,12 +185,16 @@ export const parseDeployTargetExpectation = (raw: string | undefined): DeployTar
       (value.expected !== 'create' && value.expected !== 'update') ||
       (value.expected === 'update' && !nonEmptyString(value.stackId))
     ) {
-      return expectationError("Couldn't verify the stack check. Return to the wizard and click Check again.");
+      return expectationError(
+        "Couldn't verify the stack check, so nothing was deployed. Click Deploy again to recheck the stack."
+      );
     }
     return value as DeployTargetExpectation;
   } catch (error) {
     if (error instanceof CliError) throw error;
-    return expectationError("Couldn't read the stack check data. Return to the wizard and click Check again.");
+    return expectationError(
+      "Couldn't read the stack check, so nothing was deployed. Click Deploy again to recheck the stack."
+    );
   }
 };
 
@@ -207,24 +211,34 @@ export const assertDeployTargetExpectation = ({
   if (expectation === undefined) return;
   for (const key of ['accountId', 'stackName', 'projectName', 'stage', 'region'] as const) {
     if (expectation[key] !== observation[key]) {
-      return expectationError(`Couldn't deploy: ${key} changed after review. Check the stack again first.`);
+      return expectationError(
+        "Couldn't deploy because the AWS account, stack, project, stage or region changed. Press Deploy again to check."
+      );
     }
   }
   if (expectation.configSha256 !== observation.configSha256) {
-    return expectationError("Couldn't deploy: the config file changed after review. Review it again first.");
+    return expectationError(
+      "Couldn't deploy because the config file changed after review. Click Deploy again to recheck."
+    );
   }
   if (observation.status === 'blocked') {
-    return expectationError("Couldn't deploy: this stack is blocked. Return to the wizard to see why.");
+    return expectationError(
+      "Couldn't deploy because this stack is blocked. Click Deploy again to see why on the Deploy step."
+    );
   }
   if (expectation.expected === 'create') {
     if (observation.status !== 'absent') {
-      return expectationError("Couldn't deploy: a stack with this name now exists. Recheck it in the wizard.");
+      return expectationError(
+        "Couldn't deploy because a stack with this name now exists. Click Deploy again to recheck it."
+      );
     }
     return;
   }
   if (expectation.expected === 'update') {
     if (observation.status !== 'updateable' || observation.stackId !== expectation.stackId) {
-      return expectationError("Couldn't deploy: this stack changed since you approved updating it. Check again.");
+      return expectationError(
+        "Couldn't deploy because this stack changed after review. Click Deploy again to recheck it."
+      );
     }
     return;
   }

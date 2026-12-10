@@ -1212,7 +1212,7 @@ export const startWizardSession = async ({
       text === undefined ? undefined : await readEdit(isTypescript ? { typescript: text } : { yaml: text });
     if (count !== configEditCount || deploymentInFlight()) return false;
     if (merged === undefined || merged.error !== undefined) {
-      refuse("Couldn't apply this without overwriting your edits. Change it in the file.");
+      refuse("Couldn't apply this without overwriting your edits. Edit it in the file.");
       return false;
     }
     untweaked = without;
@@ -1273,7 +1273,7 @@ export const startWizardSession = async ({
     const isExact =
       next !== undefined && next.error === undefined && isSameConfig(resourcesOfText(next.yaml), expected);
     if (isExact) takeEdit(next, { isTrusted: edit.check !== 'checking' });
-    else refuse("Couldn't update this because your code computes it. Change it in the file.");
+    else refuse("Couldn't update this because your code computes it. Edit it in the file.");
   };
 
   /** A region written into an edited file. */
@@ -1291,7 +1291,7 @@ export const startWizardSession = async ({
         : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
     if (count !== configEditCount) return;
     if (next === undefined || next.error !== undefined || regionOfText(next.yaml) !== region) {
-      refuse("Couldn't set the region because your code computes it. Change it in the file.");
+      refuse("Couldn't set the region automatically. Edit it in the file instead.");
       return;
     }
     takeEdit(next, { isTrusted: edit.check !== 'checking' });
@@ -1327,7 +1327,11 @@ export const startWizardSession = async ({
     try {
       answer = await awsIdentity(profileInput());
     } catch {
-      answer = { available: false, reason: 'rejected', detail: "Couldn't check AWS credentials. Click Check again." };
+      answer = {
+        available: false,
+        reason: 'rejected',
+        detail: "Couldn't check your AWS credentials. Click Check again."
+      };
     }
     // Another profile was picked while this one was asked about: its own check publishes.
     if (asked !== selectedProfile) return;
@@ -1429,7 +1433,7 @@ export const startWizardSession = async ({
     if (facts === undefined) return;
     for (const gap of composed.gaps) {
       const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
-      if (service === undefined || !gap.message.includes('nothing we found runs')) continue;
+      if (service === undefined || !gap.message.includes('but nothing in your project runs "')) continue;
       const raised = raiseMigrationDecision(facts, service);
       if (raised === undefined) continue;
       facts = raised;
@@ -1452,7 +1456,7 @@ export const startWizardSession = async ({
         connectConsole === undefined
           ? {
               ok: false,
-              detail: `Cannot connect from this page. Run ${cliCommand ?? 'stacktape'} connect in a terminal.`
+              detail: `The wizard can't connect this AWS account. Run ${cliCommand ?? 'stacktape'} connect in your terminal.`
             }
           : await connectConsole().catch((error: unknown) => ({
               ok: false,
@@ -1498,7 +1502,7 @@ export const startWizardSession = async ({
         deployTarget = undefined;
         publish(buildState());
         await resolveAccount();
-        return account ?? { signedIn: false, detail: 'The account could not be checked.' };
+        return account ?? { signedIn: false, detail: "Couldn't check your Stacktape account." };
       }
     });
   }
@@ -1684,7 +1688,8 @@ export const startWizardSession = async ({
               stackName: getStackName(projectName, stage),
               stage,
               region,
-              detail: "Couldn't check this stack in AWS. Check again or switch AWS profiles."
+              detail:
+                "Couldn't check if this stack already exists in AWS. Click Check again or pick another AWS profile."
             };
             publish(buildState());
             return;
@@ -1809,7 +1814,7 @@ export const startWizardSession = async ({
             const message =
               error instanceof Error
                 ? error.message
-                : "Couldn't start the deploy. Check the steps above or run it from a terminal.";
+                : "Couldn't start the deploy. Check the settings above, or deploy from your terminal.";
             return { ok: false, code: 'DEPLOY_NOT_RUN', message };
           }
         };
@@ -2264,7 +2269,7 @@ export const startWizardSession = async ({
               if (edit?.error !== undefined) {
                 return Promise.resolve({
                   status: 'unavailable',
-                  detail: 'Fix the config error to preview the template.'
+                  detail: 'The file has an error. Fix it to compile.'
                 });
               }
               const yaml = edit?.yaml ?? configText?.yaml;
@@ -2286,7 +2291,7 @@ export const startWizardSession = async ({
             detail:
               error instanceof Error
                 ? error.message
-                : "Couldn't save the secret. Check your AWS credentials and permissions.",
+                : "Couldn't save this secret. Check your AWS credentials and permissions.",
             exists: undefined
           })
         );
@@ -2345,7 +2350,7 @@ export const startWizardSession = async ({
           detail:
             error instanceof Error
               ? error.message
-              : "Couldn't save the access keys. Check the keys or configure AWS in a terminal.",
+              : "Couldn't save your access keys. Check them, or configure AWS in your terminal.",
           profile: undefined
         }));
         awsKeys = {
@@ -2602,12 +2607,13 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
     const parsed = parseYaml(yaml) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {
-        error: yaml.trim() === '' ? 'The file is empty. Undo or discard edits.' : 'Add a resources section to the file.'
+        error:
+          yaml.trim() === '' ? 'The file is empty. Undo or use Discard edits.' : 'Add a resources section to the file.'
       };
     }
     return {};
   } catch (error) {
-    const message = error instanceof Error ? error.message.split('\n')[0]! : 'The YAML does not parse.';
+    const message = error instanceof Error ? error.message.split('\n')[0]! : "Couldn't parse this YAML.";
     const line = error instanceof YAMLParseError ? error.linePos?.[0].line : undefined;
     return {
       // The line is said once, by the page.

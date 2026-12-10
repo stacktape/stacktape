@@ -30,7 +30,7 @@ const formatTabs = (shown: ConfigFormat, canConvert: boolean): Array<Tab<ConfigF
     if (value === 'typescript') tab.compactLabel = 'TS';
     if (value !== shown && !canConvert) {
       tab.disabled = true;
-      tab.title = 'Fix the file first';
+      tab.title = 'Fix errors before switching';
     }
     return tab;
   });
@@ -41,9 +41,9 @@ export function EditedDot({ isBroken }: { isBroken: boolean }) {
     <span
       className="ws-editor-edited-dot"
       data-broken={isBroken ? 'true' : undefined}
-      title={isBroken ? 'Has a problem' : 'Edited by hand'}
+      title={isBroken ? 'Has an error' : 'Has your edits'}
     >
-      <span className="sr-only">{isBroken ? 'Has a problem' : 'Edited'}</span>
+      <span className="sr-only">{isBroken ? 'Has an error' : 'Edited'}</span>
     </span>
   );
 }
@@ -204,9 +204,9 @@ export function ConfigPanel({
         readOnlyMessage={
           isReview
             ? isDeployed
-              ? `Read-only after deploy. Edit ${filename} in your project and deploy again.`
-              : 'Read-only while stacktape init is disconnected or deploying.'
-            : 'Editable once the config finishes generating.'
+              ? `This stack is deployed. Edit ${filename} in your project and deploy again.`
+              : "You can't edit the file during a deploy or while disconnected from stacktape init."
+            : 'You can edit the file once it finishes generating.'
         }
         resourceNames={keyLines}
         // The reveal lines a block up with its code, which can need the last lines higher than the bottom.
@@ -229,7 +229,7 @@ export function ConfigPanel({
         ) : hasOuterTabs ? null : (
           <Tabs
             appearance="underline"
-            ariaLabel="Show"
+            ariaLabel="Configuration view"
             className="ws-editor-tabs"
             onValueChange={onViewChange}
             tabs={[
@@ -243,7 +243,7 @@ export function ConfigPanel({
                 value: 'template' as const,
                 label: 'CloudFormation',
                 icon: <BiLayer size={15} />,
-                title: 'The CloudFormation template this file compiles to, for a deploy to AWS. Read-only.'
+                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
               }
             ]}
             value={view}
@@ -417,12 +417,10 @@ function FileStatusRow({
             </span>
           )
         )}
-        {draft.undoable !== undefined ? (
+        {draft.undoable !== undefined && (
           <span className="ws-status-edited">
             {draft.undoable === 'discard' ? 'Edits discarded' : `Rewritten as ${FORMAT_NAMES[draft.shown]}`}
           </span>
-        ) : (
-          draft.isEdited && <span className="ws-status-edited">Edited by hand</span>
         )}
       </span>
       {draft.isEdited || draft.undoable !== undefined ? (
@@ -447,14 +445,14 @@ function FileStatusRow({
         // Hints are for finding your way in; once the text is the user's own, the line is about the edit.
         <span className="ws-statusbar-hints">
           {isTouch ? (
-            'Tap a key for its docs'
+            'Tap a key for docs'
           ) : (
             <>
               <span className="ws-statusbar-hint">
                 <kbd>Ctrl</kbd>
                 <kbd>Space</kbd> suggestions
               </span>
-              <span className="ws-statusbar-hint">Hover for docs</span>
+              <span className="ws-statusbar-hint">Hover a key for docs</span>
             </>
           )}
         </span>
@@ -467,19 +465,22 @@ function FileStatusRow({
 function TemplateStatusRow({ status }: { status: TemplateStatus }) {
   return (
     <div className="ws-status-row">
-      <span className="ws-statusbar-note" title="Compiled by stacktape init on this machine. Nothing is sent to AWS.">
+      <span
+        className="ws-statusbar-note"
+        title="stacktape init compiles this template on your machine. Nothing is sent to AWS."
+      >
         {status === 'compiling' ? (
           <>
-            <Spinner /> Compiling on this machine, without AWS
+            <Spinner /> Compiling locally without AWS
           </>
         ) : status === 'stale' ? (
-          'Out of date until errors are fixed'
+          'Out of date until you fix the file'
         ) : status === 'failed' ? (
           'Not compiled'
         ) : (
           <>
             Stage {status.stage} in {status.region}
-            <span className="ws-status-wide">, compiled on this machine without AWS</span>
+            <span className="ws-status-wide">, compiled locally without AWS</span>
           </>
         )}
       </span>
@@ -512,7 +513,7 @@ function CopyButton({ text, what }: { text: string | undefined; what: 'file' | '
   );
 }
 
-function EditorLoading({ text = 'Loading the editor…' }: { text?: ReactNode }) {
+function EditorLoading({ text = 'Loading editor…' }: { text?: ReactNode }) {
   return (
     <div className="ws-editor-loading">
       <Spinner /> {text}

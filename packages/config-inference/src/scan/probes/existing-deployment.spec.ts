@@ -194,7 +194,7 @@ describe('the existing-deployment probe', () => {
     });
     // Somebody deploying this without realising they now have two copies running will blame us for
     // the bill, so the second copy has to be stated before the deploy, not discovered after it.
-    expect(message).toContain('second copy on AWS');
+    expect(message).toContain('separate copy on AWS');
     expect(message).toContain('Fly.io');
   });
 
@@ -219,7 +219,7 @@ describe('the existing-deployment probe', () => {
     );
     expect(composed.config.resources).toEqual({});
     expect(composed.gaps.find((gap) => gap.subject === 'cloudflare-workers')?.message).toContain(
-      'cannot translate those APIs'
+      "can't convert into AWS handlers"
     );
   });
 
@@ -261,7 +261,7 @@ describe('the existing-deployment probe', () => {
     const composed = composeConfig({ facts, projectName: 'orders' });
 
     expect(composed.gaps.find((gap) => gap.subject === 'terraform')?.message).toContain(
-      'does not read, change, or take over anything those files may manage'
+      'leaves anything those files manage untouched'
     );
   });
 

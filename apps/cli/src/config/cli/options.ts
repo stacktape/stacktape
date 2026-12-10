@@ -447,11 +447,11 @@ Your Stacktape API key. Use this only in your own terminal or CI secret store. D
 
 export const starterId = z.string().describe(`#### Starter ID
 ---
-The identifier of the starter project to initialize.`);
+ID of the starter project to download.`);
 
 export const starterProject = z.boolean().describe(`#### Starter Project
 ---
-If \`true\`, initializes from a starter project template instead of running the default wizard flow.`);
+Download a starter project instead of analyzing the current folder.`);
 
 export const projectDirectory = z.string().describe(`#### Project Directory
 ---
@@ -459,33 +459,33 @@ The root directory where the project configuration should be generated.`);
 
 export const initializeProjectTo = z.string().describe(`#### Initialize Project To
 ---
-The directory where the starter project should be initialized. If the directory is not empty, its contents will be deleted.`);
+Folder for the starter project. If it isn't empty, \`init\` asks before deleting everything inside, including hidden files.`);
 
 export const configFormat = z.enum(['yaml', 'typescript']).describe(`#### Config Format
 ---
-Format (language) used for the generated config. Options are typescript or yaml.`);
+Configuration file format: \`typescript\` (\`stacktape.ts\`) or \`yaml\` (\`stacktape.yml\`).`);
 
 export const headless = z.boolean().describe(`#### Headless
 ---
-If \`true\`, runs \`init\` entirely in the terminal instead of opening the browser wizard. Use this over SSH, in a container, or in CI. Questions that cannot be answered from the command line are reported rather than asked, and the configuration is still written.`);
+Run in the terminal without opening the browser, for CI, containers, or coding agents. It asks no questions, chooses defaults and lists them, saves the config, and deploys nothing.`);
 
 export const noBrowser = z.boolean().describe(`#### No Browser
 ---
-If \`true\`, prints the address instead of opening a browser: \`init\` still starts the wizard, and \`login\` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port.`);
+Print the URL instead of opening a browser. \`init\` still starts the wizard, and \`login\` still waits for sign-in. Useful for a forwarded port, another device, or a different browser.`);
 
 export const infrastructureType = z.enum(['low-cost', 'standard', 'production']).describe(`#### Infrastructure Type
 ---
-How much infrastructure \`init\` creates for you. It sets every size and safety setting in the generated configuration, and it is the one thing reading your code cannot tell us.
-- **low-cost**: one small copy of everything. For trying this out, a side project, or staging.
-- **standard** (default): room for real traffic, a week of backups, and deletion protection on your database.
-- **production**: two copies of your app so one failure changes nothing, and a standby database in a second datacentre.`);
+Sets server and database sizes, copy count, and backup retention. Without this flag, \`init\` picks sizes based on your project.
+- **\`low-cost\`**: smallest server and database sizes, one copy, and 1 day of backups.
+- **\`standard\`**: medium sizes, one copy that scales up to three, and 7 days of backups.
+- **\`production\`**: larger sizes, at least two copies, a standby database, and 14 days of backups.`);
 
 export const codingAgent = z.enum(['auto', 'claude-code', 'codex', 'none']).describe(`#### Coding Agent
 ---
-Which installed coding agent analyses the project. The agent reads your code using your own subscription; your code is never sent to Stacktape.
-- **auto** (default): use the best agent found on this machine.
-- **claude-code** / **codex**: use that agent specifically, and fail if it is not installed.
-- **none**: skip the agent entirely and rely on static analysis alone. Faster and free, but finds less.`);
+Coding agent to use if local analysis needs help. It runs on your own subscription and sends read files to Anthropic or OpenAI, never to Stacktape.
+- **\`auto\`** (default): use an installed coding agent if local analysis needs help.
+- **\`claude-code\`** / **\`codex\`**: use that agent, and fail if it isn't installed.
+- **\`none\`**: skip coding agents and analyze project files locally only.`);
 
 export const newVersion = z.string().describe(`#### New Version
 ---

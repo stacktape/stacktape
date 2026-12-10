@@ -103,7 +103,7 @@ describe('runAgentSessionWithRetry', () => {
 
     // Each attempt spends the user's subscription, so the retry list is a hard ceiling.
     expect(attempts).toBe(3);
-    expect(outcome).toMatchObject({ stopReason: 'error', errorMessage: 'Claude Code was rate limited.' });
+    expect(outcome).toMatchObject({ stopReason: 'error', errorMessage: 'Claude Code hit a rate limit.' });
   });
 
   it('gives up on a failure that is not worth retrying', async () => {

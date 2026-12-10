@@ -120,14 +120,12 @@ stacktape init --no-browser
 
 ### `--infrastructure-type`
 
-How much infrastructure to create: `low-cost`, `standard` (the default), or `production`. It sets every
-size and safety setting in the generated configuration, and it is the only thing reading your code
-cannot tell us.
+Sets server and database sizes, copy count, and backup retention. Without this flag, `init` picks sizes
+based on your project.
 
-- **low-cost** — one small copy of everything. Trying it out, a side project, staging.
-- **standard** — room for real traffic, a week of backups, deletion protection on your database.
-- **production** — two copies of your app so one failure changes nothing, and a standby database in a
-  second datacentre.
+- **`low-cost`**: smallest server and database sizes, one copy, and 1 day of backups.
+- **`standard`**: medium sizes, one copy that scales up to three, and 7 days of backups.
+- **`production`**: larger sizes, at least two copies, a standby database, and 14 days of backups.
 
 ```bash
 stacktape init --infrastructure-type production
@@ -166,8 +164,8 @@ stacktape init --starter-id expressjs-api-postgres
 Where a starter project's files are placed.
 
 
-> **Warning:** If the directory is not empty, the CLI warns and asks `Continue?`. Answering yes deletes its contents.
-Point it at a new or empty directory.
+> **Warning:** If the directory is not empty, the CLI warns and asks `Delete all files and continue?`. Answering yes deletes
+its contents. Point it at a new or empty directory.
 
 
 ## Existing and generated configuration files

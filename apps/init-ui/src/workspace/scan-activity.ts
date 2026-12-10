@@ -12,17 +12,17 @@ export const scanActivity = (label: string): { text: string; subject?: string } 
   switch (tool) {
     case 'read_file':
       // An environment file gives the agent the names of its variables, never their values.
-      return { text: isEnvironmentFile(subject) ? 'is reading names in' : 'is reading', subject };
+      return { text: isEnvironmentFile(subject) ? 'is reading only names in' : 'is reading', subject };
     case 'list_dir':
-      return { text: 'is looking around', subject: subject === '.' ? 'the project folder' : `${subject}/` };
+      return { text: 'is listing', subject: subject === '.' ? 'the project folder' : `${subject}/` };
     case 'glob':
       return { text: 'is looking for', subject };
     case 'grep':
       return { text: 'is searching the code for', subject };
     case 'get_project_brief':
-      return { text: 'is getting an overview of the project' };
+      return { text: 'is checking the project layout' };
     case 'submit_facts':
-      return { text: 'is summarizing what it found' };
+      return { text: 'is finishing the analysis' };
     default:
       return { text: 'is reading the project' };
   }

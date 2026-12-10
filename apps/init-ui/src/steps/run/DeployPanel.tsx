@@ -62,9 +62,9 @@ export function DeployPanel({
           <>
             <p className="w-run-op">
               {aftermath === 'nothing'
-                ? `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}`
+                ? `Deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}`
                 : aftermath === 'live'
-                  ? 'Your app is deployed, but a later step was stopped'
+                  ? 'Your app is deployed, but a final step stopped'
                   : 'Stopped watching the deploy'}
             </p>
             <StoppedDeploy aftermath={aftermath} model={model} state={state} update={update} />
@@ -79,7 +79,7 @@ export function DeployPanel({
                 {fix !== undefined && (
                   <>
                     {' '}
-                    · {capitalize(agentNameOf(state) ?? 'the agent')} changed{' '}
+                    · {capitalize(agentNameOf(state) ?? 'the coding agent')} updated{' '}
                     <CodeNames names={fix.changedResources ?? [stackTarget(state).configPath]} />
                   </>
                 )}
@@ -110,7 +110,7 @@ export function DeployPanel({
               {rollingBack
                 ? ''
                 : isLate
-                  ? `Longer than the usual ${usual.words}. AWS is still working on it.`
+                  ? `This usually takes ${usual.words}. AWS is still working.`
                   : `Usually ${usual.words}`}
             </p>
             {!rollingBack && (
@@ -138,11 +138,11 @@ export function DeployPanel({
           <BiInfoCircle aria-hidden size={14} />
           <span>
             You can close this tab. Keep <span className="w-code">{cli('init')}</span> running in your terminal until
-            the deploy ends.
+            the deploy finishes.
           </span>
           <InfoTip about="stopping the deploy">
-            Ctrl+C stops the deploy only before AWS starts creating resources. After that, AWS finishes or undoes it on
-            its own.
+            Ctrl+C only stops the deploy before AWS starts creating resources. After that, AWS finishes or undoes the
+            deploy on its own.
           </InfoTip>
         </p>
       )}
@@ -153,7 +153,7 @@ export function DeployPanel({
 /** The agent fixing a failed attempt, as three steps: what failed, the fix, and deploying it. */
 function RepairSteps({ state, model }: { state: WizardState; model: DeployModel }) {
   const deployment = state.deployment!;
-  const agentName = capitalize(agentNameOf(state) ?? 'the agent');
+  const agentName = capitalize(agentNameOf(state) ?? 'the coding agent');
   const isFixed = deployment.repairStep === 'waiting';
   const attempt = (deployment.repairs?.length ?? 0) + (isFixed ? 0 : 1);
   const changed = deployment.repairs?.at(-1)?.changedResources ?? [stackTarget(state).configPath];
@@ -164,7 +164,7 @@ function RepairSteps({ state, model }: { state: WizardState; model: DeployModel 
   const steps: Array<{ status: 'failed' | 'running' | 'done' | 'pending'; label: ReactNode; detail?: ReactNode }> = [
     {
       status: 'failed',
-      label: attempt === 1 ? 'The first attempt failed' : `Attempt ${attempt} failed`,
+      label: attempt === 1 ? 'First deploy attempt failed' : `Deploy attempt ${attempt} failed`,
       detail: <WithCode text={failureReason(deployment.outcome?.message ?? failed ?? '', resourcesOf(state))} />
     },
     isFixed
@@ -172,16 +172,16 @@ function RepairSteps({ state, model }: { state: WizardState; model: DeployModel 
           status: 'done',
           label: (
             <>
-              {agentName} changed <CodeNames names={changed} />
+              {agentName} updated <CodeNames names={changed} />
             </>
           )
         }
-      : { status: 'running', label: `${agentName} is looking for the cause`, detail: lookingAt },
+      : { status: 'running', label: `${agentName} is looking for a config fix`, detail: lookingAt },
     isFixed
       ? {
           status: 'running',
-          label: 'Deploying again soon',
-          detail: 'AWS clears the failed attempt first, which takes a few minutes.'
+          label: 'Waiting to deploy again',
+          detail: 'AWS is clearing the failed attempt first. This can take a few minutes.'
         }
       : { status: 'pending', label: 'Deploy again' }
   ];
@@ -221,15 +221,17 @@ function StoppedDeploy({
     <>
       <p className="r-stopped-text">
         {aftermath === 'live' ? (
-          'Your app is running on AWS and being billed.'
+          'Your app is running on AWS, and AWS is billing for it.'
         ) : onAws ? (
           <>
-            AWS may still be deploying or rolling back <span className="w-code">{stackNameOf(state)}</span>, and bills
-            what it created. This page can't show its progress.
+            AWS may still be deploying or rolling back <span className="w-code">{stackNameOf(state)}</span>. It bills
+            anything it created. The wizard can't track progress anymore.
           </>
         ) : (
           <>
-            {update ? `${target.stage} still runs the version from before.` : "AWS hadn't started creating your app."}{' '}
+            {update
+              ? `${target.stage} is still running your previous version.`
+              : "AWS hadn't started creating your app."}{' '}
             {preparedText(state, model)}
           </>
         )}
@@ -237,7 +239,7 @@ function StoppedDeploy({
       {onAws && (
         <div className="r-stopped-link">
           <StackLink state={state}>
-            {aftermath === 'live' ? 'View stack in AWS console' : 'Watch it in the AWS console'}
+            {aftermath === 'live' ? 'View stack in AWS console' : 'View progress in AWS console'}
           </StackLink>
         </div>
       )}
@@ -245,14 +247,14 @@ function StoppedDeploy({
         command={stackCommand('deploy', target)}
         copyLabel="Copy deploy command"
         label={
-          onAws && aftermath !== 'live' ? 'When AWS is done, deploy again:' : 'Deploy again from your project folder:'
+          onAws && aftermath !== 'live' ? 'Deploy again once AWS finishes:' : 'Deploy again from your project folder:'
         }
       />
       {onAws && !update && (
         <LabelledCommand
           command={stackCommand('delete', target)}
-          copyLabel="Copy the delete command"
-          label="Or delete what AWS created:"
+          copyLabel="Copy delete command"
+          label="Or delete the stack from AWS:"
         />
       )}
     </>

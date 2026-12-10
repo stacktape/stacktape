@@ -179,11 +179,11 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Sends the files it reads to Anthropic, on your Claude plan.'
+    description: 'Claude Code sends the files it reads to Anthropic on your own plan.'
   },
   codex: {
     label: 'Codex',
-    description: 'Sends the files it reads to OpenAI, on your existing plan.'
+    description: 'Codex sends the files it reads to OpenAI on your own plan.'
   }
 };
 
@@ -212,8 +212,8 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads manifests and config files. Your code stays on this machine.',
-    models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
+    description: 'Stacktape scans locally at no cost. Your code stays on this machine.',
+    models: [{ id: 'default', label: 'None', description: 'No AI model is used.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
   ...Object.entries(AGENT_COPY)
@@ -228,7 +228,7 @@ export const agentOptions = (
 ];
 
 /** Said in both presentations, so naming the agent is never left implying that it read the code. */
-const AGENT_SKIPPED_NOTE = "File scan found everything — your coding agent wasn't needed and no tokens were used.";
+const AGENT_SKIPPED_NOTE = "The file scan found everything. Your coding agent didn't run, so no tokens were used.";
 
 /** Whether opening a browser is plausible. Honest rather than clever: if in doubt, use the terminal. */
 export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean => {
@@ -313,12 +313,12 @@ export const describeRegionChoice = (
   source: MachineRegionSource | undefined
 ): string => {
   if (machineRegion === undefined || source === undefined) {
-    return `${region} (Stacktape default; no AWS region set)`;
+    return `${region} (Stacktape default, no AWS region set)`;
   }
-  if (machineRegion !== region) return `${region} (Stacktape default; ${machineRegion} isn't supported)`;
+  if (machineRegion !== region) return `${region} (Stacktape default, ${machineRegion} isn't supported)`;
   if (source.kind === 'aws-profile') return `${region} (from AWS profile "${source.profile}")`;
   if (source.kind === 'environment') return `${region} (from ${source.variable})`;
-  return `${region} (from \`stacktape defaults\`)`;
+  return `${region} (from stacktape defaults)`;
 };
 
 export const regionForNewConfig = (machineRegion: string | undefined): string =>
@@ -347,7 +347,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       category: 'MISSING_PREREQUISITE',
       code: 'INIT_CODING_AGENT_NOT_INSTALLED',
       message: `Couldn't find ${AGENT_COPY[requested]!.label}.`,
-      hints: ['Install it or run without --coding-agent.']
+      hints: ['Install it, or run again without --coding-agent.']
     });
   }
 
@@ -358,7 +358,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   if (presentation === 'terminal') {
     if (options.presentation === undefined && process.env.CI === undefined) {
       say(
-        `No display found, so init runs in this terminal. To use the wizard instead, run ${cliCommand()} init --no-browser and open the link it prints.`
+        `No display found, so init is running in this terminal. To use the wizard instead, run ${cliCommand()} init --no-browser and open the link it prints.`
       );
     }
     if (agent !== undefined) {
@@ -366,7 +366,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     } else {
       // Not an error without an agent: the probes alone produce a usable configuration, with more defaults in it.
       say(readingLine(undefined));
-      if (requested !== 'none') say('Install Claude Code or Codex for a better result.');
+      if (requested !== 'none') say('Install Claude Code or Codex for a better config.');
     }
   }
 
@@ -583,13 +583,18 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
           if (chosen !== undefined && finished.agent?.submitted === false) {
             throw new Error(
-              finished.agent.errorMessage ?? `${AGENT_COPY[chosen.id]!.label} stopped before it reported what it found.`
+              finished.agent.errorMessage ??
+                `${AGENT_COPY[chosen.id]!.label} read the project but didn't return a result.`
             );
           }
           return finished;
         })
         .catch((error: unknown) => {
-          say(signal.aborted ? 'Stopped reading your project.' : "Couldn't read your project. See the browser.");
+          say(
+            signal.aborted
+              ? 'Stopped analyzing your project.'
+              : "Couldn't analyze your project. Check the browser for details."
+          );
           throw error;
         });
       analysisMs = Date.now() - analysisStartedAt;
@@ -629,7 +634,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             const repairAgent = activeChoice?.agent ?? agent;
             const repairModel =
               activeChoice?.modelId === undefined ? undefined : modelFlagFor(repairAgent.id, activeChoice.modelId);
-            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} to inspect the failure.`);
+            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} to inspect the deploy error.`);
             const repaired = await runRepairMission({
               repositoryRoot,
               projectName,
@@ -646,8 +651,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             });
             say(
               repaired.changed
-                ? 'Found a config fix. Updating the config and redeploying.'
-                : 'No config fix found. Stopped; check the deploy error above.'
+                ? 'Found a config fix. Check the browser to review it or follow the deploy.'
+                : "The coding agent couldn't find a config fix. Check the error in the browser."
             );
             return repaired;
           }
@@ -707,7 +712,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const [outcome] = agents;
         if (!outcome.ok) return { ok: false, detail: `${outcome.error} To set it up by hand: ${outcome.manualSetup}` };
         if (connectionCheck && !connectionCheck.ok) {
-          return { ok: false, detail: `Could not start the Stacktape MCP server: ${connectionCheck.reason}` };
+          return { ok: false, detail: `Couldn't start the Stacktape integration: ${connectionCheck.reason}` };
         }
         // Set up for the user, but this project's own entry still wins here: say what to remove, then try again.
         const [override] = projectEntries;
@@ -715,15 +720,15 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           return {
             ok: false,
             detail: override.removeCommand
-              ? `${agent.label} is set up, but in this project it still uses an older Stacktape entry. Remove it with \`${override.removeCommand}\` in this folder, then try again.`
-              : `${agent.label} is set up, but in this project it uses the Stacktape entry in ${override.location} instead. Remove that entry unless your team relies on it, then try again.`
+              ? `An older Stacktape entry in this project overrides the new one for ${agent.label}. Run \`${override.removeCommand}\` in this folder to remove it, then try again.`
+              : `A Stacktape entry in ${override.location} overrides the new one for ${agent.label} in this project. Remove that entry unless your team needs it, then try again.`
           };
         }
         say(`Connected ${agent.label} to Stacktape.`);
-        const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to load it.`;
+        const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to use Stacktape.`;
         return {
           ok: true,
-          detail: outcome.server?.change === 'unchanged' ? `Already set up and working. ${reload}` : reload
+          detail: outcome.server?.change === 'unchanged' ? `Stacktape is already set up. ${reload}` : reload
         };
       }
     },
@@ -794,7 +799,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 : {
                     ok: false,
                     code: 'DEPLOY_PROTOCOL_INVALID',
-                    message: 'The deploy child emitted more than one terminal result.'
+                    message:
+                      "Couldn't tell if the deploy succeeded because of an internal error. Check the deploy log below."
                   };
           }
           // From this phase on CloudFormation does the work, and it carries on if this process stops.
@@ -814,7 +820,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         ({
           ok: exitCode === 0,
           code: exitCode === 0 ? 'OK' : 'DEPLOY_FAILED',
-          message: exitCode === 0 ? 'Deployed.' : 'The deploy stopped without an error message. Check the output below.'
+          message:
+            exitCode === 0 ? 'Deployed.' : 'The deploy stopped without an error message. Check the deploy log below.'
         } as const);
       if (!outcome.ok) {
         // Stopped with the wizard. The session would otherwise take it for a failed deploy and start repairing it.
@@ -890,14 +897,14 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             )!);
       savedAwsProfile = profile;
       await upsertAwsProfile(profile, accessKeyId, secretAccessKey);
-      say(`\nSaved AWS access keys as profile ${profile}.`);
+      say(`\nSaved your AWS access keys in AWS profile ${profile}.`);
       return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };
     },
     ...(await (async () => {
       const apps = await findNearbyApps(repositoryRoot);
       return {
         openFolder: async (folder: string) => {
-          say(`\nContinuing in ${folder}.`);
+          say(`\nSwitched to ${folder}.`);
           openedFolder = await runInit({
             ...options,
             presentation: 'browser',

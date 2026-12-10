@@ -58,7 +58,7 @@ export function ConsoleOfferCard({
 
   const identity = state.awsIdentity;
   const account =
-    identity?.available === true ? `AWS account ${groupedAccount(identity.accountId)}` : 'the AWS account';
+    identity?.available === true ? `AWS account ${groupedAccount(identity.accountId)}` : 'your AWS account';
   const organization = state.stacktapeAccount?.organization;
   const inOrganization = organization === undefined ? '' : ` in ${organizationLabel(organization)}`;
   const signedIn = state.stacktapeAccount?.signedIn === true;
@@ -68,8 +68,8 @@ export function ConsoleOfferCard({
       <Row
         description={
           <>
-            To connect this AWS account to the Console later, run <span className="wizard-code">{cli('connect')}</span>.
-            Nothing is redeployed.
+            Run <span className="wizard-code">{cli('connect')}</span> later to connect this AWS account. Nothing is
+            redeployed.
           </>
         }
         icon={icon}
@@ -94,7 +94,7 @@ export function ConsoleOfferCard({
             Open the Console
           </ButtonLink>
         }
-        description={`${stage} and the other Stacktape stacks in ${account} are there${inOrganization}. Nothing was redeployed.`}
+        description={`${stage} and other Stacktape stacks in ${account} are available${inOrganization}. Nothing was redeployed.`}
         icon={icon}
         isDone
         label={LABEL}
@@ -103,7 +103,7 @@ export function ConsoleOfferCard({
     );
   }
 
-  const title = 'See it in the Stacktape Console';
+  const title = 'Manage stacks in the Stacktape Console';
 
   if (offer.status === 'connecting') {
     return (
@@ -114,7 +114,7 @@ export function ConsoleOfferCard({
             Connecting
           </span>
         }
-        description={`Connecting ${account}${inOrganization}. Usually a minute or two. Your app is not touched.`}
+        description={`Connecting ${account}${inOrganization}. This usually takes a minute or two. Your app isn't touched.`}
         icon={icon}
         label={LABEL}
         title={title}
@@ -178,8 +178,8 @@ export function ConsoleOfferCard({
       }
       description={
         <>
-          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. Connecting adds a
-          role to {account} so Stacktape can deploy and manage the whole account.
+          Git deploys, logs, costs, alerts, and team access are free up to $200/month of Stacktape-managed AWS spend.
+          Connecting adds a role to {account} so Stacktape can deploy and manage the whole account.
         </>
       }
       icon={icon}
@@ -188,16 +188,16 @@ export function ConsoleOfferCard({
         <>
           {title}
           <InfoTip about="the Stacktape Console" placement="bottom">
-            {signedIn ? '' : 'Signs you in or creates an account first. '}Every Stacktape stack in {account} shows up
-            there, not only {stage}. Nothing is redeployed. To take the access back, delete the CloudFormation stack it
-            adds in eu-west-1.
+            {signedIn ? '' : 'This opens a new tab to sign in or create an account. '}The Console shows every Stacktape
+            stack in {account}, not only {stage}. Nothing is redeployed. To remove access later, delete the
+            CloudFormation stack it creates in eu-west-1.
           </InfoTip>
         </>
       }
     >
       {failed ? (
         <>
-          <Alert tone="danger" title="Could not connect the AWS account. Your app is unaffected.">
+          <Alert tone="danger" title="Couldn't connect your AWS account. Your app is unaffected.">
             {/* Only why: the advice is about deploying, and the deploy worked. */}
             {explained.length > 0 && <FailureExplanationText explanations={explained} part="cause" />}
             <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
@@ -205,14 +205,14 @@ export function ConsoleOfferCard({
           {/* In a terminal it would meet the same refusal from AWS. */}
           {explained.length === 0 && (
             <>
-              <p className="w-quiet">Or run this command in a terminal:</p>
-              <CommandLine command={cli('connect')} label="Copy the command" />
+              <p className="w-quiet">You can also run this command in your terminal:</p>
+              <CommandLine command={cli('connect')} label="Copy connect command" />
             </>
           )}
         </>
       ) : needsOrganization ? (
-        <Alert tone="danger" title="Couldn't connect. You aren't in any organization yet.">
-          Create one in{' '}
+        <Alert tone="danger" title="Couldn't connect. You don't belong to an organization yet.">
+          Create an organization in{' '}
           <a
             className="wizard-link"
             href={state.consoleUrl ?? 'https://console.stacktape.com'}

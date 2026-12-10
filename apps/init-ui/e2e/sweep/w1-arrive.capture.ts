@@ -213,7 +213,7 @@ flow(
       title: 'Analyzing, writing down what it found',
       note: 'The end of the analysis: every file is read and Claude Code is writing down the result.',
       moving: true,
-      reach: () => status.filter({ hasText: 'summarizing' }).waitFor({ timeout: 20_000 })
+      reach: () => status.filter({ hasText: 'finishing the analysis' }).waitFor({ timeout: 20_000 })
     });
     const workspace = page.locator('.ws');
     await shoot({
@@ -387,13 +387,13 @@ flow(
       note: 'They pressed “Analyze my project”; Claude Code stopped in the middle because their Claude account has no credit.',
       reach: async () => {
         await analyzeButton(page).click();
-        await page.getByRole('heading', { name: /out of credit/ }).waitFor({ timeout: 15_000 });
+        await page.getByRole('heading', { name: /may have hit a limit/ }).waitFor({ timeout: 15_000 });
       }
     });
     await shoot({
       title: 'Analysis failed, its output open',
-      note: 'They opened “Show what it printed”.',
-      reach: () => page.getByRole('button', { name: 'Show what it printed' }).click()
+      note: 'They opened “Show output”.',
+      reach: () => page.getByRole('button', { name: 'Show output' }).click()
     });
     await holdRequest(page, '/api/start');
     await shoot({
@@ -412,7 +412,7 @@ flow(
 /** Starts the analysis and waits for the screen that says it stopped. */
 const analysisStopped = async (page: Page) => {
   await analyzeButton(page).click();
-  await page.getByRole('heading', { name: /stopped before it finished/ }).waitFor({ timeout: 15_000 });
+  await page.getByRole('heading', { name: /couldn't finish the analysis/ }).waitFor({ timeout: 15_000 });
 };
 
 flow(
@@ -485,7 +485,7 @@ flow(
       note: 'No coding agent; Stacktape’s own scan hit a folder it may not read.',
       reach: async () => {
         await analyzeButton(page).click();
-        await page.getByRole('heading', { name: 'The analysis stopped' }).waitFor({ timeout: 15_000 });
+        await page.getByRole('heading', { name: "Couldn't finish the analysis" }).waitFor({ timeout: 15_000 });
       }
     });
   }
@@ -512,14 +512,14 @@ flow(
     await shoot({
       title: 'No app found, read without AI',
       note: 'They ran init in the root of a monorepo and chose to analyze without AI. Nothing runnable was found, but two folders below look like apps, and Claude Code could read it again.',
-      reach: () => page.getByRole('heading', { name: 'No app in this folder' }).waitFor({ timeout: 15_000 })
+      reach: () => page.getByRole('heading', { name: 'No app found in this folder' }).waitFor({ timeout: 15_000 })
     });
-    const starters = page.getByRole('tablist', { name: 'Starter project' });
+    const starters = page.getByRole('tablist', { name: 'Starter apps' });
     for (const name of ['Express', 'FastAPI', 'Go (Gin)']) {
       // oxlint-disable-next-line no-await-in-loop -- one picture after another
       await shoot({
         title: `No app found, the ${name} starter`,
-        note: `On “No app in this folder”, they picked the ${name} starter project.`,
+        note: `On “No app found in this folder”, they picked the ${name} starter project.`,
         sizes: ['desktop', 'phone'],
         viewportOnly: true,
         reach: async () => {
@@ -555,7 +555,7 @@ flow(
       note: 'Claude Code read an empty folder: no app, and no folder below looks like one.',
       reach: async () => {
         await analyzeButton(page).click();
-        await page.getByRole('heading', { name: 'No app in this folder' }).waitFor({ timeout: 15_000 });
+        await page.getByRole('heading', { name: 'No app found in this folder' }).waitFor({ timeout: 15_000 });
       }
     });
   }
@@ -578,7 +578,7 @@ flow(
       sizes: ['desktop', 'phone'],
       reach: async () => {
         await analyzeButton(page).click();
-        await page.getByRole('heading', { name: 'No app in this folder' }).waitFor({ timeout: 15_000 });
+        await page.getByRole('heading', { name: 'No app found in this folder' }).waitFor({ timeout: 15_000 });
       }
     });
   }

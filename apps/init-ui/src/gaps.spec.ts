@@ -6,12 +6,13 @@ describe('gapsToList', () => {
 
   it('drops only the generic note the platform alert already makes', () => {
     const gaps = [
-      { subject: 'render', message: 'This project has Render deployment config. If an app is already running there…' },
+      { subject: 'render', message: 'This project has Render config. If your app is already running there…' },
       {
         subject: 'render',
-        message: 'We could not work out how to start render. Set the start command in the configuration.'
+        message:
+          "Stacktape couldn't find the start command for render. Set its start command in your config before you deploy."
       },
-      { subject: 'api.RMQ_URL', message: 'RMQ_URL points at something we are not creating…' }
+      { subject: 'api.RMQ_URL', message: 'Set the rmq_url secret because Stacktape doesn’t create…' }
     ];
     expect(gapsToList(gaps, render).map((gap) => gap.message)).toEqual([gaps[1]!.message, gaps[2]!.message]);
   });
@@ -28,52 +29,61 @@ describe('notes said as what they mean for the deploy', () => {
       {
         subject: 'backend.internalHealthCheck',
         message:
-          "Your deployment files check backend's health with curl -f http://localhost:8000/health/, but backend is not packaged from the Dockerfile that command was written for, so it has no health check. Before deploying, add an internalHealthCheck its image can run, or package it from its Dockerfile."
+          "backend will run without a health check on AWS. Your deployment files check backend with curl -f http://localhost:8000/health/ for a Dockerfile Stacktape doesn't use. Before you deploy, add an internalHealthCheck its image can run, or package it from that Dockerfile."
       },
-      '`backend` runs without a health check on AWS',
+      '`backend` will run without a health check on AWS',
       'deployment files'
     ],
     [
       {
         subject: 'compose.yml:networks.traefik-public',
         message:
-          'compose.yml: init did not carry `external` of `networks.traefik-public`. Before deploying, set the Stacktape equivalent, or confirm the app works without it.'
+          "`external` on `networks.traefik-public` in compose.yml won't apply on AWS. Add the equivalent setting to your config before you deploy if your app needs it."
       },
-      'The `traefik-public` network from compose.yml is not created',
+      "The `traefik-public` network from compose.yml won't be created",
       'compose.yml'
     ],
     [
       {
         subject: 'compose.yml:services',
         message:
-          'compose.yml declares `adminer`, which init did not import from it. Before deploying, check that the configuration has what the app needs from it.'
+          "`adminer` from compose.yml won't be deployed. Add it to your config before you deploy if your app needs it on AWS."
       },
-      '`adminer` from compose.yml is not deployed',
+      "`adminer` from compose.yml won't be deployed",
       'compose.yml'
     ],
     [
       {
         subject: 'compose.yml:services',
         message:
-          'compose.yml declares `adminer` and `mailcatcher`, which init did not import from it. Before deploying, check that the configuration has what the app needs from them.'
+          "`adminer` and `mailcatcher` from compose.yml won't be deployed. Add them to your config before you deploy if your app needs them on AWS."
       },
-      '`adminer` and `mailcatcher` from compose.yml are not deployed',
+      "`adminer` and `mailcatcher` from compose.yml won't be deployed",
       'compose.yml'
     ],
     [
       {
         subject: 'serverless.yml:functions.api',
         message:
-          'serverless.yml: init did not carry `reservedConcurrency` of `functions.api`: it would run with other limits, ordering or concurrency than declared. Before deploying, set the Stacktape equivalent, or confirm the app works without it.'
+          "`reservedConcurrency` on `functions.api` in serverless.yml won't apply on AWS: it would run with different limits, ordering, or concurrency than configured. Add the equivalent setting to your config before you deploy if your app needs it."
       },
-      '`reservedConcurrency` of `functions.api` in serverless.yml is not carried over',
+      "`reservedConcurrency` on `functions.api` in serverless.yml won't apply on AWS",
       'serverless.yml'
+    ],
+    [
+      {
+        subject: 'template.yaml:Gateway',
+        message:
+          "`Gateway` from template.yaml won't be deployed because Stacktape couldn't convert `Auth.ResourcePolicy`: without it, the route would accept requests your original file blocks. Add it to your config with an equivalent setting before you deploy if you need it."
+      },
+      "`Gateway` from template.yaml won't be deployed",
+      'template.yaml'
     ]
   ])('%#', (gap, title, file) => {
     const note = plainNote(gap);
     expect(note.title).toBe(title);
     expect(note.file).toBe(file);
-    expect(note.body).not.toContain('init did not');
+    expect(note.body).not.toContain('before you deploy');
   });
 
   it('keeps any other note whole, split after its first sentence', () => {

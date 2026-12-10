@@ -73,8 +73,8 @@ export function LivePanel({
       <section aria-label="Live" className="w-card w-live">
         {addresses.length === 0 ? (
           <p className="w-live-note">
-            Everything was created. There is no web address to open.
-            {isPublicDatabase(resources) && ' Its database accepts connections from the internet, with the password.'}
+            All resources were created. There's no web address to open.
+            {isPublicDatabase(resources) && ' The database accepts connections from the internet with its password.'}
           </p>
         ) : (
           // One row per address, the same for one or several: what it is, the address, Open and Copy.
@@ -113,15 +113,15 @@ export function LivePanel({
                 <span>
                   <strong>{estimate.totalText}</strong>/month{estimate.usage ? ' + usage' : ''}
                 </span>
-                <InfoTip about="the price" placement="bottom">
-                  AWS list prices in {estimate.region}, for what runs all month
-                  {estimate.secrets === undefined ? '' : `, with ${estimate.secrets.count} stored secrets`}.
-                  {estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
+                <InfoTip about="the estimated cost" placement="bottom">
+                  This estimate uses AWS list prices in {estimate.region} for what runs all month
+                  {estimate.secrets === undefined ? '' : `, including stored secrets (${estimate.secrets.count})`}.
+                  {estimate.usage ? ' AWS bills requests and traffic separately based on usage.' : ''}
                   {estimate.unpriced.length > 0
-                    ? ` Without ${estimate.unpriced.join(', ')}, which has no price.`
+                    ? ` The total excludes ${estimate.unpriced.join(', ')} because pricing isn't available.`
                     : ''}{' '}
-                  To stop paying, remove the deployment at the end of this page
-                  {savedSecrets > 0 ? ' and delete its saved secrets' : ''}.
+                  To stop paying, delete the stack at the bottom of this page
+                  {savedSecrets > 0 ? ' and delete its stored secrets' : ''}.
                 </InfoTip>
               </dd>
             </div>
@@ -135,14 +135,14 @@ export function LivePanel({
           {isInConsole && (
             <div className="is-link">
               <a href={stageUrl} rel="noreferrer" target="_blank">
-                Open in the Stacktape Console <BiLinkExternal aria-hidden size={14} />
+                Open in the Console <BiLinkExternal aria-hidden size={14} />
               </a>
             </div>
           )}
         </dl>
         {repair !== undefined && (
           <p className="w-live-note">
-            The first attempt failed. {capitalize(agentNameOf(state) ?? 'the agent')} changed{' '}
+            An earlier deploy failed. {capitalize(agentNameOf(state) ?? 'the coding agent')} updated{' '}
             <CodeNames names={repair.changedResources ?? [target.configPath]} /> in{' '}
             <span className="w-code">{target.configPath}</span> and deployed again.
           </p>
@@ -155,24 +155,25 @@ export function LivePanel({
           <Row
             description={
               <>
-                The new database is empty until you run <span className="w-code">{migration.command}</span> against it.
+                The new database is empty. Your app may not work until you run{' '}
+                <span className="w-code">{migration.command}</span>.
               </>
             }
             icon={<BiData size={17} />}
-            label="Run your migrations"
-            title="Run your migrations first"
+            label="Run database migrations"
+            title="Run database migrations first"
           >
             {migration.database !== undefined && (
               <>
                 <LabelledCommand
                   command={databaseAddressCommand(migration.database, target)}
-                  copyLabel="Copy the command that prints the database address"
-                  label="Get the database address:"
+                  copyLabel="Copy database URL command"
+                  label="Get the database URL"
                 />
                 <LabelledCommand
-                  command={`${migration.variable ?? 'DATABASE_URL'}="<database address>" ${migration.command}`}
-                  copyLabel="Copy the migration command"
-                  label="Run the migrations with it:"
+                  command={`${migration.variable ?? 'DATABASE_URL'}="<database URL>" ${migration.command}`}
+                  copyLabel="Copy migration command"
+                  label="Run migrations with that URL"
                 />
               </>
             )}
@@ -182,13 +183,13 @@ export function LivePanel({
           <Row
             description={
               <>
-                <CodeNames names={leftOut} /> {leftOut.length === 1 ? 'is' : 'are'} not set on AWS. If your app needs{' '}
-                {leftOut.length === 1 ? 'it' : 'one'}, add it to <span className="w-code">{target.configPath}</span> and
-                deploy again.
+                <CodeNames names={leftOut} /> {leftOut.length === 1 ? "isn't" : "aren't"} stored in AWS. If your app
+                needs {leftOut.length === 1 ? 'it' : 'one'}, add it to{' '}
+                <span className="w-code">{target.configPath}</span> and deploy again.
               </>
             }
             icon={<BiKey size={17} />}
-            title={leftOut.length === 1 ? 'A secret you skipped' : `${leftOut.length} secrets you skipped`}
+            title={leftOut.length === 1 ? 'Skipped secret' : `${leftOut.length} skipped secrets`}
           />
         )}
         {state.gitHost !== undefined && (
@@ -224,23 +225,23 @@ export function LivePanel({
           />
         )}
         <Row
-          description={`Run this after you change your code. It updates ${deployment.stage} in place.`}
+          description={`Run this after you change your code. It updates the ${deployment.stage} stack.`}
           icon={<BiCodeAlt size={17} />}
           title="Deploy from your terminal"
         >
-          <CommandLine command={nextDeployCommand(state)} fill label="Copy deploy command" />
+          <CommandLine command={nextDeployCommand(state)} fill label="Copy command" />
         </Row>
       </ul>
       <p className="r-live-terminal">
         {isStopped ? (
           <>
-            <span className="w-code">{cli('init')}</span> was stopped, so the buttons above won't work. Your app keeps
-            running.
+            <span className="w-code">{cli('init')}</span> stopped, so you can't run actions from here. Your app keeps
+            running on AWS.
           </>
         ) : (
           <>
-            When you are done here, you can stop <span className="w-code">{cli('init')}</span> in your terminal. Your
-            app keeps running.
+            You can stop <span className="w-code">{cli('init')}</span> in your terminal when you're done. Your app keeps
+            running on AWS.
           </>
         )}
       </p>
@@ -280,8 +281,8 @@ function ManageDeployment({
             <h2 className="w-manage-title">What the deploy did</h2>
             <p className="w-quiet">
               {changed.length > 0
-                ? `${changed.length} AWS ${changed.length === 1 ? 'resource' : 'resources'} ${update ? 'changed' : 'created'}.`
-                : 'Its steps and its log.'}
+                ? `This deploy ${update ? 'changed' : 'created'} ${changed.length} AWS ${changed.length === 1 ? 'resource' : 'resources'}.`
+                : 'See the steps and log from this deploy.'}
             </p>
           </div>
           <button
@@ -292,7 +293,7 @@ function ManageDeployment({
             type="button"
           >
             <BiChevronRight aria-hidden className="w-chevron" size={16} />
-            Deploy details
+            View steps and log
           </button>
         </div>
         <Expand id="deploy-details" isOpen={showDetails}>
@@ -306,26 +307,27 @@ function ManageDeployment({
         </Expand>
       </section>
 
-      <section aria-label="Manage this deployment" className="w-manage">
+      <section aria-label="Delete this stack" className="w-manage">
         <div className="w-manage-head">
           <div>
-            <h2 className="w-manage-title">Remove this deployment</h2>
+            <h2 className="w-manage-title">Delete this stack</h2>
             <p className="w-quiet">
-              Deletes this stack from AWS. Any saved secrets stay, at $0.40/month each.
+              You can delete every AWS resource in this stack from your terminal. Saved secrets stay at $0.40/month
+              each.
               {data.length > 0 && (
                 <>
                   {' '}
                   <strong>
-                    The data in <CodeNames names={data} /> is deleted too, and no backup is kept.
+                    All data in <CodeNames names={data} /> is deleted too, with no backup.
                   </strong>
                 </>
               )}{' '}
-              Your code stays.
+              Your local code isn't touched.
               {protectedNames.length > 0 && (
                 <>
                   {' '}
-                  Deletion protection is on for <CodeNames names={protectedNames} />, which blocks{' '}
-                  <span className="w-code">stacktape delete</span> until you turn it off.
+                  Deletion protection is on for <CodeNames names={protectedNames} />. Turn it off and deploy before
+                  running <span className="w-code">stacktape delete</span>.
                 </>
               )}
             </p>
@@ -343,16 +345,15 @@ function ManageDeployment({
         </div>
         <Expand id="delete-command" isOpen={showRemoval}>
           {protectedNames.length === 0 ? (
-            <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+            <CommandLine command={stackCommand('delete', target)} fill label="Copy delete command" />
           ) : (
             <ol className="w-manage-steps">
               <li>
                 <span className="w-quiet">
-                  In <span className="w-code">{target.configPath}</span>, set{' '}
-                  <span className="w-code">deletionProtection: false</span> on <CodeNames names={protectedNames} />,
-                  then deploy:
+                  Set <span className="w-code">deletionProtection: false</span> on <CodeNames names={protectedNames} />{' '}
+                  in <span className="w-code">{target.configPath}</span>, then deploy:
                 </span>
-                <CommandLine command={stackCommand('deploy', target)} fill label="Copy deploy command" />
+                <CommandLine command={stackCommand('deploy', target)} fill label="Copy command" />
               </li>
               <li>
                 <span className="w-quiet">Delete the stack:</span>
@@ -362,7 +363,7 @@ function ManageDeployment({
           )}
           {savedSecrets > 0 && (
             <p className="w-quiet r-remove-secrets">
-              Each saved secret costs $0.40/month until you delete it with{' '}
+              Each saved secret costs $0.40/month. Delete each with{' '}
               <span className="w-code">{cli(`secret delete <name> --region ${target.region}`)}</span>.
             </p>
           )}
@@ -395,7 +396,7 @@ function CopyAddress({ url, label, isBig = false }: { url: string; label: string
   const [copied, setCopied] = useState(false);
   return (
     <Button
-      aria-label={`Copy the ${spoken(label)} address`}
+      aria-label={`Copy ${spoken(label)} address`}
       className={isBig ? 'w-big' : undefined}
       icon={copied ? <BiCheck size={15} /> : <BiCopy size={14} />}
       onClick={() =>
@@ -420,8 +421,8 @@ function CopyAddress({ url, label, isBig = false }: { url: string; label: string
 /** What a person can ask once Stacktape is in their coding agent: each is a tool the Stacktape MCP server has. */
 const AGENT_PROMPTS = (stage: string) => [
   `Deploy my latest changes to ${stage}`,
-  `Show me the errors in the ${stage} logs from the last hour`,
-  'Run this app on my machine'
+  `Check ${stage} logs for errors from the last hour`,
+  'Run this app locally with Stacktape'
 ];
 
 /** One example request, copied on a click so it can be pasted into the agent. */
@@ -491,29 +492,33 @@ function CodingAgentRow({
         )
       }
       description={
-        isAdded ? <>{detail} Ask it, for example:</> : `Lets ${label} deploy ${stage}, delete it, and read its logs.`
+        isAdded ? (
+          <>{detail} Try asking:</>
+        ) : (
+          `Once added, ask ${label} to deploy ${stage}, read logs, or delete stacks.`
+        )
       }
       icon={<BiBot size={17} />}
       isDone={isAdded}
       label={`Add Stacktape to ${label}`}
       title={
         <>
-          {isAdded ? `Added to ${label}` : `Add Stacktape to ${label}`}
+          {isAdded ? `Stacktape added to ${label}` : `Add Stacktape to ${label}`}
           <InfoTip about={`adding Stacktape to ${label}`} placement="bottom">
-            Adds the Stacktape MCP server to {label}'s user settings, not this repo (same as{' '}
-            <span className="w-code">{command}</span>). {label} can then deploy or delete stacks and read logs.
+            Registers Stacktape's MCP server in your {label} user settings, leaving this repo untouched. Same as{' '}
+            <span className="w-code">{command}</span>. {label} only runs tools you allow.
           </InfoTip>
         </>
       }
     >
       {isAdded ? (
-        <ul aria-label={`Things to ask ${label}`} className="r-prompts">
+        <ul aria-label={`Example prompts for ${label}`} className="r-prompts">
           {AGENT_PROMPTS(stage).map((prompt) => (
             <PromptChip key={prompt} prompt={prompt} />
           ))}
         </ul>
       ) : status === 'failed' ? (
-        <Alert tone="danger" title={`Stacktape was not added to ${label}`}>
+        <Alert tone="danger" title={`Couldn't add Stacktape to ${label}`}>
           {/* What to run by hand is left out: it fails on the same settings file. The button above tries again. */}
           {(detail ?? '').split(' To set it up by hand:', 1)[0]}
         </Alert>

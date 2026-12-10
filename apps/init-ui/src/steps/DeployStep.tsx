@@ -364,8 +364,8 @@ export function DeployStep({
       : [
           {
             key: 'unset-settings',
-            title: `Your code reads ${unsetNames.length === 1 ? 'a setting' : `${unsetNames.length} settings`} that nothing sets`,
-            body: `${plainList(unsetNames.map((name) => `\`${name}\``))}. If the app needs ${unsetNames.length === 1 ? 'it' : 'one'} to start, add it under \`environment\` in ${configPath}.`
+            title: `Your code reads ${unsetNames.length === 1 ? 'an unset environment variable' : `${unsetNames.length} unset environment variables`}`,
+            body: `${plainList(unsetNames.map((name) => `\`${name}\``))}. If your app needs ${unsetNames.length === 1 ? 'it, add it' : 'any of them, add them'} under \`environment\` in ${configPath}.`
           }
         ])
   ];
@@ -547,22 +547,28 @@ export function DeployStep({
       onClick={() => void press()}
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
-      {phase === 'saving' ? 'Saving secrets…' : isWorking ? 'Starting…' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
+      {phase === 'saving'
+        ? 'Saving secrets…'
+        : isWorking
+          ? 'Starting deploy…'
+          : stage === ''
+            ? 'Deploy'
+            : `${verb} ${stage}`}
     </Button>
   );
 
   const waitingText = isLocked
-    ? 'Waiting for stacktape init to come back…'
+    ? 'Waiting for stacktape init in your terminal…'
     : shownFile === undefined
       ? `Saving ${configPath}…`
       : awsReadiness === 'checking'
-        ? 'Checking the AWS account…'
+        ? 'Checking your AWS account…'
         : stackProblem === 'busy'
-          ? 'Waiting for AWS to finish with the stack…'
+          ? 'Waiting for AWS to finish with this stack…'
           : awsState === 'checking'
             ? 'Checking the stack…'
             : notDeployable
-              ? 'The configuration is not complete. Go back to Review.'
+              ? "Your config isn't complete. Go back to Review to finish it."
               : 'Getting ready…';
   const isProtected = deletionProtectedResources(resources, stage || 'dev').length > 0;
   const profile = state.awsProfiles?.selected;
@@ -597,7 +603,7 @@ export function DeployStep({
     waitingText
   ) : wasLetGo && !isWorking ? (
     // Leaving can come before, during or after the saving: only what AWS holds by now is called saved.
-    `Nothing was deployed: you left before it started.${plan.entries.length > 0 && plan.entries.every((entry) => inAws.has(entry.name)) ? ' Secrets were saved.' : ''}`
+    `Nothing was deployed because you left before it started.${plan.entries.length > 0 && plan.entries.every((entry) => inAws.has(entry.name)) ? ' Your secrets were saved.' : ''}`
   ) : notSaved.length > 0 && !isWorking ? (
     <>
       <span className="w-error-text" role="alert">
@@ -622,22 +628,22 @@ export function DeployStep({
           >
             Set up migrations
           </button>{' '}
-          first, or the app starts without tables.{' '}
+          first, or your app starts with no tables.{' '}
         </>
       )}
-      {areSavedByUser && plan.entries.length > 0 && 'Not checked: a missing secret fails the deploy. '}
-      {savingCount > 0 && `Saves ${savingCount} ${savingCount === 1 ? 'secret' : 'secrets'} first. `}
+      {areSavedByUser && plan.entries.length > 0 && "Secrets weren't checked. A missing one fails the deploy. "}
+      {savingCount > 0 && `This saves ${savingCount} ${savingCount === 1 ? 'secret' : 'secrets'} first. `}
       {isUpdate ? (
-        'AWS bills any changes once you update.'
+        'AWS bills you for changes once you update.'
       ) : (
         <>
-          AWS starts billing once you deploy. One command removes the{' '}
+          AWS bills you once you deploy. One command deletes the{' '}
           <span className="w-keep">
             stack.
-            <InfoTip about="removing what the deploy creates">
+            <InfoTip about="deleting the stack">
               <span className="w-code">{stackCommand('delete', commandTarget)}</span>
-              {isProtected ? ' Turn deletion protection off first.' : ''}
-              {plan.entries.length > 0 ? ' Secrets stay until you delete them.' : ''}
+              {isProtected ? ' Turn off database deletion protection first.' : ''}
+              {plan.entries.length > 0 ? ' Secrets stay in AWS until you delete them.' : ''}
             </InfoTip>
           </span>
         </>
@@ -653,15 +659,15 @@ export function DeployStep({
     ? 'a few minutes'
     : hasDatabase
       ? migrationDecision?.chosen === 'release-command'
-        ? '12–18 min'
-        : '10–15 min'
-      : '3–6 min';
+        ? '12-18 minutes'
+        : '10-15 minutes'
+      : '3-6 minutes';
   const existingFilename = shownFile?.existingPath?.split(/[\\/]/).at(-1);
   // One wording for a click that did nothing, wherever it is said: on the card, in the summary and at the button.
   const stackChangedNote =
     shownTarget?.status === 'updateable'
       ? stackChangedText(pressedFor === 'absent')
-      : 'Nothing was deployed: the stack changed in AWS. Check where it deploys, then try again.';
+      : "Couldn't deploy because the stack changed in AWS. Check Where it deploys, then try again.";
   const updateNotice = (idSuffix: string) =>
     shownTarget?.status === 'updateable' && isConnected ? (
       <StackUpdate
@@ -710,11 +716,11 @@ export function DeployStep({
           {failureOf('write') !== undefined ? (
             <span className="w-error-text">{failureOf('write')}</span>
           ) : shownFile === undefined ? (
-            'Saving the file to your project…'
+            'Saving your config file…'
           ) : (
             <>
               <span className="w-code">{shownFile.filename}</span> is saved in your project
-              {existingFilename === undefined ? '' : `, beside your ${existingFilename}`}.
+              {existingFilename === undefined ? '' : ` beside your ${existingFilename}`}. Deploying is optional.
             </>
           )}
         </p>
@@ -722,7 +728,7 @@ export function DeployStep({
 
       <div className="w-deploy-grid">
         <div className="w-deploy-main">
-          <section aria-label="Readiness" className="w-card">
+          <section aria-label="Deploy checklist" className="w-card">
             <ul className="w-checks">
               <Section
                 id="aws"
@@ -732,7 +738,7 @@ export function DeployStep({
                 title={awsProblem === 'missing' ? 'Connect AWS' : 'Where it deploys'}
               >
                 {identity === undefined && !isSwitching ? (
-                  <p className="w-check-meta">Checking the AWS account…</p>
+                  <p className="w-check-meta">Checking your AWS account…</p>
                 ) : (
                   <>
                     {(awsProblem === undefined ||
@@ -802,13 +808,12 @@ export function DeployStep({
                   label="secrets"
                   onToggle={secretsState === 'waiting' ? undefined : () => toggle('secrets')}
                   state={secretsState}
-                  stateWords={secretsState === 'waiting' ? 'After AWS is connected' : undefined}
                   summary={
                     <p className="w-check-meta">
                       {secretsState === 'waiting'
-                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up once AWS is connected.`
+                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you connect AWS.`
                         : areSavedByUser
-                          ? 'You marked these as saved in AWS (not checked).'
+                          ? 'You marked these as already in AWS (not checked).'
                           : plan.entries.length === 0
                             ? `${leftOut.length} skipped: ${leftOut.map((secret) => secret.variable).join(', ')}.`
                             : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
@@ -819,14 +824,14 @@ export function DeployStep({
                   {!canSaveSecrets ? (
                     <>
                       <p className="w-check-meta">
-                        Create them in {region} from a terminal. Each command asks for the value.
+                        Create these secrets in {region} from your terminal. Each command asks for the value.
                       </p>
                       <CommandLine
                         command={plan.entries
                           .map((entry) => secretCommand(entry.name, region, state.awsAccount))
                           .join('\n')}
                         fill
-                        label="Copy the commands that create the secrets"
+                        label="Copy commands to create secrets"
                       />
                     </>
                   ) : areSavedByUser ? (
@@ -834,14 +839,15 @@ export function DeployStep({
                       {withCode(plainList(plan.entries.map((entry) => `\`${entry.name}\``)))}{' '}
                       {plan.entries.length === 1 ? 'is' : 'are'} marked as already in AWS.{' '}
                       <button className="w-link" onClick={() => onConfirmSecrets(false)} type="button">
-                        Enter them here instead
+                        Enter {plan.entries.length === 1 ? 'it' : 'them'} here instead
                       </button>
                     </p>
                   ) : (
                     <>
                       {plan.entries.length > 0 && (
                         <p className="w-check-meta">
-                          Saved in AWS Secrets Manager when you deploy ($0.40/month each). Never sent to Stacktape.
+                          Values are saved in AWS Secrets Manager in your account when you deploy ($0.40/month each).
+                          They're never sent to Stacktape.
                         </p>
                       )}
                       <SecretsList
@@ -872,15 +878,15 @@ export function DeployStep({
                           <button className="w-link" onClick={onEditFile} type="button">
                             Edit the file
                           </button>{' '}
-                          to add or remove one.
+                          to add or remove variables.
                         </p>
                       )}
                       {(plan.setByStacktape.length > 0 || notNeeded.length > 0) && (
                         <p className="w-secret-aside">
                           {plan.setByStacktape.length > 0 && (
                             <span>
-                              {withCode(plainList(plan.setByStacktape.map((name) => `\`${name}\``)))}{' '}
-                              {plan.setByStacktape.length === 1 ? 'is' : 'are'} set by Stacktape.
+                              Stacktape sets {withCode(plainList(plan.setByStacktape.map((name) => `\`${name}\``)))}{' '}
+                              automatically.
                             </span>
                           )}
                           {notNeeded.length > 0 && (
@@ -892,7 +898,7 @@ export function DeployStep({
                       )}
                       {state.secrets?.lookup === 'unavailable' && missingSecrets.length > 0 && (
                         <p className="w-quiet">
-                          This AWS profile may not list secrets.{' '}
+                          This AWS profile can't list existing secrets.{' '}
                           <button className="w-link" onClick={() => onConfirmSecrets(true)} type="button">
                             I already saved these in AWS
                           </button>
@@ -932,8 +938,8 @@ export function DeployStep({
                     {withCode(
                       plainList(noInternet.map((gap) => `\`${gap.subject.replace(/\.vpc-internet-access$/, '')}\``))
                     )}{' '}
-                    {noInternet.length === 1 ? 'shares' : 'share'} the database's private network, so calls to outside
-                    services fail. Make the database reachable from the internet in the Review step.
+                    {noInternet.length === 1 ? 'is' : 'are'} in the database's private network and can't reach external
+                    services. If needed, make the database reachable from the internet in Review.
                   </p>
                 </Section>
               )}
@@ -954,7 +960,7 @@ export function DeployStep({
               type="button"
             >
               <BiChevronRight aria-hidden className="w-chevron" size={16} />
-              Deploy from a terminal instead
+              Deploy from your terminal instead
             </button>
             <Expand id="deploy-terminal" isOpen={showTerminal}>
               <CommandLine command={stackCommand('deploy', commandTarget)} fill label="Copy deploy command" />
@@ -983,7 +989,7 @@ export function DeployStep({
         price={
           <MonthlyPrice
             missing={NO_PRICE_HELP}
-            more="AWS starts billing once you deploy. One command removes the stack."
+            more="AWS bills you once you deploy. One command deletes the stack."
             state={state}
           />
         }

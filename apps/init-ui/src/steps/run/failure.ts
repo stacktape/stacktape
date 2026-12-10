@@ -72,18 +72,18 @@ export const failureStory = (
   const stpName = `STP_${database.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}_CONNECTION_STRING`;
   return {
     part: failed,
-    happened: `\`${failed}\` started on AWS, then exited: it could not reach a database at \`localhost:${local[1]}\`.`,
-    why: `On AWS the database is \`${database}\`. The app still looks for a local one, often from a default in code or a \`.env\` file that is not deployed.`,
+    happened: `\`${failed}\` started on AWS and exited because it couldn't reach a database at \`localhost:${local[1]}\`.`,
+    why: `On AWS, your database is \`${database}\`. The app is still using localhost, usually from a default in your code or a \`.env\` file that isn't deployed.`,
     ...(location === undefined ? {} : { location }),
     ...(wired === undefined
       ? {
           fix: `Connect \`${failed}\` to \`${database}\``,
-          fixDetail: `In \`${configPath}\`, add \`connectTo: [${database}]\` under its properties, and read the address from \`${stpName}\` in your code.`
+          fixDetail: `Add \`connectTo: [${database}]\` under properties in \`${configPath}\`. Then read the database address from \`${stpName}\` in your code.`
         }
       : {
           variable: wired,
           fix: `Update your code to read \`${wired}\``,
-          fixDetail: `\`${configPath}\` already gives \`${failed}\` the address in \`${wired}\`. Your code falls back to localhost instead.`
+          fixDetail: `\`${configPath}\` already passes the database address to \`${failed}\` in \`${wired}\`. Your code connects to localhost instead.`
         })
   };
 };
@@ -112,8 +112,8 @@ export const explainDeployFailure = (message: string): FailureExplanation[] =>
     ? [
         {
           id: 'docker-not-running',
-          cause: 'Docker is not running on this machine, and Stacktape builds your app’s container image with it.',
-          action: 'Start Docker, then deploy again.'
+          cause: "Docker isn't running on this machine. Stacktape needs it to build your app's container image.",
+          action: 'Start Docker and press Deploy again.'
         }
       ]
     : explainFailure(message);
@@ -123,7 +123,7 @@ export const failureReason = (message: string, resources: ConfigResources): stri
   failureStory(message, resources)?.happened ??
   explainDeployFailure(message)[0]?.cause ??
   errorLines(message)[0] ??
-  'The deploy failed.';
+  "Couldn't identify the cause.";
 
 /** The configuration as it was deployed: the hand-edited text when there is one, else the generated one. */
 export const writtenConfig = (state: WizardState): string => {
@@ -202,14 +202,14 @@ export const fixPrompt = ({
       ? explained.map(({ action }) => action)
       : [`${story.fix}${story.location === undefined ? '' : ` (${story.location})`}. ${story.fixDetail}`];
   return [
-    `Deploying this project to AWS with Stacktape failed. Find the cause in this repository and fix it.`,
+    `My Stacktape deploy to AWS failed. Find the cause in this repository and fix it.`,
     [
-      `Project: ${state.projectName}, stage ${stage}, region ${region}`,
-      `Configuration: ${configPath} (reference: https://docs.stacktape.com)`,
+      `Project: ${state.projectName}, stage: ${stage}, region: ${region}`,
+      `Configuration: ${configPath} (docs: https://docs.stacktape.com)`,
       ...(causes.length === 0 ? [] : [`Likely cause: ${causes.map(unquoted).join(' ')}`]),
-      ...(fixes.length === 0 ? [] : [`Likely fix: ${fixes.map(unquoted).join(' ')}`])
+      ...(fixes.length === 0 ? [] : [`Suggested fix: ${fixes.map(unquoted).join(' ')}`])
     ].join('\n'),
     `Full error:\n\`\`\`\n${message.trim()}\n\`\`\``,
-    `Change the code or ${configPath}. Do not deploy: I will deploy again myself when you are done.`
+    `Update the code or ${configPath}, but don't deploy. I'll deploy again myself once you're done.`
   ].join('\n\n');
 };

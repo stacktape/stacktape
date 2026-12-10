@@ -225,7 +225,7 @@ function SizeList({
                 {amount !== undefined ? (
                   amount.text
                 ) : perMillion !== undefined ? (
-                  <Tooltip content="For a million requests of 100 ms each" maxWidth={300} placement="top">
+                  <Tooltip content="Estimated cost for 1M requests at 100 ms each" maxWidth={300} placement="top">
                     <span>{exactMoney(perMillion)} / 1M req</span>
                   </Tooltip>
                 ) : price === undefined && setting.priced && !hasNoPrice ? (
@@ -274,10 +274,10 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>
         {invalid
-          ? 'Use a domain like app.example.com'
+          ? 'Enter a valid domain, like app.example.com.'
           : trimmed === ''
             ? '\u00A0'
-            : 'Needs a Route 53 hosted zone for this domain in the AWS account you deploy to'}
+            : 'Your AWS account needs a Route 53 hosted zone for this domain.'}
       </p>
     </form>
   );
@@ -403,7 +403,7 @@ export function ResourcePrice({
 
 /** What the amount at the configured maximum is the price of, by the kind of resource that scales. */
 const maximumLabel = (type: string): string =>
-  type === 'relational-database' ? 'With storage grown to its limit' : 'With every copy running';
+  type === 'relational-database' ? 'With storage at its limit' : 'With all copies running';
 
 /**
  * What a resource's price is made of, for the help mark beside it: the instance, its storage, the public address, then
@@ -436,20 +436,20 @@ function PriceBreakdown({
       ))}
       {amount !== undefined && lines.filter((line) => line.monthly !== undefined).length > 1 && (
         <div data-total="true">
-          <dt>Fixed</dt>
+          <dt>Fixed total</dt>
           <dd>{money(amount)}/mo</dd>
         </div>
       )}
       {upTo !== undefined && (
         <div data-example="true">
           <dt>{maximumLabel(type)}</dt>
-          <dd>up to {money(upTo)}/mo</dd>
+          <dd>Up to {money(upTo)}/mo</dd>
         </div>
       )}
       {perMillion !== undefined && (
         <div data-example="true">
-          <dt>A million requests at 100 ms</dt>
-          <dd>≈ {exactMoney(perMillion)}</dd>
+          <dt>1M requests at 100 ms each</dt>
+          <dd>~{exactMoney(perMillion)}</dd>
         </div>
       )}
     </dl>
@@ -458,7 +458,7 @@ function PriceBreakdown({
 
 /** Where an alarm of this file shows up: the alarms init writes name no one to tell. */
 const ALERTS_ABOUT =
-  'Alerts show in CloudWatch in your AWS account. Nothing is sent until you add a target (email or Slack) in the file or the Console.';
+  "Alerts check every 5 minutes and appear in CloudWatch in your AWS account. They don't notify anyone until you add email or Slack in the config or the Console.";
 
 export type ResourcePanelProps = {
   name: string;
@@ -518,11 +518,12 @@ export function ResourcePanel({
   const service = awsServiceOf(resource);
   const lines = costLinesOf(price, name);
   const isKnown = isKnownResourceType(resource.type);
-  const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? `Set in ${filename}` : undefined);
+  const reasonFor = (setting: ResourceSetting) =>
+    setByCode.includes(setting.id) ? `Set by code in ${filename}` : undefined;
   const copies = pending.minInstances ?? settings.find((setting) => setting.id === 'minInstances')?.value;
   const noteFor = (setting: ResourceSetting) => {
     const upTo = price?.resourceUpTo?.[name];
-    if (setting.id === 'maxInstances' && upTo !== undefined) return `Up to ${money(upTo)}/mo while every copy runs`;
+    if (setting.id === 'maxInstances' && upTo !== undefined) return `Up to ${money(upTo)}/month while all copies run`;
     // A size's price is the resource's, so with two copies every size costs twice as much: say that it is.
     if (setting.control === 'size' && typeof copies === 'number' && copies > 1)
       return `Prices are for ${copies} copies`;
@@ -602,7 +603,7 @@ export function ResourcePanel({
           <span className="rv-resource-price">
             {isKnown && <ResourcePrice hasNoPrice={hasNoPrice} name={name} price={price} />}
             {isKnown && lines.length > 0 && (
-              <InfoTip about="the price" placement="bottom-end">
+              <InfoTip about="this estimate" placement="bottom-end">
                 <PriceBreakdown
                   amount={price?.resourceFlat?.[name]}
                   lines={lines}
@@ -625,10 +626,10 @@ export function ResourcePanel({
       {settings.length === 0 && (
         <p className="rv-empty">
           {isKnown ? (
-            'No settings here. Edit this resource in the file.'
+            'This resource has no settings here. Edit it directly in the file.'
           ) : (
             <>
-              Stacktape has no resource type <code>{resource.type}</code>. Fix the type in the file.
+              Stacktape doesn't recognize <code>{resource.type}</code>. Fix the resource type in the file.
             </>
           )}
         </p>
@@ -792,9 +793,10 @@ export function ResourceRows({
               <span className="rv-price">
                 <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
               </span>
-              <InfoTip about="the secrets" placement="bottom-end">
-                Each <code>$Secret</code> in the file is stored in AWS Secrets Manager in your account ($
-                {SECRET_MONTHLY.toFixed(2)}/month each). The Deploy step asks for values only you know.
+              <InfoTip about="secrets" placement="bottom-end">
+                Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
+                {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
+                values you need to supply.
               </InfoTip>
             </div>
           </li>
@@ -874,15 +876,15 @@ export function CostCard({
 }) {
   const unpriced = estimate?.unpriced ?? [];
   return (
-    <section aria-label="Estimated cost" className="rv-costs">
+    <section aria-label="Estimated monthly cost" className="rv-costs">
       <p className="rv-eyebrow">Estimated monthly cost</p>
       <p className="rv-total">
         {estimate !== undefined ? (
           <>
-            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /month`} />
+            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText}/month`} />
             {estimate.usage && (
               <Tooltip
-                content="Requests, data sent to visitors and storage that grows are billed on top, by use."
+                content="AWS bills requests, data sent to visitors, and growing storage separately based on usage."
                 maxWidth={280}
                 placement="bottom"
               >
@@ -891,9 +893,9 @@ export function CostCard({
             )}
           </>
         ) : hasNoPrice ? (
-          <span className="rv-total-missing">Price unavailable</span>
+          <span className="rv-total-missing">Estimate unavailable</span>
         ) : (
-          <span aria-label="Estimating…" className="rv-skeleton rv-skeleton--total" />
+          <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--total" />
         )}
       </p>
       {estimate !== undefined && (
@@ -904,7 +906,7 @@ export function CostCard({
               {unpriced.map((name) => (
                 <code key={name}>{name}</code>
               ))}{' '}
-              (cost unknown).{' '}
+              (no estimate).{' '}
             </span>
           ) : null}
           AWS list prices in {estimate.region}
@@ -943,15 +945,16 @@ function TrafficExamples({
     <div className="rv-traffic">
       <p className="rv-traffic-title">
         With traffic
-        <InfoTip about="the traffic estimate" placement="bottom-start">
-          Fixed estimate plus requests at 100 ms each. Data sent out to visitors is billed on top.
+        <InfoTip about="traffic estimates" placement="bottom-start">
+          These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
+          visitors separately.
         </InfoTip>
       </p>
       <dl className="rv-traffic-rows">
         {examples.map((example) => (
           <div key={example.requests}>
-            <dt>{requestCount(example.requests)} requests a month</dt>
-            <dd>≈ {money(example.total)}/mo</dd>
+            <dt>{requestCount(example.requests)} requests/month</dt>
+            <dd>~{money(example.total)}/mo</dd>
           </div>
         ))}
       </dl>
@@ -1013,7 +1016,7 @@ export function PlainSettingRow({
       <div className="rv-setting-label">
         <span className="rv-setting-name">
           {label}
-          <InfoTip about={label.toLowerCase()}>{about}</InfoTip>
+          {about !== '' && <InfoTip about={label.toLowerCase()}>{about}</InfoTip>}
           {flag !== undefined && <span className="rv-flag">{flag}</span>}
         </span>
       </div>

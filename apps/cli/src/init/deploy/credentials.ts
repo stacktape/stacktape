@@ -86,7 +86,7 @@ export const resolveAwsIdentity = async ({
       return {
         available: false,
         reason: 'rejected',
-        detail: "AWS didn't return an account ID. Check your profile, then click Check again.",
+        detail: "Couldn't get an account ID from AWS. Check your AWS profile, then click Check again.",
         ...source
       };
     }

@@ -311,7 +311,7 @@ describe('the one list of secrets', () => {
         new Set(['d']),
         '.env.local'
       )
-    ).toBe('1 random, 1 from .env.local, 1 typed here and 1 already in AWS');
+    ).toBe('1 random, 1 from .env.local, 1 entered and 1 already in AWS');
     expect(valueSources([rows[0]!], { a: { value: 'x', origin: 'random' } }, new Set(), undefined)).toBe('1 random');
   });
 
@@ -337,7 +337,7 @@ describe('the one list of secrets', () => {
       {
         name: 'stripe_webhook_secret',
         variable: 'STRIPE_WEBHOOK_SECRET',
-        reason: 'Only webhooks need it. Skip it until you set one up.'
+        reason: 'Only webhooks need this. You can add it once you set one up.'
       },
       { name: 'api_key', variable: 'API_KEY', reason: undefined }
     ]);

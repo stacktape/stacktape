@@ -73,16 +73,15 @@ const github = ({ configPath, stage, region, projectName, cliVersion }: Pipeline
   requiredSecrets: [
     {
       name: 'AWS_DEPLOY_ROLE_ARN',
-      description:
-        'ARN of an IAM role your repository may assume. Create it with GitHub as an OIDC provider and trust this repository.'
+      description: 'Create an IAM role with GitHub as an OIDC provider that trusts this repository, and use its ARN.'
     },
     STACKTAPE_API_KEY_SECRET
   ],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
-# Secrets, under Settings > Secrets and variables > Actions:
-#   AWS_DEPLOY_ROLE_ARN   an IAM role that trusts this repository
-#   STACKTAPE_API_KEY     optional: shows these deploys in the Stacktape Console
+# Add these secrets in Settings > Secrets and variables > Actions:
+#   AWS_DEPLOY_ROLE_ARN   IAM role that trusts this repository
+#   STACKTAPE_API_KEY     optional, shows deploys in the Stacktape Console
 #
 # To deploy another stage, copy the job and change --stage.
 
@@ -98,7 +97,7 @@ permissions:
   id-token: write
   contents: read
 
-# One deploy at a time.
+# Queue runs so only one deploy runs at a time.
 concurrency:
   group: deploy-${stage}
   cancel-in-progress: false
@@ -114,7 +113,7 @@ jobs:
           role-to-assume: \${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${region}
 
-      # Pinned, so a Stacktape release does not change this pipeline.
+      # Pinned so new Stacktape releases don't change this pipeline.
       - run: npm install -g stacktape@${cliVersion}
 
       - env:
@@ -133,11 +132,11 @@ const gitlab = ({ configPath, stage, region, projectName, cliVersion }: Pipeline
   path: '.gitlab-ci.yml',
   authSummary: 'Uses an AWS access key stored as a masked, protected CI/CD variable.',
   requiredSecrets: [...AWS_KEY_SECRETS, STACKTAPE_API_KEY_SECRET],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
-# Variables, under Settings > CI/CD > Variables, masked and protected:
+# Add these masked, protected variables in Settings > CI/CD > Variables:
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-#   STACKTAPE_API_KEY     optional: shows these deploys in the Stacktape Console
+#   STACKTAPE_API_KEY     optional, shows deploys in the Stacktape Console
 
 stages:
   - deploy
@@ -145,12 +144,12 @@ stages:
 deploy:
   stage: deploy
   image: node:24
-  # One deploy at a time.
+  # Queue runs so only one deploy runs at a time.
   resource_group: deploy-${stage}
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    # Pinned, so a Stacktape release does not change this pipeline.
+    # Pinned so new Stacktape releases don't change this pipeline.
     - npm install -g stacktape@${cliVersion}
     - >
       stacktape deploy
@@ -166,11 +165,11 @@ const bitbucket = ({ configPath, stage, region, projectName, cliVersion }: Pipel
   path: 'bitbucket-pipelines.yml',
   authSummary: 'Uses an AWS access key stored as a secured repository variable.',
   requiredSecrets: [...AWS_KEY_SECRETS, STACKTAPE_API_KEY_SECRET],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
-# Variables, under Repository settings > Repository variables, secured:
+# Add these secured variables in Repository settings > Repository variables:
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-#   STACKTAPE_API_KEY     optional: shows these deploys in the Stacktape Console
+#   STACKTAPE_API_KEY     optional, shows deploys in the Stacktape Console
 
 image: node:24
 
@@ -181,7 +180,7 @@ pipelines:
           name: Deploy
           deployment: ${stage}
           script:
-            # Pinned, so a Stacktape release does not change this pipeline.
+            # Pinned so new Stacktape releases don't change this pipeline.
             - npm install -g stacktape@${cliVersion}
             - >
               stacktape deploy

@@ -54,7 +54,7 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   amqp: 'RabbitMQ',
   nats: 'NATS',
   kafka: 'Kafka',
-  email: 'Email sending'
+  email: 'Email service'
 };
 
 const DECISIONS_ID = 'review-decisions';
@@ -226,10 +226,10 @@ export function ReviewPane({
   const deployStatus = state.deployment?.status;
   const lockedReason = isLocked
     ? deployStatus === 'succeeded'
-      ? 'Read-only: this is what was deployed'
+      ? 'Read-only because this stack is deployed'
       : deployStatus === 'running' || deployStatus === 'repairing'
-        ? 'Read-only while the deploy runs'
-        : 'Read-only: lost connection to stacktape init'
+        ? 'Read-only while the deploy is running'
+        : 'Read-only because stacktape init disconnected'
     : isBroken
       ? `Fix ${filename} to edit`
       : undefined;
@@ -250,12 +250,12 @@ export function ReviewPane({
         hasNoPrice={hasNoPrice}
         note={
           (pending[database.name]?.access ?? access.value) === 'private' && privateNetworkGap !== undefined
-            ? 'Functions that use it join the private network and can no longer call public APIs directly'
+            ? "Functions using this database join the private network and can't reach the public internet directly"
             : undefined
         }
         onChange={(value) => changeSetting(database.name, 'access', value)}
         price={price}
-        reason={setByCode[database.name]?.includes('access') === true ? `Set in ${filename}` : undefined}
+        reason={setByCode[database.name]?.includes('access') === true ? `Set by code in ${filename}` : undefined}
         resourceName={database.name}
         setting={{ ...access, label: 'Database reachable from' }}
         value={pending[database.name]?.access ?? access.value}
@@ -341,7 +341,7 @@ export function ReviewPane({
     <ResourceRows
       attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
       // Said once, beside the list's name, where it covers nothing; gone after the first resource was opened.
-      hint={hasPicked || isBroken ? undefined : isTouch ? 'Tap one to change it' : 'Click one to change it'}
+      hint={hasPicked || isBroken ? undefined : isTouch ? 'Tap a resource to edit' : 'Click a resource to edit'}
       entries={entries}
       estimate={estimate}
       external={external}
@@ -390,7 +390,7 @@ export function ReviewPane({
                 }
               >
                 <Diagram
-                  ariaLabel={'Diagram of proposed AWS resources'}
+                  ariaLabel={'Diagram of the proposed AWS resources'}
                   config={config}
                   // The rows and the settings say what each resource is; the picture only points.
                   focusDimming="soft"
@@ -606,7 +606,7 @@ function ProjectSettings({
           </output>
         )}
         <PlainSettingRow
-          about="AWS region for your app. Pick the one closest to your users; prices vary by region."
+          about="This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file."
           label="Region"
           wide
         >
@@ -621,10 +621,10 @@ function ProjectSettings({
         </PlainSettingRow>
         {existing.length > 0 && (
           <PlainSettingRow
-            about={`This deploy is a separate copy on AWS. Nothing in the ${tools} setup changes, and it keeps running.`}
-            label={`${tools} setup`}
+            about={`Stacktape deploys a separate copy on AWS. It won't change anything managed by ${tools}.`}
+            label={`Config for ${tools}`}
           >
-            <span className="rv-plain-value">Left as it is</span>
+            <span className="rv-plain-value">Untouched</span>
           </PlainSettingRow>
         )}
       </OverviewSection>
@@ -632,7 +632,7 @@ function ProjectSettings({
         <OverviewSection
           count={decisions.length + (accessRow === null ? 0 : 1)}
           id={DECISIONS_ID}
-          title="Decided for this app"
+          title="Choices for this app"
         >
           {accessRow}
           {decisions.map((decision) => {
