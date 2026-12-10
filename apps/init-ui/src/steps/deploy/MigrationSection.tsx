@@ -178,13 +178,13 @@ export function MigrationSection({
   );
 }
 
-/** "app depends on Drizzle Kit, but nothing we found runs "npx drizzle-kit migrate". …" → the service and command. */
+/** "app uses Drizzle Kit, but nothing in your project runs "npx drizzle-kit migrate". …" → the service and command. */
 export const runnableMigration = (gap: {
   subject: string;
   message: string;
 }): { service: string; command: string } | undefined => {
   const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
-  const command = /depends on .+, but nothing we found runs "([^"]+)"/.exec(gap.message)?.[1];
+  const command = /uses .+, but nothing in your project runs "([^"]+)"/.exec(gap.message)?.[1];
   return service === undefined || command === undefined ? undefined : { service, command };
 };
 
