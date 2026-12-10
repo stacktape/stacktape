@@ -25,6 +25,11 @@
     outline: none;
   }
 
+  /* A host whose page scrolls over the picture: a finger moves the page up and down, the picture only sideways. */
+  .stp-diagram--page-scroll {
+    touch-action: pan-y;
+  }
+
   .stp-diagram:focus-visible {
     box-shadow: inset 0 0 0 var(--stp-focus-outline-width) color-mix(in srgb, var(--stp-color-brand) 40%, transparent);
   }

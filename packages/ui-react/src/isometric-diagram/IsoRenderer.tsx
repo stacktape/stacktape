@@ -42,6 +42,7 @@ import { DiagramPanel } from './DiagramPanel.js';
 import {
   BADGE_HEIGHT_PX,
   BADGE_OFFSET_PX,
+  getNameTagWidthPx,
   NAME_MAX_CHARS,
   NAME_TAG_CODE_FONT,
   SHAPE_HEIGHT_PX,
@@ -100,6 +101,19 @@ const getNodeScreenBounds = (node: IsoNode, labelScale = 1): ScreenBounds => {
     maxY: origin.y + HW * TH + 40 * labelScale
   };
 };
+
+/**
+ * A host's plain name ("Database access server") is often wider than the node it hangs under. The fit keeps room for
+ * it, so a name at the picture's edge is never cut by the frame. Nodes without a host title keep the node's own bounds.
+ */
+const getTitleTagScreenBounds = (nodes: readonly IsoNode[], labelScale: number): ScreenBounds[] =>
+  nodes.flatMap((node) => {
+    if (node.title === undefined) return [];
+    const tip = frontTip(node.tile.x, node.tile.y);
+    // The halo around the text adds a few pixels each side.
+    const half = (getNameTagWidthPx(node) * labelScale) / 2 + 4;
+    return [{ minX: tip.x - half, maxX: tip.x + half, minY: tip.y, maxY: tip.y + 40 * labelScale }];
+  });
 
 const pointBounds = (point: IsoTilePoint): ScreenBounds => {
   const screen = t2s(point.x, point.y);
@@ -713,6 +727,13 @@ export type DiagramViewProps = {
    * small in its middle.
    */
   maxFitScale?: number | undefined;
+  /**
+   * What a plain wheel or a one-finger swipe over the picture does. `zoom` (the default) zooms and pans the picture,
+   * for a host where the picture is the page. `page` leaves both to the page the picture sits in, which then scrolls
+   * over it as over anything else: the wheel zooms only with Ctrl or Cmd held (a trackpad pinch sends that), and a
+   * finger drags the picture sideways only.
+   */
+  scrollGesture?: 'zoom' | 'page' | undefined;
 };
 
 export type DiagramNotice = { id: string; tone: 'critical' | 'warning' | 'info'; content: ReactNode };
@@ -785,6 +806,7 @@ export function IsoRenderer({
   focusDimming = 'strong',
   framePadding = 80,
   maxFitScale = MAX_FIT_SCALE,
+  scrollGesture = 'zoom',
   onToggleGroup,
   toolbar,
   viewNote,
@@ -867,6 +889,7 @@ export function IsoRenderer({
         bounds: mergeBounds({
           bounds: [
             ...frame.nodeTiles.map((tile) => getNodeScreenBounds({ tile } as IsoNode, labelScale)),
+            ...getTitleTagScreenBounds(scene.nodes, labelScale),
             ...frame.points.map((point) => pointBounds(point)),
             ...frame.chips.map(({ tile, text }) => {
               const half = (text.length * 10 * 0.7 * labelScale) / 2;
@@ -925,7 +948,14 @@ export function IsoRenderer({
     });
     const merged = expandBounds({
       bounds: mergeBounds({
-        bounds: [...nodeBounds, ...rectangleBounds, ...labelBounds, ...connectorBounds, ...connectorLabelBounds]
+        bounds: [
+          ...nodeBounds,
+          ...getTitleTagScreenBounds(scene.nodes, labelScale),
+          ...rectangleBounds,
+          ...labelBounds,
+          ...connectorBounds,
+          ...connectorLabelBounds
+        ]
       }),
       padding: framePadding
     });
@@ -1034,21 +1064,29 @@ export function IsoRenderer({
     },
     [view.panX, view.panY]
   );
-  const onPointerMove = useCallback((e: ReactPointerEvent) => {
-    const current = press.current;
-    if (!current || current.pointerId !== e.pointerId) return;
-    const dx = e.clientX - current.x;
-    const dy = e.clientY - current.y;
-    // A press becomes a drag only once it moves, so a click on a node still reaches the node.
-    if (!current.dragged) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-      current.dragged = true;
-      containerRef.current?.setPointerCapture(e.pointerId);
-      setIsDragging(true);
-      setTooltip(null);
-    }
-    setView((previous) => ({ ...previous, panX: current.panX + dx, panY: current.panY + dy }));
-  }, []);
+  const onPointerMove = useCallback(
+    (e: ReactPointerEvent) => {
+      const current = press.current;
+      if (!current || current.pointerId !== e.pointerId) return;
+      const dx = e.clientX - current.x;
+      const dy = e.clientY - current.y;
+      // A press becomes a drag only once it moves, so a click on a node still reaches the node.
+      if (!current.dragged) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        // A finger moving up or down is scrolling the page under the picture, not dragging the picture.
+        if (scrollGesture === 'page' && e.pointerType === 'touch' && Math.abs(dy) > Math.abs(dx)) {
+          press.current = null;
+          return;
+        }
+        current.dragged = true;
+        containerRef.current?.setPointerCapture(e.pointerId);
+        setIsDragging(true);
+        setTooltip(null);
+      }
+      setView((previous) => ({ ...previous, panX: current.panX + dx, panY: current.panY + dy }));
+    },
+    [scrollGesture]
+  );
   const onPointerUp = useCallback(() => {
     suppressClick.current = Boolean(press.current?.dragged);
     press.current = null;
@@ -1096,6 +1134,8 @@ export function IsoRenderer({
     const onWheel = (e: WheelEvent) => {
       // The panel scrolls its own content.
       if (e.target instanceof Element && e.target.closest('.stp-diagram__panel')) return;
+      // The page scrolls over the picture; a pinch on a trackpad (Ctrl + wheel) and Cmd + wheel still zoom it.
+      if (scrollGesture === 'page' && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const rect = container.getBoundingClientRect();
       const zoomFactor = e.deltaY > 0 ? 0.93 : 1.07;
@@ -1116,7 +1156,7 @@ export function IsoRenderer({
 
     container.addEventListener('wheel', onWheel, { passive: false });
     return () => container.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [scrollGesture]);
 
   const zoomBy = useCallback((factor: number) => {
     setView((current) => {
@@ -1290,7 +1330,12 @@ export function IsoRenderer({
       // The labelled section is focusable because arrow keys pan it and +, -, 0 control zoom.
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      className={['stp-diagram', selectedNode || selectedGroup ? 'stp-diagram--panel-open' : null, className]
+      className={[
+        'stp-diagram',
+        selectedNode || selectedGroup ? 'stp-diagram--panel-open' : null,
+        scrollGesture === 'page' ? 'stp-diagram--page-scroll' : null,
+        className
+      ]
         .filter(Boolean)
         .join(' ')}
       style={{ width, height, ...style }}
