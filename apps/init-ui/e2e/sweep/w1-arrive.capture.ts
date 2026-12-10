@@ -409,6 +409,12 @@ flow(
   }
 );
 
+/** Starts the analysis and waits for the screen that says it stopped. */
+const analysisStopped = async (page: Page) => {
+  await analyzeButton(page).click();
+  await page.getByRole('heading', { name: /stopped before it finished/ }).waitFor({ timeout: 15_000 });
+};
+
 flow(
   'The agent crashed',
   {
@@ -424,10 +430,7 @@ flow(
     await shoot({
       title: 'Analysis failed, the agent crashed',
       note: 'Codex exited in the middle of the analysis with a network error.',
-      reach: async () => {
-        await analyzeButton(page).click();
-        await page.getByRole('heading', { name: /stopped before it finished/ }).waitFor({ timeout: 15_000 });
-      }
+      reach: () => analysisStopped(page)
     });
   }
 );
@@ -441,10 +444,7 @@ flow(
       title: 'Analysis failed, the agent timed out',
       note: 'Codex did not finish within the time limit.',
       sizes: ['desktop', 'phone'],
-      reach: async () => {
-        await analyzeButton(page).click();
-        await page.getByRole('heading', { name: /stopped before it finished/ }).waitFor({ timeout: 15_000 });
-      }
+      reach: () => analysisStopped(page)
     });
   }
 );
@@ -464,10 +464,7 @@ flow(
       title: 'Analysis failed, the agent said nothing',
       note: 'Claude Code was killed (exit code 137) and printed nothing.',
       sizes: ['desktop', 'phone'],
-      reach: async () => {
-        await analyzeButton(page).click();
-        await page.getByRole('heading', { name: /stopped before it finished/ }).waitFor({ timeout: 15_000 });
-      }
+      reach: () => analysisStopped(page)
     });
   }
 );

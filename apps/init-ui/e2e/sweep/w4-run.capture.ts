@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { WizardScenario } from '../fixtures';
+import type { ScriptedWizard, WizardScenario } from '../fixtures';
 import type { Size } from './output';
 import { journey, type FlowContext } from './shoot';
 import {
@@ -68,6 +68,17 @@ const openDelete = async (page: Page) => {
 const waitForLive = (page: Page) => page.getByRole('region', { name: 'Live' }).waitFor({ timeout: 60_000 });
 
 const waitForFailed = (page: Page) => page.locator('.r-failed').waitFor({ timeout: 60_000 });
+
+/** The deploy fails, the agent changes the file, and the next deploy fails again: twice. */
+const letTwoRepairsFail = async (page: Page, wizard: ScriptedWizard) => {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+    await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+    wizard.release('repair');
+    // oxlint-disable-next-line no-await-in-loop
+    await page.waitForTimeout(1500);
+  }
+};
 
 const shootTip = async (context: FlowContext, title: string, note: string, about: string) => {
   await context.shoot({ title, note, overlay: true, hover: true, reach: () => openTip(context, info(context, about)) });
@@ -710,13 +721,7 @@ flow(
   async ({ page, start, shoot }) => {
     const wizard = await start();
     await deployFromStart(page);
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
-      wizard.release('repair');
-      // oxlint-disable-next-line no-await-in-loop
-      await page.waitForTimeout(1500);
-    }
+    await letTwoRepairsFail(page, wizard);
     await shoot({
       title: 'Failed after repairs',
       note: 'The deploy failed three times. In between, Claude Code changed the configuration twice.',
@@ -748,13 +753,7 @@ flow(
   async ({ page, start, shoot }) => {
     const wizard = await start();
     await deployFromStart(page);
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
-      wizard.release('repair');
-      // oxlint-disable-next-line no-await-in-loop
-      await page.waitForTimeout(1500);
-    }
+    await letTwoRepairsFail(page, wizard);
     await shoot({
       title: 'Failed update, progress kept',
       note: 'An update failed, Claude Code changed the configuration and tried again, and that failed too. What the last attempt created stays on AWS.',

@@ -11,6 +11,12 @@
 
 /* Twice, to outrank the plain `:root` of the design tokens: the diagram's stylesheet brings them in again, later. */
 :root:root {
+  /*
+   * The website sets the same shared-control radius tokens to zero for its own pages
+   * (`apps/website/src/brand/tokens.css`). Each product names the tokens of the controls it uses, so the two lists
+   * are alike on purpose.
+   */
+  /* jscpd:ignore-start */
   --stp-radius-small: 0;
   --stp-radius-medium: 0;
   --stp-radius-large: 0;
@@ -25,6 +31,7 @@
   --stp-tab-radius: 0;
   --stp-tab-indicator-radius: 0;
   --stp-ui-command-radius: 0;
+  /* jscpd:ignore-end */
 
   /* The logo's teeth: the distance between two tips and how deep they cut. */
   --w-tape-pitch: 7.25px;
