@@ -400,10 +400,25 @@ flow('The site', SAAS, async (context) => {
 
 // ── The configuration file ──────────────────────────────────────────────────────────────────────
 
+const focusEditor = (page: Page) =>
+  page
+    .locator('#config-file .monaco-editor')
+    .first()
+    .locator('textarea.inputarea, .native-edit-context')
+    .first()
+    .focus();
+
+/** The editor takes Apple's keys on a phone: it goes by the browser's name, an iPhone's there. */
+const inEditor = (page: Page, key: 'All' | 'End' | 'Start') =>
+  page.keyboard.press(
+    isPhone(page)
+      ? { All: 'Meta+A', End: 'Meta+ArrowDown', Start: 'Meta+ArrowUp' }[key]
+      : { All: 'Control+A', End: 'Control+End', Start: 'Control+Home' }[key]
+  );
+
 const typeAtEnd = async (page: Page, text: string) => {
-  const editor = page.locator('#config-file .monaco-editor').first();
-  await editor.locator('.view-line').first().click();
-  await page.keyboard.press('Control+End');
+  await focusEditor(page);
+  await inEditor(page, 'End');
   await page.keyboard.insertText(text);
 };
 
@@ -415,9 +430,8 @@ const replaceAll = async (page: Page, change: (text: string) => string) => {
     };
     return state.configEdit?.yaml ?? state.composition?.configText?.yaml ?? '';
   });
-  const editor = page.locator('#config-file .monaco-editor').first();
-  await editor.locator('.view-line').first().click();
-  await page.keyboard.press('Control+A');
+  await focusEditor(page);
+  await inEditor(page, 'All');
   // Pasted, not typed: the editor indents what is typed.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate((next) => navigator.clipboard.writeText(next), change(text));
@@ -437,7 +451,7 @@ flow('Editing the YAML', SAAS, async (context) => {
   await page.evaluate(() => window.scrollTo(0, 0));
   await shoot({
     title: 'The file, docs of a key',
-    note: 'They pointed at (on a phone, tapped) the key “type” of the database in stacktape.yml.',
+    note: 'They pointed at (on a phone, tapped) the key “deletionProtection” of the database in stacktape.yml.',
     sizes: TWO,
     overlay: true,
     hover: true,
@@ -491,7 +505,7 @@ flow('Editing the YAML', SAAS, async (context) => {
     note: 'They added a comment at the end of stacktape.yml.',
     reach: async () => {
       await typeAtEnd(page, '\n# tuned by hand\n');
-      await editorStatus(page).getByText('Edited by hand').waitFor();
+      await editorStatus(page).getByRole('button', { name: 'Changes' }).waitFor();
       await pause(page, 1500);
     }
   });
@@ -580,8 +594,8 @@ flow('Editing the YAML', SAAS, async (context) => {
     sizes: TWO,
     viewportOnly: true,
     reach: async () => {
-      await page.locator('#config-file .monaco-editor').first().click();
-      await page.keyboard.press('Control+A');
+      await focusEditor(page);
+      await inEditor(page, 'All');
       await page.keyboard.press('Delete');
       await pause(page, 2000);
     }
@@ -599,7 +613,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
       await replaceAll(
         page,
         (text) =>
-          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      engine:\n        type: ec2\n        properties:\n          instanceSize: cache.t4g.micro\n  resizeImages:\n    type: function\n    properties:\n      packaging:\n        type: stacktape-lambda-buildpack\n        properties:\n          entryfilePath: src/resize.ts\n`
+          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      engine:\n        type: redis\n        properties:\n          instanceSize: cache.t4g.micro\n  resizeImages:\n    type: function\n    properties:\n      packaging:\n        type: stacktape-lambda-buildpack\n        properties:\n          entryfilePath: src/resize.ts\n`
       );
       await pause(page, 3500);
       await showPicture(page);
@@ -629,7 +643,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
     viewportOnly: true,
     reach: async () => {
       await showFile(page);
-      await replaceAll(page, (text) => text.replace('type: redis', 'type: redis-cluster'));
+      await replaceAll(page, (text) => text.replace('type: redis', 'type: redis-cache'));
       await pause(page, 1500);
       await page.getByRole('tab', { name: /^(CloudFormation|Template)$/ }).click();
       await page.locator('.ws-cf-empty').waitFor({ timeout: 30_000 });
@@ -668,6 +682,16 @@ flow('Editing the TypeScript', SAAS, async (context) => {
   });
   const editor = page.locator('#config-file .monaco-editor').first();
   const replaceLine = async (line: string, text: string) => {
+    if (isPhone(page)) {
+      // The editor draws only the lines in view, and a phone's first view ends before this one.
+      await focusEditor(page);
+      await inEditor(page, 'Start');
+      for (let down = 0; down < 24; down += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one key after another
+        await page.keyboard.press('ArrowDown');
+      }
+      await pause(page, 300);
+    }
     await editor.locator('.view-line', { hasText: line }).first().click();
     await page.keyboard.press('End');
     await page.keyboard.press('Shift+Home');
@@ -679,7 +703,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
     sizes: TWO,
     reach: async () => {
       await replaceLine('deletionProtection', 'deletionProtection: false,');
-      await editorStatus(page).getByText('Edited by hand').waitFor();
+      await editorStatus(page).getByRole('button', { name: 'Changes' }).waitFor();
       await pause(page, 3000);
     }
   });
@@ -1046,6 +1070,32 @@ flow(
         probeValue: '3000',
         agentValue: '8080',
         recommended: 'probe',
+        evidence: []
+      },
+      {
+        ...open,
+        id: 'schedule',
+        kind: 'schedule-unknown',
+        serviceName: 'worker',
+        suggestions: ['rate(1 hour)', 'rate(1 day)'],
+        evidence: []
+      },
+      {
+        ...open,
+        id: 'target',
+        kind: 'cross-service-target-unknown',
+        serviceName: 'worker',
+        environmentVariableName: 'INTERNAL_API_URL',
+        candidateServiceNames: ['web'],
+        evidence: []
+      },
+      {
+        ...open,
+        id: 'engine',
+        kind: 'database-engine-ambiguous',
+        environmentVariableName: 'DATABASE_URL',
+        candidates: ['postgres', 'mysql'],
+        recommended: 'postgres',
         evidence: []
       }
     ]

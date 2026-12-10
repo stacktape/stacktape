@@ -18,8 +18,18 @@ export const closeOverlay = async (page: Page) => {
 /** Opens the tooltip of what is under the pointer, or under the finger on a phone. */
 export const openTooltip = async (page: Page, target: Locator) => {
   await target.scrollIntoViewIfNeeded();
-  await (isPhone(page) ? target.tap() : target.hover());
-  await tooltip(page).first().waitFor({ timeout: 4000 });
+  const point = () => (isPhone(page) ? target.tap() : target.hover());
+  await point();
+  const shown = tooltip(page).first();
+  try {
+    await shown.waitFor({ timeout: 2500 });
+  } catch {
+    // The page was still scrolling under the finger. Once more, from nothing pointed at.
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await point();
+    await shown.waitFor({ timeout: 2500 });
+  }
 };
 
 /** Opens a ui-react select and waits for its options. */

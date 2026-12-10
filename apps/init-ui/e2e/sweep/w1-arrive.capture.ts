@@ -228,7 +228,6 @@ flow(
       moving: true,
       reach: async () => {
         await page.locator('.ws[data-reveal-written="1"]').waitFor({ timeout: 10_000 });
-        await pause(page, 120);
       }
     });
     await shoot({
@@ -326,17 +325,29 @@ flow(
 
 flow(
   'The analysis with Codex and four findings',
-  { project: 'compose-app', account: 'signed-out', agents: ['codex'], scan: 'held' },
+  { project: 'full-stack-fastapi', account: 'signed-out', agents: ['codex'], scan: 'held' },
   async ({ page, start, shoot }) => {
     const wizard = await start();
+    const releaseTree = await holdRequest(page, '/api/tree*');
     await shoot({
-      title: 'Analyzing with Codex',
-      note: 'Codex is the only agent installed; a project with a compose file. The analysis has just started.',
+      title: 'Analyzing, the file tree not read yet',
+      note: 'They pressed “Analyze my project” and the page has not received the list of files yet (normally a fraction of a second).',
       sizes: ['desktop', 'phone'],
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
         await page.locator('.ws-head').waitFor();
+        await pause(page, 400);
+      }
+    });
+    releaseTree();
+    await shoot({
+      title: 'Analyzing with Codex',
+      note: 'Codex is the only agent installed; a Python and React project. The analysis has just started.',
+      sizes: ['desktop', 'phone'],
+      moving: true,
+      reach: async () => {
+        await page.locator('.ws-tree-row').first().waitFor();
         await pause(page, 1200);
       }
     });
