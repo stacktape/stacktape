@@ -7,7 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
-import { cli, setCliCommand } from './deploy-commands';
+import { setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -117,6 +117,8 @@ export type WizardState = {
   /** How the project can be read. Chosen on the first screen. */
   agents?: WizardAgentOption[];
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
@@ -361,7 +363,21 @@ export type FileView =
 /** The repository's file names, as the CLI lists them for the scan (no dependencies, build output or ignored files). */
 export type RepositoryTree = { files: string[]; truncated: boolean };
 
+/** A request the CLI answered with a refusal. Its message is shown to the customer. */
 export class SessionError extends Error {}
+
+/** The link's one-time token was spent in another browser, so this page has no session. */
+export class LinkUsedError extends Error {}
+
+/**
+ * Whether the CLI still answers. `reconnecting` is a hiccup of a few seconds; `stopped` means the CLI said goodbye or
+ * has not answered since, and what the page shows will not change any more.
+ */
+export type ConnectionState = 'connected' | 'reconnecting' | 'stopped';
+
+/** How long the event stream may be down before the page says the CLI has stopped. A reload of the CLI's bundle or a
+ * busy machine takes less. */
+const STOPPED_AFTER_MS = 4000;
 
 /** Reads the handshake token out of the fragment and removes it from the address bar. */
 const takeTokenFromFragment = (): string | undefined => {
@@ -373,8 +389,11 @@ const takeTokenFromFragment = (): string | undefined => {
 
 export type Session = {
   state: WizardState;
-  /** Begin reading the project with the chosen agent. Nothing is read before this. */
-  start: (agentId: string, modelId: string) => Promise<WizardState>;
+  /**
+   * Begin reading the project with the chosen agent. Nothing is read before this. `again` reads a project that already
+   * has a proposed configuration, and replaces it.
+   */
+  start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
   /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
@@ -431,7 +450,7 @@ export type Session = {
   /** Calls back on every server-pushed update and connection transition. */
   subscribe: (
     onState: (state: WizardState) => void,
-    onConnectionState?: (state: 'connected' | 'reconnecting') => void
+    onConnectionState?: (state: ConnectionState) => void
   ) => () => void;
 };
 
@@ -452,11 +471,7 @@ export const connect = async (): Promise<Session> => {
     response = await fetch('/api/session');
   }
 
-  if (!response.ok) {
-    throw new SessionError(
-      `Either this link was already opened in another browser, or stacktape init has stopped. Run ${cli('init')} in your project again to start a new session.`
-    );
-  }
+  if (!response.ok) throw new LinkUsedError();
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
   setCliCommand(state.cliCommand ?? 'stacktape');
@@ -489,11 +504,11 @@ export const connect = async (): Promise<Session> => {
     get state() {
       return current;
     },
-    start: async (agentId, modelId) => {
+    start: async (agentId, modelId, again = false) => {
       const started = await fetch('/api/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: JSON.stringify({ agentId, modelId })
+        body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
         throw new SessionError('That analysis could not be started.');
@@ -715,10 +730,31 @@ export const connect = async (): Promise<Session> => {
       // One EventSource per subscriber is wasteful, but a wizard has one subscriber and the
       // alternative is a shared connection with its own lifecycle to get wrong.
       const stream = new EventSource('/api/events');
-      stream.addEventListener('open', () => onConnectionState?.('connected'));
-      // EventSource retries automatically. Naming that state prevents a dead CLI or broken tunnel
-      // from looking like a long operation whose progress simply stopped.
-      stream.addEventListener('error', () => onConnectionState?.('reconnecting'));
+      let connection: ConnectionState | undefined;
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      const become = (next: ConnectionState) => {
+        if (next !== 'reconnecting') {
+          clearTimeout(stopTimer);
+          stopTimer = undefined;
+        }
+        if (connection === next) return;
+        connection = next;
+        onConnectionState?.(next);
+      };
+      stream.addEventListener('open', () => become('connected'));
+      // EventSource retries by itself, also after the page said "stopped". Naming the state prevents a dead CLI or
+      // a broken tunnel from looking like a long operation whose progress simply stopped.
+      stream.addEventListener('error', () => {
+        if (stream.readyState === EventSource.CLOSED) return become('stopped');
+        if (connection === 'stopped') return;
+        become('reconnecting');
+        stopTimer ??= setTimeout(() => become('stopped'), STOPPED_AFTER_MS);
+      });
+      // The CLI's goodbye: Ctrl+C in the terminal, or its idle timer. Nothing to wait for.
+      stream.addEventListener('closed', () => {
+        stream.close();
+        become('stopped');
+      });
       // Sent when the bundle on disk changes, so working on the wizard does not mean restarting the
       // CLI and losing the session to see a style change.
       stream.addEventListener('reload', () => window.location.reload());
@@ -730,6 +766,7 @@ export const connect = async (): Promise<Session> => {
         }
       });
       return () => {
+        clearTimeout(stopTimer);
         stream.close();
         listeners.delete(onState);
       };

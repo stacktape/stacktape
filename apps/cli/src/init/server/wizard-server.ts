@@ -188,6 +188,8 @@ export type WizardState = {
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
@@ -316,6 +318,8 @@ export type WizardServerHooks = {
     agentId: string;
     modelId: string;
     mode?: 'low-cost' | 'standard' | 'production';
+    /** Read a project that already has a proposed configuration once more, and replace it. */
+    again?: boolean;
   }) => Promise<void> | void;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
@@ -538,7 +542,8 @@ export const startWizardServer = async ({
     if (idleTimer) clearTimeout(idleTimer);
     if (reloadTimer) clearTimeout(reloadTimer);
     watcher?.close();
-    for (const stream of streams) stream.end();
+    // The goodbye tells an open page that nothing more will come, so it does not have to guess from a dead connection.
+    for (const stream of streams) stream.end('event: closed\ndata: {}\n\n');
     streams.clear();
     // `server.close()` stops accepting and then waits for every open connection — and a browser
     // holds its keep-alive socket open long after the last request. Without destroying them the CLI
@@ -756,6 +761,7 @@ export const startWizardServer = async ({
             agentId?: unknown;
             modelId?: unknown;
             mode?: unknown;
+            again?: unknown;
           };
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
@@ -775,7 +781,8 @@ export const startWizardServer = async ({
           await hooks.onStart({
             agentId: body.agentId,
             modelId: body.modelId,
-            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' })
+            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' }),
+            ...(body.again === true ? { again: true } : {})
           });
           // Whatever the hook published, which may already be further along than "started".
           json(response, 200, state);

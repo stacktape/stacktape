@@ -714,6 +714,8 @@ export const startWizardSession = async ({
   let failure: string | undefined;
   let choice: { agentId: string; modelId: string } | undefined;
   let running = false;
+  /** When the latest analysis began, so a page that reloads during it counts from there. */
+  let analysisStartedAt: string | undefined;
   let configFile: WizardState['configFile'];
   let identity: WizardAwsIdentity | undefined;
   /** The region the previewed configuration declares; the written file declares the same one. */
@@ -804,6 +806,7 @@ export const startWizardSession = async ({
     ...(cliCommand === undefined ? {} : { cliCommand }),
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
+    ...(analysisStartedAt === undefined ? {} : { analysisStartedAt }),
     ...(configFile === undefined ? {} : { configFile }),
     region: declaredRegion(),
     ...(identity === undefined ? {} : { awsIdentity: identity }),
@@ -1017,20 +1020,30 @@ export const startWizardSession = async ({
           throw new Error('That is not one of the models offered for this agent.');
         }
         // Idempotent rather than an error: a double-click, or a second tab, should not fail — and
-        // must certainly not run the analysis twice on one subscription. An analysis that found nothing
-        // is the one exception: the page offers to read the project again, with an agent this time.
-        if (
-          running ||
-          start === undefined ||
-          (composition !== undefined && Object.keys(composition.config.resources).length > 0)
-        ) {
+        // must certainly not run the analysis twice on one subscription. Two exceptions: an analysis that found
+        // nothing, which the page offers to repeat with an agent, and a customer who asks for another analysis
+        // before anything was deployed.
+        const hasProposal = composition !== undefined && Object.keys(composition.config.resources).length > 0;
+        if (running || start === undefined || (hasProposal && (requested.again !== true || deployment !== undefined))) {
           return;
         }
+        // The proposal on screen steps aside while the project is read again, and comes back if that fails.
+        const before = { composition, untweaked, facts, configText, configFile, configEdit, deployTarget };
+        composition = undefined;
+        untweaked = undefined;
+        facts = undefined;
+        configText = undefined;
+        configFile = undefined;
+        configEdit = undefined;
+        deployTarget = undefined;
+        // This list is the state's own, so it is emptied in place.
+        timeline.splice(0);
 
         // A failed analysis is not the end of the session: the page offers to try again, possibly
         // with a different agent, and a stale failure would keep the phase stuck on `failed`.
         failure = undefined;
         running = true;
+        analysisStartedAt = new Date().toISOString();
         choice = { agentId: requested.agentId, modelId: requested.modelId };
         if (requested.mode !== undefined) mode = requested.mode;
         publish(buildState());
@@ -1040,6 +1053,10 @@ export const startWizardSession = async ({
           (finished) => {
             running = false;
             facts = finished.facts;
+            // A new proposal starts clean: what was changed on the last one was about that one.
+            tweaks.clear();
+            dismissedSecrets.clear();
+            for (const id of Object.keys(answers)) delete answers[id];
             // Recomposed here rather than taken as-is: the mission composes with defaults, and the
             // mode the user picked on the first screen is what this configuration must reflect.
             adoptComposition(
@@ -1056,6 +1073,7 @@ export const startWizardSession = async ({
           (error: unknown) => {
             running = false;
             failure = error instanceof Error ? error.message : 'Reading the project failed.';
+            ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
             publish(buildState());
           }
         );

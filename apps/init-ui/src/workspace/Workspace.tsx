@@ -14,6 +14,7 @@ import { useConfigDraft, type ConfigTextEdit } from '../editor/use-config-draft'
 import type { FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewPane } from '../steps/ReviewStep';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
+import { useNow } from '../steps/run/use-now';
 import { buildTree, fileCountLabel } from './file-tree';
 import {
   allChips,
@@ -78,9 +79,9 @@ const fileHeader = (state: WizardState) =>
 export function Workspace({
   state,
   session,
-  startedAt,
   busy,
   isLocked,
+  isStopped,
   format,
   onFormatChange,
   onSetting,
@@ -88,14 +89,16 @@ export function Workspace({
   onRegion,
   onConfigText,
   onContinue,
+  onReturn,
   onRevealing
 }: {
   state: WizardState;
   session: Session;
-  startedAt: number;
   busy: string | undefined;
-  /** Disconnected from the CLI, or a deploy is running: nothing can be changed. */
+  /** Disconnected from the CLI, or deployed: nothing can be changed. */
   isLocked: boolean;
+  /** The CLI has stopped: the analysis is not going on. */
+  isStopped: boolean;
   format: 'yaml' | 'typescript';
   onFormatChange: (format: 'yaml' | 'typescript') => void;
   onSetting: (change: SettingChange) => void;
@@ -103,6 +106,8 @@ export function Workspace({
   onRegion: (region: string) => void;
   onConfigText: (edit: ConfigTextEdit) => void;
   onContinue: () => void;
+  /** Back to the deploy that runs or has finished, when this is a look back at what was deployed. */
+  onReturn?: (() => void) | undefined;
   /** The reveal is playing: the step navigation still says Analyze. */
   onRevealing: (isRevealing: boolean) => void;
 }) {
@@ -710,7 +715,7 @@ export function Workspace({
                             </span>
                           </>
                         )}
-                        <ScanMeta startedAt={startedAt} />
+                        <ScanMeta isStopped={isStopped} startedAt={state.analysisStartedAt} />
                       </>
                     ) : (
                       treeCount
@@ -794,21 +799,29 @@ export function Workspace({
           />
         </section>
         {/* A phone's bar has room for the price and the button only: what the click does is said above it. */}
-        {phase === 'review' && stacked && <p className="ws-save-note">{barNote}</p>}
+        {phase === 'review' && stacked && onReturn === undefined && <p className="ws-save-note">{barNote}</p>}
       </div>
 
       {phase === 'review' && (
         <div className="ws-bar-slot" data-arrived={arrived ? 'true' : undefined}>
-          <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
-            <Button
-              disabled={isLocked || parseError !== undefined || draft.isPending || busy !== undefined}
-              isLoading={busy === 'write'}
-              onClick={onContinue}
-              variant="primary"
-            >
-              Continue to deploy
-            </Button>
-          </ActionBar>
+          {onReturn === undefined ? (
+            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+              <Button
+                disabled={isLocked || parseError !== undefined || draft.isPending || busy !== undefined}
+                isLoading={busy === 'write'}
+                onClick={onContinue}
+                variant="primary"
+              >
+                Continue to deploy
+              </Button>
+            </ActionBar>
+          ) : (
+            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+              <Button onClick={onReturn} variant="primary">
+                {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to the deploy'}
+              </Button>
+            </ActionBar>
+          )}
         </div>
       )}
     </>
@@ -831,12 +844,11 @@ const chipCount = (plan: RevealPlan | undefined, step: number): number =>
   plan?.steps.slice(0, step + 1).reduce((sum, entry) => sum + entry.chips.length, 0) ?? 0;
 
 /** "Read-only · 0:06": what the analysis may do, and how long it has been at it. */
-function ScanMeta({ startedAt }: { startedAt: number }) {
-  const [elapsed, setElapsed] = useState(() => Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
-  useEffect(() => {
-    const timer = setInterval(() => setElapsed(Math.max(0, Math.round((Date.now() - startedAt) / 1000))), 1000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
+function ScanMeta({ startedAt, isStopped }: { startedAt: string | undefined; isStopped: boolean }) {
+  // From when the CLI began, so a page that reloads counts on.
+  const [mountedAt] = useState(() => Date.now());
+  const now = useNow(!isStopped);
+  const elapsed = Math.max(0, Math.round((now - (startedAt === undefined ? mountedAt : Date.parse(startedAt))) / 1000));
   return (
     <>
       {/* A phone's header has room for the count and the time only. */}

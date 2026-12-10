@@ -281,6 +281,56 @@ describe('startWizardSession', () => {
       expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'default' })).status).toBe(400);
     });
 
+    it('analyzes a project again when asked to, and keeps the proposal when that fails', async () => {
+      const runs: string[] = [];
+      const opened = await openSession(async (choice, onProgress) => {
+        runs.push(choice.modelId);
+        onProgress({ kind: 'tool', label: `read_file ${choice.modelId}.ts` });
+        if (runs.length === 2) throw new Error('The agent crashed.');
+        return resultFor(factsWith({ services: [{ ...service, name: `web-${choice.modelId}` }] }));
+      });
+      type Seen = {
+        phase: string;
+        error?: string;
+        analysisStartedAt?: string;
+        timeline: Array<{ label: string }>;
+        composition?: { resources: Record<string, unknown> };
+      };
+      const settled = async (): Promise<Seen> => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const state = (await (
+            await fetch(`${opened.origin}/api/state`, { headers: { Origin: opened.origin, Cookie: opened.cookie } })
+          ).json()) as Seen;
+          if (state.phase !== 'analysing') return state;
+          await new Promise((settle) => setTimeout(settle, 20));
+        }
+        throw new Error('The analysis did not end.');
+      };
+      const resourcesOf = (state: Seen) => Object.keys(state.composition?.resources ?? {}).join(' ');
+
+      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      const first = await settled();
+      expect(resourcesOf(first)).toContain('web');
+      expect(Number.isNaN(Date.parse(first.analysisStartedAt ?? ''))).toBe(false);
+
+      // A second click that does not ask for another analysis starts none.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus' });
+      expect(runs).toEqual(['default']);
+
+      // One that fails leaves the proposal where it was.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      const failed = await settled();
+      expect(failed.error).toContain('crashed');
+      expect(resourcesOf(failed)).toBe(resourcesOf(first));
+
+      // One that succeeds replaces it, and tells only its own progress.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      const second = await settled();
+      expect(second.phase).toBe('reviewing');
+      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file opus.ts']);
+      expect(resourcesOf(second)).not.toBe(resourcesOf(first));
+    });
+
     it('lets a failed analysis be started again from the page', async () => {
       let attempts = 0;
       const opened = await openSession(async () => {
