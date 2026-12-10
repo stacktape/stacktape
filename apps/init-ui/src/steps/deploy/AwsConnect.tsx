@@ -352,12 +352,12 @@ function KeysForm({
   const unsaved = isSettled && state.awsKeys?.status !== 'saved' ? (failure ?? state.awsKeys?.detail) : undefined;
   const keyIdProblem = problems.keyId ?? (isSettled ? refused?.keyId : undefined);
   const secretProblem = problems.secret ?? unsaved ?? (isSettled ? refused?.secret : undefined);
-  // The page above changes when the key was saved and refused, which can leave the fields out of view.
+  // The page above changes when a key was sent, which can leave the fields and what is wrong with them out of view.
   const form = useRef<HTMLFormElement>(null);
-  const isRefused = refused !== undefined && isSettled;
+  const hasFailed = unsaved !== undefined || (refused !== undefined && isSettled);
   useEffect(() => {
-    if (isRefused) form.current?.scrollIntoView({ block: 'nearest' });
-  }, [isRefused]);
+    if (hasFailed) form.current?.scrollIntoView({ block: 'nearest' });
+  }, [hasFailed]);
   return (
     <form
       className="w-path-body"

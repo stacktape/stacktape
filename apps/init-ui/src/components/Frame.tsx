@@ -106,6 +106,8 @@ export function Frame({
         </div>
       )}
       {bar}
+      {/* Where the help of `InfoTip` opens. */}
+      <div className="w-help" />
     </>
   );
 }

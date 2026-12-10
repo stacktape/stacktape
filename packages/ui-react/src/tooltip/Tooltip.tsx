@@ -24,6 +24,10 @@ export type TooltipProps = {
   variant?: TooltipVariant;
   /** False keeps a label open through a click on its trigger, for a label that answers the click ("Copied"). */
   hideOnClick?: boolean;
+  /** Where in the page it is put, given its trigger. The end of `body`, over everything, when absent. */
+  appendTo?: (trigger: Element) => Element;
+  /** Popper's own options, such as the room to keep at the window's edges for a page's fixed bars. */
+  popperOptions?: TippyProps['popperOptions'];
 };
 
 const DEFAULTS: Record<TooltipVariant, { placement: NonNullable<TooltipPlacement>; maxWidth: number; delay: number }> =
@@ -97,12 +101,15 @@ const plugins = [closesWithEscape];
 const showsForThisFocus = (instance: TippyInstance) =>
   !openedByFocus.has(instance) || !!document.activeElement?.matches(':focus-visible');
 
+const endOfBody = () => document.body;
+
 /**
  * A portal-backed tooltip. It opens when the pointer is over its trigger or keyboard focus is inside it (`focusin`, so a
  * wrapper around a button works), and Escape hides it. A help tooltip and a click tooltip stay open while the pointer
  * moves onto them, so a long explanation can be read and selected.
  */
 export function Tooltip({
+  appendTo = endOfBody,
   children,
   content,
   disabled = false,
@@ -110,6 +117,7 @@ export function Tooltip({
   hideOnClick = true,
   maxWidth,
   placement,
+  popperOptions,
   trigger = 'hover',
   variant = headline ? 'help' : 'label'
 }: TooltipProps) {
@@ -117,7 +125,7 @@ export function Tooltip({
   return (
     <Tippy
       animation={false}
-      appendTo={() => document.body}
+      appendTo={appendTo}
       // Tippy marks an interactive tooltip's trigger as expanded; a help tooltip is read, not a menu that opens.
       aria={{ expanded: false }}
       delay={[defaults.delay, 0]}
@@ -129,6 +137,7 @@ export function Tooltip({
       onShow={(instance) => (showsForThisFocus(instance) ? undefined : false)}
       placement={placement ?? defaults.placement}
       plugins={plugins}
+      {...(popperOptions === undefined ? {} : { popperOptions })}
       render={(attributes) => (
         <div
           {...attributes}

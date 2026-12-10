@@ -597,7 +597,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ format })
       });
       if (!wrote.ok) {
-        throw new SessionError('The configuration could not be written.');
+        throw new SessionError("Couldn't save the file. Check that the project folder is writable, then try again.");
       }
       publish((await wrote.json()) as WizardState);
       return current;

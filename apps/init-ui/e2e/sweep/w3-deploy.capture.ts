@@ -876,6 +876,11 @@ flow('price not available', { ...NEW_CUSTOMER, price: false }, async (context) =
     note: 'Nothing is left to do, but the price is not known.',
     reach: () => readyToDeploy(page)
   });
+  await shootHelp(
+    context,
+    { title: 'Help about the missing price', note: 'They asked why there is no price.' },
+    'the price'
+  );
 });
 
 flow(
