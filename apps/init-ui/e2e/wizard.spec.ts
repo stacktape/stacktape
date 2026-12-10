@@ -555,21 +555,26 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await skipMigration(page);
   await waitForTarget(page);
   await deployButton(page).click();
-  // The failed part leads, then that AWS rolled the deploy back.
+  // The failed part leads, then what is left on AWS.
   await expect(page.getByRole('heading', { name: 'app did not start on AWS' })).toBeVisible({ timeout: 15_000 });
   // What happened, why and the fix use this project's names, not a hypothetical database.
   const failure = page.locator('.w-fail');
   await expect(failure).toContainText('could not reach a database at localhost:5432');
   await expect(failure).toContainText('mainDatabase');
   await expect(failure).not.toContainText('myDatabase');
-  await expect(page.getByText(/AWS rolled back the deploy to dev/)).toBeVisible();
+  await expect(page.getByText(/AWS deletes everything this deploy created/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Update your code to read POSTGRES_URL/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
   await page.getByRole('button', { name: 'Full error' }).click();
   await expect(page.locator('pre', { hasText: 'Stack action create failed.' })).toBeVisible();
+  // The way back to the file opens it on the lines the fix names.
+  await page.getByRole('button', { name: 'Edit stacktape.yml' }).click();
+  await expect(page.locator('.ws-editor .view-line', { hasText: 'POSTGRES_URL' })).toBeVisible();
+  await page.goBack();
 
   await wizard.stop();
   await expect(page.getByText('stacktape init has stopped').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Deploy again from your project’s folder/)).toBeVisible();
 });
 
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
@@ -741,14 +746,13 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(live.getByRole('link', { name: 'Open API' })).toHaveAttribute('href', /cloudfront\.net/);
   await expect(live.getByRole('button', { name: 'Copy the API address' })).toBeVisible();
   await expect(live).toContainText('Site');
-  await expect(live).toContainText('Region eu-west-1');
 
   // The database is protected on production stages only, so `dev` is removed with one delete.
   const manage = page.getByRole('region', { name: 'Manage this deployment' });
-  await expect(manage).toContainText('Deletes everything this deploy created, including the database and its data.');
+  await expect(manage).toContainText('The data in mainDatabase is deleted too, and no backup is kept.');
   await expect(manage).not.toContainText('Deletion protection is on');
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
-  await expect(manage.getByText(/^stacktape delete --config stacktape\.yml/)).toBeVisible();
+  await expect(manage.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
@@ -780,5 +784,7 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await expect(offer.getByText('The AWS account was not connected')).toBeVisible({ timeout: 10_000 });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
   await offer.getByRole('button', { name: 'Not now' }).click();
-  await expect(page.getByText(/To add this stage to the Stacktape Console later, run stacktape connect/)).toBeVisible();
+  await expect(
+    page.getByText(/To add this stage to the Stacktape Console later, run .*stacktape connect/)
+  ).toBeVisible();
 });

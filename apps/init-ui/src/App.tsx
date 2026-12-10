@@ -56,6 +56,8 @@ export function App() {
   const { step, go, open } = useNavigation(state);
   const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
   const [stage, setStage] = useState('dev');
+  /** The line of the file a failed deploy sends the person to. */
+  const [fileLine, setFileLine] = useState<number | undefined>();
   /** The analysis result is still being told on the workspace: the navigation stays on Analyze until it ends. */
   const [isRevealing, setRevealing] = useState(false);
 
@@ -78,6 +80,7 @@ export function App() {
   }, [open]);
 
   const deploymentStatus = state?.deployment?.status;
+  useEffect(() => setFileLine(undefined), [deploymentStatus]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);
@@ -282,6 +285,7 @@ export function App() {
           }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onFormatChange={setFormat}
+          openAtLine={fileLine}
           onSetting={(change) =>
             void run('setting', () => session.setSetting(change), 'That setting could not be applied.')
           }
@@ -343,9 +347,10 @@ export function App() {
         <DeployFailedStep
           busy={busy}
           model={model}
-          onBackToFile={() => {
+          onBackToDeploy={() => go('deploy')}
+          onBackToFile={(line) => {
+            setFileLine(line);
             go('review');
-            setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}

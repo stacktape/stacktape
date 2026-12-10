@@ -90,6 +90,7 @@ export function DeployFailedStep({
   busy,
   isStopped,
   onDeployAgain,
+  onBackToDeploy,
   onBackToFile
 }: {
   state: WizardState;
@@ -98,7 +99,9 @@ export function DeployFailedStep({
   /** `stacktape init` has ended, so the next deploy starts from the terminal. */
   isStopped: boolean;
   onDeployAgain: () => void;
-  onBackToFile: () => void;
+  onBackToDeploy: () => void;
+  /** Opens the configuration at a line of it. */
+  onBackToFile: (line: number) => void;
 }) {
   const deployment = state.deployment!;
   const message = deployment.outcome?.message ?? '';
@@ -110,9 +113,12 @@ export function DeployFailedStep({
     [message, resources, configPath, state]
   );
   const explained = useMemo(() => explainDeployFailure(message), [message]);
-  const lines = useMemo(() => errorLines(message), [message]);
   const update = isUpdate(state, model);
   const aftermath = aftermathOf(deployment, model, update);
+  // "The deployment finished, but …" is the title already.
+  const lines = errorLines(message).filter(
+    (line) => aftermath !== 'live' || !line.startsWith('The deployment finished')
+  );
   const interrupted = wasInterrupted(deployment);
   const isAboutCode = !interrupted && !explained.some(({ id }) => OUTSIDE_FAILURES.has(id));
   const repairs = deployment.repairs ?? [];
@@ -121,6 +127,15 @@ export function DeployFailedStep({
   /** What the agent changed in the file to fix it, waiting for this screen's Deploy again. */
   const agentFix = repairs.at(-1)?.needsApproval === true ? repairs.at(-1) : undefined;
   const isWaitingOnYou = isAboutCode && agentFix === undefined;
+  /** The lines of the file the fix is about. */
+  const excerpt = configExcerpt(
+    writtenConfig(state),
+    agentFix !== undefined
+      ? (agentFix.changedResources ?? []).slice(0, 1)
+      : story !== undefined
+        ? [story.variable, story.part]
+        : [failedPartOf(message, resources)]
+  );
   const address = addressLabels(deployment.urls ?? [], resources)[0];
   const ran = Date.parse(deployment.events.findLast((event) => hasTime(event))?.ts ?? '');
   const started = Date.parse(deployment.startedAt ?? '');
@@ -153,7 +168,7 @@ export function DeployFailedStep({
             {repairs.some((repair) => repair.applied && repair.needsApproval !== true)
               ? `Attempt ${repairs.filter((repair) => repair.applied && repair.needsApproval !== true).length + 1} stopped`
               : 'Stopped'}{' '}
-            at {new Date(ran).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, after{' '}
+            at {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
             {spokenDuration(ran - started)}
           </p>
         )}
@@ -196,7 +211,7 @@ export function DeployFailedStep({
                 <WithCode text={explained[0].cause} />
               ) : (
                 <>
-                  {lines[0] ?? 'Stacktape did not say why. The deploy log below may.'}
+                  <WithCode text={lines[0] ?? 'Stacktape did not say why. The deploy log below may.'} />
                   {lines.length > 1 && <pre className="r-error">{lines.slice(1, 8).join('\n')}</pre>}
                 </>
               )}
@@ -218,6 +233,7 @@ export function DeployFailedStep({
           agentFix={agentFix}
           agentName={agentName}
           configPath={configPath}
+          excerpt={excerpt}
           explained={explained}
           state={state}
           story={story}
@@ -254,6 +270,7 @@ export function DeployFailedStep({
         {isWaitingOnYou && (
           <CopyButton
             ariaLabel={`Copy a prompt for ${agentName}`}
+            className="w-big"
             copiedLabel={`Copied. Paste it into ${agentName}`}
             label={`Copy a prompt for ${agentName}`}
             value={fixPrompt({ state, message, story, explained, configPath })}
@@ -271,8 +288,17 @@ export function DeployFailedStep({
           </Button>
         )}
         {isAboutCode && !isStopped && (
-          <button className="w-link w-small" onClick={onBackToFile} type="button">
+          <button
+            className="w-link w-small"
+            onClick={() => onBackToFile(excerpt?.find((line) => line.isMarked)?.number ?? 1)}
+            type="button"
+          >
             {agentFix === undefined ? 'Edit' : 'Open'} {configPath}
+          </button>
+        )}
+        {explained[0]?.id.startsWith('aws-') === true && !isStopped && (
+          <button className="w-link w-small" onClick={onBackToDeploy} type="button">
+            Change the AWS profile or region
           </button>
         )}
       </div>
@@ -307,7 +333,8 @@ function TheFix({
   explained,
   agentFix,
   agentName,
-  configPath
+  configPath,
+  excerpt
 }: {
   state: WizardState;
   story: ReturnType<typeof failureStory>;
@@ -315,10 +342,10 @@ function TheFix({
   agentFix: NonNullable<Deployment['repairs']>[number] | undefined;
   agentName: string;
   configPath: string;
+  excerpt: ConfigLine[] | undefined;
 }) {
   if (agentFix !== undefined) {
     const changed = agentFix.changedResources ?? [];
-    const excerpt = configExcerpt(writtenConfig(state), changed.slice(0, 1));
     return (
       <section aria-label="The fix" className="w-card w-fix">
         <p className="w-fix-label">The fix</p>
@@ -339,7 +366,6 @@ function TheFix({
     );
   }
   if (story !== undefined) {
-    const excerpt = configExcerpt(writtenConfig(state), [story.variable, story.part]);
     return (
       <section aria-label="The fix" className="w-card w-fix">
         <p className="w-fix-label">The fix</p>

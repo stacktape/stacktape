@@ -6,6 +6,7 @@ import { resourcesOf } from '../../config-resources';
 import { cli, stackCommand } from '../../deploy-commands';
 import { clock, type DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
+import { scanActivity } from '../../workspace/scan-activity';
 import { cloudFormationUrl, reachedAws } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import { StatusMark, type RunContext } from './DeploySteps';
@@ -108,12 +109,14 @@ export function DeployPanel({
                   ? `Longer than the usual ${usual.words}. AWS is still working on it.`
                   : `Usually ${usual.words}`}
             </p>
-            <progress
-              aria-label="Deploy progress"
-              className={`w-run-meter${rollingBack ? ' is-failed' : ''}`}
-              max={100}
-              value={Math.max(2, deployPercent(model, resources, now, update))}
-            />
+            {!rollingBack && (
+              <progress
+                aria-label="Deploy progress"
+                className="w-run-meter"
+                max={100}
+                value={Math.max(2, deployPercent(model, resources, now, update))}
+              />
+            )}
           </>
         )}
       </div>
@@ -151,6 +154,9 @@ function RepairSteps({ state, model }: { state: WizardState; model: DeployModel 
   const attempt = (deployment.repairs?.length ?? 0) + (isFixed ? 0 : 1);
   const changed = deployment.repairs?.at(-1)?.changedResources ?? [stackTarget(state).configPath];
   const failed = model.notices.findLast((notice) => notice.level === 'error')?.message;
+  const lastTool = state.timeline.findLast((entry) => entry.kind === 'tool');
+  const activity = lastTool === undefined ? undefined : scanActivity(lastTool.label);
+  const lookingAt = activity && capitalize(`${activity.text.replace(/^is /, '')} ${activity.subject ?? ''}`.trim());
   const steps: Array<{ status: 'failed' | 'running' | 'done' | 'pending'; label: ReactNode; detail?: ReactNode }> = [
     {
       status: 'failed',
@@ -166,7 +172,7 @@ function RepairSteps({ state, model }: { state: WizardState; model: DeployModel 
             </>
           )
         }
-      : { status: 'running', label: `${agentName} is reading your code again`, detail: state.timeline.at(-1)?.label },
+      : { status: 'running', label: `${agentName} is looking for the cause`, detail: lookingAt },
     isFixed
       ? {
           status: 'running',

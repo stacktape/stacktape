@@ -88,13 +88,17 @@ export const failureStory = (
   };
 };
 
-/** The error's lines, without the wrapper and the numbering CloudFormation's summary has. */
-export const errorLines = (message: string): string[] =>
-  message
+/** The error's lines, without the wrapper, the numbering and the request IDs CloudFormation's summary has. */
+export const errorLines = (message: string): string[] => {
+  const [first, ...rest] = message
     .replace(/^Stack action \w+ failed\.\s*/, '')
     .split('\n')
-    .map((line) => line.trimEnd())
+    .map((line) => line.replace(/\s*\((?:RequestToken|HandlerErrorCode):[^)]*\)/g, '').trimEnd())
     .filter((line) => line.trim() !== '' && !/^\s*\d+\.(\s+\S+)?$/.test(line));
+  if (first === undefined) return [];
+  const indent = Math.min(...rest.map((line) => /^\s*/.exec(line)![0].length));
+  return [first.replace(/^\s*(?:\d+\.\s+)?/, ''), ...rest.map((line) => line.slice(indent))];
+};
 
 /** The part of the app the error names: "1. app", or "Resource AppService (part of app): …". */
 export const failedPartOf = (message: string, resources: ConfigResources): string | undefined =>

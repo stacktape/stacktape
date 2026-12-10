@@ -1164,7 +1164,7 @@ flow('the CLI stops after the deploy', NEW_CUSTOMER, async ({ page, start, shoot
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Lost the connection to stacktape init').waitFor({ timeout: 10_000 });
+      await page.getByText('was stopped, so the buttons above are off').waitFor({ timeout: 10_000 });
     }
   });
 });

@@ -85,6 +85,7 @@ export function DeploySteps({
 }) {
   const now = useNow(live);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const hasStarted = model.phases.some((phase) => phase.status !== 'pending');
 
   return (
     <ol aria-label="Deploy steps" className="r-phases">
@@ -96,9 +97,11 @@ export function DeploySteps({
           </div>
         </li>
       )}
-      {model.phases.map((phase) => {
+      {model.phases.map((listed, index) => {
+        // Before the CLI reports its first phase it is on the first one.
+        const phase = live && !hasStarted && index === 0 ? { ...listed, status: 'running' as const } : listed;
         const isOpen =
-          phase.status !== 'pending' &&
+          listed.status !== 'pending' &&
           (opened[phase.id] ??
             (live
               ? phase.status === 'running' || phase.status === 'failed'
@@ -166,7 +169,10 @@ function PhaseHeadContent({
       <StatusMark status={phase.status} />
       <span className="r-phase-label">{phase.label}</span>
       <span className="r-phase-meta">
-        {cloudformation !== undefined && cloudformation.total > 0 && phase.status !== 'pending'
+        {cloudformation !== undefined &&
+        cloudformation.total > 0 &&
+        phase.status !== 'pending' &&
+        (cloudformation.action === 'create' || cloudformation.action === 'update')
           ? `${cloudformation.completed} of ${cloudformation.total}`
           : ''}
       </span>
