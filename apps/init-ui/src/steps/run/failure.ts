@@ -1,0 +1,167 @@
+import type { FailureExplanation } from '@stacktape/console-api/failure-explanations';
+import type { ConfigResources } from '../../config-resources';
+import type { WizardState } from '../../session';
+
+/** The failed deploy in words, and what a coding agent needs to fix it. Names from the file are in backticks. */
+
+export type FailureStory = {
+  /** The part of the app that failed, as stacktape.yml names it. */
+  part: string;
+  happened: string;
+  why: string;
+  /** The fix as a heading: what to change, in this project's names. */
+  fix: string;
+  /** One or two lines under it: why that is the fix. */
+  fixDetail: string;
+  /** Where the code reads the address, when the analysis saw the line. */
+  location?: string;
+  /** The environment variable the file already sets for it. */
+  variable?: string;
+};
+
+/** A workload's environment variables: a list of { name, value } in a Stacktape config, or an object of name to value. */
+export const environmentOf = (resource: ConfigResources[string] | undefined): Array<[string, unknown]> => {
+  const environment = resource?.properties?.environment;
+  return Array.isArray(environment)
+    ? environment.flatMap((entry: { name?: unknown; value?: unknown }) =>
+        typeof entry.name === 'string' ? [[entry.name, entry.value] as [string, unknown]] : []
+      )
+    : Object.entries((environment ?? {}) as Record<string, unknown>);
+};
+
+/** The line where the service's code reads a variable, when the analysis saw one: "lib/db/drizzle.ts:5". */
+const readingLocation = (state: WizardState | undefined, variable: string): string | undefined => {
+  for (const service of state?.facts?.services ?? []) {
+    const variables = (service as { environmentVariables?: unknown }).environmentVariables;
+    if (!Array.isArray(variables)) continue;
+    for (const entry of variables as Array<{ name?: unknown; evidence?: Array<{ file?: unknown; line?: unknown }> }>) {
+      if (entry.name !== variable) continue;
+      const line = (entry.evidence ?? []).find(
+        (evidence) =>
+          typeof evidence.file === 'string' &&
+          typeof evidence.line === 'number' &&
+          !/(^|\/)(\.env[^/]*|package\.json|compose\.ya?ml|docker-compose[^/]*)$/.test(evidence.file)
+      );
+      if (line !== undefined) return `${String(line.file)}:${String(line.line)}`;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The failure in this project's own names. A container that dialled localhost for its database is the classic first
+ * deploy failure, and the file knows both the service and the database, so the fix can name them.
+ */
+export const failureStory = (
+  message: string,
+  resources: ConfigResources,
+  configPath = 'stacktape.yml',
+  state?: WizardState
+): FailureStory | undefined => {
+  const local = /ECONNREFUSED (?:127\.0\.0\.1|localhost|::1):(\d+)/.exec(message);
+  const database = Object.entries(resources).find(([, resource]) => resource.type === 'relational-database')?.[0];
+  if (local === null || database === undefined) return undefined;
+  const failed =
+    /^\s*\d+\.\s+(\S+)/m.exec(message)?.[1] ??
+    Object.keys(resources).find((name) => message.includes(name) && name !== database) ??
+    'the app';
+  const wired = environmentOf(resources[failed]).find(
+    ([, value]) => typeof value === 'string' && value.includes(database)
+  )?.[0];
+  const location = wired === undefined ? undefined : readingLocation(state, wired);
+  const stpName = `STP_${database.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}_CONNECTION_STRING`;
+  return {
+    part: failed,
+    happened: `\`${failed}\` started on AWS, then exited: it could not reach a database at \`localhost:${local[1]}\`.`,
+    why: `On AWS the database is \`${database}\`. The app still looks for a local one, often from a default in code or a \`.env\` file that is not deployed.`,
+    ...(location === undefined ? {} : { location }),
+    ...(wired === undefined
+      ? {
+          fix: `Connect \`${failed}\` to \`${database}\``,
+          fixDetail: `In \`${configPath}\`, add \`connectTo: [${database}]\` under its properties, and read the address from \`${stpName}\` in your code.`
+        }
+      : {
+          variable: wired,
+          fix: `Update your code to read \`${wired}\``,
+          fixDetail: `\`${configPath}\` already gives \`${failed}\` the address in \`${wired}\`. Your code falls back to localhost instead.`
+        })
+  };
+};
+
+/** The error's first lines, without the wrapper and the numbering CloudFormation's summary has. */
+export const failureSummary = (message: string): string =>
+  message
+    .replace(/^Stack action \w+ failed\.\s*/, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !/^\d+\.(\s+\S+)?$/.test(line))
+    .slice(0, 3)
+    .join(' ') || 'The deploy failed.';
+
+/** The configuration as it was deployed: the hand-edited text when there is one, else the generated one. */
+export const writtenConfig = (state: WizardState): string => {
+  const edit = state.configEdit;
+  if (edit !== undefined) return edit.typescript ?? edit.yaml ?? '';
+  const text = state.composition?.configText;
+  return (state.configFile?.format === 'typescript' ? text?.typescript : text?.yaml) ?? '';
+};
+
+export type ConfigLine = { number: number; text: string; isMarked: boolean };
+
+const MAX_LINE_CONTEXT = 2;
+
+/** The lines of the configuration around the first of `names` found in it, that line and its value marked. */
+export const configExcerpt = (text: string, names: readonly (string | undefined)[]): ConfigLine[] | undefined => {
+  const lines = text.split('\n');
+  for (const name of names) {
+    if (name === undefined) continue;
+    const at = lines.findIndex((line) => new RegExp(`(^|[^\\w-])${RegExp.escape(name)}([^\\w-]|$)`).test(line));
+    if (at < 0) continue;
+    // `- name: X` is followed by its value on the next line.
+    const end = /^\s*value\b/.test(lines[at + 1] ?? '') ? at + 1 : at;
+    const from = Math.max(0, at - MAX_LINE_CONTEXT);
+    const shown = lines.slice(from, Math.min(lines.length, end + MAX_LINE_CONTEXT + 1));
+    const indent = Math.min(...shown.filter((line) => line.trim() !== '').map((line) => /^ */.exec(line)![0].length));
+    return shown.map((line, index) => ({
+      number: from + index + 1,
+      text: line.slice(indent),
+      isMarked: from + index >= at && from + index <= end
+    }));
+  }
+  return undefined;
+};
+
+const unquoted = (text: string) => text.replaceAll('`', '');
+
+/** What to paste into a coding agent so it can fix the failed deploy without the person explaining it. */
+export const fixPrompt = ({
+  state,
+  message,
+  story,
+  explained,
+  configPath
+}: {
+  state: WizardState;
+  message: string;
+  story: FailureStory | undefined;
+  explained: readonly FailureExplanation[];
+  configPath: string;
+}): string => {
+  const { stage, region } = state.deployment!;
+  const causes = story === undefined ? explained.map(({ cause }) => cause) : [story.happened, story.why];
+  const fixes =
+    story === undefined
+      ? explained.map(({ action }) => action)
+      : [`${story.fix}${story.location === undefined ? '' : ` (${story.location})`}. ${story.fixDetail}`];
+  return [
+    `Deploying this project to AWS with Stacktape failed. Find the cause in this repository and fix it.`,
+    [
+      `Project: ${state.projectName}, stage ${stage}, region ${region}`,
+      `Configuration: ${configPath} (reference: https://docs.stacktape.com)`,
+      ...(causes.length === 0 ? [] : [`Likely cause: ${causes.map(unquoted).join(' ')}`]),
+      ...(fixes.length === 0 ? [] : [`Likely fix: ${fixes.map(unquoted).join(' ')}`])
+    ].join('\n'),
+    `Full error:\n\`\`\`\n${message.trim()}\n\`\`\``,
+    `Change the code or ${configPath}. Do not deploy: I will deploy again myself when you are done.`
+  ].join('\n\n');
+};

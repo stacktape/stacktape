@@ -1,3 +1,4 @@
+import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { useState } from 'react';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
@@ -7,6 +8,7 @@ import { TbLayoutDashboard } from 'react-icons/tb';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
 import { CommandLine } from '@stacktape/ui-react/command-line';
+import { FailureExplanationText } from './FailureExplanation';
 import { InfoTip } from './InfoTip';
 import { Row } from './RowList';
 import { SignInPanel, startSignInInNewTab } from './SignInPanel';
@@ -31,6 +33,7 @@ export function ConsoleOfferCard({
   onSignIn,
   onRecheck,
   isRechecking,
+  isLocked,
   monthly
 }: {
   state: WizardState;
@@ -43,6 +46,8 @@ export function ConsoleOfferCard({
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
   onRecheck: () => void;
   isRechecking: boolean;
+  /** `stacktape init` has ended: nothing here can be started. */
+  isLocked: boolean;
   /** The stage's fixed monthly price, to say plainly where it sits against the Free plan's limit. */
   monthly?: string | undefined;
 }) {
@@ -121,10 +126,11 @@ export function ConsoleOfferCard({
 
   const title = (
     <span className="inline-flex items-center gap-1.5">
-      See {stage} in the Stacktape Console
+      Connect your AWS account to the Stacktape Console
       <InfoTip about="the Stacktape Console">
-        {signedIn ? 'Connects' : 'Signs you in or creates an account, then connects'} AWS account{' '}
-        {accountId ?? 'on this machine'}. The stack stays as it is; nothing is redeployed.
+        {signedIn ? '' : 'Signs you in or creates an account first. '}Every Stacktape stack in AWS account{' '}
+        {accountId ?? 'on this machine'} shows up there, not only {stage}. Nothing is redeployed, and you can disconnect
+        it there.
         {monthly === undefined ? '' : ` This stage is about ${monthly}.`}
       </InfoTip>
     </span>
@@ -187,7 +193,8 @@ export function ConsoleOfferCard({
 
   if (offer.status === 'signing-in') {
     return (
-      <Row action={notNow} description={description} icon={icon} label={LABEL} title={title}>
+      // The sign-in's own Cancel is the way out of it.
+      <Row description={description} icon={icon} label={LABEL} title={title}>
         <SignInPanel
           isFramed={false}
           isRechecking={isRechecking}
@@ -200,12 +207,14 @@ export function ConsoleOfferCard({
     );
   }
 
+  const explained = offer.status === 'failed' ? explainFailure(offer.detail) : [];
+
   return (
     <Row
       action={
         <span className="inline-flex flex-none items-center gap-4">
-          {notNow}
-          <Button isLoading={isStarting} onClick={connect} variant="secondary">
+          {!isLocked && notNow}
+          <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
             {offer.status === 'failed' ? 'Try again' : 'Connect to the Console'}
           </Button>
         </span>
@@ -218,10 +227,16 @@ export function ConsoleOfferCard({
       {offer.status === 'failed' && (
         <>
           <Alert tone="danger" title="The AWS account was not connected">
-            {offer.detail}
+            {explained.length > 0 && <FailureExplanationText explanations={explained} />}
+            <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
           </Alert>
-          <p className="w-quiet">Or run the same in a terminal:</p>
-          <CommandLine command="stacktape connect" label="Copy the command" />
+          {/* In a terminal it would meet the same refusal from AWS. */}
+          {explained.length === 0 && (
+            <>
+              <p className="w-quiet">Or run the same in a terminal:</p>
+              <CommandLine command="stacktape connect" label="Copy the command" />
+            </>
+          )}
         </>
       )}
     </Row>

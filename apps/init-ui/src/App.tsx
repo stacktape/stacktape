@@ -210,6 +210,8 @@ export function App() {
   }
 
   const isLocked = connectionState === 'reconnecting';
+  // These three say in their own words what a stopped CLI means for the deploy they show.
+  const saysStopped = screen === 'deploying' || screen === 'failed' || screen === 'live';
   const deployment = state.deployment;
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     setStartedAt(Date.now());
@@ -229,13 +231,36 @@ export function App() {
     setView('review');
     window.scrollTo({ top: 0 });
   };
-  const retryExpectation = (): Parameters<Session['deploy']>[2] => {
-    const target = state.deployTarget;
-    return target?.status === 'absent'
-      ? { kind: 'create' }
-      : target?.status === 'updateable'
-        ? { kind: 'update', stackId: target.stackId }
-        : { kind: 'check' };
+  /**
+   * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
+   * looks at AWS and stops when that changed: the file was edited, or the failed stack is gone. For a first deploy that
+   * needs no new answer, as there is nothing to replace, so it is asked once more; anything else goes to the Deploy
+   * step, which shows the target. A stack AWS is still working on is said on the failed screen.
+   */
+  const deployAgain = (deployStage: string, region: string) => {
+    const attempt = (from: WizardState) => {
+      const target = from.deployTarget;
+      return session.deploy(
+        deployStage,
+        region,
+        target?.status === 'absent'
+          ? { kind: 'create' }
+          : target?.status === 'updateable'
+            ? { kind: 'update', stackId: target.stackId }
+            : { kind: 'check' }
+      );
+    };
+    void run(
+      'deploy',
+      async () => {
+        let next = await attempt(state);
+        if (next.deployment?.status === 'failed' && next.deployTarget?.status === 'absent') next = await attempt(next);
+        const target = next.deployTarget;
+        const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
+        if (next.deployment?.status === 'failed' && !isAwsBusy) setView('deploy');
+      },
+      'The deploy could not be started.'
+    );
   };
 
   return (
@@ -246,9 +271,9 @@ export function App() {
       projectName={state.projectName}
       repositoryPath={state.repositoryPath}
     >
-      {(isLocked || actionFailure !== undefined) && (
+      {((isLocked && !saysStopped) || actionFailure !== undefined) && (
         <div className="w-banners">
-          {isLocked && (
+          {isLocked && !saysStopped && (
             <Alert tone="warning" title="Lost the connection to stacktape init">
               It reconnects by itself while <span className="w-code">stacktape init</span> runs in your terminal. If you
               stopped it, run it again. A saved file stays in your project.
@@ -360,7 +385,9 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && <DeployingStep model={model} state={state} />}
+      {screen === 'deploying' && model !== undefined && (
+        <DeployingStep isStopped={isLocked} model={model} state={state} />
+      )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
@@ -369,13 +396,15 @@ export function App() {
             setView('review');
             setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
           }}
-          onDeployAgain={() => deployTo(deployment.stage, deployment.region, retryExpectation())}
+          isStopped={isLocked}
+          onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
           state={state}
         />
       )}
       {screen === 'live' && model !== undefined && (
         <LiveStep
           busy={busy}
+          isStopped={isLocked}
           model={model}
           onConnectCodingAgent={() =>
             void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')

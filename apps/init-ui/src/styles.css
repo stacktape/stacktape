@@ -2314,15 +2314,6 @@
     overflow: hidden;
   }
 
-  .w-run-diagram .stp-diagram:has(.stp-diagram__controls) .stp-diagram__hint {
-    right: 60px;
-  }
-
-  /* The legend says what faint and pulsing mean: it has to be read, not just seen. */
-  .w-run-diagram .stp-diagram__hint {
-    color: var(--w-muted);
-  }
-
   .w-run-diagram .stp-diagram {
     border: none;
     border-radius: var(--w-radius);
@@ -2342,26 +2333,30 @@
     border-bottom: 1px solid var(--w-line);
   }
 
+  /* Room for a long title or a long detail, whichever the moment needs, so nothing under it moves. */
+  .w-run-what {
+    min-height: 48px;
+  }
+
   .w-run-op {
     margin: 0;
-    overflow: hidden;
     color: var(--w-text-strong);
     font-size: 17px;
     font-weight: 600;
     line-height: 24px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .w-run-op-detail {
+    display: -webkit-box;
     min-height: 20px;
     margin: 4px 0 0;
     overflow: hidden;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
   }
 
   .w-run-time {
@@ -2424,6 +2419,14 @@
   .w-run-meter::-moz-progress-bar {
     border-radius: 999px;
     background: var(--w-brand);
+  }
+
+  .w-run-meter.is-failed::-webkit-progress-value {
+    background: var(--w-error);
+  }
+
+  .w-run-meter.is-failed::-moz-progress-bar {
+    background: var(--w-error);
   }
 
   .w-run-count {
@@ -2538,19 +2541,6 @@
     --stp-control-height: 32px;
     --stp-button-padding-x: 12px;
     font-size: 13px;
-  }
-
-  /* Where it runs and what it costs, each part with its label, as on the Deploy step. */
-  .w-live-meta {
-    margin: 10px 0 0;
-    padding: 14px 0 0;
-    border-top: 1px solid var(--w-line);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .w-live-meta .w-info {
-    margin-left: -2px;
   }
 
   /* Removing the deployment: its own quiet row at the end, away from the routine links. */
@@ -2949,7 +2939,11 @@
   }
 
   .w-fix-actions {
-    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 16px;
   }
 
   .w-fix .w-quiet {
@@ -3648,15 +3642,12 @@
       padding: 16px 16px 14px;
     }
 
-    /* Up to two lines for what is happening on a phone; the room for both is kept under the detail. */
+    /* Up to two lines of each on a phone; the room for both is kept under the detail. */
     .w-run-what {
-      min-height: 72px;
+      min-height: 92px;
     }
 
-    .w-run-op {
-      display: -webkit-box;
-      white-space: normal;
-      -webkit-box-orient: vertical;
+    .w-run-op-detail {
       -webkit-line-clamp: 2;
     }
 
