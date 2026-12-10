@@ -21,6 +21,7 @@ import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
 import { resolveAwsIdentity } from './deploy/credentials';
+import { cliCommand } from './cli-command';
 import { setSecretWithCli } from './deploy/set-secret';
 import { findNearbyApps } from './nearby-apps';
 import { getAwsProfileDescriptions, upsertAwsProfile } from '@utils/aws-config';
@@ -460,6 +461,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
+    cliCommand: cliCommand(),
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
@@ -583,7 +585,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     codingAgentSetup: {
       describe: (agentId) =>
         isCodingAgentId(agentId)
-          ? { label: getCodingAgent(agentId).label, command: `stacktape mcp add --coding-agents ${agentId}` }
+          ? { label: getCodingAgent(agentId).label, command: `${cliCommand()} mcp add --coding-agents ${agentId}` }
           : undefined,
       setUp: async (agentId) => {
         if (!isCodingAgentId(agentId)) return { ok: false, detail: 'This agent cannot be connected to Stacktape.' };

@@ -182,6 +182,8 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Links on the page go there, not always to production. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
   /** How the project can be read, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */

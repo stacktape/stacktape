@@ -74,6 +74,8 @@ export type WizardFixtureScenario = {
   nearbyApps?: Record<string, string>;
   /** Open questions added to the recorded scan's own, for each decision Review can show. */
   uncertainties?: unknown[];
+  /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
+  cliCommand?: string;
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
@@ -334,6 +336,7 @@ const main = async () => {
     repositoryPath,
     repositoryRoot,
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
+    ...(scenario.cliCommand === undefined ? {} : { cliCommand: scenario.cliCommand }),
     ...(scenario.price === false ? { estimateCost: async () => undefined } : {}),
     agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
