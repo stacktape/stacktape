@@ -1,6 +1,7 @@
 import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
+import { Fragment, type ReactNode } from 'react';
 import { BiLinkExternal } from 'react-icons/bi';
 import { stackCommand } from '../../deploy-commands';
 import type { WizardState } from '../../session';
@@ -8,6 +9,16 @@ import { blockedTargetCopy } from '../../target-copy';
 import { stackConsoleUrl } from './aws-login';
 import type { LastCheck } from './AwsConnect';
 import { FIELD, stackProblemOf } from './deploy-readiness';
+
+/** A sentence with the stack's name in it, set so that the name does not break at its dashes. */
+export const withStackName = (text: string, stackName: string): ReactNode =>
+  text.split(stackName).map((part, index) => (
+    // oxlint-disable-next-line react/no-array-index-key -- positions in a fixed string.
+    <Fragment key={index}>
+      {index > 0 && <span className="w-nobreak">{stackName}</span>}
+      {part}
+    </Fragment>
+  ));
 
 /**
  * The stack the deploy would go to, only when it stops the deploy: AWS is still working on it (the page waits and
@@ -51,7 +62,7 @@ export function StackStatus({
   return (
     <div className="w-stack-problem" id={FIELD.stack} role="alert">
       <p className="w-stack-title">{copy.title}</p>
-      <p className="w-check-meta">{copy.body}</p>
+      <p className="w-check-meta">{withStackName(copy.body, target.stackName)}</p>
       {'fix' in copy && copy.fix !== undefined && (
         <CommandLine
           command={stackCommand(copy.fix === 'delete' ? 'delete' : 'stack recover', commandTarget)}
