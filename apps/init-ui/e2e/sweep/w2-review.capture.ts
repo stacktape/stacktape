@@ -89,15 +89,18 @@ const shootDetails = async (
   for (const { name, hasSelect } of await settingsShown(page)) {
     if (skip.has(name)) continue;
     const row = settingRow(page, name).first();
-    await shoot({
-      title: `${label}, what ${name} means`,
-      note: `In the settings of ${label}, they opened the help mark beside “${name}”.`,
-      sizes: TWO,
-      overlay: true,
-      hover: true,
-      reach: () => openTooltip(page, helpOf(row))
-    });
-    await closeOverlay(page);
+    // The alarms share one help mark, beside their heading.
+    if ((await helpOf(row).count()) > 0) {
+      await shoot({
+        title: `${label}, what ${name} means`,
+        note: `In the settings of ${label}, they opened the help mark beside “${name}”.`,
+        sizes: TWO,
+        overlay: true,
+        hover: true,
+        reach: () => openTooltip(page, helpOf(row))
+      });
+      await closeOverlay(page);
+    }
     if (!hasSelect) continue;
     await shoot({
       title: `${label}, ${name} menu open`,
@@ -391,8 +394,8 @@ flow('The site', SAAS, async (context) => {
   });
   await shootChange(context, {
     title: `${label}, a domain saved`,
-    note: 'They pressed Save beside the domain.',
-    reach: () => page.locator('.rv-domain-save').click()
+    note: 'They pressed Enter in the domain field, which saves it.',
+    reach: () => domain.press('Enter')
   });
   await shootChange(context, {
     title: `${label}, a domain about to be removed`,
@@ -656,7 +659,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
       await replaceAll(
         page,
         (text) =>
-          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      engine:\n        type: redis\n        properties:\n          instanceSize: cache.t4g.micro\n  resizeImages:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/resize.ts\n`
+          `${text.trimEnd()}\n  cache:\n    type: redis\n    properties:\n      defaultUserPassword: $Secret('redis.password')\n      engine:\n        type: redis\n        properties:\n          instanceSize: cache.t4g.micro\n          version: '7.1'\n  seedDatabase:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: lib/db/seed.ts\n`
       );
       await pause(page, 3500);
       await showPicture(page);
@@ -675,7 +678,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
     sizes: TWO,
     reach: async () => {
       await backToAll(page);
-      await page.locator('.rv-row', { hasText: /function|resizeImages/i }).click();
+      await page.locator('.rv-row', { hasText: /function|seedDatabase/i }).click();
     }
   });
   await shootDetails(context, 'Function');
@@ -1198,7 +1201,7 @@ flow('Prices unavailable', { ...SAAS, price: false }, async (context) => {
     note: 'Stacktape could not estimate any price for this project (prices ship with the CLI, so this is rare).',
     reach: async () => {
       await reviewOf(context)();
-      await page.getByText('Price unavailable offline').first().waitFor({ timeout: 20_000 });
+      await page.getByText('No estimate for this file').first().waitFor({ timeout: 20_000 });
     }
   });
   await shoot({
@@ -1276,7 +1279,7 @@ flow('Review: something goes wrong', SAAS, async (context) => {
       viewportOnly: true,
       reach: async () => {
         await act();
-        await page.locator('.w-banners').waitFor();
+        await page.locator('.w-notice').waitFor();
         await pause(page, 500);
       }
     });
@@ -1323,14 +1326,7 @@ flow('Review: the CLI stops', SAAS, async (context) => {
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Lost the connection').waitFor({ timeout: 20_000 });
+      await page.locator('.w-stopped').waitFor({ timeout: 20_000 });
     }
-  });
-  await shoot({
-    title: 'Database settings, the CLI stopped',
-    note: 'With the CLI stopped they opened the database: every setting is off and says why.',
-    sizes: TWO,
-    viewportOnly: true,
-    reach: () => openResource(page, 'Postgres database')
   });
 });
