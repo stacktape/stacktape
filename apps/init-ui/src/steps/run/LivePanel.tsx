@@ -10,6 +10,7 @@ import { PipelineCard } from '../../components/PipelineCard';
 import { Row } from '../../components/RowList';
 import { cli, deletionProtectedResources, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
+import { leftOutSecrets } from '../../secrets-model';
 import type { SignInRequest, WizardState } from '../../session';
 import { estimateOf } from '../review-costs';
 import { DeployActivity } from './DeployActivity';
@@ -61,7 +62,7 @@ export function LivePanel({
   const estimate = estimateOf(state);
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
-  const leftOut = state.dismissedSecrets ?? [];
+  const leftOut = leftOutSecrets(state).map(({ variable }) => variable);
   // A deploy that ran signed in is in the Console already, so it is a way to look at the app, not a next step.
   const isInConsole = (state.consoleConnection?.status ?? 'linked') === 'linked';
   const stageUrl = `${state.consoleUrl ?? 'https://console.stacktape.com'}/projects/${state.projectName}/${deployment.stage}/overview`;
@@ -144,7 +145,7 @@ export function LivePanel({
             <span className="w-code">{target.configPath}</span> and deployed again
             {repair.price === undefined
               ? ''
-              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after} a month`}
+              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after}`}
             .
           </p>
         )}

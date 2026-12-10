@@ -178,7 +178,7 @@ export function ConsoleOfferCard({
       }
       description={
         <>
-          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. It adds a role to
+          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. It adds a role to{' '}
           {account} that lets Stacktape deploy and manage everything in it.
         </>
       }
