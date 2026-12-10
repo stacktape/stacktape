@@ -1005,7 +1005,7 @@ test('signed out, it deploys without an account, then offers the Console and con
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
-  await expect(offer).toContainText('Free while your AWS spend stays under $200/month');
+  await expect(offer).toContainText('Free up to $200/month of Stacktape-managed AWS spend');
   const consoleTab = page.waitForEvent('popup');
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
@@ -1029,10 +1029,12 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
   await approval.getByRole('button', { name: 'Approve' }).click();
-  await expect(offer.getByText('The AWS account was not connected')).toBeVisible({ timeout: 10_000 });
+  await expect(offer.getByText('Could not connect the AWS account. Your app is unaffected.')).toBeVisible({
+    timeout: 10_000
+  });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
   await offer.getByRole('button', { name: 'Not now' }).click();
   await expect(
-    page.getByText(/To add this stage to the Stacktape Console later, run .*stacktape connect/)
+    page.getByText(/To connect this AWS account to the Console later, run .*stacktape connect/)
   ).toBeVisible();
 });
