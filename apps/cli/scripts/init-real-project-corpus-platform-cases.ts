@@ -14,7 +14,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 4,
       httpServiceCount: 4,
       existingDeployments: ['render'],
-      requiredGapPatterns: ['Render deployment config'],
+      requiredGapPatterns: ['Render config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -36,7 +36,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 3,
       httpServiceCount: 2,
       existingDeployments: ['render'],
-      requiredGapPatterns: ['Render deployment config'],
+      requiredGapPatterns: ['Render config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -51,7 +51,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 1,
       httpServiceCount: 1,
       existingDeployments: ['fly'],
-      requiredGapPatterns: ['Fly\.io deployment config'],
+      requiredGapPatterns: ['Fly\.io config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -67,7 +67,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 1,
       httpServiceCount: 1,
       existingDeployments: ['fly'],
-      requiredGapPatterns: ['Fly\.io deployment config'],
+      requiredGapPatterns: ['Fly\.io config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -84,7 +84,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       httpServiceCount: 1,
       existingDeployments: ['fly'],
       requiredConfig: ['value: file:/data/data.db', 'maxInstances: 1'],
-      requiredGapPatterns: ['Fly\.io deployment config', 'npx prisma migrate deploy'],
+      requiredGapPatterns: ['Fly\.io config', 'npx prisma migrate deploy'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -129,7 +129,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
       requiredConfig: ['type: http-api-gateway', 'type: function'],
-      requiredGapPatterns: ['Serverless Framework deployment files'],
+      requiredGapPatterns: ['Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -145,7 +145,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 3,
       httpServiceCount: 0,
       existingDeployments: ['aws-sam'],
-      requiredGapPatterns: ['WebSocket route|AWS SAM deployment files'],
+      requiredGapPatterns: ['WebSocket route|AWS SAM files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -162,7 +162,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 1,
       httpServiceCount: 0,
       existingDeployments: ['sst'],
-      requiredGapPatterns: ['SST deployment files'],
+      requiredGapPatterns: ['SST files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -179,7 +179,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 1,
       httpServiceCount: 0,
       existingDeployments: ['sst'],
-      requiredGapPatterns: ['SST deployment files'],
+      requiredGapPatterns: ['SST files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -195,7 +195,7 @@ const ALL_REAL_PROJECT_PLATFORM_CASES = [
       serviceCount: 2,
       httpServiceCount: 0,
       existingDeployments: ['sst'],
-      requiredGapPatterns: ['SST deployment files'],
+      requiredGapPatterns: ['SST files'],
       forbidCurrentlyHostedDependencies: true
     }
   },

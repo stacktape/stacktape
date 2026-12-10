@@ -59,7 +59,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 1,
       existingDeployments: ['render'],
       forbiddenConfig: ['name: NODE_ENV'],
-      requiredGapPatterns: ['Render deployment config'],
+      requiredGapPatterns: ['Render config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -84,7 +84,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         "$Secret('render-full-stack-fastapi-mainDatabase.password')"
       ],
       forbiddenConfig: ['type: worker-service'],
-      requiredGapPatterns: ['Render deployment config'],
+      requiredGapPatterns: ['Render config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -132,7 +132,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 3,
       existingDeployments: [],
       requiredConfig: ['connectTo:', '- cache'],
-      requiredGapPatterns: ['does not read a configurable address'],
+      requiredGapPatterns: ["doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -172,7 +172,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 1,
       existingDeployments: [],
       requiredConfig: ['type: buildpack', 'gunicorn --bind 0.0.0.0:$PORT ', 'server:app', '- mainDatabase'],
-      requiredGapPatterns: ['does not read a configurable address'],
+      requiredGapPatterns: ["doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -195,7 +195,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         "value: $ResourceParam('mainTable', 'name')"
       ],
       forbiddenConfig: ["$Secret('dynamodb_table')"],
-      requiredGapPatterns: ['Serverless Framework deployment files'],
+      requiredGapPatterns: ['Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -217,7 +217,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         'type: sqs\n          properties:\n            sqsQueueName: jobQueue',
         "value: $ResourceParam('jobQueue', 'url')"
       ],
-      requiredGapPatterns: ['Serverless Framework deployment files'],
+      requiredGapPatterns: ['Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -234,7 +234,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
       requiredConfig: ['scheduleRate: rate(1 minute)'],
-      requiredGapPatterns: ['Serverless Framework deployment files'],
+      requiredGapPatterns: ['Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -252,7 +252,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['aws-sam'],
       requiredConfig: ['entryfilePath: src/app.mjs', 'sqsQueueName: processingQueue', '- processingDLQ'],
-      requiredGapPatterns: ['AWS SAM deployment files'],
+      requiredGapPatterns: ['AWS SAM files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -270,7 +270,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['aws-sam'],
       requiredConfig: ['entryfilePath: src/main/java/com/example/TicketFunction.java', 'method: POST', 'path: /ticket'],
-      requiredGapPatterns: ['AWS SAM deployment files'],
+      requiredGapPatterns: ['AWS SAM files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -294,7 +294,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         "value: $ResourceParam('mainTable', 'name')"
       ],
       forbiddenConfig: ['type: bucket'],
-      requiredGapPatterns: ['Terraform deployment files'],
+      requiredGapPatterns: ['Terraform files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -316,7 +316,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         'path: /{proxy+}',
         '- storageBucket'
       ],
-      requiredGapPatterns: ['SST deployment files'],
+      requiredGapPatterns: ['SST files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -342,7 +342,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         "value: $ResourceParam('mainTable', 'name')"
       ],
       forbiddenConfig: ["$Secret('table_name')"],
-      requiredGapPatterns: ['AWS CDK deployment files'],
+      requiredGapPatterns: ['AWS CDK files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -358,7 +358,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 0,
       httpServiceCount: 0,
       existingDeployments: ['terraform'],
-      requiredGapPatterns: ['Terraform deployment files'],
+      requiredGapPatterns: ['Terraform files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -406,7 +406,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         'migration:seed',
         "$Secret('nestjs-procfile-release.mainDatabase.password')"
       ],
-      requiredGapPatterns: ['Sending email uses SES'],
+      requiredGapPatterns: ['Email uses Amazon SES'],
       forbiddenGapPatterns: ['Heroku|deploys to Heroku today|already running'],
       forbidCurrentlyHostedDependencies: true
     }
@@ -422,7 +422,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       dependencyKinds: { redis: 1 },
       serviceCount: 2,
       httpServiceCount: 1,
-      requiredGapPatterns: ['does not read a configurable address'],
+      requiredGapPatterns: ["doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -453,7 +453,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 1,
       httpServiceCount: 1,
       existingDeployments: ['railway'],
-      requiredGapPatterns: ['Railway deployment config'],
+      requiredGapPatterns: ['Railway config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -523,7 +523,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 3,
       httpServiceCount: 2,
       existingDeployments: ['render'],
-      requiredGapPatterns: ['needs a RabbitMQ broker', 'Render deployment config'],
+      requiredGapPatterns: ["doesn't create a RabbitMQ broker", 'Render config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -553,7 +553,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       dependencyKinds: { redis: 1 },
       serviceCount: 1,
       httpServiceCount: 1,
-      requiredGapPatterns: ['does not read a configurable address'],
+      requiredGapPatterns: ["doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -569,7 +569,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       dependencyKinds: { postgres: 1 },
       serviceCount: 1,
       httpServiceCount: 1,
-      requiredGapPatterns: ['does not read a configurable address'],
+      requiredGapPatterns: ["doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -602,7 +602,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       dependencyKinds: { postgres: 1 },
       serviceCount: 1,
       httpServiceCount: 1,
-      requiredGapPatterns: ['POSTGRES_DB.*deployment file', 'does not read a configurable address'],
+      requiredGapPatterns: ['POSTGRES_DB.*deployment file', "doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -620,7 +620,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
       requiredConfig: ["value: $ResourceParam('mainTable', 'name')", 'path: /todos/{id}'],
-      requiredGapPatterns: ['Serverless Framework deployment files'],
+      requiredGapPatterns: ['Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -637,7 +637,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 1,
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
-      requiredGapPatterns: ['no event that invokes it', 'Serverless Framework deployment files'],
+      requiredGapPatterns: ['Nothing triggers', 'Serverless Framework files'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -658,7 +658,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         "bucketArn: $ResourceParam('inputBucket', 'arn')",
         "value: $ResourceParam('outputBucket', 'name')"
       ],
-      forbiddenGapPatterns: ['no event that invokes it|cannot translate that trigger'],
+      forbiddenGapPatterns: ["Nothing triggers|can't translate that trigger"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -674,8 +674,8 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 2,
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
-      requiredGapPatterns: ['Kinesis or DynamoDB stream event.*cannot translate'],
-      forbiddenGapPatterns: ['consumer handler but no event'],
+      requiredGapPatterns: ["Kinesis or DynamoDB stream event.*can't translate"],
+      forbiddenGapPatterns: ['Nothing triggers `[^`]*consumer`'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -694,7 +694,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       existingDeployments: ['serverless-framework'],
       requiredConfig: ['name: QUEUE_URL', 'sqsQueueName: jobQueue'],
       forbiddenConfig: ["$Secret('queue_url')"],
-      forbiddenGapPatterns: ['QUEUE_URL is set in a deployment file|no event that invokes'],
+      forbiddenGapPatterns: ["QUEUE_URL wasn't copied from your deployment file|Nothing triggers"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -710,8 +710,8 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 3,
       httpServiceCount: 0,
       existingDeployments: ['serverless-framework'],
-      requiredGapPatterns: ['connect.*WebSocket route.*cannot translate', 'default.*WebSocket route.*cannot translate'],
-      forbiddenGapPatterns: ['connect handler but no event|default handler but no event'],
+      requiredGapPatterns: ["connect.*WebSocket route.*can't translate", "default.*WebSocket route.*can't translate"],
+      forbiddenGapPatterns: ['Nothing triggers `[^`]*connect`|Nothing triggers `[^`]*default`'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -729,7 +729,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       existingDeployments: ['aws-sam'],
       // The template writes `rate(5 minute)`, which EventBridge rules reject; the importer normalizes it.
       requiredConfig: ['scheduleRate: rate(5 minutes)', 'entryfilePath: src/main.go'],
-      forbiddenGapPatterns: ['no event that invokes|cannot translate that trigger'],
+      forbiddenGapPatterns: ["Nothing triggers|can't translate that trigger"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -748,7 +748,11 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 0,
       httpServiceCount: 0,
       existingDeployments: ['aws-sam'],
-      requiredGapPatterns: ['left `S3FilesReaderFunction` out', '`FileSystemConfigs`', 'AWS SAM deployment files'],
+      requiredGapPatterns: [
+        "`S3FilesReaderFunction` from .* won't be deployed because",
+        '`FileSystemConfigs`',
+        'AWS SAM files'
+      ],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -767,9 +771,9 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['aws-sam'],
       requiredGapPatterns: [
-        'lambdaAuthorizer handler but no event',
+        'Nothing triggers `[^`]*lambdaAuthorizer`',
         'POST /, which your SAM template protects with the "MyLambdaAuthorizer" authorizer',
-        'AWS SAM deployment files'
+        'AWS SAM files'
       ],
       forbidCurrentlyHostedDependencies: true
     }
@@ -794,7 +798,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         'targetSqsQueueName: myDeadLetterQueueForSQS',
         'maxReceiveCount: 5'
       ],
-      forbiddenGapPatterns: ['no event that invokes'],
+      forbiddenGapPatterns: ['Nothing triggers'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -812,7 +816,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 0,
       existingDeployments: ['aws-cdk'],
       requiredConfig: ['sqsQueueName: csvUploadQueue'],
-      forbiddenGapPatterns: ['no event that invokes'],
+      forbiddenGapPatterns: ['Nothing triggers'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -829,7 +833,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 1,
       existingDeployments: ['heroku', 'netlify'],
       requiredConfig: ['name: DATABASE_URL', 'type: nextjs-web'],
-      requiredGapPatterns: ['Managed Kafka', 'Netlify deployment config', 'Heroku deployment config'],
+      requiredGapPatterns: ['Managed Kafka', 'Netlify config', 'Heroku config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -867,7 +871,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       existingDeployments: ['kubernetes'],
       requiredConfig: ['type: nextjs-web', 'type: worker-service'],
       forbiddenConfig: ['type: hosting-bucket', 'packages/database/src/scripts/wait-for-database.test.ts'],
-      requiredGapPatterns: ['Kubernetes deployment config'],
+      requiredGapPatterns: ['Kubernetes config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -884,7 +888,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       httpServiceCount: 1,
       requiredConfig: ['name: DATABASE_URL', 'name: APP_URL', "$ResourceParam('saasStarterKit', 'url')"],
       forbiddenConfig: ["$Secret('app_url')"],
-      forbiddenGapPatterns: ['APP_URL is set in a deployment file|does not read a configurable address'],
+      forbiddenGapPatterns: ["APP_URL wasn't copied from your deployment file|doesn't read a configurable address"],
       forbidCurrentlyHostedDependencies: true
     }
   },
