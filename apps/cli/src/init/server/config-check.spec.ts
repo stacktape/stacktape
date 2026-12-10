@@ -30,15 +30,17 @@ describe('the problems a compile finds in an edited file', () => {
       '',
       'Resource `mainDatabase` is invalid:',
       '• `/`: Invalid resource type `"relational-databse"`',
-      '      Hint: Did you mean `"relational-database"`?',
+      '      Hint: Did you mean `"relational-database"`? Valid types: `bucket`, `web-service`',
       '• `/`: Required property `.resources.mainDatabase.properties.engine.properties.primaryInstance.instanceSize` is missing (expected `string`)',
-      '• `/`: Required property `.resources.app.properties.appDirectory` is missing (expected `string`)'
+      '• `/`: Required property `.resources.app.properties.appDirectory` is missing (expected `string`)',
+      '• `/`: Invalid value `"no"` at `.resources.app.properties.environment[0].name`'
     ].join('\n');
     expect(await configProblems(error, { yaml: YAML })).toEqual([
-      { message: 'Invalid value "eu-nowhere-1"', line: 1 },
+      { message: 'region cannot be "eu-nowhere-1".', line: 1 },
       { message: 'relational-databse is not a resource type.', hint: 'Did you mean "relational-database"?', line: 4 },
       { message: 'instanceSiz is not a property Stacktape knows.', hint: 'Did you mean instanceSize?', line: 10 },
-      { message: 'appDirectory is missing.', line: 13 }
+      { message: 'appDirectory is missing.', line: 13 },
+      { message: 'name cannot be "no".', line: 17 }
     ]);
   });
 
@@ -70,7 +72,7 @@ export default defineConfig({ projectName: 'a', region: 'eu-nowhere-1' }, () => 
     const error =
       'The configuration is invalid.\n\n• `.region`: Invalid value `"eu-nowhere-1"`\n\nResource `app` is invalid:\n• `.properties.appDirectory`: Expected string';
     expect(await configProblems(error, { yaml: '', typescript })).toEqual([
-      { message: 'Invalid value "eu-nowhere-1"', line: 3 },
+      { message: 'region cannot be "eu-nowhere-1".', line: 3 },
       { message: 'Expected string', line: 5 }
     ]);
   });
