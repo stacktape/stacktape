@@ -40,8 +40,8 @@ export const keysProfile = (state: WizardState): string =>
  */
 export const keyRefusal = (detail: string): { keyId?: string; secret?: string } =>
   /SignatureDoesNotMatch/i.test(detail)
-    ? { secret: 'This secret does not belong to the key ID. Copy it again.' }
-    : { keyId: 'AWS does not know this key ID. Check that you copied all of it, and that the key is active in IAM.' };
+    ? { secret: "This secret doesn't match the key ID. Copy it again." }
+    : { keyId: "AWS doesn't recognize this key ID. Check that you copied all of it and that it's active in IAM." };
 
 /** What is wrong with a pasted access key, by field, before it is sent anywhere. */
 export const keyProblems = (keyId: string, secret: string): { keyId?: string; secret?: string } => ({

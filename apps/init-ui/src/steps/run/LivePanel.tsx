@@ -188,7 +188,7 @@ export function LivePanel({
               </>
             }
             icon={<BiKey size={17} />}
-            title={leftOut.length === 1 ? 'A secret you left out' : `${leftOut.length} secrets you left out`}
+            title={leftOut.length === 1 ? 'A secret you skipped' : `${leftOut.length} secrets you skipped`}
           />
         )}
         {state.gitHost !== undefined && (

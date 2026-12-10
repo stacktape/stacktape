@@ -34,7 +34,7 @@ const stageField = ({ page }: FlowContext) => page.getByRole('textbox', { name: 
 const accountSelect = ({ page }: FlowContext) => page.getByTestId('aws-target-switch');
 const openMigrations = ({ page }: FlowContext) =>
   page.getByRole('button', { name: 'Change: database migrations' }).click();
-const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS login' });
+const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS profile' });
 const typeKey = async ({ page }: FlowContext, secret: string) => {
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill(secret);
@@ -542,7 +542,7 @@ flow(
         await choose(page, /With an access key/);
         await typeKey(context, WHOLE_KEY);
         await page.getByRole('button', { name: 'Use this key' }).click();
-        await page.getByText('AWS does not accept the key you entered').first().waitFor();
+        await page.getByText('AWS rejected this key. Check it and try again.').first().waitFor();
       }
     });
   }
@@ -558,7 +558,7 @@ flow('expired AWS session', { ...NEW_CUSTOMER, aws: 'rejected' }, async (context
   });
   await shoot({
     title: 'Expired session, another login opened',
-    note: 'They opened "Use another AWS login".',
+    note: 'They opened "Use another AWS profile".',
     reach: () => anotherLogin(context).click()
   });
   await shoot({

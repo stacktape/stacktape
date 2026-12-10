@@ -144,14 +144,14 @@ function StepsLeft({
             <span className="w-quiet">
               {isGitHub ? (
                 <>
-                  Creates a role with administrator access, which only pushes to{' '}
+                  Creates a role with administrator access. Only pushes to{' '}
                   {PIPELINE_BRANCHES.map((branch, index) => (
                     <Fragment key={branch}>
                       {index > 0 ? ' or ' : ''}
                       <span className="wizard-code">{branch}</span>
                     </Fragment>
                   ))}{' '}
-                  of {repository} can use. If AWS says the provider already exists, go on with the next line.
+                  of {repository} can use it. If AWS says the provider already exists, skip to the next command.
                 </>
               ) : (
                 'Creates a user with administrator access and its access key.'

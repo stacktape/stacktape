@@ -9,6 +9,12 @@ type Updateable = Extract<NonNullable<WizardState['deployTarget']>, { status: 'u
 
 const named = (resource: ChangedResource) => partName(resource.name, { type: resource.type, properties: {} }, []);
 
+/** What a click that did nothing says, on the card and at the button: the stack was not as the page had last seen it. */
+export const stackChangedText = (isNew: boolean) =>
+  isNew
+    ? 'Nothing was deployed: a stack with this name now exists in AWS.'
+    : "Couldn't update: the stack changed in AWS. Check what changed and try again.";
+
 /**
  * What a deploy over a running stack does, right above the button that does it: that it is an update, what it adds
  * and removes by name, and a tick when removing something deletes the data in it.
@@ -50,11 +56,7 @@ export function StackUpdate({
       <p className="w-update-title">
         <BiErrorCircle aria-hidden size={16} />
         <span>
-          {isNew
-            ? 'Nothing was deployed: a stack with this name appeared in AWS meanwhile. '
-            : hasChanged
-              ? "Couldn't update: the stack changed in AWS. Check what changed and try again. "
-              : ''}
+          {hasChanged ? `${stackChangedText(isNew)} ` : ''}
           <span className="w-nobreak">{target.stackName}</span> is already running. This updates it
           {existingFilename === undefined ? '' : ` from ${filename}, not from your ${existingFilename}`}.
         </span>

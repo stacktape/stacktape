@@ -111,7 +111,7 @@ describe('the end of a wizard session', () => {
 
     it('that created the stack, asks to check that AWS removed it all', () => {
       const { text, finished } = failed('STACK_ERROR');
-      expect(text).toContain('Check that nothing is left');
+      expect(text).toContain('Check AWS to confirm');
       expect(text).toContain(stackLink);
       expect(text).toContain(deleteCommand);
       expect(finished).toBe(false);

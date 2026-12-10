@@ -204,8 +204,8 @@ export function ConfigPanel({
         readOnlyMessage={
           isReview
             ? isDeployed
-              ? `Already deployed. To change it, edit ${filename} in your project and deploy again.`
-              : 'Not editable while stacktape init is disconnected or deploying.'
+              ? `Read-only after deploy. Edit ${filename} in your project and deploy again.`
+              : 'Read-only while stacktape init is disconnected or deploying.'
             : 'Editable once the config finishes generating.'
         }
         resourceNames={keyLines}

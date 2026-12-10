@@ -297,7 +297,7 @@ const SHARED_PARTS: Readonly<Record<string, { label: string; detail: string; abo
     label: 'Service discovery',
     detail: 'AWS Cloud Map',
     about:
-      'The services of this app find each other by name inside its private network. AWS charges for the one private DNS zone that holds those names.'
+      'Lets your services find each other by name in the private network. AWS bills one private DNS zone for the whole stack.'
   },
   'vpc nat': {
     label: 'NAT',

@@ -75,7 +75,7 @@ export function DeploySummary({
             ? account
             : state.awsIdentity === undefined
               ? 'Checking the AWS account…'
-              : 'No working AWS login yet'}
+              : 'No working AWS profile yet'}
           <span aria-hidden> · </span>
           {region}
         </p>
@@ -107,7 +107,7 @@ export function DeploySummary({
               <ResourceIcon resourceType="multi-container-workload" size={20} />
               <span className="w-summary-part">
                 <span className="w-summary-part-name">Release task</span>
-                <span className="w-summary-part-kind">{release}, before each deploy</span>
+                <span className="w-summary-part-kind">Pre-deploy: {release}</span>
               </span>
               <span className="w-summary-part-price is-usage">Per run</span>
             </li>
@@ -142,7 +142,7 @@ export function DeploySummary({
           <dd>
             {estimate === undefined ? (
               <span className="w-summary-pending">
-                {state.composition?.priceUnavailable === true ? 'Price estimate unavailable' : 'Calculating…'}
+                {state.composition?.priceUnavailable === true ? 'Price unavailable' : 'Calculating…'}
               </span>
             ) : (
               <>

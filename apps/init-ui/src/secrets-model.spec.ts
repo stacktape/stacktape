@@ -337,7 +337,7 @@ describe('the one list of secrets', () => {
       {
         name: 'stripe_webhook_secret',
         variable: 'STRIPE_WEBHOOK_SECRET',
-        reason: 'Only webhooks need it. Leave it out until you set one up.'
+        reason: 'Only webhooks need it. Skip it until you set one up.'
       },
       { name: 'api_key', variable: 'API_KEY', reason: undefined }
     ]);

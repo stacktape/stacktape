@@ -81,7 +81,7 @@ export const wizardStartLines = ({
   '',
   ...(waitsUnread ? [`To run without a browser instead: ${cli} init --headless`] : []),
   `The link works once. Keep ${forwardCommand === undefined ? 'this' : 'init'} running while you use the wizard.`,
-  "Ctrl+C closes the wizard, but doesn't undo anything on AWS.",
+  "Ctrl+C closes the wizard, but doesn't cancel or undo anything on AWS.",
   ''
 ];
 
@@ -127,7 +127,7 @@ export const deployingLine = ({
 }): string => `Deploying ${projectName} to stage ${stage} in ${region}. The browser shows the progress.`;
 
 export const deployedLine = (durationMs: number): string =>
-  `Deployed in ${formatDuration(durationMs)}. See the browser.`;
+  `Deployed in ${formatDuration(durationMs)}. Continue in your browser.`;
 
 const MAX_REASON_LENGTH = 200;
 
@@ -259,7 +259,7 @@ export const wizardEnding = ({
         isStopped
           ? 'Stopped the deploy before it changed your app on AWS.'
           : "The wizard is closed. The failed deploy didn't change your app on AWS.",
-        'Secrets and build files it prepared there may remain.',
+        'Secrets and build files prepared on AWS may remain.',
         ...labelled([...saved, again])
       ],
       finished: false
@@ -273,8 +273,8 @@ export const wizardEnding = ({
         : isStopped || outcome?.code !== 'STACK_ERROR'
           ? `${closed} AWS may still be deploying or rolling back ${stackName} in ${region}, and bills what it created.`
           : isFirstDeploy
-            ? `${closed} AWS removes what a failed first deploy created. Check that nothing is left.`
-            : `${closed} AWS restores the previous version after a failed update. Check that it did.`,
+            ? `${closed} AWS removes what a failed first deploy created. Check AWS to confirm.`
+            : `${closed} AWS restores the previous version after a failed update. Check AWS to confirm.`,
       ...labelled([...saved, view, again, ...remove])
     ],
     finished: false

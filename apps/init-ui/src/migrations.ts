@@ -93,8 +93,8 @@ export const migrationOptions = ({
           option(
             'deploy-hook',
             runner === 'site'
-              ? 'From this machine, without Docker. The first requests can meet the old tables.'
-              : 'From this machine. The first requests can meet the old tables.'
+              ? 'From this machine, without Docker. The first requests can hit the old tables.'
+              : 'From this machine. The first requests can hit the old tables.'
           )
         ]),
     ...(chosen === 'service-startup' ? [option('service-startup', 'The app already does it.')] : []),

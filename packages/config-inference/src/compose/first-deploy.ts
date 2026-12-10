@@ -55,7 +55,7 @@ export const maybeUnneededReason = (
   if (fact?.required === false) return 'Your code has a fallback for it.';
   const upper = variable.toUpperCase();
   if (/(^|_)WEBHOOKS?(_|$)/.test(upper) || (source !== undefined && isWebhookFile(source.file))) {
-    return 'Only webhooks need it. Leave it out until you set one up.';
+    return 'Only webhooks need it. Skip it until you set one up.';
   }
   if (MONITORING.test(upper) || /(^|_)DSN$/.test(upper)) {
     return 'It is for error reporting or analytics. The app usually runs without it.';

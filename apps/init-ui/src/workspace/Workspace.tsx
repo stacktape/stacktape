@@ -752,7 +752,7 @@ export function Workspace({
               {
                 value: 'file' as const,
                 // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
-                label: hasExisting ? 'Config file' : filename,
+                label: hasExisting ? 'File' : filename,
                 ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
               },
               { value: 'template' as const, label: 'CloudFormation' }

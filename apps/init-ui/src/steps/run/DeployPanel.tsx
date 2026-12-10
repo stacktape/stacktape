@@ -62,7 +62,11 @@ export function DeployPanel({
             <p className="w-run-op">
               {reachedAws(model)
                 ? 'The deploy is still running on AWS'
-                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}. Nothing changed on AWS.`}
+                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}. ${
+                    (state.secrets?.set.length ?? 0) > 0
+                      ? 'Your secrets are saved; nothing else changed on AWS.'
+                      : 'Nothing changed on AWS.'
+                  }`}
             </p>
             <StoppedDeploy model={model} state={state} update={update} />
           </>

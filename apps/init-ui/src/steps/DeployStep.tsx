@@ -35,7 +35,7 @@ import { MigrationNote, Notes, withCode } from './deploy/Notes';
 import { MigrationSection, runnableMigration, type Migration } from './deploy/MigrationSection';
 import { Section, type SectionState } from './deploy/Section';
 import { StackStatus, withStackName } from './deploy/StackStatus';
-import { deletesData, StackUpdate } from './deploy/StackUpdate';
+import { deletesData, stackChangedText, StackUpdate } from './deploy/StackUpdate';
 import { plainList } from './review-model';
 import './deploy/deploy.css';
 
@@ -596,11 +596,12 @@ export function DeployStep({
   ) : !isReady ? (
     waitingText
   ) : wasLetGo && !isWorking ? (
-    'Nothing was deployed: you left this step before the deploy started.'
+    // Leaving can come before, during or after the saving: only what AWS holds by now is called saved.
+    `Nothing was deployed: you left before it started.${plan.entries.length > 0 && plan.entries.every((entry) => inAws.has(entry.name)) ? ' Secrets were saved.' : ''}`
   ) : notSaved.length > 0 && !isWorking ? (
     <>
       <span className="w-error-text" role="alert">
-        {notSaved.length === 1 ? 'A secret' : `${notSaved.length} secrets`} could not be saved in AWS.
+        Couldn't save {notSaved.length === 1 ? 'a secret' : `${notSaved.length} secrets`} in AWS.
       </span>{' '}
       <button
         className="w-link"
@@ -624,7 +625,7 @@ export function DeployStep({
           first, or the app starts without tables.{' '}
         </>
       )}
-      {areSavedByUser && plan.entries.length > 0 && 'If a secret is not in AWS, the deploy fails. '}
+      {areSavedByUser && plan.entries.length > 0 && 'Not checked: a missing secret fails the deploy. '}
       {savingCount > 0 && `Saves ${savingCount} ${savingCount === 1 ? 'secret' : 'secrets'} first. `}
       {isUpdate ? (
         'AWS bills any changes once you update.'
@@ -656,6 +657,11 @@ export function DeployStep({
         : '10–15 min'
       : '3–6 min';
   const existingFilename = shownFile?.existingPath?.split(/[\\/]/).at(-1);
+  // One wording for a click that did nothing, wherever it is said: on the card, in the summary and at the button.
+  const stackChangedNote =
+    shownTarget?.status === 'updateable'
+      ? stackChangedText(pressedFor === 'absent')
+      : 'Nothing was deployed: the stack changed in AWS. Check where it deploys, then try again.';
   const updateNotice = (idSuffix: string) =>
     shownTarget?.status === 'updateable' && isConnected ? (
       <StackUpdate
@@ -673,7 +679,7 @@ export function DeployStep({
       />
     ) : stackChanged && shownTarget !== undefined && !isWorking ? (
       <p className="w-error-text" role="alert">
-        Nothing was deployed: the stack changed since you looked. Check where it deploys, then try again.
+        {stackChangedNote}
       </p>
     ) : undefined;
   const summary = (inSide: boolean) => (
@@ -804,8 +810,8 @@ export function DeployStep({
                         : areSavedByUser
                           ? 'You marked these as saved in AWS (not checked).'
                           : plan.entries.length === 0
-                            ? `${leftOut.length} left out: ${leftOut.map((secret) => secret.variable).join(', ')}.`
-                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} left out`}.`}
+                            ? `${leftOut.length} skipped: ${leftOut.map((secret) => secret.variable).join(', ')}.`
+                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
                     </p>
                   }
                   title={hasSettings ? 'Secrets and settings' : 'Secrets'}
@@ -825,8 +831,8 @@ export function DeployStep({
                     </>
                   ) : areSavedByUser ? (
                     <p className="w-check-meta">
-                      You said {withCode(plainList(plan.entries.map((entry) => `\`${entry.name}\``)))}{' '}
-                      {plan.entries.length === 1 ? 'is' : 'are'} in AWS already.{' '}
+                      {withCode(plainList(plan.entries.map((entry) => `\`${entry.name}\``)))}{' '}
+                      {plan.entries.length === 1 ? 'is' : 'are'} marked as already in AWS.{' '}
                       <button className="w-link" onClick={() => onConfirmSecrets(false)} type="button">
                         Enter them here instead
                       </button>
@@ -886,7 +892,7 @@ export function DeployStep({
                       )}
                       {state.secrets?.lookup === 'unavailable' && missingSecrets.length > 0 && (
                         <p className="w-quiet">
-                          This AWS login may not list secrets.{' '}
+                          This AWS profile may not list secrets.{' '}
                           <button className="w-link" onClick={() => onConfirmSecrets(true)} type="button">
                             I already saved these in AWS
                           </button>
@@ -967,16 +973,14 @@ export function DeployStep({
             {/* On a narrow screen the summary that says so is at the end of the page. */}
             {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
               <span className="w-error-text" role="alert">
-                Nothing was deployed: the stack changed since you looked.
+                {stackChangedNote}
               </span>
             ) : (
               note
             )}
           </span>
         }
-        price={
-          <MonthlyPrice more="AWS bills it from the deploy on, and one command removes the stack." state={state} />
-        }
+        price={<MonthlyPrice more="AWS starts billing once you deploy. One command removes the stack." state={state} />}
       >
         {deployButton('w-big')}
       </ActionBar>

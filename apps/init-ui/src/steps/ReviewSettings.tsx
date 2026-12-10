@@ -891,7 +891,7 @@ export function CostCard({
             )}
           </>
         ) : hasNoPrice ? (
-          <span className="rv-total-missing">Price estimate unavailable</span>
+          <span className="rv-total-missing">Price unavailable</span>
         ) : (
           <span aria-label="Estimating…" className="rv-skeleton rv-skeleton--total" />
         )}

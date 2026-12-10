@@ -209,7 +209,7 @@ export function DeployFailedStep({
                 {address.action}
               </ButtonLink>
             )}
-            <StackLink state={state}>See the stack in the AWS console</StackLink>
+            <StackLink state={state}>View stack in AWS console</StackLink>
           </div>
         )}
       </header>
@@ -398,7 +398,7 @@ function TheFix({
               The estimate goes from {before} to <strong>{after}</strong>.{' '}
             </>
           )}
-          <span className="w-code">{configPath}</span> already has the change. It isn't deployed yet.
+          Saved to <span className="w-code">{configPath}</span>, not deployed yet.
         </p>
         {change !== undefined && <ConfigLines filename={configPath} lines={change.lines} more={change.more} />}
       </section>

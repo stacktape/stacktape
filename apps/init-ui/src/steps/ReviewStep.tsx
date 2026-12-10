@@ -229,7 +229,7 @@ export function ReviewPane({
       ? 'Read-only: this is what was deployed'
       : deployStatus === 'running' || deployStatus === 'repairing'
         ? 'Read-only while the deploy runs'
-        : 'Read-only while stacktape init is disconnected'
+        : 'Read-only: lost connection to stacktape init'
     : isBroken
       ? `Fix ${filename} to edit`
       : undefined;

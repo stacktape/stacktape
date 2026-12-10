@@ -20,7 +20,7 @@ export type LastCheck = { at: Date };
 const clock = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 const STILL: Record<AwsProblem, string> = {
-  missing: 'still no AWS login on this machine.',
+  missing: 'still no AWS profile on this machine.',
   expired: 'AWS still says the session expired.',
   invalid: 'AWS still does not know this access key.',
   denied: 'AWS still refuses this login.',
@@ -156,10 +156,10 @@ export function AwsConnect({
         ) : problem === 'expired' ? (
           <>
             The AWS session for profile {profile} expired.
-            {refreshFirst && ' Its keys were temporary: get new ones the way you got these, then check again.'}
+            {refreshFirst && ' Refresh these temporary keys where you got them, then check again.'}
           </>
         ) : problem === 'invalid' && isKeyRefused ? (
-          <>AWS does not accept the key you entered.</>
+          <>AWS rejected this key. Check it and try again.</>
         ) : problem === 'invalid' ? (
           <>AWS rejected the access key for profile {profile}. It may have been deleted or replaced.</>
         ) : problem === 'denied' ? (
@@ -202,7 +202,7 @@ export function AwsConnect({
           <Disclosure
             id="aws-other-login"
             isOpen={otherLogin}
-            label={keysFirst ? 'Sign in through your company instead' : 'Use another AWS login'}
+            label={keysFirst ? 'Sign in through your company instead' : 'Use another AWS profile'}
             onToggle={() => setOtherLogin(!otherLogin)}
           >
             <div className="w-aws-other">

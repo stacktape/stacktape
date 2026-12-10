@@ -905,7 +905,7 @@ test('a stack that changed after the page looked is not deployed to, and a phone
   await continueToDeploy(page);
   await waitForTarget(page);
   await deployButton(page).click();
-  await expect(page.locator('.w-bar')).toContainText('Nothing was deployed: the stack changed since you looked.');
+  await expect(page.locator('.w-bar')).toContainText('Nothing was deployed: a stack with this name now exists in AWS.');
   await expect(page).toHaveURL(/#deploy$/);
   await expect(page.getByRole('button', { name: 'Update dev' })).toBeEnabled();
 });
