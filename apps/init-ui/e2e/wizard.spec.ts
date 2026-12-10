@@ -43,6 +43,9 @@ const openMigrations = (page: Page) => page.getByRole('button', { name: 'Change 
 
 const liveHeading = (page: Page) => page.getByRole('heading', { name: 'Your app is live' });
 
+/** The offer of a Stacktape account on the Deploy step and after a failed deploy. */
+const accountBox = (page: Page) => page.getByRole('region', { name: /^Add a free account/ });
+
 /** What the page names as the next thing to do: in the summary beside the list, or in the bar on a narrow screen. */
 const nextStep = (page: Page) => page.locator('.w-bar-next').filter({ visible: true });
 
@@ -1002,9 +1005,8 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(page.getByText(/You don't need a Stacktape account\./)).toBeVisible();
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  // Nothing about a Stacktape account before the deploy: it goes to the AWS account of this machine's profile.
-  await expect(page.getByText(/Stacktape account/)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+  // An account is offered and nothing more: the deploy goes to the AWS account of this machine's profile.
+  await expect(accountBox(page)).toContainText('The deploy works the same without one.');
   // A stage name is required; the button says what is missing instead of doing nothing.
   await waitForTarget(page);
   await page.getByRole('textbox', { name: 'Stage' }).fill('');
@@ -1038,6 +1040,110 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(offer.getByRole('status', { name: 'Sign-in code' })).toHaveText('WDJB-MJHT');
   await approval.getByRole('button', { name: 'Approve' }).click();
   await expect(offer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
+});
+
+test('signing up on the Deploy step leaves the deploy as it was, and the Console one click away', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await expect(deployButton(page)).toBeEnabled();
+
+  const box = accountBox(page);
+  await box.getByLabel('Email').fill('ada@example.com');
+  await box.getByLabel('Password').fill('short');
+  await box.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(box.getByLabel('Password')).toHaveAccessibleDescription('Use at least 8 characters.');
+  await box.getByLabel('Password').fill('password123');
+  await box.getByLabel('Password').press('Enter');
+  await expect(box.getByLabel('Password')).toHaveAccessibleDescription(/known data breaches/);
+  await box.getByLabel('Password').fill('a long enough password');
+  await box.getByLabel('Password').press('Enter');
+
+  const code = box.getByLabel('Enter the 6-digit code we sent to ada@example.com');
+  await expect(code).toBeFocused();
+  // Waiting for the code holds nothing up.
+  await expect(deployButton(page)).toBeEnabled();
+  // A reload comes back to the same step.
+  await page.reload();
+  await code.fill('191919');
+  await code.press('Enter');
+  await expect(code).toHaveAccessibleDescription(/That code is not correct/);
+  await code.fill('424242');
+  await code.press('Enter');
+  await expect(page.getByText('Signed in as ada@example.com in Default organization.')).toBeVisible();
+  await expect(box).toHaveCount(0);
+
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  // As without an account: on AWS addresses, not Stacktape's own.
+  await expect(page.getByRole('region', { name: 'Live' })).toContainText('cloudfront.net');
+  const offer = page.getByRole('region', { name: 'Stacktape Console' });
+  await offer.getByRole('button', { name: 'Connect to the Console' }).click();
+  await expect(offer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
+});
+
+test('an existing account signs in on the Deploy step; one that needs more than a password goes to the Console', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+
+  const box = accountBox(page);
+  await box.getByRole('button', { name: 'I already have an account' }).click();
+  const signIn = async (email: string, password: string) => {
+    await box.getByLabel('Email').fill(email);
+    await box.getByLabel('Password').fill(password);
+    await box.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  await signIn('dev@acme.io', 'not this one');
+  await expect(box.getByRole('alert')).toContainText('Incorrect email or password.');
+  await signIn('2fa@acme.io', 'correct horse battery');
+  const consoleTab = page.waitForEvent('popup');
+  await box.getByRole('button', { name: 'Continue in the Console' }).click();
+  await (await consoleTab).close();
+  await expect(box.getByRole('status', { name: 'Sign-in code' })).toHaveText('WDJB-MJHT');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+
+  const approval = page.waitForEvent('popup');
+  await box.getByRole('button', { name: 'Continue with Google' }).click();
+  await (await approval).getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByText(/^Signed in as dev@acme\.io in Acme\.$/)).toBeVisible({ timeout: 10_000 });
+});
+
+test('the sign-up box deploys without an account too, and is there again when the deploy fails', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', deploy: 'fail' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await accountBox(page).getByRole('button', { name: 'Deploy without an account' }).click();
+  await expect(accountBox(page)).toContainText("We can't see this failure", { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
+});
+
+test('signed in, the Deploy step shows no sign-up box', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await expect(page.getByRole('region', { name: 'Deploy checklist' })).toBeVisible();
+  await expect(accountBox(page)).toHaveCount(0);
+  await expect(page.getByText(/^Signed in as/)).toHaveCount(0);
 });
 
 test('a Console connection that fails says why, and "Not now" leaves one quiet line', async ({ page, startWizard }) => {

@@ -1,0 +1,233 @@
+import type { Page } from '@playwright/test';
+import type { WizardScenario } from '../fixtures';
+import { deployButton, deployFromStart, readyToDeploy, toDeploy } from './deploy-walk';
+import { journey } from './shoot';
+
+const { flow } = journey('w5-account');
+
+/** The customer the sweep judges for: a Next.js app, Claude Code on the machine, no Stacktape account. */
+const NEW_CUSTOMER: WizardScenario = {
+  project: 'saas-starter',
+  account: 'signed-out',
+  agents: ['claude-code'],
+  gitHost: 'github'
+};
+
+const NEW_PERSON = { email: 'ada@example.com', password: 'a long enough password' };
+const EXISTING_PERSON = { email: 'dev@acme.io', password: 'correct horse battery' };
+
+const box = (page: Page) => page.locator('.w-account');
+const showBox = (page: Page) => box(page).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+const button = (page: Page, name: string) => box(page).getByRole('button', { name, exact: true });
+
+const type = async (page: Page, { email, password }: { email: string; password: string }) => {
+  await box(page).getByLabel('Email').fill(email);
+  await box(page).getByLabel('Password').fill(password);
+};
+const signUp = async (page: Page, person = NEW_PERSON) => {
+  await type(page, person);
+  await button(page, 'Create account').click();
+};
+const enterCode = async (page: Page, code: string) => {
+  await box(page).getByRole('textbox').fill(code);
+  await button(page, 'Confirm').click();
+};
+const signedIn = (page: Page) => page.locator('.w-account-done').waitFor({ timeout: 8_000 });
+
+flow('signing up before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }) => {
+  await start();
+  await shoot({
+    title: 'The sign-up box before a deploy',
+    note: 'They reached the Deploy step and have no Stacktape account. Nothing asks for one.',
+    reach: async () => {
+      await toDeploy(page);
+      await readyToDeploy(page);
+    }
+  });
+  await shoot({
+    title: 'Sign-up fields left empty',
+    note: 'They pressed Create account without filling anything in.',
+    viewportOnly: true,
+    reach: async () => {
+      await button(page, 'Create account').click();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Password found in a leak',
+    note: 'They chose password123. Stacktape refuses passwords that were leaked.',
+    viewportOnly: true,
+    reach: async () => {
+      await signUp(page, { ...NEW_PERSON, password: 'password123' });
+      await box(page).getByText('known data breaches').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Code sent',
+    note: 'They chose another password and pressed Create account. Stacktape emailed them a code.',
+    viewportOnly: true,
+    reach: async () => {
+      await signUp(page);
+      await button(page, 'Confirm').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Wrong code',
+    note: 'They mistyped the code.',
+    viewportOnly: true,
+    reach: async () => {
+      await enterCode(page, '191919');
+      await box(page).getByText('That code is not correct').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Code tried too often',
+    note: 'They mistyped it three more times.',
+    viewportOnly: true,
+    reach: async () => {
+      for (const code of ['292929', '393939', '494949']) {
+        // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+        await enterCode(page, code);
+        // oxlint-disable-next-line no-await-in-loop
+        await page.locator('.w-account [aria-busy="true"]').waitFor({ state: 'hidden' });
+      }
+      await box(page).getByText('Too many attempts').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'New code sent',
+    note: 'They asked for a new code.',
+    viewportOnly: true,
+    reach: async () => {
+      await button(page, 'Send a new code').click();
+      await box(page).getByText('New code sent.').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Signed up',
+    note: 'They entered the code. The AWS account is not connected to their new organization yet, and nothing asks for it.',
+    reach: async () => {
+      await enterCode(page, '424242');
+      await signedIn(page);
+    }
+  });
+  await shoot({
+    title: 'Console offer after signing up',
+    note: 'They deployed right after signing up. The deploy ran on their own AWS credentials, and the Console is one click away.',
+    reach: async () => {
+      await deployButton(page).click();
+      await page.getByRole('region', { name: 'Stacktape Console' }).waitFor({ timeout: 30_000 });
+    }
+  });
+});
+
+flow('signing in before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }) => {
+  await start();
+  await shoot({
+    title: 'Signing in with an account',
+    note: 'They have a Stacktape account already, and typed the wrong password.',
+    viewportOnly: true,
+    reach: async () => {
+      await toDeploy(page);
+      await readyToDeploy(page);
+      await button(page, 'I already have an account').click();
+      await type(page, { ...EXISTING_PERSON, password: 'not this one' });
+      await button(page, 'Sign in').click();
+      await box(page).getByText('Incorrect email or password').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Account with a second factor',
+    note: 'Their account asks for a code from an authenticator app, which only the Console can.',
+    viewportOnly: true,
+    reach: async () => {
+      await type(page, { ...EXISTING_PERSON, email: '2fa@acme.io' });
+      await button(page, 'Sign in').click();
+      await button(page, 'Continue in the Console').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Approving in the Console tab',
+    note: 'They pressed Continue in the Console, which opened it in a new tab.',
+    viewportOnly: true,
+    reach: async () => {
+      await button(page, 'Continue in the Console').click();
+      await page.locator('.wizard-signin-code').waitFor();
+      await showBox(page);
+    }
+  });
+  await shoot({
+    title: 'Signed in with an account',
+    note: 'They cancelled, and signed in with the right email and password.',
+    viewportOnly: true,
+    reach: async () => {
+      await button(page, 'Cancel').click();
+      await button(page, 'I already have an account').click();
+      await type(page, EXISTING_PERSON);
+      await button(page, 'Sign in').click();
+      await signedIn(page);
+      await page.locator('.w-account-done').scrollIntoViewIfNeeded();
+    }
+  });
+});
+
+flow('several organizations', { ...NEW_CUSTOMER, consoleSignIn: 'organizations' }, async ({ page, start, shoot }) => {
+  await start();
+  await shoot({
+    title: 'Choosing an organization before the deploy',
+    note: 'They signed in, and their account is in three organizations.',
+    viewportOnly: true,
+    reach: async () => {
+      await toDeploy(page);
+      await readyToDeploy(page);
+      await button(page, 'I already have an account').click();
+      await type(page, EXISTING_PERSON);
+      await button(page, 'Sign in').click();
+      await box(page).getByText('Choose an organization').waitFor();
+      await showBox(page);
+    }
+  });
+});
+
+flow('signing up after a failure', { ...NEW_CUSTOMER, deploy: 'fail' }, async ({ page, start, shoot }) => {
+  await start();
+  await shoot({
+    title: 'The sign-up box after a failed deploy',
+    note: 'They deployed without an account and the deploy failed.',
+    reach: async () => {
+      await deployFromStart(page);
+      await page.locator('.r-failed').waitFor({ timeout: 30_000 });
+    }
+  });
+  await shoot({
+    title: 'Signed up after a failed deploy',
+    note: 'They signed up on the failed screen.',
+    reach: async () => {
+      await signUp(page);
+      await button(page, 'Confirm').waitFor();
+      await enterCode(page, '424242');
+      await signedIn(page);
+    }
+  });
+});
+
+flow('deploying without an account', { ...NEW_CUSTOMER, account: 'signed-out' }, async ({ page, start, shoot }) => {
+  await start();
+  await shoot({
+    title: 'Deployed without an account',
+    note: 'They pressed Deploy without an account in the sign-up box.',
+    reach: async () => {
+      await toDeploy(page);
+      await readyToDeploy(page);
+      await button(page, 'Deploy without an account').click();
+      await page.getByRole('region', { name: 'Stacktape Console' }).waitFor({ timeout: 30_000 });
+    }
+  });
+});

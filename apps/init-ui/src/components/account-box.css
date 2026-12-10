@@ -58,6 +58,8 @@
   .w-account-free {
     margin: 8px 0 0;
     color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 18px;
   }
 
   .w-account-form {
@@ -79,14 +81,21 @@
   }
 
   .w-account-submit.stp-ui-button {
+    width: 100%;
     margin-top: 23px;
+  }
+
+  /* Each step takes at least the room of the first one, so the page stays still from one to the next. */
+  .w-account-step,
+  .w-account-busy {
+    min-height: 106px;
   }
 
   .w-account-ways {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 16px;
+    gap: 8px 12px;
     min-height: var(--stp-control-height, 36px);
   }
 
@@ -181,6 +190,10 @@
 
     .w-account-fields {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .w-account-ways {
+      gap: 8px 20px;
     }
 
     .w-account-submit.stp-ui-button {

@@ -164,8 +164,11 @@ function SignInSteps({
   const [requestFailure, setRequestFailure] = useState<string | undefined>();
   const [wasTabBlocked, setWasTabBlocked] = useState(false);
   const [email, setEmail] = useState('');
+  /** The steps follow clicks made here, so each one may take the cursor. Not after a reload. */
+  const hasActed = useRef(false);
 
   const send: Send = async (label, request) => {
+    hasActed.current = true;
     setPending(label);
     setRequestFailure(undefined);
     try {
@@ -193,7 +196,16 @@ function SignInSteps({
     );
   }
   if (signIn?.step === 'confirm-code') {
-    return <CodeForm isLocked={isLocked} pending={pending} problem={requestFailure} send={send} signIn={signIn} />;
+    return (
+      <CodeForm
+        isFocused={hasActed.current}
+        isLocked={isLocked}
+        pending={pending}
+        problem={requestFailure}
+        send={send}
+        signIn={signIn}
+      />
+    );
   }
   if (signIn?.step === 'finishing') {
     return (
@@ -343,7 +355,7 @@ function EmailForm({
               isLoading={pending === name}
               key={name}
               onClick={() => onTab(name)}
-              variant="plain"
+              variant="secondary"
             >
               Continue with {name}
             </Button>
@@ -374,12 +386,15 @@ function CodeForm({
   problem,
   pending,
   isLocked,
+  isFocused,
   send
 }: {
   signIn: Extract<WizardSignIn, { step: 'confirm-code' }>;
   problem: string | undefined;
   pending: string | undefined;
   isLocked: boolean;
+  /** The cursor goes to the field as it appears. */
+  isFocused: boolean;
   send: Send;
 }) {
   const [code, setCode] = useState('');
@@ -391,8 +406,10 @@ function CodeForm({
   const { email, codesSent, error } = signIn;
   const refusal = wasEdited ? undefined : error;
 
-  // The step follows a click on Create account, so the cursor goes where the code does.
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (isFocused) field.current?.focus();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- as it appears.
+  }, []);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
