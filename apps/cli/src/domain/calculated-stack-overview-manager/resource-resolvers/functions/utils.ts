@@ -320,9 +320,11 @@ export const getLambdaUrl = ({ lambdaProps }: { lambdaProps: StpLambdaFunction |
     Cors: url?.cors?.enabled
       ? {
           AllowOrigins: url.cors.allowedOrigins || defaultCors.AllowOrigins,
-          AllowHeaders: url.cors.allowedMethods || defaultCors.AllowHeaders,
+          AllowHeaders: url.cors.allowedHeaders || defaultCors.AllowHeaders,
           AllowCredentials: url.cors.allowCredentials,
-          AllowMethods: url.cors.allowedMethods || defaultCors.AllowMethods,
+          AllowMethods: url.cors.allowedMethods
+            ? getLambdaUrlAllowedMethods(url.cors.allowedMethods)
+            : defaultCors.AllowMethods,
           MaxAge: url.cors.maxAge,
           ExposeHeaders: url.cors.exposedResponseHeaders
         }
@@ -331,6 +333,11 @@ export const getLambdaUrl = ({ lambdaProps }: { lambdaProps: StpLambdaFunction |
     TargetFunctionArn: aliasLogicalName ? ref(aliasLogicalName) : getAtt(cfLogicalName, 'Arn')
   });
 };
+
+// Function URLs answer CORS preflight requests themselves, and AWS rejects OPTIONS here: each method may have at
+// most 6 characters and the list at most 6 items. Users often list OPTIONS out of habit from HTTP APIs.
+export const getLambdaUrlAllowedMethods = (methods: string[]) =>
+  methods.includes('*') ? ['*'] : [...new Set(methods.filter((method) => method !== 'OPTIONS'))];
 
 const getDefaultCorsConfiguration = () => {
   return {

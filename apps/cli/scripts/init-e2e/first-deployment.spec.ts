@@ -187,7 +187,8 @@ describe('stacktape init in the terminal: existing repository to a running artif
       expect(init.output).toContain('Using claude-code');
       expect(init.output).toContain('A container runs this exactly as your own start command does');
       expect(init.output).toContain('not sent to Stacktape');
-      expect(init.output).toContain('About $42/mo in eu-west-1');
+      // Priced locally from the prices bundled with the CLI.
+      expect(init.output).toMatch(/About \$[\d.]+\/mo( \+ pay-per-use costs)? in eu-west-1/);
       expect(init.output).toContain(`Wrote ${join(sandbox.project, 'stacktape.yml')}`);
 
       const configText = await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8');
@@ -199,8 +200,8 @@ describe('stacktape init in the terminal: existing repository to a running artif
       }
       // The agent's classification reached the file as a secret reference, never as a value.
       expect(configText).toMatch(/name: PAYMENTS_API_TOKEN\n\s+value: \$Secret\('payments_api_token'\)/);
-      // The price shown is the price of the file that was written.
-      expect(init.api.pricedConfigs).toEqual([configText]);
+      // The price shown was computed on this machine: the written file was never uploaded to price it.
+      expect(init.api.pricedConfigs).toEqual([]);
       expect(init.api.unexpectedRequests).toEqual([]);
 
       const packaged = await packageOffline({

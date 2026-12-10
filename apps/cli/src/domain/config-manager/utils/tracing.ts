@@ -62,6 +62,7 @@ const OTEL_SUPPORTED_RUNTIMES: Record<string, OtelLayerRuntimeFamily> = {
   'nodejs20.x': 'nodejs',
   'nodejs22.x': 'nodejs',
   'nodejs24.x': 'nodejs',
+  'nodejs26.x': 'nodejs',
   'python3.10': 'python',
   'python3.11': 'python',
   'python3.12': 'python',

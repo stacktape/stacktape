@@ -3,7 +3,7 @@
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, StackOutput, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -12,6 +12,24 @@ type StackConfig = {
   nat?: StackConfigNat;
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
+  /** Stops this stage when nobody needs it, and starts it again. */
+  sleep?: StackConfigSleep;
+  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack. */
+  spendProtection?: SpendProtection;
   /** Directory for the stack info JSON file. */
   stackInfoDirectory?: string;
   /** Explicitly classifies this stack's stage as production or not.
@@ -44,6 +62,10 @@ to return different values for different stages. */
 /** Union choices used by the properties above. */
 type StackConfigNat =
   | NatSettings
+  | "option-2";
+
+type StackConfigSleep =
+  | StageSleep
   | "option-2";
 ```
 
@@ -203,6 +225,154 @@ export default defineConfig(() => {
       outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
     },
     resources: { api }
+  };
+});
+```
+
+## Property: `sleep`
+
+- Required: no
+- Type: `StageSleep | option-2`
+
+Stops this stage when nobody needs it, and starts it again.
+
+For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
+With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
+hours and starts them again in time. With `whenIdle`, it sleeps when nobody uses it and wakes when someone opens
+its address or work arrives in a worker's queue. Without either, the stage sleeps and wakes only when you say so:
+`stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
+
+**What stops:**
+
+Containers on Fargate with rolling updates (`web-service`, `private-service`, `worker-service`,
+`multi-container-workload`): their tasks go to 0.
+Databases: an Aurora Serverless v2 database with `minCapacity: 0` (the default) pauses by itself once nothing
+is connected. Other Aurora clusters and RDS instances are stopped.
+The stage's own NAT instances (`nat: ec2` or `ha-ec2`) and its bastion.
+
+**What keeps running and keeps billing:** load balancers, NAT gateways, Redis, OpenSearch, containers on EC2
+or with `deployment` (blue/green), a database with read replicas, the storage and backups of a stopped database,
+and everything billed by use. A sleeping stage costs less, not nothing. `stacktape stage status` lists what
+still bills.
+
+**Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
+while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
+
+**Queues.** A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
+
+**Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
+hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
+
+Only a stage that is clearly not production sleeps: `stageType: non-production`, a stage created as
+non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
+nothing (for example `main`) counts as production. A production stage ignores `sleep` and stays awake, so one
+config can deploy both staging and production.
+
+**Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
+Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
+previews.
+
+Choices:
+- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
+- `option-2`
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+  return {
+    stackConfig: {
+      sleep:
+        stage === 'staging'
+          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
+          : undefined
+    },
+    resources: { api }
+  };
+});
+```
+
+## Property: `spendProtection`
+
+- Required: no
+- Type: `SpendProtection`
+
+Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 1
+    stop: ask
+resources:
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/worker.ts
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const worker = new LambdaFunction({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+  });
+  return {
+    stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+    resources: { worker }
   };
 });
 ```

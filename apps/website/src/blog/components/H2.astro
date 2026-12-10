@@ -1,0 +1,8 @@
+---
+/** Every `##` heading in a post: the heading with a link to itself, shown on hover and focus. */
+const { id } = Astro.props as { id?: string };
+---
+
+<h2 id={id} class="post-heading">
+  <slot />{id && <a class="post-heading__anchor" href={`#${id}`} aria-label="Link to this section">#</a>}
+</h2>

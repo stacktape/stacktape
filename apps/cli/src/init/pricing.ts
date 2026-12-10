@@ -2,20 +2,24 @@
  * What the composed configuration would cost per month.
  *
  * Cost is the third thing a developer worries about, after "will this break what I have" and "will
- * I lose my data", and it is one we can estimate when regional prices are available. Stacktape's anonymous API prices a
- * configuration without an account, which is what makes it usable here: `init` works for someone
- * who has never signed up, and the price has to work for them too.
+ * I lose my data", and it is one we can estimate when regional prices are available. The configuration is priced on
+ * this machine from AWS's public list prices bundled with the CLI, so `init` works for someone who has never signed up
+ * and nothing about their project leaves the machine.
  *
- * Three rules, because this is a network call in the middle of an offline-first flow:
+ * Three rules:
  *
  * - **It never blocks.** The price arrives after the review screen has already rendered.
- * - **It never fails the run.** No network, no Stacktape, a slow response: the price is absent and
+ * - **It never fails the run.** A configuration that cannot be priced has no price and
  *   nothing else changes. An estimate is worth having and not worth stopping for.
- * - **It is re-fetched when the configuration changes.** Changing a decision changes the resources,
+ * - **It is recomputed when the configuration changes.** Changing a decision changes the resources,
  *   and a stale price next to a new resource list is worse than no price.
  */
 
-import { publicApiClient } from '@stacktape-api/public';
+import type { StacktapeConfig } from '@stacktape/config';
+import type { PriceSummary } from '@stacktape/pricing/summary';
+import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
+import { loadPriceSnapshot, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { parseYaml } from '@utils/yaml';
 
 /**
  * A priced configuration, ready to display.
@@ -25,14 +29,16 @@ import { publicApiClient } from '@stacktape-api/public';
  * with itself. Nothing downstream does arithmetic on these.
  */
 export type PriceEstimate = {
-  /** Fixed monthly base plus a usage-cost label, or an incomplete-estimate label. */
+  /** The fixed AWS part, then what comes on top: usage, other companies' charges, and charges not priced. */
   monthly: string;
   /** Per-resource monthly cost, keyed by the name in the configuration. */
   byResource: Record<string, string>;
   /** The region it was priced for, since prices differ and the user has not chosen one yet. */
   region: string;
-  /** The fixed monthly part as a number, for comparing two estimates. Absent when incomplete. */
+  /** The fixed AWS monthly part as a number, for comparing two estimates. A lower bound when `unpricedFixed` is set. */
   flatMonthly?: number;
+  /** Charges that bill whatever the traffic but are not priced, so two estimates compare only when these match. */
+  unpricedFixed?: string[];
   /**
    * What each other answer to an infrastructure choice would change, keyed by choice and then
    * by answer: `+$15/mo`, `-$4/mo`, or `Same price`. Only for answers that could be priced.
@@ -40,6 +46,8 @@ export type PriceEstimate = {
   options?: Record<string, Record<string, string>>;
   /** Each resource's fixed monthly amount, by name, for the share each takes of the total. Absent when unpriced. */
   resourceFlat?: Record<string, number>;
+  /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+  resourceUpTo?: Record<string, number>;
   /** What each resource's price is made of, as the estimator lists it: the instance, its storage, requests. */
   lines?: Record<string, CostLine[]>;
   /**
@@ -75,67 +83,111 @@ export const DEFAULT_PRICING_REGION = 'eu-west-1';
 export const PRICE_UNAVAILABLE = 'Price unavailable';
 
 /**
- * Price a configuration, or return nothing.
+ * The estimate of a rendered configuration, priced locally, or nothing when it cannot be priced.
  *
- * Takes the rendered YAML rather than the composition because that is what the estimator parses,
- * and it keeps this honest: the price describes the file the user is about to write, not an
- * in-memory object that might serialise differently.
+ * Takes the rendered YAML rather than the composition, so the price describes the file the user is about to write,
+ * not an in-memory object that might serialise differently.
  */
-export const estimateMonthlyCost = async (
+export const estimateConfigYaml = async (
   configYaml: string,
-  region: string = DEFAULT_PRICING_REGION
-): Promise<PriceEstimate | undefined> => {
+  region: string = DEFAULT_PRICING_REGION,
+  loadPrices: () => Promise<LoadedPriceSnapshot> = loadPriceSnapshot
+): Promise<ConfigPriceEstimate | undefined> => {
   try {
-    const result = await publicApiClient.stackPriceEstimation({ stackConfig: configYaml, region });
-    if (!result.success || result.costs === null) return undefined;
-
-    const byResource: Record<string, string> = {};
-    const resourceFlat: Record<string, number> = {};
-    const lines: Record<string, CostLine[]> = {};
-    for (const [name, info] of Object.entries(result.costs.resourcesBreakdown)) {
-      const total = info.priceInfo.totalMonthlyFlat;
-      if (info.priceInfo.incomplete === false && total !== undefined) resourceFlat[name] = total;
-      lines[name] = info.priceInfo.costBreakdown.flatMap((item): CostLine[] =>
-        item.unsupportedProduct === true
-          ? []
-          : [
-              {
-                name: item.name,
-                priceModel: item.priceModel,
-                ...(typeof item.pricePerMonth === 'number' ? { monthly: item.pricePerMonth } : {}),
-                ...(typeof item.pricePerUnit === 'number' ? { rate: item.pricePerUnit } : {}),
-                ...(typeof item.unit === 'string' ? { unit: item.unit } : {}),
-                ...(typeof item.multiplier === 'number' ? { quantity: item.multiplier } : {})
-              }
-            ]
-      );
-      const hasUsageCosts = info.priceInfo.costBreakdown.some(({ priceModel }) => priceModel === 'pay-per-use');
-      byResource[name] =
-        info.priceInfo.incomplete !== false
-          ? PRICE_UNAVAILABLE
-          : total === 0 && hasUsageCosts
-            ? 'pay-per-use'
-            : formatMonthly(total ?? 0);
-    }
-
-    const hasUsageCosts = Object.values(result.costs.resourcesBreakdown).some(({ priceInfo }) =>
-      priceInfo.costBreakdown.some(({ priceModel }) => priceModel === 'pay-per-use')
-    );
-    return {
-      monthly:
-        result.costs.incomplete !== false
-          ? 'Estimate incomplete'
-          : `${formatMonthly(result.costs.flatMonthlyCost)}${hasUsageCosts ? ' + pay-per-use costs' : ''}`,
-      byResource,
-      region,
-      resourceFlat,
-      lines,
-      ...(result.costs.incomplete !== false ? {} : { flatMonthly: result.costs.flatMonthlyCost })
-    };
+    const config = parseYaml(configYaml.trim()) as StacktapeConfig | null;
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return undefined;
+    return await estimateConfigPrice({ config, region, prices: await loadPrices() });
   } catch {
-    // Offline, blocked, rate-limited, or the API changed under us. All the same answer here.
+    // Unparsable YAML or a configuration the estimator cannot read. All the same answer here.
     return undefined;
   }
+};
+
+/**
+ * Each resource's label: its fixed AWS cost (and its maximum when it scales), `pay-per-use`, the company that bills it,
+ * or `Price unavailable`. Resources with nothing to say are left out.
+ */
+export const resourceCostLabels = (summary: PriceSummary): Record<string, string> => {
+  const labels: Record<string, string> = {};
+  for (const { resourceName } of summary.usage) labels[resourceName] = 'pay-per-use';
+  for (const { resourceName, vendor } of summary.thirdParty) labels[resourceName] = `billed by ${vendor}`;
+  for (const { resourceName, monthlyUsd, upToMonthlyUsd } of summary.fixed.resources) {
+    labels[resourceName] =
+      upToMonthlyUsd === undefined
+        ? formatMonthly(monthlyUsd)
+        : `${formatMonthly(monthlyUsd)} (up to ${formatMonthly(upToMonthlyUsd)})`;
+  }
+  // Resources the estimator cannot price (a CDK construct, a type it does not know) are named, not left out.
+  for (const { resourceName, fixedCostUnknown } of summary.unpriced) {
+    if (fixedCostUnknown) labels[resourceName] = PRICE_UNAVAILABLE;
+  }
+  return labels;
+};
+
+/** `$21/mo + pay-per-use costs + MongoDB Atlas charges`, with `or more` when a charge that always bills is not priced. */
+export const monthlyCostLabel = (summary: PriceSummary) => {
+  const vendors = [...new Set(summary.thirdParty.map(({ vendor }) => vendor))];
+  return [
+    `${formatMonthly(summary.fixed.monthlyUsd)}${summary.fixed.incomplete ? ' or more' : ''}`,
+    ...(summary.usage.length ? ['pay-per-use costs'] : []),
+    ...(vendors.length ? [`${vendors.join(' and ')} charges`] : [])
+  ].join(' + ');
+};
+
+/** Price a configuration for display, or return nothing. */
+export const estimateMonthlyCost = async (
+  configYaml: string,
+  region: string = DEFAULT_PRICING_REGION,
+  estimate: (configYaml: string, region: string) => Promise<ConfigPriceEstimate | undefined> = estimateConfigYaml
+): Promise<PriceEstimate | undefined> => {
+  const priced = await estimate(configYaml, region).catch(() => undefined);
+  if (!priced) return undefined;
+  const { summary, estimate: products } = priced;
+  const unpricedFixed = summary.unpriced
+    .filter(({ alwaysBills }) => alwaysBills)
+    .map(({ resourceName, reason }) => `${resourceName}: ${reason}`)
+    .toSorted();
+  // The page's breakdown of one resource: the amounts are the summary's, so they add up to `flatMonthly`.
+  const fixedByResource = new Map<string, number>(
+    summary.fixed.resources.map((fixed) => [fixed.resourceName, fixed.monthlyUsd])
+  );
+  const resourceUpTo: Record<string, number> = {};
+  for (const { resourceName, upToMonthlyUsd } of summary.fixed.resources) {
+    if (upToMonthlyUsd !== undefined) resourceUpTo[resourceName] = upToMonthlyUsd;
+  }
+  const fixedUnknown = new Set(
+    summary.unpriced.filter(({ fixedCostUnknown }) => fixedCostUnknown).map(({ resourceName }) => resourceName)
+  );
+  const resourceFlat: Record<string, number> = {};
+  const lines: Record<string, CostLine[]> = {};
+  for (const name of Object.keys(products.resourcesBreakdown)) {
+    const { priceInfo } = products.resourcesBreakdown[name]!;
+    if (!fixedUnknown.has(name)) resourceFlat[name] = fixedByResource.get(name) ?? 0;
+    lines[name] = priceInfo.costBreakdown.flatMap((item): CostLine[] =>
+      item.unsupportedProduct === true
+        ? []
+        : [
+            {
+              name: item.name,
+              priceModel: item.priceModel,
+              ...(typeof item.pricePerMonth === 'number' ? { monthly: item.pricePerMonth } : {}),
+              ...(typeof item.pricePerUnit === 'number' ? { rate: item.pricePerUnit } : {}),
+              ...(typeof item.unit === 'string' ? { unit: item.unit } : {}),
+              ...(typeof item.multiplier === 'number' ? { quantity: item.multiplier } : {})
+            }
+          ]
+    );
+  }
+  return {
+    monthly: monthlyCostLabel(summary),
+    byResource: resourceCostLabels(summary),
+    region,
+    resourceFlat,
+    ...(Object.keys(resourceUpTo).length ? { resourceUpTo } : {}),
+    lines,
+    flatMonthly: summary.fixed.monthlyUsd,
+    ...(unpricedFixed.length ? { unpricedFixed } : {})
+  };
 };
 
 /** `$23/mo`, or `$23.40/mo` when the cents matter. Rounded the way a person would read it. */

@@ -8,9 +8,9 @@ Resource type: `solidstart-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SolidStartWebProps = {
-  /** Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace. */
+  /** Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace. */
   appDirectory?: string;
-  /** Override the default `vinxi build` command. */
+  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */
   buildCommand?: string;
   /** CDN cache controls for SSR routes and specific path patterns. */
   cdn?: SsrWebCdnConfig;
@@ -18,7 +18,7 @@ type SolidStartWebProps = {
   connectTo?: Array<string>;
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
-  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */
+  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */
   dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
@@ -46,7 +46,7 @@ type SolidStartWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace.
+Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace.
 
 ### Example 1 (yaml)
 
@@ -80,7 +80,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Override the default `vinxi build` command.
+Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -301,7 +301,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `SsrWebDevConfig`
 
-Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 

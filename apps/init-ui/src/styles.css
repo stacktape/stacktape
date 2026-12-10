@@ -2583,6 +2583,17 @@
     margin-top: 10px;
   }
 
+  /* A protected stack is removed in two steps, each with its command. */
+  .w-manage-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 10px 0 0;
+    padding-left: 20px;
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
   .w-live-note {
     margin: 14px 0 0;
     color: var(--w-muted);

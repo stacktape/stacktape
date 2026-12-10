@@ -271,7 +271,7 @@ const formatUnionMemberIssue = ({
 
   if (issue.code === 'unrecognized_keys') {
     const unknownKeys = issue.keys || [];
-    const v3Hint = joinV3PropertyHints(unknownKeys);
+    const v3Hint = joinV3PropertyHints(unknownKeys, config, errorPath);
     return {
       message: `Unknown ${unknownKeys.length === 1 ? 'property' : 'properties'} ${unknownKeys
         .map(inlineCode)
@@ -283,10 +283,26 @@ const formatUnionMemberIssue = ({
   return { message: `Invalid configuration at ${inlineCode(formatZodIssuePath(errorPath))}` };
 };
 
-/** The v3 renames among unknown properties, one sentence each. */
-const joinV3PropertyHints = (keys: string[]) =>
+/** Resource properties that a v4 preview had and no release has: the resource type that had each, and what to do instead. */
+const REMOVED_PROPERTIES: Record<string, { resourceType: string; hint: string }> = {
+  autoResize: {
+    resourceType: 'relational-database',
+    hint: '`autoResize` was removed: Stacktape does not resize databases by itself. Delete it. To change the size, set `instanceSize` and run `stacktape database resize`.'
+  }
+};
+
+/** The hint for a removed property, when `path` is the `properties` of a resource of the type that had it. */
+const removedPropertyHint = (key: string, config: unknown, path: PropertyKey[]) => {
+  const removed = REMOVED_PROPERTIES[key];
+  if (!removed || path.length < 2 || path.at(-1) !== 'properties') return undefined;
+  const resource: unknown = get(config, path.slice(0, -1) as string[]);
+  return (resource as { type?: unknown } | undefined)?.type === removed.resourceType ? removed.hint : undefined;
+};
+
+/** The v3 renames and removed properties among the unknown properties at `path`, one sentence each. */
+const joinV3PropertyHints = (keys: string[], config: unknown, path: PropertyKey[]) =>
   keys
-    .map(v3PropertyHint)
+    .map((key) => removedPropertyHint(key, config, path) ?? v3PropertyHint(key))
     .filter((hint): hint is string => Boolean(hint))
     .join(' ') || undefined;
 
@@ -411,7 +427,7 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
     const formattedKeys = unknownKeys.map(inlineCode).join(', ');
     message = `Unknown ${unknownKeys.length === 1 ? 'property' : 'properties'}: ${formattedKeys}`;
 
-    hint = joinV3PropertyHints(unknownKeys);
+    hint = joinV3PropertyHints(unknownKeys, config, issue.path);
     // For single unknown property, try to suggest
     if (!hint && unknownKeys.length === 1 && 'allowedKeys' in (issue as any)) {
       const allowed = (issue as any).allowedKeys as string[];

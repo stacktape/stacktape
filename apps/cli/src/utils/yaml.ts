@@ -4,6 +4,21 @@ import yaml from 'yaml';
 // yaml.scalarOptions.str.defaultType = Type.QUOTE_SINGLE;
 
 export const parseYaml = yaml.parse;
+
+/**
+ * Parses YAML without letting the parser print anything. Its warnings and errors quote the source line, and a config
+ * can hold environment values and secrets, so neither may reach a terminal or a CI log. An invalid document throws an
+ * error that names only the position.
+ */
+export const parseYamlQuietly = (text: string): unknown => {
+  const document = yaml.parseDocument(text, { logLevel: 'silent' });
+  const [error] = document.errors;
+  if (error) {
+    const position = error.linePos?.[0];
+    throw new Error(`The YAML is not valid${position ? ` at line ${position.line}, column ${position.col}` : ''}.`);
+  }
+  return document.toJS({ maxAliasCount: 100 });
+};
 type StringifyOptions = DocumentOptions & SchemaOptions & ParseOptions & CreateNodeOptions & ToStringOptions;
 
 export const stringifyToYaml = (value: any, options?: StringifyOptions) => {

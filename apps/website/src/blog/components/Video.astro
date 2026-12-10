@@ -1,0 +1,86 @@
+---
+/**
+ * A short screen recording: muted, looping, with controls. It loads nothing until it is near the screen, plays while
+ * it is on screen, and does not start by itself for people who ask for reduced motion. Keep each file under 2 MB.
+ *
+ *   import deploy from './deploy.mp4';
+ *   import deployPoster from './deploy.png';
+ *   <Video src={deploy} poster={deployPoster} caption="A deployment from stacktape deploy to a live URL." />
+ */
+import type { ImageMetadata } from 'astro';
+import { getImage } from 'astro:assets';
+
+type Props = {
+  /** The MP4 (H.264) file, imported from the post folder. */
+  src: string;
+  /** An optional WebM version, offered first to browsers that play it. */
+  webm?: string;
+  /** The first frame as an image, imported from the post folder. Its size sets the video's size. */
+  poster: ImageMetadata;
+  caption: string;
+  /** What the recording shows, for people who cannot see it. Defaults to the caption. */
+  label?: string;
+};
+
+const { src, webm, poster, caption, label = caption } = Astro.props;
+if (!src || !poster) throw new Error('Video needs `src` (an MP4) and `poster` (an image), both imported.');
+if (!caption?.trim()) throw new Error(`Video ${src} needs a caption.`);
+const posterImage = await getImage({ src: poster, width: Math.min(poster.width, 1376), format: 'webp' });
+---
+
+<figure class="video">
+  <video
+    class="video__player"
+    data-blog-video
+    muted
+    loop
+    playsinline
+    controls
+    preload="none"
+    poster={posterImage.src}
+    width={poster.width}
+    height={poster.height}
+    aria-label={label}
+  >
+    {webm && <source src={webm} type="video/webm" />}
+    <source src={src} type="video/mp4" />
+  </video>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<script>
+  // Play each recording while it is on screen. People who ask for reduced motion start it themselves.
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const video = target as HTMLVideoElement;
+        if (isIntersecting && !reduced.matches) void video.play().catch(() => {});
+        else if (!isIntersecting) video.pause();
+      }
+    },
+    { threshold: 0.5 }
+  );
+  for (const video of document.querySelectorAll<HTMLVideoElement>('[data-blog-video]')) observer.observe(video);
+</script>
+
+<style>
+  .video {
+    margin: var(--brand-space-6) 0;
+  }
+
+  .video__player {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--brand-border);
+    background: var(--brand-inset);
+  }
+
+  figcaption {
+    margin-block-start: var(--brand-space-3);
+    color: var(--brand-subtle);
+    font-size: var(--brand-type-sm);
+    line-height: 1.5;
+  }
+</style>

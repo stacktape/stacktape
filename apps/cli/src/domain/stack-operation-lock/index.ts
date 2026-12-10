@@ -8,10 +8,10 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { ExpectedError } from '@utils/errors';
 import {
   acquireStackLock,
-  STACK_LOCK_LEASE_MS,
   STACK_LOCK_RENEW_INTERVAL_MS,
   STACK_LOCK_S3_KEY,
   StackLockLostError,
+  takeoverAfterMs,
   waitForStackLock,
   type HeldStackLock,
   type StackLockedError,
@@ -40,13 +40,22 @@ const s3Store = (bucketName: string): StackLockStore => ({
   }
 });
 
-export type StackLockOperation = 'deploy' | 'rollback' | 'delete';
+export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database resize';
 
 let heldLock: HeldStackLock | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */
 let releasedOnlyAtExit = false;
 
 /** Releases the lock this command holds, if any. For a step that needs the bucket empty before the command ends. */
+/**
+ * Renews the lock this command holds and throws when another operation took it over: a machine that was paused can
+ * come back after its lease ended. For code that changes resources under the command's lock. Nothing when no lock is
+ * held.
+ */
+export const confirmHeldStackLock = async () => {
+  await heldLock?.confirm();
+};
+
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
 };
@@ -94,7 +103,7 @@ const describeWait = ({ holder }: StackLockedError, nowMs: number) => {
   const by = holder.heldBy ? `by ${holder.heldBy}, ` : '';
   // A running holder renews every 30 seconds, so twice that without a renewal means it stopped.
   if (nowMs - holder.renewedAtMs > 2 * STACK_LOCK_RENEW_INTERVAL_MS) {
-    return `The ${operation} that holds this stack's lock (${by}invocation ${holder.invocationId}) stopped without releasing it, probably because it was killed. Its lock expires at ${utcTime(holder.renewedAtMs + STACK_LOCK_LEASE_MS)}.`;
+    return `The ${operation} that holds this stack's lock (${by}invocation ${holder.invocationId}) stopped without releasing it, probably because it was killed. Its lock expires at ${utcTime(holder.renewedAtMs + takeoverAfterMs(holder))}.`;
   }
   const since = holder.startedAtMs === undefined ? '' : `, started at ${utcTime(holder.startedAtMs)}`;
   return `Waiting for another ${operation} of this stack to finish (${by}invocation ${holder.invocationId}${since}).`;
@@ -178,7 +187,7 @@ export const holdStackLock = async ({
     // over from a stopped operation and then failed leaves it to expire too: the next command takes it over as well and
     // repairs what the stopped one left, such as an interrupted code swap.
     applicationManager.finalCleanUpHooks.push(async () => {
-      if (lock.tookOverFrom && !commandSucceeded) lock.detach();
+      if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime' && !commandSucceeded) lock.detach();
       else await lock.release();
     });
   }
@@ -208,6 +217,13 @@ export const holdStackLock = async ({
 export const takeStackLockAtStart = (operation: StackLockOperation) => async (onWaiting: (message: string) => void) => {
   const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
   if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
-  const { stackMayHaveChanged } = await holdStackLock({ bucketName, operation, onWaiting });
-  return { stackMayHaveChanged, abandon: abandonHeldStackLock };
+  try {
+    const { stackMayHaveChanged } = await holdStackLock({ bucketName, operation, onWaiting });
+    return { stackMayHaveChanged, abandon: abandonHeldStackLock };
+  } catch (error) {
+    // A delete that held the lock removed the bucket while this command waited for it. The stack is gone or going:
+    // the caller reads CloudFormation again instead of failing on the missing bucket.
+    if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
+    return { stackMayHaveChanged: true, abandon: abandonHeldStackLock };
+  }
 };

@@ -1,0 +1,107 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { PATH } from './ownership';
+
+/*
+ * One stack through three commands, as three numbered steps down a line: each command, and the one fact about it. The
+ * step the point is about carries the point's one grey label.
+ */
+const summary = `${PATH.stops.map((stop, index) => `${index + 1}. ${stop.command}: ${stop.fact.toLowerCase()}`).join('. ')}.`;
+---
+
+<article class="pt" data-home-point="p3">
+  <h3 class="home-point__title">{PATH.title}</h3>
+  <p class="home-point__line">{PATH.line}</p>
+  <figure class="pt__picture" role="img" aria-label={summary}>
+    <ol class="pt__steps">
+      {
+        PATH.stops.map((stop, index) => (
+          <li>
+            <b>{index + 1}</b>
+            <code>
+              <i>$</i>
+              {stop.command}
+            </code>
+            {stop.key ? (
+              <Label tilt={-1.2} class="pt__fact">
+                {stop.fact}
+              </Label>
+            ) : (
+              <span class="pt__fact">{stop.fact}</span>
+            )}
+          </li>
+        ))
+      }
+    </ol>
+  </figure>
+</article>
+
+<style>
+  .pt__picture {
+    margin-block-start: 1.375rem;
+  }
+
+  /* A step: its number on the line that runs down through all three, the command, and its fact under the command. */
+  .pt__steps li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr);
+    column-gap: 0.875rem;
+    padding-block-end: 1.125rem;
+  }
+
+  .pt__steps li:last-child {
+    padding-block-end: 0;
+  }
+
+  .pt__steps li:not(:last-child)::before {
+    position: absolute;
+    inset-block: 1.625rem 0;
+    inset-inline-start: calc(0.8125rem - 0.5px);
+    inline-size: 1px;
+    content: '';
+    background: rgb(255 255 255 / 12%);
+  }
+
+  .pt__steps b {
+    display: grid;
+    grid-row: 1 / span 2;
+    place-items: center;
+    align-self: start;
+    inline-size: 1.625rem;
+    block-size: 1.625rem;
+    border: 1px solid rgb(255 255 255 / 14%);
+    color: var(--own-soft);
+    font: 500 0.75rem / 1 var(--own-mono);
+  }
+
+  .pt__steps code {
+    color: var(--brand-text);
+    font: 0.875rem / 1.625rem var(--own-mono);
+    font-variant-ligatures: none;
+    white-space: nowrap;
+  }
+
+  .pt__steps code i {
+    margin-inline-end: 0.625em;
+    color: var(--own-faint);
+    font-style: normal;
+    user-select: none;
+  }
+
+  .pt__fact {
+    grid-column: 2;
+    justify-self: start;
+    color: var(--own-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .pt :global(.s1-label.pt__fact) {
+    margin-block-start: 0.1875rem;
+    margin-inline-start: -0.25rem;
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
+  }
+</style>

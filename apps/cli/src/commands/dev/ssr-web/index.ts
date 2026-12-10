@@ -13,6 +13,7 @@ import { createFrontendStatusReporter } from '../frontend-status';
 import { prepareFrontendEnvironment } from '../frontend-env';
 import { getSecretSourcedEnvNames } from '../agent-env-masking';
 import {
+  getSsrWebDefaultCommand,
   SSR_WEB_FRAMEWORK_CONFIGS,
   type SsrWebResourceType
 } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/_utils/ssr-web-shared';
@@ -73,7 +74,8 @@ export const startSsrWebDevServer = async ({
   });
 
   const devConfig = {
-    command: ssrWeb.dev?.command || frameworkConfig.defaultDevCommand,
+    command:
+      ssrWeb.dev?.command || getSsrWebDefaultCommand({ resourceType, appDirectoryPath: workingDirectory, kind: 'dev' }),
     workingDirectory: ssrWeb.appDirectory || '.',
     environment: injectedEnvironment,
     secretEnvNames: getSecretSourcedEnvNames(ssrWeb),

@@ -5,6 +5,7 @@ import type { FilteredLogEvent, InputLogEvent, OrderBy } from '@aws-sdk/client-c
 import {
   CreateLogGroupCommand,
   CreateLogStreamCommand,
+  DeleteLogGroupCommand,
   DescribeLogGroupsCommand,
   DescribeLogStreamsCommand,
   FilterLogEventsCommand,
@@ -185,6 +186,29 @@ export class AwsObservability {
       new DescribeLogGroupsCommand({ logGroupNamePrefix: logGroupName })
     );
     return logGroups.find((logGroup) => logGroup.logGroupName === logGroupName);
+  };
+
+  /** The names of every log group whose name starts with `prefix`. */
+  listLogGroupNames = async ({ prefix }: { prefix: string }) => {
+    const names: string[] = [];
+    let nextToken: string | undefined;
+    do {
+      const page = await this.#createLogsClient().send(
+        new DescribeLogGroupsCommand({ logGroupNamePrefix: prefix, nextToken })
+      );
+      for (const { logGroupName } of page.logGroups ?? []) if (logGroupName) names.push(logGroupName);
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return names;
+  };
+
+  /** Deletes a log group. Nothing happens when it does not exist. */
+  deleteLogGroup = async ({ logGroupName }: { logGroupName: string }) => {
+    try {
+      await this.#createLogsClient().send(new DeleteLogGroupCommand({ logGroupName }));
+    } catch (error) {
+      if (!(error instanceof ResourceNotFoundException)) throw error;
+    }
   };
 
   createLogGroup = async ({

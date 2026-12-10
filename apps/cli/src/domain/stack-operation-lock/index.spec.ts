@@ -34,7 +34,13 @@ beforeEach(() => {
       if ('ifNoneMatch' in condition) return object ? undefined : write(body);
       return object?.etag === condition.ifMatch ? write(body) : undefined;
     }),
-    spyOn(awsSdkManager.s3, 'getObjectIfExists').mockImplementation(async () => object)
+    // With the times S3 reports: the lock decides from them whether a lease has ended. A lock that a test wrote with a
+    // `renewedAtMs` in the past counts as last written then.
+    spyOn(awsSdkManager.s3, 'getObjectIfExists').mockImplementation(async () => {
+      if (!object) return undefined;
+      const { renewedAtMs } = JSON.parse(object.body) as { renewedAtMs?: number };
+      return { ...object, lastModifiedMs: renewedAtMs ?? Date.now(), serverNowMs: Date.now() };
+    })
   );
 });
 afterEach(() => {

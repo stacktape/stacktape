@@ -1,4 +1,5 @@
 import type { DeveloperTrustStatement } from 'src/aws/iam';
+import { type DevPublicEndpointSpec, isPublicEndpointResourceType } from '@domain-services/tunnel/dev-endpoints';
 import type { AnyCloudFormationResource } from '@stacktape/cloudformation/resource';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
@@ -21,6 +22,15 @@ import type {
   StpHelperLambdaFunction,
   StpLambdaFunction
 } from '@domain-services/config-manager/resolved-types/functions';
+import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
+import { withBundledDurableSdk } from '@domain-services/config-manager/utils/durable-workflows';
+import {
+  buildStageSettings,
+  getEnabledStacktapeFeatures,
+  getInternalWorkflowFunctions,
+  getStageCheckFunction
+} from '@domain-services/stacktape-features/stack-additions';
+import { getStageWakerFunction } from '@domain-services/stacktape-features/stage-waker';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -74,10 +84,13 @@ import { getAuthoredOverrides } from './normalized-resource';
 import { getAlarmsToBeAppliedToResource, isGlobalAlarmEligibleForStack } from './utils/alarms';
 import { DEFAULT_TEST_LISTENER_PORT } from './utils/application-load-balancers';
 import { normalizeCustomDomains } from './utils/custom-domains';
+import { resolveDatabaseDeletionProtection } from './utils/database-deletion-protection';
 import { cdnNeedsOriginRequestLambda } from './utils/cdn';
 import { buildConvexNestedResources, getConvexSecretName } from './utils/convex';
 import { getStacktapeOriginRequestLambdaIamStatement } from './utils/iam';
 import { resolveReleaseCommand } from './utils/release-commands';
+import { applyPreviewDefaults, type PreviewDefaults } from './utils/preview-defaults';
+import { type SleepOffForProduction, turnOffSleepOnProduction } from './utils/production-sleep';
 import { RELEASE_IMAGE_CONTAINER_NAME } from '@stacktape/naming/workload-names';
 
 /** The last part of the name of the task that runs the release command of a function or a server-rendered site. */
@@ -180,6 +193,8 @@ export class ConfigManager {
   #securityScanning: SecurityScanningContext = {};
   #consoleStageType: ConfigManagerInitContext['consoleStageType'];
   #consoleConnected = true;
+  #previewDefaults: PreviewDefaults | undefined;
+  #sleepOffForProduction: SleepOffForProduction | undefined;
   #discoveredConfig: DiscoveredConfig | undefined;
   #cliRemoteResourceNames: readonly string[] = [];
   #devAutoRemoteResourceNames: readonly string[] = [];
@@ -192,6 +207,7 @@ export class ConfigManager {
   #ssmParamsReportedMissing = new Set<string>();
   #devNetworkPlacement: DevNetworkPlacement | undefined;
   #devTrustStatement: DeveloperTrustStatement | undefined;
+  #devPublicEndpoints: ReadonlyMap<string, DevPublicEndpointSpec> = new Map();
 
   private get stackContext(): StackContext {
     if (!this.#stackContext) {
@@ -289,6 +305,21 @@ export class ConfigManager {
       candidate.rawConfig = candidate.configResolver.rawConfig;
       const endValidate = startTiming('config:validate');
       await validateConfigStructure({ config: candidate.config, configPath });
+      candidate.#sleepOffForProduction = turnOffSleepOnProduction({
+        configManager: candidate,
+        rawConfig: candidate.rawConfig,
+        stack: context.stack,
+        consoleStageType: context.consoleStageType?.()
+      });
+      if (context.preview) {
+        candidate.#previewDefaults = applyPreviewDefaults({
+          context: context.preview,
+          configManager: candidate,
+          rawConfig: candidate.rawConfig,
+          stack: context.stack,
+          consoleStageType: context.consoleStageType?.()
+        });
+      }
       runInitialValidations({ configManager: candidate, stackContext: candidate.stackContext });
       if (!candidate.#consoleConnected) {
         const consoleOnlyFeatures = findConsoleOnlyFeatures(candidate);
@@ -334,6 +365,8 @@ export class ConfigManager {
     this.#securityScanning = candidate.#securityScanning;
     this.#consoleConnected = candidate.#consoleConnected;
     this.#cliRemoteResourceNames = candidate.#cliRemoteResourceNames;
+    this.#previewDefaults = candidate.#previewDefaults;
+    this.#sleepOffForProduction = candidate.#sleepOffForProduction;
   };
 
   /**
@@ -342,6 +375,16 @@ export class ConfigManager {
    */
   get consoleConnected() {
     return this.#consoleConnected;
+  }
+
+  /** What a preview deploy added to the configuration; `undefined` when the command is not a preview deploy. */
+  get previewDefaults() {
+    return this.#previewDefaults;
+  }
+
+  /** The config's `sleep`, left out because the stage counts as production; `undefined` when nothing was left out. */
+  get sleepOffForProduction() {
+    return this.#sleepOffForProduction;
   }
 
   reset = () => {
@@ -359,6 +402,8 @@ export class ConfigManager {
     this.#helperLambdaDetails = undefined;
     this.#securityScanning = {};
     this.#consoleConnected = true;
+    this.#previewDefaults = undefined;
+    this.#sleepOffForProduction = undefined;
     this.#cliRemoteResourceNames = [];
     this.#devAutoRemoteResourceNames = [];
     this.#devSkippedFunctionNames = new Set();
@@ -366,6 +411,7 @@ export class ConfigManager {
     this.#ssmParamsReportedMissing = new Set();
     this.#devNetworkPlacement = undefined;
     this.#devTrustStatement = undefined;
+    this.#devPublicEndpoints = new Map();
     this.#discoveredConfig = undefined;
   };
 
@@ -409,6 +455,35 @@ export class ConfigManager {
    */
   setDevTrustStatement = (statement: DeveloperTrustStatement | undefined) => {
     this.#devTrustStatement = statement;
+  };
+
+  /**
+   * Set by `stacktape dev` before it synthesizes the dev stack: the local resources that have a public endpoint in the
+   * dev stack, those the deployed stack has and those this session makes public. References from the dev stack to their
+   * public address resolve to the endpoint (see `getDevPublicEndpointParamIntrinsic`), whose transport decides the
+   * address.
+   */
+  setDevPublicEndpoints = (endpoints: ReadonlyMap<string, DevPublicEndpointSpec>) => {
+    this.#devPublicEndpoints = new Map(endpoints);
+  };
+
+  get devPublicEndpoints(): ReadonlyMap<string, DevPublicEndpointSpec> {
+    return this.#stackContext?.command === 'dev' ? this.#devPublicEndpoints : new Map();
+  }
+
+  /** The transport of the public endpoint of `name`; only for a name `isDevPublicEndpoint` accepts. */
+  getDevPublicEndpointTransport = (name: string) => this.devPublicEndpoints.get(name)?.transport ?? 'serverless';
+
+  /**
+   * Whether references from the dev stack to `name` mean its public endpoint: it has one, and it is still a resource
+   * that can have one. An endpoint stays until the stage is deleted, so a resource whose name another type took since
+   * (a bucket `files` that replaced a web service `files`) keeps its own references.
+   */
+  isDevPublicEndpoint = (name: string) => {
+    if (!this.devPublicEndpoints.has(name)) return false;
+    const resourceType = (this.findResourceInConfig({ nameChain: name }).resource as { type?: string } | undefined)
+      ?.type;
+    return Boolean(resourceType && isPublicEndpointResourceType(resourceType));
   };
 
   validateGuardrails = ({ hasConfig }: { hasConfig: boolean }) =>
@@ -606,6 +681,55 @@ export class ConfigManager {
     });
   }
 
+  /**
+   * Durable workflows: Lambda functions with `DurableConfig`. Each one always has the version publisher and the
+   * `stp-live` alias, because AWS refuses unqualified invocations of a durable function and pins each run to the
+   * version that started it.
+   */
+  get durableWorkflows(): StpDurableWorkflow[] {
+    const isDevStack = this.#stackContext?.command === 'dev';
+    return this.getResourcesFromConfig('durable-workflow').map(
+      ({ name, packaging: authoredPackaging, runTimeout, historyRetentionDays, ...definition }) => {
+        const configuredPackaging = withBundledDurableSdk(authoredPackaging);
+        const packaging = isDevStack ? withSourceMapsInPackage(configuredPackaging) : configuredPackaging;
+        return {
+          ...definition,
+          name,
+          type: 'durable-workflow',
+          packaging,
+          artifactName: name,
+          handler: getLambdaHandler({
+            name,
+            packaging,
+            workingDir: this.stackContext.workingDir,
+            runtime: definition.runtime
+          }),
+          resourceName: awsResourceNames.lambda(name, this.stackContext.stackName),
+          cfLogicalName: cfLogicalNames.lambda(name),
+          aliasLogicalName: cfLogicalNames.lambdaStpAlias(name),
+          runTimeout,
+          historyRetentionDays,
+          events: definition.events || [],
+          configParentResourceType: 'durable-workflow'
+        };
+      }
+    );
+  }
+
+  /**
+   * Each durable workflow as the Lambda function it compiles to, for everything that treats it like a function:
+   * packaging, events, fast deployment and the function resolver. `durableConfig` marks it as a workflow there.
+   */
+  get durableWorkflowFunctions(): StpLambdaFunction[] {
+    return this.durableWorkflows.map(
+      ({ type: _type, runTimeout, historyRetentionDays, ...workflow }): StpLambdaFunction => ({
+        ...workflow,
+        type: 'function',
+        durableConfig: { runTimeout, historyRetentionDays }
+      })
+    );
+  }
+
   get containerWorkloads() {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
@@ -730,7 +854,17 @@ export class ConfigManager {
   }
 
   get databases() {
-    const topLevel = this.getResourcesFromConfig('relational-database');
+    const topLevel = this.getResourcesFromConfig('relational-database').map((database) => ({
+      ...database,
+      // As written in the config, for `mayRemoveDatabaseProtection`.
+      deletionProtectionSetting: database.deletionProtection,
+      deletionProtection: resolveDatabaseDeletionProtection({
+        deletionProtection: database.deletionProtection,
+        stageName: this.stackContext.stage,
+        explicitStageType: this.stackConfig.stageType,
+        consoleStageType: this.consoleStageType
+      })
+    }));
     const fromConvex = this.convexes.map((c) => c._nestedResources.database).filter(Boolean);
     return [...topLevel, ...fromConvex];
   }
@@ -1072,6 +1206,7 @@ export class ConfigManager {
     const used = new Set<string>();
     [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources }) => _nestedResources.scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources }) => _nestedResources.backingFunction)
     ].forEach((lambda) =>
@@ -2016,9 +2151,71 @@ export class ConfigManager {
     ];
   }
 
+  /**
+   * The features that act inside this stack (sleep and spend protection) with their settings.
+   * Empty for a stack that uses none: such a stack gets nothing from the getters below.
+   */
+  get stacktapeFeatures() {
+    return getEnabledStacktapeFeatures(this.#featureContext);
+  }
+
+  get #featureContext() {
+    return { config: this as ConfigManager, stack: this.stackContext };
+  }
+
+  /** The stage's settings record for those features, or `undefined` without any. Written to the deployment bucket. */
+  get stageSettings() {
+    return buildStageSettings(this.#featureContext, this.stacktapeFeatures);
+  }
+
+  /**
+   * The durable workflows Stacktape adds for those features. Kept apart from `durableWorkflows`, which is the user's:
+   * these are prebuilt, so they go to function synthesis and artifact upload, and stay out of builds and hot swap.
+   */
+  get internalWorkflowFunctions(): StpHelperLambdaFunction[] {
+    const features = this.stacktapeFeatures;
+    return getInternalWorkflowFunctions(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails
+    );
+  }
+
+  get stageCheckFunction(): StpHelperLambdaFunction | undefined {
+    const features = this.stacktapeFeatures;
+    return getStageCheckFunction(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails
+    );
+  }
+
+  /** `sleep.whenIdle`: the function a sleeping stage's routes lead to. Absent without `whenIdle`. */
+  get stageWakerFunction(): StpHelperLambdaFunction | undefined {
+    const features = this.stacktapeFeatures;
+    return getStageWakerFunction(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails,
+      this.internalWorkflowFunctions
+    );
+  }
+
   get helperLambdas(): StpHelperLambdaFunction[] {
     const res = [];
     res.push(this.stacktapeServiceLambdaProps);
+    res.push(...this.internalWorkflowFunctions);
+    const stageCheck = this.stageCheckFunction;
+    if (stageCheck) {
+      res.push(stageCheck);
+    }
+    const stageWaker = this.stageWakerFunction;
+    if (stageWaker) {
+      res.push(stageWaker);
+    }
     if (this.batchJobs.length) {
       res.push(this.batchJobs[0]._nestedResources.triggerFunction);
     }
@@ -2108,6 +2305,14 @@ export class ConfigManager {
     return [...this.allAlarms, ...this.syntheticTests].flatMap(
       ({ notificationChannels }) => notificationChannels || []
     );
+  }
+
+  /**
+   * The stack sleeps and has alarms: its service Lambda reads the state record before it sends an alarm, and sends
+   * nothing while the stage sleeps (`alarm-notifications/stage-sleep.ts`).
+   */
+  get alarmsQuietWhileAsleep() {
+    return Boolean(this.stackConfig.sleep) && this.deploymentContext.command !== 'dev' && this.allAlarms.length > 0;
   }
 
   get hasInlineAlarmNotificationChannels() {
@@ -2402,6 +2607,7 @@ export class ConfigManager {
   get allConfigResources(): StpResource[] {
     return [
       ...this.functions,
+      ...this.durableWorkflows,
       ...this.containerWorkloads,
       ...this.batchJobs,
       ...this.buckets,
@@ -2490,10 +2696,10 @@ export class ConfigManager {
     ];
   }
 
-  /** A dev stack's function that runs in the shared dev network instead of a VPC of the stack. */
+  /** A dev stack's function or durable workflow that runs in the shared dev network instead of a VPC of the stack. */
   isInDevNetwork = (lambda: Pick<StpLambdaFunction, 'name' | 'configParentResourceType'>) =>
     this.#stackContext?.command === 'dev' &&
-    lambda.configParentResourceType === 'function' &&
+    (lambda.configParentResourceType === 'function' || lambda.configParentResourceType === 'durable-workflow') &&
     Boolean(this.#devNetworkPlacement?.functions[lambda.name]);
 
   /** Whether a dev stack runs its batch jobs' compute environments in the shared dev network (see `getDevNetworkDemand`). */
@@ -2657,7 +2863,8 @@ export class ConfigManager {
       globallyUniqueStackHash: this.globallyUniqueStackHash,
       stackName: this.stackContext.stackName,
       stage: this.stackContext.stage,
-      consoleConnected: this.#consoleConnected
+      consoleConnected: this.#consoleConnected,
+      alarmsQuietWhileAsleep: this.alarmsQuietWhileAsleep
     });
   }
 
@@ -2776,6 +2983,8 @@ export class ConfigManager {
   get sharedGlobalNestedResources() {
     return {
       stacktapeServiceLambda: this.stacktapeServiceLambdaProps,
+      stageCheck: this.stageCheckFunction,
+      stageWaker: this.stageWakerFunction,
       cdnOriginRequestLambda: this.configNeedsStacktapeOriginRequestLambda
         ? this.stacktapeOriginRequestLambdaProps
         : undefined,
@@ -2845,7 +3054,11 @@ export class ConfigManager {
   }
 
   get allS3Events() {
-    return [...this.functions, ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)]
+    return [
+      ...this.functions,
+      ...this.durableWorkflowFunctions,
+      ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)
+    ]
       .map((lambdaResource) =>
         (lambdaResource.events || [])
           .filter((event: S3Integration) => event.type === 's3')
@@ -2929,6 +3142,7 @@ export class ConfigManager {
   get allUserCodeLambdas() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.edgeLambdaFunctions
@@ -2965,6 +3179,7 @@ export class ConfigManager {
   get allLambdasEligibleForHotswap() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.allNextjsLambdaFunctions.filter(({ type }) => type === 'function'),
@@ -2993,6 +3208,7 @@ export class ConfigManager {
   get allLambdasTriggerableUsingEvents() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction),
       this.stacktapeServiceLambdaProps
     ];

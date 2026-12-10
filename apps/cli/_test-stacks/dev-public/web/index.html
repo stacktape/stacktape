@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>dev --public</title>
+  </head>
+  <body>
+    <p id="answer">Calling the API…</p>
+    <script>
+      fetch('__API_URL__/from-page')
+        .then((response) => response.json())
+        .then((body) => (document.getElementById('answer').textContent = JSON.stringify(body)))
+        .catch((error) => (document.getElementById('answer').textContent = String(error)));
+    </script>
+  </body>
+</html>

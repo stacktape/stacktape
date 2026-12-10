@@ -1,0 +1,139 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { REQUESTS } from './help';
+
+/*
+ * The roadmap as a short queue. The customer's request stands in its first place, on the card's surface, with where it
+ * was asked and the point's one grey label for its state. The places behind it are dim outlines. The line under the
+ * queue names what works before an option exists.
+ */
+const { request, meanwhile } = REQUESTS;
+const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${request.state}. Behind it: ${REQUESTS.queued.join(', ')}.`;
+---
+
+<article class="rq" data-home-point="p2">
+  <h3 class="home-point__title">{REQUESTS.title}</h3>
+  <p class="home-point__line">{REQUESTS.line}</p>
+  <figure class="rq__picture">
+    <p class="rq__label">{REQUESTS.label}</p>
+    <ol class="rq__queue" role="img" aria-label={summary}>
+      <li class="rq__first">
+        <i>1</i>
+        <p>
+          <b>{request.title}</b>
+          <span>{request.from}</span>
+        </p>
+        <Label tilt={-1.4} class="rq__state">{request.state}</Label>
+      </li>
+      {
+        REQUESTS.queued.map((item, index) => (
+          <li>
+            <i>{index + 2}</i>
+            <p>{item}</p>
+          </li>
+        ))
+      }
+    </ol>
+    <figcaption class="rq__meanwhile">
+      {meanwhile.before}{' '}
+      <a href={meanwhile.href}><code>{meanwhile.code}</code></a>{' '}
+      {meanwhile.after}
+    </figcaption>
+  </figure>
+</article>
+
+<style>
+  .rq__picture {
+    margin-block-start: 1.25rem;
+  }
+
+  .rq__label {
+    margin-block-end: 0.4375rem;
+    color: var(--hlp-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .rq__queue {
+    display: grid;
+    gap: 0.3125rem;
+  }
+
+  /* A place in the queue: its number, then what stands in it. Every place but the first is a dim outline. */
+  .rq__queue li {
+    display: grid;
+    grid-template-columns: 1.125rem minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.625rem;
+    padding: 0.4375rem 0.875rem;
+    border: 1px dashed rgb(255 255 255 / 8%);
+    color: var(--hlp-faint);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  .rq__queue i {
+    font: 0.75rem var(--hlp-mono);
+    font-style: normal;
+  }
+
+  /* The first place: a part of the page's card surface, with the request's state stuck past its edge. */
+  .rq__queue .rq__first {
+    padding-block: 0.6875rem;
+    border: 1px solid var(--hlp-card-border);
+    background: var(--hlp-card);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%);
+  }
+
+  .rq__first i {
+    color: var(--hlp-soft);
+  }
+
+  .rq__first p {
+    display: grid;
+    gap: 0.0625rem;
+  }
+
+  .rq__first b {
+    color: var(--brand-text);
+    font: 600 0.9375rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.01em;
+  }
+
+  .rq__first span {
+    color: var(--hlp-quiet);
+    font-size: 0.75rem;
+  }
+
+  .rq :global(.rq__state) {
+    margin-inline-end: -1.375rem;
+    font-size: 0.8125rem;
+    transform-origin: 100% 50%;
+  }
+
+  .rq__meanwhile {
+    margin-block-start: 0.875rem;
+    color: var(--hlp-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .rq__meanwhile a {
+    color: var(--hlp-soft);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand-text), transparent 62%);
+    text-underline-offset: 0.2em;
+  }
+
+  .rq__meanwhile a:hover {
+    color: var(--brand-text);
+    text-decoration-color: currentcolor;
+  }
+
+  .rq__meanwhile code {
+    font: 0.8125rem var(--hlp-mono);
+  }
+</style>

@@ -37,7 +37,12 @@ export const SHARED_NETWORK_OWNERSHIP_KEY = 'default';
  * and RDS place resources in them, so existing subnets, route tables and exports never change.
  */
 export const SHARED_NETWORK_CONTRACT_VERSION = 3;
-export const SHARED_NAT_CONTRACT_VERSION = 1;
+/**
+ * Version 1: the NAT instance. Version 2 changes only its boot script (a swap file, so a t4g.nano can install
+ * nftables). A version 1 stack is upgraded with `upgradeSharedNatTemplate`, never to the template of this version: older
+ * NAT stacks use AWS::IAM::InstanceProfile and keep it.
+ */
+export const SHARED_NAT_CONTRACT_VERSION = 2;
 
 /** The dev network uses 10.230.0.0/16 and stage VPCs 172.16.0.0/16; none overlap, so they can be peered later. */
 export const SHARED_NETWORK_CIDR = '10.231.0.0/16';
@@ -679,4 +684,23 @@ export const buildSharedNatTemplate = ({ region }: { region: string }): CloudFor
       NatId: { Value: ref('NetworkInterface'), Export: { Name: getSharedNetworkExportName('nat') } }
     }
   } as CloudFormationTemplate;
+};
+
+/**
+ * The update of a deployed shared NAT stack to this version: its own template with the current boot script and contract
+ * version, and nothing else changed. The new launch template version makes the Auto Scaling group replace the instance
+ * (terminate, launch, wait for its signal); the stages that use it have no outbound internet until the new one is ready.
+ */
+export const upgradeSharedNatTemplate = (
+  deployed: CloudFormationTemplate,
+  current: CloudFormationTemplate
+): CloudFormationTemplate => {
+  const upgraded = structuredClone(deployed);
+  const userDataOf = (template: CloudFormationTemplate) =>
+    (template.Resources?.LaunchTemplate as { Properties?: { LaunchTemplateData?: { UserData?: unknown } } } | undefined)
+      ?.Properties?.LaunchTemplateData;
+  const deployedData = userDataOf(upgraded);
+  if (deployedData) deployedData.UserData = userDataOf(current)?.UserData;
+  upgraded.Outputs = { ...upgraded.Outputs, ContractVersion: { Value: `${SHARED_NAT_CONTRACT_VERSION}` } };
+  return upgraded;
 };

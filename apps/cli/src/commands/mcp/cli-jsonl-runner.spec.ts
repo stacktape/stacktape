@@ -134,6 +134,11 @@ describe('MCP Stacktape agent subprocess runner', () => {
       'cursor',
       'vscode'
     ]);
+
+    // `websockets: false` moves a public URL back to a function URL; leaving the flag out keeps its kind.
+    const backToFunctionUrl = await parse('dev', { stage: 'dev', public: ['web'], websockets: false });
+    expect(backToFunctionUrl.options.websockets).toBe(false);
+    expect((await parse('dev', { stage: 'dev', public: ['web'] })).options.websockets).toBeUndefined();
   });
 
   test('passes a value that starts with a dash as the value, not as a flag', async () => {

@@ -25,7 +25,7 @@ import {
   readBaselineTemplate
 } from './baseline-identity';
 import { computeOfflineChangePlan, statefulCloudformationTypes } from './change-plan-check';
-import { expectedV3UpgradeChanges } from './expected-v3-upgrade-changes';
+import { expectedV3StatefulUpdates, expectedV3UpgradeChanges } from './expected-v3-upgrade-changes';
 
 const updateV4Baselines = process.env.STACKTAPE_DATA_SAFETY_UPDATE_V4_BASELINES === '1';
 const templateOutputDirectory = process.env.STACKTAPE_DATA_SAFETY_TEMPLATE_OUTPUT_DIR;
@@ -93,9 +93,21 @@ describe('data safety: updates and the v3 upgrade keep stateful resources', asyn
           identity: baselineIdentity
         });
 
-        // The stateful resources of the v3 stack must all survive with their logical IDs and physical names.
+        // The stateful resources of the v3 stack must all survive with their logical IDs and physical names. The only
+        // changes allowed on them are the listed in-place updates.
         expect(result.plan.safety.protectedResourceChanges).toEqual([]);
-        expect(describeDrift(result.statefulDrift)).toEqual([]);
+        const inPlace = expectedV3StatefulUpdates[caseName] ?? {};
+        const isExpectedInPlaceUpdate = ({ logicalId, problem, detail }: (typeof result.statefulDrift)[number]) =>
+          problem === 'may-replace' &&
+          !!inPlace[logicalId] &&
+          (detail ?? '').split(', ').every((property) => inPlace[logicalId].includes(property));
+        expect(describeDrift(result.statefulDrift.filter((drift) => !isExpectedInPlaceUpdate(drift)))).toEqual([]);
+        expect(
+          Object.keys(inPlace).filter(
+            (logicalId) =>
+              !result.statefulDrift.some((drift) => drift.logicalId === logicalId && isExpectedInPlaceUpdate(drift))
+          )
+        ).toEqual([]);
         const baselineStateful = Object.entries(baseline.Resources)
           .filter(([, resource]) => (statefulCloudformationTypes as readonly string[]).includes(resource.Type))
           .map(([logicalId]) => logicalId)
@@ -110,7 +122,8 @@ describe('data safety: updates and the v3 upgrade keep stateful resources', asyn
         const expected = expectedV3UpgradeChanges[caseName] ?? {};
         const unexpected = result.replacedOrRemoved.filter(
           ({ logicalId, impact }) =>
-            !(expected[logicalId] && (impact === ResourceImpact.MAY_REPLACE || expected[logicalId] === impact))
+            !(expected[logicalId] && (impact === ResourceImpact.MAY_REPLACE || expected[logicalId] === impact)) &&
+            !(inPlace[logicalId] && impact === ResourceImpact.MAY_REPLACE)
         );
         expect(unexpected).toEqual([]);
         const stale = Object.keys(expected).filter(

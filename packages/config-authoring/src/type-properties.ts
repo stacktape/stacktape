@@ -298,6 +298,8 @@ export const {
   RelationalDatabaseConnectionCountTrigger,
   SqsQueueReceivedMessagesCountTrigger,
   SqsQueueNotEmptyTrigger,
+  DurableWorkflowFailedRunsTrigger,
+  DurableWorkflowTimedOutRunsTrigger,
   LambdaErrorRateTrigger,
   LambdaDurationTrigger
 } = TYPE_PROPERTIES_CLASSES;

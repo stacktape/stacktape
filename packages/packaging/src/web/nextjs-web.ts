@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { dirExists, isFileAccessible } from '../fs/files';
 import { hostBuildEnvironment } from '../runtime-helpers';
 import { EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER } from './constants';
+import { getPassthroughWrapperSource } from './ssr-web-shared';
 import { copy, emptyDir, move, outputFile, readJson, readdir, remove, writeFile } from 'fs-extra';
 import kleur from 'kleur';
 import { buildUsingCustomArtifact } from '../artifact/custom-artifact';
@@ -395,6 +396,11 @@ const moveAssetsForUpload = async ({ distFolderPath }: { distFolderPath: string 
   ]);
 };
 
+/**
+ * Writes the handlers of the server and image functions. A regional function checks that each request came through
+ * the CDN before OpenNext handles it; the server wrapper of a streaming site streams too. The edge server function,
+ * which has no function URL, gets the stack's environment variables injected instead.
+ */
 const createServerWrapper = async ({
   distFolderPath,
   resource
@@ -402,19 +408,21 @@ const createServerWrapper = async ({
   distFolderPath: string;
   resource: PackagedNextjsWeb;
 }) => {
-  const newIndexFilePath = join(distFolderPath, 'server-functions', 'default', 'index-wrap.mjs');
-  const newIndexFileContent = `${
-    resource._nestedResources.serverEdgeFunction
-      ? `process.env = { ...process.env, ...${EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER} };`
-      : ''
-  }
+  const serverWrapperPath = join(distFolderPath, 'server-functions', 'default', 'index-wrap.mjs');
+  const serverWrapper = resource._nestedResources.serverEdgeFunction
+    ? `process.env = { ...process.env, ...${EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER} };
 
 export const handler = async (event, context) => {
   const { handler: rawHandler} = await import("./index.mjs");
   return rawHandler(event, context);
 };
-`;
-  return writeFile(newIndexFilePath, newIndexFileContent);
+`
+    : getPassthroughWrapperSource({ handlerFileName: 'index.mjs', streaming: Boolean(resource.streamingEnabled) });
+  await writeFile(serverWrapperPath, serverWrapper);
+  await writeFile(
+    join(distFolderPath, 'image-optimization-function', 'index-wrap.mjs'),
+    getPassthroughWrapperSource({ handlerFileName: 'index.mjs' })
+  );
 };
 
 const createDynamoInsertWrapper = async ({ distFolderPath }: { distFolderPath: string }) => {

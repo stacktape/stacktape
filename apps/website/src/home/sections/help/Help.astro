@@ -1,0 +1,114 @@
+---
+import Label from '../infrastructure/Label.astro';
+import '../scale.css';
+import '../section.css';
+import Requests from './Requests.astro';
+import Thread from './Thread.astro';
+import { HEADLINE, OPENER, PLANS_NOTE } from './help';
+
+/*
+ * The home page's support section, in the language of the label hero: a quiet dark page and dark surfaces. The logo's
+ * teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale (`../scale.css`).
+ * Every word and number is in `help.ts`.
+ *
+ * Two points side by side, each with a picture of its own kind: a question and its answer in a shared Slack channel
+ * (the lead), and the roadmap as a queue with the customer's request at its front. The time between the question and
+ * the answer is the one bright thing in the section.
+ */
+---
+
+<section class="hlp home-section" id="help" aria-labelledby="hlp-title">
+  <div class="hlp__frame">
+    <header class="hlp__head">
+      <h2 id="hlp-title" class="hlp__title">
+        {HEADLINE.plain}
+        <Label tone="teal" tilt={-1.4} class="hlp__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="hlp__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <div class="hlp__body">
+      <Thread />
+      <Requests />
+    </div>
+    <p class="hlp__note">{PLANS_NOTE}</p>
+  </div>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  .hlp {
+    --hlp-gutter: var(--home-gutter);
+    --hlp-font: var(--home-font);
+    --hlp-mono: var(--home-mono);
+    --hlp-soft: var(--home-soft);
+    --hlp-quiet: var(--home-quiet);
+    --hlp-faint: var(--home-faint);
+    --hlp-line: var(--home-line);
+    --hlp-card: var(--home-card);
+    --hlp-card-border: var(--home-card-border);
+    --hlp-card-shadow: var(--home-card-shadow);
+    --hlp-well: var(--home-well);
+    border-block-start: 1px solid var(--hlp-line);
+  }
+</style>
+
+<style>
+  .hlp__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--hlp-gutter));
+    margin-inline: auto;
+    padding-block: var(--home-section-pad);
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
+  .hlp__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .hlp :global(.hlp__claim) {
+    margin-inline: 0.1em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .hlp__opener {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--hlp-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .hlp__opener span {
+    color: var(--brand-text);
+  }
+
+  .hlp__head {
+    margin-block-end: var(--home-head-gap);
+  }
+
+  /* The two points side by side, the lead the wider one. */
+  .hlp__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    column-gap: clamp(2.5rem, 5cqi, 5rem);
+  }
+
+  .hlp__note {
+    margin-block-start: 1.5rem;
+    color: var(--hlp-faint);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  @container (max-width: 66rem) {
+    .hlp__body {
+      grid-template-columns: minmax(0, 40rem);
+      row-gap: var(--home-point-gap);
+    }
+  }
+</style>

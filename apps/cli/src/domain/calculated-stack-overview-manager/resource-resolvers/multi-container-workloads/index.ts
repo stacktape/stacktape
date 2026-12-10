@@ -48,12 +48,14 @@ import {
   getEcsDisableManagedTerminationProtectionCustomResource,
   getEcsEc2CapacityProvider,
   getEcsEc2CapacityProviderAssociation,
+  getEcsFargateCapacityProviderAssociation,
   getEcsEc2ForceDeleteAsgCustomResource,
   getEcsEc2InstanceLaunchTemplate,
   getEcsEc2InstanceRole,
   getEcsExecutionRole,
   getEcsLogGroup,
   getEcsService,
+  getFargateCapacityProviderStrategy,
   getEcsServiceSecurityGroup,
   getEcsTaskDefinition,
   getEcsTaskRole,
@@ -433,6 +435,13 @@ export const resolveContainerWorkload = ({ definition }: { definition: StpContai
     resource: getEcsCluster({ workload: definition }),
     nameChain
   });
+  if (getFargateCapacityProviderStrategy(definition)) {
+    calculatedStackOverviewManager.addCfChildResource({
+      cfLogicalName: cfLogicalNames.ecsFargateCapacityProviderAssociation(definition.name),
+      resource: getEcsFargateCapacityProviderAssociation({ workload: definition }),
+      nameChain
+    });
+  }
   calculatedStackOverviewManager.addCfChildResource({
     cfLogicalName: cfLogicalNames.workloadSecurityGroup(definition.name),
     resource: getEcsServiceSecurityGroup({

@@ -1,0 +1,230 @@
+---
+import { TOOLS } from './agents';
+import Command from './Command.astro';
+
+/*
+ * The section's lead, on the hero's card: what an agent loads from a typical cloud MCP server and from Stacktape's.
+ * The other server is a crowd of tools without names, sunk into the card and dim: no comparison has been measured, so
+ * the picture gives it no numbers. Ours is six tools, each with its name and what it is for. The six names are the
+ * brightest thing in the section.
+ */
+
+/** Widths of the nameless tools, in rem: the same crowd on every build. */
+const CROWD = Array.from({ length: 40 }, (_, index) => 2.25 + ((index * 37 + 11) % 9) * 0.4375);
+const summary = `${TOOLS.other.name}: ${TOOLS.other.sum.join(', ').toLowerCase()}. ${TOOLS.ours.name}: ${TOOLS.tools
+  .map(({ name, does }) => `${TOOLS.prefix}${name} ${does}`)
+  .join(', ')}. ${TOOLS.ours.sum.join('. ')}.`;
+---
+
+<article class="tl" data-home-point="p1">
+  <div class="tl__words">
+    <h3 class="home-point__title">{TOOLS.title}</h3>
+    <p class="home-point__line">{TOOLS.line}</p>
+    <div class="tl__setup"><Command /></div>
+  </div>
+  <figure class="tl__card">
+    <div class="tl__sides" role="img" aria-label={summary}>
+      <div class="tl__side tl__side--other">
+        <p class="tl__who">{TOOLS.other.name}</p>
+        <div class="tl__crowd">{CROWD.map((width) => <i style={`inline-size: ${width}rem`} />)}</div>
+        <p class="tl__sum">{TOOLS.other.sum.map((part) => <span>{part}</span>)}</p>
+      </div>
+      <div class="tl__side tl__side--ours">
+        <p class="tl__who">
+          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
+          {TOOLS.ours.name}
+        </p>
+        <ul class="tl__tools">
+          {
+            TOOLS.tools.map((tool) => (
+              <li>
+                <code>
+                  <i>{TOOLS.prefix}</i>
+                  {tool.name}
+                </code>
+                <span>{tool.does}</span>
+              </li>
+            ))
+          }
+        </ul>
+        <p class="tl__sum">{TOOLS.ours.sum.map((part) => <span>{part}</span>)}</p>
+      </div>
+    </div>
+  </figure>
+</article>
+
+<style>
+  /* The words beside the card, at its middle. */
+  .tl {
+    display: grid;
+    grid-template-columns: minmax(0, 0.52fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .tl__setup {
+    margin-block-start: 1.375rem;
+  }
+
+  /* The hero's start card. */
+  .tl__card {
+    container-type: inline-size;
+    min-inline-size: 0;
+    border: 1px solid var(--ag-card-border);
+    background: var(--ag-card);
+    box-shadow: var(--ag-card-shadow);
+  }
+
+  /* Two servers side by side, their rows level: whose it is, its tools, and what they come to. */
+  .tl__sides {
+    --tl-pad: clamp(1rem, 3.4cqi, 1.5rem);
+    display: grid;
+    grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .tl__side {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    row-gap: 0.875rem;
+    padding: var(--tl-pad);
+  }
+
+  /* The other server: sunk into the card, and nothing in it is named. */
+  .tl__side--other {
+    border-inline-end: 1px solid var(--ag-line);
+    background: var(--ag-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  }
+
+  .tl__who {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ag-quiet);
+    font: 600 0.875rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.012em;
+  }
+
+  .tl__side--ours .tl__who {
+    color: var(--brand-text);
+  }
+
+  .tl__who img {
+    flex: none;
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+  }
+
+  /* Tools without names: flat grey chips, more of them than the room shows. */
+  .tl__crowd {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0.3125rem;
+    block-size: 0;
+    min-block-size: 100%;
+    overflow: hidden;
+    mask-image: linear-gradient(180deg, #000 55%, transparent);
+  }
+
+  .tl__crowd i {
+    flex: none;
+    block-size: 1.125rem;
+    background: rgb(255 255 255 / 6.5%);
+  }
+
+  /* What a side comes to, in quiet words under it. */
+  .tl__sum {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    color: var(--ag-faint);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .tl__side--ours .tl__sum {
+    color: var(--ag-quiet);
+  }
+
+  .tl__sum span + span::before {
+    margin-inline-end: 0.5rem;
+    content: '·';
+  }
+
+  /* The six: each tool's name in the mono face, bright, and what the tool is for. */
+  .tl__tools {
+    display: grid;
+    align-content: start;
+    gap: 0.4375rem;
+  }
+
+  .tl__tools li {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 0.75rem;
+    color: var(--ag-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .tl__tools code {
+    color: var(--brand-text);
+    font: 600 1rem / 1.4 var(--ag-mono);
+    font-variant-ligatures: none;
+    white-space: nowrap;
+  }
+
+  .tl__tools i {
+    color: var(--ag-faint);
+    font-style: normal;
+    font-weight: 400;
+  }
+
+  /* The words over the card. */
+  @container (max-width: 66rem) {
+    .tl {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.75rem;
+    }
+
+    .tl__card {
+      max-inline-size: 44rem;
+    }
+  }
+
+  /* A narrow card: the other server above ours, its crowd cut short. */
+  @container (max-width: 34rem) {
+    .tl__sides {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+    }
+
+    .tl__side {
+      grid-row: auto;
+      grid-template-rows: none;
+    }
+
+    .tl__side--other {
+      border-inline-end: 0;
+      border-block-end: 1px solid var(--ag-line);
+    }
+
+    .tl__crowd {
+      block-size: 3.75rem;
+      min-block-size: 0;
+    }
+
+    .tl__tools li {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    .tl__tools {
+      gap: 0.5625rem;
+    }
+  }
+</style>

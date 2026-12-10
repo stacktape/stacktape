@@ -10,13 +10,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { stringify } from 'yaml';
 import { join } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetFunctionConfigurationCommand, InvokeCommand } from '@aws-sdk/client-lambda';
-import { CloudFormationClient, type StackResourceSummary } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, ListChangeSetsCommand, type StackResourceSummary } from '@aws-sdk/client-cloudformation';
 import { parseYaml } from '../../src/utils/yaml';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import { getCfTemplateS3Key } from '../../src/domain/deployment-artifact-manager/artifact-names';
+import { getCfTemplateS3Key, getStpTemplateS3Key } from '../../src/domain/deployment-artifact-manager/artifact-names';
+import type { DeployPriceV1 } from '../../src/domain/price-estimate/deploy-price';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
 // oxlint-disable-next-line import/no-unassigned-import
 import './offline-preload';
@@ -34,9 +36,11 @@ import {
   describeStackFailure,
   describeStackResources,
   getStackTemplate,
+  parseTerminalResult,
   resourceSnapshot,
   writeStackEvidence,
   runSourceCli,
+  runSourceCliCommand,
   writeProjectFiles,
   type DeployStep
 } from './harness';
@@ -98,6 +102,57 @@ afterAll(async () => {
     }
   }
 });
+
+/**
+ * Every deploy and diff prices the new configuration against the one stored with the deployed release, read back from
+ * the deployment bucket, with the prices bundled with the CLI. A rollback stores the restored release's configuration
+ * under its new version, so the next comparison is against what runs.
+ */
+const assertPriceComparison = async ({
+  step,
+  price,
+  deploymentBucket,
+  checks
+}: {
+  step: DeployStep;
+  price: DeployPriceV1 | undefined;
+  deploymentBucket: string;
+  checks: string[];
+}) => {
+  const readConfig = async (version: string) =>
+    (
+      await clients.s3.send(new GetObjectCommand({ Bucket: deploymentBucket, Key: getStpTemplateS3Key(version) }))
+    ).Body!.transformToString();
+  if (step === 'rollback') {
+    for (const restored of ['v000004', 'v000005']) {
+      assert.equal(
+        await readConfig(restored),
+        await readConfig('v000001'),
+        `${restored} does not store v000001's config`
+      );
+    }
+    checks.push('a rollback stores the restored configuration under the new release for the next price comparison');
+    return;
+  }
+  if (step === 'delete') return;
+  assert.ok(price?.estimate, `${step} reported no price: ${JSON.stringify(price)}`);
+  assert.ok(price.prices?.asOf, 'the deploy did not say how old its prices are');
+  assert.ok(
+    price.estimate.usage.some(({ resourceName }) => resourceName === 'handler'),
+    'the function is not listed as usage-priced'
+  );
+  if (step === 'create') {
+    assert.equal(price.comparison, undefined);
+    assert.equal(price.noComparisonReason, 'This is the first deploy of the stage.');
+    checks.push('the first deploy shows the estimate without a comparison');
+    return;
+  }
+  const deployedVersion = { update: 'v000001', unchanged: 'v000002', diff: 'v000003' }[step as 'update'];
+  assert.equal(price.comparison?.deployedVersion, deployedVersion, `${step}: ${JSON.stringify(price)}`);
+  assert.equal(price.comparison?.change.fixedDeltaUsd, 0);
+  assert.deepEqual(price.comparison?.change.changedResources, []);
+  checks.push(`${step} compares the price with the configuration stored with ${deployedVersion}`);
+};
 
 describe('offline deploy loop against MiniStack', () => {
   for (const family of families) {
@@ -333,6 +388,14 @@ describe('offline deploy loop against MiniStack', () => {
                 'content restore failure warns after a successful v000004 rollback; retry restores v000001 as v000005'
               );
             }
+            if (family.name === 'bucket-queue-table-function') {
+              await assertPriceComparison({
+                step,
+                price: result.price,
+                deploymentBucket: project.deploymentBucket,
+                checks
+              });
+            }
             if (step === 'unchanged') {
               // Nothing changed, so the deploy takes the fast path, updates nothing and plans no CloudFormation change.
               assert.equal(result.changeSummary, undefined, 'unchanged input planned a CloudFormation deployment');
@@ -530,7 +593,11 @@ test('repairing UPDATE_FAILED removes abandoned attempts while retaining the dep
       },
       tui: { info: () => {}, warn: () => {} }
     });
-    await deleteObsoleteArtifacts({ deploymentArtifacts: deploymentArtifactManager, fixedFailedUpdate: true });
+    await deleteObsoleteArtifacts({
+      deploymentArtifacts: deploymentArtifactManager,
+      fixedFailedUpdate: true,
+      deployedTemplate: { Resources: {} } as unknown as CloudFormationTemplate
+    });
     const keys = ((await s3.send(new ListObjectsV2Command({ Bucket: bucket }))).Contents ?? [])
       .map(({ Key }) => Key)
       .toSorted();
@@ -674,7 +741,7 @@ test('shared-stack upgrades preserve ownership, customer data and newer contract
 }, 60_000);
 
 // CloudFormation fails a change set that contains no changes instead of completing it empty.
-test('a preview without changes is empty rather than an endless wait', async () => {
+test('a preview without changes is empty rather than an endless wait, and no preview leaves its change set', async () => {
   const { AwsCloudFormationStacks } = await import('../../src/aws/cloudformation-stacks');
   const sdk = new CloudFormationClient(ministack.clientConfig());
   // Each poll asks for a client, so a regression ends in a failed test instead of an endless wait.
@@ -703,9 +770,70 @@ test('a preview without changes is empty rather than an endless wait', async () 
       TemplateBody: JSON.stringify(template)
     });
     expect(preview.changes).toEqual([]);
+    const changed = await cf.createChangeSet({
+      StackName: stackName,
+      ChangeSetName: `${stackName}-changed`,
+      TemplateBody: JSON.stringify({
+        Resources: { ...template.Resources, Topic: { Type: 'AWS::SNS::Topic' as const } }
+      })
+    });
+    expect(changed.changes?.map(({ ResourceChange }) => ResourceChange?.LogicalResourceId)).toEqual(['Topic']);
+    // A preview deletes its change set; `stacktape diff` used to leave one on the stack after every run.
+    expect((await sdk.send(new ListChangeSetsCommand({ StackName: stackName }))).Summaries ?? []).toEqual([]);
   } finally {
     pollUntil = Infinity;
     await cf.delete(stackName, {});
     sdk.destroy();
   }
 }, 60_000);
+
+/**
+ * Rule 1 of the cost features, end to end: a deploy whose deployed configuration is damaged deploys exactly as it would
+ * otherwise, with the same estimate of the new configuration and one reason for the missing comparison.
+ */
+test('a stored config the estimator cannot read never changes a deploy', async () => {
+  const family = families.find(({ name }) => name === 'lambda-http-api')!;
+  const project = await createFamilyProject({ familyName: `${family.name}-price-failures`, out, ministack });
+  try {
+    await writeProjectFiles(project, { 'stacktape.yml': family.config(1), ...family.files(1) });
+    const created = await runSourceCli({ project, step: 'create', ministack });
+    assert.equal(created.exitCode, 0, created.tail);
+    assert.ok(created.price?.estimate, `the first deploy reported no price: ${JSON.stringify(created.price)}`);
+    const templateBefore = await getStackTemplate(cloudFormation, project.stackName);
+
+    // The reviewer's reproduction: the stored configuration of the deployed release has a null resource.
+    await clients.s3.send(
+      new PutObjectCommand({
+        Bucket: project.deploymentBucket,
+        Key: getStpTemplateS3Key('v000001'),
+        Body: stringify({ resources: { old: null } })
+      })
+    );
+    const redeploy = await runSourceCliCommand({
+      project,
+      ministack,
+      args: ['deploy', '--autoConfirmOperation', '--outputFormat', 'jsonl'],
+      logName: 'price-failures'
+    });
+    assert.equal(redeploy.exitCode, 0, `${redeploy.stdout}\n${redeploy.stderr}`.slice(-3000));
+    const price = parseTerminalResult(redeploy.stdout)?.data?.result?.price as DeployPriceV1 | undefined;
+    assert.ok(price, 'the deploy returned no price');
+    assert.deepEqual(price.estimate, created.price.estimate, 'the estimate of the same configuration changed');
+    assert.equal(
+      price.noComparisonReason,
+      'The stored configuration of v000001 cannot be priced: its resource old has no type.'
+    );
+    assert.equal(
+      await getStackTemplate(cloudFormation, project.stackName),
+      templateBefore,
+      'the deploy changed the stack'
+    );
+  } finally {
+    try {
+      const deleted = await runSourceCli({ project, step: 'delete', ministack });
+      assert.equal(deleted.exitCode, 0, deleted.tail);
+    } finally {
+      await project.close();
+    }
+  }
+}, 600_000);

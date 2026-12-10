@@ -44,7 +44,7 @@ export const verifyMcpAgentSetup = async ({ binaryPath, home }: { binaryPath: st
 
   const added = run({ binaryPath, home, args: ['mcp:add', '--agent'] });
   assert(added.exitCode === 0, '`mcp:add --agent` failed.', added.output);
-  assert(added.output.includes('offers 5 Stacktape tools'), '`mcp:add` did not report a working server.', added.output);
+  assert(added.output.includes('offers 6 Stacktape tools'), '`mcp:add` did not report a working server.', added.output);
 
   const cursor = await readFile(cursorConfig, 'utf-8');
   assert(

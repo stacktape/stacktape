@@ -333,7 +333,7 @@ const RDS_ENGINE_TYPES: Partial<Record<DependencyFact['kind'], string>> = {
 const secretReference = generatedDatabasePasswordSecretReference;
 
 /** Node majors and Python versions the buildpack schema accepts. Anything else is left unpinned. */
-const SUPPORTED_NODE_MAJORS: ReadonlySet<number> = new Set([16, 17, 18, 19, 20, 21, 22, 23, 24]);
+const SUPPORTED_NODE_MAJORS: ReadonlySet<number> = new Set([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
 
 /**
  * Pin the buildpack runtime to the version the repository declares, when the schema can take it.
@@ -772,7 +772,7 @@ const composeDependency = (
               version: resolved.version
             }
           },
-          deletionProtection: true,
+          deletionProtection: profile.database.deletionProtection,
           automatedBackupRetentionDays: profile.database.backupRetentionDays,
           ...(privateDatabase
             ? {

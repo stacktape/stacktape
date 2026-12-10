@@ -76,3 +76,26 @@ const STANDARD_DELETE_RESOURCE_TYPES = new Set(['AWS::ElastiCache::UserGroup', '
  */
 export const chooseDeleteDeploymentMode = (resourceTypes: (string | undefined)[]): 'EXPRESS' | 'STANDARD' =>
   resourceTypes.some((type) => type !== undefined && STANDARD_DELETE_RESOURCE_TYPES.has(type)) ? 'STANDARD' : 'EXPRESS';
+
+/**
+ * The resources a delete of a `DELETE_FAILED` stack leaves out (`RetainResources`): Stacktape's default-domain custom
+ * resources, when they are all that failed. An older CLI gave an account-free network load balancer such a resource,
+ * whose function fails on every delete, and CloudFormation runs the stack's own copy of that function, so no update can
+ * fix it. Without the Console the resource never created anything. Anything else that failed is retried as it is.
+ */
+export const defaultDomainResourcesToRetain = ({
+  stackStatus,
+  resources
+}: {
+  stackStatus: string | undefined;
+  resources: { LogicalResourceId?: string; ResourceType?: string; ResourceStatus?: string }[];
+}): string[] => {
+  if (stackStatus !== 'DELETE_FAILED') return [];
+  const failed = resources.filter(({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED');
+  const isDefaultDomain = ({ LogicalResourceId, ResourceType }: (typeof failed)[number]) =>
+    ResourceType === 'AWS::CloudFormation::CustomResource' &&
+    !!LogicalResourceId?.endsWith('DefaultDomainCustomResource');
+  return failed.length && failed.every(isDefaultDomain)
+    ? failed.map(({ LogicalResourceId }) => LogicalResourceId!)
+    : [];
+};

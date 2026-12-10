@@ -105,7 +105,11 @@ test('a port counts as serving when the app listens only on the IPv6 loopback', 
   });
   if (!listening) return; // This machine has no IPv6 loopback.
   try {
-    expect(await waitForTcpPort({ port: (app.address() as AddressInfo).port, timeoutMs: 800 })).toBe('ready');
+    const accepted: string[] = [];
+    const port = (app.address() as AddressInfo).port;
+    expect(await waitForTcpPort({ port, timeoutMs: 800, onAccepted: (host) => accepted.push(host) })).toBe('ready');
+    // The public URL of a host-network container must then lead to ::1, not to 127.0.0.1 where nothing listens.
+    expect(accepted).toEqual(['::1']);
   } finally {
     app.close();
   }

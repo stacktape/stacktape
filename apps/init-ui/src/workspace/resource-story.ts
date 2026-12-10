@@ -164,6 +164,12 @@ export const quoteLabel = (quote: string): string => {
   return /^"[^"]+":?$/.test(trimmed) ? trimmed.replace(/^"|":?$|"$/g, '') : trimmed;
 };
 
+/**
+ * "$31/mo (up to $54/mo)" as "$31/mo": a label beside a name has room for the fixed amount only. The scaling maximum
+ * is in the resource's price breakdown on Review.
+ */
+export const fixedPriceLabel = (label: string): string => label.replace(/ \(up to [^)]*\)$/, '');
+
 const parseMonthly = (label: string | undefined): number | undefined => {
   if (label === undefined) return undefined;
   if (label === 'pay-per-use') return 0;
@@ -224,7 +230,7 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
     resource.type === 'relational-database' ? plainName.replace(/ database$/, '') : DATA_ENGINES[hint ?? ''];
   const builtFrom = service === undefined ? engine : technology;
   const raw = state.composition?.price?.byResource[name];
-  const priceLabel = raw === undefined ? undefined : raw === 'pay-per-use' ? 'Pay per use' : raw;
+  const priceLabel = raw === undefined ? undefined : raw === 'pay-per-use' ? 'Pay per use' : fixedPriceLabel(raw);
   const monthly = parseMonthly(raw);
   return {
     name,

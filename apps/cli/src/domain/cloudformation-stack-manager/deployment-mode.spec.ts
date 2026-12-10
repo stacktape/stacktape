@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { chooseDeleteDeploymentMode, chooseUpdateDeploymentMode } from './deployment-mode';
+import {
+  chooseDeleteDeploymentMode,
+  chooseUpdateDeploymentMode,
+  defaultDomainResourcesToRetain
+} from './deployment-mode';
 
 const fn = { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 256 } };
 const rule = (rate: string) => ({
@@ -114,5 +118,47 @@ describe('chooseDeleteDeploymentMode', () => {
         'AWS::ElastiCache::User'
       ])
     ).toBe('STANDARD');
+  });
+});
+
+describe('defaultDomainResourcesToRetain', () => {
+  const resource = (
+    LogicalResourceId: string,
+    ResourceStatus: string,
+    ResourceType = 'AWS::CloudFormation::CustomResource'
+  ) => ({
+    LogicalResourceId,
+    ResourceType,
+    ResourceStatus
+  });
+
+  test('a DELETE_FAILED stack whose only failures are default-domain custom resources retains them', () => {
+    expect(
+      defaultDomainResourcesToRetain({
+        stackStatus: 'DELETE_FAILED',
+        resources: [
+          resource('EdgeDefaultDomainCustomResource', 'DELETE_FAILED'),
+          resource('SiteCdnDefaultDomainCustomResource', 'DELETE_FAILED'),
+          resource('EdgeLoadBalancer', 'DELETE_COMPLETE', 'AWS::ElasticLoadBalancingV2::LoadBalancer')
+        ]
+      })
+    ).toEqual(['EdgeDefaultDomainCustomResource', 'SiteCdnDefaultDomainCustomResource']);
+  });
+
+  test('any other failure, another status or another custom resource retains nothing', () => {
+    const failedDomain = resource('EdgeDefaultDomainCustomResource', 'DELETE_FAILED');
+    expect(
+      defaultDomainResourcesToRetain({
+        stackStatus: 'DELETE_FAILED',
+        resources: [failedDomain, resource('FilesBucket', 'DELETE_FAILED', 'AWS::S3::Bucket')]
+      })
+    ).toEqual([]);
+    expect(defaultDomainResourcesToRetain({ stackStatus: 'UPDATE_COMPLETE', resources: [failedDomain] })).toEqual([]);
+    expect(
+      defaultDomainResourcesToRetain({
+        stackStatus: 'DELETE_FAILED',
+        resources: [resource('DbDeletionProtectionCustomResource', 'DELETE_FAILED')]
+      })
+    ).toEqual([]);
   });
 });

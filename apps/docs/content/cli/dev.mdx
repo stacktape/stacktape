@@ -101,6 +101,24 @@ Moves a stage that another `stacktape dev` session runs, on another machine or i
 stacktape dev --stage dev --region eu-west-1 --take-over
 ```
 
+### --public
+
+Gives local web services and frontends a public HTTPS address while dev mode runs: `all`, or comma-separated resource names. Deployed functions that reference them reach the services on your machine, and webhooks and other devices reach them too. The address stays the same until you delete the stage. See [Public URLs](/local-development/dev-mode-overview#public-urls).
+
+```bash
+stacktape dev --stage dev --region eu-west-1 --public api,web
+```
+
+`--password` (or the `STACKTAPE_TUNNEL_PASSWORD` environment variable) asks every visitor for a password. With `--take-over`, a public URL that another session serves moves to this one.
+
+These addresses carry HTTP only. Add `--websockets` for WebSockets, for example a chat or a dev server's hot reload:
+
+```bash
+stacktape dev --stage dev --region eu-west-1 --public api,web --websockets
+```
+
+Each address is then a CloudFront distribution that reaches your machine through the [dev network](/cli/dev-network). It costs about $0.01 per hour while dev mode runs. The first start in an account and region takes up to about 20 minutes and happens once; later starts take a few seconds more. An address keeps its kind on later starts, with or without the flag. Changing the kind (`--websockets` on an address without WebSockets, `--websockets false` on one with them) replaces the address, so dev mode asks first; in agent mode or outside a terminal, add `--yes`. See [WebSockets](/local-development/dev-mode-overview#websockets).
+
 ### --no-emulation
 
 `--no-emulation` affects selected local directive-resolution behavior. Dev mode still deploys its AWS dev stack and uses the normal container role-credential and connection-variable paths. This flag does not make dev mode offline or suppress credential injection.
@@ -133,14 +151,14 @@ Stop a running agent with [`dev stop`](/cli/dev-stop).
 
 ## Interactive commands
 
-While running in interactive mode, you can control dev mode with the following text commands:
+Use these shortcuts in the interactive dev dashboard.
 
-| Command | Action |
+| Key | Action |
 |---------|--------|
-| `rs` | Rebuild all workloads |
-| `rs <name>` | Rebuild a specific workload by name |
-| `q` or `quit` | Stop dev mode and exit |
-| `c` or `clear` | Clear the log output |
+| Ctrl+R | From Overview, rebuild a workload. If there are several, pick one by number. |
+| Ctrl+A | From Overview, rebuild all workloads |
+| Tab | Switch between the dashboard and logs |
+| Ctrl+C | Stop dev mode and exit |
 
 ## Examples
 
@@ -197,7 +215,7 @@ Agent mode (`--agent`) runs dev mode as a detached daemon with an HTTP server fo
 Dev mode deploys and updates a dev stack in your AWS account, so it follows the same
 [Free plan cost limit](/stacktape-console/billing-and-subscription#free-plan-cost-limit) as
 [`stacktape deploy`](/cli/deploy#free-plan-cost-limit). When a Free organization's managed AWS costs this month are
-above $100, dev mode stops before it creates or deploys anything and prints the costs and the upgrade link. Upgrading
+above $200 and the grace period no longer applies, dev mode stops before it creates or deploys anything and prints the costs and the upgrade link. Upgrading
 to the Flexible plan lifts the limit immediately. Running infrastructure is not affected, and
 [`dev stop`](/cli/dev-stop) and [`delete`](/cli/delete) keep working.
 
@@ -205,5 +223,6 @@ to the Flexible plan lifts the limit immediately. Running infrastructure is not 
 
 - [`dev stop`](/cli/dev-stop) — stop a running dev agent
 - [`dev network`](/cli/dev-network) — see or delete the dev network that connects deployed functions to local databases
+- [`tunnel`](/cli/tunnel) — give any local port a public HTTPS address, outside dev mode
 - [`deploy`](/cli/deploy) — deploy your stack to AWS
 - [`logs`](/cli/logs) — fetch logs from deployed resources

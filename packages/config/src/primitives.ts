@@ -4,6 +4,7 @@ export type Arn = string;
 
 
 export type LambdaRuntime =
+  | 'nodejs26.x'
   | 'nodejs24.x'
   | 'nodejs22.x'
   | 'nodejs20.x'

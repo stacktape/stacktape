@@ -14,6 +14,9 @@ import {
   getNotReadyReasons,
   setDeployedFunctionClient,
   setFunctionsNotInSession,
+  setPublicUrlCandidates,
+  setPublicUrlPasswordMatcher,
+  setPublicUrlsPasswordProtected,
   type DeployedFunctionClient,
   startAgentServer,
   stopAgentServer,
@@ -24,6 +27,7 @@ import { agentLog } from '../agent-logger';
 import { spawnAgentDaemon } from '../agent-daemon';
 import { configManager } from '@domain-services/config-manager';
 import { getWorkloadEnvVars, getWorkloadSecretEnvNames } from '../parallel-runner';
+import { getRequestedPublicUrls, reportRunningAgent } from '../index';
 
 // The dev agent runs SQL, rebuilds and stops dev mode, and reads workload environments. These scenarios run the real
 // agent server and call it the way a web page, a DNS-rebinding page, another program on the network and the
@@ -422,6 +426,78 @@ test('a malformed percent-encoded route parameter is a validation error, not an 
     const status = await fetch(`http://127.0.0.1:${port}/status`, { headers: { authorization: `Bearer ${token}` } });
     expect(status.status).toBe(200);
   } finally {
+    stopAgentServer();
+    if (originalTokenDirectory === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
+    else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = originalTokenDirectory;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// A repeated `dev --agent` start reports the running session only when it serves what the start asks of the public
+// URLs: every workload `--public all` selects, and the same password, which only the agent compares.
+test('a repeated start reuses the session only with all its public workloads and the same password', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stacktape-agent-public-reuse-'));
+  const originalTokenDirectory = process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
+  process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = join(directory, 'tokens');
+  const port = await freePort();
+  await startAgentServer(port, directory);
+  const compared: string[] = [];
+  try {
+    updateAgentState({
+      phase: 'ready',
+      workloads: [
+        { name: 'api', type: 'container', status: 'running', url: 'http://api.localhost', publicUrl: 'https://a.test' },
+        { name: 'web', type: 'frontend', status: 'running', url: 'http://web.localhost' }
+      ]
+    });
+    setPublicUrlCandidates(['api', 'web']);
+    setPublicUrlsPasswordProtected(true);
+    setPublicUrlPasswordMatcher((candidate) => {
+      compared.push(candidate);
+      return candidate === 'right-password';
+    });
+    const lock = {
+      pid: process.pid,
+      port,
+      phase: 'ready' as const,
+      projectName: 'shop',
+      stage: 'dev',
+      region: 'eu-west-1',
+      startedAt: new Date().toISOString(),
+      workloads: ['api', 'web'],
+      databases: []
+    };
+    const reuse = (args: { public: string; password?: string }) =>
+      reportRunningAgent(lock, getRequestedPublicUrls(args)).then(
+        () => undefined,
+        (error: { code?: string; message?: string }) => error
+      );
+    const mismatch = 'DEV_SESSION_PUBLIC_URLS_MISMATCH';
+    // The verbose status a repeated start reads says that the public URLs have a password.
+    const token = await readFile(getAgentTokenFile()!, 'utf8');
+    const verbose = await fetch(`http://127.0.0.1:${port}/status?verbose=true`, {
+      headers: { authorization: `Bearer ${token}` }
+    }).then((response) => response.json() as Promise<{ data: Record<string, unknown> }>);
+    expect(verbose.data).toMatchObject({ publicUrlsPasswordProtected: true, publicUrlCandidates: ['api', 'web'] });
+
+    // The identical command: the password matches, so no public URL mismatch.
+    expect((await reuse({ public: 'api', password: 'right-password' }))?.code).not.toBe(mismatch);
+    const wrong = await reuse({ public: 'api', password: 'wrong-password' });
+    expect(wrong).toMatchObject({ code: mismatch });
+    expect(wrong?.message).toContain('another password');
+    expect(JSON.stringify(wrong)).not.toContain('right-password');
+    expect(JSON.stringify(wrong)).not.toContain('wrong-password');
+    expect(compared).toEqual(['right-password', 'wrong-password']);
+    // `all` selects web too, which is private there.
+    const all = await reuse({ public: 'all', password: 'right-password' });
+    expect(all).toMatchObject({ code: mismatch });
+    expect(all?.message).toContain('does not serve `web` at a public URL');
+    const log = await readFile(String(verbose.data.logFile), 'utf8');
+    expect(log).not.toContain('right-password');
+  } finally {
+    setPublicUrlCandidates([]);
+    setPublicUrlsPasswordProtected(false);
+    setPublicUrlPasswordMatcher(undefined);
     stopAgentServer();
     if (originalTokenDirectory === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
     else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = originalTokenDirectory;

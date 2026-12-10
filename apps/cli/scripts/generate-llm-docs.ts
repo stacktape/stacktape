@@ -91,6 +91,7 @@ const FILENAME_TO_RESOURCE_TYPE: Record<string, string> = {
   'worker-services': 'worker-service',
   'private-services': 'private-service',
   'batch-jobs': 'batch-job',
+  'durable-workflows': 'durable-workflow',
   'multi-container-workloads': 'multi-container-workload',
   'nextjs-web': 'nextjs-web',
   'astro-web': 'astro-web',
@@ -134,6 +135,8 @@ const RESOURCE_TYPE_BY_DOC_BASENAME: Record<string, string> = {
   'worker-service': 'worker-service',
   'private-service': 'private-service',
   'batch-job': 'batch-job',
+  'durable-workflow': 'durable-workflow',
+  'durable-workflows-guide': 'durable-workflow',
   'multi-container-workload': 'multi-container-workload',
   'edge-function': 'edge-lambda-function',
   nextjs: 'nextjs-web',
@@ -214,9 +217,11 @@ const parseFrontmatter = (raw: string): { frontmatter: Record<string, string>; b
 };
 
 const routeFromDocPath = (filePath: string): string => {
-  const rel = relative(DOCS_SOURCE_DIR, filePath).replace(/\.mdx$/, '');
+  const rel = relative(DOCS_SOURCE_DIR, filePath)
+    .replaceAll('\\', '/')
+    .replace(/\.mdx$/, '');
   if (rel === 'index') return '/';
-  return `/${rel.replace(/\/index$/, '').replaceAll('\\', '/')}`;
+  return `/${rel.replace(/\/index$/, '')}`;
 };
 
 const outputPathFromRoute = (route: string): string => {
@@ -232,7 +237,7 @@ const escapeMarkdownTableCell = (value: unknown): string =>
     .trim();
 
 const markdownToTableText = (value = ''): string => {
-  const lines = htmlToMarkdownText(value)
+  const lines = value
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
@@ -678,8 +683,9 @@ const cliCommandReferenceToMarkdown = (
   for (const arg of args) {
     const option = `${arg.alias ? `-${arg.alias}, ` : ''}--${arg.flag}${arg.positional !== undefined ? ` (positional ${arg.positional + 1})` : ''}`;
     const description = markdownToTableText(arg.description);
+    const requirement = arg.conditionallyRequired ? 'conditional' : arg.required ? 'yes' : 'no';
     lines.push(
-      `| \`${escapeMarkdownTableCell(option)}\` | ${arg.required ? 'yes' : 'no'} | \`${escapeMarkdownTableCell((arg.allowedTypes || []).join(' | ') || 'unknown')}\` | ${escapeMarkdownTableCell(description) || '-'} | ${escapeMarkdownTableCell((arg.allowedValues || []).map((value: string) => `\`${value}\``).join(', ') || '-')} |`
+      `| \`${escapeMarkdownTableCell(option)}\` | ${requirement} | \`${escapeMarkdownTableCell((arg.allowedTypes || []).join(' | ') || 'unknown')}\` | ${escapeMarkdownTableCell(description) || '-'} | ${escapeMarkdownTableCell((arg.allowedValues || []).map((value: string) => `\`${value}\``).join(', ') || '-')} |`
     );
   }
   return `${lines.join('\n')}\n\n`;
@@ -687,13 +693,20 @@ const cliCommandReferenceToMarkdown = (
 
 const generatedCommandSchemaInfo = generateCommandSchemaInfo();
 
-type GeneratedCliArg = ReturnType<typeof generateCommandSchemaInfo>[string]['args'][string] & { name: string };
+type GeneratedCliArg = ReturnType<typeof generateCommandSchemaInfo>[string]['args'][string] & {
+  name: string;
+  conditionallyRequired?: true;
+};
 
 const getGeneratedCliArgs = (command: string): GeneratedCliArg[] => {
   const info = generatedCommandSchemaInfo[command];
   if (!info) throw new Error(`CLI command "${command}" was not found`);
   return Object.entries(info.args)
-    .map(([name, arg]): GeneratedCliArg => ({ name, ...arg }))
+    .map(([name, arg]): GeneratedCliArg => ({
+      name,
+      ...arg,
+      ...(command === 'deploy' && (name === 'stage' || name === 'region') ? { conditionallyRequired: true } : {})
+    }))
     .sort(
       (left, right) =>
         Number(Boolean(right.required)) - Number(Boolean(left.required)) || compareLlmDocPaths(left.name, right.name)
@@ -1100,7 +1113,8 @@ const writeLlmsFiles = async (pages: LlmDocPage[], outputDirectory: string) => {
     '## Machine-Readable Reference',
     '- [Full documentation and generated configuration reference](/llms-full.txt): all guide content plus the property-level API reference in one file.',
     '- [Configuration API reference](/llms-api-reference.txt): API-reference definitions, properties, defaults, union choices, descriptions, and examples without the narrative guides.',
-    '- [XML sitemap](/sitemap-index.xml): canonical crawlable documentation URLs.'
+    '- [XML sitemap](/sitemap-index.xml): canonical crawlable documentation URLs.',
+    '- [auth.md](https://stacktape.com/auth.md): how an AI agent signs a user in to Stacktape, and when no account is needed.'
   ];
   await writeFile(join(outputDirectory, 'llms.txt'), `${lines.join('\n')}\n`, 'utf-8');
 

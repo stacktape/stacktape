@@ -23,3 +23,18 @@ describe('normalizeCliError', () => {
     expect((normalizeCliError(error) as CliError).hints).toEqual(['Check the resource name.']);
   });
 });
+
+// A dev agent that failed with an error without a message reported only "Unknown error" (PR #638 canary). The name,
+// code, wrapped errors and the place it was thrown say what failed.
+test('an error without a message is reported by what else it carries, never as an unknown error', () => {
+  const socketError = Object.assign(new Error(''), { code: 'ECONNRESET' });
+  expect(normalizeCliError(socketError).message).toMatch(/^Error \(ECONNRESET\) without a message, thrown at /);
+  const connectError = new AggregateError(
+    [new Error('connect ECONNREFUSED 10.0.0.1:443'), new Error('connect ENETUNREACH ::1:443')],
+    ''
+  );
+  expect(normalizeCliError(connectError).message).toStartWith(
+    'AggregateError without a message: connect ECONNREFUSED 10.0.0.1:443; connect ENETUNREACH ::1:443'
+  );
+  expect(normalizeCliError(new Error('plain')).message).toBe('plain');
+});

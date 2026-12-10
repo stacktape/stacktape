@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationReporter, type LoggableEventType } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { configManager } from '@domain-services/config-manager';
@@ -216,7 +216,7 @@ export const waitForEarlierReleaseCommands = async ({
       if (!otherTask) break;
       if (Date.now() >= giveUpAtMs) {
         throw new ExpectedError(
-          'STACK',
+          'RELEASE_COMMAND',
           `An earlier release command of ${name} is still running (task ${otherTask}), longer than its ${timeoutSeconds} s timeout.`,
           ['Stop the task or wait for it to finish, then deploy again.']
         );
@@ -277,9 +277,10 @@ export const recordCompletedReleaseCommands = async ({ bucketName }: { bucketNam
 
 /**
  * Prints the output of the commands while they run. A fast deployment and a CloudFormation operation both use it, so the
- * output looks the same.
+ * output looks the same. Lines are output of the activity that runs the commands (`eventType`), so the dashboard shows
+ * them while it runs; a line that arrives before it starts or after it ended prints as a message.
  */
-export const startReleaseCommandLogs = async () => {
+export const startReleaseCommandLogs = async ({ eventType }: { eventType: LoggableEventType }) => {
   const { stackName } = globalStateManager.targetStack;
   const groups = plan
     .filter(() => !skipped)
@@ -305,7 +306,10 @@ export const startReleaseCommandLogs = async () => {
             if (eventId && !seen.has(eventId)) {
               seen.add(eventId);
               groupsWithOutput.add(logGroupName);
-              tuiManager.info(`[release ${label}] ${(message ?? '').trimEnd()}`);
+              const line = `[release ${label}] ${(message ?? '').trimEnd()}`;
+              if (!operationReporter.appendEventOutput({ eventType, lines: [line], stream: 'stdout' })) {
+                tuiManager.info(line);
+              }
             }
           }
           nextToken = page.nextToken;
@@ -368,7 +372,7 @@ export const runReleaseCommandsDirectly = async ({
     eventType: 'RUN_RELEASE_COMMAND',
     description: `Running release command${due.length === 1 ? '' : 's'}`
   });
-  const logs = await startReleaseCommandLogs();
+  const logs = await startReleaseCommandLogs({ eventType: 'RUN_RELEASE_COMMAND' });
   const startedBy = releaseTaskStartedBy(globalStateManager.invocationId);
   try {
     for (const { release } of due) {
@@ -385,7 +389,7 @@ export const runReleaseCommandsDirectly = async ({
       });
       if (otherTask) {
         throw new ExpectedError(
-          'STACK',
+          'RELEASE_COMMAND',
           `An earlier release command of ${name} is still running (task ${otherTask}).`,
           ['Wait for it to finish or stop it, then deploy again.']
         );
@@ -416,7 +420,7 @@ export const runReleaseCommandsDirectly = async ({
         });
       }
       throw new ExpectedError(
-        'STACK',
+        'RELEASE_COMMAND',
         result.outcome === 'failed'
           ? `${name}: ${result.message}`
           : `${name}: The release command exceeded its ${timeoutSeconds} s timeout.`,

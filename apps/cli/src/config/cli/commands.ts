@@ -12,7 +12,14 @@ import {
   cleanupContainers,
   freshDb,
   takeOver,
+  tunnelWebsockets,
   forceDevNetworkDelete,
+  tunnelName,
+  tunnelPassword,
+  devPublicPassword,
+  devPublicWebsockets,
+  publicResources,
+  tunnelPort,
   assumeRoleOfResource,
   autoConfirmOperation,
   awsRegion,
@@ -34,6 +41,9 @@ import {
   follow,
   headersPreset,
   fullDeploy,
+  databaseResize,
+  databaseResizeFinish,
+  databaseResizeStatus,
   skipReleaseCommand,
   headless,
   noBrowser,
@@ -110,7 +120,20 @@ import {
   redisSection,
   documentId,
   deployRunner,
-  onlyWorkloads
+  preview,
+  onlyWorkloads,
+  workflowCallbackResult,
+  workflowPayload,
+  workflowPayloadFile,
+  workflowRejectReason,
+  workflowResumeReason,
+  workflowRunId,
+  workflowRerunLimit,
+  workflowRunStatus,
+  workflowStartRunId,
+  spendStopId,
+  workflowStep,
+  workflowWait
 } from './options';
 
 // ============ Command Definitions ============
@@ -133,6 +156,8 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       showSensitiveValues: showSensitiveValues.optional(),
       fullDeploy: fullDeploy.optional(),
       skipReleaseCommand: skipReleaseCommand.optional(),
+      databaseResize: databaseResize.optional(),
+      preview: preview.optional(),
       runner: deployRunner.optional(),
       disableLayerOptimization: disableLayerOptimization.optional()
     },
@@ -142,13 +167,13 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
   dev: {
     description: `Runs your application locally for development and debugging.
 
-- Deploys a minimal "dev stack" to AWS with only essential infrastructure (IAM roles, secrets).
-- Runs workloads (containers, functions) locally on your machine.
+- Deploys a minimal "dev stack" to AWS with only essential infrastructure (IAM roles, secrets) and your functions.
+- Runs containers locally on your machine; functions run in AWS and are redeployed when you rebuild them.
 - Emulates databases (PostgreSQL, MySQL, DynamoDB) and Redis locally using Docker.
 - Connects deployed Lambda functions to your local databases through the dev box, a small EC2 instance shared by the account and region (see \`dev network\`).
 - No need for a pre-deployed stack - creates one automatically if needed.
 - Interactive resource picker (or use \`--resources\` to specify).
-- Hot-reload: type a number + enter to rebuild a workload, or \`a\` + enter to rebuild all.
+- Rebuild: press Ctrl+R to rebuild a workload (pick it by number when there are several) or Ctrl+A to rebuild all. Tab switches between the overview and the logs.
 - Automatic file watching with \`--watch\` flag.
 - Injects environment variables, secrets, and AWS credentials into local workloads.
 - Streams logs from all running workloads to the console.`,
@@ -164,11 +189,16 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       remoteResources: remoteResources.optional(),
       resources: resources.optional(),
       skipResources: skipResources.optional(),
+      public: publicResources.optional(),
+      websockets: devPublicWebsockets.optional(),
+      password: devPublicPassword.optional(),
       agent: devAgent.optional(),
       agentPort: devAgentPort.optional(),
       agentChild: agentChild.optional(),
       freshDb: freshDb.optional(),
-      takeOver: takeOver.optional(),
+      takeOver: takeOver.optional().describe(`#### Take Over
+---
+Moves a stage that another \`stacktape dev\` session runs, on another machine or in another terminal, to this session. Without this flag, \`stacktape dev\` refuses to start a stage that runs elsewhere. With it, deployed functions reach the databases on this machine, their open database connections to the other session are closed, and the other session stops itself. With \`--public\`, it also moves the public addresses that another session serves to this one.`),
       autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['region', 'stage'] as const
@@ -185,7 +215,9 @@ Use \`--cleanup-containers\` to remove the Docker containers that crashed dev se
     args: {
       ...universalArgs,
       ...configDependentArgs,
-      stage: stage.optional(),
+      stage: stage.optional().describe(`#### Stage
+---
+Selects the stage for the operation. Without \`--all\`, container cleanup covers every stage in the project directory unless you pass \`--stage\` explicitly.`),
       agentPort: devStopAgentPort.optional(),
       cleanupContainers: cleanupContainers.optional(),
       all: allDevContainers.optional()
@@ -215,6 +247,56 @@ The command asks for confirmation. With \`--json\` or outside a terminal it cann
       ...stackArgs,
       autoConfirmOperation: autoConfirmOperation.optional(),
       force: forceDevNetworkDelete.optional()
+    },
+    requiredArgs: ['region'] as const
+  },
+
+  tunnel: {
+    description: `Gives a port on your machine a public HTTPS address, for example to receive webhooks or to open your local app on a phone.
+
+The first run of a name creates a small stack in your AWS account (about a minute). Later runs connect in a few seconds, and the address stays the same until \`stacktape tunnel delete\`. It costs nothing while idle. Requests reach \`localhost:<port>\` while the command runs; otherwise visitors see an offline page. One session serves a tunnel at a time: \`--take-over\` moves it from another terminal or machine.
+
+WebSockets need \`--websockets\`, which creates a different kind of tunnel with its own address: about $0.01 per hour while it runs, and longer to set up.
+
+Example:
+  stacktape tunnel --port 3000 --region eu-west-1`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional(),
+      currentWorkingDirectory: configDependentArgs.currentWorkingDirectory,
+      port: tunnelPort,
+      name: tunnelName.optional(),
+      password: tunnelPassword.optional(),
+      websockets: tunnelWebsockets.optional(),
+      takeOver: takeOver.optional().describe(`#### Take Over
+---
+Moves the tunnel to this session when another \`stacktape tunnel\` session serves it, on another machine or in another terminal. That session stops by itself. Without this flag, the command refuses and names the session that serves the tunnel.`)
+    },
+    requiredArgs: ['region', 'port'] as const
+  },
+
+  'tunnel:list': {
+    description: `Lists the tunnels of an AWS account and region: their public addresses, and who serves each one now.`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional()
+    },
+    requiredArgs: ['region'] as const
+  },
+
+  'tunnel:delete': {
+    description: `Deletes a tunnel and its public address. A new tunnel with the same name gets a new address.
+
+The command refuses while a \`stacktape tunnel\` session serves the tunnel, or when it cannot tell, unless you pass \`--force\`. It asks for confirmation; with \`--json\` or outside a terminal, pass \`--yes\`.`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional(),
+      currentWorkingDirectory: configDependentArgs.currentWorkingDirectory,
+      name: tunnelName.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional(),
+      force: forceDevNetworkDelete.optional().describe(`#### Force
+---
+Deletes the tunnel even while a \`stacktape tunnel\` session serves it. That session stops with an error.`)
     },
     requiredArgs: ['region'] as const
   },
@@ -406,7 +488,8 @@ For recovering from \`UPDATE_FAILED\` state, use \`stack recover\` instead.`,
       ...configDependentArgs,
       targetVersion: rollbackVersion.optional(),
       rollbackSteps: rollbackSteps.optional(),
-      listVersions: listVersions.optional()
+      listVersions: listVersions.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['region'] as const
   },
@@ -445,7 +528,8 @@ This is useful for inspecting the packaged artifacts before deploying.`,
       ...universalArgs,
       ...stackArgs,
       ...configDependentArgs,
-      preserveTempFiles: preserveTempFiles.optional()
+      preserveTempFiles: preserveTempFiles.optional(),
+      preview: preview.optional()
     },
     requiredArgs: ['stage', 'region'] as const
   },
@@ -495,10 +579,10 @@ Filter by resource name or alarm state.`,
     description: `Fetch CloudWatch metrics for a deployed resource.
 
 Supported metrics by resource type:
-- Lambda: Invocations, Errors, Duration, Throttles
-- ECS: CPUUtilization, MemoryUtilization
-- RDS: CPUUtilization, DatabaseConnections, FreeStorageSpace
-- API Gateway: Count, 4XXError, 5XXError, Latency`,
+- Functions: Invocations, Errors, Duration, Throttles, ConcurrentExecutions
+- Web, private and worker services and multi-container workloads: CPUUtilization, MemoryUtilization
+- Relational databases: CPUUtilization, DatabaseConnections, FreeStorageSpace, ReadLatency, WriteLatency
+- HTTP API Gateways: Count, 4xx, 5xx, Latency, IntegrationLatency`,
     args: {
       ...universalArgs,
       ...stackArgs,
@@ -827,6 +911,21 @@ Shows stack name, status, last update time, creation time, and estimated spend. 
     requiredArgs: ['region'] as const
   },
 
+  cost: {
+    description: `Finds ways to lower the AWS cost of your deployed stages, with the config change for each.
+
+Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads. Without a sign-in it sends nothing to Stacktape; signed in, it reads your organization's stage types and, for a fee estimate, sends your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
+
+For each stage it shows the monthly estimate of the deployed config, then the changes with an amount, then what is worth a look without one. A change carries an amount only when the evidence was checked against every limit that matters; when any price is missing, the total and the fee are not shown. Changes allowed only outside production (Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, the type chosen in the Console, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\`, or a stage type that could not be read, counts as production.
+
+In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`edits\` to the config only when each edit's \`expect\` matches the current value.`,
+    args: {
+      ...localUniversalArgs,
+      ...stackArgs
+    },
+    requiredArgs: ['region'] as const
+  },
+
   upgrade: {
     description: `Upgrades Stacktape to the latest version.
 
@@ -840,11 +939,12 @@ To install a specific version instead, pass it as an argument, for example \`sta
   login: {
     description: `Authenticates this system with Stacktape.
 
-In a local terminal, this prints a sign-in address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, check that it shows the same code, and approve. Over SSH or without a browser, open the address on any device. The CLI then stores the CLI login session for subsequent commands in the operating system's credential store, or in a file only you can read where no credential store is available. In CI, configure a dedicated Stacktape API key as a masked secret such as \`STACKTAPE_API_KEY\`; do not paste API keys into chat transcripts or command logs. Manual API keys are bearer secrets and are shown only once when created.`,
+In a local terminal, this prints a sign-in address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, check that it shows the same code, and approve. Over SSH or without a browser, open the address on any device. If your account belongs to several organizations, the CLI asks which one to use; without a terminal, as when an AI coding agent runs the command, pass \`--organization-id\`. The CLI then stores the CLI login session for subsequent commands in the operating system's credential store, or in a file only you can read where no credential store is available. In CI, configure a dedicated Stacktape API key as a masked secret such as \`STACKTAPE_API_KEY\`; do not paste API keys into chat transcripts or command logs. Manual API keys are bearer secrets and are shown only once when created.`,
     args: {
       ...universalArgs,
       apiKey: apiKey.optional(),
-      noBrowser: noBrowser.optional()
+      noBrowser: noBrowser.optional(),
+      organizationId: organizationId.optional()
     },
     requiredArgs: [] as const
   },
@@ -871,7 +971,8 @@ To return the CLI to working without the Console, run \`stacktape logout\`. Noth
       logLevel: logLevel.optional(),
       agent: agent.optional(),
       outputFormat: outputFormat.optional(),
-      noBrowser: noBrowser.optional()
+      noBrowser: noBrowser.optional(),
+      organizationId: organizationId.optional()
     },
     requiredArgs: [] as const
   },
@@ -1056,7 +1157,7 @@ You can identify the stack in two ways:
   mcp: {
     description: `Starts the local Stacktape MCP (Model Context Protocol) server for coding agents.
 
-Coding agents start it themselves over stdio after \`stacktape mcp add\` set them up; you do not run it by hand. It serves both the 2026-07-28 protocol and the earlier 2025 revisions, and exposes five tools: \`stacktape_incident\` to start an incident investigation, \`stacktape_docs\` for documentation search, \`stacktape_project\` for project scanning, \`stacktape_cli\` to plan and run CLI commands, and \`stacktape_dev\` for dev mode.`,
+Coding agents start it themselves over stdio after \`stacktape mcp add\` set them up; you do not run it by hand. It serves both the 2026-07-28 protocol and the earlier 2025 revisions, and exposes six tools: \`stacktape_incident\` to start an incident investigation, \`stacktape_docs\` for documentation search, \`stacktape_project\` for project scanning, \`stacktape_cli\` to plan and run CLI commands, \`stacktape_dev\` for dev mode, and \`stacktape_sign_in\` to sign this machine in to the Console.`,
     args: {
       logLevel: logLevel.optional()
     },
@@ -1195,6 +1296,253 @@ Shows error message, type, function name, project/stage, occurrence count, and s
       issueId
     },
     requiredArgs: ['issueId'] as const
+  },
+  'stage:status': {
+    description: `Shows whether a stage that uses \`sleep\` is awake or asleep, since when and why, what keeps billing while it sleeps, and when it changes next.
+
+A sleeping stage costs less, not nothing: load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. The command lists them.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'stage:sleep': {
+    description: `Puts a stage that uses \`sleep\` to sleep now, and waits until it is asleep.
+
+Stops the stage's containers on Fargate, its databases, its NAT instances and its bastion. Functions keep running. The stage wakes at the next start of its \`awakeHours\`, on a deploy, or with \`stacktape stage wake\`. Only for stages that are not production.
+
+Example:
+  stacktape stage sleep --stage staging`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'stage:wake': {
+    description: `Wakes a sleeping stage now, and waits until its databases run and its containers are healthy.
+
+Containers take a minute or two, a stopped database several minutes. After a wake by hand the stage stays awake for 2 hours, then follows its \`awakeHours\` again.
+
+Example:
+  stacktape stage wake --stage staging`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'database:resize': {
+    description: `Changes a deployed relational database to the size in the config with a pause of seconds, without deploying anything else.
+
+Aurora: a temporary instance serves writes while the original changes size, and the temporary instance is deleted at the end. RDS for PostgreSQL, MySQL and MariaDB: AWS builds a copy on the new size (a Blue/Green deployment) and switches to it; the previous instance is kept for 24 hours and then deleted, with its automated backups kept. Where neither is possible, the command says why and changes nothing.
+
+The command can be stopped and run again at any point: it continues from what AWS shows. \`--status\` shows what is in progress and which previous instance is kept. \`--finish\` deletes the kept previous instance.
+
+On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it. The next deploy records the new size in the stack without touching the database.
+
+Examples:
+  stacktape database resize mainDatabase --stage prod --region eu-west-1
+  stacktape database resize --stage prod --region eu-west-1 --status
+  stacktape database resize mainDatabase --stage prod --region eu-west-1 --finish`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      showStatus: databaseResizeStatus.optional(),
+      finish: databaseResizeFinish.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'workflow:start': {
+    description: `Starts a run of a deployed durable workflow.
+
+The payload is the run's input (JSON). Give the run an ID with \`--run-id\` when the same work must not run twice: starting the same ID with the same payload returns the existing run. Payloads are compared as JSON: whitespace and key order do not matter, numbers compare by their exact digits. With \`--wait\`, the command waits for the result and prints it.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.
+
+Examples:
+  stacktape workflow start onboarding --stage prod --payload '{"userId":"u_1"}' --run-id onboarding-u_1
+  stacktape workflow start report --stage prod --payload-file input.json --wait`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      payload: workflowPayload.optional(),
+      payloadFile: workflowPayloadFile.optional(),
+      runId: workflowStartRunId.optional(),
+      wait: workflowWait.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:runs': {
+    description: `Lists the runs of a deployed durable workflow, newest first.
+
+Shows each run's ID, status, start time, duration and the code version it runs on. Filter by status, or by start time with \`--since\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runStatus: workflowRunStatus.optional(),
+      startTime: startTime.optional(),
+      limit: limit.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:show': {
+    description: `Shows one run of a durable workflow: its steps in order, with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output.
+
+Nested operations (parallel branches, map items, child contexts) are indented under their parent. The Stacktape Console shows the same run with live updates.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:stop': {
+    description: `Stops a running or paused durable workflow run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with \`workflow rerun\`.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:resume': {
+    description: `Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. To run it on newly deployed code, use \`workflow rerun\`. A run started on \`$LATEST\` outside Stacktape is not resumed, because it would continue on new code.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      reason: workflowResumeReason.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:rerun': {
+    description: `Starts a run again with its original input, as a new run with a new ID. The new run uses the code deployed now.
+
+Give a run ID to rerun one run. Without it, \`--since\` reruns every run that failed since that time, counted by when it failed. Timed-out runs are left out: a timeout usually needs a config change first; rerun them one by one.
+
+The new run's ID derives from the original run, so running the command again never starts a second rerun of the same run. \`--since\` starts at most 100 new runs (\`--limit\`); the output says how many failed runs remain, and the same command continues with them.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.
+
+Examples:
+  stacktape workflow rerun onboarding onboarding-u_1 --stage prod
+  stacktape workflow rerun onboarding --since 24h --stage prod`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      startTime: startTime.optional(),
+      limit: workflowRerunLimit.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:approve': {
+    description: `Approves a run that waits for an answer (a callback). The workflow continues with the result you pass.
+
+When the run waits for more than one answer, choose the step with \`--step\`. On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      step: workflowStep.optional(),
+      result: workflowCallbackResult.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:reject': {
+    description: `Rejects a run that waits for an answer (a callback). The workflow's wait fails with your reason, and the workflow code decides what happens next.
+
+When the run waits for more than one answer, choose the step with \`--step\`. On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      step: workflowStep.optional(),
+      reason: workflowRejectReason.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'spend:list': {
+    description: `Lists spend protection's alerts and stops of a stage, from the last 7 days.
+
+Each alert shows what the resource spends an hour, its normal, since when, and the deploy before it. Each stop shows what it holds back, when it ends by itself, and a projection of what was not spent. Amounts are estimates from CloudWatch metrics and list prices.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'spend:approve': {
+    description: `Approves a stop that spend protection proposed and that waits for a person.
+
+The stop then takes effect: a function's queue trigger is disabled, or a function's reserved concurrency is set to 0, as \`spend list\` describes it. It ends by itself after at most 24 hours; \`spend undo\` ends it earlier. On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
+  },
+  'spend:reject': {
+    description: `Refuses a stop that spend protection proposed. Nothing is changed, and the alert stays.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
+  },
+  'spend:undo': {
+    description: `Ends a stop by spend protection and restores exactly what was there before it: the trigger's previous state, or the function's previous reserved concurrency (none, if it had none).
+
+A value that a deploy or a person changed since the stop is left as it is.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
   }
 } as const;
 
@@ -1210,6 +1558,7 @@ export const cliCommands = Object.keys(commandDefinitions) as StacktapeCommand[]
 // Commands that don't show announcements
 export const commandsWithDisabledAnnouncements: StacktapeCommand[] = [
   'dev',
+  'tunnel',
   'mcp',
   'mcp:add',
   'mcp:remove',

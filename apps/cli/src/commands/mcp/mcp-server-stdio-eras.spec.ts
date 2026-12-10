@@ -95,7 +95,8 @@ describe('stacktape mcp over stdio', () => {
         'stacktape_dev',
         'stacktape_docs',
         'stacktape_incident',
-        'stacktape_project'
+        'stacktape_project',
+        'stacktape_sign_in'
       ]);
     });
   }

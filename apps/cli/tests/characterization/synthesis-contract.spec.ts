@@ -820,6 +820,14 @@ describe('full synthesis contract', () => {
     }
   });
 
+  test('writes MultiAZ false for a database that does not set multiAz', () => {
+    // CloudFormation leaves a property as it is when it disappears from the template. A database whose config drops
+    // `multiAz: true` stayed Multi-AZ (the production Console deploy of 3 Dec 2026) while the estimate counted it off.
+    expect(synthesizedTemplate.Resources[cfLogicalNames.dbInstance('database')]?.Properties).toMatchObject({
+      MultiAZ: false
+    });
+  });
+
   test('synthesizes Infrequent Access on a managed log group and omits subscription-filter features', async () => {
     const template = await synthesizeDenseFixture({ infrequentAccessWorkerLogs: true });
     const workerLogGroupLogicalId = cfLogicalNames.lambdaLogGroup('worker');
@@ -2659,4 +2667,54 @@ test('the dev agent role reads only its own stack, in its own region', async () 
   // A failed start is read through the debug role, so a dev stack keeps it.
   expect(resources.StpDebugAgentRole).toBeDefined();
   expect(template.Outputs?.DevAgentRoleArn).toBeDefined();
+});
+
+describe('a feature that acts inside the stack', () => {
+  // The example feature stands in for sleep and spend protection.
+  const EXAMPLE_FEATURE_ENV = 'STP_INTERNAL_EXAMPLE_FEATURE';
+
+  test('without one, the dense application has nothing of them', () => {
+    const traces = Object.keys(synthesizedTemplate.Resources).filter((logicalId) =>
+      /^Stp(Example|StageCheck|StagePower|SpendStop)/.test(logicalId)
+    );
+    expect(traces).toEqual([]);
+    expect(JSON.stringify(synthesizedTemplate)).not.toContain('STP_STAGE_SETTINGS_REVISION');
+    expect(JSON.stringify(synthesizedTemplate)).not.toContain('stageSettingsRevision');
+    expect(configManager.stacktapeFeatures).toEqual([]);
+    expect(configManager.stageSettings).toBeUndefined();
+  });
+
+  test('with one, every resource the stack had stays byte for byte the same', async () => {
+    process.env[EXAMPLE_FEATURE_ENV] = '1';
+    let withFeature: CloudFormationTemplate;
+    try {
+      withFeature = await synthesizeDenseFixture();
+    } finally {
+      delete process.env[EXAMPLE_FEATURE_ENV];
+    }
+    const added = Object.keys(withFeature.Resources).filter((logicalId) => !synthesizedTemplate.Resources[logicalId]);
+    expect(added.toSorted()).toEqual([
+      'StpExampleFunction',
+      'StpExampleLogGroup',
+      'StpExampleRole',
+      'StpExampleStpAlias',
+      'StpExampleVersionCustomResource',
+      'StpStageCheckEventInvokeConfig',
+      'StpStageCheckFunction',
+      'StpStageCheckLogGroup',
+      'StpStageCheckPermission',
+      'StpStageCheckRole',
+      'StpStageCheckRule'
+    ]);
+    for (const [logicalId, resource] of Object.entries(synthesizedTemplate.Resources)) {
+      expect(JSON.stringify(withFeature.Resources[logicalId]), logicalId).toBe(JSON.stringify(resource));
+    }
+    // Besides the resources, only the stack info output changes: it lists the workflow and the settings revision.
+    const { [outputNames.stackInfoMap()]: _withFeatureInfo, ...otherOutputsWithFeature } = withFeature.Outputs;
+    const { [outputNames.stackInfoMap()]: _info, ...otherOutputs } = synthesizedTemplate.Outputs;
+    expect(JSON.stringify(otherOutputsWithFeature)).toBe(JSON.stringify(otherOutputs));
+    expect(JSON.stringify({ ...withFeature, Resources: undefined, Outputs: undefined })).toBe(
+      JSON.stringify({ ...synthesizedTemplate, Resources: undefined, Outputs: undefined })
+    );
+  });
 });

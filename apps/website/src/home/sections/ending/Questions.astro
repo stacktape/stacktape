@@ -1,0 +1,152 @@
+---
+import { codeParts } from '../../code-text';
+import { QUESTIONS } from './ending';
+
+/*
+ * Six questions with their answers. On a computer every answer shows under its question, so nothing has to be opened:
+ * the questions are the bright lines and a visitor reads only the answers they want. On a phone the same six are a list
+ * of native <details> rows, closed, so the part stays one screen long.
+ */
+---
+
+<section class="end__part end-qs" id="questions" aria-labelledby="end-qs-title">
+  <div class="end__frame">
+    <h2 id="end-qs-title" class="end__label">{QUESTIONS.title}</h2>
+    <ul class="end-qs__grid end-wide">
+      {
+        QUESTIONS.list.map((item) => (
+          <li>
+            <h3>{item.q}</h3>
+            <p>{codeParts(item.a).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
+            {item.link ? <a href={item.link.href}>{item.link.label}</a> : null}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="end-qs__list end-phone">
+      {
+        QUESTIONS.list.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <div class="end-qs__answer">
+              <p>{codeParts(item.a).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
+              {item.link ? <a href={item.link.href}>{item.link.label}</a> : null}
+            </div>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Three columns of question and answer; each starts under a hairline, so the rows read as rows. */
+  .end-qs__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--home-point-gap) clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .end-qs__grid li {
+    padding-block-start: 1.125rem;
+    border-block-start: 1px solid var(--end-line);
+  }
+
+  h3,
+  summary {
+    color: var(--brand-text);
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  p {
+    color: var(--end-soft);
+    font-size: var(--home-point-line-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .end-qs__grid p {
+    margin-block-start: 0.625rem;
+  }
+
+  code {
+    color: var(--brand-text);
+    font: 0.9em var(--end-mono);
+    white-space: nowrap;
+  }
+
+  a {
+    display: inline-block;
+    margin-block-start: 0.625rem;
+    color: var(--end-soft);
+    font-size: 0.875rem;
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 24%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.28em;
+  }
+
+  a:hover {
+    color: var(--brand-text);
+    text-decoration-color: currentcolor;
+  }
+
+  .end-qs :focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  @container (max-width: 60rem) {
+    .end-qs__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* A phone: closed rows with a grey plus that becomes a minus. */
+  .end-qs__list {
+    border-block-end: 1px solid var(--end-line);
+  }
+
+  details {
+    border-block-start: 1px solid var(--end-line);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-block-size: 3.25rem;
+    padding-block: 0.75rem;
+    font-size: 1rem;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::after {
+    flex: none;
+    inline-size: 1ch;
+    color: var(--end-quiet);
+    font: 500 1.125rem / 1 var(--end-mono);
+    letter-spacing: 0;
+    content: '+';
+  }
+
+  details[open] > summary::after {
+    content: '−';
+  }
+
+  .end-qs__answer {
+    padding-block-end: 1.125rem;
+  }
+
+  .end-qs__answer a {
+    padding-block: 0.375rem;
+  }
+</style>

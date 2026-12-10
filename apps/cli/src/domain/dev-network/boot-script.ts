@@ -44,6 +44,40 @@ while true; do
   sleep "$interval"
 done`;
 
+/**
+ * Installs nftables, which the box needs for NAT, and the libraries it needs that the image lacks, straight from the
+ * Amazon Linux repository with rpm. `dnf install` needs about 700 MB to read the repository, more than the box's
+ * 512 MB: the kernel killed it again and again, and the SSM agent starved for the 15 minutes of retries. This reads
+ * the repository's package list as a stream and takes a few MB. Of each package it installs the newest build of the
+ * release the image is locked to. `STACKTAPE_REPO_FILE` and `STACKTAPE_DNF_VARS` exist for tests.
+ */
+export const DEV_BOX_NFTABLES_INSTALL_SCRIPT = `#!/bin/bash
+set -uo pipefail
+repo_file=\${STACKTAPE_REPO_FILE:-/etc/yum.repos.d/amazonlinux.repo}
+dnf_vars=\${STACKTAPE_DNF_VARS:-/etc/dnf/vars}
+arch=$(uname -m)
+releasever=$(rpm -q --qf '%{VERSION}' system-release) || exit 1
+mirrorlist=$(sed -n 's/^mirrorlist=//p' "$repo_file" | head -n 1 | sed "s/[$]basearch/$arch/g; s/[$]releasever/$releasever/g")
+for var in "$dnf_vars"/*; do
+  mirrorlist=$(echo "$mirrorlist" | sed "s|[$]$(basename "$var")|$(cat "$var")|g")
+done
+repo=$(curl -fsS --retry 3 "$mirrorlist" | head -n 1 | sed 's|/$||')
+[ -n "$repo" ] || exit 1
+primary=$(curl -fsS --retry 3 "$repo/repodata/repomd.xml" | grep -o 'repodata/[^"]*primary[.]xml[.]gz' | head -n 1)
+[ -n "$primary" ] || exit 1
+names="nftables libnftnl iptables-libs libnetfilter_conntrack libnfnetlink"
+hrefs=$(curl -fsS --retry 3 "$repo/$primary" | gunzip | grep -oE "href=\\"[^\\"]*/($(echo $names | tr ' ' '|'))-[0-9][^\\"/]*[.]$arch[.]rpm\\"" | cut -d'"' -f2) || exit 1
+urls=""
+for name in $names; do
+  rpm -q "$name" >/dev/null 2>&1 && continue
+  href=$(echo "$hrefs" | grep "/$name-[0-9][^/]*$" | awk -F/ '{print $NF, $0}' | sort -V | tail -n 1 | cut -d' ' -f2)
+  [ -n "$href" ] || { echo "stacktape-devbox: no $name in $repo"; exit 1; }
+  urls="$urls $repo/$href"
+done
+[ -z "$urls" ] || rpm -U --quiet $urls`;
+
+const NFTABLES_INSTALL_PATH = '/usr/local/bin/stacktape-install-nftables';
+
 /** Where the relay listens for laptops, on the box's loopback. */
 export const DEV_BOX_RELAY_CONTROL_PORT = 7835;
 
@@ -177,8 +211,13 @@ systemctl restart stacktape-relay
 echo "stacktape-devbox: relay started"
 
 if ! command -v nft >/dev/null; then
-  # The standard image ships without nftables; cloud-init may still hold the package lock, hence the retries.
-  retry dnf install -y -q nftables || echo "stacktape-devbox: nftables could not be installed"
+  # The standard image ships without nftables; cloud-init may still hold the package lock, hence the retries. dnf is
+  # the last resort: the box has too little memory for it (see the install script).
+  cat > ${NFTABLES_INSTALL_PATH} <<'NFTINSTALL'
+${DEV_BOX_NFTABLES_INSTALL_SCRIPT}
+NFTINSTALL
+  chmod 755 ${NFTABLES_INSTALL_PATH}
+  retry ${NFTABLES_INSTALL_PATH} || retry dnf install -y -q nftables || echo "stacktape-devbox: nftables could not be installed"
 fi
 cat > /etc/sysctl.d/90-stacktape-devbox.conf <<'SYSCTL'
 net.ipv4.ip_forward = 1

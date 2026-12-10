@@ -400,6 +400,7 @@ describe('TypeScript authoring compilation', () => {
       'SnsTopic',
       'KinesisStream',
       'StateMachine',
+      'DurableWorkflow',
       'OpenSearchDomain',
       'EfsFilesystem'
     ];
@@ -428,14 +429,16 @@ describe('TypeScript authoring compilation', () => {
       'BatchJob',
       'UserAuthPool'
     ]);
-    expect(targetsFor('LambdaFunction')).toEqual([
-      ...vpcServiceTargets,
-      'PrivateService',
-      'WebService',
-      'LambdaFunction',
-      'BatchJob',
-      'UserAuthPool'
-    ]);
+    for (const className of ['LambdaFunction', 'DurableWorkflow'] as const) {
+      expect(targetsFor(className)).toEqual([
+        ...vpcServiceTargets,
+        'PrivateService',
+        'WebService',
+        'LambdaFunction',
+        'BatchJob',
+        'UserAuthPool'
+      ]);
+    }
     for (const className of [
       'AstroWeb',
       'NuxtWeb',

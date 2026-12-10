@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# `stacktape` for recordings: runs the source CLI bundle that `pnpm dev:cli` builds (record.ts builds it first for
+# tapes that `Require stacktape`). It skips the dev runner's timestamped RUN/FINISHED lines, so the output matches what
+# a user sees.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STP_DEV_MODE=true STP_CLI_SOURCE_ROOT="$here/../../../cli" exec bun "$here/source-cli.cjs" "$@"

@@ -56,5 +56,5 @@ catalog:
   zod: 4.5.4
 
 minimumReleaseAgeExclude:
-  - stacktape@4.0.0-preview.10
+  - stacktape@4.2.0
   - zod@4.5.4

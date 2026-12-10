@@ -1,0 +1,203 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import CommandField from '../../../brand/CommandField.astro';
+import { COMMANDS } from '../../../brand/install-commands';
+import '../../start-command.css';
+import Label from '../infrastructure/Label.astro';
+import { CLOSING } from './ending';
+
+/*
+ * The hero's call to action again, in the hero's arrangement: words on the left, the command on a dark card on the
+ * right, its right edge under the hero card's. The headline carries the ending's one piece of teal tape, and the teal
+ * Copy button is the one bright control. Signing up on the web is a grey button under the words, apart from the card,
+ * whose last line says that the command needs no sign-up.
+ */
+const { headline, line, commandLabel, note, web } = CLOSING;
+---
+
+<section class="end__part end-cl home-command" id="closing" aria-labelledby="end-cl-title">
+  <div class="end__frame">
+    <div class="end-cl__grid">
+      <div class="end-cl__words">
+        <h2 id="end-cl-title" class="end-cl__title">
+          {headline.plain}
+          <Label tone="teal" tilt={-1.4} class="end-cl__claim">{headline.taped}</Label>
+        </h2>
+        <p class="end-cl__line">{line}</p>
+      </div>
+      <div class="end-cl__card">
+        <div class="end-cl__command">
+          <div class="end-wide">
+            <CommandBox client:media="(width > 40rem)" label={commandLabel} preselect={false} />
+          </div>
+          <div class="end-phone">
+            <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
+          </div>
+        </div>
+        <p class="end-cl__note">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"></path>
+          </svg>
+          {note}
+        </p>
+      </div>
+      <p class="end-cl__web">
+        <span>{web.before}</span>
+        <a href={web.href}>{web.label}</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* The hero's start command (`../../start-command.css`), a step smaller. */
+  .end-cl {
+    --home-command-quiet: var(--end-quiet);
+    --home-command-mono: var(--end-mono);
+    --home-command-size: clamp(0.9375rem, 3.4cqi, 1.0625rem);
+    --home-command-copy-padding: clamp(0.875rem, 4.4cqi, 1.25rem);
+    --home-command-copy-size: 0.9375rem;
+  }
+
+  /* The hero's two columns: the card is as wide as the hero's and ends at the same edge. */
+  .end-cl__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(36rem, 42cqi);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'words card'
+      'web card';
+    column-gap: clamp(3rem, 6cqi, 6rem);
+  }
+
+  .end-cl__words {
+    grid-area: words;
+  }
+
+  /* The logo's white words, with the last of them on a piece of the logo's tape. */
+  .end-cl__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.042em;
+    text-wrap: balance;
+  }
+
+  .end-cl :global(.end-cl__claim) {
+    margin-inline: 0.06em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .end-cl__line {
+    max-inline-size: 31em;
+    margin-block-start: clamp(0.875rem, 1.6cqi, 1.25rem);
+    color: var(--end-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  /* The hero's card: a dark panel a step above the page, lit along its upper edge. */
+  .end-cl__card {
+    --end-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    grid-area: card;
+    align-self: center;
+    --end-control: 3rem;
+    --home-command-control: var(--end-control);
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: linear-gradient(180deg, #1c2222, #171c1c);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%),
+      0 32px 64px -24px rgb(0 0 0 / 70%);
+  }
+
+  .end-cl__command {
+    padding: var(--end-pad);
+  }
+
+  /* The reassurance closes the card, under a hairline, as in the hero. */
+  .end-cl__note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.875rem var(--end-pad);
+    border-block-start: 1px solid var(--end-line);
+    color: var(--end-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .end-cl__note svg {
+    flex: none;
+    color: var(--brand-teal);
+  }
+
+  .end-cl__web {
+    grid-area: web;
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    margin-block-start: clamp(1.25rem, 2.2cqi, 1.75rem);
+    color: var(--end-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  /* "Sign up" is a grey control: Copy stays the card's one teal thing. */
+  .end-cl__web a {
+    display: inline-flex;
+    align-items: center;
+    block-size: 2.25rem;
+    padding-inline: 1rem;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.875rem / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .end-cl__web a:hover {
+    box-shadow: var(--brand-edge), var(--brand-control-hover);
+  }
+
+  .end-cl__web a:active {
+    box-shadow: var(--brand-edge), var(--brand-control-active);
+  }
+
+  .end-cl__web a:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* One column: the words, then the card under them, no wider than it is beside the headline. */
+  @container (max-width: 60rem) {
+    .end-cl__grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas:
+        'words'
+        'card'
+        'web';
+    }
+
+    .end-cl__card {
+      inline-size: 100%;
+      max-inline-size: 36rem;
+      margin-block-start: 2rem;
+    }
+  }
+
+  /* A phone: the short command with Copy, and the two lines of the foot one under the other. */
+  @media (max-width: 40rem) {
+    .end-cl__card {
+      --end-pad: 1rem;
+      --end-control: 2.75rem;
+    }
+
+    .end-cl__card {
+      margin-block-start: 1.5rem;
+    }
+  }
+</style>

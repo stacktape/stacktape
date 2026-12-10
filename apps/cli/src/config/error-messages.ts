@@ -162,8 +162,8 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
     command: _command
   }: {
     stackName: string;
-    organizationName: string;
-    awsAccountName: string;
+    organizationName?: string;
+    awsAccountName?: string;
     command: StacktapeCommand;
   }): ReturnedError {
     return {
@@ -761,9 +761,15 @@ export const hintMessages = {
     organizationName,
     awsAccountName
   }: {
-    organizationName: string;
-    awsAccountName: string;
+    organizationName?: string;
+    awsAccountName?: string;
   }): string[] {
+    // Without a Stacktape account, the stack is looked up with the local AWS credentials only.
+    if (!organizationName || !awsAccountName) {
+      return [
+        'Check that your AWS credentials belong to the AWS account the stack is in, and that the region and stage are right.'
+      ];
+    }
     return [
       `Are you sure you are using correct Stacktape organization and AWS account? Current organization: ${bold(
         organizationName

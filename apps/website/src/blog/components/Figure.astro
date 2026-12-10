@@ -1,0 +1,60 @@
+---
+/**
+ * An image with a caption. The image sits in the post's folder and is imported, so Astro resizes it, writes a set of
+ * widths and sets its width and height. `framed` draws the Console window edge around a screenshot.
+ *
+ *   import costs from './costs.png';
+ *   <Figure src={costs} framed caption="Month-to-date costs for every stack in the organization." />
+ */
+import type { ImageMetadata } from 'astro';
+import { Image } from 'astro:assets';
+
+type Props = {
+  src: ImageMetadata;
+  caption: string;
+  /** What the image shows, for people who cannot see it. Defaults to the caption. */
+  alt?: string;
+  framed?: boolean;
+};
+
+const { src, caption, alt = caption, framed = false } = Astro.props;
+if (!src || typeof src !== 'object') throw new Error('Figure needs `src`: an image imported from the post folder.');
+if (!caption?.trim()) throw new Error(`Figure ${src.src} needs a caption.`);
+// The reading column is 43rem (688 px); a framed image loses its 1 px edges.
+const sizes = '(min-width: 46rem) 688px, calc(100vw - 2rem)';
+const widths = [390, 688, 1032, 1376].filter((width) => width <= src.width);
+---
+
+<figure class="figure">
+  <div class:list={['figure__media', { 'figure__media--framed': framed }]}>
+    <Image {src} {alt} {sizes} widths={widths.length ? widths : [src.width]} quality={85} />
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  .figure {
+    margin: var(--brand-space-6) 0;
+  }
+
+  .figure__media :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* A window's edge: a hairline, the page colour and the site's shadow. */
+  .figure__media--framed {
+    overflow: hidden;
+    border: 1px solid var(--brand-border);
+    background: var(--brand-page);
+    box-shadow: var(--brand-shadow);
+  }
+
+  figcaption {
+    margin-block-start: var(--brand-space-3);
+    color: var(--brand-subtle);
+    font-size: var(--brand-type-sm);
+    line-height: 1.5;
+  }
+</style>

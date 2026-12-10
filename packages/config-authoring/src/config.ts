@@ -1,5 +1,6 @@
 import { getEmbeddedDirectives } from './directive-expressions.js';
 import { CHILD_RESOURCES } from './child-resources.js';
+import { getStpNameForResource } from '@stacktape/naming/stacktape-resource-names';
 import { RESOURCES_CONVERTIBLE_TO_CLASSES } from './class-config.js';
 import type { AlarmDefinitionBase, AlarmTrigger } from '@stacktape/config/alarms';
 import type { StacktapeConfig } from '@stacktape/config';
@@ -231,9 +232,16 @@ const transformChildResourceProperties = ({
       throw unsupported(propertyName);
     }
 
+    // A child of a nested resource is named after that resource, the way the CLI names nested resources.
+    const ownerName = childResource.nestedResource
+      ? getStpNameForResource({
+          nameChain: [resourceName, childResource.nestedResource],
+          parentResourceType: resourceType
+        })
+      : resourceName;
     let logicalName: string;
     try {
-      logicalName = childResource.logicalName(resourceName);
+      logicalName = childResource.logicalName(ownerName, ...(childResource.args ?? []));
     } catch {
       try {
         logicalName = childResource.logicalName();

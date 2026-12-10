@@ -25,6 +25,9 @@ export const NPM_RELEASE_FOLDER_PATH = join(CLI_PACKAGE_ROOT, SDK_RELEASE_FOLDER
 export const PUBLISH_STARTER_PROJECTS_DIR_PATH = join(CLI_PACKAGE_ROOT, '__publish-starters-repo-dir');
 const SOURCE_FOLDER_PATH = join(CLI_PACKAGE_ROOT, 'src');
 export const NPM_PACKAGE_JSON_SOURCE_PATH = join(CLI_PACKAGE_ROOT, 'scripts', 'release', 'npm-package', 'package.json');
+/** The `stacktape` PyPI launcher package: its source, and the directory a release build assembles it in. */
+export const PYPI_PACKAGE_SOURCE_PATH = join(CLI_PACKAGE_ROOT, 'scripts', 'release', 'pypi-package');
+export const PYPI_RELEASE_FOLDER_PATH = join(CLI_PACKAGE_ROOT, '__release-pypi');
 export const SOURCE_MAP_INSTALL_DIST_PATH = join(DIST_FOLDER_PATH, SOURCE_MAP_INSTALL_FILENAME);
 /** Self-contained OTel runtime that packaging bundles into traced Lambda functions. */
 export const LAMBDA_TRACING_RUNTIME_FILE_NAME = 'lambda-tracing-runtime.mjs';

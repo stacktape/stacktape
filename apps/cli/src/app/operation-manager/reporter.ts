@@ -98,6 +98,7 @@ export class OperationReporter implements ProgressReporter {
     );
   }
 
+  /** Says whether a running activity took the lines; output for an activity that already ended is dropped. */
   appendOutput(params: {
     eventType: LoggableEventType;
     lines: string[];
@@ -105,10 +106,11 @@ export class OperationReporter implements ProgressReporter {
     parentEventType?: LoggableEventType;
     parentInstanceId?: string;
     stream?: 'stdout' | 'stderr' | 'diagnostic';
-  }) {
+  }): boolean {
     const resolved = this.resolveContext(params);
     const activityId = this.findActive({ ...params, ...resolved });
-    if (!activityId || params.lines.length === 0) return;
+    if (!activityId) return false;
+    if (params.lines.length === 0) return true;
     this.journal.append({
       type: 'activity-output',
       activityId,
@@ -117,6 +119,7 @@ export class OperationReporter implements ProgressReporter {
       ),
       stream: params.stream ?? 'diagnostic'
     });
+    return true;
   }
 
   get lastActivity(): OperationActivity | undefined {

@@ -68,6 +68,17 @@ export const validateSqsTriggerTimeouts = ({
       const queue = sqsQueues.find(({ name }) => name === event.properties.sqsQueueName);
       if (!queue) continue;
       const visibilityTimeout = queue.visibilityTimeoutSeconds ?? DEFAULT_VISIBILITY_TIMEOUT_SECONDS;
+      // A run started from a queue keeps its message in flight until the whole run ends, waits included.
+      const runTimeout = lambdaFunction.durableConfig?.runTimeout;
+      if (runTimeout !== undefined && Math.max(runTimeout, timeout) > visibilityTimeout) {
+        throw configErrors.durableWorkflowRunExceedsQueueVisibilityTimeout({
+          workflowName: lambdaFunction.name,
+          sqsQueueName: queue.name,
+          runTimeout: Math.max(runTimeout, timeout),
+          visibilityTimeout,
+          visibilityTimeoutIsDefault: queue.visibilityTimeoutSeconds === undefined
+        });
+      }
       if (timeout > visibilityTimeout) {
         throw configErrors.lambdaTimeoutExceedsQueueVisibilityTimeout({
           lambdaStpResourceName: lambdaFunction.name,

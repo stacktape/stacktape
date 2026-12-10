@@ -9,6 +9,7 @@ import { stpErrors } from '@errors';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { buildAndUpdateFunctionCode } from '../_utils/fn-deployment';
 import { initializeStackServicesForHotSwapDeploy } from '../_utils/initialization';
+import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 export const commandDeploymentScriptRun = async () => {
   const { args, stackContext } = await initializeStackServicesForHotSwapDeploy();
@@ -21,6 +22,7 @@ export const commandDeploymentScriptRun = async () => {
   });
 
   const deploymentScript = configManager.deploymentScripts.find(({ name }) => name === resourceName);
+  await assertStageAwakeFor({ needs: deploymentScript.connectTo ?? [] });
   const { lambdaArn } = await buildAndUpdateFunctionCode(deploymentScript._nestedResources.scriptFunction.name);
 
   const [scriptParametersResolvedLocally] = await Promise.all([

@@ -260,11 +260,11 @@ describe('composeConfig', () => {
       }).config.resources.mainDatabase?.properties as Record<string, unknown>;
 
     expect(withDatabase('low-cost')).toMatchObject({
-      deletionProtection: true,
+      deletionProtection: 'production',
       automatedBackupRetentionDays: 1
     });
     expect(withDatabase('production')).toMatchObject({
-      deletionProtection: true,
+      deletionProtection: 'production',
       automatedBackupRetentionDays: 14,
       engine: { properties: { primaryInstance: { multiAz: true } } }
     });
@@ -304,7 +304,7 @@ describe('composeConfig', () => {
       scaling: { minInstances: 2, maxInstances: 10 }
     });
     expect(config.resources.mainDatabase?.properties).toMatchObject({
-      deletionProtection: true,
+      deletionProtection: 'production',
       automatedBackupRetentionDays: 1,
       engine: {
         properties: {

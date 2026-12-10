@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { pascalCase } from 'change-case';
 import { shortHash } from './short-hash';
 import { buildResourceName, getLogGroupBaseName } from './resource-names';
@@ -903,5 +904,17 @@ export const awsResourceNames = {
   },
   ec2RunnerLogGroupName() {
     return '/stacktape/ec2-runner';
+  },
+  /**
+   * The ingress function of a dev stack's public endpoint for a local resource (`stacktape dev --public`), also the
+   * name of its queue. Its function URL is the resource's public address for as long as the stage exists, so this name
+   * must never change. The dash before `public` keeps it apart from the stack's own functions, whose names have none
+   * after the stack name. Too long for Lambda (64), it keeps its start and ends with a hash of the full name.
+   */
+  devPublicEndpointFunction(stackName: string, resourceName: string) {
+    const proposed = `${stackName}-${resourceName}-public`;
+    if (proposed.length <= 64) return proposed;
+    const hash = createHash('sha256').update(proposed).digest('hex').slice(0, 8);
+    return `${proposed.slice(0, 64 - hash.length - 1)}-${hash}`;
   }
 };

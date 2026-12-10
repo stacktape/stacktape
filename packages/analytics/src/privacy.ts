@@ -27,6 +27,14 @@ export const redactTelemetryText = (value: string) =>
 export const redactErrorTelemetryText = (value: string) =>
   scrubSensitiveText(redactTelemetryText(value)).replace(AWS_ACCOUNT_ID, '[REDACTED_AWS_ACCOUNT_ID]');
 
+/**
+ * posthog-js sends the project token as the `token` property of every event, and PostHog drops an event without it
+ * while still answering 200. The token is public: it only names the ingestion project. Masking it with the other
+ * `token` keys stopped every browser event from the Console, the docs and the website.
+ */
+const isPostHogProjectToken = (key: string, value: unknown) =>
+  key === 'token' && typeof value === 'string' && /^phc_[A-Za-z0-9]+$/.test(value);
+
 const sanitizeValue = (value: unknown, redactText: (value: string) => string, seen: WeakSet<object>): unknown => {
   if (typeof value === 'string') return redactText(value);
   if (value === null || typeof value !== 'object') return value;
@@ -38,7 +46,11 @@ const sanitizeValue = (value: unknown, redactText: (value: string) => string, se
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      SENSITIVE_PROPERTY_KEY.test(key) ? '[REDACTED]' : sanitizeValue(item, redactText, seen)
+      isPostHogProjectToken(key, item)
+        ? item
+        : SENSITIVE_PROPERTY_KEY.test(key)
+          ? '[REDACTED]'
+          : sanitizeValue(item, redactText, seen)
     ])
   );
 };

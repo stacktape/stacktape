@@ -22,7 +22,8 @@ A Lambda function is the right default for event-driven code that finishes withi
 
 ## When NOT to use
 
-- **Tasks longer than 15 minutes** — the maximum `timeout` is `900` seconds. For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).
+- **Tasks longer than 30 minutes** — the maximum `timeout` is `1800` seconds. For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service). For work that can be split into steps, use a [durable workflow](/resources/compute/durable-workflow).
+- **Background work with several steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Finished steps are not repeated after a failure, and a run can wait for days without running. Start runs from your function with `connectTo`.
 - **Always-on HTTP servers** — use a [web service](/resources/compute/web-service) when you need a continuously running container or a container-native web framework.
 - **VPC access with heavy internet egress** — `joinDefaultVpc` removes direct internet access (S3 and DynamoDB stay reachable via VPC endpoints). Setting `stackConfig.nat` gives VPC functions internet access through NAT; for a workload that pushes a lot of traffic out, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in the public subnets avoids the NAT entirely.
 - **Persistent local state** — `/tmp` is ephemeral per invocation. Use [EFS](/resources/storage/efs-filesystem), an [S3 bucket](/resources/storage/s3-bucket), or a database for persistent data.
@@ -74,7 +75,7 @@ export default defineConfig(() => {
   ]}
 />
 
-`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `900`.
+`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `1800`.
 
 A minimal TypeScript handler for this route:
 
@@ -456,7 +457,7 @@ export default defineConfig(() => {
 
 Lambda function runtime resources are controlled by `runtime`, `architecture`, `memory`, `timeout`, and `storage`. These properties determine the language version, CPU allocation, execution limits, and ephemeral disk available to each invocation.
 
-`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging. Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used for the build. Set it when you need a specific version, for Rust functions (`provided.al2023`), and with `custom-artifact` packaging, where there is no source file for auto-detection.
+`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging. Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `nodejs26.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used for the build. Set it when you need a specific version, for Rust functions (`provided.al2023`), and with `custom-artifact` packaging, where there is no source file for auto-detection.
 
 `memory` accepts `128` to `10,240` MB and determines CPU power proportionally: `1,769` MB equals 1 vCPU, `3,538` MB equals 2 vCPUs. For CPU-bound functions, increasing memory often reduces total cost because shorter execution time offsets the higher per-millisecond rate.
 
@@ -489,7 +490,7 @@ export default defineConfig(() => {
 
 `storage` controls the ephemeral `/tmp` directory size from `512` (default) to `10,240` MB. This space is only available during one invocation and is not shared. Use it for temporary downloads or intermediate files, not persistent data.
 
-<Warning>A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `900` seconds (15 minutes). For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).</Warning>
+<Warning>A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `1800` seconds (30 minutes). For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job), a [worker service](/resources/compute/worker-service) or a [durable workflow](/resources/compute/durable-workflow) split into steps.</Warning>
 
 ## Concurrency
 
@@ -857,7 +858,7 @@ Use `connectTo` to reference the database resource — Stacktape grants IAM perm
 
 ### When should I use a Lambda function instead of a web service?
 
-Use a Lambda function for short-lived, event-driven work that finishes within 15 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
+Use a Lambda function for short-lived, event-driven work that finishes within 30 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
 
 ### How much memory should I allocate, and how do I lower cost?
 

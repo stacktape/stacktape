@@ -1,0 +1,24 @@
+# Fixture for `scripts/real-aws/stage-features-canary.ts`: one small function, cheap and quick to deploy.
+#
+# The canary copies this folder, sets the owner tag and turns the example feature on with
+# `STP_INTERNAL_EXAMPLE_FEATURE=1`. That adds the example internal workflow and the stage check to the stack, and the
+# workflow puts a tag on this function. Without the variable the stack is the function alone.
+#
+# A changed RELEASE in `src/target.mjs` is a fast deploy. A changed feature setting goes through CloudFormation.
+stackConfig:
+  tags:
+    - name: stacktape-canary-owner
+      value: local
+    - name: owner
+      value: cost-features
+
+resources:
+  target:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/target.mjs
+      memory: 128
+      timeout: 10

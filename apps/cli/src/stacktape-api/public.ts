@@ -1,20 +1,17 @@
 import type {
   ExchangeTokenForApiKeyInput,
   ExchangeTokenForApiKeyResponse,
-  AnonymousTrpcClient,
-  StackPriceEstimationInput,
-  StackPriceEstimationResponse
+  AnonymousTrpcClient
 } from '@stacktape/console-api/anonymous';
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
 import { createTypedTrpcClient } from './client';
 
-export type {
-  ExchangeTokenForApiKeyInput,
-  ExchangeTokenForApiKeyResponse,
-  StackPriceEstimationInput,
-  StackPriceEstimationResponse
-} from '@stacktape/console-api/anonymous';
+export type { ExchangeTokenForApiKeyInput, ExchangeTokenForApiKeyResponse } from '@stacktape/console-api/anonymous';
 
+/**
+ * The Console procedures a client may call without credentials. The Console still serves `stackPriceEstimation` for
+ * older CLIs; this CLI prices configurations locally and never uploads one to price it.
+ */
 export class PublicApiClient {
   #client: AnonymousTrpcClient | null = null;
   readonly #url: string | undefined;
@@ -38,10 +35,6 @@ export class PublicApiClient {
 
   exchangeTokenForApiKey = async (input: ExchangeTokenForApiKeyInput): Promise<ExchangeTokenForApiKeyResponse> => {
     return this.#ensureInitialized().exchangeTokenForApiKey.mutate(input);
-  };
-
-  stackPriceEstimation = async (input: StackPriceEstimationInput): Promise<StackPriceEstimationResponse> => {
-    return this.#ensureInitialized().stackPriceEstimation.mutate(input);
   };
 }
 

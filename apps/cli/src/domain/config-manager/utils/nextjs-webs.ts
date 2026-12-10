@@ -56,6 +56,21 @@ export const validateNextjsWebConfig = ({ resource, workingDir }: { resource: St
   if (resource.serverLambda?.joinDefaultVpc && resource.useEdgeLambda) {
     throw configErrors.nextjsEdgeVpcConflict({ stpResourceName: resource.name });
   }
+  if (resource.useEdgeLambda && resource.serverLambda?.reservedConcurrency !== undefined) {
+    throw configErrors.nextjsEdgeServerLambdaConflict({
+      stpResourceName: resource.name,
+      setting: 'serverLambda.reservedConcurrency'
+    });
+  }
+  if (resource.useEdgeLambda && resource.serverLambda?.runtime === 'nodejs26.x') {
+    throw configErrors.nextjsEdgeServerLambdaConflict({
+      stpResourceName: resource.name,
+      setting: `serverLambda.runtime: ${resource.serverLambda.runtime}`
+    });
+  }
+  if (resource.cdn?.securityHeaders && resource.cdn.responseHeadersPolicyId) {
+    throw configErrors.responseHeadersPolicyConflict({ stpResourceName: resource.name });
+  }
 };
 
 /**
@@ -351,13 +366,12 @@ export const buildNextjsWebNestedResources = ({
         memory: serverLambda?.memory || 1024,
         joinDefaultVpc: serverLambda?.joinDefaultVpc,
         timeout: serverLambda?.timeout || 30,
-        runtime: 'nodejs22.x',
-        cdn: cdnConfiguration,
-        // `responseStreamingEnabled` is not part of a resolved Lambda: nothing reads it, and streaming is actually
-        // decided by the packaging step from the parent's `streamingEnabled`. It is emitted here as it always has
-        // been — dropping it would be a behavior change rather than a move.
-        responseStreamingEnabled: streamingEnabled
-      } satisfies StpLambdaFunction & { responseStreamingEnabled?: boolean })
+        runtime: serverLambda?.runtime || 'nodejs24.x',
+        reservedConcurrency: serverLambda?.reservedConcurrency,
+        // The packaged handler streams when `streamingEnabled` is set, so its function URL must stream too.
+        url: { enabled: true, responseStreamEnabled: Boolean(streamingEnabled) },
+        cdn: cdnConfiguration
+      } satisfies StpLambdaFunction)
     : undefined;
 
   const imageFunctionPackaging = {
@@ -447,7 +461,8 @@ export const buildNextjsWebNestedResources = ({
           },
           memory: serverLambda?.memory || 1024,
           timeout: serverLambda?.timeout || 30,
-          runtime: 'nodejs22.x'
+          // nodejs26.x is refused by validateNextjsWebConfig.
+          runtime: (serverLambda?.runtime as 'nodejs22.x' | 'nodejs24.x' | undefined) ?? 'nodejs22.x'
         }
       : undefined,
     imageFunction: {
@@ -466,7 +481,7 @@ export const buildNextjsWebNestedResources = ({
         }
       ],
       connectTo: [nestedResourceInfo.bucket.stpReferenceableName],
-      handler: 'index.handler',
+      handler: 'index-wrap.handler',
       artifactName: nestedResourceInfo.imageFunction.stpResourceName,
       resourceName: awsResourceNames.lambda(nestedResourceInfo.imageFunction.stpResourceName, stackContext.stackName),
       cfLogicalName: cfLogicalNames.lambda(nestedResourceInfo.imageFunction.stpResourceName),
@@ -479,7 +494,7 @@ export const buildNextjsWebNestedResources = ({
       },
       memory: 2048,
       timeout: 30,
-      runtime: 'nodejs22.x'
+      runtime: 'nodejs24.x'
     },
     revalidationFunction: {
       type: 'function',
@@ -508,7 +523,7 @@ export const buildNextjsWebNestedResources = ({
       },
       memory: 128,
       timeout: 30,
-      runtime: 'nodejs22.x',
+      runtime: 'nodejs24.x',
       events: [
         {
           type: 'sqs',
@@ -583,7 +598,7 @@ export const buildNextjsWebNestedResources = ({
       },
       memory: 1024,
       timeout: 900,
-      runtime: 'nodejs22.x',
+      runtime: 'nodejs24.x',
       connectTo: [nestedResourceInfo.revalidationTable.stpReferenceableName]
     },
     warmerFunction:
@@ -599,20 +614,23 @@ export const buildNextjsWebNestedResources = ({
                 handler: 'index.mjs:handler'
               }
             },
+            // The OpenNext 3 warmer reads which functions to warm, and how many instances of each, from WARM_PARAMS.
             environment: [
               {
-                name: 'FUNCTION_NAME',
-                value: ref(
-                  cfLogicalNames.lambda(nestedResourceInfo.serverFunction.stpResourceName)
-                ) as unknown as string
-              },
-              {
-                name: 'CONCURRENCY',
-                value: warmServerInstances
+                name: 'WARM_PARAMS',
+                value: JSON.stringify([
+                  {
+                    function: awsResourceNames.lambda(
+                      nestedResourceInfo.serverFunction.stpResourceName,
+                      stackContext.stackName
+                    ),
+                    concurrency: warmServerInstances
+                  }
+                ])
               }
             ],
             handler: 'index.handler',
-            runtime: 'nodejs22.x',
+            runtime: 'nodejs24.x',
             artifactName: nestedResourceInfo.warmerFunction.stpResourceName,
             resourceName: awsResourceNames.lambda(
               nestedResourceInfo.warmerFunction.stpResourceName,

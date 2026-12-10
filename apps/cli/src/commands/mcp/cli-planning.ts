@@ -31,7 +31,7 @@ const CLI_CREDENTIAL_GUIDANCE = {
   planRequiresCredentials: false,
   doNotDiscoverCredentials: true,
   message:
-    'This MCP server reuses the Stacktape CLI authentication state; it is not a separate identity provider. Planning does not require Stacktape credentials. If execution later fails with an auth error, ask the user to run stacktape login in their own terminal. In CI, tell them to configure a dedicated STACKTAPE_API_KEY secret outside this conversation. Never ask the user to paste an API key into chat, never read ~/.stacktape, ~/.aws, ~/.ssh, or persisted credential files, and never inline API keys or tokens into shell commands or MCP arguments.'
+    'This MCP server reuses the Stacktape CLI authentication state; it is not a separate identity provider. Planning does not require Stacktape credentials. If execution later fails because the Console sign-in is missing or no longer valid, offer stacktape_sign_in, or ask the user to run stacktape login in their own terminal. In CI, tell them to configure a dedicated STACKTAPE_API_KEY secret outside this conversation. Never ask the user to paste an API key into chat, never read ~/.stacktape, ~/.aws, ~/.ssh, or persisted credential files, and never inline API keys or tokens into shell commands or MCP arguments.'
 };
 
 const DESTRUCTIVE_CONFIRMATION_TTL_SECONDS = 120;

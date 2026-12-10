@@ -289,6 +289,8 @@ export type WizardState = {
       flatMonthly?: number;
       /** Each resource's fixed monthly amount, by name. Absent for a resource that could not be priced. */
       resourceFlat?: Record<string, number>;
+      /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+      resourceUpTo?: Record<string, number>;
       /** What each resource's price is made of: its instance, storage, requests. */
       lines?: Record<string, CostLine[]>;
       /** What each option of each priced setting would cost: the resource's amount and the stack's, by option value. */

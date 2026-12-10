@@ -90,8 +90,25 @@ test('owners and admins are unscoped, and incomplete admission context preserves
     })
   ).not.toThrow();
   checkError(() => assertCommandPermissions({ command: 'deploy' }), 'CLI_PERMISSION_DENIED', 'UNKNOWN');
-  // Commands other than deploy and delete ask nothing of the role.
+  // Commands other than deploy, delete and the workflow run commands ask nothing of the role.
   expect(() =>
     assertCommandPermissions({ command: 'project:list', role: 'VIEWER', permissions: [], projects: [] })
   ).not.toThrow();
+});
+
+test('workflow run commands: changing a run needs resources:manage and the project, like the Console actions', () => {
+  const developer = { role: 'DEVELOPER', permissions: ['resources:manage'], projects: [{ name: 'shop' }] };
+  const viewer = { role: 'VIEWER', permissions: ['projects:view'], projects: [{ name: 'shop' }] };
+  expect(() => assertCommandPermissions({ command: 'workflow:stop', projectName: 'shop', ...developer })).not.toThrow();
+  checkError(
+    () => assertCommandPermissions({ command: 'workflow:stop', projectName: 'shop', ...viewer }),
+    'CLI_PERMISSION_DENIED',
+    'changing workflow runs is not allowed'
+  );
+  expect(() => assertCommandPermissions({ command: 'workflow:show', projectName: 'shop', ...viewer })).not.toThrow();
+  checkError(
+    () => assertCommandPermissions({ command: 'workflow:show', projectName: 'billing', ...viewer }),
+    'CLI_PROJECT_ACCESS_DENIED',
+    'do not have access to project'
+  );
 });

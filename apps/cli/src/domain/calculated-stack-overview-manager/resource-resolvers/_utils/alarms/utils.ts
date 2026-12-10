@@ -15,13 +15,23 @@ import { snakeCase } from 'change-case';
 import { isAuroraCluster } from '../../databases/utils';
 import type {
   ComparisonOperator,
+  DurableWorkflowAlarmTrigger,
+  SqsQueueNotEmptyTrigger,
   StatisticFunction,
   TriggerWithCustomComparison,
   TriggerWithCustomStatFunction
 } from '@stacktape/config/alarms';
 
+/** Triggers without properties: their comparison and statistic are fixed. */
+const isTypeOnlyTrigger = (
+  trigger: AlarmDefinition['trigger']
+): trigger is SqsQueueNotEmptyTrigger | DurableWorkflowAlarmTrigger =>
+  trigger.type === 'sqs-queue-not-empty' ||
+  trigger.type === 'durable-workflow-failed-runs' ||
+  trigger.type === 'durable-workflow-timed-out-runs';
+
 export const getComparisonOperator = ({ alarm }: { alarm: AlarmDefinition }) => {
-  if (alarm.trigger.type === 'sqs-queue-not-empty') {
+  if (isTypeOnlyTrigger(alarm.trigger)) {
     return defaultComparisonOperators[alarm.trigger.type];
   }
   return (
@@ -31,8 +41,9 @@ export const getComparisonOperator = ({ alarm }: { alarm: AlarmDefinition }) => 
 };
 
 export const getStatFunction = ({ alarm }: { alarm: AlarmDefinition }) => {
-  if (alarm.trigger.type === 'sqs-queue-not-empty') {
-    return defaultStatFunctions[alarm.trigger.type];
+  if (isTypeOnlyTrigger(alarm.trigger)) {
+    const statFunction = defaultStatFunctions[alarm.trigger.type];
+    return statFunction && statFunctionMapping[statFunction];
   }
   return statFunctionMapping[
     (alarm.trigger.properties as TriggerWithCustomStatFunction).statistic || defaultStatFunctions[alarm.trigger.type]
@@ -54,7 +65,9 @@ const defaultComparisonOperators: { [_alarmType in AlarmDefinition['trigger']['t
   'application-load-balancer-unhealthy-targets': 'GreaterThanThreshold',
   'sqs-queue-received-messages-count': 'GreaterThanThreshold',
   'sqs-queue-not-empty': 'GreaterThanThreshold',
-  'application-load-balancer-custom': 'GreaterThanThreshold'
+  'application-load-balancer-custom': 'GreaterThanThreshold',
+  'durable-workflow-failed-runs': 'GreaterThanThreshold',
+  'durable-workflow-timed-out-runs': 'GreaterThanThreshold'
 };
 
 const defaultStatFunctions: { [_alarmType in AlarmDefinition['trigger']['type']]?: StatisticFunction } = {
@@ -67,7 +80,9 @@ const defaultStatFunctions: { [_alarmType in AlarmDefinition['trigger']['type']]
   'database-free-memory': 'avg',
   'http-api-gateway-latency': 'avg',
   'sqs-queue-received-messages-count': 'avg',
-  'application-load-balancer-custom': 'avg'
+  'application-load-balancer-custom': 'avg',
+  'durable-workflow-failed-runs': 'sum',
+  'durable-workflow-timed-out-runs': 'sum'
 };
 
 export const measuringUnits: { [_alarmType in AlarmDefinition['trigger']['type']]: string } = {
@@ -85,7 +100,9 @@ export const measuringUnits: { [_alarmType in AlarmDefinition['trigger']['type']
   'application-load-balancer-unhealthy-targets': '%',
   'sqs-queue-received-messages-count': '',
   'sqs-queue-not-empty': '',
-  'application-load-balancer-custom': ''
+  'application-load-balancer-custom': '',
+  'durable-workflow-failed-runs': '',
+  'durable-workflow-timed-out-runs': ''
 };
 
 const statFunctionMapping: { [_func in StatisticFunction]: string } = {
@@ -107,7 +124,9 @@ export const getAffectedResourceInfo = ({
 }): AlarmAffectedResourceInfo => {
   switch (alarm.trigger.type) {
     case 'lambda-duration':
-    case 'lambda-error-rate': {
+    case 'lambda-error-rate':
+    case 'durable-workflow-failed-runs':
+    case 'durable-workflow-timed-out-runs': {
       return {
         displayName: resource.nameChain.join('.'),
         link: cfEvaluatedLinks.lambda({

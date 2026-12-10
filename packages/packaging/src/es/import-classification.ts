@@ -127,7 +127,7 @@ export const getClassifiedSpecifier = async ({
  * Lambda Node runtimes that ship the AWS SDK v3. Bundling it into the artifact on one of these only
  * makes the upload bigger; the runtime already has it.
  */
-const NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3 = new Set([18, 20, 22, 24]);
+const NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3 = new Set([18, 20, 22, 24, 26]);
 
 /**
  * The SDK families left to those runtimes. The runtime carries far more of `@aws-sdk/*` than this —

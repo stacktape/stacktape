@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   $ResourceParam,
   defineConfig,
+  DurableWorkflow,
   EmailSender,
   JsBundleLambdaPackaging,
   LambdaFunction,
@@ -29,8 +30,10 @@ import { deploymentArtifactManager } from '../../src/domain/deployment-artifact-
 import { packagingManager } from '../../src/domain/packaging-manager';
 import { assertNoUnresolvedPlaceholders, findUnresolvedPlaceholders } from '../../src/domain/template-manager/finalize';
 import { getDevNetworkDemand } from '../../src/commands/dev/dev-network-session';
+import { publishChangedDurableWorkflowCode } from '../../src/commands/dev/durable-workflow-code';
 import { prepareDevStackReferences } from '../../src/commands/dev/dev-stack-references';
 import { getDevStackConfigFingerprint } from '../../src/commands/dev/dev-stack-config-fingerprint';
+import { addDevPublicEndpoints } from '../../src/commands/dev/dev-stack-deployer';
 import { synthesizeFixture } from './synthesis-fixture';
 
 test('local API and UI synthesize support infrastructure without a second data plane', async () => {
@@ -191,6 +194,251 @@ test('dev functions that need the dev box run in the shared dev network with rel
   const types = Object.values(template.Resources).map(({ Type }) => Type);
   expect(types.filter((type) => type.startsWith('AWS::EC2::'))).toEqual([]);
   expect(JSON.stringify(template)).not.toContain('"Ref":"StpVpc"');
+});
+
+// Review of the durable workflows core: dev placement and relay demand counted only functions, so a workflow that used
+// a local database got neither the dev network nor the database's address.
+test('a dev workflow that uses a local database runs in the dev network with the relay address', async () => {
+  const relayHost = '10.230.0.10';
+  const devNetwork = {
+    subnetIds: ['subnet-private-a'],
+    securityGroupId: 'sg-dev-lambdas',
+    functions: { onboarding: ['db'] },
+    localResources: {
+      db: {
+        params: {
+          host: relayHost,
+          port: '20123',
+          connectionString: `postgresql://postgres:<password>@${relayHost}:20123/app`
+        },
+        environment: {}
+      }
+    }
+  };
+  const compiledConfig = defineConfig(() => {
+    const db = new RelationalDatabase({
+      credentials: { masterUserPassword: 'deployed-only' },
+      engine: new RdsEnginePostgres({ version: '16.4', primaryInstance: { instanceSize: 'db.t3.micro' } })
+    });
+    const onboarding = new DurableWorkflow({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      joinDefaultVpc: true,
+      connectTo: [db]
+    });
+    return { resources: { db, onboarding } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devNetwork,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  expect(getDevNetworkDemand({ noTunnel: false })).toEqual({
+    functions: devNetwork.functions,
+    batchJobs: undefined,
+    unreachable: []
+  });
+  const workflow = template.Resources.OnboardingFunction.Properties as {
+    VpcConfig?: unknown;
+    DurableConfig?: unknown;
+    Environment?: { Variables: Record<string, string> };
+  };
+  expect(workflow.DurableConfig).toBeDefined();
+  expect(workflow.VpcConfig).toEqual({ SecurityGroupIds: ['sg-dev-lambdas'], SubnetIds: ['subnet-private-a'] });
+  expect(workflow.Environment?.Variables).toMatchObject({
+    STP_DB_CONNECTION_STRING: `postgresql://postgres:<password>@${relayHost}:20123/app`,
+    STP_DB_HOST: relayHost,
+    STP_DB_PORT: '20123'
+  });
+  const types = Object.values(template.Resources).map(({ Type }) => Type);
+  expect(types.filter((type) => type.startsWith('AWS::EC2::'))).toEqual([]);
+});
+
+// Review of the durable workflows core: a warm dev start deployed nothing when only a workflow's code changed.
+test('a dev start that keeps the dev stack checks each workflow and publishes changed code, going on after a failure', async () => {
+  const compiledConfig = defineConfig(() => {
+    const packaging = new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' });
+    return {
+      resources: {
+        onboarding: new DurableWorkflow({ packaging }),
+        reports: new DurableWorkflow({ packaging }),
+        broken: new DurableWorkflow({ packaging }),
+        api: new LambdaFunction({ packaging })
+      }
+    };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const calls: [string, unknown][] = [];
+  const published = await publishChangedDurableWorkflowCode({
+    buildAndUpdate: (async (name: string, options: unknown) => {
+      calls.push([name, options]);
+      if (name === 'broken') throw new Error('Build failed');
+      return { codeUnchanged: name === 'reports' };
+    }) as unknown as Parameters<typeof publishChangedDurableWorkflowCode>[0]['buildAndUpdate']
+  });
+  // Every workflow is built and compared with the digest it runs; the function is the session's business.
+  expect(calls).toEqual([
+    ['onboarding', { devMode: true, skipUnchangedCode: true }],
+    ['reports', { devMode: true, skipUnchangedCode: true }],
+    ['broken', { devMode: true, skipUnchangedCode: true }]
+  ]);
+  expect(published).toEqual(['onboarding']);
+});
+
+test('deployed functions reach a public local web service at its endpoint URL', async () => {
+  const compiledConfig = defineConfig(() => {
+    const web = new WebService({
+      packaging: new JsBundleImagePackaging({ entryfilePath: './src/web.ts' }),
+      resources: { cpu: 0.25, memory: 512 }
+    });
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [web],
+      environment: { WEB_URL: $ResourceParam('web', 'url'), WEB_HOST: $ResourceParam('web', 'domain') }
+    });
+    return { resources: { web, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: ['web'],
+    beforeFinalize: addDevPublicEndpoints,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const host = { 'Fn::Select': [2, { 'Fn::Split': ['/', { 'Fn::GetAtt': ['webPublicEndpointUrl', 'FunctionUrl'] }] }] };
+  const url = { 'Fn::Join': ['', ['https://', host]] };
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  expect(api.Environment.Variables).toMatchObject({
+    WEB_URL: url,
+    WEB_HOST: host,
+    STP_WEB_URL: url,
+    STP_WEB_DOMAIN: host
+  });
+  expect(template.Resources.webPublicEndpointFunction?.Properties).toMatchObject({
+    FunctionName: 'characterization-baseline-web-public'
+  });
+  expect(Object.keys(template.Outputs ?? {})).toEqual(
+    expect.arrayContaining([
+      'webPublicEndpointUrl',
+      'webPublicEndpointQueueUrl',
+      'webPublicEndpointTableName',
+      'webPublicEndpointFunctionName'
+    ])
+  );
+  assertNoUnresolvedPlaceholders(template);
+});
+
+test('deployed functions reach a public local web service with WebSockets at its distribution', async () => {
+  const compiledConfig = defineConfig(() => {
+    const web = new WebService({
+      packaging: new JsBundleImagePackaging({ entryfilePath: './src/web.ts' }),
+      resources: { cpu: 0.25, memory: 512 }
+    });
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [web],
+      environment: { WEB_URL: $ResourceParam('web', 'url') }
+    });
+    return { resources: { web, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const origin = {
+    networkName: 'stp-dev-network-eu-west-1',
+    vpcOriginId: 'vo_0123456789abcdef',
+    originDomain: 'ip-10-77-1-10.eu-west-1.compute.internal',
+    offlinePageDomain: 'offline123.lambda-url.eu-west-1.on.aws'
+  };
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: { web: { transport: 'relay', origin } },
+    beforeFinalize: addDevPublicEndpoints,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const host = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
+  const url = { 'Fn::Join': ['', ['https://', host]] };
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  expect(api.Environment.Variables).toMatchObject({ WEB_URL: url, STP_WEB_URL: url, STP_WEB_DOMAIN: host });
+  expect(template.Resources.webPublicEndpointDistribution?.Type).toBe('AWS::CloudFront::Distribution');
+  expect(template.Resources.webPublicEndpointFunction).toBeUndefined();
+  expect(template.Outputs?.webPublicEndpointOriginDomain).toMatchObject({ Value: origin.originDomain });
+  assertNoUnresolvedPlaceholders(template);
+});
+
+test('a retained endpoint whose name a bucket took since leaves the bucket its own references', async () => {
+  const compiledConfig = defineConfig(() => {
+    const files = new Bucket({});
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [files],
+      environment: { FILES_NAME: $ResourceParam('files', 'name') }
+    });
+    return { resources: { files, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  // `files` was a public web service once: its endpoint stays in the dev stack until the stage is deleted.
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: ['files'],
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  const variables = JSON.stringify(api.Environment.Variables);
+  expect(variables).not.toContain('PublicEndpoint');
+  expect(api.Environment.Variables.FILES_NAME).toEqual({ Ref: 'FilesBucket' });
+  expect(api.Environment.Variables).toHaveProperty('STP_FILES_NAME');
+  expect(api.Environment.Variables).toHaveProperty('STP_FILES_ARN');
+  assertNoUnresolvedPlaceholders(template);
 });
 
 test('dev stacks leave out alarms, and their schedule rules do not wait for the function', async () => {

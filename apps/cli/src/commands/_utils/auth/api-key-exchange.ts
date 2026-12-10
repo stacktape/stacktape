@@ -21,9 +21,23 @@ export type ApiKeyExchange =
     }
   | { status: 'failed'; error: string };
 
+/** The generated personal organization reads as "Default organization", as in the Console. */
+export const organizationLabel = (name: string) => (name.endsWith('-personal-org') ? 'Default organization' : name);
+
+/** Organizations with their IDs, for a message that asks which one to name. IDs are safe to show. */
+export const describeOrganizations = (organizations: Array<{ id: string; name: string }>) =>
+  organizations.map(({ id, name }) => `${organizationLabel(name)} (${id})`).join(', ');
+
 export const startApiKeyExchange = async (
   sessionToken: string,
-  { endpoint }: { endpoint?: string } = {}
+  {
+    endpoint,
+    organizationId
+  }: {
+    endpoint?: string;
+    /** The organization named up front (`--organization-id`). It is used without asking; anything else fails. */
+    organizationId?: string;
+  } = {}
 ): Promise<ApiKeyExchange> => {
   const client = endpoint === undefined ? publicApiClient : new PublicApiClient({ url: endpoint });
   const organizationResult = await client.exchangeTokenForApiKey({ sessionToken, listOrganizationsOnly: true });
@@ -43,8 +57,15 @@ export const startApiKeyExchange = async (
     return { success: true, apiKey: exchangeResult.apiKeys[0].id };
   };
 
-  if (organizations.length === 1) {
-    const only = await complete(organizations[0]!.id);
+  if (organizationId !== undefined && !organizations.some(({ id }) => id === organizationId)) {
+    return {
+      status: 'failed',
+      error: `Your account is not a member of organization ${organizationId}. Your organizations: ${describeOrganizations(organizations)}.`
+    };
+  }
+
+  if (organizationId !== undefined || organizations.length === 1) {
+    const only = await complete(organizationId ?? organizations[0]!.id);
     return only.success && only.apiKey
       ? { status: 'ready', apiKey: only.apiKey }
       : { status: 'failed', error: only.error || 'Authentication failed. No API key found.' };

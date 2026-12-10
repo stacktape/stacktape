@@ -22,6 +22,11 @@ import { join } from 'node:path';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { permissionResponse } from './fixtures/permission-probe.mjs';
+// codeSwapTemplate reads these managers. Loading config-manager loads most of the CLI and every AWS SDK client:
+// about 0.6 s on Linux and 2–16 s on a cold Windows runner. Load them with the file so a test's 5 s budget only
+// covers the behaviour it checks.
+import { configManager } from '../../src/domain/config-manager';
+import { globalStateManager } from '../../src/app/global-state-manager';
 
 test('transaction cancellation is a permission denial only when its nested reason proves it', () => {
   expect(
@@ -244,7 +249,6 @@ test('a blue/green service next to a code-swap service gets the table protection
 
 test('table creation follows task protection, and opt-out retains the Deny while old tasks drain', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'code-swap-optout-'));
-  const { configManager } = await import('../../src/domain/config-manager');
   const previousConfig = configManager.config;
   configManager.config = { resources: {} };
   const previous = process.env.STP_CODE_SWAP_BENCH_RUN;
@@ -265,7 +269,6 @@ test('table creation follows task protection, and opt-out retains the Deny while
       })
     );
     process.env.STP_CODE_SWAP_BENCH_RUN = runPath;
-    const { globalStateManager } = await import('../../src/app/global-state-manager');
     Object.defineProperty(globalStateManager, 'region', { configurable: true, value: 'eu-west-1' });
     Object.defineProperty(globalStateManager, 'targetAwsAccount', {
       configurable: true,
@@ -634,7 +637,9 @@ test('Python source swaps require a hash on every pinned requirement', async () 
   );
 });
 
-test.skipIf(!Bun.which('python3'))(
+// The fingerprint script only runs inside Linux images. On Windows runners, three Python cold starts alone can use
+// the whole 5 s budget, and the result says nothing about the image.
+test.skipIf(!Bun.which('python3') || process.platform === 'win32')(
   'Python environment identity ignores source edits and detects installed byte changes',
   async () => {
     const { pythonEnvironmentFingerprint } = await import('../../src/domain/code-swap/python');

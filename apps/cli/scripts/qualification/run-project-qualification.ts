@@ -678,13 +678,21 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       'alias-publication': 'test:real-aws-alias-canary',
       'nat-instance': 'test:real-aws-nat-canary',
       'nat-switch': 'test:real-aws-nat-switch-canary',
+      'nat-single': 'test:real-aws-nat-single-canary',
       'dev-mode': 'test:real-aws-dev-canary',
       'container-fast-deploy': 'test:real-aws-container-canary',
       'release-command': 'test:real-aws-release-command-canary',
+      'database-resize': 'test:real-aws-database-resize-canary',
       'scoped-access': 'test:real-aws-scoped-access-canary',
       'alarm-notifications': 'test:real-aws-alarm-notifications-canary',
       'static-site': 'test:real-aws-static-site-canary',
       'batch-job': 'test:real-aws-batch-canary',
+      'durable-workflows': 'test:real-aws-durable-workflows-canary',
+      'fargate-spot': 'test:real-aws-fargate-spot-canary',
+      tunnel: 'test:real-aws-tunnel-canary',
+      'tunnel-websockets': 'test:real-aws-tunnel-websockets-canary',
+      'dev-public': 'test:real-aws-dev-public-canary',
+      'dev-public-websockets': 'test:real-aws-dev-public-websockets-canary',
       'v3-upgrade': 'test:real-aws-v3-upgrade'
     }[scenario.runner];
     const inheritedFixture = process.env.STP_INIT_CANARY_FIXTURE;

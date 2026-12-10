@@ -2,6 +2,7 @@ import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { stpErrors } from '@errors';
 import { initializeStackServicesForLocalResolve } from '../_utils/initialization';
+import { assertStageAwakeFor, bastionOfCommand } from '../_utils/sleeping-stage';
 import { getExecutableScriptFunction } from './utils';
 
 export const commandScriptRun = async () => {
@@ -15,6 +16,14 @@ export const commandScriptRun = async () => {
   if (!scriptDefinition) {
     throw stpErrors.e20({ scriptName });
   }
+
+  const { properties } = scriptDefinition as { properties: { connectTo?: string[]; bastionResource?: string } };
+  await assertStageAwakeFor({
+    needs: [
+      ...(properties.connectTo ?? []),
+      ...(scriptDefinition.type === 'local-script' ? [] : [bastionOfCommand(properties.bastionResource)])
+    ]
+  });
 
   const functionToExecute = getExecutableScriptFunction({
     scriptDefinition: {

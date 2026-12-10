@@ -114,7 +114,7 @@ creates a **Push to branch** Git deployment for that stage.
 | **Deploy to AWS account** | The connected AWS account. |
 | **Deploy to region** | The AWS region. |
 | **Config path** | The Stacktape config file in the repository. |
-| **Delete stack after pull request is merged or closed?** | Shown only for **Pull request opened**. Deletes the preview stage when the pull request closes. |
+| **Delete the preview when the pull request closes** | Shown only for **Pull request opened**. Starts deleting the preview stack when the pull request closes. |
 
 5. Click **Create Git deployment**.
 
@@ -129,7 +129,9 @@ keep running. To remove a stage, delete it in the Console or run [`stacktape del
 | Push to a branch with a **Push to branch** rule | Deploys the rule's stage with the pushed commit. Creates the stage if it does not exist. |
 | Pull request opened (or reopened) into a branch with a **Pull request opened** rule | Deploys the preview stage `pr-<number>`. |
 | New commits pushed to that pull request | Redeploys `pr-<number>` with the latest commit. |
-| Pull request merged or closed | Deletes `pr-<number>` if the rule deletes previews. Otherwise the stage keeps running. |
+| Pull request merged or closed | Starts deleting `pr-<number>` if the rule deletes previews. Otherwise the stage keeps running. |
+
+If the preview uses a database with deletion protection, [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close) before cleanup.
 
 These events do not deploy anything:
 
@@ -182,7 +184,7 @@ already running finishes first. If the project's GitHub Actions runner uses the 
 stays.
 
 Pull request previews also cost whatever their AWS resources cost, until the preview stage is deleted. Turn on
-**Delete stack after pull request is merged or closed?** unless you need previews after merge, for example for
+**Delete the preview when the pull request closes** unless you need previews after merge, for example for
 post-merge QA.
 
 ## Provider permissions for security fix pull requests
@@ -194,9 +196,9 @@ writes.
 
 The provider connection must allow these writes:
 
-- **GitHub:** the app needs read and write access to repository Contents, Pull requests and Commit statuses. When
-  Stacktape asks for new permissions, a GitHub account owner must approve them on the existing installation. Until
-  then, the connection shows **Needs attention** with a **Reconnect** action.
+- **GitHub:** the app needs read and write access to repository Contents and Pull requests. If your installation
+  hasn't approved them yet, a GitHub account owner must approve them on the existing installation. Until then, the
+  connection shows **Needs attention** with a **Reconnect** action.
 - **GitLab:** the group connection's `api` scope covers the branch, commit and merge request. The read-only deploy
   token is used only for cloning. Reconnect the group if its access has expired or been revoked.
 - **Bitbucket:** the app needs read and write access to repositories and pull requests. When the app's permissions

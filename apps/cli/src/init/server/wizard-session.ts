@@ -192,7 +192,8 @@ export const startWizardSession = async ({
   createAwsProfile,
   templatePreview,
   nearbyApps,
-  nearbyAppKinds
+  nearbyAppKinds,
+  estimateCost = estimateMonthlyCost
 }: {
   projectName: string;
   /** Shown on the first screen so the user can see exactly which directory will be read. */
@@ -381,6 +382,8 @@ export const startWizardSession = async ({
   nearbyApps?: string[];
   /** What each nearby folder is written in, by folder, when its marker files say ("Node.js", "Go"). */
   nearbyAppKinds?: Record<string, string>;
+  /** Prices a rendered configuration. Tests replace it. */
+  estimateCost?: typeof estimateMonthlyCost;
 }): Promise<WizardSession> => {
   let facts = result?.facts;
   let composition = result?.composition;
@@ -450,25 +453,28 @@ export const startWizardSession = async ({
     const region = declaredRegion();
     price = undefined;
     priceUnavailable = false;
+    // A composition or estimate that throws leaves the page without a price, never an unhandled rejection.
+    const publishPrice = (estimate: Promise<PriceEstimate | undefined>, stillCurrent: () => boolean) =>
+      void estimate
+        .catch(() => undefined)
+        .then((answer) => {
+          // Another recomposition, edit or region may have come in while this was in flight. Its own call publishes.
+          if (!stillCurrent()) return;
+          price = answer;
+          priceUnavailable = answer === undefined;
+          publish(buildState());
+        })
+        .catch(() => {
+          // Nothing to publish to (the page went away); the next recomposition publishes again.
+        });
     if (configEdit !== undefined) {
       // The edited text is what deploys, so it is what gets priced, with each setting's options written into it.
       const edit = configEdit;
       if (edit.error !== undefined) return;
-      void priceEditWithOptions(edit.yaml, regionOfText(edit.yaml) ?? region).then((estimate) => {
-        if (configEdit !== edit) return;
-        price = estimate;
-        priceUnavailable = estimate === undefined;
-        publish(buildState());
-      });
+      publishPrice(priceEditWithOptions(edit.yaml, regionOfText(edit.yaml) ?? region), () => configEdit === edit);
       return;
     }
-    void priceWithOptions(current, region).then((estimate) => {
-      // Another recomposition or region may have come in while this was in flight. Its own call publishes.
-      if (composition !== current || declaredRegion() !== region) return;
-      price = estimate;
-      priceUnavailable = estimate === undefined;
-      publish(buildState());
-    });
+    publishPrice(priceWithOptions(current, region), () => composition === current && declaredRegion() === region);
   };
 
   /** Estimates by region and file: a setting changed back, or an option priced before, costs no second request. */
@@ -479,9 +485,12 @@ export const startWizardSession = async ({
     if (estimate === undefined) {
       // A long session prices many files; the oldest are the least likely to come back.
       if (estimates.size > 300) estimates.delete(estimates.keys().next().value!);
-      estimate = estimateMonthlyCost(yaml, region);
+      // An estimate that throws is an answer that did not come, never an unhandled rejection.
+      estimate = Promise.resolve()
+        .then(() => estimateCost(yaml, region))
+        .catch(() => undefined);
       estimates.set(key, estimate);
-      // An answer that did not come (offline, rate-limited) is asked for again next time.
+      // An answer that did not come is asked for again next time.
       void estimate.then((answer) => {
         if (answer === undefined) estimates.delete(key);
       });
@@ -560,7 +569,10 @@ export const startWizardSession = async ({
     const base = await estimateOnce(baseYaml, region);
     if (base?.flatMonthly === undefined) return base;
     const settings: NonNullable<PriceEstimate['settings']> = {};
-    const record = (resource: string, setting: string, value: SettingValue, estimate: PriceEstimate | undefined) => {
+    const missingFromBase = JSON.stringify(base.unpricedFixed ?? []);
+    const record = (resource: string, setting: string, value: SettingValue, answer: PriceEstimate | undefined) => {
+      // Two lower bounds compare only when the same charges are missing from both.
+      const estimate = JSON.stringify(answer?.unpricedFixed ?? []) === missingFromBase ? answer : undefined;
       const resourceAmount = estimate?.resourceFlat?.[resource];
       settings[resource] ??= {};
       settings[resource][setting] = {

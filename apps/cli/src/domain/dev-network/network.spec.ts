@@ -634,7 +634,7 @@ describe('a network of an older contract', () => {
       .update(DEV_BOX_RELAY_SOURCE)
       .digest('hex')
       .slice(0, 16);
-    expect({ contract: DEV_NETWORK_CONTRACT_VERSION, hash }).toEqual({ contract: 6, hash: '6a1cef28b62998d7' });
+    expect({ contract: DEV_NETWORK_CONTRACT_VERSION, hash }).toEqual({ contract: 7, hash: '79a45d70092f494a' });
   });
 
   test('an update never changes the box', () => {

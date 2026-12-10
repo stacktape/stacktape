@@ -18,6 +18,9 @@ export class AwsRds {
     this.#getErrorHandler = getErrorHandler;
   }
 
+  /** A client with this command's credentials, for the database resize steps (`domain/database-resize`). */
+  client = () => this.#createClient();
+
   getInstance = async ({ identifier }: { identifier: string }) => {
     const errorHandler = this.#getErrorHandler('Unable to get RDS DB instance detail');
     const response = await this.#createClient()

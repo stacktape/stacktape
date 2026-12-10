@@ -1,0 +1,13 @@
+export default defineConfig(({ stage }) => {
+  const database = new DynamoDbTable({
+    primaryKey: { partitionKey: { name: 'id', type: 'string' } }
+  });
+
+  const handler = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
+    connectTo: [database],
+    environment: { TABLE_NAME: database.name, STAGE: stage }
+  });
+
+  return { resources: { handler, database } };
+});

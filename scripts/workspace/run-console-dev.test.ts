@@ -57,10 +57,6 @@ test('local startup refuses to remove legacy devlocal data but permits minimal s
 
 const stackInfoMap = {
   resources: {
-    pricingTable: {
-      resourceType: 'dynamo-db-table',
-      referencableParams: { name: { value: 'shared-prices' }, arn: { value: 'shared-prices-arn' } }
-    },
     remoteOperationQueue: {
       resourceType: 'sqs-queue',
       referencableParams: { url: { value: 'shared-jobs-url' }, arn: { value: 'shared-jobs-arn' } }
@@ -114,8 +110,6 @@ test('extracts the shared Console data plane from the deployed dev stack', () =>
       budgetNotificationsTopicArn: 'shared-budget-arn',
       databaseHost: 'database.example.com',
       databaseName: 'console_dev',
-      pricingTableName: 'shared-prices',
-      pricingTableArn: 'shared-prices-arn',
       remoteOperationQueueArn: 'shared-jobs-arn',
       remoteOperationQueueUrl: 'shared-jobs-url',
       userPoolClientId: 'client-id',

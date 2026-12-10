@@ -255,8 +255,8 @@ test.each(platforms)(
 
       deployedStackOverviewManager.injectLocalWorkloadInfo(
         [
-          { name: 'api', resourceType: 'web-service', url: api.value },
-          { name: 'queue', resourceType: 'private-service', address: queue.value }
+          { name: 'api', resourceType: 'web-service', params: { url: api.value } },
+          { name: 'queue', resourceType: 'private-service', params: { address: queue.value } }
         ],
         { markAsLocallyInjected: false }
       );

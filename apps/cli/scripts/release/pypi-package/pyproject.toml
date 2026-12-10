@@ -1,0 +1,35 @@
+# The release build copies this directory, sets `version`, and adds _release.py, SHA256SUMS and LICENSE.
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13"]
+build-backend = "uv_build"
+
+[project]
+name = "stacktape"
+version = "0.0.0"
+description = "Deploy your app to your own AWS account. Installs and runs the open-source Stacktape CLI."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Stacktape team", email = "support@stacktape.com" }]
+keywords = ["aws", "cloud", "cloudformation", "containers", "deployment", "devops", "lambda", "serverless"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Build Tools",
+  "Topic :: System :: Systems Administration"
+]
+
+[project.urls]
+Homepage = "https://stacktape.com"
+Documentation = "https://docs.stacktape.com"
+Repository = "https://github.com/stacktape/stacktape"
+Issues = "https://github.com/stacktape/stacktape/issues"
+
+[project.scripts]
+stacktape = "stacktape._launcher:main"
+stp = "stacktape._launcher:main"

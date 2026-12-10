@@ -36,7 +36,8 @@ import {
   SHARED_NAT_KIND,
   SHARED_NETWORK_CONTRACT_VERSION,
   SHARED_NETWORK_KIND,
-  SHARED_NETWORK_OWNERSHIP_KEY
+  SHARED_NETWORK_OWNERSHIP_KEY,
+  upgradeSharedNatTemplate
 } from './template';
 
 const adapter: SharedResourceStackAdapter = {
@@ -66,17 +67,20 @@ const requirement = ({
   kind,
   stackName,
   contractVersion,
-  template
+  template,
+  templateForUpdate
 }: {
   kind: string;
   stackName: string;
   contractVersion: number;
   template: CloudFormationTemplate;
+  templateForUpdate?: SharedStackRequirement['templateForUpdate'];
 }): SharedStackRequirement => ({
   kind,
   stackName,
   contractVersion,
   template,
+  ...(templateForUpdate && { templateForUpdate }),
   ownershipKey: SHARED_NETWORK_OWNERSHIP_KEY,
   parameters: {},
   roleArn: configManager.deploymentConfig?.cloudformationRoleArn,
@@ -158,20 +162,28 @@ export const stopMarkingSharedNetworkUsed = () => {
 const ensureStack = async ({
   stackName,
   creatingMessage,
+  upgradingMessage,
   requirementInput
 }: {
   stackName: string;
   creatingMessage: string;
+  /** Shown when an older version of the stack is upgraded. */
+  upgradingMessage?: string;
   requirementInput: Parameters<typeof requirement>[0];
 }) => {
   for (let attempt = 1; ; attempt += 1) {
     await markUsed(stackName);
     const before = await adapter.get(stackName);
+    const deployedVersion = Number(
+      before?.Outputs?.find(({ OutputKey }) => OutputKey === 'ContractVersion')?.OutputValue
+    );
     if (!before) tuiManager.info(creatingMessage);
     else if (before.StackStatus === 'DELETE_IN_PROGRESS') {
       tuiManager.info(
         `The shared stack \`${stackName}\` is being removed because no stage used it for a day. Waiting for that to finish, then creating it again.`
       );
+    } else if (upgradingMessage && deployedVersion < requirementInput.contractVersion) {
+      tuiManager.info(upgradingMessage);
     }
     await sharedStackManager.ensure(requirement(requirementInput));
     const stack = await adapter.get(stackName);
@@ -222,12 +234,19 @@ const ensureSharedNetwork = async ({ usesNat }: { usesNat: boolean }): Promise<S
     try {
       const natStack = await ensureStack({
         stackName: getSharedNatStackName(),
+        upgradingMessage: `Updating the boot script of the shared NAT \`${getSharedNatStackName()}\`, which replaces its instance once: the non-production stages in this region have no outbound internet for about 2 minutes.`,
         creatingMessage: `Creating the shared NAT \`${getSharedNatStackName()}\`: one ${SHARED_NAT_INSTANCE_TYPE} instance (about $7.70 a month) that gives every non-production stage here outbound internet. It takes a few minutes, and it is removed once no stage has used it for a day.`,
         requirementInput: {
           kind: SHARED_NAT_KIND,
           stackName: getSharedNatStackName(),
           contractVersion: SHARED_NAT_CONTRACT_VERSION,
-          template: buildSharedNatTemplate({ region: globalStateManager.region })
+          template: buildSharedNatTemplate({ region: globalStateManager.region }),
+          // An older NAT stack gets only the current boot script, which replaces its instance once.
+          templateForUpdate: async (existing) =>
+            upgradeSharedNatTemplate(
+              await awsSdkManager.cloudFormation.getTemplate(existing.StackId ?? getSharedNatStackName()),
+              buildSharedNatTemplate({ region: globalStateManager.region })
+            )
         }
       });
       // The NAT imports the network's exports, so the network it now uses stays. While this deploy waited for the NAT,
@@ -262,6 +281,9 @@ const getDeployedPlacement = (): DeployedNetworkPlacement => {
   if (resources[cfLogicalNames.stageNetworkSecurityGroup()]) return 'shared';
   return 'none';
 };
+
+/** The deployed template runs in the shared non-production network, whatever the new configuration does. */
+export const deployedTemplateUsesSharedNetwork = () => getDeployedPlacement() === 'shared';
 
 /** Why this stage cannot run in the shared network. */
 const getSharedNetworkExclusions = () => {

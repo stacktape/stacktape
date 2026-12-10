@@ -5,6 +5,8 @@ import {
   DescribeInstanceTypesCommand,
   StartInstancesCommand,
   DescribeRouteTablesCommand,
+  DescribeSecurityGroupsCommand,
+  RebootInstancesCommand,
   DescribeSubnetsCommand,
   DescribeVpcsCommand
 } from '@aws-sdk/client-ec2';
@@ -75,6 +77,22 @@ export class AwsEc2 {
     return result.Reservations?.[0]?.Instances?.[0];
   };
 
+  /** The id of the security group named `groupName` in `vpcId`, or `undefined` when there is none. */
+  findSecurityGroupId = async ({ vpcId, groupName }: { vpcId: string; groupName: string }) => {
+    const errorHandler = this.#getErrorHandler(`Could not describe the security groups of ${vpcId}.`);
+    const result = await this.#createClient()
+      .send(
+        new DescribeSecurityGroupsCommand({
+          Filters: [
+            { Name: 'vpc-id', Values: [vpcId] },
+            { Name: 'group-name', Values: [groupName] }
+          ]
+        })
+      )
+      .catch(errorHandler);
+    return result.SecurityGroups?.[0]?.GroupId;
+  };
+
   /** Attaches an instance profile to an instance that has none. An instance that has one already is left as it is. */
   associateInstanceProfile = async ({
     instanceId,
@@ -102,6 +120,13 @@ export class AwsEc2 {
     const errorHandler = this.#getErrorHandler(`Could not start instance ${instanceId}.`);
     await this.#createClient()
       .send(new StartInstancesCommand({ InstanceIds: [instanceId] }))
+      .catch(errorHandler);
+  };
+
+  rebootInstance = async (instanceId: string) => {
+    const errorHandler = this.#getErrorHandler(`Could not reboot instance ${instanceId}.`);
+    await this.#createClient()
+      .send(new RebootInstancesCommand({ InstanceIds: [instanceId] }))
       .catch(errorHandler);
   };
 }

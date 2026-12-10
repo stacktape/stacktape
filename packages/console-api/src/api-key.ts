@@ -12,6 +12,18 @@ import { sourceMapManifestSchema } from './source-maps.js';
  * deployment needs; the server decides that, and it is deliberately not described here.
  */
 
+export const workflowVersionsSchema = z
+  .array(
+    z.object({
+      /** The workflow's function name. */
+      functionName: z.string().min(1).max(140),
+      /** The published version its `stp-live` alias serves after this operation. */
+      version: z.string().regex(/^\d{1,10}$/)
+    })
+  )
+  .max(500);
+export type WorkflowVersions = z.infer<typeof workflowVersionsSchema>;
+
 const recordStackOperationFieldsSchema = z.object({
   invocationId: z.string(),
   command: z.string().optional().nullable(),
@@ -52,6 +64,12 @@ const recordStackOperationFieldsSchema = z.object({
    * code switches and again with each function's `activeSince` once it has.
    */
   sourceMaps: sourceMapManifestSchema.optional().nullable(),
+  /**
+   * The versions this operation published for durable workflows: each workflow whose `stp-live` alias it moved, with
+   * the version the alias serves now. The CLI reads the alias with `GetAlias`, which returns no environment. The
+   * Console shows which deploy the code of a run came from, from its own records.
+   */
+  workflowVersions: workflowVersionsSchema.optional().nullable(),
   /**
    * @deprecated Stacktape 3 CLIs send the project name in this field. The Console reads it as `projectName`, so their
    * deployments still belong to the project. Send `projectName`.
@@ -136,6 +154,57 @@ export const createDeploymentTokenFromCliInputSchema = z.object({
   awsAccountId: z.string(),
   invocationId: z.string().trim().min(1)
 });
+
+/**
+ * The organization's plan and how monthly billing computes its fee, for `stacktape cost`. `awsAccountId` is the account
+ * the scan read and `monthlySavingUsd` its priced saving per month (list prices). The saving is applied to the
+ * organization's spend only when that account is connected to the organization.
+ */
+export const organizationFeePlanInputSchema = z.object({
+  organizationId: z.string().min(1),
+  awsAccountId: z
+    .string()
+    .regex(/^\d{12}$/)
+    .optional(),
+  monthlySavingUsd: z.number().finite().min(0).max(10_000_000).optional()
+});
+export type OrganizationFeePlanParams = z.infer<typeof organizationFeePlanInputSchema>;
+export type OrganizationFeePlanResponse = {
+  organizationId: string;
+  /** `ORGANIZATION` is the legacy and Enterprise plan, which monthly billing does not charge. */
+  plan: 'FREE' | 'FLEXIBLE' | 'ORGANIZATION';
+  /**
+   * How the fee is decided: none on Free (up to `freePlanMonthlyLimitUsd` of managed AWS spend) or with a waiver, the
+   * published Flexible bands (`FEE_BANDS` in `./billing`), the organization's own agreement, or billed outside monthly
+   * billing (Enterprise), for which no amount is given.
+   */
+  feeRule: 'none-free-plan' | 'none-waived' | 'published-bands' | 'custom-terms' | 'billed-separately';
+  customTerms: boolean;
+  /** The currency of every amount in this response. */
+  currencyCode: 'USD';
+  /** Managed AWS spend per month up to which the Free plan has no fee. */
+  freePlanMonthlyLimitUsd: number;
+  /** Whether `awsAccountId` is an active connection of this organization; `not-given` without one. */
+  scannedAccount: 'connected' | 'not-connected' | 'not-given';
+  /**
+   * An estimate, never a charge: the fee billing's fee rules give on the managed AWS spend reported for the last full
+   * month, as the reports stand now. Monthly billing charges later and may charge a different amount (a revised report,
+   * a plan change, a failed payment). Null without a report for that month, or with `billed-separately`.
+   */
+  estimate: {
+    /** `2026-11` */
+    month: string;
+    /** The managed AWS spend reported for that month; null when the reports are not in USD. */
+    reportedSpendUsd: number | null;
+    /** The fee billing's rules give on `reportedSpendUsd`; null when that is null. */
+    feeUsd: number | null;
+    /**
+     * `reportedSpendUsd` lowered by `monthlySavingUsd` and the fee on it. Null unless the scanned account is
+     * connected (`scannedAccount: 'connected'`) and both amounts are known.
+     */
+    withSaving: { reportedSpendUsd: number; feeUsd: number | null } | null;
+  } | null;
+};
 
 export const exchangeGithubActionsTokenInputSchema = z.object({ nonce: z.uuid() });
 export type ExchangeGithubActionsTokenParams = z.infer<typeof exchangeGithubActionsTokenInputSchema>;
@@ -626,6 +695,16 @@ export type CurrentUserAndOrgDataResponse = {
      * when the config declares no `stackConfig.stageType`; an older Console omits it.
      */
     consoleStageTypes?: Record<string, StageType>;
+    /**
+     * The `stackConfig.stageType` each stage's last deploy declared, by stage name. The Console's own production checks
+     * use it before the Console stage type, and the CLI's run commands follow them; an older Console omits it.
+     */
+    deployedStageTypes?: Record<string, StageType>;
+    /**
+     * Stages with a stored type (Console or deployed) that is not a stage type this Console knows. The CLI's cost scan
+     * counts them as production; an older Console omits it.
+     */
+    unreadableStageTypes?: string[];
     [otherProperties: string]: unknown;
   }>;
   permissions: string[];
@@ -908,6 +987,9 @@ export type ApiKeyTrpcClient = {
   };
   canDeploy: {
     query: () => Promise<CanDeployResponse>;
+  };
+  organizationFeePlan: {
+    query: (args: OrganizationFeePlanParams) => Promise<OrganizationFeePlanResponse>;
   };
   defaultDomainsInfo: {
     query: (args: DefaultDomainsInfoParams) => Promise<DefaultDomainsInfoResponse>;

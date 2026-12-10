@@ -6,28 +6,25 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./bundled": "./src/bundled.ts",
     "./catalog": "./src/catalog.ts",
     "./estimator": "./src/estimator.ts",
-    "./refresh": "./src/refresh.ts"
+    "./refresh": "./src/refresh.ts",
+    "./snapshot": "./src/snapshot.ts",
+    "./source": "./src/source.ts",
+    "./summary": "./src/summary.ts"
   },
   "scripts": {
     "test": "bun test src",
-    "typecheck": "bun check -p tsconfig.json",
-    "test:ministack": "bun test scripts/pricing-ministack.test.ts"
+    "typecheck": "bun check -p tsconfig.json"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "3.1121.0",
-    "@aws-sdk/lib-dynamodb": "3.1121.0",
     "@fast-csv/parse": "^5.0.2",
     "@stacktape/config": "workspace:*",
-    "change-case": "^5.4.4",
-    "fs-extra": "11.4.0",
-    "nodejs-file-downloader": "^4.13.0"
+    "change-case": "^5.4.4"
   },
   "devDependencies": {
-    "@stacktape/ministack": "workspace:*",
     "@types/bun": "catalog:",
-    "@types/fs-extra": "^11.0.4",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   },

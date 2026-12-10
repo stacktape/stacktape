@@ -68,6 +68,13 @@ module.exports = {
       to: { path: '^apps/' }
     },
     {
+      // Findings, rules and repricing are pure. AWS reads and price downloads stay in each caller's adapter.
+      name: 'cost-package-does-no-io',
+      severity: 'error',
+      from: { path: '^packages/cost/src/', pathNot: '\\.test\\.ts$' },
+      to: { dependencyTypes: ['core', 'npm', 'npm-dev', 'npm-optional', 'npm-peer', 'npm-no-pkg', 'npm-unknown'] }
+    },
+    {
       name: 'public-does-not-import-private-console',
       severity: 'error',
       from: { pathNot: '^apps/console/' },

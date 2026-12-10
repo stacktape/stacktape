@@ -79,6 +79,7 @@ import { resolveS3Events } from './events/s3';
 import { resolveScheduledEvents } from './events/schedule';
 import { resolveSnsEvents } from './events/sns';
 import { resolveSqsEvents } from './events/sqs';
+import { getDurableWorkflowRoleStatements, resolveDurableWorkflowStackInfo } from '../durable-workflows';
 import {
   getCodeDeployDeploymentGroup,
   getLambdaAliasResource,
@@ -149,6 +150,9 @@ export const resolveFunctions = async () => {
   configManager.functions.forEach((lambdaProps) => {
     resolveFunction({ lambdaProps });
   });
+  configManager.durableWorkflowFunctions.forEach((lambdaProps) => {
+    resolveFunction({ lambdaProps });
+  });
 };
 
 export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunction | StpHelperLambdaFunction }) => {
@@ -185,8 +189,11 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     reservedConcurrency,
     layers
   } = lambdaProps;
+  const durableConfig = 'durableConfig' in lambdaProps ? lambdaProps.durableConfig : undefined;
 
-  if (nameChain[0] !== PARENT_IDENTIFIER_SHARED_GLOBAL) {
+  // A workflow Stacktape adds for a feature gets no alarms, the organization's global ones included: nobody asked to be
+  // told about its runs. The stage check reports its failed operations instead.
+  if (nameChain[0] !== PARENT_IDENTIFIER_SHARED_GLOBAL && !lambdaProps.stacktapeFeature) {
     resolveAlarmsForResource({ resource: lambdaProps as StpLambdaFunction });
   }
   // A dev stack's function that is a VPC function or reaches a local database runs in the shared dev network.
@@ -262,6 +269,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       lambdaResourceName: resourceName,
       iamRoleStatements: (iamRoleStatements || [])
         .concat(policyStatementsFromEvents || [])
+        .concat(durableConfig ? getDurableWorkflowRoleStatements({ lambdaResourceName: resourceName }) : [])
         .concat(
           tracingInstrumentation
             ? getLambdaTracingRoleStatements({ region: calculatedStackOverviewManager.context.region })
@@ -360,7 +368,12 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     Runtime: getLambdaRuntime({ name, packaging, runtime }),
     EphemeralStorage: storage && { Size: storage },
     Tags: stackManager.getTags(tags),
-    FileSystemConfigs: fileSystemConfigs.length > 0 ? fileSystemConfigs : undefined
+    FileSystemConfigs: fileSystemConfigs.length > 0 ? fileSystemConfigs : undefined,
+    // AWS accepts DurableConfig only when the function is created: changing it replaces the function.
+    DurableConfig: durableConfig && {
+      ExecutionTimeout: durableConfig.runTimeout,
+      RetentionPeriodInDays: durableConfig.historyRetentionDays
+    }
   });
   if (inDevNetwork) {
     // One security group for every dev function: Lambda keeps the network interfaces of a subnet and security-group
@@ -495,13 +508,15 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     // vanish without a single error line (verified live: instrumented function, zero spans).
     Object.assign(lambdaFunctionResource.Properties, { TracingConfig: { Mode: 'Active' } });
   }
-  if (reservedConcurrency) {
+  if (reservedConcurrency !== undefined) {
     Object.assign(lambdaFunctionResource.Properties, { ReservedConcurrentExecutions: reservedConcurrency });
   }
   // Provisioned concurrency requires an alias pointing to a specific version.
   // If deployment is configured, alias is already created (with code deploy), so we just add provisioned concurrency to it.
   // If no deployment, we create version + alias specifically for provisioned concurrency.
-  if (provisionedConcurrency && !deployment) {
+  // A durable workflow is always invoked through its alias: AWS refuses unqualified invocations of a durable function and
+  // pins each run to the version that started it, so a run keeps its code while later deploys move the alias.
+  if ((provisionedConcurrency || durableConfig) && !deployment) {
     const versionPublisherLogicalName = cfLogicalNames.lambdaVersionPublisherCustomResource(name);
     calculatedStackOverviewManager.addCfChildResource({
       nameChain,
@@ -710,7 +725,9 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       ...getFunctionIdentityTags(name, digest, packaging.type !== 'helper-lambda')
     ]);
   });
-  if (configParentResourceType !== 'batch-job') {
+  if (durableConfig) {
+    resolveDurableWorkflowStackInfo({ lambdaProps: lambdaProps as StpLambdaFunction, durableConfig });
+  } else if (configParentResourceType !== 'batch-job') {
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
       nameChain,
       paramName: 'arn',

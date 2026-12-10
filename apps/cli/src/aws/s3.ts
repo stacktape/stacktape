@@ -14,7 +14,10 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   DeleteBucketCommand,
+  DeleteBucketPolicyCommand,
+  DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetBucketPolicyCommand,
   GetObjectCommand,
   HeadBucketCommand,
   ListMultipartUploadsCommand,
@@ -283,17 +286,76 @@ export class AwsS3 {
     return streamToString(response.Body as Readable);
   };
 
-  /** The object and its ETag, or undefined when the key does not exist. */
+  /** The bucket's policy, or undefined when it has none. */
+  getBucketPolicy = async ({
+    bucketName
+  }: {
+    bucketName: string;
+  }): Promise<{ Version?: string; Statement?: Record<string, unknown>[] } | undefined> => {
+    try {
+      const { Policy } = await this.#createClient().send(new GetBucketPolicyCommand({ Bucket: bucketName }));
+      return Policy ? JSON.parse(Policy) : undefined;
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchBucketPolicy') return undefined;
+      return this.#getErrorHandler(`Failed to read the policy of bucket ${bucketName}.`)(error as Error);
+    }
+  };
+
+  /** Replaces the bucket's policy. A policy without statements removes it. */
+  putBucketPolicy = async ({
+    bucketName,
+    policy
+  }: {
+    bucketName: string;
+    policy: { Version?: string; Statement?: Record<string, unknown>[] };
+  }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to change the policy of bucket ${bucketName}.`);
+    if (!policy.Statement?.length) {
+      await this.#createClient()
+        .send(new DeleteBucketPolicyCommand({ Bucket: bucketName }))
+        .catch(errorHandler);
+      return;
+    }
+    await this.#createClient()
+      .send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
+      .catch(errorHandler);
+  };
+
+  /**
+   * The object and its ETag, or undefined when the key does not exist. `lastModifiedMs` and `serverNowMs` are the
+   * object's last write and the time of this read by S3's own clock, for the stack lock: the age of a lease then does
+   * not depend on this machine's clock.
+   */
   getObjectIfExists = async ({
     bucketName,
-    s3Key
+    s3Key,
+    abortSignal
   }: {
     bucketName: string;
     s3Key: string;
-  }): Promise<{ etag: string; body: string } | undefined> => {
+    /** Stops the request, retries included. */
+    abortSignal?: AbortSignal;
+  }): Promise<{ etag: string; body: string; lastModifiedMs?: number; serverNowMs?: number } | undefined> => {
     try {
-      const response = await this.#createClient().send(new GetObjectCommand({ Bucket: bucketName, Key: s3Key }));
-      return { etag: response.ETag as string, body: await streamToString(response.Body as Readable) };
+      const command = new GetObjectCommand({ Bucket: bucketName, Key: s3Key });
+      let responseDate: string | undefined;
+      command.middlewareStack.add(
+        (next) => async (args) => {
+          const result = await next(args);
+          responseDate = (result.response as { headers?: Record<string, string> } | undefined)?.headers?.date;
+          return result;
+        },
+        { step: 'deserialize', name: 'stpCaptureResponseDate', override: true }
+      );
+      const response = await this.#createClient().send(command, { abortSignal });
+      const serverNowMs = responseDate ? Date.parse(responseDate) : Number.NaN;
+      return {
+        etag: response.ETag as string,
+        body: await streamToString(response.Body as Readable),
+        ...(response.LastModified && !Number.isNaN(serverNowMs)
+          ? { lastModifiedMs: response.LastModified.getTime(), serverNowMs }
+          : {})
+      };
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') return undefined;
       return this.#getErrorHandler(`Failed to get object from bucket ${bucketName}. S3 key: ${s3Key}.`)(error as Error);
@@ -362,15 +424,36 @@ export class AwsS3 {
   copyObject = async ({
     bucketName,
     sourceKey,
-    targetKey
+    targetKey,
+    abortSignal
   }: {
     bucketName: string;
     sourceKey: string;
     targetKey: string;
+    /** Stops the request, retries included. */
+    abortSignal?: AbortSignal;
   }) => {
     const errorHandler = this.#getErrorHandler(`Failed to copy ${sourceKey} to ${targetKey} in bucket ${bucketName}.`);
     return this.#createClient()
-      .send(new CopyObjectCommand({ Bucket: bucketName, CopySource: `${bucketName}/${sourceKey}`, Key: targetKey }))
+      .send(new CopyObjectCommand({ Bucket: bucketName, CopySource: `${bucketName}/${sourceKey}`, Key: targetKey }), {
+        abortSignal
+      })
+      .catch(errorHandler);
+  };
+
+  /** Deletes one key; succeeds when it does not exist. */
+  deleteObject = async ({
+    bucketName,
+    s3Key,
+    abortSignal
+  }: {
+    bucketName: string;
+    s3Key: string;
+    abortSignal?: AbortSignal;
+  }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to delete ${s3Key} from bucket ${bucketName}.`);
+    return this.#createClient()
+      .send(new DeleteObjectCommand({ Bucket: bucketName, Key: s3Key }), { abortSignal })
       .catch(errorHandler);
   };
 
@@ -522,13 +605,22 @@ export class AwsS3 {
     });
   };
 
-  deleteObjects = async (bucketName: string, objectKeys: ObjectIdentifier[]) => {
+  /**
+   * `checkEachKey`: fail when S3 could not delete one of the keys. A batch delete answers with success also when some
+   * keys failed, and lists those in its answer. Emptying a bucket before it is deleted needs every key gone; removing
+   * old artifacts after a deploy does not, and keeps ignoring a key that could not be removed.
+   */
+  deleteObjects = async (
+    bucketName: string,
+    objectKeys: ObjectIdentifier[],
+    { checkEachKey = false }: { checkEachKey?: boolean } = {}
+  ) => {
     const errorHandler = this.#getErrorHandler(`Failed to batch delete objects from bucket ${bucketName}.`);
     const validObjectKeys: ObjectIdentifier[] = objectKeys
       .filter((object) => object?.Key)
       .map(({ Key, VersionId }) => (VersionId ? { Key, VersionId } : { Key }));
     if (validObjectKeys.length) {
-      return Promise.all(
+      const results = await Promise.all(
         chunkArray(validObjectKeys, 1000).map((chunk) =>
           this.#createClient()
             .send(
@@ -540,6 +632,16 @@ export class AwsS3 {
             .catch(errorHandler)
         )
       );
+      const failed = results.flatMap((result) => result?.Errors ?? []);
+      if (checkEachKey && failed.length) {
+        const [{ Key, Code, Message }] = failed as [{ Key?: string; Code?: string; Message?: string }];
+        errorHandler(
+          new Error(
+            `${failed.length} of ${validObjectKeys.length} objects could not be deleted. The first: ${Key} (${Code}: ${Message}).`
+          )
+        );
+      }
+      return results;
     }
     return Promise.resolve();
   };

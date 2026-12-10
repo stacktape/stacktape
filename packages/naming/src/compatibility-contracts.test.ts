@@ -29,6 +29,8 @@ describe('migrated naming compatibility contracts', () => {
       publicUrlInvokePermission: cfLogicalNames.lambdaPublicUrlInvokePermission('api'),
       ecsService: cfLogicalNames.ecsService('web', false),
       blueGreenService: cfLogicalNames.ecsService('web', true),
+      fargateCapacityProviders: cfLogicalNames.ecsFargateCapacityProviderAssociation('web'),
+      ec2CapacityProvidersOfWebFargate: cfLogicalNames.ecsEc2CapacityProviderAssociation('webFargate'),
       route: cfLogicalNames.httpApiRoute({ method: 'GET', path: '/users/{id}', stpResourceName: 'api' }),
       websocketApi: cfLogicalNames.websocketApi('realtime'),
       websocketRoute: cfLogicalNames.websocketApiRoute({ routeKey: '$connect', stpResourceName: 'realtime' }),
@@ -48,6 +50,8 @@ describe('migrated naming compatibility contracts', () => {
       publicUrlInvokePermission: 'ApiPublicUrlInvokePermission',
       ecsService: 'WebService',
       blueGreenService: 'WebBlueGreenService',
+      fargateCapacityProviders: 'WebClusterCapacityProviderAssociationsFargate',
+      ec2CapacityProvidersOfWebFargate: 'WebFargateClusterCapacityProviderAssociations',
       route: 'StpApiGetUsersIdRoute',
       websocketApi: 'RealtimeWebsocketApi',
       dsqlCluster: 'PrimaryDsqlCluster',
@@ -83,7 +87,8 @@ describe('migrated naming compatibility contracts', () => {
       debugAgentRoleExternalId: 'debugAgentRoleExternalId',
       rollbackSafety: 'rollbackSafety',
       retainedSharedResources: 'retainedSharedResources',
-      emailSenderBindingsFingerprint: 'emailSenderBindingsFingerprint'
+      emailSenderBindingsFingerprint: 'emailSenderBindingsFingerprint',
+      stageSettingsRevision: 'stageSettingsRevision'
     });
   });
 

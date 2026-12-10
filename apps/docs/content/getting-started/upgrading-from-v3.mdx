@@ -90,7 +90,7 @@ Upgrade one project at a time, and one stage before the others.
 
 5. **Deploy the non-production stage** and check that the application works: open its endpoints, run a job, read its logs with [`stacktape logs`](/cli/logs).
 
-6. **Update CI**: install v4 with a pinned version (`STACKTAPE_VERSION=4.0.0`, or the package version in the lockfile), replace [removed commands and flags](#cli-changes), and pass `--aws-account` (see [Target AWS account](#target-aws-account)).
+6. **Update CI**: install v4 with a pinned version (`STACKTAPE_VERSION=4.1.0` or newer, or the package version in the lockfile), replace [removed commands and flags](#cli-changes), and pass `--aws-account` (see [Target AWS account](#target-aws-account)). Sleeping stages, deploy cost estimates, `stacktape cost`, `stacktape tunnel` and `dev --public` need 4.1.0 or newer.
 
 7. **Deploy production**, at a quiet time.
 
@@ -845,7 +845,7 @@ These v3 commands were renamed. The old names still run the new command and prin
 | `--disableAutoRollback`, `--dar` | Accepted as `--auto-rollback=false`, which is now the default. Use `--auto-rollback` for v3's behaviour. See [Automatic rollback](#automatic-rollback). |
 | `--disableDriftDetection`, `--ddd` | Accepted and ignored. `deploy` no longer checks for drift. |
 | `--templateId`, `--ti` | Fails with `CLI_ARGUMENT_REMOVED`. Use a configuration file in the repository and pass its path with `--config` if it is not in the project root. See [Before you upgrade](#before-you-upgrade). |
-| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. Delete it. |
+| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. When you are signed in and the machine has none, `synth` uses the AWS account connected in the Console. Delete it. |
 | `--devMode`, `--dm` | Delete it. Use [`stacktape dev`](/cli/dev). |
 | `dev --container`, `dev --resourceName` | Use `dev --resources <name>` (and `--skip-resources`). |
 
@@ -902,6 +902,8 @@ The first deployment of a stack with v4 is an ordinary CloudFormation update, bu
 ### Your data is kept
 
 Databases, buckets, DynamoDB tables, Redis caches, EFS file systems, user pools, Kinesis streams and SQS queues keep their CloudFormation logical IDs and physical names, so they are neither replaced nor deleted. Default domains keep their names as well. This holds as long as the configuration keeps the project name, stage and resource names, and no replacement-sensitive setting changed. Stacktape checks it before every deployment: the change plan printed by `stacktape deploy` lists every resource it would replace or delete, and it stops for confirmation when a Stacktape resource that holds data would be replaced or deleted. Resources you define in `cloudformationResources` are not part of this check, so review them in the change plan yourself.
+
+v4 also writes `MultiAZ: false` into the template of an RDS database whose configuration does not set `multiAz`; v3 left the property out. The change plan lists it as an in-place update. A single-AZ database stays as it is. A database switched to Multi-AZ outside Stacktape, for example in the AWS console, becomes single-AZ, as the configuration says. Set `multiAz: true` to keep the standby.
 
 ### Lambda functions
 

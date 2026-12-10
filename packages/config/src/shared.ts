@@ -12,6 +12,7 @@ import type { ContainerWorkloadContainerPackaging } from './deployment-artifacts
 import type { DeploymentScript } from './deployment-script';
 import type { DynamoDbTable } from './dynamo-db-tables';
 import type { DsqlDatabase } from './dsql-databases';
+import type { DurableWorkflow } from './durable-workflows';
 import type { EmailSender } from './email-senders';
 import type { EdgeLambdaFunction } from './edge-lambda-functions';
 import type { EfsFilesystem } from './efs-filesystem';
@@ -347,7 +348,8 @@ export type StacktapeWorkloadDefinition =
   | WebService
   | PrivateService
   | WorkerService
-  | EdgeLambdaFunction;
+  | EdgeLambdaFunction
+  | DurableWorkflow;
 
 
 /**
@@ -2206,8 +2208,8 @@ export interface DeploymentConfig {
    *
    * ---
    *
-   * On by default for every stage. Turn it off here, or limit it to some stages. See `ErrorTrackingConfig` for what is sent
-   * and how sensitive text is masked.
+   * On by default for every stage when the deployment uses the Console. Turn it off here, or limit it to some stages.
+   * See `ErrorTrackingConfig` for what is sent and how sensitive text is masked.
    *
    * **Example (YAML):**
    *
@@ -3072,6 +3074,344 @@ export interface StackConfig {
    * ```
    */
   stageType?: 'production' | 'non-production';
+  /**
+   * #### Stops this stage when nobody needs it, and starts it again.
+   *
+   * ---
+   *
+   * For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
+   * With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
+   * hours and starts them again in time. With `whenIdle`, it sleeps when nobody uses it and wakes when someone opens
+   * its address or work arrives in a worker's queue. Without either, the stage sleeps and wakes only when you say so:
+   * `stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
+   *
+   * **What stops:**
+   *
+   * - Containers on Fargate with rolling updates (`web-service`, `private-service`, `worker-service`,
+   *   `multi-container-workload`): their tasks go to 0.
+   * - Databases: an Aurora Serverless v2 database with `minCapacity: 0` (the default) pauses by itself once nothing
+   *   is connected. Other Aurora clusters and RDS instances are stopped.
+   * - The stage's own NAT instances (`nat: ec2` or `ha-ec2`) and its bastion.
+   *
+   * **What keeps running and keeps billing:** load balancers, NAT gateways, Redis, OpenSearch, containers on EC2
+   * or with `deployment` (blue/green), a database with read replicas, the storage and backups of a stopped database,
+   * and everything billed by use. A sleeping stage costs less, not nothing. `stacktape stage status` lists what
+   * still bills.
+   *
+   * **Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
+   * while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
+   *
+   * **Queues.** A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+   * `keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
+   *
+   * **Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
+   * hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
+   *
+   * Only a stage that is clearly not production sleeps: `stageType: non-production`, a stage created as
+   * non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
+   * nothing (for example `main`) counts as production. A production stage ignores `sleep` and stays awake, so one
+   * config can deploy both staging and production.
+   *
+   * **Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
+   * Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
+   * previews.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * stackConfig:
+   *   # stp-focus
+   *   sleep:
+   *     awakeHours:
+   *       timezone: Europe/Prague
+   *       from: '08:00'
+   *       to: '19:00'
+   *   # stp-end-focus
+   * resources:
+   *   api:
+   *     type: web-service
+   *     properties:
+   *       packaging:
+   *         type: js-bundle
+   *         properties:
+   *           entryfilePath: src/server.ts
+   *       resources:
+   *         cpu: 0.25
+   *         memory: 512
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(({ stage }) => {
+   *   const api = new WebService({
+   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+   *     resources: { cpu: 0.25, memory: 512 }
+   *   });
+   *   return {
+   *     stackConfig: {
+   *       // stp-focus
+   *       sleep:
+   *         stage === 'staging'
+   *           ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
+   *           : undefined
+   *       // stp-end-focus
+   *     },
+   *     resources: { api }
+   *   };
+   * });
+   * ```
+   */
+  sleep?: StageSleep | false;
+  /**
+   * Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+   * stopped without losing work.
+   *
+   * Every five minutes a small function in the stack estimates what each function, container service, Aurora
+   * Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+   * CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+   * you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+   * of your organization-wide alarms.
+   *
+   * It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+   * and an alert comes minutes after the spending started.
+   *
+   * The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+   * $0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+   * your stack.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * # stp-focus
+   * stackConfig:
+   *   spendProtection:
+   *     alarm:
+   *       timesNormal: 5
+   *       minimumUsdPerHour: 1
+   *     stop: ask
+   * # stp-end-focus
+   * resources:
+   *   worker:
+   *     type: function
+   *     properties:
+   *       packaging:
+   *         type: js-bundle
+   *         properties:
+   *           entryfilePath: src/worker.ts
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { LambdaFunction, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const worker = new LambdaFunction({
+   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+   *   });
+   *   return {
+   *     // stp-focus
+   *     stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+   *     // stp-end-focus
+   *     resources: { worker }
+   *   };
+   * });
+   * ```
+   */
+  spendProtection?: SpendProtection;
+}
+
+export interface SpendProtection {
+  /**
+   * When to alert.
+   *
+   * A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+   * resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+   * `timesNormal` times its normal and more than `minimumUsdPerHour`.
+   *
+   * `false` turns spend protection off for this stage.
+   *
+   * @default true
+   */
+  alarm?: boolean | SpendProtectionAlarm;
+  /**
+   * What to do about a cause that can be stopped without losing work.
+   *
+   * - `ask`: propose the stop and wait for a person to approve it.
+   * - `automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
+   *   SQS queue of this stack (messages wait in the queue). Setting a function's concurrency to 0 always waits for a
+   *   person. Container services are only alerted on: the alert says how to lower the service's maximum number of
+   *   tasks in the config.
+   * - `never`: only alert.
+   *
+   * Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+   * chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+   * batch can look like a runaway, which is why production asks.
+   *
+   * Nothing is stopped within 30 minutes after a deploy finishes, or before a resource has 24 hours of history. Every
+   * stop ends by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+   * `stacktape spend undo` ends it at any time. A deploy or a rollback ends every stop and drops every proposal.
+   */
+  stop?: 'never' | 'ask' | 'automatic';
+}
+
+export interface SpendProtectionAlarm {
+  /**
+   * How many times its normal a resource must spend before it alerts.
+   *
+   * The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+   * out earlier alerts.
+   *
+   * @default 5
+   */
+  timesNormal?: number;
+  /**
+   * The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+   * of history, it alerts only above this.
+   *
+   * @default 1
+   */
+  minimumUsdPerHour?: number;
+}
+
+export type Weekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+
+export interface StageSleepAwakeHours {
+  /**
+   * #### The time zone of `from` and `to`, as an IANA name such as `Europe/Prague` or `America/New_York`.
+   *
+   * ---
+   *
+   * The hours follow the clock people in that zone see, daylight saving time included. On the day the clocks go
+   * forward, a time that does not exist takes effect that much later (`02:30` becomes `03:30`). On the day they go
+   * back, a time that happens twice takes effect the first time.
+   */
+  timezone: string;
+  /**
+   * #### The days the stage is awake on. Monday to Friday when omitted.
+   *
+   * ---
+   *
+   * A day is the day the awake hours start on. With `from: '22:00'` and `to: '06:00'`, `friday` means Friday 22:00
+   * to Saturday 06:00.
+   *
+   * @default ["monday", "tuesday", "wednesday", "thursday", "friday"]
+   */
+  days?: Weekday[];
+  /**
+   * #### When the stage wakes up, as `HH:MM` on a 24-hour clock, for example `08:00`.
+   *
+   * ---
+   *
+   * The stage starts waking at this time. Containers take a minute or two; a stopped database takes several
+   * minutes. Set it early enough for the first person.
+   */
+  from: string;
+  /**
+   * #### When the stage goes to sleep, as `HH:MM` on a 24-hour clock, for example `19:00`.
+   *
+   * ---
+   *
+   * A time earlier than `from` is on the next day. Use `24:00` for the end of the day: `from: '00:00'` with
+   * `to: '24:00'` keeps the stage awake for the whole of each listed day.
+   */
+  to: string;
+}
+
+export interface StageSleepWhenIdle {
+  /**
+   * #### How long the stage must go unused before it sleeps, in minutes. At least 10.
+   *
+   * ---
+   *
+   * A deploy and a wake start the count again. A short time saves more and makes the next visitor wait more often.
+   *
+   * @default 30
+   */
+  afterMinutes?: number;
+}
+
+export interface StageSleep {
+  /**
+   * #### The hours the stage is awake. Outside them it sleeps.
+   *
+   * ---
+   *
+   * Stacktape checks every 5 minutes, so a change happens up to 5 minutes after the time you set. Without
+   * `awakeHours` nothing happens by itself: use `stacktape stage sleep` and `stacktape stage wake`.
+   */
+  awakeHours?: StageSleepAwakeHours;
+  /**
+   * #### Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
+   *
+   * ---
+   *
+   * The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs, load balancers, function
+   * URLs and CDNs, without messages waiting in or taken from the queues its workers connect to, and without a deploy or a
+   * wake. When someone opens its address while
+   * it sleeps, they see a page that says the stage is waking up and how long that takes; it reloads by itself. Other
+   * requests get `503 Service Unavailable` with `Retry-After`. Nothing a sleeping stage receives is passed on later:
+   * a request that arrives while it sleeps is answered and dropped. A message that arrives in a worker's queue wakes the
+   * stage, and the worker picks it up once it runs.
+   *
+   * With `awakeHours` as well, the stage stays awake inside the awake hours whatever the traffic. Outside them it
+   * sleeps once nobody uses it, and a visit or a queue message wakes it.
+   *
+   * Functions keep running while the stage sleeps, so what they connect to (`connectTo`) keeps running too. The deploy
+   * says which resources that is.
+   *
+   * Every request counts as use, except the probes of the uptime checks in the config: an outside monitor or a
+   * dashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, `HEAD`
+   * requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
+   * AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
+   *
+   * Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
+   * the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is
+   * refused while the stage sleeps.
+   *
+   * Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for
+   * each HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * stackConfig:
+   *   sleep:
+   *     # stp-focus
+   *     whenIdle:
+   *       afterMinutes: 20
+   *     # stp-end-focus
+   * ```
+   */
+  whenIdle?: boolean | StageSleepWhenIdle;
+  /**
+   * #### Resources that are never stopped, by name.
+   *
+   * ---
+   *
+   * What a listed resource connects to (`connectTo`) keeps running as well, and so do the stage's NAT instances.
+   * Use it for a function or a worker that must run at night: list the function, and the database it connects to
+   * stays up.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * stackConfig:
+   *   sleep:
+   *     awakeHours:
+   *       timezone: Europe/Prague
+   *       from: '08:00'
+   *       to: '19:00'
+   *     # stp-focus
+   *     keepAwake:
+   *       - nightlyReport
+   *     # stp-end-focus
+   * ```
+   */
+  keepAwake?: string[];
 }
 
 
@@ -4165,17 +4505,17 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * **Example (TypeScript):**
    *
    * ```ts
-   * import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
+   * import { $Secret, $SsmParam, JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
    *
    * export default defineConfig(() => {
    *   const api = new WebService({
    *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
    *     resources: { cpu: 0.25, memory: 512 },
    *     // stp-focus
-   *     secrets: {
-   *       DATABASE_PASSWORD: $SsmParam('/my-app/production/database-password'),
-   *       ROTATING_API_KEY: $Secret('rotating-api-key')
-   *     }
+   *     secrets: [
+   *       { name: 'DATABASE_PASSWORD', valueFrom: $SsmParam('/my-app/production/database-password') },
+   *       { name: 'ROTATING_API_KEY', valueFrom: $Secret('rotating-api-key') }
+   *     ]
    *     // stp-end-focus
    *   });
    *

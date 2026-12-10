@@ -149,7 +149,7 @@ The deployment bucket keeps a function's maps as long as it keeps a deployment p
 
 Key options:
 
-- **`nodeVersion`** — major Node.js version used to build the bundle. Supported: 16, 17, 18, 19, 20, 21, 22, 23, 24. Default: `24`. This does not replace the Lambda resource's `runtime`; set both to matching versions when overriding the default.
+- **`nodeVersion`** — major Node.js version used to build the bundle. Supported: 16 to 26. Default: `24`. This does not replace the Lambda resource's `runtime`; set both to matching versions when overriding the default.
 - **`outputModuleFormat`** — `'cjs'` (CommonJS) or `'esm'` (ES Modules, enables top-level `await`). Node.js 24 and later use ESM output; with earlier Node.js versions the default is CommonJS. Edge functions remain CommonJS. Some npm packages don't support ESM, and ESM may produce less readable stack traces.
 - **`tsConfigPath`** — path to your `tsconfig.json`, used to resolve path aliases during bundling.
 - **`emitTsDecoratorMetadata`** — enable for frameworks that rely on TypeScript decorator metadata reflection (NestJS, TypeORM).
@@ -216,7 +216,7 @@ A function is packaged individually, without a shared layer, when it uses an opt
 - `outputSourceMapsTo`
 - `dependenciesToExcludeFromDeploymentPackage`
 - `includeFiles` or `excludeFiles`
-- a `nodeVersion` other than 18, 20, 22 or 24
+- a `nodeVersion` other than 18, 20, 22, 24 or 26
 
 Functions also have to agree with each other to share a build. Architecture, `nodeVersion`, `tsConfigPath`, `disableSourceMaps`, `keepSourceMapsInPackage`, `minify`, `minifyIdentifiers`, `bundleAwsSdk`, `dependenciesToExcludeFromBundle` and `excludeDependencies` must match; functions that differ are grouped separately. The largest group shares a build and the rest are packaged individually, so one unusual function no longer costs the others their shared layer.
 
@@ -250,7 +250,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `keepSourceMapsInPackage` | no | `boolean` | `false` |
 | `minify` | no | `boolean` | `true` |
 | `minifyIdentifiers` | no | `boolean` | `false` |
-| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24` | - |
+| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24 \| 25 \| 26` | - |
 | `outputModuleFormat` | no | `string: "cjs" \| "esm"` | - |
 | `outputSourceMapsTo` | no | `string` | - |
 | `tsConfigPath` | no | `string` | - |

@@ -5,6 +5,7 @@ import type {
   ReportAlarmEventParams,
   ReportIssueEventParams,
   ReportIssueEventResponse,
+  ReportStageFeatureStateParams,
   ReportUptimeResultsParams,
   UpsertDefaultDomainDnsRecordParams,
   ValidateCertificateParams
@@ -80,6 +81,12 @@ export class AwsIdentityProtectedClient {
   reportUptimeResults = {
     mutate: async (args: ReportUptimeResultsParams): Promise<void> => {
       return this.#ensureInitialized().reportUptimeResults.mutate(args);
+    }
+  };
+
+  reportStageFeatureState = {
+    mutate: async (args: ReportStageFeatureStateParams): Promise<void> => {
+      return this.#ensureInitialized().reportStageFeatureState.mutate(args);
     }
   };
 }

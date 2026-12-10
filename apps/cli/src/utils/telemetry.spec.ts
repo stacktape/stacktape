@@ -20,7 +20,7 @@ const collector = (status = 200) => {
   });
 
   const run = async (
-    mode: 'completion' | 'failure' | 'init' | 'exception',
+    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'exception' | 'workflow',
     disabled = false,
     { signedIn = true }: { signedIn?: boolean } = {}
   ) => {
@@ -33,7 +33,9 @@ const collector = (status = 200) => {
         ...(signedIn ? ['--preload', join(import.meta.dir, 'telemetry-signed-in.fixture.ts')] : []),
         mode === 'init'
           ? join(import.meta.dir, '../init/telemetry-init.fixture.ts')
-          : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
+          : mode === 'workflow'
+            ? join(import.meta.dir, '../aws/durable-executions-privacy.fixture.ts')
+            : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
         mode
       ],
       {
@@ -43,7 +45,11 @@ const collector = (status = 200) => {
           POSTHOG_PROJECT_TOKEN: 'phc_synthetic_test',
           POSTHOG_HOST: `http://127.0.0.1:${server.port}`,
           POSTHOG_ENVIRONMENT: 'test',
-          STP_DISABLE_TELEMETRY: disabled ? '1' : '0'
+          TZ: 'Europe/Prague',
+          STP_DISABLE_TELEMETRY: disabled ? '1' : '0',
+          ...(mode === 'failure'
+            ? { CLAUDECODE: '1', GITHUB_ACTIONS: 'true', CODESPACES: 'true', STP_TELEMETRY_INTERNAL: '1' }
+            : {})
         },
         stdout: 'pipe',
         stderr: 'pipe'
@@ -81,9 +87,17 @@ test('command completion sends argument keys without values, while opt-out sends
       outcome: 'success',
       args_keys: ['apiKey', 'projectName', 'stage'],
       // Nobody has logged in: no person profile for the anonymous machine identity.
-      $process_person_profile: false
+      $process_person_profile: false,
+      is_ci: false,
+      timezone: 'Europe/Prague'
     });
     expect(event.properties.error_code).toBeUndefined();
+    // PostHog derives the country and city from the sender's IP address before it discards the address.
+    expect(event.properties).not.toHaveProperty('$geoip_disable');
+    // Nothing detected is nothing sent, and a success carries no error text.
+    for (const absent of ['agent', 'ci_provider', 'host_kind', 'internal', 'error_message', 'error_category']) {
+      expect(event.properties).not.toHaveProperty(absent);
+    }
     for (const value of [
       'synthetic-api-key-value',
       'synthetic-private-project-value',
@@ -95,8 +109,31 @@ test('command completion sends argument keys without values, while opt-out sends
     expect(await run('failure')).toBe('command-completed');
     expect(JSON.parse(requests[0]!.body).batch[0].properties).toMatchObject({
       outcome: 'error',
-      error_code: 'DEPLOY_FAILED'
+      error_code: 'DEPLOY_FAILED',
+      error_category: 'STACK',
+      // What the user saw, as one plain line, masked like a crash report.
+      error_message:
+        'Stack synthetic-stack failed for [redacted:email]@example.com in account [REDACTED_AWS_ACCOUNT_ID] with token=[REDACTED]',
+      // Where it ran: the spec's own environment marks a coding agent, a CI system and a Stacktape machine.
+      arch: process.arch,
+      is_ci: true,
+      ci_provider: 'github-actions',
+      agent: 'claude-code',
+      host_kind: 'codespaces',
+      is_tty: false,
+      internal: true
     });
+    for (const value of ['user@example.com', '123456789012', 'secret-value']) {
+      expect(requests[0]!.body).not.toContain(value);
+    }
+    requests.length = 0;
+    // A configuration error quotes the configuration, where a value can be a secret no mask recognizes: its category
+    // is sent, its message never.
+    expect(await run('config-failure')).toBe('command-completed');
+    const configFailure = JSON.parse(requests[0]!.body).batch[0].properties;
+    expect(configFailure).toMatchObject({ error_code: 'CONFIG_SCHEMA_INVALID', error_category: 'CONFIG_VALIDATION' });
+    expect(configFailure).not.toHaveProperty('error_message');
+    expect(requests[0]!.body).not.toContain('synthetic-plaintext-password');
     requests.length = 0;
     expect(await run('completion', true)).toBe('command-completed');
     expect(requests).toHaveLength(0);
@@ -134,6 +171,37 @@ test('unexpected CLI errors send a useful exception envelope without user or cre
     ]);
     for (const value of ['user@example.com', '123456789012', 'secret-value', 'synthetic-user']) {
       expect(requests[0]!.body).not.toContain(value);
+    }
+  } finally {
+    stop();
+  }
+});
+
+test('a failed workflow callback or start sends no callback ID, payload, answer or reason anywhere', async () => {
+  const secrets = [
+    'Ab9hZXiHsyntheticCallbackToken0001',
+    'synthetic-workflow-payload-value',
+    'synthetic-approval-answer-value',
+    'synthetic-rejection-reason-value'
+  ];
+  const { requests, run, stop } = collector();
+  try {
+    const shown = JSON.parse(await run('workflow')) as { command: string; code: string; recordedArgs: object }[];
+    expect(shown.map(({ command, code }) => [command, code])).toEqual([
+      ['workflow:approve', 'AWS_REQUEST_FAILED'],
+      ['workflow:reject', 'AWS_REQUEST_FAILED'],
+      ['workflow:start', 'AWS_REQUEST_FAILED'],
+      ['workflow:resume', 'AWS_REQUEST_FAILED']
+    ]);
+    // The Console operation record keeps the target, never the run data.
+    expect(shown[0]!.recordedArgs).toEqual({ resourceName: 'jobs', stage: 'prod' });
+    // PostHog got a completion event and an exception report per failure.
+    const events = requests.flatMap(({ body }) => JSON.parse(body).batch as { event: string }[]);
+    expect(events.filter(({ event }) => event === 'cli_command_completed')).toHaveLength(4);
+    expect(events.filter(({ event }) => event === '$exception')).toHaveLength(4);
+    for (const secret of secrets) {
+      expect(JSON.stringify(shown)).not.toContain(secret);
+      for (const { body } of requests) expect(body).not.toContain(secret);
     }
   } finally {
     stop();

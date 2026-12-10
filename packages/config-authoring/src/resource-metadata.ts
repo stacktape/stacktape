@@ -115,6 +115,11 @@ export const REFERENCEABLE_PARAMS = {
     ...CDN_PARAMS
   ],
   'edge-lambda-function': [{ name: 'arn', description: 'Function version ARN' }],
+  'durable-workflow': [
+    { name: 'arn', description: 'ARN of the `stp-live` alias. Start every run with it: AWS refuses unqualified calls' },
+    { name: 'functionName', description: 'Name of the workflow function' },
+    { name: 'logGroupArn', description: 'Log group ARN' }
+  ],
   'batch-job': [
     { name: 'jobDefinitionArn', description: 'Job definition ARN' },
     { name: 'stateMachineArn', description: 'State machine ARN' },

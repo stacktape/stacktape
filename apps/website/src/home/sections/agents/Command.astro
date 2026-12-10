@@ -1,0 +1,63 @@
+---
+import CommandField from '../../../brand/CommandField.astro';
+import { SETUP } from './agents';
+
+/*
+ * The command that connects the coding agents on a machine, in the hero's command slot: a well sunk into the page with
+ * Copy at its end. Copy is the page's grey control here, so the section's lead picture stays its brightest thing. How
+ * often the command is run stands in quiet words before it.
+ */
+---
+
+<CommandField
+  class="ag-command"
+  command={SETUP.command}
+  label="Command that connects your coding agents"
+  variant="secondary"
+>
+  <p class="ag-command__when">{SETUP.label}</p>
+</CommandField>
+
+<style>
+  /*
+   * The box is the command field's, so its parts are reached as global classes. Both of the box's classes keep these
+   * rules ahead of the home page's phone sizes for every command box (`../../page.css`).
+   */
+  :global(.brand-command.ag-command) {
+    max-inline-size: 22rem;
+  }
+
+  .ag-command__when {
+    margin-block-end: 0.4375rem;
+    color: var(--ag-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  /* The hero's command slot and its Copy. */
+  :global(.brand-command.ag-command .brand-command__field) {
+    padding-inline-start: 1rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--ag-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  }
+
+  :global(.brand-command.ag-command .brand-command__words) {
+    font: 400 0.9375rem / 1.5rem var(--ag-mono);
+  }
+
+  :global(.brand-command.ag-command .brand-command__prompt) {
+    color: rgb(255 255 255 / 34%);
+  }
+
+  :global(.brand-command.ag-command .brand-command__word--bright) {
+    font-weight: 500;
+  }
+
+  :global(.brand-command.ag-command .brand-button.brand-command__copy) {
+    --stp-control-height: 2.75rem;
+    --stp-button-padding-x: 1rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+</style>

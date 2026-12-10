@@ -128,6 +128,32 @@ export const startControlPlaneFake = async ({
         ? { canDeploy: false, message: 'Deploys are paused for this organization.', freePlanLimit }
         : { canDeploy: true },
     reportEvent: () => ({ accepted: true }),
+    // A Flexible organization with a reported month; the saving counts only for an account it has connected.
+    organizationFeePlan: (input) => {
+      const {
+        organizationId,
+        awsAccountId,
+        monthlySavingUsd = 0
+      } = input as { organizationId: string; awsAccountId?: string; monthlySavingUsd?: number };
+      const connected = (connectedAwsAccounts ?? []).some((account) => account.awsAccountId === awsAccountId);
+      return {
+        organizationId,
+        plan: 'FLEXIBLE',
+        feeRule: 'published-bands',
+        customTerms: false,
+        currencyCode: 'USD',
+        freePlanMonthlyLimitUsd: 200,
+        scannedAccount: !awsAccountId ? 'not-given' : connected ? 'connected' : 'not-connected',
+        estimate: {
+          month: '2026-11',
+          reportedSpendUsd: 1000,
+          feeUsd: 250,
+          withSaving: connected
+            ? { reportedSpendUsd: 1000 - monthlySavingUsd, feeUsd: (1000 - monthlySavingUsd) / 4 }
+            : null
+        }
+      };
+    },
     ...(existingStacks ? { findExistingStacksFromCli: () => existingStacks } : {}),
     deleteUndeployedStageFromCli: () => ({ deleted: true }),
     // The AWS-identity procedures a stack's default-domain custom resource calls from inside the deployment.

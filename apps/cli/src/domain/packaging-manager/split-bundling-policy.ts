@@ -17,7 +17,7 @@ export type SplitBundlingCandidate = {
 };
 
 /** Lambda Node runtimes the split path's ESM output runs on. */
-const SUPPORTED_NODE_VERSIONS = [18, 20, 22, 24];
+const SUPPORTED_NODE_VERSIONS = [18, 20, 22, 24, 26];
 
 /**
  * Code-unit order. `localeCompare` follows the machine's collation, so two machines with different locales could

@@ -291,10 +291,15 @@ export const createSourceCliRunner = (options: CanaryOptions, ownerVariable: str
       activeChild = undefined;
     });
     const { records, result } = parseAgentOutput(stdout, args[0]);
-    assert(
-      exitCode === 0 && result.ok === true,
-      `CLI ${args[0]} failed (${exitCode}): ${String(result.code)}: ${String(result.message)}\n${stderr.trim().slice(-2000)}`
-    );
+    if (exitCode !== 0 || result.ok !== true) {
+      // The result record goes with the error: a canary that expects a refusal reads its code and hints.
+      throw Object.assign(
+        new Error(
+          `CLI ${args[0]} failed (${exitCode}): ${String(result.code)}: ${String(result.message)}\n${stderr.trim().slice(-2000)}`
+        ),
+        { result }
+      );
+    }
     return { command: `pnpm ${cliArgs.join(' ')}`, records, result, durationMs: Date.now() - startedAt };
   };
 

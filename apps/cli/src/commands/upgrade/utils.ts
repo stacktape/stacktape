@@ -5,12 +5,13 @@ import { getPlatform } from '@utils/bin-executable';
 import { CliError } from '@utils/errors';
 import { exec } from '@utils/exec';
 import type { SupportedPlatform } from '@utils/platform';
+import { toPythonPackageVersion } from '@utils/versioning';
 import { realpath } from 'fs-extra';
 import { localStatePaths } from 'src/config/local-state-paths';
 
 type PackageManager = 'npm' | 'bun' | 'pnpm';
 
-type InstallationType = 'native' | 'package-global' | 'package-local' | 'unknown';
+type InstallationType = 'native' | 'package-global' | 'package-local' | 'python-package' | 'unknown';
 
 export type InstallationDetection = {
   installationType: InstallationType;
@@ -55,6 +56,12 @@ export const detectInstallationType = async (): Promise<InstallationDetection> =
   const isNativeInstallation = candidatePaths.some((candidatePath) => candidatePath.includes(nativeBinPath));
   if (isNativeInstallation) {
     return { installationType: 'native' };
+  }
+
+  // The `stacktape` PyPI package (uvx, uv, pipx or pip) runs the release its launcher unpacked into this directory.
+  const pythonPackageReleasesPath = `${normalizePath(localStatePaths.pythonPackageReleasesDirectory())}/`;
+  if (candidatePaths.some((candidatePath) => candidatePath.startsWith(pythonPackageReleasesPath))) {
+    return { installationType: 'python-package' };
   }
 
   const nodeModulesCandidatePaths = candidatePaths.filter((candidatePath) => candidatePath.includes('/node_modules/'));
@@ -113,6 +120,8 @@ export const getUpgradeCommand = (
       return `${addCommand} -g stacktape@${version}`;
     case 'package-local':
       return `${addCommand} stacktape@${version}`;
+    case 'python-package':
+      return `uvx stacktape@${toPythonPackageVersion(version)}`;
     default:
       return getInstallCommand({ installerUrl, version });
   }

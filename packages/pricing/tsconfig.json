@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.package.json",
-  "include": ["src", "scripts"],
+  "include": ["src", "generated"],
   "compilerOptions": {
     "exactOptionalPropertyTypes": false,
     "module": "preserve",

@@ -207,7 +207,12 @@ const main = async () => {
       stacktapeServiceLambda: helperLambda,
       cdnOriginRequestLambda: helperLambda,
       cdnOriginResponseLambda: helperLambda,
-      uptimeProber: helperLambda
+      uptimeProber: helperLambda,
+      stp_stageCheck: helperLambda,
+      stp_example: helperLambda,
+      stp_stagePower: helperLambda,
+      stp_stageWaker: helperLambda,
+      stp_spendStop: helperLambda
     };
   }
   globalStateManager.persistedState = { systemId: 'acceptance-system', cliArgsDefaults: {}, otherDefaults: {} };

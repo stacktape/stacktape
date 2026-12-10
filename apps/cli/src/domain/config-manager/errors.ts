@@ -492,6 +492,15 @@ export const configErrors = {
         'The appDirectory path is relative to the directory containing your Stacktape config file. If your config is already inside the app directory, use "." (the default) instead.'
     });
   },
+  responseHeadersPolicyConflict({ stpResourceName }: { stpResourceName: string }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_RESPONSE_HEADERS_POLICY_CONFLICT',
+      message: `Error in ${inlineCode(stpResourceName)} resource: ${inlineCode('cdn.securityHeaders')} and ${inlineCode('cdn.responseHeadersPolicyId')} can't be used together.`,
+      hints:
+        'Remove securityHeaders to use your own policy, or remove responseHeadersPolicyId to use the AWS managed SecurityHeadersPolicy.'
+    });
+  },
   nextjsProjectMissing({
     directoryPath,
     stpResourceName
@@ -559,6 +568,29 @@ export const configErrors = {
       )} is set to true, you must also specify ${inlineCode('customCertificateArn')}.`
     });
   },
+  durableWorkflowRunExceedsQueueVisibilityTimeout({
+    workflowName,
+    sqsQueueName,
+    runTimeout,
+    visibilityTimeout,
+    visibilityTimeoutIsDefault
+  }: {
+    workflowName: string;
+    sqsQueueName: string;
+    runTimeout: number;
+    visibilityTimeout: number;
+    visibilityTimeoutIsDefault: boolean;
+  }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_DURABLE_WORKFLOW_RUN_EXCEEDS_QUEUE_VISIBILITY_TIMEOUT',
+      message: `Durable workflow ${inlineCode(workflowName)} can run for ${runTimeout} s, longer than the visibility timeout of its trigger queue ${inlineCode(sqsQueueName)} (${visibilityTimeout} s${visibilityTimeoutIsDefault ? ', the default' : ''}). A message stays in flight until its run ends, so another run would start for the same message.`,
+      hints: [
+        `Set ${inlineCode('visibilityTimeoutSeconds')} of ${inlineCode(sqsQueueName)} to at least ${runTimeout}.`,
+        `Or lower the ${inlineCode('runTimeout')} of ${inlineCode(workflowName)} to ${visibilityTimeout} or less.`
+      ]
+    });
+  },
   lambdaTimeoutExceedsQueueVisibilityTimeout({
     lambdaStpResourceName,
     sqsQueueName,
@@ -612,6 +644,13 @@ export const configErrors = {
       category: 'CONFIG_VALIDATION',
       code: 'CONFIG_NEXTJS_EDGE_VPC_CONFLICT',
       message: `Error in ${inlineCode('nextjs-web')} ${inlineCode(stpResourceName)}. You cannot use ${inlineCode('joinDefaultVpc')} property when using edge lambda.`
+    });
+  },
+  nextjsEdgeServerLambdaConflict({ stpResourceName, setting }: { stpResourceName: string; setting: string }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_NEXTJS_EDGE_SERVER_LAMBDA_CONFLICT',
+      message: `Error in ${inlineCode('nextjs-web')} ${inlineCode(stpResourceName)}. Lambda@Edge doesn't support ${inlineCode(setting)}: remove it or ${inlineCode('useEdgeLambda')}.`
     });
   },
   warmPoolMixedInstanceTypes({
@@ -987,6 +1026,34 @@ export const configErrors = {
             'Connect Slack on the Channels page of the Stacktape Console, then deploy again.',
             `Or use the ${inlineCode('slack')} channel type with your own bot token.`
           ]
+    });
+  },
+  durableWorkflowRunAlarmEvaluationInvalid({
+    alarmName,
+    period,
+    evaluationPeriods,
+    minPeriods,
+    breachedPeriods
+  }: {
+    alarmName: string;
+    period?: number;
+    evaluationPeriods?: number;
+    minPeriods: number;
+    breachedPeriods?: number;
+  }): CliError {
+    const problem =
+      period !== undefined && period !== 60
+        ? `sets ${inlineCode(`period: ${period}`)}. Run alarms count runs per minute, so their period is 60 seconds.`
+        : evaluationPeriods !== undefined && evaluationPeriods < minPeriods
+          ? `sets ${inlineCode(`evaluationPeriods: ${evaluationPeriods}`)}. Run alarms look back at least ${minPeriods} minutes, because failed runs are counted up to about three minutes after they end.`
+          : `sets ${inlineCode(`breachedPeriods: ${breachedPeriods}`)}, more than its ${inlineCode('evaluationPeriods')}.`;
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_DURABLE_WORKFLOW_RUN_ALARM_EVALUATION',
+      message: `Alarm ${inlineCode(alarmName)} ${problem}`,
+      hints: [
+        `Leave out ${inlineCode('period')}, and set ${inlineCode('evaluationPeriods')} to ${minPeriods} or more: the alarm stays raised until that many minutes pass without a failed run.`
+      ]
     });
   },
   alarmConsoleChannelRequiresHistory({

@@ -622,7 +622,7 @@ export interface JsBundleSharedProps {
    * When omitted, image buildpacks use Node.js 24. Lambda buildpacks use the function's `runtime`, falling back to
    * Node.js 24 when neither setting is present. An explicit `nodeVersion` takes precedence over both.
    */
-  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /**
    * #### Skip generating source maps.
    *

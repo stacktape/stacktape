@@ -119,7 +119,11 @@ const enhanceDescriptions = (node: unknown): void => {
   }
 
   const record = node as Record<string, unknown>;
-  if ((record.type || record.$ref || record.anyOf) && typeof record.description === 'string') {
+  // A union of literals of different types (`boolean | 'production'`) has only an `enum`.
+  if (
+    (record.type || record.$ref || record.anyOf || Array.isArray(record.enum)) &&
+    typeof record.description === 'string'
+  ) {
     const { description, examples } = extractLabeledExamples(
       record.description,
       record['x-stp-focus'] as FenceFocus[] | undefined

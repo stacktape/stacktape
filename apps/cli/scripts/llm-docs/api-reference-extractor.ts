@@ -87,8 +87,22 @@ export type NormalizedDefinition = {
 const isPrimitive = (schema: RawSchema): boolean => {
   if (typeof schema.type === 'string') return PRIMITIVE_TYPES.has(schema.type);
   if (Array.isArray(schema.type)) return schema.type.every((t) => PRIMITIVE_TYPES.has(t));
-  return false;
+  return enumTypes(schema) !== undefined;
 };
+
+/** The types of an `enum` that has no `type`: a union of literals of different types, such as `boolean | 'production'`. */
+const enumTypes = (schema: RawSchema): string[] | undefined => {
+  if (schema.type !== undefined || !Array.isArray(schema.enum) || !schema.enum.length) return undefined;
+  const types = [...new Set(schema.enum.map((value) => typeof value))].toSorted();
+  return types.every((type) => PRIMITIVE_TYPES.has(type)) ? types : undefined;
+};
+
+const primitiveTypesOf = (schema: RawSchema): string[] =>
+  Array.isArray(schema.type)
+    ? schema.type
+    : schema.type !== undefined
+      ? [schema.type as string]
+      : (enumTypes(schema) ?? []);
 
 const tryReadDiscriminatorValue = (branch: RawSchema, definitions: Definitions): string | null => {
   // Resolve a branch to its underlying object schema.
@@ -212,7 +226,7 @@ const buildTypeInfo = (
     if (isPrimitive(target)) {
       return {
         kind: 'primitive',
-        types: Array.isArray(target.type) ? target.type : [target.type as string],
+        types: primitiveTypesOf(target),
         enumValues: Array.isArray(target.enum) ? (target.enum as (string | number)[]) : undefined
       };
     }
@@ -227,7 +241,7 @@ const buildTypeInfo = (
   if (isPrimitive(schema)) {
     return {
       kind: 'primitive',
-      types: Array.isArray(schema.type) ? schema.type : [schema.type as string],
+      types: primitiveTypesOf(schema),
       enumValues: Array.isArray(schema.enum) ? (schema.enum as (string | number)[]) : undefined,
       constValue:
         typeof schema.const === 'string' || typeof schema.const === 'number' || typeof schema.const === 'boolean'

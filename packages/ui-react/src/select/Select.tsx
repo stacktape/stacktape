@@ -1,7 +1,9 @@
 import type { ComponentProps, CSSProperties, KeyboardEvent, ReactNode, Ref } from 'react';
 import type {
   ActionMeta,
+  ClearIndicatorProps,
   ControlProps,
+  MenuProps,
   MultiValueGenericProps,
   SingleValueProps,
   InputActionMeta,
@@ -114,6 +116,8 @@ type SelectPresentation = {
   leading?: ReactNode;
   inlineLabel?: ReactNode;
   optionHeight?: number | string | undefined;
+  /** The field's name, as the title of the list when it opens as a sheet (a phone's screen styles it visible). */
+  label?: ReactNode;
 };
 
 const SelectPresentationContext = createContext<SelectPresentation>({ breakOptionWord: false });
@@ -145,6 +149,34 @@ function SelectControl<Value>(controlProps: ControlProps<SelectOption<Value>, bo
       {controlProps.children}
     </components.Control>
   );
+}
+
+/**
+ * The list, with the field's name over it. A list that drops under its field needs no title, so the title is hidden
+ * (`.stp-ui-select__sheet-title`) until an application shows it where the list opens as a sheet away from its field (a
+ * phone's screen). While the list is filtered, the title says by what: the field that holds the typed text sits under
+ * the sheet's dimmed page.
+ */
+function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
+  const { label } = useContext(SelectPresentationContext);
+  const query = menuProps.selectProps.inputValue;
+  return (
+    <components.Menu {...menuProps}>
+      {label ? (
+        <div className="stp-ui-select__sheet-title">
+          <span className="stp-ui-select__sheet-label">{label}</span>
+          {query ? <span className="stp-ui-select__sheet-query">“{query}”</span> : null}
+        </div>
+      ) : null}
+      {menuProps.children}
+    </components.Menu>
+  );
+}
+
+/** Clearing a single chosen option is its chip's own ×; the field's × that clears all appears from two chips on. */
+function SelectClearIndicator<Value>(clearProps: ClearIndicatorProps<SelectOption<Value>, boolean>) {
+  if (clearProps.isMulti && clearProps.getValue().length < 2) return null;
+  return <components.ClearIndicator {...clearProps} />;
 }
 
 function SelectSingleValue<Value>(singleValueProps: SingleValueProps<SelectOption<Value>, boolean>) {
@@ -257,7 +289,9 @@ export function Select<Value>({
 }: SelectProps<Value>) {
   const selectComponents = useMemo(
     () => ({
+      ClearIndicator: SelectClearIndicator<Value>,
       Control: SelectControl<Value>,
+      Menu: SelectMenu<Value>,
       MultiValueLabel: SelectMultiValueLabel<Value>,
       Option: SelectOptionComponent<Value>,
       SingleValue: SelectSingleValue<Value>
@@ -265,8 +299,8 @@ export function Select<Value>({
     []
   );
   const presentation = useMemo(
-    () => ({ breakOptionWord, inlineLabel, leading, optionHeight }),
-    [breakOptionWord, inlineLabel, leading, optionHeight]
+    () => ({ breakOptionWord, inlineLabel, label, leading, optionHeight }),
+    [breakOptionWord, inlineLabel, label, leading, optionHeight]
   );
   const keyboardFocus = useKeyboardFocus();
   const styles = useMemo(
@@ -276,6 +310,7 @@ export function Select<Value>({
         controlHeight,
         cursor,
         hasLeading: !!leading || !!inlineLabel,
+        hasVisibleLabel: !hideLabel && !!label,
         hideDropdownIndicator,
         isKeyboardFocused: keyboardFocus.isKeyboardFocused,
         menuAlignment,
@@ -289,6 +324,8 @@ export function Select<Value>({
       cursor,
       leading,
       inlineLabel,
+      hideLabel,
+      label,
       hideDropdownIndicator,
       keyboardFocus.isKeyboardFocused,
       multiple,
@@ -413,6 +450,7 @@ function createStyles<Value>({
   controlHeight,
   cursor,
   hasLeading,
+  hasVisibleLabel,
   hideDropdownIndicator,
   isKeyboardFocused,
   menuAlignment,
@@ -424,15 +462,17 @@ function createStyles<Value>({
   controlHeight: number | string;
   cursor: CSSProperties['cursor'];
   hasLeading: boolean;
+  hasVisibleLabel: boolean;
   hideDropdownIndicator: boolean;
   isKeyboardFocused: boolean;
   multiple: boolean;
   searchable: boolean;
 }): StylesConfig<SelectOption<Value>, boolean> {
-  // A select you can type into is a field: recessed, like a text input. One you can only open is a button that opens
-  // a menu, so it wears the secondary button's surface and its rest, hover and focus shadows (the time range picker
-  // does the same).
-  const isButton = appearance ? appearance === 'button' && !multiple : !searchable && !multiple;
+  // A select you can type into is a field: recessed, like a text input. So is any select under a label of its own: in a
+  // form every field has one look, chosen or empty. One you can only open, standing alone in a toolbar, is a button
+  // that opens a menu, so it wears the secondary button's surface and its rest, hover and focus shadows (the time range
+  // picker does the same).
+  const isButton = appearance ? appearance === 'button' && !multiple : !searchable && !multiple && !hasVisibleLabel;
   return {
     clearIndicator: (base) => ({
       ...base,
@@ -536,12 +576,15 @@ function createStyles<Value>({
     }),
     multiValue: (base) => ({
       ...base,
+      // Room for the typing caret after a long chip, so one chip keeps the field one line high.
+      maxWidth: 'calc(100% - 12px)',
       margin: '1px 3px',
       borderRadius: 'var(--stp-radius-small)',
       background: 'rgba(255, 255, 255, 0.08)',
       color: 'var(--stp-text-primary)'
     }),
-    multiValueLabel: (base) => ({ ...base, color: 'var(--stp-text-primary)' }),
+    // A chip's text is the field's text, at the field's size.
+    multiValueLabel: (base) => ({ ...base, fontSize: 'inherit', color: 'var(--stp-text-primary)' }),
     multiValueRemove: (base) => ({
       ...base,
       cursor: 'pointer',

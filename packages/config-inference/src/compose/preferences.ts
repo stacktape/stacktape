@@ -53,8 +53,11 @@ export type InfrastructureProfile = {
   database: {
     instanceSize: string;
     multiAz: boolean;
-    /** Cost-free guardrail. Retention preferences never turn this off. */
-    deletionProtection: true;
+    /**
+     * Cost-free guardrail for production stages. Retention preferences never turn this off. Previews and other stages
+     * known not to be production stay deletable, so closing a pull request removes its preview.
+     */
+    deletionProtection: 'production';
     backupRetentionDays: 1 | 7 | 14;
   };
   redis: { instanceSize: string };
@@ -130,7 +133,7 @@ export const profileForPreferences = (preferences: DeploymentPreferences): Infra
     database: {
       instanceSize: capacity.databaseInstanceSize,
       multiAz: preferences.availability === 'redundant',
-      deletionProtection: true,
+      deletionProtection: 'production',
       backupRetentionDays: preferences.dataProtection === 'protected' ? 7 : 1
     },
     redis: { instanceSize: capacity.redisInstanceSize },

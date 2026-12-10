@@ -3,6 +3,7 @@ import type { StageType } from '@stacktape/console-api/stages';
 import type { StackContext } from '@domain-services/stack-context';
 import type { HelperLambdaDetails } from '@utils/helper-lambdas';
 import type { ConfigResolverContext } from './config-resolver';
+import type { PreviewContext } from './utils/preview-defaults';
 
 /** What the Console checks for deploys into the target AWS account, as it reported it for this session. */
 export type SecurityScanningAccount = Readonly<{
@@ -33,4 +34,6 @@ export type ConfigManagerInitContext = Readonly<{
    * the stack gets nothing that reports to the Console. Absent means connected.
    */
   consoleConnected?: boolean;
+  /** Set when whoever runs the command marks it as a preview deploy (`--preview`, `STACKTAPE_PREVIEW`). */
+  preview?: PreviewContext;
 }>;

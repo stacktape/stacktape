@@ -77,9 +77,14 @@ import isEqual from 'lodash/isEqual';
 import uniqBy from 'lodash/uniqBy';
 import { getEstimatedRemainingPercent, getStackDeploymentEstimate } from './duration-estimation';
 import { isFailedStackStatus, resolveAutoRollback } from './auto-rollback';
-import { chooseDeleteDeploymentMode, chooseUpdateDeploymentMode } from './deployment-mode';
+import {
+  chooseDeleteDeploymentMode,
+  defaultDomainResourcesToRetain,
+  chooseUpdateDeploymentMode
+} from './deployment-mode';
 import { isFirstDeployOfStack } from './first-deploy';
 import { DATA_RESOURCE_TYPES, templateWithoutResources } from './replace-in-failed-stack';
+import { type ConditionalReplacement, describeRollbackForReplacements, findReplacements } from './replacements';
 import { getPlannedResources } from './progress-plan';
 import {
   cfFailedEventHandlers,
@@ -271,6 +276,8 @@ export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | 
 class StackManager {
   callerIdentity: AwsCallerIdentity;
   existingStackDetails: StackDetails;
+  /** The stack existed when this command started and was gone once another operation on it had finished. */
+  stackDeletedWhileWaiting = false;
   existingStackResources: EnrichedStackResourceInfo[] = [];
   stackMonitoringInterval: NodeJS.Timeout;
   #stackName: string;
@@ -366,8 +373,9 @@ class StackManager {
       // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
       // takes the lock again when it needs it.
       if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
-      ({ stackDetails } = await waitUntilReady(current));
+      ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
     }
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
     const stackResources =
       stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
         ? listedResources.value
@@ -493,6 +501,17 @@ class StackManager {
   #replacedResources: string[] = [];
 
   /**
+   * Existing resources this deploy's update may replace: it changes properties CloudFormation updates in place when it
+   * can and replaces the resource otherwise. Recorded by {@link planUpdate}.
+   */
+  #conditionalReplacements: ConditionalReplacement[] = [];
+
+  /** Every resource the update replaces or may replace. The update must be able to replace each of them. */
+  get #resourcesToReplace() {
+    return [...this.#replacedResources, ...this.#conditionalReplacements.map(({ logicalId }) => logicalId)].toSorted();
+  }
+
+  /**
    * Whether the update changes mappings, conditions or parameters. Resource properties that use them change without a
    * resource difference in the template, so such an update may replace resources nobody can predict from the diff.
    */
@@ -502,11 +521,12 @@ class StackManager {
   #isNewSinceLastRelease: (logicalId: string) => boolean = () => false;
 
   /**
-   * Records which existing resources the update replaces. CloudFormation replaces a resource only in an update that may
-   * roll back, so such an update rolls back on failure even when automatic rollback is off. A stack that a failed deploy
-   * left in CREATE_FAILED or UPDATE_FAILED can only be updated without rollback: resources the failed deploys created
-   * are removed first and created again (see {@link getTemplateBeforeReplacing}); resources of the last successful
-   * release may serve traffic, so the stack has to be recovered first, which this reports before anything changes.
+   * Records which existing resources the update replaces or may replace. CloudFormation replaces a resource only in an
+   * update that may roll back, so such an update rolls back on failure even when automatic rollback is off. A stack that
+   * a failed deploy left in CREATE_FAILED or UPDATE_FAILED can only be updated without rollback: resources the failed
+   * deploys created are removed first and created again (see {@link getTemplateBeforeReplacing}); resources of the last
+   * successful release may serve traffic, so the stack has to be recovered first, which this reports before anything
+   * changes.
    *
    * `lastReleaseTemplate` is the template of the last successful release, for a failed stack that had one.
    */
@@ -518,12 +538,8 @@ class StackManager {
     this.#isNewSinceLastRelease = (logicalId) =>
       neverDeployed || (!!lastReleaseTemplate && !(logicalId in (lastReleaseTemplate.Resources ?? {})));
     const existing = new Set(this.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId));
-    const replaced = new Set<string>();
-    templateDiff.resources?.forEachDifference((logicalId, diff) => {
-      const replaces =
-        diff.changeImpact === ResourceImpact.WILL_REPLACE || diff.changeImpact === ResourceImpact.MAY_REPLACE;
-      if (replaces && existing.has(logicalId)) replaced.add(logicalId);
-    });
+    const replacements = findReplacements(templateDiff, existing);
+    const replaced = new Set(replacements.replaced);
     // A failed stack's template is the one the failed deploy attempted. A resource whose update failed went back to its
     // earlier state, so the template no longer describes it, and continuing may have to replace it. Such resources that
     // the failed deploys created are recreated too (data stores excepted, which CloudFormation then updates in place).
@@ -536,6 +552,7 @@ class StackManager {
       }
     }
     this.#replacedResources = [...replaced].toSorted();
+    this.#conditionalReplacements = replacements.conditional.filter(({ logicalId }) => !replaced.has(logicalId));
     this.#mayReplaceIndirectly = [templateDiff.mappings, templateDiff.conditions, templateDiff.parameters].some(
       (section) => Object.keys(section?.changes ?? {}).length > 0
     );
@@ -547,19 +564,17 @@ class StackManager {
   get rollsBackOnFailure() {
     if (this.continuesFailedStack) return false;
     if (this.isAutoRollbackEnabled) return true;
-    return this.stackActionType === 'update' && (this.#replacedResources.length > 0 || this.#mayReplaceIndirectly);
+    return this.stackActionType === 'update' && (this.#resourcesToReplace.length > 0 || this.#mayReplaceIndirectly);
   }
 
   /** Why this update rolls back on failure although automatic rollback is off, for the deploy output. */
   get reasonForRollbackOfUpdate(): string | undefined {
     if (this.continuesFailedStack || this.isAutoRollbackEnabled || this.stackActionType !== 'update') return undefined;
-    const replaces = this.#replacedResources.length
-      ? `This deploy replaces ${this.#replacedResources.join(', ')}.`
-      : this.#mayReplaceIndirectly
-        ? 'This deploy changes template mappings, conditions or parameters, which can replace resources.'
-        : undefined;
-    if (!replaces) return undefined;
-    return `${replaces} CloudFormation replaces resources only in a deploy it may roll back, so if this deploy fails, it is rolled back.`;
+    return describeRollbackForReplacements({
+      replaced: this.#replacedResources,
+      conditional: this.#conditionalReplacements,
+      mayReplaceIndirectly: this.#mayReplaceIndirectly
+    });
   }
 
   /**
@@ -569,12 +584,13 @@ class StackManager {
    * (it may serve traffic) or a data store.
    */
   getTemplateBeforeReplacing = (): { template: CloudFormationTemplate; removedResources: string[] } | undefined => {
-    if (!this.continuesFailedStack || !this.#replacedResources.length) return undefined;
-    const replaced = this.#replacedResources.join(', ');
+    const resourcesToReplace = this.#resourcesToReplace;
+    if (!this.continuesFailedStack || !resourcesToReplace.length) return undefined;
+    const replaced = resourcesToReplace.join(', ');
     const status = this.existingStackDetails.StackStatus;
     const { template, removedResources, removedDataResources } = templateWithoutResources(
       templateManager.template,
-      this.#replacedResources
+      resourcesToReplace
     );
     const existing = new Set(this.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId));
     const released = removedResources.filter((id) => existing.has(id) && !this.#isNewSinceLastRelease(id));
@@ -1172,14 +1188,24 @@ class StackManager {
     deleteRequested = true;
     // From the resources the stack has now: a deploy since loading the stack may have added a type that needs the
     // standard mode. When they cannot be read, the standard mode is the safe choice.
-    const currentResourceTypes = await awsSdkManager.cloudFormation
-      .getResources(stackId)
-      .then((resources) => resources.map(({ ResourceType }) => ResourceType))
-      .catch((err) => {
-        tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
-        return undefined;
-      });
-    const deleteMode = currentResourceTypes ? chooseDeleteDeploymentMode(currentResourceTypes) : 'STANDARD';
+    const currentResources = await awsSdkManager.cloudFormation.getResources(stackId).catch((err) => {
+      tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
+      return undefined;
+    });
+    const retainResources = defaultDomainResourcesToRetain({
+      stackStatus: this.existingStackDetails.StackStatus,
+      resources: currentResources ?? []
+    });
+    if (retainResources.length) {
+      tuiManager.info(
+        `Leaving ${retainResources.join(', ')} out of this delete: an earlier Stacktape version could not delete ${retainResources.length > 1 ? 'these default-domain resources' : 'this default-domain resource'}, and ${retainResources.length > 1 ? 'they hold' : 'it holds'} nothing in your AWS account.`
+      );
+    }
+    // RetainResources needs the standard mode.
+    const deleteMode =
+      currentResources && !retainResources.length
+        ? chooseDeleteDeploymentMode(currentResources.map(({ ResourceType }) => ResourceType))
+        : 'STANDARD';
     if (deleteMode === 'STANDARD') {
       tuiManager.debug(
         'Using the standard CloudFormation delete: an ElastiCache user group must be gone before its users.'
@@ -1187,7 +1213,11 @@ class StackManager {
     }
     try {
       await beforeDeleteRequest?.();
-      await awsSdkManager.cloudFormation.delete(this.#stackName, { roleArn, express: deleteMode === 'EXPRESS' });
+      await awsSdkManager.cloudFormation.delete(this.#stackName, {
+        roleArn,
+        express: deleteMode === 'EXPRESS',
+        retainResources
+      });
     } catch (err) {
       deleteRequested = false;
       throw err;

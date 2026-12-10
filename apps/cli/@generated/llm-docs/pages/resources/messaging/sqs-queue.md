@@ -17,6 +17,7 @@ Use an SQS queue when you need to decouple a producer from a consumer. Common sc
 
 - **Fan-out to multiple consumers** — SQS is designed for one logical consumer workflow per message. Standard queues use at-least-once delivery, so a message can occasionally be delivered more than once; use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus) when every service needs its own copy.
 - **Real-time streaming** — for ordered, high-throughput data streams where consumers need to replay data, use a [Kinesis stream](/resources/messaging/kinesis-stream).
+- **Jobs with several steps** — a queue retries a whole message. When a job has several steps and a failure should not repeat the finished ones, or it waits for hours or for an approval, start a [durable workflow](/resources/compute/durable-workflow) run instead. A workflow can also read from a queue when its `runTimeout` is 1,800 seconds or less.
 - **Request-response** — SQS is one-way. If your caller needs a synchronous response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
 - **Sub-second latency requirements** — SQS standard queues have at-least-once delivery with occasional re-ordering. For strict real-time guarantees, consider direct invocation or WebSockets.
 

@@ -7,7 +7,7 @@ seoDescription: 'Deploy your first Stacktape stage to AWS with your own AWS cred
 
 # Deploy Your First Stage
 
-Deploying a Stacktape stage takes your `stacktape.ts` configuration and provisions real AWS infrastructure — a CloudFormation stack containing every resource you declared. This page walks you through AWS credentials and your first deploy command. You don't need a Stacktape account: the open-source CLI deploys with your own AWS credentials. See [Use the CLI without an account](/getting-started/open-source-cli) for what that covers.
+Deploying a Stacktape stage takes your `stacktape.ts` configuration and provisions real AWS infrastructure — a CloudFormation stack containing every resource you declared. This page walks you through AWS credentials and your first deploy command. You don't need a Stacktape account: the open-source CLI deploys with your own AWS credentials. See [Use the CLI without an account](/getting-started/open-source-cli) for what that covers. If you deployed from the init wizard, skip to [Verifying the deploy](#verifying-the-deploy).
 
 <Info>
 Already deployed before? Skip to [CI/CD](/getting-started/ci-cd) or [Going to production](/getting-started/going-to-production).
@@ -17,7 +17,7 @@ Already deployed before? Skip to [CI/CD](/getting-started/ci-cd) or [Going to pr
 
 Before deploying, you need:
 
-- A `stacktape.ts` configuration file (created in [Configure your stack](/getting-started/configure-your-stack))
+- A configuration file, `stacktape.ts` or `stacktape.yml`, from [`stacktape init`](/cli/init) or [Configure your stack](/getting-started/configure-your-stack)
 - An AWS account to deploy into, and credentials for it on your machine
 
 If you followed [Use the dev mode](/getting-started/use-the-dev-mode), your config is already tested locally and ready for a real deployment.
@@ -26,9 +26,10 @@ If you followed [Use the dev mode](/getting-started/use-the-dev-mode), your conf
 
 Stacktape deploys into your own AWS account with the AWS credentials on your machine. It finds them the same way the AWS CLI does: environment variables such as `AWS_ACCESS_KEY_ID` or `AWS_PROFILE`, the default profile in `~/.aws`, or an AWS IAM Identity Center (SSO) session.
 
-If you already use the AWS CLI, you are set. Otherwise, create a profile with [`stacktape aws-profile create`](/cli/aws-profile-create) or sign in with the AWS CLI:
+If you already use the AWS CLI, you are set. Otherwise, create a profile from an IAM user's access key with [`stacktape aws-profile create`](/cli/aws-profile-create) or sign in with the AWS CLI:
 
 ```bash
+aws configure sso   # once: set up the profile, name it my-dev-account
 aws sso login --profile my-dev-account
 ```
 
@@ -46,9 +47,17 @@ With credentials in place, deploy your stack with the [`stacktape deploy`](/cli/
 stacktape deploy --project my-app --stage dev --region eu-west-1
 ```
 
+If your config declares `projectName` and `region`, as the init wizard writes it, the stage is the only flag you need.
+
+```bash cli-check=defaults:region
+stacktape deploy --stage dev
+```
+
 The project name and stage name together name the stack. Stages let you run multiple independent copies of your infrastructure — `dev`, `staging`, `production` — from the same configuration. See the [`stacktape deploy`](/cli/deploy) CLI reference for the full list of flags and their accepted values.
 
-If your configuration file is not named `stacktape.ts` or is in a different directory, point the CLI at it explicitly.
+For a first stage, a name like `dev` works. If your resources need a VPC, a non-production stage like `dev` shares one network with the other non-production stages in the AWS account and region by default. Moving it to a network of its own later means deleting and redeploying it. See [Production and non-production stages](/configuration/stages-and-environments#production-and-non-production-stages).
+
+If your configuration file is in a different directory or has another name, point the CLI at it explicitly.
 
 ```bash
 stacktape deploy --project my-app --stage dev --region eu-west-1 --config ./infra/stacktape.ts
@@ -70,6 +79,16 @@ On the first deploy, CloudFormation creates the stack and all resources from scr
 ### Deploy output
 
 After a successful deploy, the CLI prints the URLs of your resources, such as API endpoints and website addresses.
+
+For a Lambda function with a URL, the output ends like this:
+
+```text cli-check=skip:output
+✓ DEPLOYMENT SUCCESSFUL
+  hello URL: https://<function-id>.lambda-url.eu-west-1.on.aws/
+i Deploy history, costs and alerts for this stage, shared with your team: stacktape connect (free)
+```
+
+The last line appears once per project when you deploy without a Stacktape account. It points to the [optional Console](#add-the-console-optional).
 
 If the CLI is signed in to the [Stacktape Console](/stacktape-console/console-overview), the output also includes a Console URL for the stage:
 
@@ -108,10 +127,10 @@ Open the resource URL printed by the CLI. For a [web service](/resources/compute
 
 If you use the Console, the deploy output also includes a Console URL for the deployed stack. See [Manage your app in the Console](/getting-started/using-console-ui) for what you can do there.
 
-To view logs from the CLI, use [`stacktape logs`](/cli/logs).
+To view logs from the CLI, use [`stacktape logs`](/cli/logs) with the resource name from your config.
 
 ```bash
-stacktape logs
+stacktape logs <resource-name> --project my-app --stage dev --region eu-west-1
 ```
 
 ## Redeploying after changes
@@ -138,13 +157,19 @@ stacktape deploy --project my-app --stage staging --region eu-west-1
 
 Each stage is deployed as its own CloudFormation stack with its own resources and URLs. Use different stage names to run separate copies of the resources declared by your configuration. This lets you test changes in staging without affecting production users. For automated stage-per-branch workflows, see [Stacks per git branch](/ci-cd-and-gitops/stacks-per-git-branch-pattern).
 
+To serve a stage on your own domain, see [Custom domains](/resources/networking/custom-domains). To remove a stage you no longer need, run [`stacktape delete`](/cli/delete) with the same flags you deployed it with.
+
 ## Troubleshooting
 
-### No AWS credentials found
+<span id="no-aws-credentials-found" />
 
-The CLI found no AWS credentials. Set them up as described in [Step 1](#step-1-set-up-aws-credentials), or pass `--profile <name>`. If you use AWS IAM Identity Center, run `aws sso login` again when the session expires.
+### Could not load AWS credentials
 
-### "No connected AWS accounts"
+The CLI prints `Could not load AWS credentials from …` or `Could not find the AWS account of …`. The end of the message gives the cause: missing or expired credentials, or an AWS error. Set them up as described in [Step 1](#step-1-set-up-aws-credentials), or pass `--profile <name>`. If you use AWS IAM Identity Center, run `aws sso login` again when the session expires.
+
+<span id="no-connected-aws-accounts" />
+
+### "There is no AWS account connected"
 
 This applies only when the CLI is signed in to the Console. Open the connected AWS accounts page in the [Stacktape Console](/stacktape-console/connecting-your-aws-account) and connect an account, or run `stacktape connect` with your AWS credentials set.
 
@@ -162,7 +187,7 @@ If a resource fails to create, the resources that were already created stay, and
 
 ### Deploy fails during dev mode
 
-You cannot deploy to a stage that currently has an active [dev mode](/getting-started/use-the-dev-mode) session. Stop dev mode first with [`stacktape dev stop`](/cli/dev-stop), or deploy to a different stage name.
+Use a different stage name for `deploy` and [dev mode](/getting-started/use-the-dev-mode). A stage created by dev mode still counts as a dev stack after its session ends.
 
 ## FAQ
 
@@ -188,7 +213,7 @@ CloudFormation continues the deployment on AWS's side regardless of your local c
 
 ### What's the difference between stages and AWS accounts?
 
-Stages are logical environments (dev, staging, production) within a single AWS account — each stage gets its own CloudFormation stack with fully isolated resources. You can also deploy different stages to different AWS accounts by using different AWS credentials, or by connecting several AWS accounts in the Console (e.g., production in a separate account). See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account) for details.
+Stages are logical environments (dev, staging, production) within a single AWS account — each stage gets its own CloudFormation stack. New non-production stages that need a VPC and support shared networking share one by default within the same account and region. You can also deploy different stages to different AWS accounts by using different AWS credentials, or by connecting several AWS accounts in the Console (e.g., production in a separate account). See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account) for details.
 
 ### Can I preview what a deploy will change before running it?
 
@@ -198,14 +223,15 @@ Yes. Use [`stacktape diff`](/cli/diff) to see the CloudFormation change set with
 
 ### What does the CLI send to Stacktape?
 
-Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
+Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, time zone, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
-- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, the error code if it failed, your operating system, locale, time zone and the CLI version.
-- **When the CLI crashes:** the error type, message and stack trace, the command, your operating system, CPU architecture and whether it ran in CI. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
+- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label.
+- **When a command fails:** the error code, its category and, for errors about AWS, your stack or the CLI itself, the error message you saw, masked as described below. Messages of errors in your configuration, code, hooks or builds are not sent, because they quote your files and command output. This tells us what went wrong, not only that something did.
+- **When the CLI crashes:** the error type, message and stack trace, the command, the names of the options you used, your operating system, CPU architecture and where it ran. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
 - **Identity:** a random ID of your machine. After `stacktape login`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user.
 
-Before a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU.
+Before an error message or a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU. With or without an account, PostHog adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
 <PreviousNext left={{ title: 'Use the Dev Mode', url: '/getting-started/use-the-dev-mode' }} right={{ title: 'Use the CLI Without an Account', url: '/getting-started/open-source-cli' }} />

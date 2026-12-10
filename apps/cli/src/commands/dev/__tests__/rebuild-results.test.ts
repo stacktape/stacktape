@@ -181,7 +181,7 @@ test('a failed rebuild or a changed configuration is reported, and the session i
     workloads: ['api'],
     databases: []
   };
-  const notReady = await reportRunningAgent(runningLockFile).then(
+  const notReady = await reportRunningAgent(runningLockFile, { names: new Set(), password: false }).then(
     () => undefined,
     (error: HandledError) => error
   );

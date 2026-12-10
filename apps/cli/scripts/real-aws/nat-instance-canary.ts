@@ -703,7 +703,7 @@ const cleanup = async (clients: Clients, options: Options, stackName: string) =>
   return verification;
 };
 
-const cleanupCommand = (options: Options, scenario: 'failover' | 'switch' = 'failover') =>
+const cleanupCommand = (options: Options, scenario: 'failover' | 'switch' | 'single' = 'failover') =>
   [
     `${PREFIX}DEPLOY=1`,
     `${PREFIX}EXPECTED_ACCOUNT_ID=${options.expectedAccountId}`,
@@ -714,7 +714,9 @@ const cleanupCommand = (options: Options, scenario: 'failover' | 'switch' = 'fai
     `${PREFIX}STATE_FILE=${options.stateFile}`,
     scenario === 'switch'
       ? 'pnpm --filter @stacktape/cli run test:real-aws-nat-switch-canary -- --cleanup-only'
-      : 'pnpm --filter @stacktape/cli run test:real-aws-nat-canary -- --cleanup-only'
+      : scenario === 'single'
+        ? 'pnpm --filter @stacktape/cli run test:real-aws-nat-single-canary -- --cleanup-only'
+        : 'pnpm --filter @stacktape/cli run test:real-aws-nat-canary -- --cleanup-only'
   ].join(' ');
 
 export const runNatInstanceCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boolean } = {}) => {
@@ -1229,8 +1231,180 @@ export const runNatKindSwitchCanary = async ({ cleanupOnly = false }: { cleanupO
   console.info(`NAT kind-switch canary passed for ${stackName}, and its deletion was verified.`);
 };
 
+/**
+ * A fresh stack with `nat: ec2` and no size, so the default (`DEFAULT_NAT_INSTANCE_SIZE`) applies: the instance must
+ * boot and give the VPC function the internet, and a replacement after the instance dies must do the same. This is the
+ * NAT that a sleeping stage boots again on every wake.
+ */
+export const runSingleNatCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boolean } = {}) => {
+  const options = resolveOptions();
+  const clients = createClients(options);
+  const stackName = `${options.projectName}-${STAGE}`;
+  const report: Record<string, unknown> = {
+    kind: 'stacktape-nat-single-default-canary',
+    startedAt: new Date().toISOString(),
+    region: options.region,
+    projectName: options.projectName,
+    stage: STAGE,
+    stackName,
+    owner: options.owner
+  };
+  const writeReport = () =>
+    options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
+  let deployAttempted = false;
+  let bodyError: unknown;
+  let cleanupError: unknown;
+  const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  /** What the instance has to work with once it serves: memory, swap and the boot log's last lines. */
+  const describeInstance = async (instanceId: string) => {
+    const { Reservations } = await clients.ec2.send(new DescribeInstancesCommand({ InstanceIds: [instanceId] }));
+    const instanceType = Reservations?.[0]?.Instances?.[0]?.InstanceType;
+    const onInstance = await runOnInstance(clients, instanceId, [
+      'free -m',
+      'swapon --show',
+      'command -v nft',
+      'tail -n 5 /var/log/stacktape-nat.log'
+    ]).catch((error: unknown) => ({ status: 'unavailable', output: String(error) }));
+    return { instanceId, instanceType, ...onInstance };
+  };
+
+  try {
+    const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
+    assert(
+      identity.Account === options.expectedAccountId,
+      `AWS credentials resolved to account ${identity.Account}, not the expected ${options.expectedAccountId}.`
+    );
+    report.accountId = identity.Account;
+    if (cleanupOnly) {
+      report.cleanup = await cleanup(clients, options, stackName);
+      return;
+    }
+    assert(await hasDevApiKey(), 'apps/cli/.env.local sets no STACKTAPE_API_KEY.');
+    const run = options.owner.replace(/[^\w-]/g, '-');
+    const awsAccountName = await resolveAwsAccountName(options, `nat-single-whoami-${run}`);
+    report.awsAccountName = awsAccountName;
+    assert(
+      !(await describeStack(clients.cloudFormation, stackName)),
+      `Refusing to mutate existing stack ${stackName}.`
+    );
+    const state: State = {
+      accountId: options.expectedAccountId,
+      region: options.region,
+      projectName: options.projectName,
+      stage: STAGE,
+      stackName,
+      owner: options.owner,
+      awsAccountName
+    };
+    await writeState(options, state);
+
+    // 1. A fresh stack with the default size.
+    deployAttempted = true;
+    const deploy = await runStackCommand({
+      options,
+      command: 'deploy',
+      awsAccountName,
+      natKind: 'ec2',
+      instanceSize: 'default',
+      invocationId: `nat-single-1-${run}`
+    });
+    const topology = await readTopology(clients, stackName, 'ec2');
+    const [first] = await readInstances(clients, topology);
+    Object.assign(state, {
+      functionName: topology.functionName,
+      autoscalingGroupNames: topology.autoscalingGroupNames,
+      networkInterfaceIds: topology.networkInterfaceIds,
+      allocationIds: topology.allocationIds,
+      parameterNames: topology.parameterNames,
+      logGroupNames: topology.logGroupNames,
+      instanceIds: first ? [first] : []
+    });
+    await writeState(options, state);
+    assert(first, 'The NAT has no in-service instance after the deploy.');
+    report.deploy = {
+      ...deploy,
+      publicIps: topology.publicIps,
+      instance: await describeInstance(first),
+      calls: await assertServing(clients, topology, 'after the first deploy')
+    };
+    await writeReport();
+    assert(
+      (report.deploy as { instance: { instanceType?: string } }).instance.instanceType === 't4g.nano',
+      'The default NAT instance is not a t4g.nano.'
+    );
+
+    // 2. The instance dies. The Auto Scaling group boots a new one, which must serve through the same Elastic IP.
+    const killedAt = Date.now();
+    await clients.ec2.send(new TerminateInstancesCommand({ InstanceIds: [first] }));
+    const replacedAfter = await waitFor(
+      'a replacement NAT instance in service',
+      async () => {
+        const [current] = await readInstances(clients, topology);
+        return Boolean(current) && current !== first;
+      },
+      12 * 60 * 1000
+    );
+    const [replacement] = await readInstances(clients, topology);
+    state.instanceIds = [first, replacement!];
+    await writeState(options, state);
+    const servingAfter = await waitFor(
+      'calls through the replacement',
+      async () => (await invokeOnce(clients, topology.functionName)).ip === topology.publicIps[0],
+      5 * 60 * 1000
+    );
+    report.replacement = {
+      killedInstance: first,
+      secondsUntilInService: replacedAfter,
+      secondsUntilServing: seconds(Date.now() - killedAt),
+      secondsFromInServiceToServing: servingAfter,
+      instance: await describeInstance(replacement!),
+      calls: await assertServing(clients, topology, 'after the replacement')
+    };
+    await writeReport();
+  } catch (error) {
+    bodyError = error;
+  } finally {
+    if (!cleanupOnly && deployAttempted) {
+      try {
+        report.cleanup = await cleanup(clients, options, stackName);
+      } catch (error) {
+        cleanupError = error;
+        report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, 'single') };
+      }
+    }
+    await Promise.all(
+      invocationIds.map((invocationId) =>
+        rm(join(CLI_DIRECTORY, '.stacktape', invocationId), { recursive: true, force: true })
+      )
+    );
+    report.finishedAt = new Date().toISOString();
+    report.result = bodyError || cleanupError ? 'failed' : 'passed';
+    if (bodyError) report.error = String(bodyError);
+    await writeReport();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    for (const client of Object.values(clients)) client.destroy();
+  }
+
+  if (cleanupError) {
+    console.error(`Cleanup did not finish. Keep ${options.stateFile} and run:\n${cleanupCommand(options, 'single')}`);
+  }
+  if (bodyError && cleanupError)
+    throw new AggregateError([bodyError, cleanupError], `The canary and its cleanup failed.`);
+  if (bodyError) throw bodyError;
+  if (cleanupError) throw cleanupError;
+  console.info(`NAT single-instance canary passed for ${stackName}, and its deletion was verified.`);
+};
+
 if (import.meta.main) {
-  const scenario = process.argv.includes('--scenario=switch') ? runNatKindSwitchCanary : runNatInstanceCanary;
+  const scenario = process.argv.includes('--scenario=switch')
+    ? runNatKindSwitchCanary
+    : process.argv.includes('--scenario=single')
+      ? runSingleNatCanary
+      : runNatInstanceCanary;
   scenario({ cleanupOnly: process.argv.includes('--cleanup-only') }).catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;

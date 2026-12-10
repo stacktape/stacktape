@@ -1,0 +1,18 @@
+/*
+ * One scale for every home page section, so the sections read as calm parts of one page. Each section imports this
+ * file and sets its headline, opener, point titles, spacing and largest numerals from these values instead of its own.
+ */
+:root {
+  /* Space above and below a section. Two sections meet with twice this between them. */
+  --home-section-pad: clamp(5rem, 11vw, 11rem);
+  /* The section headline, its opener, and the gap to the first picture. */
+  --home-title-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.5rem);
+  --home-opener-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  --home-head-gap: clamp(1.75rem, 3vw, 2.75rem);
+  /* A point's title and its one line, and the gap between rows of points. */
+  --home-point-title-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
+  --home-point-line-size: 1rem;
+  --home-point-gap: clamp(2.5rem, 4vw, 3.75rem);
+  /* The largest numeral or word inside a picture. */
+  --home-figure-size: clamp(1.75rem, 1.5rem + 1vw, 2.25rem);
+}

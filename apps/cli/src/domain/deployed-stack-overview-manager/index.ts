@@ -36,6 +36,7 @@ import { pRateLimit } from 'p-ratelimit';
 import {
   getTriggerOfUnchangedDeploymentScript,
   isCodeOnlyFunctionChange,
+  isCodeOnlyWorkflowVersionChange,
   isContentOnlyLayerChange,
   isImageOnlyTaskDefinitionChange,
   isOnlyBlueGreenOrderChange,
@@ -96,7 +97,7 @@ class DeployedStackOverviewManager {
     traverseResourcesInMap({
       stackInfoMapResources: this.stackInfoMap.resources,
       applyFn: ({ nameChain, resource, stpResourceName }) => {
-        if (resource.resourceType === 'function') {
+        if (resource.resourceType === 'function' || resource.resourceType === 'durable-workflow') {
           workloads.push({ nameChain, resource: resource as StackInfoMapResource, stpResourceName });
         }
       }
@@ -135,20 +136,16 @@ class DeployedStackOverviewManager {
    *   IAM roles for container workloads even though they run locally. Defaults to true.
    */
   injectLocalWorkloadInfo = (
-    localWorkloads: { name: string; resourceType: string; url?: string; address?: string }[],
+    localWorkloads: { name: string; resourceType: string; params: Record<string, string> }[],
     { markAsLocallyInjected = true }: { markAsLocallyInjected?: boolean } = {}
   ) => {
     if (!this.stackInfoMap) {
       this.stackInfoMap = { resources: {}, metadata: {} } as StackInfoMap;
     }
     for (const workload of localWorkloads) {
-      const referencableParams: Record<string, { value: string }> = {};
-      if (workload.url) {
-        referencableParams.url = { value: workload.url };
-      }
-      if (workload.address) {
-        referencableParams.address = { value: workload.address };
-      }
+      const referencableParams = Object.fromEntries(
+        Object.entries(workload.params).map(([name, value]) => [name, { value }])
+      );
       this.stackInfoMap.resources[workload.name] = {
         resourceType: workload.resourceType,
         referencableParams
@@ -344,7 +341,15 @@ class DeployedStackOverviewManager {
         if (isOnlyReleaseCommandRunChange(change)) return undefined;
         const publishedFunction = (change.newValue?.Properties as Record<string, any> | undefined)?.publishLambdaVersion
           ?.functionName?.Ref;
-        if (publishedFunction) return `${publishedFunction} is invoked through an alias`;
+        if (publishedFunction) {
+          const isWorkflow = this.deployedFunctions.some(
+            ({ resource }) =>
+              resource.resourceType === 'durable-workflow' && cfLogicalName in resource.cloudformationChildResources
+          );
+          return isWorkflow && isCodeOnlyWorkflowVersionChange(change)
+            ? undefined
+            : `${publishedFunction} is invoked through an alias`;
+        }
         const scriptTrigger = getTriggerOfUnchangedDeploymentScript(change);
         if (!scriptTrigger) return changed;
         return scriptTrigger === 'after:deploy'
@@ -738,10 +743,12 @@ class DeployedStackOverviewManager {
 
     const filteredResourcesToPrint = Object.entries(resources)
       // filter out shared global outputs and links
-      .filter(([stpResourceName]) => {
+      .filter(([stpResourceName, { outputs }]) => {
         return (
           stpResourceName !== PARENT_IDENTIFIER_SHARED_GLOBAL &&
-          !HELPER_LAMBDA_NAMES.includes(stpResourceName as HelperLambdaName)
+          !HELPER_LAMBDA_NAMES.includes(stpResourceName as HelperLambdaName) &&
+          // A workflow Stacktape added for a feature is not one of the user's resources.
+          !(outputs as { stacktapeFeature?: unknown } | undefined)?.stacktapeFeature
         );
       })
       // filter out all resources which do not contain any links or referencable params which we want to show

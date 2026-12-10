@@ -86,6 +86,47 @@ const getStatementsForAccessingLambda = (statementProps: StatementProps) => [
   }
 ];
 
+/**
+ * Starting, reading and controlling runs, and answering callbacks. `Invoke` is checked against the qualified ARN it
+ * names, so it is granted on the `stp-live` alias only: a run started on `$LATEST` or a version number would not be
+ * pinned to a deploy's code. Every per-run API is checked against the run's ARN
+ * (`function:name:<version>/durable-execution/...`), so those are granted on `function:name:*`. Resuming a run started
+ * outside Stacktape on `$LATEST` is denied: it would continue on whatever code is deployed by then. Reading and
+ * stopping it stay allowed, to recover from it. Listing is checked against the unqualified function ARN. A workflow
+ * that starts another one with `ctx.invoke` does so under its own role, through the same grant.
+ */
+const getStatementsForAccessingDurableWorkflow = (statementProps: StatementProps) => [
+  {
+    Effect: 'Allow',
+    Action: ['lambda:InvokeFunction'],
+    Resource: `${arns.lambda(statementProps)}:${awsResourceNames.lambdaStpAlias()}`
+  },
+  {
+    Effect: 'Allow',
+    Action: [
+      'lambda:GetDurableExecution',
+      'lambda:GetDurableExecutionHistory',
+      'lambda:StopDurableExecution',
+      'lambda:ResumeDurableExecution',
+      'lambda:DeleteDurableExecution',
+      'lambda:SendDurableExecutionCallbackSuccess',
+      'lambda:SendDurableExecutionCallbackFailure',
+      'lambda:SendDurableExecutionCallbackHeartbeat'
+    ],
+    Resource: `${arns.lambda(statementProps)}:*`
+  },
+  {
+    Effect: 'Deny',
+    Action: ['lambda:ResumeDurableExecution'],
+    Resource: `${arns.lambda(statementProps)}:$LATEST*`
+  },
+  {
+    Effect: 'Allow',
+    Action: ['lambda:ListDurableExecutionsByFunction'],
+    Resource: arns.lambda(statementProps)
+  }
+];
+
 const getStatementsForAccessingContainerWorkloads = (statementProps: StatementProps) => [
   {
     Effect: 'Allow',
@@ -586,6 +627,10 @@ export const getPoliciesForRoles = ({
       switch (resource.type) {
         case 'function': {
           connectToStatements.push(...getStatementsForAccessingLambda(statementProps));
+          break;
+        }
+        case 'durable-workflow': {
+          connectToStatements.push(...getStatementsForAccessingDurableWorkflow(statementProps));
           break;
         }
         // case 'web-service':

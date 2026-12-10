@@ -31,6 +31,7 @@ export type InspectedStacktapeResourceDefinition = {
 const COMPUTE_RESOURCES = new Set<StacktapeResourceType>([
   'web-service',
   'function',
+  'durable-workflow',
   'batch-job',
   'worker-service',
   'private-service',

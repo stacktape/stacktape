@@ -1,0 +1,258 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { INCIDENT } from './data';
+
+/*
+ * The incident's message in Slack, redrawn and cut down: three signals held together by one bar, the release that was
+ * live, the AI assessment and the message's buttons. A rollback asks for a confirmation inside the message before it
+ * starts, which the picture's grey label on that button says.
+ */
+const { release, assessment, rollback } = INCIDENT;
+const summary = `A message from ${INCIDENT.sender} in the Slack channel ${INCIDENT.channel}: an open incident on ${INCIDENT.stack}, ${INCIDENT.heading}. Its signals: ${INCIDENT.signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}, ${release.deployed}. ${assessment.label}, ${assessment.after}: ${assessment.text} Buttons: ${[...INCIDENT.actions, rollback.action].join(', ')}. The rollback asks for a confirmation first.`;
+---
+
+<article class="ic" data-home-point="p3">
+  <h3 class="home-point__title">{INCIDENT.title}</h3>
+  <p class="home-point__line">{INCIDENT.line}</p>
+  <figure class="ic__card" role="img" aria-label={summary}>
+    <img class="ic__avatar" src="/brand/logo-icon.svg" alt="" width="30" height="30" loading="lazy" />
+    <p class="ic__from">
+      <b>{INCIDENT.sender}</b>
+      <i>APP</i>
+      <span>{INCIDENT.sent}</span>
+      <span class="ic__channel">#{INCIDENT.channel}</span>
+    </p>
+    <div class="ic__body">
+      <p class="ic__heading"><b>{INCIDENT.status}</b>{INCIDENT.heading}</p>
+      <p class="ic__stack">{INCIDENT.stack}</p>
+      <ul class="ic__signals">
+        {
+          INCIDENT.signals.map((signal) => (
+            <li>
+              <b>{signal.name}</b>
+              <span>{signal.evidence}</span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="ic__release">
+        {release.label}
+        <b>{release.version}</b>
+        <code>{release.commit}</code>
+        <span>{release.deployed}</span>
+      </p>
+      <p class="ic__assessment">
+        <span><b>{assessment.label}</b>{assessment.after}</span>
+        {assessment.text}
+      </p>
+      <ul class="ic__actions">
+        {INCIDENT.actions.map((action) => <li>{action}</li>)}
+        <li class="ic__rollback">
+          {rollback.action}
+          <Label tilt={2} class="ic__fact">{rollback.fact}</Label>
+        </li>
+      </ul>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .ic {
+    container-type: inline-size;
+  }
+
+  /* A Slack message, on the flat surface of a quiet picture: the sender's picture, then everything in the column beside it. */
+  .ic__card {
+    display: grid;
+    grid-template-columns: 1.875rem minmax(0, 1fr);
+    column-gap: 0.6875rem;
+    margin-block-start: 1rem;
+    padding: 0.8125rem 1rem 0.9375rem;
+    border: 1px solid var(--ob-line);
+    background: var(--ob-surface);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .ic__avatar {
+    grid-row: 1 / span 2;
+    inline-size: 1.875rem;
+    block-size: 1.875rem;
+    /* The icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+    scale: 1.2;
+  }
+
+  .ic__from {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    color: var(--ob-faint);
+    font-size: 0.75rem;
+  }
+
+  .ic__from b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .ic__from i {
+    padding: 0.08em 0.3em;
+    background: rgb(255 255 255 / 9%);
+    color: var(--ob-quiet);
+    font-size: 0.625rem;
+    font-style: normal;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    translate: 0 -0.08em;
+  }
+
+  /* The channel the message is in. */
+  .ic__channel {
+    margin-inline-start: auto;
+    color: var(--ob-quiet);
+  }
+
+  .ic__body {
+    grid-column: 2;
+    min-inline-size: 0;
+  }
+
+  .ic__heading {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+
+  .ic__heading b {
+    margin-inline-end: 0.5rem;
+    color: var(--ob-bad);
+    font-weight: 700;
+  }
+
+  .ic__stack {
+    color: var(--ob-quiet);
+  }
+
+  /* Three signals, one incident: a bar down their side holds them together. */
+  .ic__signals {
+    display: grid;
+    gap: 0.125rem;
+    margin-block-start: 0.5rem;
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid var(--ob-bad);
+  }
+
+  .ic__signals li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    color: var(--ob-quiet);
+  }
+
+  .ic__signals b {
+    color: var(--ob-soft);
+    font-weight: 600;
+  }
+
+  .ic__release {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.4375rem;
+    margin-block-start: 0.5rem;
+    color: var(--ob-quiet);
+  }
+
+  .ic__release b {
+    color: var(--ob-soft);
+    font-weight: 600;
+  }
+
+  .ic__release code {
+    color: var(--ob-quiet);
+    font: 0.75rem var(--ob-mono);
+  }
+
+  /* The briefing: what the stored evidence says, in a sentence. */
+  .ic__assessment {
+    display: grid;
+    margin-block-start: 0.5rem;
+    padding-block-start: 0.5rem;
+    border-block-start: 1px solid var(--ob-line);
+    color: var(--ob-soft);
+    text-wrap: pretty;
+  }
+
+  .ic__assessment span {
+    color: var(--ob-faint);
+    font-size: 0.75rem;
+  }
+
+  .ic__assessment b {
+    margin-inline-end: 0.5rem;
+    color: var(--ob-quiet);
+    font-weight: 600;
+  }
+
+  /* Slack's buttons, not tape. */
+  .ic__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4375rem;
+    margin-block-start: 0.75rem;
+  }
+
+  .ic__actions li {
+    position: relative;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid rgb(255 255 255 / 16%);
+    color: var(--ob-soft);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .ic__actions .ic__rollback {
+    border-color: rgb(255 255 255 / 30%);
+    color: var(--brand-text);
+  }
+
+  /* What the rollback does before it starts, stuck on its button's corner. */
+  .ic :global(.ic__fact) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 50%;
+    inset-inline-start: calc(100% - 0.4375rem);
+    translate: 0 -62%;
+    font-size: 0.75rem;
+    transform-origin: 0 50%;
+  }
+
+  /* A phone: the message under its sender, across the card. */
+  @container (max-width: 30rem) {
+    .ic__card {
+      padding-inline: 0.75rem;
+    }
+
+    .ic__body {
+      grid-column: 1 / -1;
+      margin-block-start: 0.5rem;
+    }
+
+    .ic__avatar {
+      grid-row: auto;
+    }
+
+    .ic__from {
+      align-self: center;
+    }
+
+    /* The rollback's button on its own line, so the fact stuck on it stays inside the column. */
+    .ic__actions .ic__rollback {
+      margin-inline-end: 4.5rem;
+    }
+  }
+</style>

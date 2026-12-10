@@ -719,6 +719,43 @@
       ]
     },
     {
+      "id": "config-reference:DurableWorkflowAlarm",
+      "title": "DurableWorkflowAlarm API Reference",
+      "route": "/config-reference/alarms",
+      "sourcePath": "packages/config/src/alarms.ts",
+      "outputPath": "config-reference/alarms/durableworkflowalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "DurableWorkflowAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowAlarm",
+        "trigger",
+        "description",
+        "evaluation",
+        "includeInHistory",
+        "notificationChannels"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowAlarm#durableworkflowalarm-api-reference",
+        "config-reference:DurableWorkflowAlarm#typescript-definition",
+        "config-reference:DurableWorkflowAlarm#property-trigger",
+        "config-reference:DurableWorkflowAlarm#property-description",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript",
+        "config-reference:DurableWorkflowAlarm#property-evaluation",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-2",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-2",
+        "config-reference:DurableWorkflowAlarm#property-includeinhistory",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-3",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-3",
+        "config-reference:DurableWorkflowAlarm#property-notificationchannels",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-4",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-4"
+      ]
+    },
+    {
       "id": "config-reference:HttpApiGatewayAlarm",
       "title": "HttpApiGatewayAlarm API Reference",
       "route": "/config-reference/alarms",
@@ -1859,35 +1896,6 @@
       ]
     },
     {
-      "id": "config-reference:AstroWebDevConfig",
-      "title": "AstroWebDevConfig API Reference",
-      "route": "/config-reference/astro-web",
-      "sourcePath": "packages/config/src/astro-web.ts",
-      "outputPath": "config-reference/astro-web/astrowebdevconfig.md",
-      "docKind": "config-reference",
-      "resourceType": "astro-web",
-      "definitionNames": [
-        "AstroWebDevConfig"
-      ],
-      "tags": [
-        "config-reference",
-        "AstroWebDevConfig",
-        "command",
-        "workingDirectory",
-        "astro-web"
-      ],
-      "chunks": [
-        "config-reference:AstroWebDevConfig#astrowebdevconfig-api-reference",
-        "config-reference:AstroWebDevConfig#typescript-definition",
-        "config-reference:AstroWebDevConfig#property-command",
-        "config-reference:AstroWebDevConfig#example-1-yaml",
-        "config-reference:AstroWebDevConfig#example-2-typescript",
-        "config-reference:AstroWebDevConfig#property-workingdirectory",
-        "config-reference:AstroWebDevConfig#example-1-yaml-2",
-        "config-reference:AstroWebDevConfig#example-2-typescript-2"
-      ]
-    },
-    {
       "id": "config-reference:AstroWebProps",
       "title": "AstroWebProps API Reference",
       "route": "/config-reference/astro-web",
@@ -1952,43 +1960,6 @@
         "config-reference:AstroWebProps#property-usefirewall",
         "config-reference:AstroWebProps#example-1-yaml-11",
         "config-reference:AstroWebProps#example-2-typescript-11"
-      ]
-    },
-    {
-      "id": "config-reference:AstroWebServerLambdaConfig",
-      "title": "AstroWebServerLambdaConfig API Reference",
-      "route": "/config-reference/astro-web",
-      "sourcePath": "packages/config/src/astro-web.ts",
-      "outputPath": "config-reference/astro-web/astrowebserverlambdaconfig.md",
-      "docKind": "config-reference",
-      "resourceType": "astro-web",
-      "definitionNames": [
-        "AstroWebServerLambdaConfig"
-      ],
-      "tags": [
-        "config-reference",
-        "AstroWebServerLambdaConfig",
-        "joinDefaultVpc",
-        "logging",
-        "memory",
-        "timeout",
-        "astro-web"
-      ],
-      "chunks": [
-        "config-reference:AstroWebServerLambdaConfig#astrowebserverlambdaconfig-api-reference",
-        "config-reference:AstroWebServerLambdaConfig#typescript-definition",
-        "config-reference:AstroWebServerLambdaConfig#property-joindefaultvpc",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript",
-        "config-reference:AstroWebServerLambdaConfig#property-logging",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-2",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-2",
-        "config-reference:AstroWebServerLambdaConfig#property-memory",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-3",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-3",
-        "config-reference:AstroWebServerLambdaConfig#property-timeout",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-4",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-4"
       ]
     },
     {
@@ -5610,6 +5581,104 @@
       ]
     },
     {
+      "id": "config-reference:DurableWorkflow",
+      "title": "DurableWorkflow API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflow.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflow"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflow",
+        "properties",
+        "overrides",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflow#durableworkflow-api-reference",
+        "config-reference:DurableWorkflow#typescript-definition",
+        "config-reference:DurableWorkflow#property-properties",
+        "config-reference:DurableWorkflow#property-overrides",
+        "config-reference:DurableWorkflow#example-1-yaml",
+        "config-reference:DurableWorkflow#example-2-typescript"
+      ]
+    },
+    {
+      "id": "config-reference:DurableWorkflowProps",
+      "title": "DurableWorkflowProps API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflowprops.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowProps",
+        "packaging",
+        "alarms",
+        "architecture",
+        "connectTo",
+        "disabledGlobalAlarms",
+        "environment",
+        "events",
+        "historyRetentionDays",
+        "iamRoleStatements",
+        "joinDefaultVpc",
+        "layers",
+        "logging",
+        "memory",
+        "reservedConcurrency",
+        "runTimeout",
+        "runtime",
+        "storage",
+        "tags",
+        "timeout",
+        "volumeMounts",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowProps#durableworkflowprops-api-reference",
+        "config-reference:DurableWorkflowProps#typescript-definition",
+        "config-reference:DurableWorkflowProps#property-packaging",
+        "config-reference:DurableWorkflowProps#example-1-yaml",
+        "config-reference:DurableWorkflowProps#example-2-typescript",
+        "config-reference:DurableWorkflowProps#property-alarms",
+        "config-reference:DurableWorkflowProps#property-architecture",
+        "config-reference:DurableWorkflowProps#property-connectto",
+        "config-reference:DurableWorkflowProps#example-1-yaml-2",
+        "config-reference:DurableWorkflowProps#example-2-typescript-2",
+        "config-reference:DurableWorkflowProps#property-disabledglobalalarms",
+        "config-reference:DurableWorkflowProps#property-environment",
+        "config-reference:DurableWorkflowProps#property-events",
+        "config-reference:DurableWorkflowProps#example-1-yaml-3",
+        "config-reference:DurableWorkflowProps#example-2-typescript-3",
+        "config-reference:DurableWorkflowProps#property-historyretentiondays",
+        "config-reference:DurableWorkflowProps#property-iamrolestatements",
+        "config-reference:DurableWorkflowProps#example-1-yaml-4",
+        "config-reference:DurableWorkflowProps#example-2-typescript-4",
+        "config-reference:DurableWorkflowProps#property-joindefaultvpc",
+        "config-reference:DurableWorkflowProps#property-layers",
+        "config-reference:DurableWorkflowProps#property-logging",
+        "config-reference:DurableWorkflowProps#property-memory",
+        "config-reference:DurableWorkflowProps#property-reservedconcurrency",
+        "config-reference:DurableWorkflowProps#property-runtimeout",
+        "config-reference:DurableWorkflowProps#example-1-yaml-5",
+        "config-reference:DurableWorkflowProps#example-2-typescript-5",
+        "config-reference:DurableWorkflowProps#property-runtime",
+        "config-reference:DurableWorkflowProps#property-storage",
+        "config-reference:DurableWorkflowProps#property-tags",
+        "config-reference:DurableWorkflowProps#property-timeout",
+        "config-reference:DurableWorkflowProps#property-volumemounts"
+      ]
+    },
+    {
       "id": "config-reference:DynamoDbAttribute",
       "title": "DynamoDbAttribute API Reference",
       "route": "/config-reference/dynamo-db-table",
@@ -8627,6 +8696,52 @@
       ]
     },
     {
+      "id": "config-reference:SpendProtection",
+      "title": "SpendProtection API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotection.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtection"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtection",
+        "alarm",
+        "stop"
+      ],
+      "chunks": [
+        "config-reference:SpendProtection#spendprotection-api-reference",
+        "config-reference:SpendProtection#typescript-definition",
+        "config-reference:SpendProtection#property-alarm",
+        "config-reference:SpendProtection#property-stop"
+      ]
+    },
+    {
+      "id": "config-reference:SpendProtectionAlarm",
+      "title": "SpendProtectionAlarm API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotectionalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtectionAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtectionAlarm",
+        "minimumUsdPerHour",
+        "timesNormal"
+      ],
+      "chunks": [
+        "config-reference:SpendProtectionAlarm#spendprotectionalarm-api-reference",
+        "config-reference:SpendProtectionAlarm#typescript-definition",
+        "config-reference:SpendProtectionAlarm#property-minimumusdperhour",
+        "config-reference:SpendProtectionAlarm#property-timesnormal"
+      ]
+    },
+    {
       "id": "config-reference:StackConfig",
       "title": "StackConfig API Reference",
       "route": "/config-reference/helpers",
@@ -8642,6 +8757,8 @@
         "disableStackInfoSaving",
         "nat",
         "outputs",
+        "sleep",
+        "spendProtection",
         "stackInfoDirectory",
         "stageType",
         "tags",
@@ -8660,18 +8777,24 @@
         "config-reference:StackConfig#property-outputs",
         "config-reference:StackConfig#example-1-yaml-3",
         "config-reference:StackConfig#example-2-typescript-3",
-        "config-reference:StackConfig#property-stackinfodirectory",
+        "config-reference:StackConfig#property-sleep",
         "config-reference:StackConfig#example-1-yaml-4",
         "config-reference:StackConfig#example-2-typescript-4",
-        "config-reference:StackConfig#property-stagetype",
+        "config-reference:StackConfig#property-spendprotection",
         "config-reference:StackConfig#example-1-yaml-5",
         "config-reference:StackConfig#example-2-typescript-5",
-        "config-reference:StackConfig#property-tags",
+        "config-reference:StackConfig#property-stackinfodirectory",
         "config-reference:StackConfig#example-1-yaml-6",
         "config-reference:StackConfig#example-2-typescript-6",
-        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#property-stagetype",
         "config-reference:StackConfig#example-1-yaml-7",
         "config-reference:StackConfig#example-2-typescript-7",
+        "config-reference:StackConfig#property-tags",
+        "config-reference:StackConfig#example-1-yaml-8",
+        "config-reference:StackConfig#example-2-typescript-8",
+        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#example-1-yaml-9",
+        "config-reference:StackConfig#example-2-typescript-9",
         "config-reference:StackConfig#property-vpc"
       ]
     },
@@ -8704,6 +8827,81 @@
         "config-reference:StackOutput#property-export",
         "config-reference:StackOutput#example-1-yaml-2",
         "config-reference:StackOutput#example-2-typescript-2"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleep",
+      "title": "StageSleep API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleep.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleep"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleep",
+        "awakeHours",
+        "keepAwake",
+        "whenIdle"
+      ],
+      "chunks": [
+        "config-reference:StageSleep#stagesleep-api-reference",
+        "config-reference:StageSleep#typescript-definition",
+        "config-reference:StageSleep#property-awakehours",
+        "config-reference:StageSleep#property-keepawake",
+        "config-reference:StageSleep#example-1-yaml",
+        "config-reference:StageSleep#property-whenidle",
+        "config-reference:StageSleep#example-1-yaml-2"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleepAwakeHours",
+      "title": "StageSleepAwakeHours API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleepawakehours.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleepAwakeHours"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleepAwakeHours",
+        "from",
+        "timezone",
+        "to",
+        "days"
+      ],
+      "chunks": [
+        "config-reference:StageSleepAwakeHours#stagesleepawakehours-api-reference",
+        "config-reference:StageSleepAwakeHours#typescript-definition",
+        "config-reference:StageSleepAwakeHours#property-from",
+        "config-reference:StageSleepAwakeHours#property-timezone",
+        "config-reference:StageSleepAwakeHours#property-to",
+        "config-reference:StageSleepAwakeHours#property-days"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleepWhenIdle",
+      "title": "StageSleepWhenIdle API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleepwhenidle.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleepWhenIdle"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleepWhenIdle",
+        "afterMinutes"
+      ],
+      "chunks": [
+        "config-reference:StageSleepWhenIdle#stagesleepwhenidle-api-reference",
+        "config-reference:StageSleepWhenIdle#typescript-definition",
+        "config-reference:StageSleepWhenIdle#property-afterminutes"
       ]
     },
     {
@@ -10038,6 +10236,7 @@
         "enableWarmPool",
         "instanceTypes",
         "memory",
+        "useSpotInstances",
         "multi-container-workload"
       ],
       "chunks": [
@@ -10057,7 +10256,10 @@
         "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-4",
         "config-reference:ContainerWorkloadResourcesConfig#property-memory",
         "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-5",
-        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5"
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5",
+        "config-reference:ContainerWorkloadResourcesConfig#property-usespotinstances",
+        "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-6",
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-6"
       ]
     },
     {
@@ -10120,6 +10322,29 @@
         "config-reference:ContainerWorkloadScalingPolicy#property-keepavgmemoryutilizationunder",
         "config-reference:ContainerWorkloadScalingPolicy#example-1-yaml-2",
         "config-reference:ContainerWorkloadScalingPolicy#example-2-typescript-2"
+      ]
+    },
+    {
+      "id": "config-reference:ContainerWorkloadSpotInstances",
+      "title": "ContainerWorkloadSpotInstances API Reference",
+      "route": "/config-reference/multi-container-workload",
+      "sourcePath": "packages/config/src/multi-container-workloads.ts",
+      "outputPath": "config-reference/multi-container-workload/containerworkloadspotinstances.md",
+      "docKind": "config-reference",
+      "resourceType": "multi-container-workload",
+      "definitionNames": [
+        "ContainerWorkloadSpotInstances"
+      ],
+      "tags": [
+        "config-reference",
+        "ContainerWorkloadSpotInstances",
+        "onDemandInstances",
+        "multi-container-workload"
+      ],
+      "chunks": [
+        "config-reference:ContainerWorkloadSpotInstances#containerworkloadspotinstances-api-reference",
+        "config-reference:ContainerWorkloadSpotInstances#typescript-definition",
+        "config-reference:ContainerWorkloadSpotInstances#property-ondemandinstances"
       ]
     },
     {
@@ -10277,6 +10502,8 @@
         "joinDefaultVpc",
         "logging",
         "memory",
+        "reservedConcurrency",
+        "runtime",
         "timeout",
         "nextjs-web"
       ],
@@ -10292,9 +10519,15 @@
         "config-reference:NextjsServerLambdaProperties#property-memory",
         "config-reference:NextjsServerLambdaProperties#example-1-yaml-3",
         "config-reference:NextjsServerLambdaProperties#example-2-typescript-3",
-        "config-reference:NextjsServerLambdaProperties#property-timeout",
+        "config-reference:NextjsServerLambdaProperties#property-reservedconcurrency",
         "config-reference:NextjsServerLambdaProperties#example-1-yaml-4",
-        "config-reference:NextjsServerLambdaProperties#example-2-typescript-4"
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-4",
+        "config-reference:NextjsServerLambdaProperties#property-runtime",
+        "config-reference:NextjsServerLambdaProperties#example-1-yaml-5",
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-5",
+        "config-reference:NextjsServerLambdaProperties#property-timeout",
+        "config-reference:NextjsServerLambdaProperties#example-1-yaml-6",
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-6"
       ]
     },
     {
@@ -12627,7 +12860,9 @@
         "SsrWebCdnConfig",
         "defaultCachingOptions",
         "disableInvalidationAfterDeploy",
-        "pathCachingOverrides"
+        "pathCachingOverrides",
+        "responseHeadersPolicyId",
+        "securityHeaders"
       ],
       "chunks": [
         "config-reference:SsrWebCdnConfig#ssrwebcdnconfig-api-reference",
@@ -12640,7 +12875,13 @@
         "config-reference:SsrWebCdnConfig#example-2-typescript-2",
         "config-reference:SsrWebCdnConfig#property-pathcachingoverrides",
         "config-reference:SsrWebCdnConfig#example-1-yaml-3",
-        "config-reference:SsrWebCdnConfig#example-2-typescript-3"
+        "config-reference:SsrWebCdnConfig#example-2-typescript-3",
+        "config-reference:SsrWebCdnConfig#property-responseheaderspolicyid",
+        "config-reference:SsrWebCdnConfig#example-1-yaml-4",
+        "config-reference:SsrWebCdnConfig#example-2-typescript-4",
+        "config-reference:SsrWebCdnConfig#property-securityheaders",
+        "config-reference:SsrWebCdnConfig#example-1-yaml-5",
+        "config-reference:SsrWebCdnConfig#example-2-typescript-5"
       ]
     },
     {
@@ -12713,6 +12954,8 @@
         "joinDefaultVpc",
         "logging",
         "memory",
+        "reservedConcurrency",
+        "runtime",
         "timeout"
       ],
       "chunks": [
@@ -12727,9 +12970,15 @@
         "config-reference:SsrWebServerLambdaConfig#property-memory",
         "config-reference:SsrWebServerLambdaConfig#example-1-yaml-3",
         "config-reference:SsrWebServerLambdaConfig#example-2-typescript-3",
-        "config-reference:SsrWebServerLambdaConfig#property-timeout",
+        "config-reference:SsrWebServerLambdaConfig#property-reservedconcurrency",
         "config-reference:SsrWebServerLambdaConfig#example-1-yaml-4",
-        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-4"
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-4",
+        "config-reference:SsrWebServerLambdaConfig#property-runtime",
+        "config-reference:SsrWebServerLambdaConfig#example-1-yaml-5",
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-5",
+        "config-reference:SsrWebServerLambdaConfig#property-timeout",
+        "config-reference:SsrWebServerLambdaConfig#example-1-yaml-6",
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-6"
       ]
     },
     {
@@ -15836,6 +16085,7 @@
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#pr-preview-environments",
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#how-pr-previews-work-with-gitops",
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#how-pr-previews-work-with-custom-ci-cd",
+        "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews",
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close",
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#ci-variables-for-custom-pipelines",
         "page:/ci-cd-and-gitops/stacks-per-git-branch-pattern#feature-branch-stages",
@@ -16176,6 +16426,29 @@
       ]
     },
     {
+      "id": "page:/cli/connect",
+      "title": "connect",
+      "route": "/cli/connect",
+      "sourcePath": "apps/docs/content/cli/connect.mdx",
+      "outputPath": "pages/cli/connect.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "connect"
+      ],
+      "chunks": [
+        "page:/cli/connect#connect",
+        "page:/cli/connect#usage",
+        "page:/cli/connect#what-happens",
+        "page:/cli/connect#in-scripts-and-coding-agents",
+        "page:/cli/connect#go-back-to-working-without-an-account",
+        "page:/cli/connect#flags-reference",
+        "page:/cli/connect#cli-options-stacktape-connect",
+        "page:/cli/connect#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/container-exec",
       "title": "container exec",
       "route": "/cli/container-exec",
@@ -16235,6 +16508,60 @@
         "page:/cli/container-session#common-errors",
         "page:/cli/container-session#examples",
         "page:/cli/container-session#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/cost",
+      "title": "cost",
+      "route": "/cli/cost",
+      "sourcePath": "apps/docs/content/cli/cost.mdx",
+      "outputPath": "pages/cli/cost.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "cost"
+      ],
+      "chunks": [
+        "page:/cli/cost#cost",
+        "page:/cli/cost#usage",
+        "page:/cli/cost#every-stacktape-stack-in-the-region",
+        "page:/cli/cost#one-stage",
+        "page:/cli/cost#api-reference",
+        "page:/cli/cost#cli-options-stacktape-cost",
+        "page:/cli/cost#credentials",
+        "page:/cli/cost#what-it-reads-and-what-that-costs",
+        "page:/cli/cost#what-the-output-shows",
+        "page:/cli/cost#the-stacktape-fee",
+        "page:/cli/cost#production-and-non-production-stages",
+        "page:/cli/cost#findings",
+        "page:/cli/cost#agent-mode",
+        "page:/cli/cost#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/database-resize",
+      "title": "database resize",
+      "route": "/cli/database-resize",
+      "sourcePath": "apps/docs/content/cli/database-resize.mdx",
+      "outputPath": "pages/cli/database-resize.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "database-resize"
+      ],
+      "chunks": [
+        "page:/cli/database-resize#database-resize",
+        "page:/cli/database-resize#usage",
+        "page:/cli/database-resize#stopping-and-continuing",
+        "page:/cli/database-resize#status",
+        "page:/cli/database-resize#finish",
+        "page:/cli/database-resize#permissions",
+        "page:/cli/database-resize#flags-reference",
+        "page:/cli/database-resize#cli-options-stacktape-database-resize",
+        "page:/cli/database-resize#examples",
+        "page:/cli/database-resize#related-commands"
       ]
     },
     {
@@ -16343,6 +16670,11 @@
         "page:/cli/deploy#no-cache",
         "page:/cli/deploy#config",
         "page:/cli/deploy#no-layer-optimization",
+        "page:/cli/deploy#skip-release-command",
+        "page:/cli/deploy#database-resize",
+        "page:/cli/deploy#preview",
+        "page:/cli/deploy#runner",
+        "page:/cli/deploy#no-remote-cache",
         "page:/cli/deploy#show-secrets",
         "page:/cli/deploy#all-flags",
         "page:/cli/deploy#cli-options-stacktape-deploy",
@@ -16350,9 +16682,10 @@
         "page:/cli/deploy#deploy-a-new-production-stage",
         "page:/cli/deploy#deploy-to-the-account-of-an-aws-profile",
         "page:/cli/deploy#deploy-to-a-named-connected-account",
-        "page:/cli/deploy#deploy-everything-through-cloudformation",
+        "page:/cli/deploy#deploy-through-cloudformation",
         "page:/cli/deploy#non-interactive-deploy-in-ci-cd",
         "page:/cli/deploy#preview-changes-before-deploying",
+        "page:/cli/deploy#when-sleep-or-spend-protection-stops-a-deploy",
         "page:/cli/deploy#free-plan-cost-limit",
         "page:/cli/deploy#dev-stacks-cannot-be-deployed",
         "page:/cli/deploy#related-commands"
@@ -16453,6 +16786,7 @@
         "page:/cli/dev#fresh-db",
         "page:/cli/dev#no-tunnel",
         "page:/cli/dev#take-over",
+        "page:/cli/dev#public",
         "page:/cli/dev#no-emulation",
         "page:/cli/dev#agent-agent-port",
         "page:/cli/dev#interactive-commands",
@@ -17547,6 +17881,68 @@
       ]
     },
     {
+      "id": "page:/cli/stage-sleep",
+      "title": "stage sleep",
+      "route": "/cli/stage-sleep",
+      "sourcePath": "apps/docs/content/cli/stage-sleep.mdx",
+      "outputPath": "pages/cli/stage-sleep.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-sleep"
+      ],
+      "chunks": [
+        "page:/cli/stage-sleep#stage-sleep",
+        "page:/cli/stage-sleep#usage",
+        "page:/cli/stage-sleep#flags-reference",
+        "page:/cli/stage-sleep#cli-options-stacktape-stage-sleep",
+        "page:/cli/stage-sleep#examples"
+      ]
+    },
+    {
+      "id": "page:/cli/stage-status",
+      "title": "stage status",
+      "route": "/cli/stage-status",
+      "sourcePath": "apps/docs/content/cli/stage-status.mdx",
+      "outputPath": "pages/cli/stage-status.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-status"
+      ],
+      "chunks": [
+        "page:/cli/stage-status#stage-status",
+        "page:/cli/stage-status#usage",
+        "page:/cli/stage-status#the-amounts",
+        "page:/cli/stage-status#flags-reference",
+        "page:/cli/stage-status#cli-options-stacktape-stage-status",
+        "page:/cli/stage-status#json-output",
+        "page:/cli/stage-status#examples"
+      ]
+    },
+    {
+      "id": "page:/cli/stage-wake",
+      "title": "stage wake",
+      "route": "/cli/stage-wake",
+      "sourcePath": "apps/docs/content/cli/stage-wake.mdx",
+      "outputPath": "pages/cli/stage-wake.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-wake"
+      ],
+      "chunks": [
+        "page:/cli/stage-wake#stage-wake",
+        "page:/cli/stage-wake#usage",
+        "page:/cli/stage-wake#flags-reference",
+        "page:/cli/stage-wake#cli-options-stacktape-stage-wake",
+        "page:/cli/stage-wake#examples"
+      ]
+    },
+    {
       "id": "page:/cli/synth",
       "title": "synth",
       "route": "/cli/synth",
@@ -17576,6 +17972,35 @@
         "page:/cli/synth#can-i-feed-the-synthesized-template-into-cloudformation-linting-or-policy-tools",
         "page:/cli/synth#when-should-i-use-synth-vs-validate-vs-diff",
         "page:/cli/synth#the-synthesized-template-doesn-t-match-what-i-expected-how-do-i-debug-it"
+      ]
+    },
+    {
+      "id": "page:/cli/tunnel",
+      "title": "tunnel",
+      "route": "/cli/tunnel",
+      "sourcePath": "apps/docs/content/cli/tunnel.mdx",
+      "outputPath": "pages/cli/tunnel.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "tunnel"
+      ],
+      "chunks": [
+        "page:/cli/tunnel#tunnel",
+        "page:/cli/tunnel#usage",
+        "page:/cli/tunnel#one-session-at-a-time",
+        "page:/cli/tunnel#listing-and-deleting-tunnels",
+        "page:/cli/tunnel#what-passes-through",
+        "page:/cli/tunnel#limits",
+        "page:/cli/tunnel#websockets",
+        "page:/cli/tunnel#cost",
+        "page:/cli/tunnel#security",
+        "page:/cli/tunnel#flags-reference",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel-list",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel-delete",
+        "page:/cli/tunnel#related-commands"
       ]
     },
     {
@@ -17665,6 +18090,174 @@
       ]
     },
     {
+      "id": "page:/cli/workflow-approve",
+      "title": "workflow approve",
+      "route": "/cli/workflow-approve",
+      "sourcePath": "apps/docs/content/cli/workflow-approve.mdx",
+      "outputPath": "pages/cli/workflow-approve.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-approve"
+      ],
+      "chunks": [
+        "page:/cli/workflow-approve#workflow-approve",
+        "page:/cli/workflow-approve#usage",
+        "page:/cli/workflow-approve#flags-reference",
+        "page:/cli/workflow-approve#cli-options-stacktape-workflow-approve",
+        "page:/cli/workflow-approve#examples",
+        "page:/cli/workflow-approve#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-reject",
+      "title": "workflow reject",
+      "route": "/cli/workflow-reject",
+      "sourcePath": "apps/docs/content/cli/workflow-reject.mdx",
+      "outputPath": "pages/cli/workflow-reject.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-reject"
+      ],
+      "chunks": [
+        "page:/cli/workflow-reject#workflow-reject",
+        "page:/cli/workflow-reject#usage",
+        "page:/cli/workflow-reject#flags-reference",
+        "page:/cli/workflow-reject#cli-options-stacktape-workflow-reject",
+        "page:/cli/workflow-reject#examples",
+        "page:/cli/workflow-reject#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-rerun",
+      "title": "workflow rerun",
+      "route": "/cli/workflow-rerun",
+      "sourcePath": "apps/docs/content/cli/workflow-rerun.mdx",
+      "outputPath": "pages/cli/workflow-rerun.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-rerun"
+      ],
+      "chunks": [
+        "page:/cli/workflow-rerun#workflow-rerun",
+        "page:/cli/workflow-rerun#usage",
+        "page:/cli/workflow-rerun#flags-reference",
+        "page:/cli/workflow-rerun#cli-options-stacktape-workflow-rerun",
+        "page:/cli/workflow-rerun#examples",
+        "page:/cli/workflow-rerun#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-resume",
+      "title": "workflow resume",
+      "route": "/cli/workflow-resume",
+      "sourcePath": "apps/docs/content/cli/workflow-resume.mdx",
+      "outputPath": "pages/cli/workflow-resume.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-resume"
+      ],
+      "chunks": [
+        "page:/cli/workflow-resume#workflow-resume",
+        "page:/cli/workflow-resume#usage",
+        "page:/cli/workflow-resume#flags-reference",
+        "page:/cli/workflow-resume#cli-options-stacktape-workflow-resume",
+        "page:/cli/workflow-resume#examples",
+        "page:/cli/workflow-resume#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-runs",
+      "title": "workflow runs",
+      "route": "/cli/workflow-runs",
+      "sourcePath": "apps/docs/content/cli/workflow-runs.mdx",
+      "outputPath": "pages/cli/workflow-runs.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-runs"
+      ],
+      "chunks": [
+        "page:/cli/workflow-runs#workflow-runs",
+        "page:/cli/workflow-runs#usage",
+        "page:/cli/workflow-runs#flags-reference",
+        "page:/cli/workflow-runs#cli-options-stacktape-workflow-runs",
+        "page:/cli/workflow-runs#examples",
+        "page:/cli/workflow-runs#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-show",
+      "title": "workflow show",
+      "route": "/cli/workflow-show",
+      "sourcePath": "apps/docs/content/cli/workflow-show.mdx",
+      "outputPath": "pages/cli/workflow-show.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-show"
+      ],
+      "chunks": [
+        "page:/cli/workflow-show#workflow-show",
+        "page:/cli/workflow-show#usage",
+        "page:/cli/workflow-show#flags-reference",
+        "page:/cli/workflow-show#cli-options-stacktape-workflow-show",
+        "page:/cli/workflow-show#examples",
+        "page:/cli/workflow-show#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-start",
+      "title": "workflow start",
+      "route": "/cli/workflow-start",
+      "sourcePath": "apps/docs/content/cli/workflow-start.mdx",
+      "outputPath": "pages/cli/workflow-start.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-start"
+      ],
+      "chunks": [
+        "page:/cli/workflow-start#workflow-start",
+        "page:/cli/workflow-start#usage",
+        "page:/cli/workflow-start#flags-reference",
+        "page:/cli/workflow-start#cli-options-stacktape-workflow-start",
+        "page:/cli/workflow-start#examples",
+        "page:/cli/workflow-start#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-stop",
+      "title": "workflow stop",
+      "route": "/cli/workflow-stop",
+      "sourcePath": "apps/docs/content/cli/workflow-stop.mdx",
+      "outputPath": "pages/cli/workflow-stop.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-stop"
+      ],
+      "chunks": [
+        "page:/cli/workflow-stop#workflow-stop",
+        "page:/cli/workflow-stop#usage",
+        "page:/cli/workflow-stop#flags-reference",
+        "page:/cli/workflow-stop#cli-options-stacktape-workflow-stop",
+        "page:/cli/workflow-stop#examples",
+        "page:/cli/workflow-stop#related-commands"
+      ]
+    },
+    {
       "id": "page:/configuration/configuration-files",
       "title": "Configuration Files",
       "route": "/configuration/configuration-files",
@@ -17740,6 +18333,7 @@
         "page:/configuration/connecting-resources#user-auth-pool",
         "page:/configuration/connecting-resources#lambda-function",
         "page:/configuration/connecting-resources#batch-job",
+        "page:/configuration/connecting-resources#durable-workflow",
         "page:/configuration/connecting-resources#mongodb-atlas-cluster",
         "page:/configuration/connecting-resources#upstash-redis",
         "page:/configuration/connecting-resources#private-service",
@@ -18045,13 +18639,14 @@
         "page:/configuration/secrets#why-use-secrets",
         "page:/configuration/secrets#when-not-to-use-secrets",
         "page:/configuration/secrets#creating-secrets",
-        "page:/configuration/secrets#using-the-stacktape-console",
         "page:/configuration/secrets#using-the-cli",
+        "page:/configuration/secrets#using-the-stacktape-console",
         "page:/configuration/secrets#referencing-secrets-with-secret",
-        "page:/configuration/secrets#native-secret-injection-for-containers",
         "page:/configuration/secrets#basic-usage",
         "page:/configuration/secrets#json-secrets",
+        "page:/configuration/secrets#native-secret-injection-for-containers",
         "page:/configuration/secrets#how-secret-resolution-works",
+        "page:/configuration/secrets#who-can-read-a-secret",
         "page:/configuration/secrets#retrieving-and-managing-secrets",
         "page:/configuration/secrets#view-a-secret-value",
         "page:/configuration/secrets#update-a-secret",
@@ -18251,7 +18846,7 @@
         "page:/deployment-and-lifecycle/deploying-stacks#stack-name-too-long",
         "page:/deployment-and-lifecycle/deploying-stacks#no-changes-to-deploy",
         "page:/deployment-and-lifecycle/deploying-stacks#deployment-is-slow",
-        "page:/deployment-and-lifecycle/deploying-stacks#secrets-prompt-blocking-ci-cd",
+        "page:/deployment-and-lifecycle/deploying-stacks#missing-secrets-in-ci-cd",
         "page:/deployment-and-lifecycle/deploying-stacks#faq",
         "page:/deployment-and-lifecycle/deploying-stacks#how-long-does-a-stacktape-deployment-take",
         "page:/deployment-and-lifecycle/deploying-stacks#what-happens-if-a-cloudformation-deployment-fails-midway",
@@ -18608,8 +19203,8 @@
         "page:/getting-started/deploy-your-first-stage#code-only-changes-deploy-in-seconds",
         "page:/getting-started/deploy-your-first-stage#deploying-multiple-stages",
         "page:/getting-started/deploy-your-first-stage#troubleshooting",
-        "page:/getting-started/deploy-your-first-stage#no-aws-credentials-found",
-        "page:/getting-started/deploy-your-first-stage#no-connected-aws-accounts",
+        "page:/getting-started/deploy-your-first-stage#could-not-load-aws-credentials",
+        "page:/getting-started/deploy-your-first-stage#there-is-no-aws-account-connected",
         "page:/getting-started/deploy-your-first-stage#belongs-to-aws-account-which-is-not-connected",
         "page:/getting-started/deploy-your-first-stage#deploy-takes-longer-than-expected",
         "page:/getting-started/deploy-your-first-stage#a-resource-fails-to-create",
@@ -19176,6 +19771,12 @@
         "page:/local-development/dev-mode-overview#exclude-resources",
         "page:/local-development/dev-mode-overview#watch-mode",
         "page:/local-development/dev-mode-overview#disabling-tunnels",
+        "page:/local-development/dev-mode-overview#public-urls",
+        "page:/local-development/dev-mode-overview#the-address-stays-the-same",
+        "page:/local-development/dev-mode-overview#limits",
+        "page:/local-development/dev-mode-overview#websockets",
+        "page:/local-development/dev-mode-overview#cost",
+        "page:/local-development/dev-mode-overview#security",
         "page:/local-development/dev-mode-overview#local-database-emulation",
         "page:/local-development/dev-mode-overview#start-with-a-fresh-database",
         "page:/local-development/dev-mode-overview#connect-to-a-deployed-database-instead",
@@ -19267,6 +19868,29 @@
       ]
     },
     {
+      "id": "page:/managing-costs/cost-estimates",
+      "title": "Cost Estimates",
+      "route": "/managing-costs/cost-estimates",
+      "sourcePath": "apps/docs/content/managing-costs/cost-estimates.mdx",
+      "outputPath": "pages/managing-costs/cost-estimates.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "cost-estimates"
+      ],
+      "chunks": [
+        "page:/managing-costs/cost-estimates#cost-estimates",
+        "page:/managing-costs/cost-estimates#what-a-deploy-shows",
+        "page:/managing-costs/cost-estimates#a-stage-that-sleeps",
+        "page:/managing-costs/cost-estimates#the-change-from-the-deployed-version",
+        "page:/managing-costs/cost-estimates#a-price-never-holds-up-a-deploy",
+        "page:/managing-costs/cost-estimates#where-the-prices-come-from",
+        "page:/managing-costs/cost-estimates#what-the-estimate-does-not-know",
+        "page:/managing-costs/cost-estimates#for-coding-agents"
+      ]
+    },
+    {
       "id": "page:/managing-costs/dashboards",
       "title": "Cost Dashboards",
       "route": "/managing-costs/dashboards",
@@ -19316,6 +19940,7 @@
         "page:/managing-costs/optimization-tips#container-services-always-on-cost",
         "page:/managing-costs/optimization-tips#batch-jobs-pay-only-for-runtime",
         "page:/managing-costs/optimization-tips#feature-comparison",
+        "page:/managing-costs/optimization-tips#stop-non-production-stages-outside-working-hours",
         "page:/managing-costs/optimization-tips#use-arm-graviton-architecture",
         "page:/managing-costs/optimization-tips#use-spot-instances-for-batch-jobs",
         "page:/managing-costs/optimization-tips#pick-the-right-load-balancing",
@@ -19401,6 +20026,67 @@
       ]
     },
     {
+      "id": "page:/managing-costs/sleeping-stages",
+      "title": "Sleeping Stages",
+      "route": "/managing-costs/sleeping-stages",
+      "sourcePath": "apps/docs/content/managing-costs/sleeping-stages.mdx",
+      "outputPath": "pages/managing-costs/sleeping-stages.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "sleeping-stages"
+      ],
+      "chunks": [
+        "page:/managing-costs/sleeping-stages#sleeping-stages",
+        "page:/managing-costs/sleeping-stages#turning-it-on",
+        "page:/managing-costs/sleeping-stages#which-stages-may-sleep",
+        "page:/managing-costs/sleeping-stages#daylight-saving-time",
+        "page:/managing-costs/sleeping-stages#when-nobody-uses-it",
+        "page:/managing-costs/sleeping-stages#what-counts-as-use",
+        "page:/managing-costs/sleeping-stages#uptime-monitors-and-bots",
+        "page:/managing-costs/sleeping-stages#with-awake-hours",
+        "page:/managing-costs/sleeping-stages#opening-a-sleeping-stage",
+        "page:/managing-costs/sleeping-stages#work-that-arrives-while-it-sleeps",
+        "page:/managing-costs/sleeping-stages#fargate-spot",
+        "page:/managing-costs/sleeping-stages#what-the-check-costs",
+        "page:/managing-costs/sleeping-stages#what-stops",
+        "page:/managing-costs/sleeping-stages#what-keeps-billing",
+        "page:/managing-costs/sleeping-stages#work-that-runs-at-night",
+        "page:/managing-costs/sleeping-stages#queues",
+        "page:/managing-costs/sleeping-stages#sleeping-and-waking-by-hand",
+        "page:/managing-costs/sleeping-stages#how-long-a-wake-takes",
+        "page:/managing-costs/sleeping-stages#the-stage-is-up-at-from",
+        "page:/managing-costs/sleeping-stages#alarms-and-uptime-checks",
+        "page:/managing-costs/sleeping-stages#deploys-rollbacks-and-deletes",
+        "page:/managing-costs/sleeping-stages#how-it-works"
+      ]
+    },
+    {
+      "id": "page:/managing-costs/spend-protection",
+      "title": "Spend Protection",
+      "route": "/managing-costs/spend-protection",
+      "sourcePath": "apps/docs/content/managing-costs/spend-protection.mdx",
+      "outputPath": "pages/managing-costs/spend-protection.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "spend-protection"
+      ],
+      "chunks": [
+        "page:/managing-costs/spend-protection#spend-protection",
+        "page:/managing-costs/spend-protection#turn-it-on",
+        "page:/managing-costs/spend-protection#how-it-decides",
+        "page:/managing-costs/spend-protection#what-it-watches-and-what-it-cannot-see",
+        "page:/managing-costs/spend-protection#how-late-an-alert-can-be",
+        "page:/managing-costs/spend-protection#what-gets-stopped",
+        "page:/managing-costs/spend-protection#commands",
+        "page:/managing-costs/spend-protection#deploys-rollbacks-and-deletes",
+        "page:/managing-costs/spend-protection#what-the-monitoring-costs"
+      ]
+    },
+    {
       "id": "page:/observability/alarms",
       "title": "Alarms",
       "route": "/observability/alarms",
@@ -19446,6 +20132,7 @@
         "page:/observability/alarms#faq",
         "page:/observability/alarms#how-much-do-cloudwatch-alarms-cost",
         "page:/observability/alarms#can-i-set-different-alarm-thresholds-for-production-vs-development",
+        "page:/observability/alarms#do-alarms-fire-while-a-stage-sleeps",
         "page:/observability/alarms#how-do-i-avoid-false-alarms-from-short-traffic-spikes",
         "page:/observability/alarms#where-do-i-change-an-alarm-rule",
         "page:/observability/alarms#can-i-alarm-on-custom-cloudwatch-metrics-from-my-application",
@@ -19532,6 +20219,8 @@
         "page:/observability/error-tracking#when-to-use",
         "page:/observability/error-tracking#when-not-to-use",
         "page:/observability/error-tracking#turning-error-tracking-off-or-limiting-stages",
+        "page:/observability/error-tracking#what-reports-errors",
+        "page:/observability/error-tracking#how-you-get-alerted",
         "page:/observability/error-tracking#what-leaves-your-aws-account",
         "page:/observability/error-tracking#stack-traces-of-bundled-javascript",
         "page:/observability/error-tracking#error-types",
@@ -19539,6 +20228,7 @@
         "page:/observability/error-tracking#viewing-issues-in-the-console",
         "page:/observability/error-tracking#issue-table",
         "page:/observability/error-tracking#filtering",
+        "page:/observability/error-tracking#issue-page",
         "page:/observability/error-tracking#managing-issues-from-the-cli",
         "page:/observability/error-tracking#listing-issues",
         "page:/observability/error-tracking#changing-issue-status",
@@ -20674,6 +21364,48 @@
       ]
     },
     {
+      "id": "page:/resources/compute/durable-workflow",
+      "title": "Durable Workflow",
+      "route": "/resources/compute/durable-workflow",
+      "sourcePath": "apps/docs/content/resources/compute/durable-workflow.mdx",
+      "outputPath": "pages/resources/compute/durable-workflow.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "resources",
+        "compute",
+        "durable-workflow",
+        "DurableWorkflowProps"
+      ],
+      "chunks": [
+        "page:/resources/compute/durable-workflow#durable-workflow",
+        "page:/resources/compute/durable-workflow#when-to-use",
+        "page:/resources/compute/durable-workflow#when-not-to-use",
+        "page:/resources/compute/durable-workflow#basic-example-a-background-job",
+        "page:/resources/compute/durable-workflow#scheduled-workflow",
+        "page:/resources/compute/durable-workflow#long-workflow-a-wait-and-an-approval",
+        "page:/resources/compute/durable-workflow#starting-runs",
+        "page:/resources/compute/durable-workflow#runs-keep-their-code",
+        "page:/resources/compute/durable-workflow#timeouts",
+        "page:/resources/compute/durable-workflow#alerts",
+        "page:/resources/compute/durable-workflow#deleting-a-workflow",
+        "page:/resources/compute/durable-workflow#what-data-reaches-stacktape",
+        "page:/resources/compute/durable-workflow#limits",
+        "page:/resources/compute/durable-workflow#pricing",
+        "page:/resources/compute/durable-workflow#faq",
+        "page:/resources/compute/durable-workflow#does-a-step-run-exactly-once",
+        "page:/resources/compute/durable-workflow#can-i-start-a-run-from-code-that-is-not-deployed-with-stacktape",
+        "page:/resources/compute/durable-workflow#how-do-i-see-what-a-run-is-doing",
+        "page:/resources/compute/durable-workflow#api-reference",
+        "page:/resources/compute/durable-workflow#definition-durableworkflowprops",
+        "page:/resources/compute/durable-workflow#referenceable-parameters",
+        "page:/resources/compute/durable-workflow#referenceable-parameters-durable-workflow"
+      ]
+    },
+    {
       "id": "page:/resources/compute/edge-function",
       "title": "Edge Function",
       "route": "/resources/compute/edge-function",
@@ -20799,6 +21531,7 @@
         "page:/resources/compute/multi-container-workload#network-load-balancer",
         "page:/resources/compute/multi-container-workload#internal-and-service-connect",
         "page:/resources/compute/multi-container-workload#compute-resources",
+        "page:/resources/compute/multi-container-workload#spot-instances",
         "page:/resources/compute/multi-container-workload#scaling",
         "page:/resources/compute/multi-container-workload#packaging",
         "page:/resources/compute/multi-container-workload#connecting-to-other-resources",
@@ -20847,6 +21580,7 @@
         "page:/resources/compute/private-service#compute-resources",
         "page:/resources/compute/private-service#fargate",
         "page:/resources/compute/private-service#ec2",
+        "page:/resources/compute/private-service#spot-instances",
         "page:/resources/compute/private-service#scaling",
         "page:/resources/compute/private-service#load-balancing",
         "page:/resources/compute/private-service#feature-comparison",
@@ -20903,6 +21637,7 @@
         "page:/resources/compute/web-service#domains-and-cors",
         "page:/resources/compute/web-service#cdn",
         "page:/resources/compute/web-service#compute-resources",
+        "page:/resources/compute/web-service#spot-instances",
         "page:/resources/compute/web-service#scaling",
         "page:/resources/compute/web-service#packaging",
         "page:/resources/compute/web-service#port",
@@ -20910,12 +21645,15 @@
         "page:/resources/compute/web-service#health-checks",
         "page:/resources/compute/web-service#how-deploys-replace-containers",
         "page:/resources/compute/web-service#old-containers-behind-api-gateway",
+        "page:/resources/compute/web-service#in-place-code-swap",
         "page:/resources/compute/web-service#side-containers",
         "page:/resources/compute/web-service#efs-storage",
         "page:/resources/compute/web-service#gradual-deployments",
         "page:/resources/compute/web-service#private-subnets",
         "page:/resources/compute/web-service#logging",
+        "page:/resources/compute/web-service#alarms",
         "page:/resources/compute/web-service#remote-sessions",
+        "page:/resources/compute/web-service#overrides",
         "page:/resources/compute/web-service#faq",
         "page:/resources/compute/web-service#does-a-stacktape-web-service-scale-to-zero",
         "page:/resources/compute/web-service#which-load-balancing-mode-should-i-choose",
@@ -20928,8 +21666,7 @@
         "page:/resources/compute/web-service#api-reference",
         "page:/resources/compute/web-service#definition-webserviceprops",
         "page:/resources/compute/web-service#referenceable-parameters",
-        "page:/resources/compute/web-service#referenceable-parameters-web-service",
-        "page:/resources/compute/web-service#in-place-code-swap"
+        "page:/resources/compute/web-service#referenceable-parameters-web-service"
       ]
     },
     {
@@ -20958,6 +21695,7 @@
         "page:/resources/compute/worker-service#fargate",
         "page:/resources/compute/worker-service#ec2",
         "page:/resources/compute/worker-service#feature-comparison",
+        "page:/resources/compute/worker-service#spot-instances",
         "page:/resources/compute/worker-service#scaling",
         "page:/resources/compute/worker-service#packaging",
         "page:/resources/compute/worker-service#connecting-resources",
@@ -21245,6 +21983,12 @@
         "page:/resources/databases/relational-database#accessibility",
         "page:/resources/databases/relational-database#credentials",
         "page:/resources/databases/relational-database#high-availability-and-read-replicas",
+        "page:/resources/databases/relational-database#changing-the-instance-size",
+        "page:/resources/databases/relational-database#how-to-use-it",
+        "page:/resources/databases/relational-database#what-stays-afterwards-and-what-it-costs",
+        "page:/resources/databases/relational-database#when-the-plain-resize-is-used-instead",
+        "page:/resources/databases/relational-database#if-the-resize-stops-in-the-middle",
+        "page:/resources/databases/relational-database#limits",
         "page:/resources/databases/relational-database#connecting-from-workloads",
         "page:/resources/databases/relational-database#storage",
         "page:/resources/databases/relational-database#logging",
@@ -21327,6 +22071,7 @@
         "page:/resources/frontend/astro#when-to-use",
         "page:/resources/frontend/astro#when-not-to-use",
         "page:/resources/frontend/astro#basic-example",
+        "page:/resources/frontend/astro#how-requests-are-served",
         "page:/resources/frontend/astro#project-directory",
         "page:/resources/frontend/astro#server-lambda",
         "page:/resources/frontend/astro#custom-domains",
@@ -21390,6 +22135,7 @@
         "page:/resources/frontend/nextjs#how-does-response-streaming-help-next-js-ssr",
         "page:/resources/frontend/nextjs#how-much-does-hosting-next-js-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/nextjs#when-should-i-use-static-hosting-instead-of-next-js",
+        "page:/resources/frontend/nextjs#request-routing-and-security",
         "page:/resources/frontend/nextjs#api-reference",
         "page:/resources/frontend/nextjs#definition-nextjswebprops"
       ]
@@ -21434,6 +22180,7 @@
         "page:/resources/frontend/nuxt#how-much-does-hosting-nuxt-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/nuxt#when-should-i-use-static-hosting-instead-of-the-nuxt-resource",
         "page:/resources/frontend/nuxt#why-can-t-the-ssr-function-reach-my-database-or-redis-cache",
+        "page:/resources/frontend/nuxt#request-routing-and-security",
         "page:/resources/frontend/nuxt#api-reference",
         "page:/resources/frontend/nuxt#definition-nuxtwebprops"
       ]
@@ -21475,6 +22222,7 @@
         "page:/resources/frontend/remix#does-the-remix-resource-expose-edge-lambda-or-response-streaming-options",
         "page:/resources/frontend/remix#how-much-does-hosting-remix-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/remix#when-should-i-use-static-hosting-instead-of-the-remix-resource",
+        "page:/resources/frontend/remix#request-routing-and-security",
         "page:/resources/frontend/remix#api-reference",
         "page:/resources/frontend/remix#definition-remixwebprops"
       ]
@@ -21516,6 +22264,7 @@
         "page:/resources/frontend/solidstart#how-much-does-hosting-solidstart-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/solidstart#when-should-i-use-static-hosting-instead-of-the-solidstart-resource",
         "page:/resources/frontend/solidstart#when-should-i-use-a-web-service-instead-of-the-solidstart-resource",
+        "page:/resources/frontend/solidstart#request-routing-and-security",
         "page:/resources/frontend/solidstart#api-reference",
         "page:/resources/frontend/solidstart#definition-solidstartwebprops"
       ]
@@ -21606,6 +22355,7 @@
         "page:/resources/frontend/sveltekit#how-do-i-configure-sveltekitweb-in-a-monorepo",
         "page:/resources/frontend/sveltekit#referenceable-parameters",
         "page:/resources/frontend/sveltekit#referenceable-parameters-sveltekit-web",
+        "page:/resources/frontend/sveltekit#request-routing-and-security",
         "page:/resources/frontend/sveltekit#api-reference",
         "page:/resources/frontend/sveltekit#definition-sveltekitwebprops"
       ]
@@ -21646,7 +22396,9 @@
         "page:/resources/frontend/tanstack-start#how-do-i-connect-a-database-to-a-tanstack-start-app",
         "page:/resources/frontend/tanstack-start#how-much-does-hosting-tanstack-start-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/tanstack-start#how-do-lambda-cold-starts-affect-tanstack-start-ssr",
+        "page:/resources/frontend/tanstack-start#how-do-i-prerender-pages",
         "page:/resources/frontend/tanstack-start#when-should-i-use-static-hosting-instead-of-tanstack-start",
+        "page:/resources/frontend/tanstack-start#request-routing-and-security",
         "page:/resources/frontend/tanstack-start#api-reference",
         "page:/resources/frontend/tanstack-start#definition-tanstackwebprops"
       ]
@@ -22159,6 +22911,47 @@
       ]
     },
     {
+      "id": "page:/resources/orchestration/durable-workflows-guide",
+      "title": "Durable Workflows Guide",
+      "route": "/resources/orchestration/durable-workflows-guide",
+      "sourcePath": "apps/docs/content/resources/orchestration/durable-workflows-guide.mdx",
+      "outputPath": "pages/resources/orchestration/durable-workflows-guide.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [],
+      "tags": [
+        "resources",
+        "orchestration",
+        "durable-workflows-guide",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "page:/resources/orchestration/durable-workflows-guide#durable-workflows-guide",
+        "page:/resources/orchestration/durable-workflows-guide#how-a-run-works",
+        "page:/resources/orchestration/durable-workflows-guide#writing-safe-steps",
+        "page:/resources/orchestration/durable-workflows-guide#keep-code-outside-steps-deterministic",
+        "page:/resources/orchestration/durable-workflows-guide#make-outside-writes-safe-to-repeat",
+        "page:/resources/orchestration/durable-workflows-guide#check-the-code-with-eslint",
+        "page:/resources/orchestration/durable-workflows-guide#starting-runs",
+        "page:/resources/orchestration/durable-workflows-guide#from-your-code",
+        "page:/resources/orchestration/durable-workflows-guide#from-python",
+        "page:/resources/orchestration/durable-workflows-guide#from-schedules-events-and-queues",
+        "page:/resources/orchestration/durable-workflows-guide#from-the-cli-and-the-console",
+        "page:/resources/orchestration/durable-workflows-guide#approvals",
+        "page:/resources/orchestration/durable-workflows-guide#failures-and-retries",
+        "page:/resources/orchestration/durable-workflows-guide#retries",
+        "page:/resources/orchestration/durable-workflows-guide#when-a-run-fails",
+        "page:/resources/orchestration/durable-workflows-guide#pause-and-resume",
+        "page:/resources/orchestration/durable-workflows-guide#deploys",
+        "page:/resources/orchestration/durable-workflows-guide#runs-keep-their-code-and-environment",
+        "page:/resources/orchestration/durable-workflows-guide#deleting-a-workflow",
+        "page:/resources/orchestration/durable-workflows-guide#testing-locally",
+        "page:/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow",
+        "page:/resources/orchestration/durable-workflows-guide#durable-workflow-or-state-machine",
+        "page:/resources/orchestration/durable-workflows-guide#data-and-the-stacktape-console"
+      ]
+    },
+    {
       "id": "page:/resources/orchestration/state-machine",
       "title": "State Machine",
       "route": "/resources/orchestration/state-machine",
@@ -22179,6 +22972,7 @@
         "page:/resources/orchestration/state-machine#state-machine",
         "page:/resources/orchestration/state-machine#when-to-use",
         "page:/resources/orchestration/state-machine#when-not-to-use",
+        "page:/resources/orchestration/state-machine#state-machine-or-durable-workflow",
         "page:/resources/orchestration/state-machine#basic-example",
         "page:/resources/orchestration/state-machine#workflow-definition",
         "page:/resources/orchestration/state-machine#state-types",
@@ -23433,6 +24227,7 @@
         "page:/using-with-ai/overview#how-assistants-use-the-mcp-server",
         "page:/using-with-ai/overview#safety-model",
         "page:/using-with-ai/overview#credential-handling",
+        "page:/using-with-ai/overview#testing-durable-workflows",
         "page:/using-with-ai/overview#agent-mode",
         "page:/using-with-ai/overview#when-to-use-agent-mode",
         "page:/using-with-ai/overview#when-not-to-use-agent-mode",

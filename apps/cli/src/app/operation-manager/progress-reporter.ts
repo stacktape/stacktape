@@ -58,9 +58,9 @@ export class OperationProgressReporter implements ProgressReporter {
     lines: string[];
     instanceId?: string;
     stream?: 'stdout' | 'stderr' | 'diagnostic';
-  }) {
-    if (this.flags.silent) return;
-    this.reporter.appendOutput(params);
+  }): boolean {
+    if (this.flags.silent) return false;
+    return this.reporter.appendOutput(params);
   }
 
   createChildLogger({

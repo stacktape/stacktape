@@ -5,7 +5,7 @@ Resource type: `astro-web`
 ## TypeScript definition
 
 ```typescript
-import type { AstroWebDevConfig, AstroWebServerLambdaConfig, DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';
+import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type AstroWebProps = {
   /** Directory containing your `astro.config.mjs`. For monorepos, point to the Astro workspace. */
@@ -19,7 +19,7 @@ type AstroWebProps = {
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
   /** Dev server config for `stacktape dev`. Defaults to `astro dev`. */
-  dev?: AstroWebDevConfig;
+  dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
   /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */
@@ -29,7 +29,7 @@ type AstroWebProps = {
   /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */
   releaseCommand?: AstroWebReleaseCommand;
   /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */
-  serverLambda?: AstroWebServerLambdaConfig;
+  serverLambda?: SsrWebServerLambdaConfig;
   /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */
   useFirewall?: string;
 };
@@ -291,7 +291,7 @@ export default defineConfig(() => {
 ## Property: `dev`
 
 - Required: no
-- Type: `AstroWebDevConfig`
+- Type: `SsrWebDevConfig`
 
 Dev server config for `stacktape dev`. Defaults to `astro dev`.
 
@@ -504,7 +504,7 @@ Choices:
 ## Property: `serverLambda`
 
 - Required: no
-- Type: `AstroWebServerLambdaConfig`
+- Type: `SsrWebServerLambdaConfig`
 
 Customize the SSR Lambda function (memory, timeout, VPC, logging).
 

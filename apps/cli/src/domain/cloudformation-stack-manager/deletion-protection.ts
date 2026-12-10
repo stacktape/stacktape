@@ -2,7 +2,13 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import type { EnrichedStackResourceInfo } from './types';
 import { ExpectedError } from '@utils/errors';
 
-export type DeletionProtectedResource = { logicalId: string; resourceType: string; physicalId: string };
+export type DeletionProtectedResource = {
+  logicalId: string;
+  resourceType: string;
+  physicalId: string;
+  /** The config resource that owns it (`mainDatabase`), when the deployed stack info names one. */
+  resourceName?: string;
+};
 
 type TemplateResource = { Type?: string; DeletionPolicy?: unknown; Properties?: Record<string, unknown> };
 
@@ -28,11 +34,14 @@ const isOn = (value: unknown) => value === true || value === 'true';
 export const findDeletionProtectedResources = ({
   resources,
   template,
-  stackStatus
+  stackStatus,
+  resourceNameOf = () => undefined
 }: {
   resources: EnrichedStackResourceInfo[];
   template: Pick<CloudFormationTemplate, 'Resources'> | undefined;
   stackStatus: string | undefined;
+  /** The config resource that owns a CloudFormation logical ID. */
+  resourceNameOf?: (logicalId: string) => string | undefined;
 }): DeletionProtectedResource[] => {
   const templateIsCurrent = stackStatus !== 'DELETE_FAILED';
   const templateResources = (template?.Resources || {}) as Record<string, TemplateResource>;
@@ -63,39 +72,88 @@ export const findDeletionProtectedResources = ({
             isOn(properties.DeletionProtection) ||
             isOn(properties.DeletionProtectionEnabled) ||
             (ResourceType === 'AWS::Cognito::UserPool' && properties.DeletionProtection === 'ACTIVE'));
-      return isProtected
-        ? [{ logicalId: LogicalResourceId, resourceType: ResourceType, physicalId: PhysicalResourceId }]
-        : [];
+      if (!isProtected) return [];
+      const resourceName = resourceNameOf(LogicalResourceId);
+      return [
+        {
+          logicalId: LogicalResourceId,
+          resourceType: ResourceType,
+          physicalId: PhysicalResourceId,
+          ...(resourceName ? { resourceName } : {})
+        }
+      ];
     }
   );
 };
 
-/** The error `delete` stops with, before it has changed anything. */
+const RDS_RELEASE_COMMANDS: Record<string, (physicalId: string) => string> = {
+  'AWS::RDS::DBInstance': (id) => `aws rds modify-db-instance --db-instance-identifier ${id}`,
+  'AWS::RDS::DBCluster': (id) => `aws rds modify-db-cluster --db-cluster-identifier ${id}`
+};
+
+const describeResource = ({ resourceName, resourceType, physicalId, logicalId }: DeletionProtectedResource) => {
+  const what =
+    resourceType === 'AWS::RDS::DBInstance'
+      ? 'RDS instance'
+      : resourceType === 'AWS::RDS::DBCluster'
+        ? 'Aurora cluster'
+        : resourceType;
+  return resourceName ? `\`${resourceName}\` (${what} ${physicalId})` : `${logicalId} (${what} ${physicalId})`;
+};
+
+/**
+ * The error `delete` stops with, before it has changed anything.
+ *
+ * The message itself says which resource blocks the delete and the exact command that releases it, because a delete
+ * the Console runs for a closed pull request reports only the message, not the hints.
+ */
 export const getDeletionProtectionError = ({
   stackName,
   stackStatus,
+  region,
+  awsAccountId,
   resources
 }: {
   stackName: string;
   stackStatus: string | undefined;
+  region: string;
+  /** The account the stack is in. The command must run with credentials for this account. */
+  awsAccountId: string;
   resources: DeletionProtectedResource[];
 }) => {
-  const list = resources
-    .map(({ logicalId, resourceType, physicalId }) => `- ${logicalId} (${resourceType} ${physicalId})`)
-    .join('\n');
-  // CloudFormation does not update a stack whose delete failed, so the protection must be turned off in AWS directly.
-  const hint =
-    stackStatus === 'DELETE_FAILED'
+  // AWS reports the protection of an RDS instance or Aurora cluster, and the check reads it, so turning the protection
+  // off in AWS releases the delete at once, even for a stack whose delete failed and that can no longer be deployed.
+  const releasable = resources.filter(({ resourceType }) => RDS_RELEASE_COMMANDS[resourceType]);
+  const viaConfig = resources.filter(({ resourceType }) => !RDS_RELEASE_COMMANDS[resourceType]);
+  const configNames = [
+    ...new Set(releasable.flatMap(({ resourceName }) => (resourceName ? [`\`${resourceName}\``] : [])))
+  ].join(', ');
+  const lines = [
+    `Unable to delete stack "${stackName}". Deletion protection is on for:`,
+    ...resources.map((resource) => `- ${describeResource(resource)}`),
+    'Nothing was deleted.',
+    ...(releasable.length
       ? [
-          'The stack failed to delete before, so it cannot be deployed again. Turn deletion protection off in AWS, for example with `aws rds modify-db-instance --db-instance-identifier <id> --no-deletion-protection --apply-immediately` (`modify-db-cluster --db-cluster-identifier` for Aurora), then run `stacktape delete` again.'
+          '',
+          `Turn the protection off in AWS account ${awsAccountId}, with credentials for that account, then run the delete again:`,
+          ...releasable.map(
+            ({ resourceType, physicalId }) =>
+              `  ${RDS_RELEASE_COMMANDS[resourceType](physicalId)} --no-deletion-protection --apply-immediately --region ${region}`
+          )
         ]
-      : [
-          'Deploy the stack with `deletionProtection: false` on these resources, then run `stacktape delete` again.',
-          'For a resource in `cloudformationResources`, set its `DeletionProtection` or `DeletionProtectionEnabled` property to false.'
-        ];
-  return new ExpectedError(
-    'STACK',
-    `Unable to delete stack "${stackName}". Deletion protection is on for:\n${list}\nNothing was deleted.`,
-    hint
-  );
+      : []),
+    ...(viaConfig.length && stackStatus !== 'DELETE_FAILED'
+      ? [
+          '',
+          `Deploy this stage with \`deletionProtection: false\` on ${viaConfig.map(describeResource).join(', ')}, then run the delete again. For a resource in \`cloudformationResources\`, set its \`DeletionProtection\` or \`DeletionProtectionEnabled\` property to false.`
+        ]
+      : []),
+    ...(configNames
+      ? [
+          '',
+          `To keep previews and other non-production stages deletable, set \`deletionProtection: production\` on ${configNames} in the config: it protects production stages only.`
+        ]
+      : [])
+  ];
+  return new ExpectedError('STACK', lines.join('\n'));
 };

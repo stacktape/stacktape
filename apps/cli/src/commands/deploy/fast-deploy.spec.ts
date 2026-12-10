@@ -25,8 +25,11 @@ mock.module('../_utils/shared-layer-transition', () => ({
     return new Map();
   }
 }));
+/** What `getLambdaFunctionHotswapInformation` reports for each planned function; empty unless a test sets it. */
+let hotswapInformation: (lambdaProps: { name: string }) => unknown = () => ({});
 mock.module('../_utils/fn-deployment', () => ({
-  getLambdaFunctionHotswapInformation: () => ({}),
+  getLambdaFunctionHotswapInformation: ({ lambdaProps }: { lambdaProps: { name: string } }) =>
+    hotswapInformation(lambdaProps),
   getSharedLayerHotswapInformation: () => [],
   findLambdaOutsideFastPathUsingLayers: () => undefined,
   resolveSharedLayerVersions: async (layers: { layerNumber: number }[]) => {
@@ -59,8 +62,9 @@ mock.module('../_utils/fn-deployment', () => ({
   }
 }));
 let performFastDeploy: typeof import('./fast-deploy').performFastDeploy;
+let planFastDeploy: typeof import('./fast-deploy').planFastDeploy;
 beforeAll(async () => {
-  ({ performFastDeploy } = await import('./fast-deploy'));
+  ({ performFastDeploy, planFastDeploy } = await import('./fast-deploy'));
 });
 
 const lambda = (name: string, changedLayerNumbers: number[] = [], layerNumbers = changedLayerNumbers) =>
@@ -347,5 +351,31 @@ describe('the hint after a fast deploy without an application health check', () 
     ]
   ])('is not printed for a service that %s', async (_, workload, finishedWhen) => {
     expect(await deploy([[workload, finishedWhen]])).toEqual([]);
+  });
+});
+
+describe('planning a fast deployment of a durable workflow', () => {
+  const plan = (functions: { name: string; aliasName?: string; durable?: boolean }[]) => {
+    hotswapInformation = (lambdaProps) => {
+      const { name, aliasName, durable } = functions.find((fn) => fn.name === lambdaProps.name)!;
+      return { workloadName: name, aliasName, durable, needsUpdate: true, layers: [], changedLayers: [] };
+    };
+    const config = {
+      invalidatePotentiallyChangedDirectiveResults: () => {},
+      allContainerWorkloads: [],
+      allLambdasEligibleForHotswap: functions.map(({ name }) => ({ name }))
+    } as unknown as Parameters<typeof planFastDeploy>[0]['config'];
+    return planFastDeploy({ config }).finally(() => {
+      hotswapInformation = () => ({});
+    });
+  };
+
+  test('updates a workflow through its alias, and never plans one without an alias onto $LATEST', async () => {
+    expect(await plan([{ name: 'flow', aliasName: 'stp-live', durable: true }])).toMatchObject({
+      plan: { functions: [{ workloadName: 'flow', aliasName: 'stp-live', durable: true }] }
+    });
+    expect(await plan([{ name: 'flow', durable: true }])).toEqual({ reason: 'flow has no alias yet' });
+    // A plain function behind an alias may shift traffic gradually or keep provisioned capacity: CloudFormation handles it.
+    expect(await plan([{ name: 'api', aliasName: 'stp-live' }])).toEqual({ reason: 'api is invoked through an alias' });
   });
 });

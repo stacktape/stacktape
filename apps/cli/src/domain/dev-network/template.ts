@@ -8,7 +8,7 @@ import { DEV_BOX_RELAY_SOURCE } from './relay-source';
  * Increment when the template changes, the relay in the relay parameter included (`DEV_BOX_RELAY_VERSION`): an older
  * network is updated on the next `stacktape dev` that uses it.
  */
-export const DEV_NETWORK_CONTRACT_VERSION = 6;
+export const DEV_NETWORK_CONTRACT_VERSION = 7;
 export const DEV_NETWORK_KIND = 'dev-network';
 export const DEV_BOX_IMAGE_PARAMETER = '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64';
 export const DEV_BOX_INSTANCE_TYPE = 't4g.nano';

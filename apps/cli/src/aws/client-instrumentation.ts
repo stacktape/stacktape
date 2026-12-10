@@ -53,6 +53,31 @@ const getHintsForAWSError = (err: Error, credentials: () => ValidatedAwsCredenti
   return hints;
 };
 
+const OMIT_INPUT_KEY = 'stacktapeOmitRequestInputFromDebugLog';
+
+/**
+ * Debug logs of this client's requests name the operation and its time, without the input: for clients whose requests
+ * carry other people's data, such as the requests and responses that pass through a tunnel.
+ */
+export const omitRequestInputFromDebugLog = (client: {
+  middlewareStack: {
+    add: (
+      middleware: (
+        next: (args: object) => Promise<object>,
+        context: Record<string, unknown>
+      ) => (args: object) => Promise<object>,
+      options: { step: 'initialize'; name: string; override: boolean }
+    ) => void;
+  };
+}) =>
+  client.middlewareStack.add(
+    (next, context) => (args) => {
+      context[OMIT_INPUT_KEY] = true;
+      return next(args);
+    },
+    { step: 'initialize', name: OMIT_INPUT_KEY, override: true }
+  );
+
 export const createAwsLoggingPlugin = ({
   printer,
   isDebug
@@ -79,7 +104,7 @@ export const createAwsLoggingPlugin = ({
             input.logGroupName === awsResourceNames.stackOperationsLogGroup()
           );
 
-        if (shouldPrint) {
+        if (shouldPrint && context[OMIT_INPUT_KEY] !== true) {
           printer.debug(`${prefix} Request input:\n  └ ${JSON.stringify(input)}`);
         }
 

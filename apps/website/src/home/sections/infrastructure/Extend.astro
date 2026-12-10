@@ -1,0 +1,162 @@
+---
+import { Code } from 'astro:components';
+import type { ShikiTransformer } from 'shiki';
+import { EXTEND } from './section1';
+
+/*
+ * Two snippets of a TypeScript config, each in an editor card: a bar with what the snippet does and the file it is in,
+ * line numbers, and the documentation's code colours, highlighted at build time. The lines the reader adds are marked
+ * the way the blog and the social code cards mark lines (a teal edge and a faint teal ground); the lines around them
+ * are dimmed.
+ */
+/** The theme of the documentation's code blocks (`apps/docs/src/components/Mdx/CodeBlockNew.tsx`). */
+const CODE_THEME = 'catppuccin-mocha';
+const marking = (lines: readonly number[]): ShikiTransformer => ({
+  name: 'stacktape:section1-marked',
+  line(node, line) {
+    if (lines.includes(line)) this.addClassToHast(node, 'ex-marked');
+  }
+});
+---
+
+<article class="ex" data-home-point="p3">
+  <div class="s1-point__words">
+    <h3 class="s1-point__title">{EXTEND.title}</h3>
+    <p class="s1-point__line">{EXTEND.line}</p>
+  </div>
+  {
+    EXTEND.snippets.map((snippet) => (
+      <figure class="ex__card">
+        <figcaption class="ex__bar">
+          <strong>{snippet.does}</strong>
+          <span>{EXTEND.file}</span>
+        </figcaption>
+        <Code code={snippet.code} lang="ts" theme={CODE_THEME} transformers={[marking(snippet.marked)]} />
+      </figure>
+    ))
+  }
+</article>
+
+<style>
+  /* The words beside the two cards: the snippets are short, and cards as wide as the frame would be half empty. */
+  .ex {
+    display: grid;
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(0.75rem, 1.2cqi, 1rem);
+  }
+
+  .ex :global(.s1-point__words) {
+    align-self: center;
+    margin: 0;
+    padding-inline-end: clamp(0.5rem, 2cqi, 2rem);
+  }
+
+  /* An editor: a bar over the code, on the page's darkest surface. */
+  .ex__card {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    min-inline-size: 0;
+    border: 1px solid var(--s1-card-border);
+    background: var(--s1-well);
+  }
+
+  .ex__bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.625rem 1rem;
+    border-block-end: 1px solid var(--s1-line);
+    background: rgb(255 255 255 / 2.5%);
+  }
+
+  .ex__bar strong {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .ex__bar span {
+    color: var(--s1-faint);
+    font: 0.75rem / 1.4 var(--s1-mono);
+  }
+
+  .ex :global(pre.astro-code) {
+    margin: 0;
+    padding: 0.75rem 0;
+    overflow-x: auto;
+    background: none !important;
+    font: 0.8125rem / 1.75 var(--s1-mono);
+    font-variant-ligatures: none;
+    tab-size: 2;
+    counter-reset: ex-line;
+  }
+
+  .ex :global(pre.astro-code code) {
+    display: grid;
+    min-inline-size: max-content;
+    font: inherit;
+  }
+
+  /* A line: its number, then the code. The lines the reader adds have a teal edge and a faint teal ground. */
+  .ex :global(pre.astro-code .line) {
+    padding-inline: 0 1rem;
+    border-inline-start: 2px solid transparent;
+    counter-increment: ex-line;
+  }
+
+  .ex :global(pre.astro-code .line::before) {
+    display: inline-block;
+    inline-size: 2.75rem;
+    padding-inline-end: 1rem;
+    color: var(--s1-faint);
+    content: counter(ex-line);
+    opacity: 0.6;
+    text-align: end;
+    user-select: none;
+  }
+
+  .ex :global(pre.astro-code .line:not(.ex-marked) > span) {
+    opacity: 0.7;
+  }
+
+  .ex :global(pre.astro-code .line.ex-marked) {
+    border-inline-start-color: var(--brand-teal);
+    background: rgb(54 190 190 / 9%);
+  }
+
+  .ex :global(pre.astro-code .line.ex-marked::before) {
+    color: var(--brand-teal);
+    opacity: 0.9;
+  }
+
+  /* A narrower frame: the words over the two cards. */
+  @container (max-width: 66rem) {
+    .ex {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .ex :global(.s1-point__words) {
+      grid-column: 1 / -1;
+      margin-block-end: 0.25rem;
+      padding: 0;
+    }
+  }
+
+  /* A phone: one card over the other. */
+  @container (max-width: 44rem) {
+    .ex {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ex :global(pre.astro-code) {
+      font-size: 0.75rem;
+    }
+
+    .ex :global(pre.astro-code .line::before) {
+      inline-size: 2.25rem;
+      padding-inline-end: 0.75rem;
+    }
+  }
+</style>

@@ -1,0 +1,128 @@
+---
+import Label from '../infrastructure/Label.astro';
+import '../scale.css';
+import '../section.css';
+import Checks from './Checks.astro';
+import Errors from './Errors.astro';
+import FixPr from './FixPr.astro';
+import Incident from './Incident.astro';
+import { HEADLINE, OPENER } from './data';
+
+/*
+ * The home page's observability section, in the language of the label hero: a quiet dark page and the logo's tape.
+ * Its sizes come from the page's shared scale (`sections/scale.css`). Teal tape appears once, on the words the
+ * headline ends in; a point has at most one piece of grey tape, on the fact that matters most in its picture. Every
+ * word and number is in `data.ts`, and the four pictures tell one afternoon of one stage.
+ *
+ * One thing is loud: the draft pull request the lead ends in. Four pictures, each of its own kind: a timeline from
+ * the incident to that pull request, log lines that become one issue, the incident's message in Slack, and two
+ * monitors side by side.
+ */
+---
+
+<section class="ob home-section" id="observability" aria-labelledby="ob-title">
+  <div class="ob__frame">
+    <header class="ob__head">
+      <h2 id="ob-title" class="ob__title">
+        {HEADLINE.plain}
+        <Label tone="teal" tilt={-1.5} class="ob__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="ob__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <div class="ob__points">
+      <FixPr />
+      <div class="ob__pair">
+        <Errors />
+        <Incident />
+      </div>
+      <Checks />
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  .ob {
+    --ob-gutter: var(--home-gutter);
+    --ob-font: var(--home-font);
+    --ob-mono: var(--home-mono);
+    --ob-soft: var(--home-soft);
+    --ob-quiet: var(--home-quiet);
+    --ob-faint: var(--home-faint);
+    --ob-line: var(--home-line);
+    --ob-surface: var(--home-surface);
+    --ob-well: var(--home-well);
+    --ob-bad: var(--home-bad);
+    /* What is fine or Stacktape's own. */
+    --ob-ok: var(--brand-teal);
+    --home-point-measure: 36em;
+    border-block-start: 1px solid var(--ob-line);
+  }
+
+  /* A quiet name over a picture or over a part of one. */
+  .ob .ob-tag {
+    color: var(--ob-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+</style>
+
+<style>
+  .ob__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ob-gutter));
+    margin-inline: auto;
+    padding-block: var(--home-section-pad);
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
+  .ob__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .ob :global(.ob__claim) {
+    margin-inline: 0.14em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .ob__opener {
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
+    color: var(--ob-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ob__opener span {
+    color: var(--brand-text);
+  }
+
+  .ob__head {
+    margin-block-end: var(--home-head-gap);
+  }
+
+  .ob__points {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--home-point-gap);
+  }
+
+  /* The grouped error and the Slack card share a row. */
+  .ob__pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: clamp(2.5rem, 6cqi, 5.5rem);
+  }
+
+  @container (max-width: 60rem) {
+    .ob__pair {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--home-point-gap);
+    }
+  }
+</style>

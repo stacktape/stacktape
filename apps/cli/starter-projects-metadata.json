@@ -695,6 +695,32 @@
     "description": "HTTP API built with ASP.NET Core (.NET 9).\nRuns in a Docker web service with a Postgres\n  relational database. Uses Entity Framework Core for\n  database access.\n"
   },
   {
+    "name": "Durable Workflow",
+    "tags": ["Typescript", "Lambda", "Durable Workflow"],
+    "icon": "typescript.svg",
+    "priority": 1,
+    "starterProjectId": "durable-workflow-onboarding",
+    "projectType": "es",
+    "usedResources": [
+      { "name": "onboarding", "type": "durable-workflow", "containerNames": [] },
+      { "name": "api", "type": "function", "containerNames": [] },
+      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["durable-workflow", "function", "http-api-gateway"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-durable-workflow-onboarding",
+    "isWebsite": false,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": true,
+    "hasReact": false,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "Onboarding workflow on a durable workflow: a welcome\n  email, a one-day wait, a teammate's approval, then tips. Each step runs once, and the run survives deploys and waits.\nAn HTTP API starts runs with @stacktape/workflows and answers the approval. Includes a local test with AWS's testing\n  library and the ESLint rules for workflow code.\n"
+  },
+  {
     "name": "DynamoDB Streams Audit",
     "tags": ["Typescript", "DynamoDB", "Lambda", "Event-Driven"],
     "icon": "typescript.svg",

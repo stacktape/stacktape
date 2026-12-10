@@ -3,6 +3,28 @@ const REDACTED_BODY = '...hidden body content...';
 const REDACTED_LOGS = '...hidden logs content...';
 const AWS_REDACTED_CONTENT = '***SensitiveInformation***';
 
+/**
+ * Lambda durable execution requests carry run payloads, callback IDs and answers, and reasons people type. Their debug
+ * log keeps only these fields, which name the function, the run and the listing.
+ */
+const DURABLE_EXECUTION_REQUEST_FIELDS = new Set([
+  'FunctionName',
+  'Qualifier',
+  'InvocationType',
+  'DurableExecutionArn',
+  'DurableExecutionName',
+  'Statuses',
+  'StartedAfter',
+  'StartedBefore',
+  'ReverseOrder',
+  'MaxItems',
+  'Marker',
+  'IncludeExecutionData'
+]);
+
+const isDurableExecutionRequest = (commandName: string, input: object) =>
+  commandName.includes('DurableExecution') || (commandName === 'InvokeCommand' && 'DurableExecutionName' in input);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -76,6 +98,14 @@ export const redactAwsRequestInput = <Input extends object>({
   input: Input;
 }): Record<string, unknown> => {
   const modelFiltered = filterSensitiveLog?.(input) ?? input;
-  const redacted = toLoggableValue({ commandName, path: [], seen: new WeakSet(), value: modelFiltered });
+  const allowed = isDurableExecutionRequest(commandName, input)
+    ? Object.fromEntries(
+        Object.entries(modelFiltered as Record<string, unknown>).map(([key, value]) => [
+          key,
+          DURABLE_EXECUTION_REQUEST_FIELDS.has(key) ? value : REDACTED_CONTENT
+        ])
+      )
+    : modelFiltered;
+  const redacted = toLoggableValue({ commandName, path: [], seen: new WeakSet(), value: allowed });
   return isRecord(redacted) ? redacted : {};
 };

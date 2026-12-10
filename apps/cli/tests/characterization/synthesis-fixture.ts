@@ -1,3 +1,5 @@
+import type { PreviewContext } from '@domain-services/config-manager/utils/preview-defaults';
+import type { StageType } from '@stacktape/console-api/stages';
 import { packagingManager } from '@domain-services/packaging-manager';
 import { resetDomainServiceInitialization } from '@utils/decorators';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
@@ -19,6 +21,7 @@ import { assertLocalAwsEndpoint, type MiniStackClientConfig } from '@stacktape/m
 import type { StackContext } from '@domain-services/stack-context';
 import type { EnrichedStackResourceInfo } from '@domain-services/cloudformation-stack-manager/types';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
+import type { DevPublicEndpointSpec } from '@domain-services/tunnel/dev-endpoints';
 import type { CompiledStacktapeConfig } from '@stacktape/config-authoring';
 import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -82,7 +85,11 @@ export const synthesizeFixture = async ({
   localAws,
   devNetwork,
   devSkippedFunctions,
+  devPublicEndpoints,
   sharedNetwork,
+  consoleConnected = true,
+  preview,
+  consoleStageType,
   existingStackResources = deployedTemplate && existingResourcesOf(deployedTemplate)
 }: {
   /** An already compiled TypeScript-style config. Mutually exclusive with `configPath`. */
@@ -103,10 +110,21 @@ export const synthesizeFixture = async ({
   devNetwork?: DevNetworkPlacement;
   /** The functions a dev session leaves out; the dev stack keeps them without triggers. */
   devSkippedFunctions?: string[];
+  /**
+   * The local web services and frontends with a public endpoint in the dev stack (`stacktape dev --public`): names of
+   * `serverless` endpoints, or each endpoint with its transport.
+   */
+  devPublicEndpoints?: string[] | Record<string, DevPublicEndpointSpec>;
   /** The resources of the stack as deployed, for an update of an existing stack. Defaults to `deployedTemplate`'s. */
   existingStackResources?: EnrichedStackResourceInfo[];
   /** The shared non-production network the stage runs in, as `prepareStageNetwork` decides before synthesis. */
   sharedNetwork?: { network: SharedNetwork; usesNat: boolean };
+  /** False synthesizes the account-free stack, which also runs the validation of Console-only features. */
+  consoleConnected?: boolean;
+  /** A preview deploy, as `--preview` or `STACKTAPE_PREVIEW` marks one. */
+  preview?: PreviewContext;
+  /** The stage type chosen in the Stacktape Console. */
+  consoleStageType?: StageType;
 }) => {
   if (!compiledConfig === !configPath) {
     throw new Error('synthesizeFixture needs exactly one of compiledConfig or configPath.');
@@ -161,7 +179,12 @@ export const synthesizeFixture = async ({
       stacktapeServiceLambda: helperLambda,
       cdnOriginRequestLambda: helperLambda,
       cdnOriginResponseLambda: helperLambda,
-      uptimeProber: helperLambda
+      uptimeProber: helperLambda,
+      stp_stageCheck: helperLambda,
+      stp_example: helperLambda,
+      stp_stagePower: helperLambda,
+      stp_stageWaker: helperLambda,
+      stp_spendStop: helperLambda
     };
     globalStateManager.localTargetAwsAccount = {
       id: 'characterization-account',
@@ -194,13 +217,25 @@ export const synthesizeFixture = async ({
       workingDir: globalStateManager.workingDir,
       ...synthesisContext
     };
-    // Fixtures synthesize what a deploy with the Console builds; `consoleConnected: false` is the account-free stack.
+    // Fixtures synthesize what a deploy with the Console builds by default; `consoleConnected: false` is the account-free stack.
     await configManager.init({
       configRequired: true,
-      context: { ...getConfigManagerContext(stackContext), consoleConnected: true }
+      context: {
+        ...getConfigManagerContext(stackContext),
+        consoleConnected,
+        ...(preview && { preview }),
+        ...(consoleStageType && { consoleStageType: () => consoleStageType })
+      }
     });
     configManager.setDevNetworkPlacement(devNetwork);
     configManager.setDevSkippedFunctions(devSkippedFunctions ?? []);
+    configManager.setDevPublicEndpoints(
+      new Map(
+        Array.isArray(devPublicEndpoints)
+          ? devPublicEndpoints.map((name) => [name, { transport: 'serverless' as const }])
+          : Object.entries(devPublicEndpoints ?? {})
+      )
+    );
     if (compiledConfig) {
       configManager.transforms = compiledConfig.transforms ?? {};
       configManager.finalTransform = compiledConfig.finalTransform;
@@ -265,6 +300,12 @@ const protectedAwsEnvironment = [
   'AWS_EC2_METADATA_DISABLED'
 ] as const;
 
+/**
+ * The account synthesis sees. `sleep.whenIdle` reserves the waker's concurrency when the account has room: by default
+ * an account with the default quota. A test may change it and must put it back.
+ */
+export const synthesisAccount = { concurrency: { limit: 1000, unreserved: 1000 } };
+
 export const withCredentiallessSynthesisBoundary = async <Result>(
   operation: () => Promise<Result>,
   localAwsEndpoint?: string
@@ -289,6 +330,8 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
   const originalGetStackResources = cloudFormation.getResources;
   const openSearch = awsSdkManager.openSearch;
   const originalGetInstanceTypeLimits = openSearch.getInstanceTypeLimits;
+  const lambda = awsSdkManager.lambda;
+  const originalGetAccountConcurrency = lambda.getAccountConcurrency;
 
   process.env.AWS_ACCESS_KEY_ID = 'characterization-forbidden';
   process.env.AWS_SECRET_ACCESS_KEY = 'characterization-forbidden';
@@ -333,6 +376,8 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
     }
   });
 
+  lambda.getAccountConcurrency = async () => synthesisAccount.concurrency;
+
   try {
     return await operation();
   } finally {
@@ -344,6 +389,7 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
     cloudFormation.getDetails = originalGetStackDetails;
     cloudFormation.getResources = originalGetStackResources;
     openSearch.getInstanceTypeLimits = originalGetInstanceTypeLimits;
+    lambda.getAccountConcurrency = originalGetAccountConcurrency;
     for (const name of protectedAwsEnvironment) {
       const value = originalEnvironment[name];
       if (value === undefined) {

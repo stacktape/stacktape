@@ -8,6 +8,7 @@ import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
 import { startPortForwardingSessions } from '@utils/ssm-session';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { assertStageAwakeFor, bastionOfCommand } from '../_utils/sleeping-stage';
 
 export const commandBastionTunnel = async () => {
   const { args } = await initializeStackServicesForWorkingWithDeployedStack({
@@ -27,6 +28,8 @@ export const commandBastionTunnel = async () => {
       stpResourceType: deployedStpResource.resourceType as StpResourceType
     });
   }
+
+  await assertStageAwakeFor({ needs: [resourceName, bastionOfCommand(bastionResource)] });
 
   const targets = deployedStackOverviewManager.resolveBastionTunnelsForTarget({
     targetStpName: resourceName,

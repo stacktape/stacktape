@@ -1,4 +1,6 @@
-import { prepareStageNetwork } from '@domain-services/shared-network';
+import { describePreviewDefaults } from '@domain-services/config-manager/utils/preview-defaults';
+import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
+import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { initializeDiffOperation } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -11,6 +13,8 @@ import {
   formatDeploymentChangePlanSummary,
   getChangePlanProducerVersion
 } from '@domain-services/deployment-change-plan';
+import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
+import { isFailedStackStatus } from '@domain-services/cloudformation-stack-manager/auto-rollback';
 
 const actionToLabel = (action: 'create' | 'delete' | 'replace' | 'update') => {
   if (action === 'create') return 'new';
@@ -128,11 +132,26 @@ export const commandDiff = async () => {
 
   const issueDetectionPolicy = config.issueDetectionPolicy;
   tui.info(`Error tracking: ${issueDetectionPolicy.enabled ? 'on' : 'off'} (${issueDetectionPolicy.reason}).`);
+  if (config.previewDefaults) tui.info(describePreviewDefaults(config.previewDefaults));
+  if (config.sleepOffForProduction) tui.info(describeSleepOffForProduction(config.sleepOffForProduction));
 
   await ensureMissingSecretsCreated({ projectName: stackContext.projectName });
   await ensureMissingSsmParamsCreated();
 
-  await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
+  const stageNetwork = await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
+  const stackPrice = startStackPriceEstimate({
+    config: config.config,
+    region: stackContext.region,
+    sharedNetwork: stageNetwork.decision.kind === 'shared',
+    deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    deployedTemplate: template.oldTemplate,
+    globalAlarms: config.globalConfigAlarms,
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    deployedVersion: stack.existingStackDetails ? stack.lastVersion : undefined,
+    skipComparisonReason: isFailedStackStatus(stack.existingStackDetails?.StackStatus)
+      ? `The last deploy failed and left the stack in ${stack.existingStackDetails?.StackStatus}, so its resources may not match the deployed configuration.`
+      : undefined
+  });
   const packagedWorkloads = await packaging.packageAllWorkloads({ commandCanUseCache: true });
   await resolveAllResources();
   await calculatedStackOverview.populateStackMetadata();
@@ -183,6 +202,8 @@ export const commandDiff = async () => {
     dangerousResources
   });
   tui.info(formatDeploymentChangePlanSummary(changePlan));
+  const price = await stackPrice.result();
+  printStackPrice(tui, price, stackPrice);
 
   const newCount = resourceChanges.filter(({ action }) => action === 'create').length;
   const removedCount = resourceChanges.filter(({ action }) => action === 'delete').length;
@@ -230,5 +251,5 @@ export const commandDiff = async () => {
     tui.printLines([tui.colorize('green', `✓ ${summary}`), tui.colorize('gray', '─'.repeat(54))]);
   }
 
-  return { changes, resourceChanges, changePlan };
+  return { changes, resourceChanges, changePlan, price };
 };

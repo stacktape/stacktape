@@ -24,19 +24,31 @@ type InspectedEntry = { absolutePath: string; entry: string; mode: number } & (
   | { kind: 'file'; size: number; contents: Buffer | undefined }
 );
 
-const inspectEntry = async (absoluteBuildContextPath: string, entry: string): Promise<InspectedEntry> => {
+const isMissingFileError = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+
+/**
+ * Undefined for an entry deleted since the context was listed. Tools write and remove temporary files while the
+ * checksum runs (Composer's `vendor/composer/tmp-*.zip~`, editors' swap files), and Docker will not receive a file that
+ * is gone either.
+ */
+const inspectEntry = async (absoluteBuildContextPath: string, entry: string): Promise<InspectedEntry | undefined> => {
   const absolutePath = join(absoluteBuildContextPath, entry);
-  const stats = await lstat(absolutePath);
-  const mode = stats.mode & 0o777;
-  if (stats.isSymbolicLink()) {
-    return { absolutePath, entry, mode, kind: 'symlink', target: await readlink(absolutePath) };
+  try {
+    const stats = await lstat(absolutePath);
+    const mode = stats.mode & 0o777;
+    if (stats.isSymbolicLink()) {
+      return { absolutePath, entry, mode, kind: 'symlink', target: await readlink(absolutePath) };
+    }
+    if (stats.isFile()) {
+      const contents =
+        stats.size <= BUFFERED_FILE_BYTES ? await withFileDescriptor(() => readFile(absolutePath)) : undefined;
+      return { absolutePath, entry, mode, kind: 'file', size: stats.size, contents };
+    }
+    return { absolutePath, entry, mode, kind: 'directory' };
+  } catch (error) {
+    if (isMissingFileError(error)) return undefined;
+    throw error;
   }
-  if (stats.isFile()) {
-    const contents =
-      stats.size <= BUFFERED_FILE_BYTES ? await withFileDescriptor(() => readFile(absolutePath)) : undefined;
-    return { absolutePath, entry, mode, kind: 'file', size: stats.size, contents };
-  }
-  return { absolutePath, entry, mode, kind: 'directory' };
 };
 
 /**
@@ -124,7 +136,11 @@ const listContextEntries = async (root: string, isPruned: (directoryEntry: strin
       const listings = await Promise.all(
         directories.slice(start, start + BATCH_ENTRIES).map(async (directory) => ({
           directory,
-          dirents: await readdir(join(root, directory), { withFileTypes: true })
+          // A directory deleted since its parent was listed has nothing to send.
+          dirents: await readdir(join(root, directory), { withFileTypes: true }).catch((error: unknown) => {
+            if (directory && isMissingFileError(error)) return [];
+            throw error;
+          })
         }))
       );
       for (const { directory, dirents } of listings) {
@@ -206,6 +222,7 @@ export const getDockerContextChecksum = async ({
       includedEntries.slice(start, start + BATCH_ENTRIES).map((entry) => inspectEntry(absoluteBuildContextPath, entry))
     );
     for (const inspected of batch) {
+      if (!inspected) continue;
       const identity = `${inspected.kind}:${inspected.mode.toString(8)}:${inspected.entry}`;
       hash.update(`${Buffer.byteLength(identity)}:${identity}`);
 

@@ -39,6 +39,7 @@ import { validateConvexConfig } from './convex';
 import { validateHttpApiGatewayConfig } from './http-api-gateways';
 import { validateWebsocketApiGatewayConfig } from './websocket-api-gateways';
 import { validateLambdaConfig } from './lambdas';
+import { validateDurableWorkflowConfig, validateDurableWorkflowsBeforeSchema } from './durable-workflows';
 import { validateContainerSecrets, validateMultiContainerWorkloadConfig } from './multi-container-workloads';
 import { validateNetworkLoadBalancerConfig } from './network-load-balancers';
 import { validateNextjsWebConfig } from './nextjs-webs';
@@ -56,15 +57,21 @@ import type {
 import type { LambdaRuntime } from '@stacktape/config/primitives';
 import type { AuroraEngine, RdsEngine } from '@stacktape/config/relational-databases';
 import type { BastionScript, LocalScriptWithBastionTunneling } from '@stacktape/config/shared';
+import {
+  describeKeptAwakeWhileIdle,
+  describeQueueRetentionRisks,
+  resolveStagePowerSettings
+} from '@domain-services/stacktape-features/stage-power-feature';
+import { tuiManager } from '@application-services/tui-manager';
 import { configErrors } from '../errors';
 
 export const validateKafkaConsumerGroupUniqueness = ({
   configManager
 }: {
-  configManager: Pick<ConfigManager, 'functions'>;
+  configManager: Pick<ConfigManager, 'functions'> & Partial<Pick<ConfigManager, 'durableWorkflowFunctions'>>;
 }) => {
   const owners = new Map<string, string>();
-  configManager.functions.forEach(({ events, name }) => {
+  [...configManager.functions, ...(configManager.durableWorkflowFunctions ?? [])].forEach(({ events, name }) => {
     events?.forEach((event) => {
       if (event.type !== 'kafka-topic' || !event.properties.consumerGroupId) return;
       const previousOwner = owners.get(event.properties.consumerGroupId);
@@ -280,6 +287,7 @@ export const validateConfigStructure = async ({
   validateCdnSelectors({ config });
   validateNoAuroraServerlessV1({ config });
   validateAgentCoreGatewayAuthorizers({ config });
+  validateDurableWorkflowsBeforeSchema({ config });
   // The generated validator is large to evaluate, so it is loaded here, when a configuration is validated, rather than
   // at startup by every command. Use Zod validator for better error messages (especially for discriminated unions)
   const { validateConfigWithZod } = await import('./zod-validator');
@@ -966,6 +974,17 @@ export const runInitialValidations = ({
   validateReuseVpcConfig({ configManager });
   validateNatConfig({ configManager });
   validateStackTags({ configManager });
+  // `sleep` with hours or names it cannot work with, before anything is built (a production stage has none left). Only for
+  // commands that build the template: logs, info and delete keep working on a stage that was reclassified.
+  if (['deploy', 'package', 'synth', 'diff', 'validate'].includes(configManager.deploymentContext.command)) {
+    const sleep = resolveStagePowerSettings({ config: configManager, stack: stackContext });
+    // Nothing is lost (the stage check wakes the stage before a message expires), but the stage then wakes outside
+    // the hours someone chose.
+    describeQueueRetentionRisks(sleep).forEach((message) => tuiManager.warn(message));
+    // `whenIdle` keeps running what functions use; the deploy says so once, so nobody expects it to stop.
+    const keptAwake = sleep?.whenIdle ? describeKeptAwakeWhileIdle(configManager) : undefined;
+    if (keptAwake) tuiManager.info(keptAwake);
+  }
   // Rejects `autoRollback: false` next to rollback alarms before anything is built.
   resolveAutoRollback({ deploymentConfig: configManager.config?.deploymentConfig });
   // validateProviders();
@@ -973,6 +992,9 @@ export const runInitialValidations = ({
   validateKafkaConsumerGroupUniqueness({ configManager });
   configManager.agentCoreRuntimes.forEach((resource) => {
     validateAgentCoreRuntimeConfig({ resource });
+  });
+  configManager.durableWorkflows.forEach((workflow) => {
+    validateDurableWorkflowConfig({ workflow, region: stackContext.region });
   });
   // packaging props
   configManager.allContainerWorkloadContainers.forEach((props) =>
@@ -1047,7 +1069,7 @@ export const runInitialValidations = ({
   });
   // multi container workload
   configManager.allContainerWorkloads.forEach((definition) => {
-    validateMultiContainerWorkloadConfig({ activeConfig: configManager, definition });
+    validateMultiContainerWorkloadConfig({ activeConfig: configManager, definition, stageName: stackContext.stage });
   });
   // sns topics
   configManager.snsTopics.forEach((resource) => {
@@ -1061,7 +1083,10 @@ export const runInitialValidations = ({
   configManager.sqsQueues.forEach((resource) => {
     validateSqsQueueConfig({ resource });
   });
-  validateSqsTriggerTimeouts({ functions: configManager.functions, sqsQueues: configManager.sqsQueues });
+  validateSqsTriggerTimeouts({
+    functions: [...configManager.functions, ...configManager.durableWorkflowFunctions],
+    sqsQueues: configManager.sqsQueues
+  });
   // nextjs-webs
   configManager.nextjsWebs.forEach((resource) => {
     validateNextjsWebConfig({ resource, workingDir: stackContext.workingDir });
@@ -1086,7 +1111,7 @@ export const runInitialValidations = ({
     validateSsrWebConfig({ resource, workingDir: stackContext.workingDir });
   });
   // lambdas
-  configManager.functions.forEach((resource) => {
+  [...configManager.functions, ...configManager.durableWorkflowFunctions].forEach((resource) => {
     validateLambdaConfig({ definition: resource });
   });
 };

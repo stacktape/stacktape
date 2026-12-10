@@ -1,5 +1,6 @@
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import { ALLOWED_MEMORY_VALUES_FOR_CPU } from '@stacktape/config/container-workload-resources';
+import { stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { CliError } from '@utils/errors';
 import type { ConfigManager } from '../index';
 import { parseContainerSecretReference } from '../container-secrets';
@@ -248,6 +249,71 @@ const validateCpuArchitecture = (workload: StpContainerWorkload) => {
   }
 };
 
+/**
+ * `resources.useSpotInstances` runs a Fargate service on FARGATE_SPOT. Plain `true` puts every instance on capacity AWS
+ * can take back, so it needs a stage that is positively non-production; elsewhere a base on normal capacity is required.
+ * EC2-backed and gradually deployed (CodeDeploy) services are refused: their move to Spot and back was not proven.
+ */
+export const validateSpotInstances = ({
+  workload,
+  stageName,
+  explicitStageType,
+  consoleStageType
+}: {
+  workload: StpContainerWorkload;
+  stageName: string;
+  explicitStageType?: 'production' | 'non-production';
+  consoleStageType?: 'production' | 'non-production';
+}) => {
+  const spot = workload.resources.useSpotInstances;
+  if (!spot) return;
+  const subject = `\`${workload.configParentResourceType}\` \`${workload.name}\``;
+  if (workload.resources.instanceTypes) {
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_REQUIRES_FARGATE',
+      message: `${subject} sets \`resources.useSpotInstances\`, which works only on Fargate, but it also sets \`resources.instanceTypes\` and runs on EC2 instances.`,
+      hints: 'Remove `resources.instanceTypes` to run on Fargate, or remove `resources.useSpotInstances`.'
+    });
+  }
+  if (workload.deployment) {
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_WITH_GRADUAL_DEPLOYMENT',
+      message: `${subject} sets both \`resources.useSpotInstances\` and \`deployment\`. Spot is not available for services that shift traffic gradually.`,
+      hints:
+        'Remove `deployment` to use Spot with the normal rolling deployment, or remove `resources.useSpotInstances`.'
+    });
+  }
+  if (spot === true) {
+    if (stageTypeForAutomaticActions({ stageName, explicitStageType, consoleStageType }).type !== 'non-production') {
+      throw new CliError({
+        category: 'CONFIG_VALIDATION',
+        code: 'CONFIG_SPOT_ALL_INSTANCES_IN_PRODUCTION',
+        message: `${subject} sets \`resources.useSpotInstances: true\`, which runs every instance on Spot capacity that AWS can take back at any time. That is allowed only on a non-production stage, and stage \`${stageName}\` is not known to be one.`,
+        hints: [
+          'If this stage is not production, set `stackConfig.stageType: non-production`. A type chosen in the Stacktape Console counts only when the CLI deploys with a Stacktape account.',
+          'To keep some instances on normal capacity, use `useSpotInstances: { onDemandInstances: 1 }`.'
+        ]
+      });
+    }
+    return;
+  }
+  const { onDemandInstances } = spot;
+  const { minInstances } = workload.scaling;
+  if (!Number.isInteger(onDemandInstances) || onDemandInstances < 1 || onDemandInstances > minInstances) {
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_ON_DEMAND_INSTANCES_INVALID',
+      message: `${subject} sets \`resources.useSpotInstances.onDemandInstances\` to \`${onDemandInstances}\`. It must be a whole number from 1 to \`scaling.minInstances\` (\`${minInstances}\`).`,
+      hints:
+        minInstances === 1
+          ? 'With one instance, `onDemandInstances: 1` keeps it on normal capacity. Raise `scaling.minInstances` to put the others on Spot.'
+          : undefined
+    });
+  }
+};
+
 const validateFargateMemorySetting = (
   memory: StpContainerWorkload['resources']['memory'],
   cpu: StpContainerWorkload['resources']['cpu'],
@@ -267,10 +333,12 @@ const validateFargateMemorySetting = (
 
 export const validateMultiContainerWorkloadConfig = ({
   activeConfig,
-  definition
+  definition,
+  stageName
 }: {
   activeConfig: ConfigManager;
   definition: StpContainerWorkload;
+  stageName: string;
 }) => {
   validateContainerNamesConsistency(definition);
   definition.containers.forEach((container) =>
@@ -287,4 +355,10 @@ export const validateMultiContainerWorkloadConfig = ({
   validateResourcesConfiguration(definition);
   validateScalingConfiguration(definition);
   validateCpuArchitecture(definition);
+  validateSpotInstances({
+    workload: definition,
+    stageName,
+    explicitStageType: activeConfig.stackConfig?.stageType,
+    consoleStageType: activeConfig.consoleStageType
+  });
 };

@@ -165,7 +165,7 @@ const getCorsConfiguration = ({ resource }: { resource: StpHttpApiGateway }) => 
   const defaultCors = getDefaultCorsConfiguration({ resource });
   return {
     AllowOrigins: resource.cors.allowedOrigins || defaultCors.AllowOrigins,
-    AllowHeaders: resource.cors.allowedMethods || defaultCors.AllowHeaders,
+    AllowHeaders: resource.cors.allowedHeaders || defaultCors.AllowHeaders,
     AllowCredentials: resource.cors.allowCredentials,
     AllowMethods: resource.cors.allowedMethods || defaultCors.AllowMethods,
     MaxAge: resource.cors.maxAge,

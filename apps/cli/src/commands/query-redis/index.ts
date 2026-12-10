@@ -9,6 +9,7 @@ import { locallyResolveSensitiveValue } from '@utils/stack-info-map-sensitive-va
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 const SUPPORTED_OPERATIONS = ['keys', 'get', 'ttl', 'info', 'type'] as const;
 type Operation = (typeof SUPPORTED_OPERATIONS)[number];
@@ -65,6 +66,9 @@ export const commandQueryRedis = async () => {
       hints: '`query redis` supports `redis` resources only.'
     });
   }
+
+  // Redis does not sleep, but the bastion does.
+  await assertStageAwakeFor({ needs: [bastionResource] });
 
   // Get connection parameters
   const params = resource.referencableParams as Record<

@@ -1,6 +1,6 @@
 import { tuiManager } from '@application-services/tui-manager';
 import { openBrowser } from '../browser';
-import { startApiKeyExchange } from './api-key-exchange';
+import { describeOrganizations, organizationLabel, startApiKeyExchange } from './api-key-exchange';
 import { startDeviceSignIn, type DeviceSignInFailure } from './device-authorization';
 
 export type AuthResult = {
@@ -25,11 +25,14 @@ export const deviceSignInFailureMessage = ({ reason, detail }: DeviceSignInFailu
 
 export const runAuthFlow = async ({
   command,
-  openInBrowser = true
+  openInBrowser = true,
+  organizationId
 }: {
   command: string;
   /** False with `--noBrowser`: the sign-in address is only printed. */
   openInBrowser?: boolean;
+  /** `--organization-id`: the organization to sign in to when the account belongs to several. */
+  organizationId?: string;
 }): Promise<AuthResult> => {
   if (command !== 'login') {
     tuiManager.info(tuiManager.makeBold('Authentication required'));
@@ -57,10 +60,18 @@ export const runAuthFlow = async ({
     return { success: true, apiKey };
   }
 
-  return runBrowserSignIn({ openInBrowser });
+  return runBrowserSignIn({ command, openInBrowser, organizationId });
 };
 
-const runBrowserSignIn = async ({ openInBrowser }: { openInBrowser: boolean }): Promise<AuthResult> => {
+const runBrowserSignIn = async ({
+  command,
+  openInBrowser,
+  organizationId
+}: {
+  command: string;
+  openInBrowser: boolean;
+  organizationId: string | undefined;
+}): Promise<AuthResult> => {
   const started = await startDeviceSignIn();
   if (started.ok === false) {
     return { success: false, error: deviceSignInFailureMessage(started) };
@@ -97,7 +108,7 @@ const runBrowserSignIn = async ({ openInBrowser }: { openInBrowser: boolean }): 
       return { success: false, error: deviceSignInFailureMessage(outcome) };
     }
     spinner.success({ text: 'Approved in the browser' });
-    return await exchangeForApiKey(outcome.sessionToken);
+    return await exchangeForApiKey({ sessionToken: outcome.sessionToken, command, organizationId });
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
@@ -107,10 +118,18 @@ const runBrowserSignIn = async ({ openInBrowser }: { openInBrowser: boolean }): 
   }
 };
 
-const exchangeForApiKey = async (sessionToken: string): Promise<AuthResult> => {
+const exchangeForApiKey = async ({
+  sessionToken,
+  command,
+  organizationId
+}: {
+  sessionToken: string;
+  command: string;
+  organizationId: string | undefined;
+}): Promise<AuthResult> => {
   let exchange: Awaited<ReturnType<typeof startApiKeyExchange>>;
   try {
-    exchange = await startApiKeyExchange(sessionToken);
+    exchange = await startApiKeyExchange(sessionToken, organizationId === undefined ? {} : { organizationId });
   } catch (error) {
     return { success: false, error: `Could not create a CLI session: ${(error as Error).message}` };
   }
@@ -122,12 +141,18 @@ const exchangeForApiKey = async (sessionToken: string): Promise<AuthResult> => {
     return { success: true, apiKey: exchange.apiKey };
   }
 
+  // An agent or a script has no terminal to choose in. The sign-in is not kept after this process ends, so the answer
+  // names the organizations and the flag that picks one on the next run.
+  if (!tuiManager.isTTY) {
+    return {
+      success: false,
+      error: `Your account belongs to several organizations, and there is no terminal to choose one in. Run stacktape ${command} again with ${tuiManager.prettyOption('organizationId')} set to one of: ${describeOrganizations(exchange.options)}.`
+    };
+  }
+
   const chosen = await tuiManager.promptSelect({
     message: 'Select the organization you want to use.',
-    options: exchange.options.map((option) => ({
-      label: option.name.endsWith('-personal-org') ? 'Default organization' : option.name,
-      value: option.id
-    }))
+    options: exchange.options.map((option) => ({ label: organizationLabel(option.name), value: option.id }))
   });
   try {
     return await exchange.complete(chosen);

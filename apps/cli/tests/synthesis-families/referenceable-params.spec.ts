@@ -169,6 +169,7 @@ const variants: Record<string, Record<string, unknown>> = {
       properties: { containers: [{ name: 'app', packaging: imagePackaging }], resources: containerResources }
     },
     edge: { type: 'edge-lambda-function', properties: { packaging: lambdaPackaging() } },
+    workflow: { type: 'durable-workflow', properties: { packaging: lambdaPackaging() } },
     bastion: { type: 'bastion', properties: {} },
     script: { type: 'deployment-script', properties: { trigger: 'after:deploy', packaging: lambdaPackaging() } },
     notifications: { type: 'aws-cdk-construct', properties: { entryfilePath: './cdk/notification-topic.ts' } },

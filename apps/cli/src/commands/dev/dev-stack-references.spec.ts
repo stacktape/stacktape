@@ -5,6 +5,7 @@ import {
   assertNoLocalCfSecretReferences,
   findLocalCfResourceReferences,
   findMissingLocalCfResourceOutputs,
+  findPublicAddressReferences,
   findStreamTablesToDeploy
 } from './dev-stack-references';
 
@@ -54,14 +55,16 @@ const check = ({
   config = resources(),
   remote = [] as string[],
   skipped = [] as string[],
-  relayed = { mainTable: LOCAL_TABLE_PARAMS } as Record<string, string[]>
+  relayed = { mainTable: LOCAL_TABLE_PARAMS } as Record<string, string[]>,
+  publicNames = new Set<string>() as ReadonlySet<string> | 'any'
 } = {}) => {
   try {
     assertDevStackReferencesResolve({
       resources: config,
       remoteResourceNames: new Set(remote),
       skippedFunctionNames: new Set(skipped),
-      relayedParamNames: new Map(Object.entries(relayed))
+      relayedParamNames: new Map(Object.entries(relayed)),
+      publicEndpointNames: publicNames
     });
     return undefined;
   } catch (error) {
@@ -168,7 +171,57 @@ describe('dev stack references to resources it does not deploy', () => {
     });
     expect(error?.code).toBe('DEV_LOCAL_RESOURCE_REFERENCED');
     expect(error?.message).toContain('`ordersApi` runs on your machine in dev mode');
-    expect(error?.hints).toEqual([expect.stringContaining('Containers and frontends always run on your machine')]);
+    expect(error?.hints).toEqual([expect.stringContaining('Start dev mode with `--public ordersApi`')]);
+  });
+
+  describe('the public address of a local web service or frontend (`--public`)', () => {
+    const referencing = (value: string, target: object = {}) =>
+      resources({
+        orderNotify: { type: 'function', properties: { environment: [{ name: 'API', value }] } },
+        ...target
+      });
+
+    test.each([
+      { name: 'a web service URL', value: "$ResourceParam('ordersApi', 'url')", target: 'ordersApi' },
+      { name: 'a web service host', value: "$ResourceParam('ordersApi', 'domain')", target: 'ordersApi' },
+      { name: 'a Next.js app URL', value: "$ResourceParam('web', 'url')", target: 'web' },
+      {
+        name: 'a hosting bucket CDN URL',
+        value: "$ResourceParam('site', 'cdnUrl')",
+        target: 'site',
+        extra: { site: { type: 'hosting-bucket', properties: { uploadDirectoryPath: './dist' } } }
+      }
+    ])('$name resolves to the endpoint of a public resource', ({ value, target, extra }) => {
+      const config = referencing(value, extra);
+      expect(check({ config, remote: ['mainTable'], publicNames: new Set([target]) })).toBeUndefined();
+      // Before the deployed stack is read, any such reference may have an endpoint.
+      expect(check({ config, remote: ['mainTable'], publicNames: 'any' })).toBeUndefined();
+      // Without an endpoint, the error says how to get one.
+      const error = check({ config, remote: ['mainTable'] });
+      expect(error?.code).toBe('DEV_LOCAL_RESOURCE_REFERENCED');
+      expect(error?.hints).toEqual([expect.stringContaining(`\`--public ${target}\``)]);
+    });
+
+    test('another parameter of a public web service keeps the error and names the parameters that work', () => {
+      const config = referencing("$ResourceParam('ordersApi', 'customDomainUrl')");
+      for (const publicNames of [new Set(['ordersApi']), 'any' as const]) {
+        const error = check({ config, remote: ['mainTable'], publicNames });
+        expect(error?.code).toBe('DEV_LOCAL_RESOURCE_REFERENCED');
+        expect(error?.hints).toEqual([
+          expect.stringContaining('Containers and frontends always run on your machine'),
+          "With `--public ordersApi`, the dev stack can reference the public address of ordersApi: $ResourceParam('ordersApi', 'url') or $ResourceParam('ordersApi', 'domain')."
+        ]);
+      }
+    });
+
+    test('a private service has no public address', () => {
+      const config = referencing("$ResourceParam('internal', 'address')", {
+        internal: { type: 'private-service', properties: {} }
+      });
+      const error = check({ config, remote: ['mainTable'], publicNames: 'any' });
+      expect(error?.code).toBe('DEV_LOCAL_RESOURCE_REFERENCED');
+      expect(error?.hints).toEqual([expect.stringContaining('Containers and frontends always run on your machine')]);
+    });
   });
 
   test.each([
@@ -311,6 +364,32 @@ describe('credentials of raw resources read by local workloads', () => {
     ];
     expect(cases.map(([type, attribute]) => isSecretCfAttribute(type, attribute))).toEqual(
       cases.map(([, , secret]) => secret)
+    );
+  });
+});
+
+describe('deployed resources that reach a public address', () => {
+  test('by $ResourceParam of the address and by connectTo, not from what runs locally or other parameters', () => {
+    const config = resources({
+      orderNotify: {
+        type: 'function',
+        properties: { environment: [{ name: 'API', value: "$ResourceParam('ordersApi', 'url')" }] }
+      },
+      checkout: { type: 'function', properties: { connectTo: ['ordersApi', 'mainTable'] } },
+      skippedFn: { type: 'function', properties: { connectTo: ['web'] } }
+    });
+    expect(
+      findPublicAddressReferences({
+        resources: config,
+        remoteResourceNames: new Set(['mainTable']),
+        skippedFunctionNames: new Set(),
+        publicEndpointNames: new Set(['ordersApi', 'web'])
+      })
+    ).toEqual(
+      new Map([
+        ['ordersApi', ['checkout', 'orderNotify']],
+        ['web', ['skippedFn']]
+      ])
     );
   });
 });

@@ -357,12 +357,6 @@
     width: 100%;
   }
 
-  /* Loading hides the label rather than removing it: the accessible name survives and the control
-   * keeps its width. */
-  .stp-ui-button__content--busy {
-    opacity: 0;
-  }
-
   .stp-ui-button__label {
     min-width: 0;
     margin: 0;
@@ -384,13 +378,9 @@
     justify-content: center;
   }
 
+  /* In the icon's place, or before the label, so a saving "Export" still says what it is doing. */
   .stp-ui-button__spinner {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    flex: none;
   }
 
   /* ── Variants ─────────────────────────────────────────────────────────────────────────────────
@@ -725,6 +715,19 @@
   .stp-ui-tab:focus-visible {
     outline: var(--stp-focus-outline-width) solid var(--stp-color-brand);
     outline-offset: var(--stp-focus-outline-offset);
+  }
+
+  /* A list that scrolls sideways fades at each end with more tabs past it (`Tabs` sets the attributes). */
+  .stp-ui-tabs__list[data-more-after] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+
+  .stp-ui-tabs__list[data-more-before] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  }
+
+  .stp-ui-tabs__list[data-more-before][data-more-after] {
+    mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
   }
 
   .stp-ui-tab:disabled,
@@ -1342,25 +1345,47 @@
 
   .stp-ui-select__option-text {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     justify-content: center;
     min-width: 0;
     gap: 2px;
   }
 
+  /* A name is one line, cut with an ellipsis inside the list's edge; its description wraps to at most three lines. */
   .stp-ui-select__option-label {
     min-width: 0;
+    overflow: hidden;
     line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A list taller than its room is cut through a row. While more rows follow, its bottom edge fades out, so the cut
+   * reads as "more below"; scrolled to the end, the last row shows whole. A list that fits never scrolls, its scroll
+   * timeline stays inactive and nothing fades. */
+  .stp-select__menu-list {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--stp-ui-select-list-fade)), transparent);
+    animation: stp-ui-select-list-fade linear both;
+    animation-timeline: scroll(self block);
   }
 
   .stp-ui-select__option-description {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--stp-text-muted);
     font-size: 12.5px;
     font-weight: 400;
     line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  /* The list's title, shown only where an application opens the list as a sheet (see `SelectMenu`). */
+  .stp-ui-select__sheet-title {
+    display: none;
   }
 
   .stp-ui-select__option-content--prominent {
@@ -1555,6 +1580,8 @@
   /* Every dialog opens the same way: what it makes or changes, then at most one sentence on what that means, in the
    * body's size so it reads as the dialog's first line, not as a caption. */
   .stp-ui-dialog__title {
+    /* A name without spaces (an alarm's, a resource's) breaks at the edge instead of running under the close button. */
+    overflow-wrap: anywhere;
     font-size: 1.15rem;
     font-weight: 600;
     line-height: 1.35;
@@ -2075,5 +2102,23 @@
 
   100% {
     transform: translateX(-95%);
+  }
+}
+
+/* The bottom fade of a select's list, by how far it is scrolled (`.stp-select__menu-list`). */
+@property --stp-ui-select-list-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes stp-ui-select-list-fade {
+  0%,
+  92% {
+    --stp-ui-select-list-fade: 28px;
+  }
+
+  100% {
+    --stp-ui-select-list-fade: 0px;
   }
 }

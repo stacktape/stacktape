@@ -12,7 +12,7 @@ import { deliverOnce, orderAlarmEvent } from './delivery-claims';
 import { resolveDynamicReferences } from './dynamic-references';
 import { sendAlarmEmail } from './email';
 import { sendAlarmSlackMessage } from './slack';
-import { getCauseString } from './utils';
+import { getCauseString, getRunCount } from './utils';
 
 /** A channel whose destination and credentials are in the config. These are delivered from the customer's account. */
 export type InlineNotificationChannel =
@@ -151,7 +151,9 @@ export const getAlarmDetails = (event: AlarmNotificationEventRuleInput) => ({
   comparisonOperator: event.comparisonOperator,
   measuringUnit: event.measuringUnit,
   statFunction: event.statFunction,
-  alarmLink: event.alarmLink
+  alarmLink: event.alarmLink,
+  // Durable workflow run alarms: how many runs failed or timed out in the periods that raised the alarm.
+  ...(event.stateValue === 'ALARM' && getRunCount(event) ? { runCount: getRunCount(event) } : {})
 });
 
 const sendToChannel = ({

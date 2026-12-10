@@ -1,0 +1,215 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Bars from './Bars.astro';
+import { GIT_PUSH, seconds } from './deployments';
+
+/*
+ * One push, as a checklist: the command, then the project's five services, ticked where the runner built them and
+ * dimmed where it left them alone. The grey label marks the fact a pipeline of one's own would not have: there is no
+ * pipeline file. Beside it, the measured time from that push to live against the two platforms measured the same way.
+ * The second measured push, of one service, is a line of text under the bars.
+ */
+const { push, runner, bars } = GIT_PUSH;
+const ceiling = Math.max(...bars.shown.rows.map((row) => row.seconds));
+const built = runner.services.filter(({ changed }) => changed);
+const times = (rows: typeof bars.shown.rows) => rows.map((row) => `${row.name} ${seconds(row.seconds)} s`).join(', ');
+const flowSummary = `${push.command} to ${push.repository}, with no pipeline file. The runner builds ${built.length} of ${runner.services.length} services: ${built.map(({ name }) => name).join(', ')}. The others are unchanged. ${runner.where}, ${runner.machine}. ${runner.facts}`;
+const barsSummary = `${bars.caption}. ${bars.shown.name}: ${times(bars.shown.rows)}. ${bars.condition}`;
+---
+
+<article class="dplg" data-home-point="p2">
+  <div class="dplg__words">
+    <h3 class="home-point__title">{GIT_PUSH.title}</h3>
+    <p class="home-point__line">{GIT_PUSH.line}</p>
+  </div>
+  <div class="dplg__picture">
+    <div class="dplg__run" role="img" aria-label={flowSummary}>
+      <Label tilt={1.6} class="dplg__fact">{push.fact}</Label>
+      <p class="dplg__command">
+        <span><i>$</i>{push.command}</span>
+        <small>{push.repository}</small>
+      </p>
+      <ul class="dplg__services">
+        {
+          runner.services.map((service) => (
+            <li class:list={{ 'is-built': service.changed }}>
+              {service.changed ? (
+                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                  <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                  <path d="M3 6h6" stroke="currentColor" stroke-width="1.4" />
+                </svg>
+              )}
+              <code>{service.name}</code>
+              <small>{service.changed ? runner.built : runner.skipped}</small>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="dplg__runner">
+        <span>{runner.where} <code>{runner.machine}</code></span>
+        <span>{runner.facts}</span>
+      </p>
+    </div>
+    <div class="dplg__times">
+      <div role="img" aria-label={barsSummary}>
+        <p class="dpl-tag dplg__caption">{bars.caption}</p>
+        <Bars rows={bars.shown.rows} ceiling={ceiling} />
+      </div>
+      <p class="dplg__notes">
+        <span>{bars.shown.name}. {bars.condition}</span>
+        <span>{bars.also.name}: {times(bars.also.rows)}.</span>
+      </p>
+    </div>
+  </div>
+</article>
+
+<style>
+  /* The words on the left, the picture beside them. */
+  .dplg {
+    display: grid;
+    grid-template-columns: minmax(0, 0.38fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .dplg__picture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(1.5rem, 3.4cqi, 3rem);
+  }
+
+  /* The push, on the flat surface of a quiet picture. */
+  .dplg__run {
+    position: relative;
+    border: 1px solid var(--dpl-line);
+    background: var(--dpl-surface);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .dplg :global(.dplg__fact) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-end: -0.5rem;
+    translate: 0 -55%;
+    font-size: 0.8125rem;
+    transform-origin: 100% 50%;
+  }
+
+  .dplg__command {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 0.875rem;
+    border-block-end: 1px solid var(--dpl-line);
+    color: var(--brand-text);
+    font-family: var(--dpl-mono);
+    font-variant-ligatures: none;
+    white-space: nowrap;
+  }
+
+  .dplg__command i {
+    margin-inline-end: 0.75em;
+    color: var(--dpl-faint);
+    font-style: normal;
+    user-select: none;
+  }
+
+  .dplg__command small {
+    color: var(--dpl-faint);
+    font-size: 1em;
+  }
+
+  /* The project's services: what changed is built, the rest is left as it is. */
+  .dplg__services {
+    display: grid;
+    padding: 0.375rem 0.875rem;
+  }
+
+  .dplg__services li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.625rem;
+    padding-block: 0.0625rem;
+    color: var(--dpl-faint);
+  }
+
+  .dplg__services small {
+    font-size: 1em;
+  }
+
+  .dplg__services code {
+    font: 1em / 1.4 var(--dpl-mono);
+  }
+
+  .dplg__services .is-built {
+    color: var(--dpl-soft);
+  }
+
+  .dplg__services .is-built code {
+    color: var(--brand-text);
+  }
+
+  .dplg__services .is-built svg {
+    color: var(--brand-teal);
+  }
+
+  /* Where it was built. */
+  .dplg__runner {
+    display: grid;
+    gap: 0.0625rem;
+    padding: 0.4375rem 0.875rem 0.5rem;
+    border-block-start: 1px solid var(--dpl-line);
+    color: var(--dpl-quiet);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .dplg__runner code {
+    margin-inline-start: 0.25rem;
+    color: var(--dpl-faint);
+    font: 1em var(--dpl-mono);
+  }
+
+  .dplg__caption {
+    margin-block-end: 0.5rem;
+  }
+
+  /* What the bars were measured on, and the other push that was measured. */
+  .dplg__notes {
+    display: grid;
+    gap: 0.125rem;
+    margin-block-start: 0.625rem;
+    color: var(--dpl-quiet);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The words over the picture. */
+  @container (max-width: 66rem) {
+    .dplg {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.5rem;
+    }
+  }
+
+  /* A phone: the push over its times. */
+  @container (max-width: 40rem) {
+    .dplg__picture {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.25rem;
+    }
+
+    .dplg :global(.dplg__fact) {
+      inset-inline-end: -0.375rem;
+    }
+  }
+</style>

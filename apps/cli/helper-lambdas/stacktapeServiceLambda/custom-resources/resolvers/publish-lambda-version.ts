@@ -12,7 +12,10 @@ export const publishLambdaVersion: ServiceLambdaResolver<
   if (operation !== 'Delete') {
     console.info(`Calling publish function method (${currentProps.functionName})...`);
     ({ Version, FunctionArn } = await lambdaClient.send(
-      new PublishVersionCommand({ FunctionName: currentProps.functionName as string })
+      new PublishVersionCommand({
+        FunctionName: currentProps.functionName as string,
+        Description: currentProps.description
+      })
     ));
     console.info(`Calling publish function method (${currentProps.functionName}) - SUCCESS`);
     return { data: { arn: FunctionArn, version: Version }, physicalResourceId: FunctionArn };

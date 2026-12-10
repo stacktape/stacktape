@@ -1,0 +1,625 @@
+---
+/**
+ * A blog post: the plain page's reading column with the post's date and author, an "On this page" list for long
+ * posts, previous and next links inside a series, and the post's own Open Graph image. MDX and legacy HTML posts both
+ * render through it.
+ */
+import type { MarkdownHeading } from 'astro';
+import Tape from '../brand/Tape.astro';
+import PlainPage from '../components/PlainPage.astro';
+import type { AuthorKey } from './authors.ts';
+import { authorName, formatDate } from './posts.ts';
+
+type Link = { href: string; title: string };
+
+type Props = {
+  slug: string;
+  title: string;
+  description: string;
+  date: Date;
+  author: AuthorKey;
+  /** What sits next to "Blog" above the title: the series day or the release. */
+  label?: string;
+  draft?: boolean;
+  headings?: MarkdownHeading[];
+  previous?: Link;
+  next?: Link;
+};
+
+const { slug, title, description, date, author, label, draft = false, headings = [], previous, next } = Astro.props;
+const toc = headings.filter((heading) => heading.depth === 2);
+/** Short posts read fine without a list of their sections. */
+const showToc = toc.length >= 4;
+---
+
+<PlainPage
+  reading
+  {title}
+  {description}
+  lead={description}
+  noindex={draft}
+  image={`/blog/${slug}/og.png`}
+  imageAlt={title}
+>
+  <link slot="head" rel="alternate" type="application/rss+xml" title="Stacktape blog" href="/blog/rss.xml" />
+  <p slot="eyebrow" class="post-crumbs">
+    <a href="/blog">Blog</a>
+    {label && <span>{label}</span>}
+    {draft && <Tape tone="gray">Draft</Tape>}
+  </p>
+
+  <p class="post-meta">
+    <time datetime={date.toISOString().slice(0, 10)}>{formatDate(date)}</time>
+    <span aria-hidden="true">·</span>
+    <span>{authorName(author)}</span>
+  </p>
+
+  {
+    showToc && (
+      <details class="post-toc post-toc--inline">
+        <summary>On this page</summary>
+        <ol>
+          {toc.map((heading) => (
+            <li>
+              <a href={`#${heading.slug}`}>{heading.text}</a>
+            </li>
+          ))}
+        </ol>
+      </details>
+    )
+  }
+
+  <div class="post">
+    {
+      showToc && (
+        <aside class="post-toc post-toc--rail" aria-label="On this page">
+          <nav>
+            <p class="post-toc__title">On this page</p>
+            <ol>
+              {toc.map((heading) => (
+                <li>
+                  <a href={`#${heading.slug}`}>{heading.text}</a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </aside>
+      )
+    }
+    <article class="post-body">
+      <slot />
+    </article>
+  </div>
+
+  {
+    (previous || next) && (
+      <nav class="post-series" aria-label="Series">
+        {previous && (
+          <a class="post-series__link" href={previous.href} rel="prev">
+            <span class="post-series__dir">Previous</span>
+            <span>{previous.title}</span>
+          </a>
+        )}
+        {next && (
+          <a class="post-series__link post-series__link--next" href={next.href} rel="next">
+            <span class="post-series__dir">Next</span>
+            <span>{next.title}</span>
+          </a>
+        )}
+      </nav>
+    )
+  }
+
+  <p class="post-back"><a href="/blog">Back to the blog</a></p>
+</PlainPage>
+
+<script>
+  import { COPY_ICON, copyCommand } from '../brand/copy-command.ts';
+
+  /**
+   * What a code block's copy button copies: the code without removed lines, and in a terminal block only the commands,
+   * without their `$ ` prompt.
+   */
+  const codeText = (pre: HTMLPreElement) => {
+    const lines = [...pre.querySelectorAll<HTMLElement>('.line')];
+    const commands = lines.filter((line) => line.classList.contains('command'));
+    if (commands.length) return commands.map((line) => (line.textContent ?? '').replace(/^\$ /, '')).join('\n');
+    if (pre.closest('[data-lang="diff"]')) return pre.textContent ?? '';
+    return lines
+      .filter((line) => !line.classList.contains('remove'))
+      .map((line) => line.textContent ?? '')
+      .join('\n');
+  };
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.post-body [data-copy]')) {
+    const pre = button.closest('.code')?.querySelector('pre');
+    const path = button.querySelector('path');
+    if (!pre || !path) continue;
+    button.addEventListener('click', async () => {
+      const result = await copyCommand(codeText(pre), pre);
+      path.setAttribute('d', COPY_ICON[result.state]);
+      button.setAttribute('aria-label', result.state === 'copied' ? 'Copied' : 'Copy failed');
+      setTimeout(() => {
+        path.setAttribute('d', COPY_ICON.idle);
+        button.setAttribute('aria-label', 'Copy code');
+      }, result.duration);
+    });
+  }
+</script>
+
+<style>
+  .post-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--brand-space-2) var(--brand-space-3);
+    margin: 0;
+    color: var(--brand-muted);
+    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+  }
+
+  .post-crumbs a {
+    color: var(--brand-teal);
+    text-decoration: none;
+  }
+
+  .post-crumbs a:hover {
+    color: var(--brand-text);
+  }
+
+  .post-crumbs > span:not(.tape)::before {
+    margin-inline-end: var(--brand-space-3);
+    color: var(--brand-subtle);
+    font-weight: var(--brand-weight-body);
+    content: '/';
+  }
+
+  .post-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--brand-space-2);
+    margin: calc(-1 * var(--brand-space-2)) 0 var(--brand-space-6);
+    padding-block-end: var(--brand-space-5);
+    border-block-end: 1px solid var(--brand-border);
+    color: var(--brand-subtle);
+    font-size: var(--brand-type-sm);
+  }
+
+  .post {
+    position: relative;
+  }
+
+  /* ── On this page ─────────────────────────────────────────────────────────────────────────── */
+
+  .post-toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .post-toc a {
+    display: block;
+    padding-block: var(--brand-space-1);
+    color: var(--brand-muted);
+    font-size: var(--brand-type-sm);
+    line-height: 1.4;
+    text-decoration: none;
+  }
+
+  .post-toc a:hover {
+    color: var(--brand-text);
+  }
+
+  .post-toc--inline {
+    margin-block: calc(-1 * var(--brand-space-3)) var(--brand-space-6);
+    border-block-end: 1px solid var(--brand-border);
+  }
+
+  .post-toc--inline summary {
+    display: flex;
+    align-items: center;
+    gap: var(--brand-space-3);
+    padding-block: 0 var(--brand-space-4);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .post-toc--inline summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* The same chevron as the collapsed lists in the post. */
+  .post-toc--inline summary::before {
+    width: 0.45em;
+    height: 0.45em;
+    margin-inline: 0.1em 0.15em;
+    border-right: 1.5px solid var(--brand-teal);
+    border-bottom: 1.5px solid var(--brand-teal);
+    transform: rotate(-45deg);
+    content: '';
+  }
+
+  .post-toc--inline[open] summary::before {
+    transform: rotate(45deg);
+  }
+
+  .post-toc--inline ol {
+    padding-block-end: var(--brand-space-4);
+  }
+
+  /* Beside the column on wide screens: as tall as the post, so the list can stick while the post scrolls. */
+  .post-toc--rail {
+    display: none;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(100% + var(--brand-space-8));
+    width: 13rem;
+  }
+
+  .post-toc--rail nav {
+    position: sticky;
+    top: var(--brand-space-6);
+    padding-inline-start: var(--brand-space-4);
+    border-inline-start: 1px solid var(--brand-border);
+  }
+
+  .post-toc__title {
+    margin: 0 0 var(--brand-space-2);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+  }
+
+  @media (min-width: 84rem) {
+    .post-toc--rail {
+      display: block;
+    }
+
+    .post-toc--inline {
+      display: none;
+    }
+  }
+
+  /* ── Series and the way back ──────────────────────────────────────────────────────────────── */
+
+  .post-series {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--brand-space-4);
+    margin-block-start: var(--brand-space-8);
+  }
+
+  .post-series__link {
+    display: grid;
+    gap: var(--brand-space-1);
+    padding: var(--brand-space-4) var(--brand-space-5);
+    border: 1px solid var(--brand-border);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-base) / 1.4 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .post-series__link:hover {
+    background: var(--brand-surface);
+  }
+
+  .post-series__link--next {
+    grid-column: -2;
+    text-align: end;
+  }
+
+  .post-series__dir {
+    color: var(--brand-subtle);
+    font: var(--brand-weight-body) var(--brand-type-sm) / 1.4 var(--brand-font-body);
+  }
+
+  .post-back {
+    margin-block: var(--brand-space-7) 0;
+    font-size: var(--brand-type-sm);
+  }
+
+  .post-series + .post-back {
+    margin-block-start: var(--brand-space-5);
+  }
+
+  /* ── The post's text ──────────────────────────────────────────────────────────────────────── */
+
+  .post-body {
+    font-size: 1.0625rem;
+    line-height: 1.7;
+  }
+
+  .post-body :global(:where(p, ul, ol, blockquote)) {
+    margin-block-end: var(--brand-space-5);
+  }
+
+  .post-body :global(:where(h2, h3)) {
+    position: relative;
+  }
+
+  .post-body :global(:where(h2)) {
+    margin-block: var(--brand-space-8) var(--brand-space-4);
+    font-size: 1.625rem;
+    line-height: 1.2;
+  }
+
+  .post-body :global(:where(h3)) {
+    margin-block: var(--brand-space-6) var(--brand-space-3);
+    font-size: 1.1875rem;
+    line-height: 1.3;
+  }
+
+  .post-body > :global(:first-child) {
+    margin-block-start: 0;
+  }
+
+  .post-body :global(.post-heading__anchor) {
+    margin-inline-start: 0.35em;
+    color: var(--brand-subtle);
+    font-weight: var(--brand-weight-body);
+    text-decoration: none;
+    opacity: 0;
+  }
+
+  .post-body :global(.post-heading:hover .post-heading__anchor),
+  .post-body :global(.post-heading__anchor:focus-visible) {
+    opacity: 1;
+  }
+
+  .post-body :global(.post-heading__anchor:hover) {
+    color: var(--brand-teal);
+  }
+
+  @media (hover: none) {
+    .post-body :global(.post-heading__anchor) {
+      display: none;
+    }
+  }
+
+  .post-body :global(:where(strong)) {
+    color: var(--brand-text);
+    font-weight: var(--brand-weight-label);
+  }
+
+  .post-body :global(:where(li) > :where(p)) {
+    margin-block-end: var(--brand-space-2);
+  }
+
+  .post-body :global(:where(blockquote)) {
+    margin-inline: 0;
+    padding-inline-start: var(--brand-space-5);
+    border-inline-start: 2px solid var(--brand-border);
+  }
+
+  .post-body :global(:where(hr)) {
+    margin-block: var(--brand-space-7);
+    border: 0;
+    border-block-start: 1px solid var(--brand-border);
+  }
+
+  .post-body :global(:where(img)) {
+    display: block;
+    height: auto;
+    margin-inline: auto;
+  }
+
+  /* Inline code: a quiet well, never across a line break mid-identifier. */
+  .post-body :global(:where(:not(pre) > code)) {
+    padding: 0.1em 0.35em;
+    background: var(--brand-surface);
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Code blocks (src/blog/shiki.ts draws them) ───────────────────────────────────────────── */
+
+  .post-body :global(.code) {
+    margin-block: var(--brand-space-5);
+    border: 1px solid var(--brand-border);
+    background: var(--brand-inset);
+  }
+
+  .post-body :global(.code__bar) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--brand-space-3);
+    min-height: 2.5rem;
+    padding-inline: var(--brand-space-4) var(--brand-space-1);
+    border-block-end: 1px solid var(--brand-border);
+  }
+
+  .post-body :global(.code__title) {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--brand-subtle);
+    font: var(--brand-weight-label) var(--brand-type-xs) / 1.3 var(--brand-font-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .post-body :global(.code__title--file) {
+    color: var(--brand-muted);
+    font: var(--brand-weight-body) var(--brand-type-xs) / 1.3 var(--brand-font-mono);
+  }
+
+  .post-body :global(.code__copy) {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--brand-subtle);
+    cursor: pointer;
+  }
+
+  .post-body :global(.code__copy:hover) {
+    color: var(--brand-text);
+  }
+
+  .post-body :global(.code pre) {
+    margin: 0;
+    padding: var(--brand-space-4) 0;
+    background: transparent !important;
+    font-size: 0.8125rem;
+    line-height: 1.7;
+  }
+
+  .post-body :global(.code pre code) {
+    display: grid;
+    min-width: max-content;
+    font-size: inherit;
+  }
+
+  .post-body :global(.code .line) {
+    min-height: 1.7em;
+    padding-inline: var(--brand-space-4);
+    border-inline-start: 2px solid transparent;
+  }
+
+  .post-body :global(.code .line.highlighted) {
+    border-inline-start-color: var(--brand-teal);
+    background: rgb(54 190 190 / 9%);
+  }
+
+  .post-body :global(.code .line.diff.add) {
+    border-inline-start-color: #3fb27f;
+    background: rgb(63 178 127 / 11%);
+  }
+
+  .post-body :global(.code .line.diff.remove) {
+    border-inline-start-color: #eb6161;
+    background: rgb(235 97 97 / 10%);
+  }
+
+  .post-body :global(.code .line.diff.remove > span) {
+    opacity: 0.75;
+  }
+
+  /* Notation diffs mark the line itself; draw the sign so the colour is not the only cue. */
+  .post-body :global(.code pre.has-diff .line::before) {
+    display: inline-block;
+    width: 1.5ch;
+    margin-inline-start: -0.5ch;
+    color: var(--brand-subtle);
+    content: ' ';
+    user-select: none;
+  }
+
+  .post-body :global(.code pre.has-diff .line.diff.add::before) {
+    color: #3fb27f;
+    content: '+';
+  }
+
+  .post-body :global(.code pre.has-diff .line.diff.remove::before) {
+    color: #eb6161;
+    content: '-';
+  }
+
+  /* Terminal output is text the reader does not type: one quiet colour instead of shell highlighting. */
+  .post-body :global(.code .line.output),
+  .post-body :global(.code .line.output span) {
+    color: var(--brand-subtle) !important;
+  }
+
+  /* ── Tables and collapsed lists ───────────────────────────────────────────────────────────── */
+
+  .post-body :global(.post-table) {
+    margin-block: var(--brand-space-5);
+    overflow-x: auto;
+  }
+
+  .post-body :global(.post-table table) {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--brand-type-sm);
+    line-height: 1.5;
+  }
+
+  .post-body :global(.post-table :where(th, td)) {
+    padding: var(--brand-space-3) var(--brand-space-4) var(--brand-space-3) 0;
+    border-block-end: 1px solid var(--brand-border);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .post-body :global(.post-table th) {
+    border-block-end-color: var(--brand-subtle);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-xs) / 1.4 var(--brand-font-heading);
+    white-space: nowrap;
+  }
+
+  .post-body :global(.post-table td) {
+    color: var(--brand-muted);
+  }
+
+  .post-body :global(.post-table :where(th, td):last-child) {
+    padding-inline-end: 0;
+  }
+
+  .post-body :global(.post-table td code) {
+    overflow-wrap: normal;
+    white-space: nowrap;
+  }
+
+  .post-body :global(:where(details)) {
+    margin-block: var(--brand-space-5);
+    border-block: 1px solid var(--brand-border);
+  }
+
+  .post-body :global(:where(details) > summary) {
+    display: flex;
+    align-items: center;
+    gap: var(--brand-space-3);
+    padding-block: var(--brand-space-4);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-base) / 1.4 var(--brand-font-heading);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .post-body :global(:where(details) > summary::-webkit-details-marker) {
+    display: none;
+  }
+
+  .post-body :global(:where(details) > summary::before) {
+    flex: none;
+    width: 0.45em;
+    height: 0.45em;
+    margin-inline: 0.1em 0.15em;
+    border-right: 1.5px solid var(--brand-teal);
+    border-bottom: 1.5px solid var(--brand-teal);
+    transform: rotate(-45deg);
+    transition: transform 120ms ease;
+    content: '';
+  }
+
+  .post-body :global(:where(details[open]) > summary::before) {
+    transform: rotate(45deg);
+  }
+
+  .post-body :global(:where(details) > :not(summary)) {
+    margin-block-end: var(--brand-space-4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .post-body :global(:where(details) > summary::before) {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .post-body {
+      font-size: 1rem;
+    }
+
+    .post-body :global(:where(h2)) {
+      margin-block-start: var(--brand-space-7);
+      font-size: 1.375rem;
+    }
+  }
+</style>

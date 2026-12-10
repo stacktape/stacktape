@@ -529,8 +529,13 @@ class TuiManager {
         announcement: this.colorize('cyan', '›')
       };
       const rendered = type === 'debug' ? this.colorize('gray', message) : message;
-      const line = `${symbols[type] || this.colorize('cyan', 'i')} ${rendered}`;
-      console.info(`${line}\n`);
+      // Wrapped with two spaces in place of the symbol, which can be a letter, so continuation lines start under the text.
+      const width = fmt.terminalWrapWidth();
+      const [first = '', ...rest] = rendered.split('\n');
+      const firstLines = fmt.wrapLine(`  ${first}`, width);
+      firstLines[0] = `${symbols[type] || this.colorize('cyan', 'i')} ${firstLines[0].slice(2)}`;
+      const lines = [...firstLines, ...rest.flatMap((line) => fmt.wrapLine(line, width))];
+      console.info(`${lines.join('\n')}\n`);
       return;
     }
 
@@ -806,7 +811,12 @@ class TuiManager {
 
     const effectiveError = this._pendingErrorData ?? errorData;
     this._pendingErrorData = undefined;
-    const errorString = renderErrorToString(effectiveError, this.colorize.bind(this), this.makeBold.bind(this));
+    const errorString = renderErrorToString(
+      effectiveError,
+      this.colorize.bind(this),
+      this.makeBold.bind(this),
+      this.isTTY ? fmt.terminalWrapWidth(process.stderr) : undefined
+    );
     try {
       process.stderr.write(`${errorString}\n`);
     } catch {}

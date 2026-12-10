@@ -32,8 +32,17 @@ import {
   getCfResourceParamOutput
 } from '@domain-services/config-manager/built-in-directives';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
+import {
+  endInternalWorkflowRuns,
+  featuresOfConfig,
+  nameStageReleaseBeforeUpdate,
+  reconcileStageBeforeOperation,
+  releaseStageLeaseAfterDevUpdate,
+  settleStageAfterUpdate
+} from '../_utils/stage-features';
 import { assertNoLocalCfSecretReferences, findLocalCfResourceReferences } from './dev-stack-references';
 import { findStartingStreamMappings, type StartingStreamMapping } from './stream-starting-position';
+import { buildDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
 
 /** The images AWS pulls for the dev stack: batch jobs, AgentCore runtimes and the containers of Convex's workloads. */
 const getRemoteImages = () => [
@@ -182,6 +191,23 @@ const addLocalCfResourceOutputs = () => {
 };
 
 /**
+ * The public endpoints of local web services and frontends (`--public`): every one the deployed stack has, and those
+ * this session adds. An endpoint is never left out of an update, so its address lasts until the stage is deleted.
+ */
+export const addDevPublicEndpoints = () => {
+  const { resources, outputs } = buildDevPublicEndpoints({
+    stackName: globalStateManager.targetStack.stackName,
+    endpoints: configManager.devPublicEndpoints
+  });
+  for (const [cfLogicalName, resource] of Object.entries(resources)) {
+    templateManager.addResource({ cfLogicalName, resource, initial: false });
+  }
+  for (const [cfOutputName, { Value }] of Object.entries(outputs)) {
+    templateManager.addStackOutput({ cfOutputName, value: Value });
+  }
+};
+
+/**
  * Deploy a stripped-down dev stack.
  * This is similar to the regular deploy but:
  * 1. Excludes locally emulated resources (databases, redis, dynamodb)
@@ -189,9 +215,15 @@ const addLocalCfResourceOutputs = () => {
  * 3. Marks the stack as a dev stack in metadata
  */
 export const deployDevStack = async ({
-  configFingerprint
+  configFingerprint,
+  planBeforeTemplate
 }: {
   configFingerprint: string;
+  /**
+   * Runs right before the template is built, after packaging: plans what depends on the deployed stack again from a
+   * fresh reading of it, and returns the fingerprint of that plan.
+   */
+  planBeforeTemplate?: () => Promise<string>;
 }): Promise<{ startingStreamMappings: StartingStreamMapping[] }> => {
   tuiManager.info('Deploying dev stack...');
 
@@ -201,11 +233,6 @@ export const deployDevStack = async ({
   calculatedStackOverviewManager.addStackMetadata({
     metaName: stackMetadataNames.isDevStack(),
     metaValue: true,
-    showDuringPrint: false
-  });
-  calculatedStackOverviewManager.addStackMetadata({
-    metaName: stackMetadataNames.devStackConfigFingerprint(),
-    metaValue: configFingerprint,
     showDuringPrint: false
   });
 
@@ -239,9 +266,15 @@ export const deployDevStack = async ({
     excludeWorkloads: [...keptFunctionCode.keys(), ...getKeptImageWorkloads()]
   });
 
+  calculatedStackOverviewManager.addStackMetadata({
+    metaName: stackMetadataNames.devStackConfigFingerprint(),
+    metaValue: (await planBeforeTemplate?.()) ?? configFingerprint,
+    showDuringPrint: false
+  });
   // Resolve resources (the config-manager should filter based on dev mode)
   await resolveAllResources();
   addLocalCfResourceOutputs();
+  addDevPublicEndpoints();
 
   if (obfuscatedNamesStateHolder.usingObfuscateNames) {
     tuiManager.warn(
@@ -303,12 +336,22 @@ export const deployDevStack = async ({
   await cloudformationRegistryManager.registerLatestCfPrivateTypes(configManager.requiredCloudformationPrivateTypes);
 
   const cfTemplateDiff = templateManager.getOldTemplateDiff();
-  const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff });
+  const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({ cfTemplateDiff });
 
   if (abort) {
     await applicationManager.handleExitSignal('SIGINT');
     return { startingStreamMappings: [] };
   }
+  // A `dev` session has none of the features that act inside a stack. When the stack it updates has one, from a
+  // deploy, what that feature changed at run time is brought back first, and the update then removes the feature.
+  // The stack's lease is taken for that, and held until the update has settled: not for the session.
+  await reconcileStageBeforeOperation({
+    operation: 'dev',
+    featuresAfterOperation: featuresOfConfig(),
+    releaseAfterOperation: 'config'
+  });
+  await endInternalWorkflowRuns(internalWorkflowsEnded);
+  await nameStageReleaseBeforeUpdate();
   const startingStreamMappings = findStartingStreamMappings({
     functions: configManager.functions,
     template: templateManager.getTemplate(),
@@ -338,23 +381,28 @@ export const deployDevStack = async ({
     warningMessages?.forEach((msg) => {
       tuiManager.warn(msg);
     });
+    await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case error happened during deploy
     if (stackManager.isAutoRollbackEnabled && (err as ExpectedError).type !== 'STACK_MONITORING') {
       await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
+      await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
+  } finally {
+    await releaseStageLeaseAfterDevUpdate();
   }
 
+  // The template just deployed is the deployed one for cleanup and for the rest of the session.
+  templateManager.oldTemplate = templateManager.getTemplate();
   // If we have just fixed stack from UPDATE FAILED state, clean up artifacts
   if (stackManager.existingStackDetails?.StackStatus === 'UPDATE_FAILED') {
-    await deploymentArtifactManager.deleteArtifactsFixedDeploy();
+    await deploymentArtifactManager.deleteArtifactsFixedDeploy({ deployedTemplate: templateManager.oldTemplate });
   }
 
-  await deploymentArtifactManager.deleteAllObsoleteArtifacts();
+  await deploymentArtifactManager.deleteAllObsoleteArtifacts({ deployedTemplate: templateManager.oldTemplate });
 
-  // Refresh stack details. The template just deployed is the deployed one for the rest of the session.
-  templateManager.oldTemplate = templateManager.getTemplate();
+  // Refresh stack details.
   await stackManager.refetchStackDetails(globalStateManager.targetStack.stackName);
   await deployedStackOverviewManager.refreshStackInfoMap({
     stackDetails: stackManager.existingStackDetails,

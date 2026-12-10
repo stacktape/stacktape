@@ -50,8 +50,24 @@ export type ProductAnalyticsEventMap = {
     duration_ms: number;
     outcome: 'success' | 'user_interruption' | 'error';
     error_code?: string;
+    /** The CLI's error category, e.g. `CONFIG` or `UNEXPECTED`. */
+    error_category?: string;
+    /** The message the user saw, masked like a crash report. Signed-in users only. */
+    error_message?: string;
+    arch: string;
+    is_ci: boolean;
+    /** Whether the output went to a terminal. */
+    is_tty: boolean;
+    ci_provider?: string;
+    /** The coding agent that started the command, from the variables agents set in their shells. */
+    agent?: string;
+    /** A hosted or containerized workspace: `codespaces`, `gitpod`, `devcontainer` or `wsl`. */
+    host_kind?: string;
+    /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
+    internal?: boolean;
     locale: string;
-    timezone: string;
+    /** The IANA time zone, such as `Europe/Prague`; absent when the runtime reports none. */
+    timezone?: string;
     platform: string;
     invocation_id: string;
     $groups?: { organization: string };

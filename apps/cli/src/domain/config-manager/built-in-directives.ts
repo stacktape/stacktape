@@ -20,6 +20,7 @@ import { gitInfoManager } from '@utils/git-info-manager';
 import { getAllReferencableParams, isSecretCfAttribute, referenceableTypes } from '@utils/referenceable-types';
 import { validateFormatDirectiveParams, validateStackOutputName } from '@utils/validator';
 import type { StacktapeArgs, StacktapeCommand } from 'src/config/cli/types';
+import { getDevPublicEndpointParamIntrinsic } from '@domain-services/tunnel/dev-endpoints';
 import { configErrors } from './errors';
 import { describeSecretDirective, parseSecretReference } from './secret-references';
 
@@ -79,7 +80,12 @@ export type BuiltInDirectiveContext = Readonly<{
     calculatedStackOverviewManager: Pick<typeof calculatedStackOverviewManager, 'getStpResource'>;
     configManager: Pick<
       typeof configManager,
-      'findResourceInConfig' | 'deploymentContext' | 'isSecretReportedMissing' | 'isSsmParamReportedMissing'
+      | 'findResourceInConfig'
+      | 'deploymentContext'
+      | 'isDevPublicEndpoint'
+      | 'getDevPublicEndpointTransport'
+      | 'isSecretReportedMissing'
+      | 'isSsmParamReportedMissing'
     >;
     deployedStackOverviewManager: Pick<typeof deployedStackOverviewManager, 'getStpResource'>;
     stackManager: Pick<typeof stackManager, 'getExistingResourceDetails' | 'existingStackDetails'>;
@@ -140,6 +146,18 @@ const withAwsAccount = (directive: Directive, ensureAwsAccount: () => Promise<vo
 export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Directive[] => {
   const { calculatedStackOverviewManager, configManager, deployedStackOverviewManager, stackManager, templateManager } =
     context.runtime;
+  /** The address of a local resource with a public endpoint in the dev stack (`stacktape dev --public`). */
+  const getDevPublicAddressIntrinsic = (resourceReference: string, property: string) => {
+    if (!configManager.isDevPublicEndpoint(resourceReference)) return undefined;
+    const { resource } = configManager.findResourceInConfig({ nameChain: resourceReference });
+    const resourceType = (resource as { type: string }).type;
+    return getDevPublicEndpointParamIntrinsic({
+      resourceName: resourceReference,
+      resourceType,
+      param: property,
+      transport: configManager.getDevPublicEndpointTransport(resourceReference)
+    });
+  };
   const directives: Directive[] = [
     {
       name: 'File',
@@ -246,6 +264,10 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       requiredParams: { resourceReference: 'string', property: 'string' },
       isRuntime: true,
       resolveFunction: () => (resourceReference: string, property: string) => {
+        // A local web service or frontend of a dev session with a public endpoint in the dev stack: its address. The dev
+        // stack may hold the resource's role, but never its own address.
+        const publicAddress = getDevPublicAddressIntrinsic(resourceReference, property);
+        if (publicAddress) return publicAddress;
         const resource = calculatedStackOverviewManager.getStpResource({ nameChain: resourceReference });
         // A local database of a dev session is not in the dev stack; deployed functions reach it through the dev box.
         const relayed = !resource && configManager.deploymentContext.devNetwork?.localResources[resourceReference];

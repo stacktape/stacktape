@@ -290,8 +290,40 @@ describe('the shared NAT stack', () => {
     });
     // CloudFormation takes at most 4,096 characters of inline code.
     expect(nat.Resources.InstanceProfileFunction.Properties?.Code.ZipFile.length).toBeLessThanOrEqual(4096);
-    // NAT stacks deployed with AWS::IAM::InstanceProfile are reused as they are, never updated to this template.
-    expect(SHARED_NAT_CONTRACT_VERSION).toBe(1);
+    // NAT stacks deployed with AWS::IAM::InstanceProfile are never updated to this template; see the upgrade below.
+    expect(SHARED_NAT_CONTRACT_VERSION).toBe(2);
+  });
+
+  test('an older NAT stack is upgraded to the current boot script and nothing else, which replaces its instance once', async () => {
+    const { buildSharedNatTemplate, upgradeSharedNatTemplate } =
+      await import('../../src/domain/shared-network/template');
+    const current = buildSharedNatTemplate({ region: 'eu-west-1' }) as unknown as {
+      Resources: Record<string, Resource>;
+      Outputs: Record<string, { Value: unknown }>;
+    };
+    // A version 1 stack as an older CLI deployed it: its own instance profile and a boot script without the swap file.
+    const deployed = structuredClone(current);
+    deployed.Resources.InstanceProfile = {
+      Type: 'AWS::IAM::InstanceProfile',
+      Properties: { Roles: [{ Ref: 'Role' }] }
+    } as unknown as Resource;
+    delete deployed.Resources.InstanceProfileFunction;
+    deployed.Resources.LaunchTemplate.Properties!.LaunchTemplateData.UserData = { 'Fn::Base64': 'old boot script' };
+    deployed.Outputs.ContractVersion = { Value: '1' };
+
+    const upgraded = upgradeSharedNatTemplate(deployed as never, current as never) as unknown as typeof current;
+    expect(upgraded.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData).toEqual(
+      current.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData
+    );
+    expect(JSON.stringify(upgraded.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData)).toContain(
+      'swapon /swapfile'
+    );
+    expect(upgraded.Outputs.ContractVersion).toEqual({ Value: '2' });
+    // Everything else is the deployed template: the instance profile keeps its form.
+    const { LaunchTemplate: _upgradedLaunchTemplate, ...upgradedRest } = upgraded.Resources;
+    const { LaunchTemplate: _deployedLaunchTemplate, ...deployedRest } = deployed.Resources;
+    expect(upgradedRest).toEqual(deployedRest);
+    expect(upgraded.Resources.InstanceProfile.Type).toBe('AWS::IAM::InstanceProfile');
   });
 });
 

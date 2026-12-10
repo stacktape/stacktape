@@ -1,0 +1,91 @@
+# Fixture for `scripts/real-aws/spend-protection-canary.ts`, stage `bb`: the same as `stacktape.yml`, but each worker
+# also has an HTTP route, so spend protection never stops it without a person. `worker2` is a second worker whose
+# proposal a redeploy makes void.
+#
+# The canary copies this folder and sets the owner tag. It sends the queue a bounded burst of independent messages: the
+# worker never sends a message itself, so AWS's recursion detection plays no part. A changed RELEASE of `report` is a
+# deploy that does not touch the worker.
+stackConfig:
+  stageType: non-production
+  tags:
+    - name: stacktape-canary-owner
+      value: local
+    - name: owner
+      value: cost-features
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 0.05
+
+resources:
+  jobs:
+    type: sqs-queue
+    properties:
+      visibilityTimeoutSeconds: 60
+
+  jobs2:
+    type: sqs-queue
+    properties:
+      visibilityTimeoutSeconds: 60
+
+  api:
+    type: http-api-gateway
+
+  worker2:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/worker.mjs
+      memory: 1024
+      timeout: 30
+      events:
+        - type: sqs
+          properties:
+            sqsQueueName: jobs2
+            batchSize: 1
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: api
+            method: POST
+            path: /jobs2
+
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/worker.mjs
+      memory: 1024
+      timeout: 30
+      events:
+        - type: sqs
+          properties:
+            sqsQueueName: jobs
+            batchSize: 1
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: api
+            method: POST
+            path: /jobs
+
+  report:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/report.mjs
+      memory: 128
+      timeout: 10
+      environment:
+        - name: RELEASE
+          value: '1'
+      events:
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: api
+            method: GET
+            path: /report

@@ -1,0 +1,655 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import CommandField from '../../../brand/CommandField.astro';
+import { COMMANDS } from '../../../brand/install-commands';
+import '../../start-command.css';
+import { AGENT_MARKS } from './agent-marks';
+import { WayTabs } from './WayTabs';
+
+/*
+ * Hero direction "label": the logo's tape at the logo's own scale and in the logo's own role. In the logo a white word
+ * stands beside a word printed on a small piece of teal tape. Here every piece of tape is such a label, stuck by hand
+ * on the thing it names:
+ *
+ * - two teal labels on the headline say who the white words are for, one laid over the other (a stack of tape);
+ * - grey label tape marks the command's selected runner and the "Open source" fact.
+ *
+ * Teal tape names a thing, grey tape marks a state, and no piece is larger than the words printed on it. The logo and
+ * the headline's two labels are the only teal tape: the start card carries none, and its two ways to start are the
+ * site's ordinary tabs.
+ */
+---
+
+<section class="lb home-command" aria-labelledby="lb-title">
+  <div class="lb__frame">
+    <div class="lb__grid">
+      <div class="lb__words">
+        <h1 id="lb-title" class="lb__title">
+          <span class="lb__line">The best way</span>
+          <span class="lb__line">to use AWS</span>
+          <span class="lb__stack">
+            <span class="lb__tape lb__tape--first">for startups</span>
+            <span class="lb__tape lb__tape--second">and small teams.</span>
+          </span>
+        </h1>
+        <p class="lb__lead">
+          AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
+        </p>
+        <p class="lb__open">
+          <span class="lb__fact">Open source</span>
+          <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+          <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
+        </p>
+      </div>
+      <section class="lb__card" id="install" aria-labelledby="lb-start">
+        <h2 id="lb-start" class="sr-only">Get started</h2>
+        <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
+        <div class="lb__head">
+          <WayTabs client:load />
+        </div>
+        <div class="lb__panels">
+          <div
+            class="lb__panel"
+            id="lb-way-local"
+            data-panel="local"
+            role="tabpanel"
+            aria-labelledby="lb-ways-tab-local"
+          >
+            <p class="lb__text">
+              Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing
+              deploys yet.
+            </p>
+            <div class="lb__command">
+              <div class="home-wide">
+                <CommandBox client:media="(width > 40rem)" preselect={false} />
+              </div>
+              <div class="home-phone" data-phone-install>
+                <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
+              </div>
+            </div>
+            <p class="lb__agent">
+              <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
+                <span data-agent-label="idle">or <u>copy a setup prompt for your coding agent</u></span>
+                <span data-agent-label="copied" aria-hidden="true">Copied</span>
+                <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
+              </button>
+              <span class="lb__marks">
+                {
+                  AGENT_MARKS.map((mark) => (
+                    <svg viewBox="0 0 24 24" role="img" aria-label={mark.name} style={`--lb-mark: ${mark.size}`}>
+                      <title>{mark.name}</title>
+                      <path d={mark.path} />
+                    </svg>
+                  ))
+                }
+              </span>
+              <span class="sr-only" aria-live="polite"></span>
+            </p>
+            <p class="lb__note">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"></path>
+              </svg>
+              No sign-up or AWS keys required.
+            </p>
+          </div>
+          <div
+            class="lb__panel"
+            id="lb-way-web"
+            data-panel="web"
+            role="tabpanel"
+            aria-labelledby="lb-ways-tab-web"
+            inert
+          >
+            <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
+            <a class="lb__signup" href="https://console.stacktape.com">Sign up</a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<script>
+  import './get-started';
+  import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
+  for (const button of document.querySelectorAll<HTMLElement>('.lb [data-agent-prompt]')) {
+    const status = button.parentElement?.querySelector('[aria-live]');
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(AGENT_SETUP_PROMPT).then(
+        () => true,
+        () => false
+      );
+      button.dataset.state = copied ? 'copied' : 'failed';
+      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800);
+    });
+  }
+</script>
+
+<style>
+  /* The hero's text face and the command's face. The headline and every label keep the logo's Montserrat. */
+  @font-face {
+    font-family: 'Label Geist';
+    src: url('./fonts/geist-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: 'Label Geist Mono';
+    src: url('./fonts/geist-mono-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  .lb {
+    --lb-gutter: var(--site-gutter, var(--brand-space-5));
+    --lb-font: 'Label Geist', var(--brand-font-body);
+    --lb-mono: 'Label Geist Mono', var(--brand-font-mono);
+    --lb-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+    --lb-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+    --lb-line: rgb(255 255 255 / 8%);
+    /* What a stuck label does to the surface under it: a hard line of contact, then a short soft shadow. */
+    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 50%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 30%));
+    display: grid;
+    align-content: center;
+    min-block-size: min(74svh, 50rem);
+    border-block-end: 1px solid var(--lb-line);
+    /* A page one step darker than the rest of the site, with the faintest light behind the start card. */
+    background:
+      radial-gradient(ellipse 48rem 32rem at calc(50% + 24rem) 46%, rgb(56 82 80 / 46%), transparent 72%),
+      linear-gradient(180deg, #0f1414, #0c1010);
+    font-family: var(--lb-font);
+  }
+
+  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Get started". */
+  .lb__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--lb-gutter));
+    margin-inline: auto;
+    padding-block: clamp(3.5rem, 7vw, 5.5rem);
+  }
+
+  .lb__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(36rem, 42cqi);
+    column-gap: clamp(3rem, 6cqi, 6rem);
+    align-items: center;
+  }
+
+  /* The logo's white word: its typeface, weight and tight setting, at the size of the page. */
+  .lb__title {
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 clamp(2.75rem, 5.2cqi, 4.5rem) / 1.02 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+  }
+
+  .lb__line {
+    display: block;
+    white-space: nowrap;
+  }
+
+  /*
+   * The logo's label: who the white words are for, on two pieces of the logo's tape. Each piece is as large as its
+   * words and no larger, stuck a degree or two off level, the second over the lower edge of the first.
+   */
+  .lb__stack {
+    display: grid;
+    justify-items: start;
+    margin-block-start: 0.54em;
+    font-size: 0.54em;
+    letter-spacing: -0.035em;
+  }
+
+  .lb__tape,
+  .lb__fact {
+    --lb-tooth: 0.17em;
+    position: relative;
+    isolation: isolate;
+    filter: var(--lb-stuck);
+  }
+
+  /* One piece of the logo's tape: flat teal, a one-pixel light upper edge, four small teeth on each short end. */
+  .lb__tape::before,
+  .lb__fact::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: '';
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    clip-path: polygon(
+      var(--lb-tooth) 0,
+      calc(100% - var(--lb-tooth)) 0,
+      100% 12.5%,
+      calc(100% - var(--lb-tooth)) 25%,
+      100% 37.5%,
+      calc(100% - var(--lb-tooth)) 50%,
+      100% 62.5%,
+      calc(100% - var(--lb-tooth)) 75%,
+      100% 87.5%,
+      calc(100% - var(--lb-tooth)) 100%,
+      var(--lb-tooth) 100%,
+      0 87.5%,
+      var(--lb-tooth) 75%,
+      0 62.5%,
+      var(--lb-tooth) 50%,
+      0 37.5%,
+      var(--lb-tooth) 25%,
+      0 12.5%
+    );
+  }
+
+  .lb__tape {
+    display: block;
+    padding: 0.17em 0.52em 0.24em;
+    color: var(--brand-on-teal);
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  .lb__tape--first {
+    margin-inline-start: -0.1em;
+    rotate: -2deg;
+    transform-origin: 0 50%;
+  }
+
+  .lb__tape--second {
+    margin: -0.1em 0 0 0.9em;
+    rotate: -0.7deg;
+    transform-origin: 0 50%;
+  }
+
+  .lb__lead {
+    max-inline-size: 31em;
+    margin: clamp(1.75rem, 3cqi, 2.75rem) 0 0;
+    color: var(--lb-soft);
+    font-size: clamp(1.0625rem, 1.5cqi, 1.3125rem);
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+
+  .lb__lead span {
+    color: var(--brand-text);
+  }
+
+  /* "Open source" on the grey label tape, then one line. */
+  .lb__open {
+    margin: clamp(1.5rem, 2.4cqi, 2.25rem) 0 0;
+    color: var(--lb-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+
+  .lb__fact {
+    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 45%));
+    display: inline-block;
+    margin-inline-end: 0.6em;
+    padding: 0.18em 0.75em 0.22em;
+    color: var(--brand-text);
+    font: 600 0.8125rem / 1.35 var(--brand-font-heading);
+  }
+
+  .lb__fact::before {
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+  }
+
+  /*
+   * The start card: a dark panel a step above the page, lit along its upper edge. It is the header's "Get started"
+   * target.
+   */
+  .lb__card {
+    --lb-pad: clamp(1.5rem, 2.5cqi, 2.25rem);
+    position: relative;
+    scroll-margin-block-start: var(--brand-space-4);
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: linear-gradient(180deg, #1c2222, #171c1c);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%),
+      0 32px 64px -24px rgb(0 0 0 / 70%);
+  }
+
+  /*
+   * The two ways to start are the site's ordinary tabs, the ones the command's package managers use: quiet words at the
+   * top of the card, the selected one on the grey piece. The hairline under them separates the choice from its pane.
+   */
+  .lb__head {
+    display: flex;
+    padding: 0.875rem var(--lb-pad);
+    border-block-end: 1px solid var(--lb-line);
+  }
+
+  .lb__head :global(.stp-ui-tabs) {
+    --stp-tab-height: 1.875rem;
+    --stp-tab-padding-x: 0.875rem;
+    --stp-tab-font-size: 0.875rem;
+    --stp-tab-text: var(--lb-soft);
+    --stp-tab-text-active: var(--brand-text);
+  }
+
+  /* A finger needs a little more height than a mouse, as on the command's own tabs. */
+  @media (pointer: coarse) {
+    .lb__head :global(.stp-ui-tabs) {
+      --stp-tab-height: 2.125rem;
+    }
+  }
+
+  /* Both panels share one cell, so the card keeps its height and nothing moves when the way changes. */
+  .lb__panels {
+    display: grid;
+    padding: calc(var(--lb-pad) - 0.375rem) var(--lb-pad) 0;
+  }
+
+  .lb__panel {
+    grid-area: 1 / 1;
+    min-inline-size: 0;
+  }
+
+  /* The other way's panel keeps its room but cannot be seen, focused or read out. */
+  .lb__panel[inert] {
+    visibility: hidden;
+  }
+
+  .lb__text {
+    margin: 0;
+    color: var(--lb-soft);
+    font-size: 1.0625rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .lb__command {
+    margin-block-start: 1.25rem;
+  }
+
+  /*
+   * The agent line: the quietest words in the card, set at the right under Copy, so it reads as "Copy, or copy a
+   * prompt". Its three labels share one cell, so "Copied" takes the line's place without moving anything.
+   */
+  .lb__agent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    column-gap: 0.75em;
+    margin: 0.375rem 0 0;
+    color: var(--lb-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .lb__agent button {
+    display: inline-grid;
+    justify-items: end;
+    padding: 0.35em 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .lb__agent [data-agent-label] {
+    grid-area: 1 / 1;
+  }
+
+  .lb__agent u {
+    text-decoration-color: rgb(255 255 255 / 24%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.28em;
+  }
+
+  .lb__agent button:hover {
+    color: var(--brand-text);
+  }
+
+  .lb__agent button:hover u {
+    text-decoration-color: currentcolor;
+  }
+
+  .lb__agent button:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  .lb__agent button[data-state] {
+    color: var(--brand-text);
+  }
+
+  .lb__agent button:not([data-state]) [data-agent-label]:not([data-agent-label='idle']),
+  .lb__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
+  .lb__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
+    visibility: hidden;
+  }
+
+  /*
+   * Whose agents the prompt is for: four marks at the height of the line's letters, in the line's own grey and a step
+   * quieter. They explain the line and are not controls.
+   */
+  .lb__marks {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    opacity: 0.8;
+  }
+
+  .lb__marks svg {
+    flex: none;
+    block-size: calc(var(--lb-mark) * 1em);
+    inline-size: auto;
+    fill: currentcolor;
+  }
+
+  /* Copying needs scripting; without it the line keeps its room and shows nothing. */
+  @media (scripting: none) {
+    .lb__agent {
+      visibility: hidden;
+    }
+  }
+
+  /* The reassurance closes the card, under a hairline that runs from edge to edge. */
+  .lb__note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.875rem calc(-1 * var(--lb-pad)) 0;
+    padding: 0.9375rem var(--lb-pad) 1rem;
+    border-block-start: 1px solid var(--lb-line);
+    color: var(--lb-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .lb__note svg {
+    flex: none;
+    color: var(--brand-teal);
+  }
+
+  /*
+   * The web way has two things to show, so they stand together in the middle of the room the wizard's panel takes:
+   * the card keeps its size and no hole is left under the button.
+   */
+  .lb__panel[data-panel='web'] {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    row-gap: 1.5rem;
+    padding-block-end: calc(var(--lb-pad) - 0.375rem);
+  }
+
+  /* "Sign up" is the web way's one teal control, as Copy is the command's. */
+  .lb__signup {
+    display: inline-flex;
+    align-items: center;
+    block-size: var(--lb-control);
+    padding-inline: 1.5rem;
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    color: var(--brand-on-teal);
+    font: 600 1rem / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .lb__signup:hover {
+    box-shadow: var(--brand-edge-primary), var(--brand-control-hover);
+  }
+
+  .lb__signup:active {
+    box-shadow: var(--brand-edge-primary), var(--brand-control-active);
+  }
+
+  .lb__signup:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* The command: the home page's start command (`../../start-command.css`) with the teal Copy at its end. */
+  .lb {
+    --home-command-quiet: var(--lb-quiet);
+    --home-command-mono: var(--lb-mono);
+    --home-command-size: clamp(0.9375rem, 3.57cqi, 1.125rem);
+    --home-command-copy-padding: clamp(0.875rem, 4.4cqi, 1.375rem);
+    --home-command-copy-size: 1rem;
+  }
+
+  .lb__card {
+    --lb-control: 3.5rem;
+    --home-command-control: var(--lb-control);
+  }
+
+  /* One column: the words, then the card under them, no wider than it is beside the headline. */
+  @media (max-width: 64rem) {
+    .lb {
+      min-block-size: 0;
+      background:
+        radial-gradient(ellipse 40rem 26rem at 30% 80%, rgb(54 72 72 / 30%), transparent 70%),
+        linear-gradient(180deg, #0f1414, #0c1010);
+    }
+
+    .lb__frame {
+      padding-block: var(--brand-space-7) var(--brand-space-8);
+    }
+
+    .lb__grid {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--brand-space-7);
+    }
+
+    .lb__title {
+      font-size: clamp(2.75rem, 8.5cqi, 4.5rem);
+    }
+
+    .lb__card {
+      --lb-pad: 2rem;
+      max-inline-size: 36rem;
+    }
+  }
+
+  /* A phone: the card spans the screen's frame and the command is on the first screen. */
+  @media (max-width: 40rem) {
+    .lb__frame {
+      padding-block: var(--brand-space-5) var(--brand-space-7);
+    }
+
+    .lb__grid {
+      row-gap: 1.75rem;
+    }
+
+    .lb__title {
+      font-size: min(3.25rem, 12cqi);
+    }
+
+    .lb__stack {
+      margin-block-start: 0.44em;
+      font-size: 0.6em;
+    }
+
+    .lb__tape--second {
+      margin-inline-start: 0.7em;
+    }
+
+    .lb__lead {
+      margin-block-start: 1.125rem;
+      font-size: 1rem;
+    }
+
+    .lb__open {
+      margin-block-start: 0.875rem;
+      font-size: 0.8125rem;
+    }
+
+    /* The label and its line do not fit one row of a phone, so the label stands above the line. */
+    .lb__fact {
+      display: block;
+      inline-size: fit-content;
+      margin-block-end: 0.375rem;
+      font-size: 0.75rem;
+    }
+
+    .lb__card {
+      --lb-pad: 1rem;
+      --lb-control: 2.75rem;
+    }
+
+    .lb :global(.brand-command) {
+      gap: 0;
+    }
+
+    .lb__head {
+      padding-block: 0.625rem;
+    }
+
+    .lb__panels {
+      padding-block-start: 0.75rem;
+    }
+
+    .lb__text {
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+
+    .lb__command {
+      margin-block-start: 0.75rem;
+    }
+
+    .lb__agent {
+      font-size: 0.78rem;
+    }
+
+    .lb__note {
+      margin-block-start: 0.5rem;
+      padding-block: 0.75rem 0.8125rem;
+      font-size: 0.8125rem;
+    }
+
+    .lb__panel[data-panel='web'] {
+      row-gap: 1rem;
+      padding-block-end: 1rem;
+    }
+
+    .lb__signup {
+      font-size: 0.9375rem;
+    }
+
+  }
+
+  /* 320px: Copy without its icon, so the whole command shows. */
+  @media (max-width: 22rem) {
+    .lb :global(.brand-command__icon) {
+      display: none;
+    }
+  }
+</style>

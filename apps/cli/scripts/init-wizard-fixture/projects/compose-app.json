@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 1,
+  "workspaceGlobs": [],
+  "services": [
+    {
+      "name": "web",
+      "path": "web",
+      "language": "javascript",
+      "framework": "express",
+      "exposesHttp": true,
+      "port": 3000,
+      "longLivedConnections": "none",
+      "executionModel": "long-running",
+      "startCommand": "npm run start",
+      "containerEntrypoint": "web/src/server.js",
+      "functionTriggers": [],
+      "dockerfile": "web/Dockerfile",
+      "environmentVariables": [
+        {
+          "name": "DATABASE_URL",
+          "role": "infra-dependency",
+          "dependencyName": "mainDatabase",
+          "required": true,
+          "evidence": [
+            {
+              "file": "docker-compose.yml",
+              "line": 7,
+              "quote": "DATABASE_URL:"
+            },
+            {
+              "file": "web/package.json",
+              "line": 6,
+              "quote": "\"pg\""
+            },
+            {
+              "file": "worker/package.json",
+              "line": 6,
+              "quote": "\"pg\""
+            },
+            {
+              "file": "docker-compose.yml",
+              "line": 23,
+              "quote": "image: postgres:17-alpine"
+            },
+            {
+              "file": ".env.example",
+              "line": 1,
+              "quote": "DATABASE_URL="
+            }
+          ]
+        },
+        {
+          "name": "REDIS_URL",
+          "role": "infra-dependency",
+          "dependencyName": "cache",
+          "required": true,
+          "evidence": [
+            {
+              "file": "docker-compose.yml",
+              "line": 8,
+              "quote": "REDIS_URL:"
+            },
+            {
+              "file": "web/package.json",
+              "line": 6,
+              "quote": "\"ioredis\""
+            },
+            {
+              "file": "worker/package.json",
+              "line": 6,
+              "quote": "\"ioredis\""
+            },
+            {
+              "file": "docker-compose.yml",
+              "line": 32,
+              "quote": "image: redis:7.4-alpine"
+            },
+            {
+              "file": ".env.example",
+              "line": 2,
+              "quote": "REDIS_URL="
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "field": "startCommand",
+          "file": "web/package.json",
+          "line": 5,
+          "quote": "\"start\":"
+        },
+        {
+          "file": "web/package.json",
+          "line": 6,
+          "quote": "\"express\""
+        },
+        {
+          "field": "containerEntrypoint",
+          "file": "web/src/server.js",
+          "line": 25,
+          "quote": "app.listen(port, () => console.log(`web listening on ${port}`));"
+        },
+        {
+          "field": "port",
+          "file": "web/src/server.js",
+          "line": 24,
+          "quote": "const port = Number(process.env.PORT ?? 3000);"
+        },
+        {
+          "field": "dockerfile",
+          "file": "web/Dockerfile",
+          "line": 1,
+          "quote": "FROM node:24-alpine"
+        },
+        {
+          "field": "port",
+          "file": "web/Dockerfile",
+          "line": 6,
+          "quote": "EXPOSE 3000"
+        }
+      ],
+      "source": "probe"
+    },
+    {
+      "name": "worker",
+      "path": "worker",
+      "processType": "worker",
+      "language": "javascript",
+      "exposesHttp": false,
+      "longLivedConnections": "none",
+      "executionModel": "long-running",
+      "startCommand": "npm run start",
+      "containerEntrypoint": "worker/src/worker.js",
+      "functionTriggers": [],
+      "dockerfile": "worker/Dockerfile",
+      "environmentVariables": [
+        {
+          "name": "DATABASE_URL",
+          "role": "infra-dependency",
+          "dependencyName": "mainDatabase",
+          "required": true,
+          "evidence": [
+            {
+              "file": "docker-compose.yml",
+              "line": 7,
+              "quote": "DATABASE_URL:"
+            },
+            {
+              "file": "web/package.json",
+              "line": 6,
+              "quote": "\"pg\""
+            },
+            {
+              "file": "worker/package.json",
+              "line": 6,
+              "quote": "\"pg\""
+            },
+            {
+              "file": "docker-compose.yml",
+              "line": 23,
+              "quote": "image: postgres:17-alpine"
+            },
+            {
+              "file": ".env.example",
+              "line": 1,
+              "quote": "DATABASE_URL="
+            }
+          ]
+        },
+        {
+          "name": "REDIS_URL",
+          "role": "infra-dependency",
+          "dependencyName": "cache",
+          "required": true,
+          "evidence": [
+            {
+              "file": "docker-compose.yml",
+              "line": 8,
+              "quote": "REDIS_URL:"
+            },
+            {
+              "file": "web/package.json",
+              "line": 6,
+              "quote": "\"ioredis\""
+            },
+            {
+              "file": "worker/package.json",
+              "line": 6,
+              "quote": "\"ioredis\""
+            },
+            {
+              "file": "docker-compose.yml",
+              "line": 32,
+              "quote": "image: redis:7.4-alpine"
+            },
+            {
+              "file": ".env.example",
+              "line": 2,
+              "quote": "REDIS_URL="
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "field": "containerEntrypoint",
+          "file": "worker/src/worker.js",
+          "line": 8,
+          "quote": "new Worker("
+        },
+        {
+          "field": "startCommand",
+          "file": "worker/package.json",
+          "line": 5,
+          "quote": "\"start\":"
+        },
+        {
+          "field": "dockerfile",
+          "file": "worker/Dockerfile",
+          "line": 1,
+          "quote": "FROM node:24-alpine"
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 13,
+          "quote": "worker:"
+        }
+      ],
+      "source": "probe"
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "mainDatabase",
+      "kind": "postgres",
+      "engineVersion": "17",
+      "extensions": [],
+      "consumedBy": ["web", "worker"],
+      "addressedBy": ["DATABASE_URL"],
+      "evidence": [
+        {
+          "file": "web/package.json",
+          "line": 6,
+          "quote": "\"pg\""
+        },
+        {
+          "file": "worker/package.json",
+          "line": 6,
+          "quote": "\"pg\""
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 23,
+          "quote": "image: postgres:17-alpine"
+        },
+        {
+          "file": ".env.example",
+          "line": 1,
+          "quote": "DATABASE_URL="
+        }
+      ],
+      "source": "probe"
+    },
+    {
+      "name": "cache",
+      "kind": "redis",
+      "engineVersion": "7.4",
+      "extensions": [],
+      "consumedBy": ["web", "worker"],
+      "addressedBy": ["REDIS_URL"],
+      "evidence": [
+        {
+          "file": "web/package.json",
+          "line": 6,
+          "quote": "\"ioredis\""
+        },
+        {
+          "file": "web/package.json",
+          "line": 6,
+          "quote": "\"bullmq\""
+        },
+        {
+          "file": "worker/package.json",
+          "line": 6,
+          "quote": "\"ioredis\""
+        },
+        {
+          "file": "worker/package.json",
+          "line": 6,
+          "quote": "\"bullmq\""
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 32,
+          "quote": "image: redis:7.4-alpine"
+        },
+        {
+          "file": ".env.example",
+          "line": 2,
+          "quote": "REDIS_URL="
+        }
+      ],
+      "source": "probe"
+    }
+  ],
+  "existingDeployments": [],
+  "migrations": [],
+  "localScripts": [],
+  "handlerFindings": [],
+  "nonServiceListeners": [],
+  "importGaps": [],
+  "uncertainties": [
+    {
+      "id": "dockerfile-ownership:web",
+      "blocksDeploy": false,
+      "evidence": [
+        {
+          "file": "web/Dockerfile",
+          "line": 1,
+          "quote": "FROM node:24-alpine"
+        }
+      ],
+      "source": "probe",
+      "kind": "dockerfile-ownership",
+      "serviceName": "web",
+      "dockerfilePath": "web/Dockerfile",
+      "recommended": "stacktape-packaging"
+    },
+    {
+      "id": "dockerfile-ownership:worker",
+      "blocksDeploy": false,
+      "evidence": [
+        {
+          "file": "worker/Dockerfile",
+          "line": 1,
+          "quote": "FROM node:24-alpine"
+        }
+      ],
+      "source": "probe",
+      "kind": "dockerfile-ownership",
+      "serviceName": "worker",
+      "dockerfilePath": "worker/Dockerfile",
+      "recommended": "stacktape-packaging"
+    }
+  ],
+  "notes": []
+}

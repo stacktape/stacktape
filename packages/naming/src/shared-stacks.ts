@@ -96,3 +96,37 @@ export const getSharedNetworkExportName = (
     | 'no-access-security-group-id'
     | 'nat'
 ) => (output === 'nat' ? `${getSharedNatStackName()}-id` : `${getSharedNetworkStackName()}-${output}`);
+
+/** The name every public tunnel endpoint's stack starts with: `stacktape tunnel list` finds them by it. */
+export const TUNNEL_STACK_NAME_PREFIX = 'stacktape-tunnel-';
+
+/**
+ * The stack of one public tunnel endpoint (`stacktape tunnel`): one per tunnel name in an account and region. The name
+ * is already sanitized (lowercase letters, digits and hyphens, at most 40 characters).
+ */
+export const getTunnelStackName = (tunnelName: string) => `${TUNNEL_STACK_NAME_PREFIX}${tunnelName}`;
+
+/**
+ * The ingress function of a tunnel endpoint. Its function URL is the tunnel's public address, which lasts as long as
+ * the function does: this name must never change for an existing endpoint.
+ */
+export const getTunnelFunctionName = (tunnelName: string) => `${TUNNEL_STACK_NAME_PREFIX}${tunnelName}`;
+
+/**
+ * The tunnel gateway of a dev network: the CloudFront VPC origin of its box, the gateway's source parameter and the
+ * offline page that `--websockets` tunnels share. It is created by the first such tunnel of the network and deleted
+ * with the network.
+ */
+export const getDevNetworkGatewayStackName = (networkStackName: string) => `${networkStackName}-gateway`;
+
+/** The tunnel gateway of a dev network's box, which the gateway stack keeps here. The box installs it when it starts. */
+export const getDevNetworkGatewayParameterName = (networkStackName: string) =>
+  `/stacktape/dev-network/${networkStackName}/gateway`;
+
+/** The key that signs the tickets of `--websockets` tunnels: a SecureString only the CLI and the box read. */
+export const getDevNetworkGatewayKeyParameterName = (networkStackName: string) =>
+  `/stacktape/dev-network/${networkStackName}/gateway-key`;
+
+/** The function that serves the offline page of `--websockets` tunnels while their dev box is stopped. */
+export const getDevNetworkGatewayOfflineFunctionName = (networkStackName: string) =>
+  `${networkStackName}-tunnel-offline`;

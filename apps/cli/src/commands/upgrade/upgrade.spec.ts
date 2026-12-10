@@ -3,8 +3,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CliError } from '@utils/errors';
-import { getLatestStacktapeRelease, isNewerStacktapeVersion } from '@utils/versioning';
-import { getInstallerUrl, getUpgradeCommand, runNativeInstaller } from './utils';
+import { getLatestStacktapeRelease, isNewerStacktapeVersion, toPythonPackageVersion } from '@utils/versioning';
+import { localStatePaths } from 'src/config/local-state-paths';
+import { detectInstallationType, getInstallerUrl, getUpgradeCommand, runNativeInstaller } from './utils';
 
 const originalFetch = globalThis.fetch;
 const temporaryDirectories: string[] = [];
@@ -80,6 +81,23 @@ describe('stacktape upgrade', () => {
     expect(getUpgradeCommand({ installationType: 'package-local', packageManager: 'pnpm' }, target)).toBe(
       'pnpm add stacktape@4.0.0-preview.11'
     );
+    expect(getUpgradeCommand({ installationType: 'python-package' }, target)).toBe('uvx stacktape@4.0.0rc11');
+    expect(getUpgradeCommand({ installationType: 'python-package' }, { ...target, version: '4.1.0' })).toBe(
+      'uvx stacktape@4.1.0'
+    );
+    expect(() => toPythonPackageVersion('4.0.0-beta.1')).toThrow('has no Python package version');
+  });
+
+  test('recognizes a release that the PyPI package launcher unpacked', async () => {
+    const originalScriptPath = process.argv[1];
+    try {
+      process.argv[1] = join(localStatePaths.pythonPackageReleasesDirectory(), '4.0.1', 'stacktape');
+      expect(await detectInstallationType()).toEqual({ installationType: 'python-package' });
+      process.argv[1] = join(localStatePaths.nativeInstallBinDirectory(), 'stacktape');
+      expect(await detectInstallationType()).toEqual({ installationType: 'native' });
+    } finally {
+      process.argv[1] = originalScriptPath;
+    }
   });
 
   test.skipIf(process.platform === 'win32')('runs the downloaded installer as a file with the version', async () => {

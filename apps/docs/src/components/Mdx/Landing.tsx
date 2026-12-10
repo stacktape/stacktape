@@ -384,7 +384,7 @@ const DEFAULT_PLANS: Plan[] = [
   {
     name: 'Stacktape Console',
     price: 'Free to start',
-    tagline: 'Free up to $200 a month of AWS spend, then 19–25% of it',
+    tagline: 'Free up to $200 a month of AWS spend, then 19–29% of it',
     features: [
       'Deploy history and costs for every stage',
       'Alerts, incidents, error tracking and uptime checks',

@@ -19,6 +19,7 @@ const SSR_WEB_TYPES = [
  */
 const APPEARANCE: Record<string, Appearance> = {
   function: { shape: 'function', glyph: 'lambda' },
+  'durable-workflow': { shape: 'function', glyph: 'flow' },
   'deployment-script': { shape: 'function', glyph: 'lambda' },
   'custom-resource-definition': { shape: 'function', glyph: 'lambda' },
   'edge-lambda-function': { shape: 'function', glyph: 'lambda' },

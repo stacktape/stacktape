@@ -70,6 +70,44 @@ pnpm test:aws --aws-scenario=lambda-alias-configuration-update
 The project name defaults to a new `v4aliascanary-` name and the region to `eu-west-1`. If cleanup does not finish, the
 canary prints one exact `--cleanup-only` command for the same run.
 
+## Durable workflows canary
+
+`test:real-aws-durable-workflows-canary` (scenario `durable-workflows`) writes a YAML project with one
+`durable-workflow` (its handler uses `@aws/durable-execution-sdk-js`, installed with npm) into a temporary folder and
+drives it with the source CLI. The CLI runs without a Stacktape account: it gets an empty temporary home, so no stored
+login applies, and AWS credentials come from the profile. The scenario:
+
+1. deploys, and requires `DurableConfig` on the function and a `stp-live` version described as this deploy;
+2. starts a run that holds at a callback, changes only the handler code and deploys again. The deploy must take the fast
+   path and publish a version described as the second deploy. The run must still be held once the alias serves the new
+   version; then the canary releases it;
+3. requires a new run to use the new code and the held run to finish both of its steps on the old version;
+4. deploys through CloudFormation right after the fast deploy (`--fullDeploy`) and requires a new run to use the current
+   code;
+5. fails a run and requires four things: the service Lambda's minute check counts it (`Stacktape/DurableWorkflows`
+   `FailedRuns`) as one datapoint of 1 at the minute the run ended, the built-in failed-runs alarm goes to ALARM, and
+   the alarm's expression still counts the run when AWS's `DurableExecutionFailed` metric is replaced by one without
+   data (AWS does not emit it for every failed run). The report records whether AWS's metric arrived and the service
+   Lambda's billed durations;
+6. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
+7. deletes the stack and verifies that the stack, the deployment bucket and image repository, the function (Lambda
+   deletes a durable function asynchronously) and log group are gone. The CLI creates the bucket and repository outside
+   CloudFormation; the canary records their names before the first deploy, and when `stacktape delete` fails it deletes
+   the stack directly and then them, after checking their owner tag.
+
+It uses the alias canary's guardrails with the `STP_AWS_DW_CANARY_` prefix and an `stp-dw-` project name tagged
+`owner=durable-workflows`. A run takes about 10 minutes; most of it is the deploys and the alarm.
+
+```sh
+export STP_AWS_DW_CANARY_DEPLOY=1
+export STP_AWS_DW_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DW_CANARY_PROFILE='<profile>'
+export STP_AWS_DW_CANARY_OWNER="local-dw-$(date -u +%s)"
+export STP_AWS_DW_CANARY_STATE_FILE="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.json"
+export STP_AWS_DW_CANARY_REPORT="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=durable-workflows
+```
+
 ## NAT instance canaries
 
 Two runners for `stackConfig.nat` on `_test-stacks/nat-instance` (one VPC function that returns the public IP its
@@ -172,6 +210,51 @@ export STP_AWS_RELEASE_CANARY_STATE_FILE="$(pwd)/.stacktape-release-canary-${STP
 export STP_AWS_RELEASE_CANARY_REPORT="$(pwd)/.stacktape-release-canary-${STP_AWS_RELEASE_CANARY_OWNER}.report.json"
 pnpm test:aws --aws-scenario=release-command-serving
 ```
+
+## Database resize canary
+
+`test:real-aws-database-resize-canary` (scenario `database-resize-short-pause`) creates one disposable stack per
+variant, each with one `relational-database`, through the source CLI without a Stacktape account: Aurora PostgreSQL
+(fixed size to Serverless v2 and back), Aurora MySQL with a writer and a reader (both to a larger size), RDS PostgreSQL
+single-AZ, Multi-AZ and with a read replica, and RDS MySQL. The variants run in parallel, on the smallest instance
+classes. For each variant it:
+
+1. deploys the database and starts a probe (`database-write-probe.ts`) that writes a row every 200 ms through the public
+   endpoint, reachable only from this machine's IP address;
+2. changes the size in the config and runs `stacktape deploy --databaseResize short-pause`. The CLI is killed right
+   after chosen steps and started again, alternating between `deploy` and `database resize`, so across the variants
+   every step is interrupted at least once;
+3. requires one healthy writer on the new size, at least as many rows as acknowledged writes, a longest write pause
+   under 30 s on Aurora (recorded for RDS), deletion protection and tags on the result, no drift of the database's
+   CloudFormation resources, and a following deploy that does not touch the database;
+4. on RDS, requires the previous instance kept and recorded with a restore window that starts before the resize, deletes
+   it with `database resize --finish` and requires its automated backups retained. One variant restores those backups to
+   a time before the switch and reads the probe's rows; the Multi-AZ variant leaves the previous instance for
+   `stacktape delete` to remove;
+5. deletes each stack and verifies that no instance, cluster, snapshot, retained backup, Blue/Green deployment,
+   deployment bucket or image repository of the run is left.
+
+Every 20 seconds it also writes what AWS reports for the run's databases to `<state file>.d/<variant>-aws.jsonl`; the
+recorded responses under `src/domain/database-resize/recorded` come from there. The same folder has each variant's CLI
+output and probe logs. A full run takes about 1.5 hours and costs a few dollars. `STP_AWS_DBRESIZE_CANARY_ONLY` selects
+a comma-separated subset of `aurora-postgres`, `aurora-mysql`, `rds-postgres`, `rds-postgres-multi-az`,
+`rds-postgres-replica` and `rds-mysql`.
+
+It checks the expected account and takes the profile from the environment like the alias canary, and it has no
+disposable-account confirmation: run it only where the owner has authorized unique disposable stacks.
+
+```sh
+export STP_AWS_DBRESIZE_CANARY_DEPLOY=1
+export STP_AWS_DBRESIZE_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DBRESIZE_CANARY_PROFILE='<profile>'
+export STP_AWS_DBRESIZE_CANARY_OWNER="local-dbresize-$(date -u +%s)"
+export STP_AWS_DBRESIZE_CANARY_STATE_FILE="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.json"
+export STP_AWS_DBRESIZE_CANARY_REPORT="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=database-resize-short-pause
+```
+
+The state file holds the generated database passwords of the run, with file mode 0600; delete it once cleanup is
+verified. If cleanup does not finish, the canary prints one exact `--cleanup-only` command.
 
 ## Dev-mode canary
 
@@ -315,6 +398,360 @@ export STP_AWS_BATCH_CANARY_PROFILE='<profile>'
 export STP_AWS_BATCH_CANARY_OWNER="local-batch-$(date -u +%s)"
 export STP_AWS_BATCH_CANARY_STATE_FILE="$(pwd)/.stacktape-batch-canary-${STP_AWS_BATCH_CANARY_OWNER}.json"
 pnpm test:aws --aws-scenario=batch-job-sqs-run
+```
+
+## Tunnel canary
+
+`test:real-aws-tunnel-canary` (scenario `tunnel-public-endpoint`) runs `stacktape tunnel` from source without a
+Stacktape account (an empty home, credentials from the profile) against a local server. It measures the time to create
+the endpoint and to connect again, the latency of a trivial handler (p50, p95) and of the offline page, a 5 MB response
+(random and compressible), server-sent events that must arrive one by one, and 100 concurrent requests. It checks that a
+second session is refused, `--take-over` stops the first one, Ctrl+C takes the tunnel offline at once, a killed session
+goes offline when its lease ends, the password from `STACKTAPE_TUNNEL_PASSWORD` is required, and an endpoint with an
+older contract version and ingress is updated in place with the same URL. It reads the CloudWatch metrics of 1,000
+requests and prices them per million requests. Cleanup runs `stacktape tunnel delete` and verifies that the stack,
+function, log group, queue and table are gone. A run takes about 15 minutes and costs well under a cent.
+
+```sh
+export STP_AWS_TUNNEL_CANARY_DEPLOY=1
+export STP_AWS_TUNNEL_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_TUNNEL_CANARY_PROFILE='<profile>'
+export STP_AWS_TUNNEL_CANARY_OWNER="local-tunnel-$(date -u +%s)"
+export STP_AWS_TUNNEL_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-canary-${STP_AWS_TUNNEL_CANARY_OWNER}.json"
+pnpm test:aws --aws-scenario=tunnel-public-endpoint
+```
+
+## Tunnel WebSockets canary
+
+`test:real-aws-tunnel-websockets-canary` (scenario `tunnel-websockets`) runs `stacktape tunnel --websockets` from source
+without a Stacktape account in a dev network of its own (`STACKTAPE_DEV_NETWORK_SUFFIX`), so it never touches a network
+that other tests or developers use. It measures the first-time setup (dev network, tunnel gateway, distribution), the
+connect time of later runs with the box running and with the box stopped, HTTP latency (p50, p95) through CloudFront, a
+WebSocket's round trip (p50, p95), and 50 MB down and up. It checks that the app sees `Host: localhost:<port>` and the
+`X-Forwarded-*` headers, that a WebSocket carries text, binary messages and the app's close code, that `--take-over`
+stops the first session, that `STACKTAPE_TUNNEL_PASSWORD` protects pages, scripts and WebSocket handshakes, that Ctrl+C
+gives the offline page, and that a stopped box answers the offline page within seconds and the address stays the same.
+Cleanup runs `stacktape tunnel delete` and `stacktape dev network delete`, then verifies that the stacks, the
+distribution, the VPC origin, the gateway parameters and key, and the box are gone. A run takes about 50 minutes, most
+of it CloudFront creating and deleting the VPC origin, and costs a few cents.
+
+```sh
+export STP_AWS_TUNNEL_WS_CANARY_DEPLOY=1
+export STP_AWS_TUNNEL_WS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_TUNNEL_WS_CANARY_PROFILE='<profile>'
+export STP_AWS_TUNNEL_WS_CANARY_OWNER="local-tunnel-ws-$(date -u +%s)"
+export STP_AWS_TUNNEL_WS_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-ws-canary-${STP_AWS_TUNNEL_WS_CANARY_OWNER}.json"
+pnpm test:aws --aws-scenario=tunnel-websockets
+```
+
+## Dev public URL canary
+
+`test:real-aws-dev-public-canary` (scenario `dev-public-urls`) runs `stacktape dev --public` from source without a
+Stacktape account (an empty home, credentials from the profile) on `_test-stacks/dev-public`: a container web service, a
+function behind an HTTP API that calls it at `$ResourceParam('api', 'url')`, and a hosting bucket whose dev server gets
+that URL injected. A start without `--public` must fail and name `--public api`. `--public api` creates the dev stack,
+and `--public all` adds the second endpoint; the canary reports how long that update took. A request to the public URL
+must reach the container, the deployed function must reach it too, and the frontend must get the public URL. After
+`dev stop` every URL answers with the offline page. A start without `--public` must keep the endpoints without a stack
+update and warn about the function, and the next `--public all` start must serve the same URLs. Cleanup runs
+`stacktape delete` and verifies that the functions, queues, tables, log groups, bucket and repositories are gone. It
+needs Docker; a run takes about 10 minutes and costs well under a cent.
+
+```sh
+export STP_AWS_DEV_PUBLIC_CANARY_DEPLOY=1
+export STP_AWS_DEV_PUBLIC_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DEV_PUBLIC_CANARY_PROFILE='<profile>'
+export STP_AWS_DEV_PUBLIC_CANARY_OWNER="local-dev-public-$(date -u +%s)"
+export STP_AWS_DEV_PUBLIC_CANARY_STATE_FILE="$(pwd)/.stacktape-dev-public-canary-${STP_AWS_DEV_PUBLIC_CANARY_OWNER}.json"
+flock -w 3600 /tmp/stacktape-heavy-lane.lock pnpm test:aws --aws-scenario=dev-public-urls
+```
+
+With WebSockets, `test:real-aws-dev-public-websockets-canary` (scenario `dev-public-websockets`) runs
+`stacktape dev --public api,web --websockets` on the same project in a dev network of its own
+(`STACKTAPE_DEV_NETWORK_SUFFIX`), so it never touches a network other tests or developers use. It reports the first
+start (dev network, VPC origin and two distributions), later starts with the box running and stopped, HTTP latency
+through the address next to the local one, and the round trip of a WebSocket message. A WebSocket must reach the
+container both ways, the deployed function must reach it at its address, and the frontend's hot reload socket must
+connect. A crashed dev server must give the "not running" page. Starts with and without the flag, and after the canary
+stops the box, must keep the addresses without a stack update. A second session must be refused, and `--take-over` must
+stop the first. Without the password a WebSocket handshake gets 401. While another session serves `api`, a start from a
+second copy of the project with `--public api --websockets false` must fail with `DEV_PUBLIC_URL_IN_USE` and leave the
+endpoint as it is. `--websockets false` must fail with `CONFIRMATION_REQUIRED` without `--yes` and give `api` a function
+URL with it; `--websockets` then gives it a new distribution. Cleanup deletes the stage, then the dev network, and
+verifies the distributions, the VPC origin, the box and the gateway parameters are gone. It needs Docker; a run takes
+about 50 minutes and costs a few cents.
+
+```sh
+export STP_AWS_DEV_PUBLIC_WS_CANARY_DEPLOY=1
+export STP_AWS_DEV_PUBLIC_WS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DEV_PUBLIC_WS_CANARY_PROFILE='<profile>'
+export STP_AWS_DEV_PUBLIC_WS_CANARY_OWNER="local-dev-public-ws-$(date -u +%s)"
+export STP_AWS_DEV_PUBLIC_WS_CANARY_STATE_FILE="$(pwd)/.stacktape-dev-public-ws-canary-${STP_AWS_DEV_PUBLIC_WS_CANARY_OWNER}.json"
+flock -w 3600 /tmp/stacktape-heavy-lane.lock pnpm test:aws --aws-scenario=dev-public-websockets
+```
+
+## Durable workflow CLI canary
+
+`test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the
+Console: a durable workflow and a function connected to it. It drives runs with the `workflow` commands in agent mode:
+start with an ID twice (one run), two starts of one ID at the same moment (one `started`, one `existing`), a different
+payload under that ID (refused), list, show, approve and reject a callback, stop a run during its wait, rerun a failed
+run and every failed run since the start, and `start --wait`. The connected function starts and approves runs through
+`@stacktape/workflows` from source. Before the deploy it checks that the deployment bucket and image repository do not
+exist yet. Cleanup stops the workflow's open runs (the function is found by its logical ID in the owned stack), deletes
+the stack, and verifies the stack, functions and roles are gone; the log groups are deleted, and the bucket and
+repository are deleted only when they carry the run's owner tag. A recovery run (`-- --cleanup-only`) needs the region
+the state file names, and fills in names that state files from earlier canary versions lack. A run takes about 10
+minutes. The project name starts with `stp-dw-cli-`.
+
+```sh
+export STP_AWS_DURABLE_CLI_CANARY_DEPLOY=1
+export STP_AWS_DURABLE_CLI_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DURABLE_CLI_CANARY_PROFILE='<profile>'
+export STP_AWS_DURABLE_CLI_CANARY_OWNER="local-durable-$(date -u +%s)"
+export STP_AWS_DURABLE_CLI_CANARY_STATE_FILE="$(pwd)/.stacktape-durable-cli-canary-${STP_AWS_DURABLE_CLI_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-durable-cli-canary
+```
+
+## Stage features canary
+
+`test:real-aws-stage-features-canary` checks the foundation of the features that act inside a stack (sleep, spend
+protection) with the `example` feature, which only this test turns on. It copies `_test-stacks/stage-features` (one
+function) and deploys three throwaway stacks of one project on local AWS credentials, without the Console. The script
+calls them `aa`, `bb` and `cc`:
+
+- `aa` (stage `qq-zz`) has the feature.
+- `bb` (stage `qq`) has the feature and is told to change `aa`'s function. Its stack name is the start of `aa`'s stack
+  name, so a role that named resources by a pattern would reach across.
+- `cc` never has the feature.
+
+It asserts that:
+
+- the example workflow, its `stp-live` alias, the stage check, its rule and the stack info marker exist; the settings
+  record, the state record and its copy are in the deployment bucket; and the state record names the deployed release;
+- the stage check's role may invoke the workflow's alias, and neither the stack's service function nor a user's function
+  (IAM policy simulation);
+- a write of the stack's lock without the marker of newer Stacktape versions is refused by the bucket, and one with the
+  marker is not;
+- the scheduled rule runs the check, which starts a run, which makes its three calls on the stack's own function;
+- `workflow start|stop|resume|rerun|approve|reject` refuse the internal workflow, and `workflow runs` lists its runs;
+- with the stack's lease held from outside, a run backs off without changing anything, and a run waits when the lease is
+  given back in time;
+- `bb`'s run is refused by AWS on `aa`'s function for each of its three calls, one per kind of role statement (an ARN
+  attribute, an ARN written out, a tag condition), and the check records the failure once;
+- a rollback goes back to the settings of the release it restores, and the state record names that release;
+- a full deploy with a run in progress needs no confirmation and leaves the run alone;
+- after a run was stopped while it held the lease, the next deploy waits for the lease, clears what the run left and
+  goes through as a fast deploy;
+- a deploy that turns the feature off, with runs in progress and no `--yes`, removes the workflow, ends its runs, undoes
+  the feature, and lets older Stacktape versions write the lock again;
+- a stack without the feature has nothing of it, and a delete with a run in progress leaves nothing behind.
+
+With `STP_AWS_STAGE_FEATURES_CANARY_MAIN_CHECKOUT` set to the root of a checkout of a version from before these features
+(installed, with `build:dev-artifacts` run), it also runs that version's `deploy` against `bb` and asserts that it fails
+with "access denied" and leaves the stack untouched, and it compiles the feature-off template with both CLIs and
+compares them byte for byte. With `STP_AWS_STAGE_FEATURES_CANARY_CLI_BINARY` set to a release binary that has its
+`helper-lambdas` folder beside it, that installed CLI turns the feature on for `cc`, the run of the shipped artifact
+makes its change, and the installed CLI turns the feature off again. Cleanup stops open runs, deletes the three stacks,
+and verifies with AWS that the functions, roles, log groups, deployment buckets and image repositories are gone. Lambda
+deletes a durable function asynchronously, so that check waits up to ten minutes. A run takes about 30 minutes and a few
+cents. The project name starts with `stp-sf-`.
+
+```sh
+export STP_AWS_STAGE_FEATURES_CANARY_DEPLOY=1
+export STP_AWS_STAGE_FEATURES_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_STAGE_FEATURES_CANARY_PROFILE='<profile>'
+export STP_AWS_STAGE_FEATURES_CANARY_OWNER="local-stage-features-$(date -u +%s)"
+export STP_AWS_STAGE_FEATURES_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-features-canary-${STP_AWS_STAGE_FEATURES_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-stage-features-canary
+```
+
+## Cost command canary
+
+`test:real-aws-cost-canary` deploys `_test-stacks/cost-command` on local AWS credentials, without the Console: one web
+service sized 1 vCPU and 2 GB for a static page, behind an HTTP API (a load balancer without a custom domain needs the
+Console), reaching the internet every 20 seconds through the stage's own NAT gateways. The stage is called `canary`, a
+name that says nothing about production, so only `stackConfig.stageType: non-production` makes it non-production; the
+scan must read that from the deployed config. The service has an environment value unique to the run, which must never
+appear in the scan's output.
+
+After 240 requests to the service's HTTP API, it waits until CloudWatch has that hour and a few minutes of the quiet
+hour after it (the sleep rule compares busy and quiet hours), then runs `stacktape cost --agent` and checks: the stage
+type and where it came from, a plausible eu-west-1 estimate, the Spot finding with its edit and warnings and no guessed
+saving, the arm64 investigation, the metric-read cost and the price date, and that the rules that need a week of history
+said nothing. Then it repeats the scan in-process with the history minimum lowered to zero and a window that ends after
+the current hour: the oversized service, the NAT gateways and the always-on stage must produce their findings with
+plausible savings, and the total with all of them applied together must be smaller than their savings added up. Cleanup
+deletes the stack with `stacktape delete` and verifies the stack, the deployment bucket and the NAT gateways are gone. A
+run takes 40 to 80 minutes, most of it waiting for the next hour, and costs about $0.30. The project name starts with
+`v4costcanary-`.
+
+```sh
+export STP_AWS_COST_CANARY_DEPLOY=1
+export STP_AWS_COST_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_COST_CANARY_PROFILE='<profile>'
+export STP_AWS_COST_CANARY_OWNER="local-cost-$(date -u +%s)"
+export STP_AWS_COST_CANARY_STATE_FILE="$(pwd)/.stacktape-cost-canary-${STP_AWS_COST_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-cost-canary
+```
+
+## RDS template size probe
+
+`rds-template-class-probe.ts` checks the fact a resize outside CloudFormation (`stacktape database resize`, or a deploy
+with `--database-resize short-pause`) relies on: CloudFormation changes no instance size when the template's size does
+not change, even though the instance runs on another size. It creates one db.t4g.micro PostgreSQL instance (single-AZ)
+in a plain CloudFormation stack, resizes it to db.t4g.small outside CloudFormation, and updates the stack three times
+with the template still naming db.t4g.micro: once without touching the database, once with another backup retention, and
+once with a change that fails on a later resource and rolls back. After each, the instance must run on db.t4g.small and
+RDS must show no size change. The stack is deleted in `finally`, without a final snapshot or kept backups, and the
+deletion is checked. It takes about 45 minutes.
+
+```sh
+STP_AWS_RDS_CLASS_PROBE_DEPLOY=1 STP_AWS_RDS_CLASS_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
+STP_AWS_RDS_CLASS_PROBE_PROFILE='<profile>' STP_AWS_RDS_CLASS_PROBE_OWNER="local-rds-probe-$(date -u +%s)" \
+STP_AWS_RDS_CLASS_PROBE_STATE_FILE="$(pwd)/.stacktape-rds-class-probe.json" \
+bun scripts/real-aws/rds-template-class-probe.ts
+```
+
+## Aurora resize probe
+
+`aurora-resize-probe.ts` measures how a provisioned Aurora cluster behaves when its instances change size, without the
+CLI. One plain CloudFormation stack per run: a cluster with a writer and a reader on `db.t4g.medium`, in its own VPC and
+reachable only from this machine. A probe writes a row every 200 ms through the cluster endpoint while the reader
+changes size in place, the cluster fails over to it, the previous writer changes size as a reader, and the writer
+changes size in place. The report gives the longest write pause and the writers seen in each step. Then, with one
+instance on `db.t4g.large` and the template still naming `db.t4g.medium`, four stack updates (nothing of the database,
+the cluster's backup retention, a property of both instances, and a change that rolls back) must leave every size as it
+was. The report also holds `max_connections` and the lowest free memory CloudWatch reported, idle, on each size. The
+stack is deleted in `finally`, and the deletion is checked. `STP_AWS_AURORA_PROBE_ENGINE` is `postgres` or `mysql`. It
+takes about 1½ hours.
+
+`STP_AWS_AURORA_PROBE_MODE=cache` measures free memory with a full cache instead of resizing: idle for 5 minutes, then
+with about 5 GB of data written to the writer (more than its 4 GB of memory) and read again and again for 10 minutes.
+The report's `cache` holds the free memory of both, the cache setting and the table's size. It takes about 45 minutes.
+
+```sh
+STP_AWS_AURORA_PROBE_DEPLOY=1 STP_AWS_AURORA_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
+STP_AWS_AURORA_PROBE_PROFILE='<profile>' STP_AWS_AURORA_PROBE_OWNER="local-aurora-probe-$(date -u +%s)" \
+STP_AWS_AURORA_PROBE_ENGINE=postgres STP_AWS_AURORA_PROBE_STATE_FILE="$(pwd)/.stacktape-aurora-probe.json" \
+bun scripts/real-aws/aurora-resize-probe.ts
+```
+
+## Stage sleep canary
+
+`test:real-aws-stage-sleep-canary` checks stage sleep (`stackConfig.sleep`) on two throwaway stacks of one project, on
+local AWS credentials and without the Console. The script writes both configs itself: the services run a public
+`busybox` image, so nothing is built.
+
+- Stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance (`db.t4g.micro`), a NAT
+  instance, a bastion and an SQS queue the service reads, which keeps messages for an hour.
+- Stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database.
+
+The first stack's name is the start of the second's on purpose: a role that reached resources by a name pattern would
+reach the other stack. Neither stack has a load balancer: one needs a domain of its own or the Console, and the scenario
+runs without the Console. Waiting for a load balancer's targets to be healthy is covered by unit tests only.
+
+It asserts that:
+
+- with awake hours that ended, two checks at the same moment start one sleep run;
+- a sleep run stopped half-way is finished by a second run that the next check starts: no tasks, scaling suspended, the
+  database stopped, the NAT instance and the bastion gone, and a list of what keeps billing;
+- the Aurora Serverless v2 database pauses by itself (capacity 0);
+- each stack's workflow, told to change the other stack's service, scaling target, database and instance group, is
+  refused by AWS on every call, and the other stack is unchanged;
+- `stage status` names the state, the reason, what keeps billing and the next wake-up;
+- with `STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION` set (for example `4.0.1`), that released CLI refuses a config with
+  `sleep`, and with a config without it is refused by the stack's bucket before it changes anything;
+- `stage wake` brings back the task count, the scaling flags, the instance groups and the database, and the URL answers;
+- a deploy of a sleeping stage wakes it first and leaves a two-hour hold, so the next check does not put it back to
+  sleep;
+- after the minimum capacity is raised to 0.5, a sleep stops the Aurora cluster, and `stacktape delete` of that sleeping
+  stage starts the cluster and then deletes the stack;
+- a queue message that grows older than the wake margin wakes `rd` outside its awake hours;
+- with awake hours that start 40 minutes later and a sleep by hand, the scheduled check alone starts the wake the last
+  wake plus 6 minutes before `from`, and the stage is up by `from`;
+- `stacktape delete` of the sleeping RDS stage works without starting the database;
+- the `AsleepSeconds` and `WakeSeconds` metrics exist, and nothing is left: stacks, databases, automated backups,
+  functions, roles, buckets.
+
+Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 3 hours 15
+minutes, most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
+
+```sh
+export STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1
+export STP_AWS_STAGE_SLEEP_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_STAGE_SLEEP_CANARY_PROFILE='<profile>'
+export STP_AWS_STAGE_SLEEP_CANARY_OWNER="local-stage-sleep-$(date -u +%s)"
+export STP_AWS_STAGE_SLEEP_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-sleep-canary-${STP_AWS_STAGE_SLEEP_CANARY_OWNER}.json"
+export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
+pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
+```
+
+## Preview defaults canary
+
+`test:real-aws-preview-defaults-canary` checks what a preview deploy (`deploy --preview`) adds when the config does not
+say otherwise: sleep when unused and Spot. One throwaway stack, stage `pr-1`, on local AWS credentials and without the
+Console: a web service behind an HTTP API that runs a public `node` image, so nothing is built. The config says nothing
+about sleep, Spot or the stage type.
+
+It asserts that:
+
+- the first `deploy --preview` says in one line that the stage sleeps after 30 minutes without use and runs `web` on
+  Spot; the settings record has `whenIdle` 30, the service's only capacity provider is `FARGATE_SPOT`, its running tasks
+  are on Spot, and the stored configuration has both defaults;
+- a second `deploy --preview` with `sleep.whenIdle.afterMinutes: 10` keeps the config's sleep, keeps Spot, and holds the
+  stage awake for 30 minutes (the `afterMinutes` of the release it replaces) instead of 2 hours;
+- left alone, the stage falls asleep by itself, its service wants no tasks, and the `AsleepSeconds` metric records the
+  time asleep;
+- a visit gets the waking page, then the application, again on Spot;
+- `stacktape delete` leaves nothing: stack, functions, roles, bucket.
+
+The report's `receiptInputs` are what the Console's receipt needs (the stored configuration, the settings record, the
+stack's life and the hours asleep). `apps/console/api/scripts/preview-receipt-from-canary.ts` states the receipt from
+them. A run takes about 50 minutes and costs a few cents. The project name starts with `stp-pd-`. It is a durable
+canary: run one at a time in the account.
+
+```sh
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_DEPLOY=1
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_PROFILE='<profile>'
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER="local-preview-defaults-$(date -u +%s)"
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_STATE_FILE="$(pwd)/.stacktape-preview-defaults-canary-${STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER}.json"
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_REPORT="$(pwd)/.stacktape-preview-defaults-canary-${STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER}-report.json"
+pnpm --filter @stacktape/cli run test:real-aws-preview-defaults-canary
+```
+
+## Spend protection canary
+
+`test:real-aws-spend-protection-canary` deploys `_test-stacks/spend-protection` as two throwaway stages of one project,
+on local AWS credentials and without the Console, both marked non-production: `aa` (`stacktape.yml`, a worker whose only
+trigger is a queue, stops shortened to 10 minutes by a test-only setting) and `bb` (`stacktape-bb.yml`, the same worker
+with an HTTP route as well, a second such worker, and lever 3 of `report` aimed at `aa`'s function by a test-only
+setting). It writes a normal with 48 hours of history into each state record, sends every queue independent messages,
+and asserts that:
+
+- the check alerts on every worker; `aa`'s trigger is disabled without a person, with messages waiting and a one-time
+  EventBridge Scheduler entry that ends the stop; `bb`'s workers get proposals that wait for a person;
+- runs started by hand with `approve`, `release`, a copied generation or a forged target are refused and change nothing;
+- with `aa`'s stage check rule disabled and its run stopped, the end schedule alone turns the trigger back on at the
+  stop's end and deletes itself;
+- `spend approve` and `spend undo` answer the run's callbacks: concurrency 0, then exactly what was there;
+- a redeploy of `bb` voids the other proposal and stops its run, and an approval sent afterwards with the callback ID
+  from before the deploy changes nothing;
+- `bb`'s role is refused by AWS on `aa`'s function, and IAM simulation shows each role reaches only its own stack.
+
+It also records how late each meter's CloudWatch data arrives and what the check costs. Cleanup stops open runs,
+re-enables a disabled check rule, deletes both stacks and verifies that functions, roles, log groups and deployment
+buckets are gone. A run takes about an hour and a few cents. The project name starts with `stp-sp-`. Run only one
+durable-function canary at a time.
+
+```sh
+export STP_AWS_SPEND_PROTECTION_CANARY_DEPLOY=1
+export STP_AWS_SPEND_PROTECTION_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_SPEND_PROTECTION_CANARY_PROFILE='<profile>'
+export STP_AWS_SPEND_PROTECTION_CANARY_OWNER="local-spend-$(date -u +%s)"
+export STP_AWS_SPEND_PROTECTION_CANARY_STATE_FILE="$(pwd)/.stacktape-spend-canary-${STP_AWS_SPEND_PROTECTION_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-spend-protection-canary
 ```
 
 ## v3 upgrade canary

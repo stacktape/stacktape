@@ -299,6 +299,11 @@ export interface SqsQueueAlarm extends AlarmDefinitionBase {
 }
 
 
+export interface DurableWorkflowAlarm extends AlarmDefinitionBase {
+  trigger: LambdaAlarmTrigger | DurableWorkflowAlarmTrigger;
+}
+
+
 export type ApplicationLoadBalancerAlarmTrigger =
   | ApplicationLoadBalancerErrorRateTrigger
   | ApplicationLoadBalancerUnhealthyTargetsTrigger
@@ -307,6 +312,8 @@ export type ApplicationLoadBalancerAlarmTrigger =
 export type SqsQueueAlarmTrigger = SqsQueueReceivedMessagesCountTrigger | SqsQueueNotEmptyTrigger;
 
 export type LambdaAlarmTrigger = LambdaErrorRateTrigger | LambdaDurationTrigger;
+
+export type DurableWorkflowAlarmTrigger = DurableWorkflowFailedRunsTrigger | DurableWorkflowTimedOutRunsTrigger;
 
 export type HttpApiGatewayAlarmTrigger = HttpApiGatewayErrorRateTrigger | HttpApiGatewayLatencyTrigger;
 
@@ -323,7 +330,8 @@ export type AlarmTrigger =
   | RelationalDatabaseAlarmTrigger
   | HttpApiGatewayAlarmTrigger
   | ApplicationLoadBalancerAlarmTrigger
-  | SqsQueueAlarmTrigger;
+  | SqsQueueAlarmTrigger
+  | DurableWorkflowAlarmTrigger;
 
 export interface AlarmDefinition extends AlarmDefinitionBase {
   /**
@@ -544,6 +552,89 @@ export interface AlarmEvaluation {
    * @default 1
    */
   breachedPeriods?: number;
+}
+
+
+export interface DurableWorkflowFailedRunsTrigger {
+  /**
+   * #### Fires when a run of the workflow fails.
+   *
+   * ---
+   *
+   * Every durable workflow has this alarm without any configuration. Define it yourself to add notification channels
+   * or change its evaluation; your definition replaces the built-in one.
+   *
+   * It counts failed runs from Lambda's `DurableExecutionFailed` metric and from a check of the workflow's runs once a
+   * minute, because AWS doesn't emit the metric for every failed run. It stays in alarm until five minutes pass without
+   * a failed run (`evaluationPeriods` defaults to 5 here), so a burst of failures is one notification. The check counts
+   * a run up to about three minutes after it ends, so `evaluationPeriods` is at least 5 and `period` stays 60.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   onboarding:
+   *     type: durable-workflow
+   *     properties:
+   *       packaging:
+   *         type: js-bundle
+   *         properties:
+   *           entryfilePath: src/workflows/onboarding.ts
+   *       alarms:
+   *         - trigger:
+   *             # stp-focus
+   *             type: durable-workflow-failed-runs
+   *             # stp-end-focus
+   *           notificationChannels:
+   *             - type: email
+   *               properties:
+   *                 sender: alerts@example.com
+   *                 recipient: oncall@example.com
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { DurableWorkflow, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const onboarding = new DurableWorkflow({
+   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/onboarding.ts' } },
+   *     alarms: [
+   *       {
+   *         trigger: {
+   *           // stp-focus
+   *           type: 'durable-workflow-failed-runs'
+   *           // stp-end-focus
+   *         },
+   *         notificationChannels: [
+   *           { type: 'email', properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' } }
+   *         ]
+   *       }
+   *     ]
+   *   });
+   *   return { resources: { onboarding } };
+   * });
+   * ```
+   */
+  type: 'durable-workflow-failed-runs';
+}
+
+
+export interface DurableWorkflowTimedOutRunsTrigger {
+  /**
+   * #### Fires when a run of the workflow exceeds its `runTimeout`.
+   *
+   * ---
+   *
+   * Every durable workflow has this alarm without any configuration. Define it yourself to add notification channels
+   * or change its evaluation; your definition replaces the built-in one.
+   *
+   * Like `durable-workflow-failed-runs`, it counts runs from both the `DurableExecutionTimedOut` metric and the check
+   * once a minute, and stays in alarm until five minutes pass without a timed-out run. `evaluationPeriods` is at least 5
+   * and `period` stays 60.
+   */
+  type: 'durable-workflow-timed-out-runs';
 }
 
 

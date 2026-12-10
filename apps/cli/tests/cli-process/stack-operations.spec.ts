@@ -386,7 +386,8 @@ const runCli = async ({
   aws,
   bucket,
   tty = false,
-  environment = {}
+  environment = {},
+  accountFree = false
 }: {
   args: string[];
   controlPlane: ControlPlaneFake;
@@ -395,11 +396,19 @@ const runCli = async ({
   tty?: boolean;
   /** Overrides for one scenario, such as an endpoint that must be refused. */
   environment?: Record<string, string>;
+  /** Without a Stacktape API key, and so without `--awsAccount`, which names a Console connection. */
+  accountFree?: boolean;
 }): Promise<CliRun> => {
   const home = await mkdtemp(join(tmpdir(), 'stacktape-cli-process-home-'));
   temporaryDirectories.push(home);
-  const env = { ...cliEnvironment({ home, controlPlane, aws, bucket, tty }), ...environment };
-  const child = Bun.spawn(['bun', ...cliArguments(args), '--outputFormat', 'jsonl'], {
+  const env = {
+    ...cliEnvironment({ home, controlPlane, aws, bucket, tty }),
+    ...(accountFree ? { STACKTAPE_API_KEY: '' } : {}),
+    ...environment
+  };
+  const commandArguments = cliArguments(args);
+  if (accountFree) commandArguments.splice(commandArguments.indexOf('--awsAccount'), 2);
+  const child = Bun.spawn(['bun', ...commandArguments, '--outputFormat', 'jsonl'], {
     cwd: cliRoot,
     env,
     stdin: 'ignore',
@@ -464,6 +473,87 @@ describe('delete', () => {
     expect(printable(run)).toContain(stackName);
     expect(aws.mutations).toEqual([]);
     expect(await bucket.keys()).toEqual([]);
+    expect(aws.unexpectedRequests).toEqual([]);
+  });
+
+  test('without a Stacktape account, an absent stack is reported with a hint about the AWS credentials', async () => {
+    const { controlPlane, aws, bucket } = await startFakes(undefined);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(run.exitCode).not.toBe(0);
+    expect(printable(run)).not.toContain('UNEXPECTED_ERROR');
+    expect(JSON.stringify(run.errors)).toContain('Check that your AWS credentials belong to the AWS account');
+    expect(aws.mutations).toEqual([]);
+  });
+
+  test('a delete of a stack that is already being deleted waits for that delete and exits cleanly', async () => {
+    const stack = { ...(await deployedStack('DELETE_IN_PROGRESS')), goneOnceDeleted: true };
+    const { controlPlane, aws, bucket } = await startFakes(stack);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Waiting for AWS to finish the earlier delete of this stack');
+    expect(JSON.stringify(run.records)).toContain(`Stack ${stackName} was already being deleted.`);
+    expect(aws.mutations).toEqual([]);
+    expect(aws.unexpectedRequests).toEqual([]);
+  });
+
+  test('a delete that waits for the lock of an earlier delete, which removes the bucket, exits cleanly', async () => {
+    const startedAtMs = Date.now();
+    const { controlPlane, aws, bucket } = await startFakes(
+      { ...(await deployedStack('CREATE_COMPLETE')), goneOnceDeleted: true },
+      {
+        [STACK_LOCK_S3_KEY]: JSON.stringify({
+          invocationId: 'first-delete',
+          operation: 'delete',
+          renewedAtMs: startedAtMs,
+          startedAtMs
+        })
+      }
+    );
+    const deleting = runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+    for (const deadline = Date.now() + 60_000; !aws.reads.includes('DescribeStacks') && Date.now() < deadline;) {
+      await Bun.sleep(100);
+    }
+    await Bun.sleep(3000);
+    expect(aws.mutations).toEqual([]);
+    // The first delete empties and removes the deployment bucket, then CloudFormation deletes the stack.
+    const s3 = new S3Client(ministack.clientConfig(bucket.account));
+    try {
+      await s3.send(
+        new DeleteObjectsCommand({ Bucket: deploymentBucketName, Delete: { Objects: [{ Key: STACK_LOCK_S3_KEY }] } })
+      );
+      await s3.send(new DeleteBucketCommand({ Bucket: deploymentBucketName }));
+    } finally {
+      s3.destroy();
+    }
+    aws.stack!.status = 'DELETE_IN_PROGRESS';
+    const run = await deleting;
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Waiting for another delete of this stack to finish');
+    expect(JSON.stringify(run.records)).toContain(`Stack ${stackName} was already being deleted.`);
+    expect(aws.mutations).toEqual([]);
     expect(aws.unexpectedRequests).toEqual([]);
   });
 
@@ -590,6 +680,33 @@ describe('delete', () => {
     expect(run.exitCode).toBe(0);
     expect(aws.mutations.filter(({ action }) => action === 'DeleteStack')).toHaveLength(1);
     expect(aws.stack?.status).toBe('DELETE_COMPLETE');
+  });
+});
+
+describe('delete of a stack an older default-domain resource left in DELETE_FAILED', () => {
+  test('retries the delete without that resource and says so', async () => {
+    const stack = await deployedStack('DELETE_FAILED');
+    stack.template.Resources.EdgeDefaultDomainCustomResource = {
+      Type: 'AWS::CloudFormation::CustomResource',
+      Properties: { ServiceToken: 'arn:aws:lambda:eu-west-1:000000000000:function:service' }
+    } as never;
+    stack.failedResources = ['EdgeDefaultDomainCustomResource'];
+    const { controlPlane, aws, bucket } = await startFakes(stack);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Leaving EdgeDefaultDomainCustomResource out of this delete');
+    const deletes = aws.mutations.filter(({ action }) => action === 'DeleteStack');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0].parameters['RetainResources.member.1']).toBe('EdgeDefaultDomainCustomResource');
+    expect(deletes[0].parameters['DeploymentConfig.Mode']).toBeUndefined();
   });
 });
 

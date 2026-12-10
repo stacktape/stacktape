@@ -1,6 +1,7 @@
 import type { AddressInfo, Server, Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { connect, createServer } from 'node:net';
+import type { LocalTarget } from '@domain-services/tunnel/local-app';
 import { tuiManager } from '@application-services/tui-manager';
 import { execDocker, getDockerHostAddress } from '@utils/docker';
 
@@ -180,10 +181,66 @@ export const startPortSwitch = async ({ port, targetPort }: { port: number; targ
   const ipv6 = await startForwarder({ bindAddress: '::1', port, targetPort: () => target }).catch(() => undefined);
   if (ipv6) listeners.push(ipv6);
   return {
-    setTarget: (port: number) => {
+    /** `undefined` refuses connections until a run serves again. */
+    setTarget: (port: number | undefined) => {
       target = port;
     },
     close: () => Promise.all(listeners.map((listener) => listener.close())).then(() => undefined)
+  };
+};
+
+/**
+ * Which run of a dev container the stable ports and the public URL lead to. The ports lead to the run that dev mode
+ * routes to; the public URL follows once that run serves. When that run exits or stops, both lead nowhere until another
+ * run serves: the run's published port is free then, and another program could take it. On its own network
+ * (`switched`), the port switch serves the public URL on 127.0.0.1; on the host network, the container listens there
+ * itself, on the loopback address that accepted when it became ready (`listenHost`).
+ */
+export const createRunRoute = <
+  Run extends { publishedPorts: number[]; served: boolean; exited: boolean; listenHost?: LocalTarget['host'] }
+>({
+  portSwitches,
+  publicPort,
+  switched,
+  servePublicUrl
+}: {
+  /** Read at each change: the switches open with the first run. */
+  portSwitches: { setTarget: (port: number | undefined) => void }[];
+  /** The stable port the public URL serves; `undefined` for a container without ports. */
+  publicPort: number | undefined;
+  switched: boolean;
+  servePublicUrl: (target: LocalTarget | undefined) => void;
+}) => {
+  let current: Run | undefined;
+  const publicTarget = (run: Run): LocalTarget | undefined => {
+    if (publicPort === undefined) return undefined;
+    const host = switched ? '127.0.0.1' : run.listenHost;
+    return { port: publicPort, ...(host ? { host } : {}) };
+  };
+  const leadNowhere = () => {
+    portSwitches.forEach((portSwitch) => portSwitch.setTarget(undefined));
+    servePublicUrl(undefined);
+  };
+  return {
+    get current() {
+      return current;
+    },
+    /** Makes `run` the one the stable ports lead to. */
+    routeTo: (run: Run) => {
+      current = run;
+      if (run.exited) return leadNowhere();
+      portSwitches.forEach((portSwitch, index) => portSwitch.setTarget(run.publishedPorts[index]));
+      servePublicUrl(run.served ? publicTarget(run) : undefined);
+    },
+    /** `run` passed readiness. */
+    serves: (run: Run) => {
+      run.served = true;
+      if (run === current && !run.exited) servePublicUrl(publicTarget(run));
+    },
+    /** `run` exited or is being stopped. */
+    ends: (run: Run) => {
+      if (run === current) leadNowhere();
+    }
   };
 };
 

@@ -62,6 +62,24 @@ describe('full-screen DevDashboard', () => {
     expect(testSetup.captureCharFrame()).toContain('Cannot build the worker');
   });
 
+  // A Lambda function URL next to the local address did not fit 110 columns: the row cut it off and lost the space after
+  // the status icon.
+  test('puts a public address on its own line, so both addresses stay whole at 100 columns', async () => {
+    const publicUrl = 'https://abcdefghijklmnopqrstuvwxyz234567.lambda-url.eu-west-1.on.aws';
+    devTuiState.init({ projectName: 'my-app', stageName: 'dev' });
+    devTuiState.addWorkload({ name: 'api', type: 'container', publicUrl });
+    devTuiState.setWorkloadStatus('api', 'running', { url: 'http://localhost:3000' });
+    devTuiState.setPhase('running');
+
+    const lines = (await renderDashboard()).split('\n');
+    const row = lines.findIndex((line) => line.includes('api') && line.includes('http://localhost:3000'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    expect(lines[row]).toMatch(/\S api {2}container {2}http:\/\/localhost:3000/);
+    expect(lines[row]).not.toContain('public');
+    expect(lines[row + 1].trim()).toBe(`public ${publicUrl}`);
+    expect(lines[row + 1].indexOf('public')).toBe(lines[row].indexOf('api'));
+  });
+
   // r2at: the overview listed workloads only, so a local database and its port were missing from it.
   test('running phase lists local databases with engine, port and state', async () => {
     initRunningState();

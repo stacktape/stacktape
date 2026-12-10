@@ -52,7 +52,7 @@ describe('deployment preferences', () => {
     ).toMatchObject({
       container: { cpu: 0.25, memory: 512 },
       scaling: { minInstances: 1, maxInstances: 1 },
-      database: { multiAz: false, deletionProtection: true, backupRetentionDays: 1 },
+      database: { multiAz: false, deletionProtection: 'production', backupRetentionDays: 1 },
       bucket: { versioning: false }
     });
 
@@ -66,7 +66,7 @@ describe('deployment preferences', () => {
     ).toMatchObject({
       container: { cpu: 1, memory: 2048 },
       scaling: { minInstances: 2, maxInstances: 10 },
-      database: { multiAz: true, deletionProtection: true, backupRetentionDays: 7 },
+      database: { multiAz: true, deletionProtection: 'production', backupRetentionDays: 7 },
       bucket: { versioning: true }
     });
   });

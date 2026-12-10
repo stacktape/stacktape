@@ -7,7 +7,12 @@ import type { StackContext } from '@domain-services/stack-context';
 import { shouldDeployResourceInDevMode } from '@domain-services/config-manager/dev-mode';
 import { IS_DEV } from '../../../config/random';
 import { STACKTAPE_TRPC_API_ENDPOINT } from '../../../config/params';
-import { ALARM_DELIVERY_MARKER_PREFIX } from '../../../config/constants';
+import {
+  ALARM_DELIVERY_MARKER_PREFIX,
+  ALARM_STAGE_SLEEPS_ENV,
+  DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE
+} from '../../../config/constants';
+import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { sesManager } from '@domain-services/ses-manager';
 import { vpcManager } from '@domain-services/vpc-manager';
 import { arns } from '@stacktape/naming/arns';
@@ -74,7 +79,8 @@ export const getStacktapeServiceLambdaEnvironment = ({
   stackName,
   globallyUniqueStackHash,
   stage,
-  consoleConnected
+  consoleConnected,
+  alarmsQuietWhileAsleep = false
 }: {
   stackName: string;
   projectName: string;
@@ -82,6 +88,8 @@ export const getStacktapeServiceLambdaEnvironment = ({
   stage: string;
   /** Without the Console the service Lambda gets no Stacktape API endpoint, so it never calls the API. */
   consoleConnected: boolean;
+  /** The stack sleeps and has alarms: the Lambda sends no alarm while the stage sleeps. */
+  alarmsQuietWhileAsleep?: boolean;
 }) => {
   return [
     {
@@ -109,6 +117,7 @@ export const getStacktapeServiceLambdaEnvironment = ({
       value: globallyUniqueStackHash
     },
     ...(consoleConnected ? [{ name: 'STACKTAPE_TRPC_API_ENDPOINT', value: STACKTAPE_TRPC_API_ENDPOINT }] : []),
+    ...(alarmsQuietWhileAsleep ? [{ name: ALARM_STAGE_SLEEPS_ENV, value: 'true' }] : []),
     {
       name: 'NODE_OPTIONS',
       value: '--enable-source-maps'
@@ -511,16 +520,40 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
     allSecretNamesUsedInAlarmNotifications,
     allParameterNamesUsedInAlarmNotifications,
     categorizedEmailsUsedInAlertNotifications: { senders },
-    hasInlineAlarmNotificationChannels
+    hasInlineAlarmNotificationChannels,
+    alarmsQuietWhileAsleep
   } = activeConfig;
   const allEmailSenders = Array.from(senders);
+  // Dev stacks get no alarms, so nothing checks or reads the run counts there.
+  const checkedWorkflows = activeConfig.deploymentContext.command === 'dev' ? [] : activeConfig.durableWorkflows;
   return [
-    // Records which notifications of an alarm event were sent, so a retried invocation sends each one once.
-    hasInlineAlarmNotificationChannels && {
+    // Counts the workflows' failed and timed-out runs once a minute for their run alarms.
+    checkedWorkflows.length && {
+      Resource: checkedWorkflows.map(
+        ({ resourceName }) =>
+          sub(
+            `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`
+          ) as unknown as string
+      ),
+      Action: ['lambda:ListDurableExecutionsByFunction']
+    },
+    checkedWorkflows.length && {
+      Resource: ['*'],
+      Action: ['cloudwatch:PutMetricData'],
+      Condition: { StringEquals: { 'cloudwatch:namespace': DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE } }
+    },
+    // Records which notifications of an alarm event were sent, so a retried invocation sends each one once. A stack
+    // that sleeps also records there whether the stage slept when an alarm fired, to keep its recovery quiet too.
+    (hasInlineAlarmNotificationChannels || alarmsQuietWhileAsleep) && {
       Resource: [
         sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${ALARM_DELIVERY_MARKER_PREFIX}*`) as unknown as string
       ],
       Action: ['s3:GetObject', 's3:PutObject']
+    },
+    // A stack that sleeps reads the sleep's phase from the state record before it sends an alarm. Read only.
+    alarmsQuietWhileAsleep && {
+      Resource: [sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${STAGE_STATE_S3_KEY}`) as unknown as string],
+      Action: ['s3:GetObject']
     },
     allParameterNamesUsedInAlarmNotifications.length && {
       Resource: allParameterNamesUsedInAlarmNotifications

@@ -143,7 +143,8 @@ test('Codex repairs refused facts and completes init with only cited contributio
   expect(parsed.resources.billing?.properties.port).toBe(8080);
   expect(init.output).toContain('read_file');
   expect(init.output).toContain('submit_facts');
-  expect(init.api.pricedConfigs).toEqual([config]);
+  // Priced on this machine; the config never leaves it.
+  expect(init.api.pricedConfigs).toEqual([]);
   expect(init.api.unexpectedRequests).toEqual([]);
   expect(JSON.stringify(init.agentLog) + init.output + config + init.api.pricedConfigs.join('')).not.toContain(
     'codex-import-secret-canary'

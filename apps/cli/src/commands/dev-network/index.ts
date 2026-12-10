@@ -11,8 +11,17 @@ import {
   readDevNetwork,
   readFailedDevNetwork
 } from '@domain-services/dev-network';
-import { getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
-import { confirmationRequiredError } from '@utils/errors';
+import { createTunnelStacksAws } from '@domain-services/tunnel';
+import {
+  createRelayTransportAws,
+  deleteTunnelGateway,
+  listNetworkRelayTunnels,
+  output
+} from '@domain-services/tunnel/relay-transport';
+import { parseDevRelayDistributionComment } from '@domain-services/tunnel/dev-endpoints';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { getDevNetworkGatewayStackName, getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
+import { CliError, confirmationRequiredError } from '@utils/errors';
 import { loadUserCredentials } from '../_utils/initialization';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { queryDevBoxRelay } from '../dev/dev-box';
@@ -231,14 +240,57 @@ export const commandDevNetworkDelete = async () => {
     tuiManager.info(`There is no dev network (${getDevNetworkName()}) in ${globalStateManager.region}.`);
     return { deleted: false };
   }
+  // The VPC origin of `--websockets` tunnels is in the network, and CloudFront keeps it while a tunnel uses it.
+  const relayTunnels = listNetworkRelayTunnels(await createTunnelStacksAws().list(), network.stackName);
+  if (relayTunnels.length) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_NETWORK_HAS_TUNNELS',
+      message: `The dev network carries the \`--websockets\` tunnel${relayTunnels.length === 1 ? '' : 's'} ${relayTunnels.map(({ name }) => name).join(', ')}.`,
+      hints: `Delete ${relayTunnels.length === 1 ? 'it' : 'them'} first with \`stacktape tunnel delete --name <name>\`.`
+    });
+  }
+  const relayAws = createRelayTransportAws();
+  const hasGateway = await relayAws.network.stacks.get(getDevNetworkGatewayStackName(network.stackName));
+  // So does every `stacktape dev --public --websockets` address of a dev stage.
+  const vpcOriginId = output(hasGateway, 'VpcOriginId');
+  const publicUrls = vpcOriginId
+    ? (await awsSdkManager.cloudFront.findDistributionsForVpcOrigin({ vpcOriginId })).map(({ id, comment }) => {
+        const endpoint = parseDevRelayDistributionComment(comment);
+        return endpoint ? `${endpoint.resourceName} in ${endpoint.stackName}` : `distribution ${id}`;
+      })
+    : [];
+  if (publicUrls.length) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_NETWORK_HAS_PUBLIC_URLS',
+      message: `The dev network carries public URLs with WebSockets of dev stages: ${publicUrls.join(', ')}.`,
+      hints: [
+        'Delete those dev stages first with `stacktape delete --stage <stage>`.',
+        'Or start each once with `stacktape dev --public <names> --websockets false --yes`, which gives the resources new addresses outside the dev network.'
+      ]
+    });
+  }
   if (!(await confirm(network.stackName))) return { deleted: false };
   tuiManager.info(
-    `Deleting the dev network ${network.stackName}. This takes about 2 minutes, or up to about 20 minutes when dev functions were deleted shortly before: AWS releases their network interfaces with a delay.`
+    `Deleting the dev network ${network.stackName}. This takes about 2 minutes, or up to about 20 minutes when dev functions were deleted shortly before: AWS releases their network interfaces with a delay.${hasGateway ? ' Its tunnel gateway goes first, which takes about 8 more minutes: CloudFront deletes its connection to the dev box.' : ''}`
   );
+  let lastGatewayReport = 0;
   const { deletedLeases, recreated } = await deleteDevNetwork({
     aws,
     network,
     force: Boolean(args.force),
+    beforeDelete: async () => {
+      await deleteTunnelGateway({
+        aws: relayAws,
+        networkName: network.stackName,
+        onWaiting: (elapsedMs) => {
+          if (elapsedMs - lastGatewayReport < 60_000) return;
+          lastGatewayReport = elapsedMs;
+          tuiManager.info(`Still deleting the tunnel gateway (${Math.floor(elapsedMs / 60_000)} min).`);
+        }
+      });
+    },
     onWaiting: createDeletionProgressReporter(),
     findLiveSessions: (target) =>
       queryDevBoxRelay({ aws, network: target, request: (relay) => listRelaySessions(relay) })

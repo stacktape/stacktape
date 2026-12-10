@@ -1,4 +1,5 @@
 import type { TuiManager as Printer } from '@application-services/tui-manager';
+import { STAGE_PROTOCOL_USER_AGENT } from '@helper-lambdas/stage-runtime/contracts';
 import { ACMClient } from '@aws-sdk/client-acm';
 import { APIGatewayClient } from '@aws-sdk/client-api-gateway';
 import { AutoScaling } from '@aws-sdk/client-auto-scaling';
@@ -48,6 +49,7 @@ import { AwsIam } from '../iam';
 import { AwsSts } from '../identity';
 import { AwsEcr } from '../ecr';
 import { AwsLambda } from '../lambda';
+import { AwsDurableExecutions } from '../durable-executions';
 import { AwsEdgeFunctions } from '../edge-functions';
 import { AwsEcs } from '../ecs';
 import { AwsSystemsManager } from '../systems-manager';
@@ -64,6 +66,12 @@ import { AwsEmail } from '../email';
 import { AwsApiGatewayAccount } from '../api-gateway-account';
 import { defaultGetErrorFunction } from './utils';
 
+/**
+ * Sent with every S3 request (`STAGE_PROTOCOL_USER_AGENT`). The deployment bucket of a stack with a feature that acts
+ * inside it refuses writes of the stack lock without it, which stops a Stacktape version from before those features.
+ */
+const STAGE_PROTOCOL_USER_AGENT_PAIR: [string, string][] = [STAGE_PROTOCOL_USER_AGENT.split('/') as [string, string]];
+
 export class AwsSdkManager {
   #context?: AwsClientContext;
   #observability?: AwsObservability;
@@ -77,6 +85,7 @@ export class AwsSdkManager {
   #sts?: AwsSts;
   #ecr?: AwsEcr;
   #lambda?: AwsLambda;
+  #durableExecutions?: AwsDurableExecutions;
   #edgeFunctions?: AwsEdgeFunctions;
   #ecs?: AwsEcs;
   #systemsManager?: AwsSystemsManager;
@@ -166,6 +175,11 @@ export class AwsSdkManager {
     });
     this.#lambda = new AwsLambda({
       createClient: () => this.#lambdaClient(),
+      getErrorHandler: this.#getErrorHandler
+    });
+    this.#durableExecutions = new AwsDurableExecutions({
+      // Plain request timeout: these calls never wait for a function to finish.
+      createClient: () => this.#applyPlugins(new LambdaClient(this.#getClientArgs())),
       getErrorHandler: this.#getErrorHandler
     });
     this.#edgeFunctions = new AwsEdgeFunctions({
@@ -324,6 +338,15 @@ export class AwsSdkManager {
     return this.#lambda;
   }
 
+  /** Runs of durable workflows (Lambda durable functions). */
+  get durableExecutions() {
+    this.#getContext();
+    if (!this.#durableExecutions) {
+      throw new Error('AWS Lambda durable executions have not been initialized.');
+    }
+    return this.#durableExecutions;
+  }
+
   /** Lambda@Edge functions, which live in us-east-1. */
   get edgeFunctions() {
     this.#getContext();
@@ -448,6 +471,17 @@ export class AwsSdkManager {
     return applyAwsClientPlugins(client, this.plugins);
   }
 
+  /**
+   * A client for a feature that makes its own read calls (the cost scan), with this manager's credentials, region and
+   * instrumentation.
+   */
+  createClient<TClient extends AwsClientWithMiddleware>(
+    Client: new (config: ReturnType<typeof awsClientConfig>) => TClient,
+    overrides?: Parameters<typeof awsClientConfig>[1]
+  ): TClient {
+    return this.#applyPlugins(new Client(this.#getClientArgs(overrides)));
+  }
+
   #iamClient() {
     return this.#applyPlugins(new IAMClient(this.#getClientArgs()));
   }
@@ -496,7 +530,12 @@ export class AwsSdkManager {
   }
 
   #acceleratedS3Client() {
-    return this.#applyPlugins(new S3Client(this.#getClientArgs({ endpoint: this.#acceleratedEndpoint() })));
+    return this.#applyPlugins(
+      new S3Client({
+        ...this.#getClientArgs({ endpoint: this.#acceleratedEndpoint() }),
+        customUserAgent: STAGE_PROTOCOL_USER_AGENT_PAIR
+      })
+    );
   }
 
   #syncS3Client() {
@@ -557,7 +596,9 @@ export class AwsSdkManager {
   }
 
   #s3Client() {
-    return this.#applyPlugins(new S3Client(this.#getClientArgs()));
+    return this.#applyPlugins(
+      new S3Client({ ...this.#getClientArgs(), customUserAgent: STAGE_PROTOCOL_USER_AGENT_PAIR })
+    );
   }
 
   #rdsClient() {

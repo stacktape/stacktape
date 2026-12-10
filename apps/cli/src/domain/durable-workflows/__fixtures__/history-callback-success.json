@@ -1,0 +1,151 @@
+{
+  "Events": [
+    {
+      "EventType": "ExecutionStarted",
+      "EventId": 1,
+      "Id": "8ad02eeb-b30d-3b5a-a6dc-ad573df24100",
+      "Name": "cb-success-2",
+      "EventTimestamp": "2026-11-30T01:21:31.533Z",
+      "ExecutionStartedDetails": {
+        "Input": {
+          "Payload": "{\"case\":\"callback\"}",
+          "Truncated": false
+        },
+        "ExecutionTimeout": 3600
+      }
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "WaitForCallback",
+      "EventId": 2,
+      "Id": "c4ca4238a0b92382",
+      "Name": "approval",
+      "EventTimestamp": "2026-11-30T01:21:31.615Z",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "CallbackStarted",
+      "SubType": "Callback",
+      "EventId": 3,
+      "Id": "ea66c06c1e1c05fa",
+      "EventTimestamp": "2026-11-30T01:21:31.615Z",
+      "ParentId": "c4ca4238a0b92382",
+      "CallbackStartedDetails": {
+        "CallbackId": "Ab9hZXiHYXJuOmF3czpsYW1iZGE6ZXUtd2VzdC0xOjk3Nzk0NjI5OTIwMDpmdW5jdGlvbjpzdHAtZHctc3Bpa2UtMDE0OTk6Mi9kdXJhYmxlLWV4ZWN1dGlvbi9jYi1zdWNjZXNzLTIvOGFkMDJlZWItYjMwZC0zYjVhLWE2ZGMtYWQ1NzNkZjI0MTAwYWl4JGU2ZmZhNjk5LTk2ZDItNGNjNi05M2U3LWJkNWMzYWY4ZTAyYmFyeCgyOmctY2RlMDVmMDItMzhlNS00NjdhLTkxYzctNGYwNTRiY2YzOTFh/w",
+        "Timeout": 300
+      }
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 4,
+      "Id": "98c6f2c2287f4c73",
+      "EventTimestamp": "2026-11-30T01:21:31.648Z",
+      "ParentId": "c4ca4238a0b92382",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 5,
+      "Id": "98c6f2c2287f4c73",
+      "EventTimestamp": "2026-11-30T01:21:31.648Z",
+      "ParentId": "c4ca4238a0b92382",
+      "StepSucceededDetails": {
+        "Result": {
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 6,
+      "EventTimestamp": "2026-11-30T01:21:31.668Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:21:31.579Z",
+        "EndTimestamp": "2026-11-30T01:21:31.664Z",
+        "RequestId": "b8e58133-9dd2-4fa7-926f-1b14fb956cf3"
+      }
+    },
+    {
+      "EventType": "CallbackSucceeded",
+      "SubType": "Callback",
+      "EventId": 7,
+      "Id": "ea66c06c1e1c05fa",
+      "EventTimestamp": "2026-11-30T01:24:05.448Z",
+      "ParentId": "c4ca4238a0b92382",
+      "CallbackSucceededDetails": {
+        "Result": {
+          "Payload": "{\"approved\":true,\"by\":\"alice\"}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 9,
+      "Id": "c81e728d9d4c2f63",
+      "Name": "after-approval",
+      "EventTimestamp": "2026-11-30T01:24:05.632Z",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "WaitForCallback",
+      "EventId": 8,
+      "Id": "c4ca4238a0b92382",
+      "Name": "approval",
+      "EventTimestamp": "2026-11-30T01:24:05.632Z",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "\"{\\\"approved\\\":true,\\\"by\\\":\\\"alice\\\"}\"",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 10,
+      "Id": "c81e728d9d4c2f63",
+      "Name": "after-approval",
+      "EventTimestamp": "2026-11-30T01:24:05.632Z",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"answer\":\"{\\\"approved\\\":true,\\\"by\\\":\\\"alice\\\"}\"}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 11,
+      "EventTimestamp": "2026-11-30T01:24:05.683Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:24:05.501Z",
+        "EndTimestamp": "2026-11-30T01:24:05.678Z",
+        "RequestId": "bb8c4a0f-5130-4a4c-b675-439b68d344a5"
+      }
+    },
+    {
+      "EventType": "ExecutionSucceeded",
+      "EventId": 12,
+      "Id": "8ad02eeb-b30d-3b5a-a6dc-ad573df24100",
+      "Name": "cb-success-2",
+      "EventTimestamp": "2026-11-30T01:24:05.683Z",
+      "ExecutionSucceededDetails": {
+        "Result": {
+          "Payload": "{\"answer\":\"{\\\"approved\\\":true,\\\"by\\\":\\\"alice\\\"}\",\"code\":\"v1\"}",
+          "Truncated": false
+        }
+      }
+    }
+  ]
+}

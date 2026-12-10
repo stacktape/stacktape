@@ -130,3 +130,55 @@ export const displayInstanceLabel = (instanceId: string): string =>
   instanceId.replace(/^manual-/, '').replace(/-default$/, '');
 
 export const visibleWidth = (value: string): number => Bun.stringWidth(value);
+
+/**
+ * The width to wrap the CLI's own messages to: one column less than the terminal, so a full line never makes the
+ * terminal wrap it itself. Undefined when the stream is not a terminal (pipes, CI, `--agent`), whose output scripts
+ * read line by line and which is never wrapped.
+ */
+export const terminalWrapWidth = (
+  stream: { isTTY?: boolean; columns?: number } = process.stdout
+): number | undefined => (stream.isTTY && stream.columns ? Math.max(20, stream.columns - 1) : undefined);
+
+/**
+ * Where a wrapped line's continuation lines start: under the text after the line's indentation and a leading marker
+ * such as `✓`, `→` or `[x]`. A letter is never a marker, so callers whose marker is one (the `i` of info lines) pass
+ * the indent themselves.
+ */
+const hangingIndent = (line: string): number => {
+  const match = stripAnsi(line).match(/^( *)(?:(\[[^\]\s]{1,2}\]|[^\p{L}\p{N}\s]{1,2}) (?=\S))?/u);
+  if (!match) return 0;
+  return match[1].length + (match[2] ? visibleWidth(match[2]) + 1 : 0);
+};
+
+/**
+ * Breaks one line the CLI wrote at spaces into lines of at most `width` terminal cells. Continuation lines start with
+ * `indent` spaces (by default under the text, see `hangingIndent`). A word longer than the line, such as a URL, is never
+ * split: it gets a line of its own. Colors and links pass through. Without a width the line is returned unchanged.
+ */
+export const wrapLine = (line: string, width: number | undefined, indent?: number): string[] => {
+  if (!width || visibleWidth(line) <= width) return [line];
+  const hang = ' '.repeat(Math.min(indent ?? hangingIndent(line), Math.floor(width / 2)));
+  const leading = line.match(/^ */)![0];
+  // Words at even indexes, the runs of spaces between them at odd ones.
+  const tokens = line.slice(leading.length).split(/( +)/);
+  const lines: string[] = [];
+  let current = `${leading}${tokens[0]}`;
+  let currentWidth = visibleWidth(current);
+  for (let index = 1; index < tokens.length; index += 2) {
+    const separator = tokens[index];
+    const word = tokens[index + 1];
+    if (!word) continue;
+    const wordWidth = visibleWidth(word);
+    if (currentWidth + separator.length + wordWidth > width) {
+      lines.push(current);
+      current = `${hang}${word}`;
+      currentWidth = hang.length + wordWidth;
+    } else {
+      current += `${separator}${word}`;
+      currentWidth += separator.length + wordWidth;
+    }
+  }
+  lines.push(current);
+  return lines;
+};
