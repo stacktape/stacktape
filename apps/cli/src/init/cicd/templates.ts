@@ -63,13 +63,13 @@ const AWS_KEY_SECRETS = [
   },
   {
     name: 'AWS_SECRET_ACCESS_KEY',
-    description: 'Its secret. Store it as a masked/protected variable.'
+    description: 'Secret for that access key. Store it as a masked, protected variable.'
   }
 ];
 
 const github = ({ configPath, stage, region, projectName, cliVersion }: PipelineInputs): PipelineTemplate => ({
   path: '.github/workflows/deploy.yml',
-  authSummary: 'Assumes an IAM role through GitHub’s OIDC provider, so no AWS key is ever stored in your repository.',
+  authSummary: "Assumes an IAM role through GitHub's OIDC provider, so no AWS key is stored in your repository.",
   requiredSecrets: [
     {
       name: 'AWS_DEPLOY_ROLE_ARN',

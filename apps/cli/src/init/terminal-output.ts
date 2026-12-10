@@ -80,7 +80,9 @@ export const wizardStartLines = ({
 ];
 
 export const readingLine = (agentLabel: string | undefined): string =>
-  agentLabel === undefined ? 'Reading your project without AI.' : `Reading your project with ${agentLabel}.`;
+  agentLabel === undefined
+    ? 'Reading your project without AI.'
+    : `Reading your project with ${agentLabel} on your subscription. Your code isn't sent to Stacktape.`;
 
 /** One step of an agent reading the project, for a run without a browser. Steps that touch no file print nothing. */
 export const agentStepLine = ({ name, summary }: { name: string; summary: string }): string | undefined => {
@@ -93,10 +95,12 @@ export const agentStepLine = ({ name, summary }: { name: string; summary: string
 };
 
 export const readLine = (resourceCount: number): string =>
-  resourceCount === 0 ? 'Found nothing to deploy. See the browser.' : 'Done reading. Review the result in the browser.';
+  resourceCount === 0
+    ? 'No deployable resources found in this folder. See the browser.'
+    : 'Done reading. Review the result in the browser.';
 
 export const savedLine = ({ filename, existingPath }: Pick<WriteConfigResult, 'filename' | 'existingPath'>): string =>
-  existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename}. Your ${basename(existingPath)} is unchanged.`;
+  existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename}. Left ${basename(existingPath)} untouched.`;
 
 export const deployingLine = ({
   projectName,
@@ -304,7 +308,7 @@ export const describeResult = (
   const lines: string[] = [];
 
   if (result.agent !== undefined && result.agent.stopReason !== 'complete') {
-    lines.push('', 'The coding agent did not finish, so this is what Stacktape found without it.');
+    lines.push('', "The coding agent couldn't finish, so this config uses the file scan only.");
     if (result.agent.errorMessage !== undefined) lines.push(`  ${result.agent.errorMessage.trim()}`);
   }
 
@@ -313,7 +317,7 @@ export const describeResult = (
     lines.push('');
     appendResourceRows({
       lines,
-      heading: 'The deploy creates:',
+      heading: `Config defines ${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}:`,
       rows: resources.map(([name, resource]) => ({
         name,
         type: formatResourceType(resource.type, resource),
@@ -322,7 +326,7 @@ export const describeResult = (
       hasCosts: price !== undefined,
       makeBold: bold
     });
-    if (price !== undefined) lines.push('', `About ${price.monthly} in ${price.region}.`);
+    if (price !== undefined) lines.push('', `Estimated AWS cost: ${price.monthly} in ${price.region}.`);
   }
 
   // Above the decisions: these can stop the deploy.
@@ -332,7 +336,7 @@ export const describeResult = (
   if (unsetSettings.length > 0) {
     lines.push(
       '',
-      bold('Your code reads these variables and nothing sets them:'),
+      bold("Your code reads these unset variables. Add any your app needs to that resource's environment:"),
       ...unsetSettings.map(({ resourceName, variableName }) => `  ${variableName} (${resourceName})`)
     );
   }
@@ -340,7 +344,7 @@ export const describeResult = (
   if (notable.length > 0) {
     lines.push(
       '',
-      bold('Decided for you:'),
+      bold('Defaults chosen (review before deploying):'),
       ...notable.map((assumption) => `  ${decisionSentence(assumption)}`),
       `  To change one, run the wizard: ${cli} init`
     );
