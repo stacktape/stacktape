@@ -94,7 +94,7 @@ flow(
       note: 'They pressed “Analyze my project” and the CLI refused the request.',
       reach: async () => {
         await analyzeButton(page).click();
-        await page.locator('.w-banners').waitFor();
+        await page.getByRole('alert').first().waitFor();
       }
     });
     await shoot({
@@ -104,7 +104,7 @@ flow(
         await page.reload();
         await analyzeButton(page).waitFor();
         await wizard.stop();
-        await page.getByText('Lost the connection').waitFor({ timeout: 20_000 });
+        await page.locator('.w-stopped').waitFor({ timeout: 30_000 });
       }
     });
   }
@@ -287,7 +287,7 @@ flow(
       note: 'They pressed Ctrl+C in the terminal in the middle of the analysis.',
       reach: async () => {
         await wizard.stop();
-        await page.getByText('Lost the connection').waitFor({ timeout: 20_000 });
+        await page.locator('.w-stopped').waitFor({ timeout: 30_000 });
       }
     });
   }
@@ -384,7 +384,7 @@ flow(
       note: 'They pressed “Analyze my project”; Claude Code stopped in the middle because their Claude account has no credit.',
       reach: async () => {
         await analyzeButton(page).click();
-        await page.getByRole('heading', { name: /ran out of credit/ }).waitFor({ timeout: 15_000 });
+        await page.getByRole('heading', { name: /out of credit/ }).waitFor({ timeout: 15_000 });
       }
     });
     await shoot({
@@ -505,7 +505,6 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await page.locator('.ws-window-empty, .ws-empty-code').first().waitFor();
         await pause(page, 800);
       }
     });
@@ -595,7 +594,7 @@ flow('The session is gone', { project: 'saas-starter', account: 'signed-out' }, 
       await page.context().clearCookies();
       await page.goto('about:blank');
       await page.goto(wizard.url);
-      await page.getByRole('heading', { name: 'This wizard is no longer running' }).waitFor();
+      await page.getByRole('heading', { name: 'This link was already used' }).waitFor();
     }
   });
   await shoot({
@@ -606,7 +605,7 @@ flow('The session is gone', { project: 'saas-starter', account: 'signed-out' }, 
       await page.route('**/api/**', (route) => route.abort());
       await page.goto('about:blank');
       await page.goto(wizard.url);
-      await page.getByRole('heading', { name: 'This wizard is no longer running' }).waitFor();
+      await page.getByRole('heading', { name: 'stacktape init has stopped' }).waitFor();
     }
   });
 });

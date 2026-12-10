@@ -1574,6 +1574,10 @@
       flex: none;
     }
 
+    .ws-switch .stp-ui-tab {
+      flex: 1 1 0;
+    }
+
     .ws-left,
     .ws-scan {
       flex: none;
