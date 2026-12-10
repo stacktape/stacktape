@@ -23990,6 +23990,39 @@
       ]
     },
     {
+      "id": "page:/stacktape-console/security-and-compliance",
+      "title": "Security and compliance",
+      "route": "/stacktape-console/security-and-compliance",
+      "sourcePath": "apps/docs/content/stacktape-console/security-and-compliance.mdx",
+      "outputPath": "pages/stacktape-console/security-and-compliance.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "stacktape-console",
+        "security-and-compliance"
+      ],
+      "chunks": [
+        "page:/stacktape-console/security-and-compliance#security-and-compliance",
+        "page:/stacktape-console/security-and-compliance#deployment-models",
+        "page:/stacktape-console/security-and-compliance#what-stays-in-your-aws-account-and-what-stacktape-holds",
+        "page:/stacktape-console/security-and-compliance#company-and-assurance",
+        "page:/stacktape-console/security-and-compliance#data-handling-and-location",
+        "page:/stacktape-console/security-and-compliance#access-to-your-aws-account",
+        "page:/stacktape-console/security-and-compliance#authentication-and-access-control",
+        "page:/stacktape-console/security-and-compliance#encryption",
+        "page:/stacktape-console/security-and-compliance#secrets",
+        "page:/stacktape-console/security-and-compliance#tenant-isolation",
+        "page:/stacktape-console/security-and-compliance#logging-and-audit",
+        "page:/stacktape-console/security-and-compliance#subprocessors",
+        "page:/stacktape-console/security-and-compliance#backups-retention-and-deletion",
+        "page:/stacktape-console/security-and-compliance#secure-development-and-releases",
+        "page:/stacktape-console/security-and-compliance#vulnerability-management",
+        "page:/stacktape-console/security-and-compliance#operations-availability-and-incident-response",
+        "page:/stacktape-console/security-and-compliance#internal-access",
+        "page:/stacktape-console/security-and-compliance#what-stacktape-sets-up-in-your-aws-account"
+      ]
+    },
+    {
       "id": "page:/stacktape-console/security-scanning",
       "title": "Security Scanning",
       "route": "/stacktape-console/security-scanning",

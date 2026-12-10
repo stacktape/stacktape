@@ -230,6 +230,7 @@
 /stacktape-console/connecting-your-aws-account
 /stacktape-console/console-overview
 /stacktape-console/organizations-projects-and-stages
+/stacktape-console/security-and-compliance
 /stacktape-console/security-scanning
 /stacktape-console/single-sign-on
 /stacktape-console/team-and-access-control

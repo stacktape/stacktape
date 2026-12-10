@@ -249,6 +249,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Connecting Your AWS Account](/stacktape-console/connecting-your-aws-account) - source: apps/docs/content/stacktape-console/connecting-your-aws-account.mdx
 - [Console Overview](/stacktape-console/console-overview) - source: apps/docs/content/stacktape-console/console-overview.mdx
 - [Organizations, Projects, and Stages](/stacktape-console/organizations-projects-and-stages) - source: apps/docs/content/stacktape-console/organizations-projects-and-stages.mdx
+- [Security and compliance](/stacktape-console/security-and-compliance) - source: apps/docs/content/stacktape-console/security-and-compliance.mdx
 - [Security Scanning](/stacktape-console/security-scanning) - source: apps/docs/content/stacktape-console/security-scanning.mdx
 - [Single Sign-On](/stacktape-console/single-sign-on) - source: apps/docs/content/stacktape-console/single-sign-on.mdx
 - [Team and Access Control](/stacktape-console/team-and-access-control) - source: apps/docs/content/stacktape-console/team-and-access-control.mdx
