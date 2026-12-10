@@ -79,9 +79,9 @@ export function BarPrice({
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Pricing…' : 'Price unavailable'}</small>
+        <small>{pending ? 'Estimating cost...' : 'Estimate unavailable'}</small>
         {!pending && help !== undefined && (
-          <InfoTip about="the price" isInBar>
+          <InfoTip about="the cost estimate" isInBar>
             {help}
           </InfoTip>
         )}
@@ -92,7 +92,7 @@ export function BarPrice({
     <span aria-live="polite" className="w-bar-amount">
       <AnimatedPrice className="w-bar-figure" text={suffix === undefined ? amount : `${amount} ${suffix}`} />
       {help !== undefined && (
-        <InfoTip about="the price" isInBar>
+        <InfoTip about="the cost estimate" isInBar>
           {help}
         </InfoTip>
       )}
@@ -135,12 +135,14 @@ export function MonthlyPrice({
       amount={estimate.totalText}
       help={
         <>
-          AWS list prices in {estimate.region}, for what runs all month
+          This estimate uses AWS list prices in {estimate.region} for what runs all month
           {estimate.secrets === undefined
             ? ''
-            : `, with ${estimate.secrets.count} stored ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
-          .{estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
-          {estimate.unpriced.length > 0 ? ` Without ${estimate.unpriced.join(', ')}, which has no price.` : ''}
+            : `, including ${estimate.secrets.count} ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
+          .{estimate.usage ? ' AWS bills requests, data sent to visitors, and other usage on top.' : ''}
+          {estimate.unpriced.length > 0
+            ? ` This total doesn't include ${estimate.unpriced.join(', ')} because no estimate is available.`
+            : ''}
           {more === undefined ? '' : ` ${more}`}
         </>
       }

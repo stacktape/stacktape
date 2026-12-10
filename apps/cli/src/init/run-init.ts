@@ -179,11 +179,11 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Sends the files it reads to Anthropic, on your Claude plan.'
+    description: 'Claude Code sends the files it reads to Anthropic on your own plan.'
   },
   codex: {
     label: 'Codex',
-    description: 'Sends the files it reads to OpenAI, on your existing plan.'
+    description: 'Codex sends the files it reads to OpenAI on your own plan.'
   }
 };
 
@@ -212,8 +212,8 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads manifests and config files. Your code stays on this machine.',
-    models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
+    description: 'Stacktape scans locally at no cost. Your code stays on this machine.',
+    models: [{ id: 'default', label: 'None', description: 'No AI model is used.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
   ...Object.entries(AGENT_COPY)
@@ -583,7 +583,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
           if (chosen !== undefined && finished.agent?.submitted === false) {
             throw new Error(
-              finished.agent.errorMessage ?? `${AGENT_COPY[chosen.id]!.label} stopped before it reported what it found.`
+              finished.agent.errorMessage ??
+                `${AGENT_COPY[chosen.id]!.label} read the project but didn't return a result.`
             );
           }
           return finished;

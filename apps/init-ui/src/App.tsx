@@ -126,11 +126,7 @@ export function App() {
     const key = `${state.region}|${state.configEdit?.typescript ?? state.configEdit?.yaml ?? state.composition?.configText?.yaml ?? ''}`;
     if (rewroteFor.current === key) return;
     rewroteFor.current = key;
-    void run(
-      'write',
-      () => session.write(writtenFormat(state, format)),
-      "Couldn't save the file. Check the terminal, then try again."
-    );
+    void run('write', () => session.write(writtenFormat(state, format)), "Couldn't save the file. Try again.");
   }, [state, session, screen, busy, connection, format, run]);
 
   const model = useMemo(() => {
@@ -163,11 +159,11 @@ export function App() {
             </h1>
             <p className="w-lede">
               {failure === 'link-used'
-                ? 'The wizard is open in another browser. To start over here, run this in your project folder:'
+                ? 'Each link only works in one browser. To start over here, run this in your project folder:'
                 : 'To start over, run this in your project folder:'}
             </p>
           </header>
-          <CommandLine command={cli('init')} fill label="Copy the command" />
+          <CommandLine command={cli('init')} fill label="Copy command" />
         </div>
       </Frame>
     );
@@ -186,11 +182,7 @@ export function App() {
   const deployment = state.deployment;
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
-    void run(
-      label,
-      () => session.start(agentId, modelId, again),
-      "Couldn't start the analysis. Check your terminal and try again."
-    );
+    void run(label, () => session.start(agentId, modelId, again), "Couldn't start the analysis. Try again.");
   };
   /** `changed`: the deploy did not start, because AWS no longer has what the page showed. */
   const deployTo = async (
@@ -205,7 +197,7 @@ export function App() {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      "Couldn't start the deploy. Check the terminal, then try again."
+      "Couldn't start the deploy. Try again."
     );
     return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
   };
@@ -237,7 +229,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      "Couldn't start the deploy. Check the terminal, then try again."
+      "Couldn't start the deploy. Try again."
     );
   };
 
@@ -287,11 +279,7 @@ export function App() {
           busy={busy}
           onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')}
           onOpenFolder={(folder) =>
-            void run(
-              `open:${folder}`,
-              () => session.openFolder(folder),
-              "Couldn't open the folder. Check your terminal and try again."
-            )
+            void run(`open:${folder}`, () => session.openFolder(folder), "Couldn't open that folder. Try again.")
           }
           state={state}
         />
@@ -304,39 +292,37 @@ export function App() {
           isLocked={isLocked || isDeployed}
           isStopped={isStopped}
           onConfigText={(edit) =>
-            run('config-text', () => session.setConfigText(edit), 'The edited file could not be sent.')
+            run(
+              'config-text',
+              () => session.setConfigText(edit),
+              "Couldn't apply your config edit. Your text is still here."
+            )
           }
           onContinue={() =>
             void (async () => {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                "Couldn't save the file. Check the terminal, then try again."
+                "Couldn't save the file. Try again."
               );
               if (ok) go('deploy');
             })()
           }
-          onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
+          onDecision={(id, value) => void run(id, () => session.answer(id, value), "Couldn't save that choice.")}
           onFormatChange={setFormat}
           openAtLine={fileLine}
-          onSetting={(change) =>
-            void run('setting', () => session.setSetting(change), 'That setting could not be applied.')
-          }
-          onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
+          onSetting={(change) => void run('setting', () => session.setSetting(change), "Couldn't update that setting.")}
+          onRegion={(region) => void run('region', () => session.setRegion(region), "Couldn't switch to that region.")}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
           onStop={() =>
-            void run(
-              'stop-analysis',
-              () => session.stopAnalysis(),
-              "Couldn't stop the analysis. Check your terminal and try again."
-            )
+            void run('stop-analysis', () => session.stopAnalysis(), "Couldn't stop the analysis. Try again.")
           }
           onWithoutAgent={() =>
             void run(
               'start-plain',
               () => session.start('none', 'default', true),
-              "Couldn't start the analysis. Check your terminal and try again."
+              "Couldn't start the analysis. Try again."
             )
           }
           session={session}
@@ -354,14 +340,14 @@ export function App() {
             void run(
               'aws-keys',
               () => session.saveAwsKeys(id, secret),
-              'Couldn’t save the access key. Check it, or set AWS up in a terminal.'
+              "Couldn't save your access keys. Try again, or configure AWS in your terminal."
             )
           }
           onAwsProfile={(profile) =>
-            void run('aws-profile', () => session.setAwsProfile(profile), 'Couldn’t use that AWS profile.')
+            void run('aws-profile', () => session.setAwsProfile(profile), "Couldn't switch to that AWS profile.")
           }
           onAwsSignIn={(action) =>
-            void run('aws-sign-in', () => session.signInToAws(action), 'Couldn’t start the AWS sign-in.')
+            void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
           }
           onCheckTarget={async (checkStage, region) => {
             try {
@@ -371,15 +357,17 @@ export function App() {
             }
           }}
           onConfirmSecrets={(confirmed) =>
-            void run('secrets', () => session.confirmSecrets(confirmed), 'Couldn’t save that choice. Try again.')
+            void run('secrets', () => session.confirmSecrets(confirmed), "Couldn't save that choice. Try again.")
           }
-          onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
+          onDecision={(id, value) => void run(id, () => session.answer(id, value), "Couldn't save that choice.")}
           onDeploy={deployTo}
           onDismissSecret={async (name, dismissed) => {
             await run(
               `dismiss-${name}`,
               () => session.dismissSecret(name, dismissed),
-              dismissed ? 'Couldn’t leave that secret out. Try again.' : 'Couldn’t add that secret back. Try again.'
+              dismissed
+                ? "Couldn't remove that secret from config. Try again."
+                : "Couldn't add that secret back to config. Try again."
             );
           }}
           onEditFile={() => go('review')}
@@ -387,7 +375,7 @@ export function App() {
           onRecheck={async () => {
             await run('recheck', () => session.recheck(), 'Couldn’t check again. Try once more.');
           }}
-          onRegion={(region) => void run('region', () => session.setRegion(region), 'Couldn’t switch to that region.')}
+          onRegion={(region) => void run('region', () => session.setRegion(region), "Couldn't switch to that region.")}
           onSecret={async (name, value, replace) => {
             try {
               const next = await session.setSecret(name, value, replace);
@@ -395,7 +383,7 @@ export function App() {
             } catch (error) {
               setActionFailure({
                 action: 'secret',
-                text: error instanceof SessionError ? error.message : 'Couldn’t save the secret. Try again.'
+                text: error instanceof SessionError ? error.message : "Couldn't save the secret. Try again."
               });
               return false;
             }
@@ -428,7 +416,7 @@ export function App() {
             void run(
               'coding-agent',
               () => session.connectCodingAgent(),
-              `Could not connect the coding agent. Try again or run ${cli('mcp add')}.`
+              `Couldn't add Stacktape to your coding agent. Try again, or run ${cli('mcp add')}.`
             )
           }
           onConsoleConnection={async (action) => {
@@ -439,8 +427,8 @@ export function App() {
                 next = await session.consoleConnection(action);
               },
               action === 'connect'
-                ? `Could not start Console connection. Try again or run ${cli('connect')}.`
-                : 'Could not dismiss the Console offer. Try again.'
+                ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
+                : "Couldn't dismiss the Console prompt. Try again."
             );
             return next;
           }}
@@ -448,7 +436,7 @@ export function App() {
             void run(
               'pipeline',
               () => session.pipeline(pipelineStage, region),
-              'Could not write the pipeline file. Check folder permissions and try again.'
+              "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
             )
           }
           onRecheck={() =>
@@ -481,15 +469,15 @@ function Stopped({
     case 'analyze-failed':
       return (
         <StoppedBar text="Run it again in your terminal to start over.">
-          <CommandLine command={cli('init')} fill label="Copy the command" />
+          <CommandLine command={cli('init')} fill label="Copy command" />
         </StoppedBar>
       );
     case 'review':
       if (state.deployment !== undefined) {
         return (
-          <StoppedBar text="Your deploy has its own page.">
+          <StoppedBar text="This doesn't undo or cancel anything on AWS.">
             <Button onClick={() => go('run')} variant="primary">
-              Back to the deploy
+              Go to deploy page
             </Button>
           </StoppedBar>
         );
@@ -498,7 +486,7 @@ function Stopped({
     case 'deploy':
       if (file !== undefined) {
         return (
-          <StoppedBar text={`${file.filename} is saved. You can deploy it from a terminal.`}>
+          <StoppedBar text={`${file.filename} is saved. You can deploy from your terminal.`}>
             <CopyButton
               label="Copy deploy command"
               value={stackCommand('deploy', {
@@ -523,11 +511,11 @@ function Stopped({
   const text = edit?.typescript ?? edit?.yaml ?? state.composition?.configText?.yaml ?? '';
   const name = file?.filename ?? (edit?.typescript === undefined ? 'stacktape.yml' : 'stacktape.ts');
   return file !== undefined ? (
-    <StoppedBar text={`${file.filename} is saved. Run it again to start over.`}>
-      <CommandLine command={cli('init')} fill label="Copy the command" />
+    <StoppedBar text={`${file.filename} is saved. Run this command to start over.`}>
+      <CommandLine command={cli('init')} fill label="Copy command" />
     </StoppedBar>
   ) : (
-    <StoppedBar text="This config isn't saved. Copy it before closing this page.">
+    <StoppedBar text="Your config wasn't saved. Copy it before you close this page.">
       <CopyButton label={`Copy ${name}`} value={text} variant="primary" />
     </StoppedBar>
   );

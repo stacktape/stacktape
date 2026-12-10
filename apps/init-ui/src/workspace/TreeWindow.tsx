@@ -163,7 +163,7 @@ export function TreeWindow({
         {tree === undefined ? (
           <GhostRows />
         ) : tree.fileCount === 0 ? (
-          <p className="ws-tree-empty">No files to show</p>
+          <p className="ws-tree-empty">No files in this folder</p>
         ) : (
           <div className="ws-tree" role="tree" aria-label="Project files">
             {rows.map((row) => (
@@ -259,7 +259,9 @@ function Row({
       >
         <FileIcon path={row.path} />
         <span className="ws-tree-name">{row.name}</span>
-        {(state === 'read' || state === 'cited') && <BiCheck aria-label={state} className="ws-tree-check" size={15} />}
+        {(state === 'read' || state === 'cited') && (
+          <BiCheck aria-label={state === 'cited' ? 'Used in config' : 'Read'} className="ws-tree-check" size={15} />
+        )}
         {note !== undefined ? (
           <span className="ws-tree-note">
             <span aria-hidden>→</span> {note}

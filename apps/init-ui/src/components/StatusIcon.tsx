@@ -3,13 +3,13 @@ import { BiCheck, BiX } from 'react-icons/bi';
 export type CheckStatus = 'ok' | 'todo' | 'warn' | 'error' | 'busy' | 'idle' | 'locked';
 
 const WORDS: Record<CheckStatus, string> = {
-  ok: 'Done',
+  ok: 'Ready',
   todo: 'Needs input',
-  warn: 'Needs attention',
+  warn: 'Warning',
   error: 'Blocked',
   busy: 'Checking',
   idle: 'Optional',
-  locked: 'Waiting for an earlier step'
+  locked: 'Waiting for previous section'
 };
 
 /**

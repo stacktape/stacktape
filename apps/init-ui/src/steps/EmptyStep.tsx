@@ -9,10 +9,14 @@ import type { WizardState } from '../session';
 
 /** Starter projects people most often want, by the ids `stacktape init --starterId` takes. */
 const STARTERS = [
-  { id: 'fullstack-nextjs-drizzle', name: 'Next.js', text: 'A full-stack Next.js app with Postgres and Drizzle.' },
-  { id: 'expressjs-api-postgres', name: 'Express', text: 'A TypeScript REST API with Postgres and Prisma.' },
-  { id: 'fastapi-api-postgres', name: 'FastAPI', text: 'A Python REST API with Postgres.' },
-  { id: 'gin-api-postgres', name: 'Go (Gin)', text: 'A Go REST API with Postgres.' }
+  {
+    id: 'fullstack-nextjs-drizzle',
+    name: 'Next.js',
+    text: 'Full-stack Next.js app with a Postgres database and Drizzle'
+  },
+  { id: 'expressjs-api-postgres', name: 'Express', text: 'TypeScript REST API with a Postgres database and Prisma' },
+  { id: 'fastapi-api-postgres', name: 'FastAPI', text: 'Python REST API with a Postgres database' },
+  { id: 'gin-api-postgres', name: 'Go (Gin)', text: 'Go REST API with a Postgres database' }
 ] as const;
 
 type StarterId = (typeof STARTERS)[number]['id'];
@@ -43,9 +47,9 @@ export function EmptyStep({
   return (
     <div className="w-enter">
       <header className="w-hero">
-        <h1 className="w-title">No app in this folder</h1>
+        <h1 className="w-title">No app found in this folder</h1>
         {state.repositoryPath !== undefined && <p className="w-hero-path">{state.repositoryPath}</p>}
-        <p className="w-lede">Nothing here runs as a server, worker or website.</p>
+        <p className="w-lede">Stacktape didn&apos;t find a server, worker, function, or website here.</p>
       </header>
 
       {nearby.length > 0 && (
@@ -64,7 +68,7 @@ export function EmptyStep({
                     onClick={() => onOpenFolder(folder)}
                     variant={nearby.length === 1 ? 'primary' : 'secondary'}
                   >
-                    Use this
+                    Use folder
                   </Button>
                 }
                 icon={<BiFolder size={17} />}
@@ -100,20 +104,22 @@ export function EmptyStep({
 
       <section className="w-section w-starters">
         <h2 className="w-section-title">
-          {nearby.length > 0 || (!usedAgent && agent !== undefined) ? 'Or start' : 'Start'} from a working app
+          {nearby.length > 0 || (!usedAgent && agent !== undefined) ? 'Or try' : 'Try'} a starter app
         </h2>
-        <p className="w-section-lede">Run a starter&apos;s command in a new empty folder. It&apos;s ready to deploy.</p>
+        <p className="w-section-lede">
+          Run a command in your terminal. It creates the app in a new or empty folder without deploying.
+        </p>
         <div className="w-starter">
           <Tabs
             appearance="segmented"
-            ariaLabel="Starter project"
+            ariaLabel="Starter apps"
             onValueChange={setStarterId}
             tabs={STARTERS.map((entry) => ({ value: entry.id, label: entry.name }))}
             value={starterId}
             width="fit"
           />
           <p className="w-starter-text">{starter.text}</p>
-          <CommandLine command={cli(`init --starterId ${starter.id}`)} fill label="Copy the command" />
+          <CommandLine command={cli(`init --starterId ${starter.id}`)} fill label="Copy command" />
         </div>
       </section>
     </div>

@@ -89,7 +89,7 @@ export const parseCodexStream = (lines: readonly string[]): CodexStreamResult =>
   const events: AgentEvent[] = [];
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
   let stopReason: CodexStreamResult['stopReason'] = 'error';
-  let errorMessage: string | undefined = 'Codex produced no result.';
+  let errorMessage: string | undefined = "Codex didn't return a result.";
   let sawConclusion = false;
 
   for (const line of lines) {
@@ -143,7 +143,7 @@ export const parseCodexStream = (lines: readonly string[]): CodexStreamResult =>
       stopReason = 'error';
       const message =
         isRecord(event.error) && typeof event.error.message === 'string' ? event.error.message : undefined;
-      errorMessage = message ?? (typeof event.message === 'string' ? event.message : 'Codex reported an error.');
+      errorMessage = message ?? (typeof event.message === 'string' ? event.message : 'Codex stopped with an error.');
     }
   }
 

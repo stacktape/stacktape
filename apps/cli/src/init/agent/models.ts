@@ -23,7 +23,7 @@ export type SelectableModel = {
 const PROVIDER_DEFAULT: SelectableModel = {
   id: 'default',
   label: 'Your default',
-  description: 'The one set in the agent itself'
+  description: 'The model set in your coding agent'
 };
 
 const MODELS_BY_PROVIDER: Readonly<Record<string, readonly SelectableModel[]>> = {
@@ -32,19 +32,19 @@ const MODELS_BY_PROVIDER: Readonly<Record<string, readonly SelectableModel[]>> =
     {
       id: 'opus',
       label: 'Opus',
-      description: 'Most careful. Best for an unusual project',
+      description: 'Most careful and slowest',
       flag: 'opus'
     },
     {
       id: 'sonnet',
       label: 'Sonnet',
-      description: 'Quicker. Enough for a conventional project',
+      description: 'Faster than Opus, more careful than Haiku',
       flag: 'sonnet'
     },
     {
       id: 'haiku',
       label: 'Haiku',
-      description: 'Fastest and cheapest. For one small service',
+      description: 'Fastest and cheapest',
       flag: 'haiku'
     }
   ],
