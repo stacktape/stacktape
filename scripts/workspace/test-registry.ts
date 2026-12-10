@@ -7370,6 +7370,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.ts',
       'apps/cli/src/utils/telemetry-completion.fixture.ts',
       'apps/cli/src/utils/telemetry-signed-in.fixture.ts',
+      'apps/cli/src/utils/telemetry-account-free.fixture.ts',
       'apps/cli/src/aws/durable-executions-privacy.fixture.ts',
       'apps/cli/src/utils/telemetry-allowlist.ts',
       'apps/cli/src/utils/telemetry-notice.ts',

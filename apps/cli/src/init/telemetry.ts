@@ -7,13 +7,14 @@
  * keep, how far people get before they stop — and the second kind is none of our business. Nothing
  * here may carry a name, a path, a quote, or a line of anyone's repository.
  *
- * Opt-out and transport belong to the existing CLI telemetry (`STP_DISABLE_TELEMETRY`, PostHog with
- * the shared sanitiser); this module only shapes the event. It never throws and never blocks: a
- * session summary that cannot be sent is dropped, not retried.
+ * Opt-out, the rules without an account and transport belong to the existing CLI telemetry
+ * (`STP_DISABLE_TELEMETRY`, `telemetry-allowlist.ts`, PostHog with the shared sanitiser); this module
+ * only shapes the event. It never throws: a session summary that cannot be sent is dropped.
  */
 
 import { ANALYTICS_EVENTS, type ProductAnalyticsEventMap } from '@stacktape/analytics/events';
-import { capturePostHogEvent, flushPostHog, getTelemetryIdentity } from '@utils/telemetry';
+import { globalStateManager } from '@application-services/global-state-manager';
+import { captureTelemetryEvent } from '@utils/telemetry';
 import type { WizardState } from './server/wizard-server';
 
 type InitCompleted = ProductAnalyticsEventMap[typeof ANALYTICS_EVENTS.initCompleted];
@@ -151,11 +152,12 @@ export const reportInitTelemetry = async (
   try {
     const event = initTelemetryEvent(state, context);
     if (event === undefined) return;
-    const { distinctId, hasIdentifiedUser } = getTelemetryIdentity();
-    capturePostHogEvent(distinctId, ANALYTICS_EVENTS.initCompleted, event, {
-      processPersonProfile: hasIdentifiedUser
-    });
-    await flushPostHog();
+    // Ctrl+C ends most sessions, and that ends the CLI's whole process tree, a detached sender included.
+    await captureTelemetryEvent(
+      ANALYTICS_EVENTS.initCompleted,
+      { ...event, invocation_id: globalStateManager.invocationId },
+      { waitForDelivery: true }
+    );
   } catch {
     // Telemetry must never make init fail, hang, or say anything.
   }

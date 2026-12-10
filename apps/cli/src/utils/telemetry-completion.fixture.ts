@@ -12,6 +12,14 @@ const run = async () => {
     error.stack = `${error.name}: ${error.message}\n    at run (/$bunfs/root/stacktape:10:5)\n    at main (/$bunfs/root/stacktape:20:3)`;
     const id = await reportErrorToPostHog({ error, mechanism: 'command_handler' });
     console.log(JSON.stringify({ id }));
+  } else if (process.argv[2] === 'hint') {
+    const { tuiManager } = await import('@application-services/tui-manager');
+    const { showConsoleHintsAfterDeploy } = await import('../commands/_utils/console-hints');
+    Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    tuiManager.setOutputFormat('tty');
+    // The second deploy of the project has nothing left to suggest.
+    await showConsoleHintsAfterDeploy({ projectName: 'synthetic-private-project-value' });
+    await showConsoleHintsAfterDeploy({ projectName: 'synthetic-private-project-value' });
   } else {
     await reportTelemetryEvent({
       outcome:
@@ -37,7 +45,7 @@ const run = async () => {
             }
           }
         : {}),
-      command: 'version',
+      command: process.argv[2] === 'failure' ? 'deploy' : 'version',
       invocationId: 'synthetic-invocation',
       args: {
         apiKey: 'synthetic-api-key-value',

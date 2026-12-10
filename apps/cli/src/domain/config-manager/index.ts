@@ -78,6 +78,7 @@ import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorator
 import { getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
 import { getNestedSecretReferences } from './secret-references';
 import { getApexDomain } from '@utils/domains';
+import { recordConfigResources } from '@utils/telemetry-context';
 import { startTiming } from '@utils/timings';
 import { ConfigResolver, type ConfigResolverContext } from './config-resolver';
 import { getAuthoredOverrides } from './normalized-resource';
@@ -357,6 +358,7 @@ export class ConfigManager {
   #publishInitializedConfig = (candidate: ConfigManager) => {
     this.configResolver = candidate.configResolver;
     this.config = candidate.config;
+    recordConfigResources(candidate.config?.resources);
     this.rawConfig = candidate.rawConfig;
     this.transforms = candidate.transforms;
     this.finalTransform = candidate.finalTransform;

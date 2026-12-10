@@ -1,3 +1,4 @@
+import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { initializeControlPlaneOperation } from '../_utils/initialization';
 
@@ -87,6 +88,7 @@ const printWhoami = ({
 export const commandInfoWhoami = async () => {
   const { apiClient } = await initializeControlPlaneOperation();
   const data = await apiClient.currentUserAndOrgData();
+  globalStateManager.setCurrentUserAndOrgData(data);
 
   const extData = data as typeof data & { isProjectScoped?: boolean; permissions?: string[] };
   const role = data.organization.role;

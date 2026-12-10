@@ -421,9 +421,26 @@ export class GlobalStateManager {
     return apiKey;
   };
 
-  markTelemetryNoticeShown = async () => {
-    this.persistedState.telemetryNoticeShown = true;
+  saveTelemetryNoticeVersion = async (version: number) => {
+    this.persistedState.telemetryNoticeVersion = version;
     await savePersistedState(this.persistedState);
+  };
+
+  /**
+   * Remembers that telemetry links this install to a Console user. True only the first time for that user, and only for
+   * an install ID stored on this machine: one that lives for a single run (a deploy runner, an unwritable home) could
+   * not be remembered and would be linked by every run.
+   */
+  rememberTelemetryLink = async (userId: string) => {
+    if (this.persistedState?.telemetryLinkedUserIds?.includes(userId)) return false;
+    // Read again: a long command's copy is from when it started, and saving that would undo another terminal's sign-in.
+    const stored = await loadPersistedState();
+    if (!stored.systemId || stored.systemId !== this.systemId) return false;
+    if (stored.telemetryLinkedUserIds?.includes(userId)) return false;
+    const telemetryLinkedUserIds = [...(stored.telemetryLinkedUserIds ?? []), userId];
+    await savePersistedState({ ...stored, telemetryLinkedUserIds });
+    this.persistedState.telemetryLinkedUserIds = telemetryLinkedUserIds;
+    return true;
   };
 
   saveApiKey = async ({ apiKey }: { apiKey: string | null }) => {
