@@ -62,7 +62,7 @@ export const deployTodos = ({
   const todos: Todo[] = [];
   if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'connect AWS' });
   if (aws === 'expired') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS again' });
-  if (aws === 'refused') todos.push({ section: 'aws', field: FIELD.aws, text: 'use an AWS profile that works' });
+  if (aws === 'refused') todos.push({ section: 'aws', field: FIELD.aws, text: 'pick a working AWS profile' });
   if (aws === 'connected') {
     if (stage === '') todos.push({ section: 'aws', field: FIELD.stage, text: 'enter a stage name' });
     else {
@@ -70,7 +70,7 @@ export const deployTodos = ({
       if (problem === 'name-taken') {
         todos.push({ section: 'aws', field: FIELD.stage, text: 'pick another stage name' });
       } else if (problem === 'broken') {
-        todos.push({ section: 'aws', field: FIELD.stack, text: 'resolve the blocked stack' });
+        todos.push({ section: 'aws', field: FIELD.stack, text: 'fix the blocked stack' });
       } else if (problem === 'unchecked') {
         todos.push({ section: 'aws', field: FIELD.stack, text: 'check the stack again' });
       }

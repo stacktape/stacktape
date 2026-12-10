@@ -14,17 +14,17 @@ import { FIELD } from './deploy-readiness';
 
 type AwsPath = 'sso' | 'keys';
 
-/** "Checked 14:32. Still no AWS login." beside a check button, so a check that finds nothing new still answers. */
+/** "Checked at 14:32: …" beside a check button, so a check that finds nothing new still answers. */
 export type LastCheck = { at: Date };
 
 const clock = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 const STILL: Record<AwsProblem, string> = {
   missing: 'still no AWS profile on this machine.',
-  expired: 'AWS still says the session expired.',
-  invalid: 'AWS still does not know this access key.',
-  denied: 'AWS still refuses this login.',
-  unknown: 'AWS still does not accept this login.'
+  expired: 'AWS still says the session is expired.',
+  invalid: "AWS still doesn't recognize this access key.",
+  denied: 'AWS still denies access for this profile.',
+  unknown: "AWS still doesn't accept these credentials."
 };
 
 /**
@@ -79,7 +79,7 @@ export function AwsConnect({
         Check again
       </Button>
       <span aria-live="polite" className="w-quiet">
-        {lastCheck === undefined || busy === 'recheck' ? '' : `Checked ${clock(lastCheck.at)}: ${STILL[problem]}`}
+        {lastCheck === undefined || busy === 'recheck' ? '' : `Checked at ${clock(lastCheck.at)}: ${STILL[problem]}`}
       </span>
     </div>
   );
@@ -99,6 +99,7 @@ export function AwsConnect({
     <ol className="w-steps-list">
       {state.awsCli?.installed === false && (
         <Step>
+          The AWS CLI isn't on this machine.{' '}
           <a
             className="w-link inline-flex items-center gap-1"
             href="https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
@@ -106,25 +107,23 @@ export function AwsConnect({
             target="_blank"
           >
             Install the AWS CLI <BiLinkExternal aria-hidden size={12} />
-          </a>
-          , which is not on this machine.
+          </a>{' '}
+          first.
         </Step>
       )}
       <Step
-        extra={
-          <CommandLine command={`aws configure sso --profile ${profileName}`} fill label="Copy the sign-in command" />
-        }
+        extra={<CommandLine command={`aws configure sso --profile ${profileName}`} fill label="Copy sign-in command" />}
       >
-        Run this in a terminal. It asks for your company's SSO start URL, then signs you in.
+        Run this in your terminal. It asks for your company's SSO start URL and opens your browser to sign in.
       </Step>
-      <Step extra={check(keysFirst ? 'secondary' : 'primary')}>Come back here.</Step>
+      <Step extra={check(keysFirst ? 'secondary' : 'primary')}>Come back here once you've signed in.</Step>
     </ol>
   );
   const choices = (
     <fieldset className="w-choice-cards" id={problem === 'missing' ? FIELD.aws : undefined}>
       <legend>How do you sign in to AWS?</legend>
       <ChoiceCard
-        description="Browser sign-in via AWS IAM Identity Center (SSO)."
+        description="Sign in through your browser with AWS SSO (IAM Identity Center)."
         isChecked={path === 'sso'}
         isDisabled={isLocked}
         label="Through my company"
@@ -152,22 +151,25 @@ export function AwsConnect({
     <>
       <p className="w-check-meta">
         {problem === 'missing' ? (
-          'No AWS profile on this machine. Use one that can create resources (AdministratorAccess on a personal account).'
+          'This machine has no AWS profile yet. Connect one that can create resources (AdministratorAccess on a personal account).'
         ) : problem === 'expired' ? (
           <>
-            The AWS session for profile {profile} expired.
-            {refreshFirst && ' Refresh these temporary keys where you got them, then check again.'}
+            Your AWS session for profile {profile} expired.
+            {refreshFirst && ' Refresh these temporary keys in the tool that created them, then check again.'}
           </>
         ) : problem === 'invalid' && isKeyRefused ? (
-          <>AWS rejected this key. Check it and try again.</>
+          <>AWS rejected this access key. Check the fields below.</>
         ) : problem === 'invalid' ? (
-          <>AWS rejected the access key for profile {profile}. It may have been deleted or replaced.</>
+          <>AWS rejected the access key for profile {profile}. It may be wrong, disabled, or deleted.</>
         ) : problem === 'denied' ? (
-          <>AWS denied access for profile {profile}. Ask whoever manages the AWS account, or use another profile.</>
+          <>
+            AWS denied access for profile {profile}. Ask whoever manages this AWS account to grant access, or use
+            another profile.
+          </>
         ) : explained.length > 0 ? (
           <FailureExplanationText explanations={explained} />
         ) : (
-          <>AWS did not accept the login of the profile {profile}.</>
+          <>AWS rejected the credentials for profile {profile}.</>
         )}
       </p>
 
@@ -185,7 +187,7 @@ export function AwsConnect({
 
       {problem !== 'missing' && others.length > 0 && (
         <p className="w-check-meta">
-          Or switch to another profile:{' '}
+          Or switch profile:{' '}
           {others.map((other, index) => (
             <Fragment key={other.name}>
               {index > 0 && ', '}
@@ -213,7 +215,7 @@ export function AwsConnect({
           <Disclosure
             id="aws-detail"
             isOpen={showDetail}
-            label="What AWS said"
+            label="Show AWS error"
             onToggle={() => setShowDetail(!showDetail)}
           >
             <p className="w-log">{identity.detail}</p>
@@ -251,13 +253,11 @@ function SignIn({
   children: ReactNode;
 }) {
   const signIn = state.awsSignIn;
-  const command = (
-    <CommandLine command={`aws sso login --profile ${profileName}`} fill label="Copy the sign-in command" />
-  );
+  const command = <CommandLine command={`aws sso login --profile ${profileName}`} fill label="Copy sign-in command" />;
   if (state.awsCli?.installed === false) {
     return (
       <div className="w-relogin" id={FIELD.aws}>
-        <p className="w-check-meta">Run this where the AWS CLI is installed. It is not on this machine.</p>
+        <p className="w-check-meta">The AWS CLI isn't on this machine. Run this in a terminal where it's installed.</p>
         {command}
         {children}
       </div>
@@ -273,14 +273,14 @@ function SignIn({
               'Opening the sign-in page…'
             ) : (
               <>
-                Finish on the{' '}
+                Finish signing in on the{' '}
                 <a className="w-link inline-flex items-center gap-1" href={signIn.url} rel="noreferrer" target="_blank">
                   sign-in page <BiLinkExternal aria-hidden size={12} />
                 </a>
                 {signIn.code !== undefined && (
                   <>
                     {' '}
-                    with the code <span className="w-code">{signIn.code}</span>
+                    and confirm code <span className="w-code">{signIn.code}</span>
                   </>
                 )}
                 .
@@ -302,11 +302,11 @@ function SignIn({
             <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
               Sign in to AWS
             </Button>
-            <span className="w-quiet">Opens your company's sign-in page.</span>
+            <span className="w-quiet">This opens your company's sign-in page.</span>
           </div>
           {signIn?.status === 'failed' && (
             <>
-              <p className="w-check-meta">Or sign in from a terminal:</p>
+              <p className="w-check-meta">Or sign in from your terminal:</p>
               {command}
               {children}
             </>
@@ -414,7 +414,7 @@ function KeysForm({
           rel="noreferrer"
           target="_blank"
         >
-          How to get a key <BiLinkExternal aria-hidden size={12} />
+          How to get an access key <BiLinkExternal aria-hidden size={12} />
         </a>
       </p>
       <div className="w-check-again">
@@ -447,7 +447,7 @@ function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
           >
             Create an AWS account <BiLinkExternal aria-hidden size={12} />
           </a>
-          . AWS asks for a card, but nothing is charged until you deploy.
+          . AWS asks for a card, but nothing is billed until you deploy.
         </Step>
         <Step>
           <a
@@ -458,10 +458,10 @@ function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
           >
             Create an access key <BiLinkExternal aria-hidden size={12} />
           </a>{' '}
-          for a user with AdministratorAccess.
+          for a user with the AdministratorAccess policy.
         </Step>
         <Step>
-          Paste it here, under{' '}
+          Come back and paste the key under{' '}
           <button className="w-link" onClick={onUseKeys} type="button">
             With an access key
           </button>

@@ -40,17 +40,17 @@ export const keysProfile = (state: WizardState): string =>
  */
 export const keyRefusal = (detail: string): { keyId?: string; secret?: string } =>
   /SignatureDoesNotMatch/i.test(detail)
-    ? { secret: "This secret doesn't match the key ID. Copy it again." }
-    : { keyId: "AWS doesn't recognize this key ID. Check that you copied all of it and that it's active in IAM." };
+    ? { secret: "This secret doesn't match the key ID. Check that you copied it completely." }
+    : { keyId: "AWS didn't recognize this key ID. Check that you copied all of it and that it's still active in AWS." };
 
 /** What is wrong with a pasted access key, by field, before it is sent anywhere. */
 export const keyProblems = (keyId: string, secret: string): { keyId?: string; secret?: string } => ({
   ...(/^[A-Z0-9]{16,128}$/.test(keyId)
     ? {}
-    : { keyId: 'An access key ID is 16 or more capital letters and digits, such as AKIA….' }),
+    : { keyId: 'Access key IDs have 16+ uppercase letters and digits (for example, AKIA…).' }),
   ...(/^[A-Za-z0-9/+=]{16,128}$/.test(secret)
     ? {}
-    : { secret: 'A secret access key is 40 letters, digits, + and /, with no spaces.' })
+    : { secret: 'Secret access keys are 40 characters (letters, digits, + and /) with no spaces.' })
 });
 
 /** The stack in the AWS console. */

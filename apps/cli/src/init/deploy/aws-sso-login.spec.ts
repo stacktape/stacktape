@@ -46,7 +46,10 @@ describe('startAwsSsoLogin', () => {
     const missing = fakeChild();
     const first = startAwsSsoLogin({ profile: 'acme', onPrompt: () => {}, spawnChild: missing.spawnChild });
     missing.child.emit('error', Object.assign(new Error('spawn aws ENOENT'), { code: 'ENOENT' }));
-    expect(await first.finished).toEqual({ ok: false, detail: 'The AWS CLI is not installed on this machine.' });
+    expect(await first.finished).toEqual({
+      ok: false,
+      detail: "Couldn't start sign-in because the AWS CLI isn't installed on this machine."
+    });
 
     const failed = fakeChild();
     const second = startAwsSsoLogin({ profile: 'acme', onPrompt: () => {}, spawnChild: failed.spawnChild });

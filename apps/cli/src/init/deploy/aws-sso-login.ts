@@ -70,12 +70,15 @@ export const startAwsSsoLogin = ({
     };
     const timeout = setTimeout(() => {
       terminate(child);
-      finish({ ok: false, detail: 'Nobody signed in within 10 minutes.' });
+      finish({ ok: false, detail: "Couldn't finish signing in within 10 minutes." });
     }, timeoutMs);
     child.on('error', (error: NodeJS.ErrnoException) =>
       finish({
         ok: false,
-        detail: error.code === 'ENOENT' ? 'The AWS CLI is not installed on this machine.' : error.message
+        detail:
+          error.code === 'ENOENT'
+            ? "Couldn't start sign-in because the AWS CLI isn't installed on this machine."
+            : error.message
       })
     );
     child.on('close', (code) => {
@@ -86,7 +89,7 @@ export const startAwsSsoLogin = ({
       finish(
         code === 0
           ? { ok: true, detail: 'Signed in to AWS.' }
-          : { ok: false, detail: lastLine?.slice(0, 300) ?? 'The AWS sign-in did not finish.' }
+          : { ok: false, detail: lastLine?.slice(0, 300) ?? "Couldn't complete the AWS sign-in." }
       );
     });
   });

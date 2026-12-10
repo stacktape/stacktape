@@ -64,10 +64,10 @@ export function MigrationNote({ message }: { message: string }) {
   return (
     <>
       <p className="w-check-meta">
-        Only the running app can reach its SQLite file, so migrations can't run during deploy. Until{' '}
-        <span className="w-code">{service}</span> runs this before it starts its server, the app has no tables:
+        Only the running app can open the SQLite file, so a deploy can't migrate it. Have{' '}
+        <span className="w-code">{service}</span> run this command before its server starts:
       </p>
-      <CommandLine command={command ?? ''} fill label="Copy the migration command" />
+      <CommandLine command={command ?? ''} fill label="Copy migration command" />
     </>
   );
 }

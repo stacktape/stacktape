@@ -146,8 +146,8 @@ export function SecretsList({
       </div>
       <p className="w-secret-out">
         {canLeaveOut
-          ? (secret.reason ?? `Skipped. Not in ${filename}; use Add to include it.`)
-          : `Not in your edited ${filename}.`}
+          ? (secret.reason ?? `This value is skipped and won't be in ${filename}.`)
+          : `Your edited ${filename} doesn't include this.`}
       </p>
       {canLeaveOut && (
         <button
@@ -181,7 +181,7 @@ export function SecretsList({
             type="button"
           >
             <BiChevronRight aria-hidden className="w-chevron" size={16} />
-            {filled.length} more with a value: {valueSources(filled, drafts, inAws, environmentFile)}
+            {filled.length} more already set ({valueSources(filled, drafts, inAws, environmentFile)})
           </button>
           <Expand id="secrets-filled" isOpen={mustShow}>
             <ul className="w-secret-list w-secret-more">{filled.map(row)}</ul>
@@ -253,14 +253,14 @@ function SecretRow({
   const problem =
     failure !== undefined && !isKept
       ? isFailureSaid
-        ? 'Not saved.'
+        ? 'Not saved'
         : secretFailure(failure).text
       : isUnreachable(entry, value)
         ? "AWS can't reach this local address. Enter a remote address."
         : showMissing && isEmpty && !isKept
           ? isReplacing
-            ? 'Enter a new value, or cancel to keep the one in AWS.'
-            : 'Enter a value, or skip it if the app runs without it.'
+            ? 'Enter a new value, or cancel to keep the value in AWS.'
+            : 'Enter a value, or skip it if your app can run without it.'
           : undefined;
   const warning =
     local === undefined
@@ -278,7 +278,7 @@ function SecretRow({
           ? `From ${environmentFile ?? '.env'}`
           : undefined;
   const where: ReactNode[] = [
-    ...(reader === undefined ? [] : [`read by ${reader}`]),
+    ...(reader === undefined ? [] : [`Read by ${reader}`]),
     ...(entry.note === undefined ? [] : [entry.note]),
     ...(entry.note !== undefined || source === undefined
       ? []
@@ -324,12 +324,12 @@ function SecretRow({
       {isKept ? (
         <div className="w-secret-saved">
           <span className="w-saved">
-            <BiCheck aria-hidden size={16} /> In AWS
+            <BiCheck aria-hidden size={16} /> Saved in AWS
           </span>
           {isShown && savedHere !== undefined && <span className="w-secret-value">{savedHere}</span>}
           {isShown && savedHere === undefined && entry.kind === 'secret' && (
             <span className="w-secret-kept">
-              To read it: <span className="w-code">{readCommand}</span>
+              Run <span className="w-code">{readCommand}</span> to print it.
             </span>
           )}
           {failure !== undefined && <span className="w-secret-kept">{failure}</span>}
@@ -347,7 +347,7 @@ function SecretRow({
               entry.kind === 'outside'
                 ? /ur[li]$/i.test(entry.variable)
                   ? 'URL'
-                  : 'Address'
+                  : 'host.example.com'
                 : entry.kind === 'setting'
                   ? 'Value'
                   : 'Secret value'
@@ -377,7 +377,7 @@ function SecretRow({
               : warning !== undefined
                 ? { message: warning }
                 : isReplacing
-                  ? { message: 'Every app that reads this secret gets the new value.' }
+                  ? { message: 'Every app that reads this secret will get the new value.' }
                   : {})}
           />
         </div>
@@ -386,7 +386,7 @@ function SecretRow({
       <div className="w-secret-actions">
         {isInAws && (
           <button
-            aria-label={isReplacing ? `Keep ${entry.variable} as it is in AWS` : `Replace ${entry.variable}`}
+            aria-label={isReplacing ? `Keep ${entry.variable} unchanged in AWS` : `Replace ${entry.variable}`}
             className="w-link w-small w-secret-action"
             disabled={isLocked}
             onClick={() => {
@@ -425,13 +425,15 @@ function SecretRow({
 /** What to ask the person who manages the AWS account for, after it refused to save a secret. */
 function PermissionRequest({ detail }: { detail: string }) {
   const login = /User: (arn:\S+)/.exec(detail)?.[1];
-  const request = `Please allow ${login ?? 'my AWS login'} to use secretsmanager:CreateSecret, secretsmanager:PutSecretValue and secretsmanager:ListSecrets. I need them to deploy with Stacktape.`;
+  const request = `Please give ${login ?? 'my AWS login'} secretsmanager:CreateSecret, secretsmanager:PutSecretValue, and secretsmanager:ListSecrets so I can deploy with Stacktape.`;
   return (
     <div className="w-secret-request">
-      <p className="w-check-meta">Use another AWS profile above, or send this to whoever manages the AWS account:</p>
+      <p className="w-check-meta">
+        Pick another AWS profile above, or send this message to whoever manages your AWS account:
+      </p>
       <p className="w-secret-request-text">{request}</p>
       <div>
-        <CopyButton label="Copy the request" value={request} />
+        <CopyButton label="Copy message" value={request} />
       </div>
     </div>
   );

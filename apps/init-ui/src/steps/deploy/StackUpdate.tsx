@@ -12,8 +12,8 @@ const named = (resource: ChangedResource) => partName(resource.name, { type: res
 /** What a click that did nothing says, on the card and at the button: the stack was not as the page had last seen it. */
 export const stackChangedText = (isNew: boolean) =>
   isNew
-    ? 'Nothing was deployed: a stack with this name now exists in AWS.'
-    : "Couldn't update: the stack changed in AWS. Check what changed and try again.";
+    ? "Couldn't deploy because a stack with this name now exists in AWS."
+    : "Couldn't update because the stack changed in AWS. Check what changed, then try again.";
 
 /**
  * What a deploy over a running stack does, right above the button that does it: that it is an update, what it adds
@@ -57,19 +57,19 @@ export function StackUpdate({
         <BiErrorCircle aria-hidden size={16} />
         <span>
           {hasChanged ? `${stackChangedText(isNew)} ` : ''}
-          <span className="w-nobreak">{target.stackName}</span> is already running. This updates it
-          {existingFilename === undefined ? '' : ` from ${filename}, not from your ${existingFilename}`}.
+          <span className="w-nobreak">{target.stackName}</span> is already running. Deploying updates it
+          {existingFilename === undefined ? '' : ` using ${filename}, not your ${existingFilename}`}.
         </span>
       </p>
       {changes === undefined ? (
-        <p className="w-update-line">Updating removes anything not in {filename}.</p>
+        <p className="w-update-line">Updating deletes any resource not in {filename}.</p>
       ) : (
         <>
           {changes.removed.length > 0 && (
             <ul className="w-update-list is-removed">
               {changes.removed.map((resource) => (
                 <li key={resource.name}>
-                  <span>Removes</span> {resource.name} <small>{named(resource)}</small>
+                  <span>Deletes</span> {resource.name} <small>{named(resource)}</small>
                 </li>
               ))}
             </ul>
@@ -91,7 +91,7 @@ export function StackUpdate({
             checked={isAccepted}
             disabled={isLocked}
             id={`${FIELD.removals}${idSuffix}`}
-            label={`Delete ${lost.map((resource) => resource.name).join(', ')} and the data in ${lost.length === 1 ? 'it' : 'them'}`}
+            label={`Delete ${lost.map((resource) => resource.name).join(', ')} and ${lost.length === 1 ? 'its' : 'their'} data`}
             onChange={(event) => onAccept(event.target.checked)}
           />
         </div>
