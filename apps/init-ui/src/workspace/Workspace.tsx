@@ -32,7 +32,7 @@ import {
 import { EvidenceLine } from './EvidenceLine';
 import { isOverdue, scanActivity, scanTime } from './scan-activity';
 import { tokenizeFile, type Token } from './syntax';
-import { TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
+import { EXCERPT_HEIGHT, TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -43,8 +43,6 @@ type Phase = 'scan' | 'reveal' | 'review';
 const STACKED = '(max-width: 1020px)';
 /** Matches the editor's line height (`monaco-setup.ts`). */
 const LINE_HEIGHT = 20;
-/** The phone's reveal fits the tree in this many rows, under the finding and over its YAML. */
-const PHONE_TREE_ROWS = 12;
 
 /** The reveal's pace: lining a block up with its code, and the pause after it is written (`stepDuration` holds both). */
 const ALIGN_MS = 260;
@@ -600,6 +598,11 @@ export function Workspace({
     }
     return new Map([...all].map(([path, names]) => [path, names.join(', ')]));
   }, [phase, step]);
+  /** How many rows the scan's tree had, for the phone's reveal to have the same ones. */
+  const treeRows = useRef(12);
+  const keepTreeRows = useCallback((rows: number) => {
+    treeRows.current = rows;
+  }, []);
   const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const treeCount =
     listing === undefined || listing.files.length === 0
@@ -762,7 +765,7 @@ export function Workspace({
                   story={stories[focusedStory.name] ?? focusedStory}
                   tree={
                     <TreeWindow
-                      budget={PHONE_TREE_ROWS}
+                      budget={treeRows.current}
                       compact
                       focus={treeFocus}
                       isScanning={false}
@@ -770,6 +773,8 @@ export function Workspace({
                       meta={treeCount}
                       pinned={pinned}
                       reducedMotion={reducedMotion}
+                      // The scan's rows, in a shorter window: nothing regroups when the findings begin.
+                      reserve={0}
                       title={treeTitle}
                       tree={tree}
                     />
@@ -778,8 +783,7 @@ export function Workspace({
                 />
               ) : (
                 <TreeWindow
-                  // The phone's reveal keeps the scan's rows, with the finding's lines among them.
-                  {...(stacked ? { budget: PHONE_TREE_ROWS } : { bodyRef: codeBodyRef })}
+                  bodyRef={stacked ? undefined : codeBodyRef}
                   compact={stacked}
                   focus={phase === 'reveal' ? treeFocus : undefined}
                   footer={stacked ? undefined : <Chips chips={chips} filesRead={filesRead} />}
@@ -788,8 +792,11 @@ export function Workspace({
                   marks={marks}
                   notes={notes}
                   meta={treeCount}
+                  onBudget={keepTreeRows}
                   pinned={pinned}
                   reducedMotion={reducedMotion}
+                  // The phone's scan tree is never focused: the reveal shows its own, under the finding.
+                  reserve={stacked ? 0 : EXCERPT_HEIGHT}
                   title={treeTitle}
                   tree={tree}
                 />

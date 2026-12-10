@@ -39,6 +39,7 @@ export function TreeWindow({
   isScanning,
   reducedMotion,
   budget: fixedBudget,
+  onBudget,
   compact = false,
   reserve = EXCERPT_HEIGHT,
   hasRunway = false,
@@ -61,6 +62,8 @@ export function TreeWindow({
   reducedMotion: boolean;
   /** Rows to fit, instead of as many as the window's height has room for. */
   budget?: number;
+  /** The rows the window's height has room for. */
+  onBudget?: (rows: number) => void;
   compact?: boolean;
   /**
    * Pixels kept free of rows: for a focused file's lines, and for whatever arrives under the window later, so the tree
@@ -87,6 +90,9 @@ export function TreeWindow({
     return () => observer.disconnect();
   }, [bodyRef, fixedBudget]);
   const budget = Math.max(6, fixedBudget === undefined ? measured : fixedBudget - Math.ceil(reserve / TREE_ROW));
+  useLayoutEffect(() => {
+    if (fixedBudget === undefined && measured > 0) onBudget?.(budget);
+  }, [fixedBudget, measured, budget, onBudget]);
   const rows = useMemo(
     () => (tree === undefined || (fixedBudget === undefined && measured <= 0) ? [] : fitTree(tree, { pinned, budget })),
     [tree, pinned, budget, fixedBudget, measured]
@@ -126,12 +132,7 @@ export function TreeWindow({
 
   const contentHeight = rows.length * TREE_ROW + (focus === undefined ? 0 : EXCERPT_HEIGHT);
   const sweepHeight =
-    Math.max(
-      1,
-      Math.floor(
-        (fixedBudget === undefined ? Math.min(contentHeight, bodyHeight) - TREE_PADDING : contentHeight) / TREE_ROW
-      )
-    ) * TREE_ROW;
+    Math.max(1, Math.floor((Math.min(contentHeight, bodyHeight) - TREE_PADDING) / TREE_ROW)) * TREE_ROW;
   // Only a tree that goes on below the window fades out there.
   const isCut = focus === undefined && bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
 

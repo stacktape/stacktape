@@ -1781,10 +1781,27 @@
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
-    /* The tree is fitted to a few rows, the same while it is read and told, with the file under it. */
-    .ws-tree-body {
+    /* While it reads, the tree has most of the screen; the file under it is one row until something is found. */
+    .ws[data-phase='scan'] .ws-tree-body {
       flex: none;
-      min-height: 232px;
+      height: clamp(240px, calc(100dvh - var(--w-header-h) - 314px), 560px);
+    }
+
+    /* In the reveal the same tree makes room for what a finding became: less of it shows. */
+    .ws-phone-finding .ws-tree-body {
+      flex: none;
+      height: 280px;
+    }
+
+    .ws-phone-finding .ws-tree-window::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      height: 32px;
+      background: linear-gradient(transparent, var(--ws-code-bg));
+      pointer-events: none;
     }
 
     .ws-tree-row,
