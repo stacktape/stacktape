@@ -212,7 +212,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       });
       expect(packaged.packagedWorkloads).toHaveLength(1);
 
-      const jobName = packaged.packagedWorkloads[0]!.jobName;
+      const { jobName, image } = packaged.packagedWorkloads[0]!;
       const container = containerDefinitionFor(packaged.template, jobName);
       expect(container.Image).toContain(packaged.accountId);
       // The key reaches the task as a Secrets Manager reference that AWS resolves; its value is never in the template.
@@ -222,7 +222,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       });
       expect(await readFile(packaged.templatePath, 'utf8')).not.toContain('offline-qualification-secret');
 
-      const response = await requestRunningImage({ jobName, container });
+      const response = await requestRunningImage({ jobName, image, container });
       expect(response.status, response.logs).toBe(200);
       expect(JSON.parse(response.body)).toEqual({ service: 'orders', paymentsConfigured: false });
     },
@@ -292,13 +292,13 @@ describe('stacktape init in the terminal: existing repository to a running artif
         configFile: 'stacktape.ts',
         projectName: `j1-orders-${node.id}`
       });
-      const nodeJob = nodePackaged.packagedWorkloads[0]!.jobName;
+      const { jobName: nodeJob, image: nodeImage } = nodePackaged.packagedWorkloads[0]!;
       const nodeContainer = containerDefinitionFor(nodePackaged.template, nodeJob);
       expect(nodeContainer.Environment).toContainEqual({
         Name: 'PAYMENTS_API_TOKEN',
         Value: expect.stringMatching(/^\{\{resolve:secretsmanager:payments_api_token:/)
       });
-      const nodeResponse = await requestRunningImage({ jobName: nodeJob, container: nodeContainer });
+      const nodeResponse = await requestRunningImage({ jobName: nodeJob, image: nodeImage, container: nodeContainer });
       expect(nodeResponse.status, nodeResponse.logs).toBe(200);
       expect(await bunInstalledStacktape(node)).toEqual([]);
 
@@ -337,9 +337,10 @@ describe('stacktape init in the terminal: existing repository to a running artif
         projectName: `j1-inventory-${go.id}`
       });
       expect(existsSync(join(go.project, 'node_modules'))).toBe(false);
-      const goJob = goPackaged.packagedWorkloads[0]!.jobName;
+      const { jobName: goJob, image: goImage } = goPackaged.packagedWorkloads[0]!;
       const goResponse = await requestRunningImage({
         jobName: goJob,
+        image: goImage,
         container: containerDefinitionFor(goPackaged.template, goJob)
       });
       expect(goResponse.status, goResponse.logs).toBe(200);
@@ -376,10 +377,10 @@ describe('stacktape init in the terminal: existing repository to a running artif
           configFile: 'stacktape.yml',
           projectName: `j1-ledger-${sandbox.id}`
         });
-        const jobName = packaged.packagedWorkloads[0]!.jobName;
+        const { jobName, image } = packaged.packagedWorkloads[0]!;
         const container = containerDefinitionFor(packaged.template, jobName);
         expect(container.PortMappings?.[0]?.ContainerPort).toBe(port);
-        const response = await requestRunningImage({ jobName, container, deadlineMs: 20_000 });
+        const response = await requestRunningImage({ jobName, image, container, deadlineMs: 20_000 });
         expect(response.status, response.logs).toBe(200);
       };
 
@@ -553,9 +554,10 @@ describe('stacktape init in the terminal: existing repository to a running artif
         configFile: 'stacktape.generated.yml',
         projectName: `j1-orders-${sandbox.id}`
       });
-      const jobName = packaged.packagedWorkloads[0]!.jobName;
+      const { jobName, image } = packaged.packagedWorkloads[0]!;
       const response = await requestRunningImage({
         jobName,
+        image,
         container: containerDefinitionFor(packaged.template, jobName)
       });
       expect(response.status, response.logs).toBe(200);
@@ -621,13 +623,14 @@ describe('stacktape init in the terminal: existing repository to a running artif
         configFile: 'stacktape.yml',
         projectName: `j1-shop-${sandbox.id}`
       });
-      const apiJob = packaged.packagedWorkloads.find((workload) =>
+      const api = packaged.packagedWorkloads.find((workload) =>
         workload.jobName.startsWith(`${apiName.toLowerCase()}-`)
-      )?.jobName;
-      expect(apiJob).toBeDefined();
+      );
+      expect(api).toBeDefined();
       const response = await requestRunningImage({
-        jobName: apiJob!,
-        container: containerDefinitionFor(packaged.template, apiJob!)
+        jobName: api!.jobName,
+        image: api!.image,
+        container: containerDefinitionFor(packaged.template, api!.jobName)
       });
       expect(response.status, response.logs).toBe(200);
       expect(JSON.parse(response.body)).toEqual({ message: 'hello from shared' });
