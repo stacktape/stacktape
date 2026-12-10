@@ -1,330 +1,371 @@
-import { Button } from '@stacktape/ui-react/button';
-import { IconButton } from '@stacktape/ui-react/icon-button';
+import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { Tooltip } from '@stacktape/ui-react/tooltip';
-import { Fragment, useState } from 'react';
-import { BiCheck, BiErrorCircle, BiRefresh, BiX } from 'react-icons/bi';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
 import {
   generateSecretValue,
-  isReadyDraft,
+  isShownValue,
+  isUnreachable,
   localValueReason,
+  secretFailure,
+  shortPath,
+  valueSources,
+  type LeftOutSecret,
   type SecretDraft,
-  type SecretEntry,
-  type SecretsPlan
+  type SecretEntry
 } from '../secrets-model';
-import { InfoTip } from './InfoTip';
+import { FIELD } from '../steps/deploy/deploy-readiness';
+import { Expand } from './Expand';
 
-const LOCAL_WORDS = {
-  local: 'Points at this machine. Change it before saving.',
-  example: 'Looks like an example value. Change it before saving.'
-} as const;
-
-/** A secret removed from the configuration, kept on the list so it can be put back. */
-export type RemovedSecret = { name: string; variable: string };
+/** Rows that already have their value fold under one line from this many. */
+const FOLD_FROM = 4;
 
 /**
- * The secrets the app reads, as one list. Every row is the variable, where the code reads it, and its value: a random
- * one already in the field for a secret only the app uses, the project's `.env` value where it has one, otherwise empty.
- * Nothing leaves the page until Save. A row the app does not need is removed from the configuration with its ×, and
- * stays at the bottom of the list, struck through, to be put back.
+ * The values the app reads, as one list: the ones that need the customer first, then the ones that already have a
+ * value (a random one, the project's `.env`, or the secret that is in AWS already), then the ones left out.
+ *
+ * Nothing leaves the page here. Deploy saves the values first. A secret that is in AWS keeps its value unless the
+ * customer asks to replace it.
  */
 export function SecretsList({
-  plan,
-  saved,
+  open,
+  filled,
+  leftOut,
+  inAws,
+  replacing,
   drafts,
+  savedHere,
+  failures,
+  readers,
   environmentFile,
-  failure,
-  removed,
-  removing,
-  canRemove,
+  isLocked,
+  canLeaveOut,
+  showMissing,
+  pendingName,
   onDraft,
-  onSave,
-  onRemove,
-  onConfirm,
-  showConfirm
+  onReplace,
+  onLeaveOut
 }: {
-  plan: SecretsPlan;
-  saved: ReadonlySet<string>;
+  /** The rows that started without a value, or with one for this machine. */
+  open: readonly SecretEntry[];
+  /** The rows that started with a value. */
+  filled: readonly SecretEntry[];
+  leftOut: readonly LeftOutSecret[];
+  /** The secrets that exist in AWS, by name. */
+  inAws: ReadonlySet<string>;
+  /** The ones of those that get a new value. */
+  replacing: ReadonlySet<string>;
   drafts: Readonly<Record<string, SecretDraft | undefined>>;
-  /** The `.env` file the values came from, when there is one. */
+  /** What this page saved, for the values people read (a setting, a password). */
+  savedHere: ReadonlyMap<string, string>;
+  failures: Readonly<Record<string, string>>;
+  /** The resource that reads each, when more than one does. */
+  readers: ReadonlyMap<string, string>;
   environmentFile: string | undefined;
-  failure: { name: string; detail: string } | undefined;
-  removed: readonly RemovedSecret[];
-  /** The secret whose removal (or return) is being applied. */
-  removing: string | undefined;
-  /** False while the file is edited by hand: the user removes a variable there. */
-  canRemove: boolean;
+  isLocked: boolean;
+  /** False while the file is edited by hand: a variable is taken out there. */
+  canLeaveOut: boolean;
+  /** Deploy was pressed: the empty rows say they are needed. */
+  showMissing: boolean;
+  /** The secret that is being left out or added back. */
+  pendingName: string | undefined;
   onDraft: (name: string, draft: SecretDraft) => void;
-  /** Saves these one after another; resolves once done or at the first failure. */
-  onSave: (entries: readonly SecretEntry[]) => Promise<void>;
-  onRemove: (secret: RemovedSecret, isRemoved: boolean) => void;
-  onConfirm: () => void;
-  showConfirm: boolean;
+  onReplace: (name: string, isReplacing: boolean) => void;
+  onLeaveOut: (secret: LeftOutSecret, isOut: boolean) => void;
 }) {
-  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
-  const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
-  const unsaved = plan.entries.filter((entry) => !saved.has(entry.name) || replacing.has(entry.name));
-  const ready = unsaved.filter((entry) => isReadyDraft(drafts[entry.name]));
-  const readers = new Set(plan.groups.map((group) => group.resourceName));
-  const allSecrets = ready.every((entry) => entry.kind !== 'setting');
-  // A removed secret is listed as removed, not again as one the deploy does not need.
-  const notNeeded = plan.notNeeded.filter((variable) => !removed.some((secret) => secret.variable === variable));
-
-  const save = async (entries: readonly SecretEntry[]) => {
-    if (entries.length === 0) return;
-    setSaving(new Set(entries.map((entry) => entry.name)));
-    await onSave(entries);
-    setSaving(new Set());
-    setReplacing((current) => new Set([...current].filter((name) => !entries.some((entry) => entry.name === name))));
-  };
-
+  const [showFilled, setShowFilled] = useState(false);
+  const folds = open.length > 0 && filled.length >= FOLD_FROM;
+  // A row that failed to save, or that Deploy is asking for, is never hidden.
+  const mustShow =
+    showFilled ||
+    filled.some(
+      (entry) =>
+        failures[entry.name] !== undefined ||
+        (showMissing && !inAws.has(entry.name) && (drafts[entry.name]?.value ?? '').trim() === '')
+    );
+  const row = (entry: SecretEntry) => (
+    <SecretRow
+      canLeaveOut={canLeaveOut}
+      draft={drafts[entry.name]}
+      entry={entry}
+      environmentFile={environmentFile}
+      failure={failures[entry.name]}
+      isInAws={inAws.has(entry.name)}
+      isLocked={isLocked}
+      isPending={pendingName === entry.name}
+      isReplacing={replacing.has(entry.name)}
+      key={entry.name}
+      onDraft={(draft) => onDraft(entry.name, draft)}
+      onLeaveOut={() => onLeaveOut({ name: entry.name, variable: entry.variable }, true)}
+      onReplace={(isReplacing) => onReplace(entry.name, isReplacing)}
+      reader={readers.get(entry.name)}
+      savedHere={savedHere.get(entry.name)}
+      showMissing={showMissing}
+    />
+  );
   return (
     <div className="w-secrets">
       <ul className="w-secret-list">
-        {plan.entries.map((entry) => {
-          const draft = drafts[entry.name];
-          const isSaved = saved.has(entry.name) && !replacing.has(entry.name);
-          const reader =
-            readers.size > 1 ? plan.groups.find((group) => group.entries.includes(entry))?.resourceName : undefined;
-          const local = draft === undefined || draft.origin === 'random' ? undefined : localValueReason(draft.value);
-          const where =
-            entry.note ?? (entry.source === undefined ? undefined : `${entry.source.file}:${entry.source.line}`);
-          return (
-            <li
-              className={`w-secret${local === undefined ? '' : ' is-local'}`}
-              id={`secret-${entry.name}`}
-              key={entry.name}
-            >
-              <div className="w-secret-label">
-                <span className="w-secret-name">
-                  {entry.variable}
-                  {entry.maybeUnneeded !== undefined && !isSaved && (
-                    <Tooltip content={entry.maybeUnneeded}>
-                      <button
-                        aria-label={`May not be needed: ${entry.maybeUnneeded}`}
-                        className="w-secret-maybe"
-                        type="button"
-                      >
-                        May not be needed
-                      </button>
-                    </Tooltip>
-                  )}
-                </span>
-                {(where !== undefined || reader !== undefined) && (
-                  <span className="w-secret-source">
-                    {[reader === undefined ? undefined : `read by ${reader}`, where].filter(Boolean).join(' · ')}
-                  </span>
-                )}
-              </div>
-              {isSaved ? (
-                <div className="w-secret-saved">
-                  <span className="w-saved">
-                    <BiCheck aria-hidden size={16} /> Saved
-                  </span>
-                  <span aria-label="Value hidden" className="w-secret-mask">
-                    ••••••••
-                  </span>
-                  <button
-                    className="w-link w-small"
-                    onClick={() => {
-                      setReplacing((current) => new Set([...current, entry.name]));
-                      onDraft(entry.name, { value: '', origin: 'typed' });
-                    }}
-                    type="button"
-                  >
-                    Replace
-                  </button>
-                </div>
-              ) : (
-                <form
-                  className="w-secret-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if ((draft?.value ?? '').trim() !== '') void save([entry]);
-                  }}
-                >
-                  <TextField
-                    aria-label={`Value for ${entry.name}`}
-                    autoComplete="off"
-                    disabled={saving.has(entry.name)}
-                    onChange={(event) => onDraft(entry.name, { value: event.target.value, origin: 'typed' })}
-                    placeholder={
-                      entry.kind === 'outside' ? 'URL' : entry.kind === 'setting' ? 'Value' : 'Paste the value'
-                    }
-                    reserveMessageSpace={false}
-                    spellCheck={false}
-                    trailing={
-                      saving.has(entry.name) ? (
-                        <Spinner />
-                      ) : (
-                        <DraftOrigin
-                          draft={draft}
-                          entry={entry}
-                          environmentFile={environmentFile}
-                          onRandom={() =>
-                            onDraft(entry.name, { value: generateSecretValue(entry.variable), origin: 'random' })
-                          }
-                        />
-                      )
-                    }
-                    type={entry.kind === 'secret' ? 'password' : 'text'}
-                    value={draft?.value ?? ''}
-                  />
-                  {/* Enter saves the row; the button below saves them all. */}
-                  <button className="sr-only" tabIndex={-1} type="submit">
-                    Save {entry.variable}
-                  </button>
-                </form>
-              )}
-              <Tooltip
-                content={
-                  canRemove ? 'Not needed? Remove it from the config.' : 'Your file is edited by hand. Remove it there.'
-                }
-              >
-                <span className="w-secret-remove">
-                  <IconButton
-                    aria-disabled={!canRemove || undefined}
-                    data-testid="secret-dismiss"
-                    icon={<BiX size={18} />}
-                    isLoading={removing === entry.name}
-                    label={`Remove ${entry.variable} from the config`}
-                    onClick={() => {
-                      if (canRemove) onRemove({ name: entry.name, variable: entry.variable }, true);
-                    }}
-                    size={30}
-                    variant="plain"
-                  />
-                </span>
-              </Tooltip>
-              {local !== undefined && (
-                <p className="w-secret-note is-local">
-                  <BiErrorCircle aria-hidden size={14} />
-                  {LOCAL_WORDS[local]}
-                </p>
-              )}
-              {failure?.name === entry.name && <p className="w-error-text w-secret-note">{failure.detail}</p>}
-            </li>
-          );
-        })}
-        {removed.map((secret) => (
-          <li className="w-secret is-removed" key={secret.name}>
+        {open.map(row)}
+        {!folds && filled.map(row)}
+        {leftOut.map((secret) => (
+          <li className="w-secret is-left-out" key={secret.name}>
             <div className="w-secret-label">
               <span className="w-secret-name">{secret.variable}</span>
-              <span className="w-secret-source">Removed from the config. The app no longer reads it.</span>
             </div>
-            <button
-              className="w-link w-small w-secret-restore"
-              disabled={removing === secret.name}
-              onClick={() => onRemove(secret, false)}
-              type="button"
-            >
-              {removing === secret.name ? <Spinner /> : 'Put back'}
-            </button>
+            <p className="w-secret-out">{secret.reason ?? 'Left out. The app runs without this value.'}</p>
+            {canLeaveOut && (
+              <button
+                aria-label={`Add ${secret.variable}`}
+                className="w-link w-small w-secret-action"
+                disabled={isLocked || pendingName === secret.name}
+                onClick={() => onLeaveOut(secret, false)}
+                type="button"
+              >
+                Add
+              </button>
+            )}
           </li>
         ))}
       </ul>
-
-      {(plan.setByStacktape.length > 0 || notNeeded.length > 0) && (
-        <p className="w-secret-aside">
-          {plan.setByStacktape.length > 0 && (
-            <span>
-              <CodeList names={plan.setByStacktape} /> {plan.setByStacktape.length === 1 ? 'is' : 'are'} set by
-              Stacktape.
-              <InfoTip about="secrets Stacktape sets">
-                The database password. The deploy creates it and gives it to the app.
-              </InfoTip>
-            </span>
-          )}
-          {notNeeded.length > 0 && (
-            <span>
-              Not needed to deploy: <CodeList names={notNeeded} />.
-              <InfoTip about="secrets the deploy does not need">
-                Your code reads {notNeeded.length === 1 ? 'it' : 'them'} only in a build or test tool, or has a
-                fallback, so the app starts without {notNeeded.length === 1 ? 'it' : 'them'}. Add{' '}
-                {notNeeded.length === 1 ? 'it' : 'one'} as a secret later if you need it.
-              </InfoTip>
-            </span>
-          )}
-        </p>
-      )}
-
-      {(ready.length > 0 || showConfirm) && (
-        <div className="w-secrets-foot">
-          {showConfirm ? (
-            <button className="w-link w-small" onClick={onConfirm} type="button">
-              I already saved these in AWS
-            </button>
-          ) : (
-            <span />
-          )}
-          {ready.length > 0 && (
-            <Button
-              data-next-action
-              isLoading={saving.size > 1}
-              onClick={() => void save(ready)}
-              variant={ready.length === unsaved.length ? 'primary' : 'secondary'}
-            >
-              Save {ready.length}{' '}
-              {allSecrets ? (ready.length === 1 ? 'secret' : 'secrets') : ready.length === 1 ? 'value' : 'values'}
-            </Button>
-          )}
+      {folds && (
+        <div>
+          <button
+            aria-controls="secrets-filled"
+            aria-expanded={mustShow}
+            className="w-disclosure"
+            onClick={() => setShowFilled(!showFilled)}
+            type="button"
+          >
+            <BiChevronRight aria-hidden className="w-chevron" size={16} />
+            {filled.length} more with a value: {valueSources(filled, drafts, inAws, environmentFile)}
+          </button>
+          <Expand id="secrets-filled" isOpen={mustShow}>
+            <ul className="w-secret-list w-secret-more">{filled.map(row)}</ul>
+          </Expand>
         </div>
+      )}
+      {Object.values(failures).some((detail) => secretFailure(detail).isPermission) && (
+        <PermissionRequest detail={Object.values(failures).find((detail) => secretFailure(detail).isPermission)!} />
       )}
     </div>
   );
 }
 
-/** Where the value in a field came from, at its right edge: a fresh random value, or the project's `.env`. */
-function DraftOrigin({
+/** Enter in a value's field goes to the next empty one. */
+const focusNextEmpty = (event: KeyboardEvent<HTMLInputElement>) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  const list = event.currentTarget.closest('.w-secrets');
+  const fields = [...(list?.querySelectorAll<HTMLInputElement>('input:not(:disabled)') ?? [])];
+  const after = fields.slice(fields.indexOf(event.currentTarget) + 1);
+  const next = after.find((field) => field.value.trim() === '');
+  next?.focus();
+};
+
+function SecretRow({
   entry,
   draft,
+  isInAws,
+  isReplacing,
+  savedHere,
+  failure,
+  reader,
   environmentFile,
-  onRandom
+  isLocked,
+  canLeaveOut,
+  isPending,
+  showMissing,
+  onDraft,
+  onReplace,
+  onLeaveOut
 }: {
   entry: SecretEntry;
   draft: SecretDraft | undefined;
+  isInAws: boolean;
+  isReplacing: boolean;
+  savedHere: string | undefined;
+  failure: string | undefined;
+  reader: string | undefined;
   environmentFile: string | undefined;
-  onRandom: () => void;
+  isLocked: boolean;
+  canLeaveOut: boolean;
+  isPending: boolean;
+  showMissing: boolean;
+  onDraft: (draft: SecretDraft) => void;
+  onReplace: (isReplacing: boolean) => void;
+  onLeaveOut: () => void;
 }) {
-  if (draft?.origin === 'env' && draft.value !== '') {
-    return (
-      <Tooltip content={`The value your ${environmentFile ?? '.env'} sets. Check it is right for AWS.`}>
-        <span className="w-draft-tag">{environmentFile ?? '.env'}</span>
-      </Tooltip>
-    );
-  }
-  if (!entry.canGenerate) return null;
+  const [isRevealed, setRevealed] = useState(false);
+  const value = draft?.value ?? '';
+  const isEmpty = value.trim() === '';
+  const isShown = isShownValue(entry);
+  const isKept = isInAws && !isReplacing;
+  const local = isEmpty || draft?.origin === 'random' ? undefined : localValueReason(value);
+  const problem =
+    failure !== undefined && !isKept
+      ? secretFailure(failure).text
+      : isUnreachable(entry, value)
+        ? 'This address is on this machine. AWS cannot reach it.'
+        : showMissing && isEmpty && !isKept
+          ? isReplacing
+            ? 'Enter the new value, or keep the one in AWS.'
+            : 'Needed to deploy. Skip it if the app runs without it.'
+          : undefined;
+  const warning =
+    local === undefined
+      ? undefined
+      : local === 'local'
+        ? 'This is for your machine. Change it if AWS needs another value.'
+        : 'This looks like an example value.';
+  const source = entry.source === undefined ? undefined : shortPath(entry.source.file, entry.source.line);
+  const origin =
+    isKept || isEmpty
+      ? undefined
+      : draft?.origin === 'random'
+        ? 'Random value'
+        : draft?.origin === 'env'
+          ? `From ${environmentFile ?? '.env'}`
+          : undefined;
+  const where: ReactNode[] = [
+    ...(reader === undefined ? [] : [`read by ${reader}`]),
+    ...(entry.note === undefined ? [] : [entry.note]),
+    ...(entry.note !== undefined || source === undefined
+      ? []
+      : [
+          <span className="w-secret-path" key="source" title={`${entry.source!.file}:${entry.source!.line}`}>
+            {source}
+          </span>
+        ]),
+    ...(origin === undefined ? [] : [origin])
+  ];
+  const canFill = entry.canGenerate && !isKept && draft?.origin !== 'random' && !isLocked;
+
   return (
-    <Tooltip
-      content={
-        draft?.origin === 'random'
-          ? 'A strong random value, made in this page. Click for a new one.'
-          : 'Fill in a strong random value'
-      }
-    >
-      <button className="w-draft-tag is-action" onClick={onRandom} type="button">
-        {draft?.origin === 'random' ? (
-          <>
-            <BiRefresh aria-hidden size={13} /> Random
-          </>
-        ) : (
-          'Use a random value'
+    <li className={`w-secret${problem === undefined ? '' : ' is-wrong'}`} id={`secret-${entry.name}`}>
+      <div className="w-secret-label">
+        <span className="w-secret-name">{entry.variable}</span>
+        {(where.length > 0 || canFill) && (
+          <span className="w-secret-source">
+            {where.map((part, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- parts of one fixed line.
+              <span key={index}>
+                {index > 0 && ' · '}
+                {part}
+              </span>
+            ))}
+            {canFill && (
+              <button
+                className="w-link w-secret-random"
+                onClick={() => onDraft({ value: generateSecretValue(entry.variable), origin: 'random' })}
+                type="button"
+              >
+                Use a random value
+              </button>
+            )}
+          </span>
         )}
-      </button>
-    </Tooltip>
+      </div>
+
+      {isKept ? (
+        <div className="w-secret-saved">
+          <span className="w-saved">
+            <BiCheck aria-hidden size={16} /> In AWS
+          </span>
+          {isShown && savedHere !== undefined && <span className="w-secret-value">{savedHere}</span>}
+          {failure !== undefined && <span className="w-secret-kept">{failure}</span>}
+        </div>
+      ) : (
+        <div className="w-secret-form">
+          <TextField
+            aria-label={`Value for ${entry.variable}`}
+            autoComplete="off"
+            disabled={isLocked}
+            id={FIELD.secret(entry.name)}
+            onChange={(event) => onDraft({ value: event.target.value, origin: 'typed' })}
+            onKeyDown={focusNextEmpty}
+            placeholder={
+              entry.kind === 'outside' ? 'https://example.com' : entry.kind === 'setting' ? 'Value' : 'Secret value'
+            }
+            reserveMessageSpace={false}
+            spellCheck={false}
+            trailing={
+              isEmpty ? undefined : isShown ? (
+                draft?.origin === 'random' ? (
+                  <CopyIconButton label={`Copy ${entry.variable}`} size={26} value={value} />
+                ) : undefined
+              ) : (
+                <button
+                  aria-label={isRevealed ? `Hide ${entry.variable}` : `Show ${entry.variable}`}
+                  className="w-secret-eye"
+                  onClick={() => setRevealed(!isRevealed)}
+                  type="button"
+                >
+                  {isRevealed ? <BiHide aria-hidden size={16} /> : <BiShow aria-hidden size={16} />}
+                </button>
+              )
+            }
+            type={isShown || isRevealed ? 'text' : 'password'}
+            value={value}
+            {...(problem !== undefined
+              ? { message: problem, messageTone: 'error' as const }
+              : warning !== undefined
+                ? { message: warning }
+                : isReplacing
+                  ? { message: 'Every app that reads this secret gets the new value.' }
+                  : {})}
+          />
+        </div>
+      )}
+
+      {isInAws ? (
+        <button
+          aria-label={isReplacing ? `Keep ${entry.variable} as it is in AWS` : `Replace ${entry.variable}`}
+          className="w-link w-small w-secret-action"
+          disabled={isLocked}
+          onClick={() => {
+            onReplace(!isReplacing);
+            // The field it opens is what comes next.
+            if (!isReplacing) setTimeout(() => document.getElementById(FIELD.secret(entry.name))?.focus(), 0);
+          }}
+          type="button"
+        >
+          {isReplacing ? 'Cancel' : 'Replace'}
+        </button>
+      ) : canLeaveOut ? (
+        isPending ? (
+          <span className="w-secret-action">
+            <Spinner />
+          </span>
+        ) : (
+          <button
+            aria-label={`Skip ${entry.variable}`}
+            className="w-link w-small w-secret-action"
+            data-testid="secret-dismiss"
+            disabled={isLocked}
+            onClick={onLeaveOut}
+            type="button"
+          >
+            Skip
+          </button>
+        )
+      ) : null}
+    </li>
   );
 }
 
-function CodeList({ names }: { names: readonly string[] }) {
+/** What to ask the person who manages the AWS account for, after it refused to save a secret. */
+function PermissionRequest({ detail }: { detail: string }) {
+  const login = /User: (arn:\S+)/.exec(detail)?.[1];
+  const request = `Please allow ${login ?? 'my AWS login'} to use secretsmanager:CreateSecret, secretsmanager:PutSecretValue and secretsmanager:ListSecrets. I need them to deploy with Stacktape.`;
   return (
-    <>
-      {names.map((name, index) => (
-        <Fragment key={name}>
-          {index > 0 && ', '}
-          <span className="w-code">{name}</span>
-        </Fragment>
-      ))}
-    </>
+    <div className="w-secret-request">
+      <p className="w-check-meta">Use another AWS login above, or send this to whoever manages the AWS account:</p>
+      <p className="w-secret-request-text">{request}</p>
+      <div>
+        <CopyButton label="Copy the request" value={request} />
+      </div>
+    </div>
   );
 }

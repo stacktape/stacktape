@@ -1,11 +1,11 @@
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { Tooltip } from '@stacktape/ui-react/tooltip';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FaAws } from 'react-icons/fa';
 import type { WizardAwsProfile, WizardState } from '../session';
+import { cleanStage, FIELD } from '../steps/deploy/deploy-readiness';
 import { InfoTip } from './InfoTip';
-import { RegionPicker } from './RegionPicker';
+import { regionLabel, RegionPicker } from './RegionPicker';
 import { groupedAccount } from './TargetFacts';
 
 type Identity = NonNullable<WizardState['awsIdentity']>;
@@ -45,14 +45,20 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
         <span className="w-acct-id">Checking who this is…</span>
       ) : identity.available ? (
         <>
-          <span className="w-acct-name">{identity.accountAlias ?? groupedAccount(identity.accountId)}</span>
+          <span className={`w-acct-name${identity.accountAlias === undefined ? ' is-id' : ''}`}>
+            {identity.accountAlias ?? groupedAccount(identity.accountId)}
+          </span>
           {identity.accountAlias !== undefined && (
             <span className="w-acct-id">{groupedAccount(identity.accountId)}</span>
           )}
         </>
       ) : (
         <span className="w-acct-id is-problem">
-          {identity.reason === 'no-credentials' ? 'No credentials' : 'Not accepted by AWS'}
+          {identity.reason === 'no-credentials'
+            ? 'No credentials'
+            : /expired/i.test(identity.detail)
+              ? 'Session expired'
+              : 'Not accepted'}
         </span>
       )}
     </span>
@@ -62,8 +68,7 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
 /**
  * Where a deploy goes, as three controls that are always there: the AWS account (picked by its profile on this
  * machine), the region and the stage. The account shows what people know it by (the profile name, the account's alias),
- * with the ID beside it and who the credentials sign in as under it. Under the three, what deploying there does to the
- * stack.
+ * with the ID beside it and who the credentials sign in as under it. Under the three, what stops a deploy there.
  */
 export function DeployTarget({
   state,
@@ -75,7 +80,9 @@ export function DeployTarget({
   onProfile,
   onRegion,
   onStageChange,
+  onEditFile,
   showRegionAndStage,
+  stageProblem,
   stackLine
 }: {
   state: WizardState;
@@ -88,14 +95,20 @@ export function DeployTarget({
   onProfile: (profile: string) => void;
   onRegion: (region: string) => void;
   onStageChange: (stage: string) => void;
+  /** Opens the file, where a hand-edited one sets the region. */
+  onEditFile: () => void;
   /** False while there are no working credentials: the page asks for those first. */
   showRegionAndStage: boolean;
-  /** What deploying there does to the stack, or what stops it. */
+  /** Why this stage name cannot be deployed to. */
+  stageProblem: string | undefined;
+  /** What stops a deploy there. */
   stackLine: ReactNode;
 }) {
+  /** Something typed into the stage was changed or dropped, so the page says which characters work. */
+  const [showStageRule, setShowStageRule] = useState(false);
   const profiles = state.awsProfiles?.available ?? [];
   const current = state.awsProfiles?.selected ?? identity?.profile;
-  const regionLocked = isLocked || state.configEdit !== undefined;
+  const isEdited = state.configEdit !== undefined;
   const options: Array<SelectOption<string>> = profiles.map((profile) => {
     const isCurrent = profile.name === current;
     const known = isCurrent && identity?.available === true ? identity : undefined;
@@ -108,7 +121,8 @@ export function DeployTarget({
         known === undefined ? undefined : (known.accountAlias ?? groupedAccount(known.accountId)),
         known?.accountAlias === undefined ? undefined : groupedAccount(known.accountId),
         KIND_WORDS[profile.kind],
-        known === undefined ? profile.region : undefined
+        known === undefined ? profile.region : undefined,
+        isCurrent && identity?.available === false && identity.reason === 'rejected' ? 'not accepted by AWS' : undefined
       ]
         .filter(Boolean)
         .join(' · '),
@@ -134,35 +148,39 @@ export function DeployTarget({
           {accountHelp}
         </span>
         <div className="w-target-control">
-          {selected !== null && profiles.length > 0 ? (
-            <Tooltip content="A deploy is running with this profile." disabled={!isLocked}>
-              <div data-testid="aws-target-switch">
-                <Select<string>
-                  disabled={isLocked}
-                  hideLabel
-                  label="AWS account"
-                  leading={<FaAws aria-hidden className="w-acct-logo" size={18} />}
-                  loading={isSwitching}
-                  name="aws-profile"
-                  onChange={(picked) => {
-                    if (picked !== null && !Array.isArray(picked)) {
-                      const value = (picked as SelectOption<string>).value;
-                      if (value !== current) onProfile(value);
-                    }
-                  }}
-                  options={options}
-                  reserveMessageSpace={false}
-                  searchable={profiles.length > 6}
-                  value={selected}
-                />
-              </div>
-            </Tooltip>
+          {selected !== null && profiles.length > 1 ? (
+            <div data-testid="aws-target-switch">
+              <Select<string>
+                disabled={isLocked}
+                hideLabel
+                label="AWS account"
+                leading={<FaAws aria-hidden className="w-acct-logo" size={18} />}
+                loading={isSwitching}
+                name="aws-profile"
+                onChange={(picked) => {
+                  if (picked !== null && !Array.isArray(picked)) {
+                    const value = (picked as SelectOption<string>).value;
+                    if (value !== current) onProfile(value);
+                  }
+                }}
+                options={options}
+                reserveMessageSpace={false}
+                searchable={profiles.length > 6}
+                value={selected}
+              />
+            </div>
           ) : (
             <div className="w-target-static">
               <FaAws aria-hidden className="w-acct-logo" size={18} />
               <AccountValue identity={identity} profile={identity?.profile} />
             </div>
           )}
+          {isSwitching ? (
+            // The line keeps its place while the account is checked.
+            <p aria-hidden className="w-target-hint">
+              &nbsp;
+            </p>
+          ) : undefined}
           {principal !== undefined && !isSwitching && identity?.available === true && (
             <p className="w-target-hint">
               {/* On a phone the control has room for the profile and the alias only; the ID moves here. */}
@@ -179,14 +197,21 @@ export function DeployTarget({
           <div className="w-target-row">
             <span className="w-target-label">Region</span>
             <div className="w-target-control">
-              <Tooltip
-                content="Your edited file declares the region. Change it there."
-                disabled={state.configEdit === undefined}
-              >
-                <div className="w-target-region">
-                  <RegionPicker hideLabel isDisabled={regionLocked} onChange={onRegion} value={region} />
-                </div>
-              </Tooltip>
+              <div className="w-target-region">
+                {isEdited ? (
+                  <div className="w-target-static">{regionLabel(region)}</div>
+                ) : (
+                  <RegionPicker hideLabel isDisabled={isLocked} onChange={onRegion} value={region} />
+                )}
+              </div>
+              {isEdited && (
+                <p className="w-target-hint">
+                  Set in your edited file.{' '}
+                  <button className="w-link" onClick={onEditFile} type="button">
+                    Edit the file
+                  </button>
+                </p>
+              )}
             </div>
           </div>
           <div className="w-target-row">
@@ -201,13 +226,21 @@ export function DeployTarget({
               <TextField
                 aria-label="Stage"
                 disabled={isLocked}
-                maxLength={12}
-                onChange={(event) => onStageChange(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                placeholder="dev"
+                id={FIELD.stage}
+                onChange={(event) => {
+                  const cleaned = cleanStage(event.target.value);
+                  setShowStageRule(cleaned.isChanged);
+                  onStageChange(cleaned.stage);
+                }}
                 reserveMessageSpace={false}
-                rootClassName="w-target-stage"
+                rootClassName={`w-target-stage${stageProblem === undefined ? '' : ' is-wrong'}`}
                 spellCheck={false}
                 value={stage}
+                {...(stageProblem !== undefined
+                  ? { message: stageProblem, messageTone: 'error' as const }
+                  : showStageRule
+                    ? { message: 'Lowercase letters, digits and dashes, 12 at most.' }
+                    : {})}
               />
             </div>
           </div>
