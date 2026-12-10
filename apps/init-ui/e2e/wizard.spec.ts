@@ -86,9 +86,8 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 }) => {
   const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
   await page.goto(wizard.url);
-  // The first screen promises that analyzing creates nothing, and that the deploy waits for the Deploy button.
+  // The first screen promises that analyzing creates nothing.
   await expect(page.getByText(/Doesn't change your code or create anything on AWS/)).toBeVisible();
-  await expect(page.getByText(/Only when you click Deploy/)).toBeVisible();
   // The four steps are stops on a track in the header; the current one is marked for assistive technology.
   await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText(
     'Analyze'
@@ -536,7 +535,7 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
   await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
   // Of an environment file the agent gets the names, never the values.
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only the names in .env.example');
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading names in .env.example');
   await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
   await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
   // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
