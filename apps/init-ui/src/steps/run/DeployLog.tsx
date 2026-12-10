@@ -40,11 +40,7 @@ const sectionsOf = (log: readonly LogEntry[], phases: readonly DeployPhase[]): S
       sections.push({ entry, ...withPhase(phases, entry.phase), lines: [] });
       continue;
     }
-    const { lines } = sections.at(-1)!;
-    const last = lines.at(-1);
-    // The CLI says the same more than once (each upload of an artifact): once is enough. A build's output stays whole.
-    if (entry.level !== 'output' && last?.text === entry.text && last.source === entry.source) continue;
-    lines.push(entry);
+    sections.at(-1)!.lines.push(entry);
   }
   return sections.filter((section) => section.entry !== undefined || section.lines.length > 0);
 };

@@ -122,6 +122,7 @@ export function DeployFailedStep({
   const interrupted = wasInterrupted(deployment);
   const isAboutCode = !interrupted && !explained.some(({ id }) => OUTSIDE_FAILURES.has(id));
   const repairs = deployment.repairs ?? [];
+  const triedOn = [...new Set(repairs.flatMap((repair) => repair.changedResources ?? []))];
   const agent = agentNameOf(state);
   const agentName = agent ?? 'your coding agent';
   /** What the agent changed in the file to fix it, waiting for this screen's Deploy again. */
@@ -227,6 +228,29 @@ export function DeployFailedStep({
               </dd>
             </div>
           )}
+          {repairs.length > 0 && agentFix === undefined && (
+            <div className="w-fail-row">
+              <dt>Already tried</dt>
+              <dd>
+                {repairs.some((repair) => repair.applied) ? (
+                  <>
+                    {capitalize(agentName)} changed{' '}
+                    {triedOn.length > 0 && (
+                      <>
+                        <CodeNames names={triedOn} /> in{' '}
+                      </>
+                    )}
+                    <span className="w-code">{configPath}</span>. That did not fix it.
+                  </>
+                ) : (
+                  <>
+                    {capitalize(agentName)} read the code again and found nothing to change in{' '}
+                    <span className="w-code">{configPath}</span>.
+                  </>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
       )}
 
@@ -240,27 +264,6 @@ export function DeployFailedStep({
           state={state}
           story={story}
         />
-      )}
-
-      {repairs.length > 0 && agentFix === undefined && (
-        <p className="w-quiet r-after-fix">
-          {repairs.some((repair) => repair.applied) ? (
-            <>
-              {capitalize(agentName)} already changed{' '}
-              <CodeNames
-                names={[...new Set(repairs.flatMap((repair) => repair.changedResources ?? []))].concat(
-                  repairs.some((repair) => repair.changedResources !== undefined) ? [] : [configPath]
-                )}
-              />{' '}
-              in <span className="w-code">{configPath}</span>. That did not fix it.
-            </>
-          ) : (
-            <>
-              {capitalize(agentName)} read the code again and found nothing to change in{' '}
-              <span className="w-code">{configPath}</span>.
-            </>
-          )}
-        </p>
       )}
 
       {isAwsBusy && !isStopped && (
