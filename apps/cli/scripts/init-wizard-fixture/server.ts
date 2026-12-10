@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
-import { replayDeploy } from './deploy-replay';
+import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 
 export type WizardFixtureScenario = {
   /** A recorded scan in `projects/`, e.g. `saas-starter`. */
@@ -38,38 +38,71 @@ export type WizardFixtureScenario = {
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   /** A configuration already in the repository, which makes the wizard write beside it. */
   existingConfig?: boolean;
-  aws?: 'available' | 'no-credentials' | 'rejected';
+  /**
+   * `rejected` is an expired session of the default profile, `invalid` a key AWS does not know, `denied` one that may
+   * not even ask who it is. `held` answers once `aws` arrives on stdin.
+   */
+  aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced, so the page shows no price. */
   price?: boolean;
-  target?: 'absent' | 'updateable' | 'blocked';
+  /**
+   * `unverified` fails the check; `held` answers once `target` arrives on stdin; `appears` is absent on the first
+   * check and there from the second, as when someone else deploys meanwhile.
+   */
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  /** Why a `blocked` stack is. Defaults to a failed first deploy (`unsafe-status`, `ROLLBACK_COMPLETE`). */
+  targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
+  targetStatus?: string;
   /**
    * `held` stops before the slowest AWS resource (a database, usually) is created, until `deploy` arrives on stdin,
    * then succeeds.
    */
   deploy?: 'succeed' | 'fail' | 'held';
+  /** Where the first attempt of a deploy waits, each time until `deploy` arrives on stdin. */
+  deployHolds?: DeployHoldPoint[];
+  /** A failing deploy already stops while it builds, so nothing is created. */
+  failsWhileBuilding?: boolean;
+  /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
+  deployError?: string;
+  /** Whether the deploy logs warnings on the way. */
+  deployWarnings?: boolean;
+  /** An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, or finds nothing to change. */
+  repair?: 'fixed' | 'nothing' | 'fails-again';
+  /** Whether the deploy has public addresses to show. Defaults to true. */
+  publicAddresses?: boolean;
   /**
    * `paced` (the default) plays a first deploy in about half a minute, each AWS resource in its turn; `instant` as
    * fast as the page takes it, for tests. See `deploy-replay.ts`.
    */
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** The repository already deploys from that host. */
+  existingPipeline?: boolean;
   /** What connecting the coding agent to Stacktape does after a successful deploy. */
-  agentSetup?: 'succeed' | 'fail';
+  agentSetup?: 'succeed' | 'fail' | 'held';
   /** What `stacktape connect` does when the Console is accepted after an account-free deploy. */
-  connect?: 'succeed' | 'fail';
+  connect?: 'succeed' | 'fail' | 'held';
+  /** How signing in to Stacktape goes wrong, or that the account has several organizations. */
+  consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
   /** A project name other than the recorded scan's, e.g. a long one for heavy-data captures. */
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
   secrets?: 'succeed' | 'fail';
   /** What saving pasted AWS keys does; after a success the identity check finds the account. */
-  awsKeys?: 'succeed' | 'fail';
+  awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   /** Whether Docker answers on this machine (the release command of an SSR site needs it). Defaults to true. */
   docker?: boolean;
   /** Only the `default` profile on this machine, instead of three to switch between. */
   singleProfile?: boolean;
   /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
   cliCommand?: string;
+  /** What a failed scan (`scan: 'fail'`) says; by default Claude Code without credit. */
+  scanError?: string;
+  /** The app folders below an `empty` project, by what they are written in. Two by default. */
+  nearbyApps?: Record<string, string>;
+  /** Open questions added to the recorded scan's own, for each decision Review can show. */
+  uncertainties?: unknown[];
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
@@ -115,6 +148,10 @@ const main = async () => {
       };
 
       if (path === '/auth/device/code' && request.method === 'POST') {
+        if (scenario.consoleSignIn === 'network') {
+          request.socket.destroy();
+          return;
+        }
         deviceSignIn.approved = false;
         const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
         json(200, {
@@ -128,6 +165,10 @@ const main = async () => {
         return;
       }
       if (path === '/auth/device/token' && request.method === 'POST') {
+        if (scenario.consoleSignIn === 'denied' || scenario.consoleSignIn === 'expired') {
+          json(400, { error: scenario.consoleSignIn === 'denied' ? 'access_denied' : 'expired_token' });
+          return;
+        }
         json(
           deviceSignIn.approved ? 200 : 400,
           deviceSignIn.approved ? { access_token: 'fixture-session-token' } : { error: 'authorization_pending' }
@@ -156,12 +197,28 @@ const main = async () => {
           json(200, [{ result: { data: { success: false, error: 'Invalid session.' } } }]);
           return;
         }
+        if (scenario.consoleSignIn === 'exchange-failed') {
+          json(200, [{ result: { data: { success: false, error: 'You are not a member of any organization.' } } }]);
+          return;
+        }
         json(200, [
           {
             result: {
               data:
                 input.listOrganizationsOnly === true
-                  ? { success: true, apiKeys: [], organizations: [{ id: 'org_acme', name: 'Acme' }] }
+                  ? {
+                      success: true,
+                      apiKeys: [],
+                      organizations: [
+                        { id: 'org_acme', name: 'Acme' },
+                        ...(scenario.consoleSignIn === 'organizations'
+                          ? [
+                              { id: 'org_side', name: 'Northwind Commerce' },
+                              { id: 'org_dev', name: "dev's organization" }
+                            ]
+                          : [])
+                      ]
+                    }
                   : {
                       success: true,
                       apiKeys: [
@@ -210,14 +267,26 @@ const main = async () => {
   const versionJson = (await import('@generated/db-engine-versions/versions.json', { with: { type: 'json' } })).default;
 
   // Parsed like a submitted scan, so a recording made before a field was added gets that field's default.
-  const facts: ProjectFacts = projectFactsSchema.parse(
-    JSON.parse(readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8'))
-  );
+  const recordedFacts = JSON.parse(
+    readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8')
+  ) as { uncertainties?: unknown[] };
+  const facts: ProjectFacts = projectFactsSchema.parse({
+    ...recordedFacts,
+    uncertainties: [...(recordedFacts.uncertainties ?? []), ...(scenario.uncertainties ?? [])]
+  });
   const projectName = scenario.projectName ?? scenario.project;
   const repositoryRoot = await mkdtemp(join(tmpdir(), `stacktape-wizard-${projectName}-`));
   const repositoryPath = `/home/dev/code/${projectName}`;
   if (scenario.existingConfig === true) {
     await Bun.write(join(repositoryRoot, 'stacktape.yml'), 'resources: {}\n');
+  }
+  if (scenario.existingPipeline === true && scenario.gitHost !== undefined) {
+    const path = {
+      github: '.github/workflows/deploy.yml',
+      gitlab: '.gitlab-ci.yml',
+      bitbucket: 'bitbucket-pipelines.yml'
+    };
+    await Bun.write(join(repositoryRoot, path[scenario.gitHost]), 'name: Deploy\n');
   }
   /** The files the recorded scan read and cited, from `record-files.ts`. Absent for a project with nothing to show. */
   const recordedFiles = (() => {
@@ -321,6 +390,8 @@ const main = async () => {
     undefined
   );
 
+  let targetChecks = 0;
+  let deployAttempts = 0;
   const session = await startWizardSession({
     projectName,
     repositoryPath,
@@ -349,7 +420,9 @@ const main = async () => {
       await report(3, timeline.length);
       if (isPaced && timeline.length === 0) await sleep(PACED_PROBE_MS);
       if (scenario.scan === 'fail') {
-        throw new Error('Claude Code exited before it finished (exit code 1): Credit balance is too low.');
+        throw new Error(
+          scenario.scanError ?? 'Claude Code exited before it finished (exit code 1): Credit balance is too low.'
+        );
       }
       const composition = composeConfig({ facts, projectName, engineVersions: versionJson.rds });
       return { facts, composition, verification: [], completeness: checkFactsCompleteness(facts) };
@@ -375,7 +448,10 @@ const main = async () => {
         ]
       }),
     ...(scenario.project === 'empty'
-      ? { nearbyApps: ['web', 'services/api'], nearbyAppKinds: { web: 'Node.js', 'services/api': 'Go' } }
+      ? (() => {
+          const nearbyAppKinds = scenario.nearbyApps ?? { web: 'Node.js', 'services/api': 'Go' };
+          return { nearbyApps: Object.keys(nearbyAppKinds), nearbyAppKinds };
+        })()
       : {}),
     setSecret: async ({ name }) => {
       await sleep(250);
@@ -389,7 +465,7 @@ const main = async () => {
     createAwsProfile: async () => {
       await sleep(250);
       if (scenario.awsKeys === 'fail') return { ok: false, detail: 'Could not write ~/.aws/credentials.' };
-      scenario.aws = 'available';
+      scenario.aws = scenario.awsKeys === 'not-accepted' ? 'invalid' : 'available';
       return { ok: true, profile: 'default', detail: 'Saved as AWS profile default in ~/.aws/credentials.' };
     },
     // A machine without credentials has no AWS files either, so no profiles.
@@ -404,6 +480,7 @@ const main = async () => {
     dockerAvailable: async () => scenario.docker !== false,
     awsIdentity: async ({ profile }) => {
       await sleep(150);
+      if (scenario.aws === 'held') await waitFor('aws');
       if (scenario.aws === 'no-credentials') {
         return { available: false, reason: 'no-credentials', detail: 'No AWS credentials were found on this machine.' };
       }
@@ -413,6 +490,20 @@ const main = async () => {
           available: false,
           reason: 'rejected',
           detail: 'The security token included in the request is expired.',
+          profile: 'default'
+        };
+      }
+      if (
+        (scenario.aws === 'invalid' || scenario.aws === 'denied') &&
+        (profile === undefined || profile === 'default')
+      ) {
+        return {
+          available: false,
+          reason: 'rejected',
+          detail:
+            scenario.aws === 'invalid'
+              ? 'The security token included in the request is invalid.'
+              : `User: arn:aws:iam::${ACCOUNT_ID}:user/dev is not authorized to perform: sts:GetCallerIdentity with an explicit deny in a service control policy.`,
           profile: 'default'
         };
       }
@@ -435,6 +526,7 @@ const main = async () => {
     connectConsole: async () => {
       // Long enough to see "Connecting…"; the real one waits for a CloudFormation stack.
       await sleep(1200);
+      if (scenario.connect === 'held') await waitFor('connect');
       return scenario.connect === 'fail'
         ? {
             ok: false,
@@ -480,6 +572,7 @@ const main = async () => {
           : undefined,
       setUp: async () => {
         await sleep(300);
+        if (scenario.agentSetup === 'held') await waitFor('agent');
         return scenario.agentSetup === 'fail'
           ? {
               ok: false,
@@ -491,6 +584,9 @@ const main = async () => {
     },
     inspectDeployTarget: async ({ stage, region, profile }) => {
       await sleep(250);
+      targetChecks += 1;
+      if (scenario.target === 'held') await waitFor('target');
+      if (scenario.target === 'unverified') return undefined;
       const identity = {
         schemaVersion: INIT_TARGET_SCHEMA_VERSION,
         accountId: profileNamed(profile).accountId,
@@ -500,7 +596,7 @@ const main = async () => {
         region,
         configSha256: 'fixture'
       };
-      if (scenario.target === 'updateable') {
+      if (scenario.target === 'updateable' || (scenario.target === 'appears' && targetChecks > 1)) {
         return {
           ...identity,
           status: 'updateable',
@@ -509,7 +605,12 @@ const main = async () => {
         };
       }
       if (scenario.target === 'blocked') {
-        return { ...identity, status: 'blocked', reason: 'unsafe-status', stackStatus: 'ROLLBACK_COMPLETE' };
+        return {
+          ...identity,
+          status: 'blocked',
+          reason: scenario.targetReason ?? 'unsafe-status',
+          stackStatus: scenario.targetStatus ?? 'ROLLBACK_COMPLETE'
+        };
       }
       return { ...identity, status: 'absent' };
     },
@@ -534,18 +635,30 @@ const main = async () => {
       const failedResource =
         resources.find(([, resource]) => /^(web-service|worker-service|[a-z-]+-web)$/.test(resource.type))?.[0] ??
         resourceNames[0]!;
+      deployAttempts += 1;
+      // A repaired deploy works the second time.
+      const outcome =
+        scenario.deploy === 'fail' && scenario.repair === 'fixed' && deployAttempts > 1
+          ? 'succeed'
+          : (scenario.deploy ?? 'succeed');
       const result = await replayDeploy({
         resources: resources.map(([name, resource]) => [name, resource.type]),
         accountId: ACCOUNT_ID,
         accountFree,
         pace: scenario.deployPace ?? 'paced',
-        outcome: scenario.deploy ?? 'succeed',
+        outcome,
+        ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
+        ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
+        ...(scenario.target === 'updateable' ? { updates: true } : {}),
+        ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,
         failureMessage: {
           log: `Service ${failedResource} failed to start\n\nEssential container in task exited (exit code 1). Last lines it printed:\n  Error: connect ECONNREFUSED 127.0.0.1:5432\n      at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n  Server exited with code 1`,
           // The result message the CLI emits for a container that cannot start: the CloudFormation summary with the
           // container's exit and its last log lines.
-          result: `Stack action create failed.\n\n1. ${failedResource}\n   Service ${failedResource} failed to start\n\n   Exited with code 1 (Essential container in task exited)\n\n   Last logs before exit:\n     12:00:01 Error: connect ECONNREFUSED 127.0.0.1:5432\n     12:00:01     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n`
+          result:
+            scenario.deployError ??
+            `Stack action create failed.\n\n1. ${failedResource}\n   Service ${failedResource} failed to start\n\n   Exited with code 1 (Essential container in task exited)\n\n   Last logs before exit:\n     12:00:01 Error: connect ECONNREFUSED 127.0.0.1:5432\n     12:00:01     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n`
         },
         release: () => waitFor('deploy'),
         emit: onEvent
@@ -555,7 +668,7 @@ const main = async () => {
         code: result.code,
         message: result.message,
         // One address per public resource, as the CLI reads them from the deployed stack.
-        ...(result.ok
+        ...(result.ok && scenario.publicAddresses !== false
           ? {
               urls: resources
                 .filter(([, resource]) => /^(web-service|hosting-bucket|[a-z-]+-web)$/.test(resource.type))
@@ -569,6 +682,22 @@ const main = async () => {
           : {})
       };
     },
+    ...(scenario.repair === undefined
+      ? {}
+      : {
+          repair: async ({ facts: current, decisions, preferences }) => {
+            await waitFor('repair');
+            const composition = composeConfig({
+              facts: current,
+              projectName,
+              // Any change the page can name will do: bigger instances.
+              preferences: scenario.repair === 'nothing' ? preferences : { ...preferences, capacity: 'performance' },
+              decisions,
+              engineVersions: versionJson.rds
+            });
+            return { facts: current, composition, changed: scenario.repair !== 'nothing' };
+          }
+        }),
     staticRoot: bundle
   });
 
