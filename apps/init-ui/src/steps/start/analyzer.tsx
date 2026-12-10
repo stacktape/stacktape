@@ -1,5 +1,4 @@
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
-import { useMediaQuery } from '../../workspace/use-media-query';
 import { useState } from 'react';
 import type { WizardAgentOption } from '../../session';
 
@@ -56,8 +55,6 @@ const picked = (selected: unknown): string | undefined =>
  * model keeps its place, switched off, when there is none to choose, so picking an analyzer moves nothing.
  */
 export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice; isDisabled: boolean }) {
-  // On a phone the button that starts the analysis is right below: the lists open upwards, over the steps.
-  const menuPlacement = useMediaQuery('(max-width: 760px)') ? 'top' : 'auto';
   if (choice.agents.length === 0) return null;
   const analyzers: Array<SelectOption<string>> = choice.agents.map((agent) => ({
     value: agent.id,
@@ -78,7 +75,6 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
         hideLabel
         inlineLabel="Analyzer"
         label="Analyzer"
-        menuPlacement={menuPlacement}
         name="analyzer"
         onChange={(selected) => {
           const id = picked(selected);
@@ -96,7 +92,6 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
           hideLabel
           inlineLabel="Model"
           label="Model"
-          menuPlacement={menuPlacement}
           name="model"
           onChange={(selected) => {
             const id = picked(selected);

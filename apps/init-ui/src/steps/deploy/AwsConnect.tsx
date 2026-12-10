@@ -3,7 +3,7 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { Expand } from '../../components/Expand';
@@ -39,6 +39,7 @@ export function AwsConnect({
   failure,
   lastCheck,
   onAwsKeys,
+  onProfile,
   onRecheck,
   onSignIn
 }: {
@@ -50,6 +51,7 @@ export function AwsConnect({
   failure: string | undefined;
   lastCheck: LastCheck | undefined;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
+  onProfile: (profile: string) => void;
   onRecheck: () => void;
   onSignIn: (action: 'start' | 'cancel') => void;
 }) {
@@ -62,6 +64,7 @@ export function AwsConnect({
   const keysFirst = (problem === 'expired' || problem === 'invalid') && kind === 'keys';
   const profileName = identity.profile ?? 'default';
   const profile = <span className="w-code">{profileName}</span>;
+  const others = (state.awsProfiles?.available ?? []).filter((other) => other.name !== profileName).slice(0, 3);
   const explained = problem === 'unknown' ? explainFailure(identity.detail) : [];
 
   const check = (variant: 'primary' | 'secondary') => (
@@ -169,6 +172,20 @@ export function AwsConnect({
         choices
       ) : (
         <div id={FIELD.aws}>{check('primary')}</div>
+      )}
+
+      {problem !== 'missing' && others.length > 0 && (
+        <p className="w-check-meta">
+          Or use another profile of this machine:{' '}
+          {others.map((other, index) => (
+            <Fragment key={other.name}>
+              {index > 0 && ', '}
+              <button className="w-link" disabled={isLocked} onClick={() => onProfile(other.name)} type="button">
+                {other.name}
+              </button>
+            </Fragment>
+          ))}
+        </p>
       )}
 
       {problem !== 'missing' && (

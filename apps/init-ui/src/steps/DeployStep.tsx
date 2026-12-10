@@ -105,7 +105,7 @@ export function DeployStep({
   onStageChange: (stage: string) => void;
   onCheckTarget: (stage: string, region: string) => Promise<void>;
   /** Resolves to whether the deploy started. */
-  onDeploy: (stage: string, region: string, expected: Expectation) => Promise<boolean>;
+  onDeploy: (stage: string, region: string, expected: Expectation) => Promise<'started' | 'changed' | 'failed'>;
   onSecret: (name: string, value: string, replace: boolean) => Promise<boolean>;
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
@@ -158,20 +158,24 @@ export function DeployStep({
   }, [onCheckTarget, stage, region]);
 
   // The read-only target check runs by itself once there is a file and an AWS identity, and again after the stage
-  // changes (after a pause, so typing a stage name does not fire a check per letter).
-  const checkedFor = useRef<string | undefined>(undefined);
+  // changes (then after a pause, so typing a stage name does not fire a check per letter).
+  const askedFor = useRef<string | undefined>(undefined);
+  const typedStage = useRef(stage);
   useEffect(() => {
     if (file === undefined || state.awsIdentity?.available !== true || stage === '' || isLocked) return;
     const key = `${file.path}|${stage}|${region}|${state.awsIdentity.accountId}`;
-    if (target !== undefined && checkedFor.current === key) return;
-    if (target !== undefined) {
-      checkedFor.current = key;
-      return;
-    }
-    const timer = setTimeout(() => {
-      checkedFor.current = key;
-      void onCheckTarget(stage, region);
-    }, 450);
+    // One check at a time for one target: the page hears from the CLI often while it waits for the answer.
+    if (target !== undefined || askedFor.current === key) return;
+    const timer = setTimeout(
+      () => {
+        askedFor.current = key;
+        typedStage.current = stage;
+        void onCheckTarget(stage, region).finally(() => {
+          if (askedFor.current === key) askedFor.current = undefined;
+        });
+      },
+      typedStage.current === stage ? 0 : 450
+    );
     return () => clearTimeout(timer);
   }, [file, state.awsIdentity, stage, region, target, isLocked, onCheckTarget]);
 
@@ -395,7 +399,9 @@ export function DeployStep({
       ? 'waiting'
       : missingSecrets.length > 0
         ? 'todo'
-        : 'ready';
+        : toSave.some((entry) => state.secrets?.failures?.[entry.name] !== undefined)
+          ? 'blocked'
+          : 'ready';
 
   /** The customer said yes to this update deleting data; another stack or another list of resources asks again. */
   const consentKey =
@@ -465,8 +471,8 @@ export function DeployStep({
     const stackId = target.status === 'updateable' ? target.stackId : undefined;
     void (async () => {
       const isSame = target.status === queued.status && stackId === queued.stackId;
-      const started = isSame && (await onDeploy(stage, region, expectationOf(target)));
-      if (!started) setStackChanged(true);
+      const outcome = isSame ? await onDeploy(stage, region, expectationOf(target)) : 'changed';
+      if (outcome === 'changed') setStackChanged(true);
       setPhase('idle');
     })();
   }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy]);
@@ -512,7 +518,7 @@ export function DeployStep({
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
       {phase === 'saving'
-        ? `Saving ${toSave.length === 1 ? 'the secret' : 'the secrets'}…`
+        ? 'Saving secrets…'
         : isWorking
           ? 'Starting the deploy…'
           : stage === ''
@@ -717,6 +723,7 @@ export function DeployStep({
                         isLocked={isFormLocked}
                         lastCheck={lastCheck}
                         onAwsKeys={onAwsKeys}
+                        onProfile={onAwsProfile}
                         onRecheck={() => void recheck()}
                         onSignIn={onAwsSignIn}
                         state={state}
@@ -739,7 +746,7 @@ export function DeployStep({
                       {secretsState === 'waiting'
                         ? `${plan.entries.length} ${plan.entries.length === 1 ? 'value' : 'values'} your app reads.`
                         : areSavedByUser
-                          ? 'You saved them in AWS yourself.'
+                          ? 'You marked these as saved in AWS (not checked).'
                           : plan.entries.length === 0
                             ? `${leftOut.length} left out: ${leftOut.map((secret) => secret.variable).join(', ')}.`
                             : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} left out`}.`}
@@ -896,7 +903,18 @@ export function DeployStep({
       <ActionBar
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
-        note={<span>{note}</span>}
+        note={
+          <span>
+            {/* On a narrow screen the summary that says so is at the end of the page. */}
+            {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+              <span className="w-error-text" role="alert">
+                Nothing was deployed: the stack changed since you looked.
+              </span>
+            ) : (
+              note
+            )}
+          </span>
+        }
         price={<MonthlyPrice state={state} />}
       >
         {deployButton('w-big')}

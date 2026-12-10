@@ -889,6 +889,8 @@ export const startWizardSession = async ({
   let deployment: WizardDeployment | undefined;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
+  /** The page's own look at the stack that runs now, or the last one. */
+  let targetLook: Promise<unknown> | undefined;
   let pipeline: WizardState['pipeline'];
   /** Setup progress for one agent; a different chosen agent starts from the offer again. */
   let agentSetup: {
@@ -1325,7 +1327,7 @@ export const startWizardSession = async ({
     try {
       answer = await awsIdentity(profileInput());
     } catch {
-      answer = { available: false, reason: 'rejected', detail: 'Could not check AWS credentials.' };
+      answer = { available: false, reason: 'rejected', detail: "Couldn't check AWS credentials. Click Check again." };
     }
     // Another profile was picked while this one was asked about: its own check publishes.
     if (asked !== selectedProfile) return;
@@ -1469,7 +1471,7 @@ export const startWizardSession = async ({
     try {
       account = await stacktapeAccount();
     } catch {
-      account = { signedIn: false, detail: 'Could not check the Stacktape account.' };
+      account = { signedIn: false, detail: "Couldn't check your Stacktape account. Try again in a moment." };
     }
     // Signed in — from this page, or in a terminal while it was open. Either way an attempt still
     // in progress here has nothing left to do, and what it was holding is dropped.
@@ -1628,6 +1630,10 @@ export const startWizardSession = async ({
       },
       ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
       onDeploy: async ({ stage, region, expected }) => {
+        // What was approved is what the page showed when the button was pressed, not what a look still running finds.
+        // A deploy pressed during such a look waits for it: dropped, it would read as if the stack had changed.
+        const previouslyReviewedTarget = deployTarget;
+        if (expected.kind !== 'check' && previouslyReviewedTarget !== undefined) await targetLook;
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.
         // Both are answered by doing nothing rather than by an error: the page reflects the state
@@ -1653,16 +1659,17 @@ export const startWizardSession = async ({
 
         const reviewedConfigFile = configFile;
         const reviewedComposition = composition;
-        const previouslyReviewedTarget = deployTarget;
         let targetExpectation: DeployTargetExpectation | undefined;
         if (inspectDeployTarget !== undefined) {
           checkingDeployTarget = true;
-          const observed = await inspectDeployTarget({
+          const check = inspectDeployTarget({
             configFile: reviewedConfigFile,
             stage,
             region,
             ...profileInput()
           }).catch(() => undefined);
+          if (expected.kind === 'check') targetLook = check;
+          const observed = await check;
           checkingDeployTarget = false;
           // A target approval is for the configuration on screen when the check began. A concurrent
           // mode/decision/write request invalidates it even if account and stack name stayed equal.
@@ -1677,7 +1684,7 @@ export const startWizardSession = async ({
               stackName: getStackName(projectName, stage),
               stage,
               region,
-              detail: 'Stacktape could not verify this target with the credentials deploy would use.'
+              detail: "Couldn't check this stack in AWS. Check again or switch AWS profiles."
             };
             publish(buildState());
             return;
@@ -1799,7 +1806,10 @@ export const startWizardSession = async ({
               }
             });
           } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : 'The deploy could not be run.';
+            const message =
+              error instanceof Error
+                ? error.message
+                : "Couldn't start the deploy. Check the steps above or run it from a terminal.";
             return { ok: false, code: 'DEPLOY_NOT_RUN', message };
           }
         };
@@ -2011,7 +2021,7 @@ export const startWizardSession = async ({
       onCodingAgentSetup: async () => {
         if (codingAgentSetup === undefined || choice === undefined) return;
         if (deployment?.status !== 'succeeded') {
-          throw new Error('A coding agent is connected after the deploy has succeeded.');
+          throw new Error("Couldn't connect a coding agent yet. Wait for the deploy to finish first.");
         }
         const agentId = choice.agentId;
         if (agentSetup.agentId === agentId && (agentSetup.status === 'running' || agentSetup.status === 'connected'))
@@ -2260,7 +2270,10 @@ export const startWizardSession = async ({
         const outcome = await setSecret({ name, value, region: declaredRegion(), replace, ...profileInput() }).catch(
           (error: unknown) => ({
             ok: false,
-            detail: error instanceof Error ? error.message : 'The secret could not be saved.',
+            detail:
+              error instanceof Error
+                ? error.message
+                : "Couldn't save the secret. Check your AWS credentials and permissions.",
             exists: undefined
           })
         );
@@ -2316,7 +2329,10 @@ export const startWizardSession = async ({
         publish(buildState());
         const outcome = await createAwsProfile(keys).catch((error: unknown) => ({
           ok: false,
-          detail: error instanceof Error ? error.message : 'The keys could not be saved.',
+          detail:
+            error instanceof Error
+              ? error.message
+              : "Couldn't save the access keys. Check the keys or configure AWS in a terminal.",
           profile: undefined
         }));
         awsKeys = {

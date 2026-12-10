@@ -64,7 +64,7 @@ describe('what is left before the deploy', () => {
 
   it('says one thing when one is left, and how many when there are more', () => {
     expect(todoText(deployTodos({ ...ready, stage: '' }))).toEqual({ count: undefined, next: 'enter a stage name' });
-    expect(todoText(deployTodos({ ...ready, stage: '', needsMigrationChoice: true })).count).toBe('2 things left.');
+    expect(todoText(deployTodos({ ...ready, stage: '', needsMigrationChoice: true })).count).toBe('2 steps left.');
   });
 });
 

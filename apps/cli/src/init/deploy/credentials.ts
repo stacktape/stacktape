@@ -83,7 +83,12 @@ export const resolveAwsIdentity = async ({
   try {
     const identity = await client.send(new GetCallerIdentityCommand({}));
     if (identity.Account === undefined || identity.Arn === undefined) {
-      return { available: false, reason: 'rejected', detail: 'AWS answered without an account identity.', ...source };
+      return {
+        available: false,
+        reason: 'rejected',
+        detail: "AWS didn't return an account ID. Check your profile, then click Check again.",
+        ...source
+      };
     }
     const accountAlias = await readAccountAlias(credentials);
     return {

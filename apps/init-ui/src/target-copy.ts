@@ -28,7 +28,7 @@ export const blockedTargetCopy = (
   }
   if (target.reason === 'incomplete-stack-data') {
     return {
-      title: 'AWS did not fully describe this stack',
+      title: "AWS didn't return full stack details",
       body: `Check again in a moment. If this keeps happening, look at ${name} in the AWS CloudFormation console.`
     };
   }
@@ -54,7 +54,7 @@ export const blockedTargetCopy = (
   if (status === 'DELETE_FAILED') {
     return {
       title: 'An earlier delete of this stack did not finish',
-      body: `Run the delete again, then check again. If it fails, its output names what AWS could not remove.`,
+      body: 'Check what blocked the delete in AWS CloudFormation, then run the delete command below and check again.',
       fix: 'delete'
     };
   }
@@ -73,6 +73,6 @@ export const blockedTargetCopy = (
   }
   return {
     title: 'Stacktape will not change this stack',
-    body: `${name} is in a state Stacktape does not update (${status || 'unknown'}). Check again once it has settled.`
+    body: `${name} has status ${status || 'unknown'} and can't be updated. Check AWS CloudFormation, then check again.`
   };
 };

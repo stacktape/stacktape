@@ -124,7 +124,7 @@ export function App() {
     void run(
       'write',
       () => session.write(writtenFormat(state, format)),
-      "Couldn't save the file. Check your terminal and try saving again."
+      "Couldn't save the file. Check the terminal, then try again."
     );
   }, [state, session, screen, busy, connection, format, run]);
 
@@ -191,22 +191,22 @@ export function App() {
       "Couldn't start the analysis. Check your terminal and try again."
     );
   };
-  /** Whether the deploy started: it does not when AWS no longer has what the page showed. */
+  /** `changed`: the deploy did not start, because AWS no longer has what the page showed. */
   const deployTo = async (
     deployStage: string,
     region: string,
     expected: Parameters<Session['deploy']>[2]
-  ): Promise<boolean> => {
+  ): Promise<'started' | 'changed' | 'failed'> => {
     let isStarted = false;
-    await run(
+    const isAnswered = await run(
       'deploy',
       async () => {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      "Couldn't start the deploy. Check your terminal and try again."
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
-    return isStarted;
+    return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
   };
   /**
    * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
@@ -236,7 +236,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      "Couldn't start the deploy. Check your terminal and try again."
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
   };
 
@@ -308,7 +308,7 @@ export function App() {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                "Couldn't save the file. Check your terminal and try saving again."
+                "Couldn't save the file. Check the terminal, then try again."
               );
               if (ok) go('deploy');
             })()
@@ -448,7 +448,9 @@ export function App() {
               'Could not write the pipeline file. Check folder permissions and try again.'
             )
           }
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
+          onRecheck={() =>
+            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
+          }
           onSignIn={(request) => session.signIn(request)}
           state={state}
         />
@@ -540,7 +542,7 @@ function Connecting() {
   }, []);
   if (!isSlow) return null;
   return (
-    <div className="w-enter flex items-center gap-3 text-[var(--w-muted)]">
+    <div className="w-enter flex min-h-[50dvh] items-center justify-center gap-3 text-[var(--w-muted)]">
       <Spinner /> Connecting to stacktape init…
     </div>
   );

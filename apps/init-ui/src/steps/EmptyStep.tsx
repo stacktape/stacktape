@@ -87,7 +87,7 @@ export function EmptyStep({
             <Row
               action={
                 <Button isLoading={busy === 'start'} onClick={() => onAnalyzeWithAgent(agent.id)} variant="secondary">
-                  Analyze with {agent.label}
+                  Analyze again
                 </Button>
               }
               description={`Only manifests and config files were read. ${agent.label} reads source code too.`}
