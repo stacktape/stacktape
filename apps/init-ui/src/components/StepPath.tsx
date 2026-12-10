@@ -23,11 +23,11 @@ const STATUS_WORDS: Record<PathStepStatus, string> = {
 /**
  * The four steps in the header, as a timeline track: one 2 px line through four stops, the label under each.
  *
- * The line is filled in the brand colour up to the stop the run has reached, and the soft ring sits on the stop the
- * page shows; usually they are the same one. Both slide when they move. Done stops are filled with a check, the one the
- * run is on is an outlined circle with a dot, upcoming ones are outlined in the border colour, and every stop that can
- * be opened is a button. Once the app is live every stop is done and the line is filled to its end. On a phone the track is smaller, only the shown stop has its label, and an arrow opens the
- * step before it.
+ * The line is filled in the brand colour up to the stop the run has reached. The stop the page shows is an outlined
+ * circle with a dot and a soft ring, also when the run has gone past it; the one the run is on is then outlined alone.
+ * Both slide when they move. Done stops are filled with a check, upcoming ones are outlined in the border colour, and
+ * every stop that can be opened is a button. Once the app is live every stop is done and the line is filled to its end.
+ * On a phone the track is smaller, only the shown stop has its label, and an arrow opens the step before it.
  */
 export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: number }) {
   const upcoming = steps.findIndex((step) => step.status === 'pending');
@@ -63,10 +63,13 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
         <span aria-hidden className="w-track-ring" />
         <ol className="w-track-stops">
           {steps.map((step, index) => {
+            // A finished step that is looked at again is marked as the one on the page; Live, the last, stays checked.
+            const isLookedBackAt = index === shown && step.status === 'done' && index < steps.length - 1;
+            const look = isLookedBackAt ? 'current' : step.status;
             const content = (
               <>
                 <span aria-hidden className="w-stop-dot">
-                  {step.status === 'done' && (
+                  {look === 'done' && (
                     <svg viewBox="0 0 12 12">
                       <path d="M2.5 6.2l2.3 2.3 4.7-5" />
                     </svg>
@@ -76,7 +79,7 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
                 <span className="sr-only">{STATUS_WORDS[step.status]}</span>
               </>
             );
-            const className = `w-stop is-${step.status}${index === shown ? ' is-shown' : ''}`;
+            const className = `w-stop is-${look}${index === shown ? ' is-shown' : ''}`;
             return (
               <li aria-current={index === shown ? 'step' : undefined} key={step.id}>
                 {step.onSelect === undefined ? (

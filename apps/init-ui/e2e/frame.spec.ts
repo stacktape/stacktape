@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './fixtures';
 
 /** What is the same on every step: the header's steps, Back and reload, and the page once the CLI has stopped. */
@@ -15,6 +15,7 @@ const startHeading = (page: Page) => page.getByRole('heading', { name: 'Deploy s
 /** A step in the header: a button once it can be opened. */
 const stop = (page: Page, name: RegExp) =>
   page.getByRole('navigation', { name: 'Progress' }).getByRole('button', { name });
+const boxOf = async (target: Locator) => (await target.boundingBox())!;
 const shownStep = (page: Page) => page.locator('[aria-current="step"]');
 
 test('Back, Forward, reload and the header all move between the steps', async ({ page, startWizard }) => {
@@ -40,6 +41,8 @@ test('Back, Forward, reload and the header all move between the steps', async ({
   // The header opens every step that was reached, back and forth.
   await stop(page, /^Review/).click();
   await expect(reviewHeading(page)).toBeVisible();
+  // The step on the page is the marked one, though the run has gone past it.
+  await expect(shownStep(page).locator('.w-stop')).toHaveClass(/is-current is-shown/);
   await stop(page, /^Deploy/).click();
   await expect(deployHeading(page)).toBeVisible();
   await stop(page, /^Analyze/).click();
@@ -177,4 +180,43 @@ test('a pressed button keeps its width, so nothing beside it moves', async ({ pa
   await analyze.click();
   await expect(analyze).toHaveAttribute('aria-busy', 'true');
   expect(await places()).toEqual(idle);
+});
+
+test('on a phone, a save that failed and the help bubbles leave the header, the title and Continue in view', async ({
+  page,
+  startWizard
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await toReview(page);
+  const next = page.getByRole('button', { name: 'Continue to deploy' });
+
+  await page.route('**/api/write', (route) => route.fulfill({ status: 400, json: {} }));
+  await next.click();
+  const notice = page.locator('.w-notice');
+  await expect(notice).toContainText('try again');
+  const [title, failure, bar] = await Promise.all(
+    [reviewHeading(page), notice, page.locator('.w-bar')].map((target) => boxOf(target))
+  );
+  expect(title!.y + title!.height).toBeLessThan(failure!.y);
+  expect(failure!.y + failure!.height).toBeLessThanOrEqual(bar!.y);
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+
+  const marks = await page.locator('main .w-info').all();
+  expect(marks.length).toBeGreaterThan(3);
+  const bubble = page.locator('.stp-ui-tooltip');
+  /* oxlint-disable no-await-in-loop -- one help bubble at a time */
+  for (const mark of marks) {
+    await mark.evaluate((element) => element.scrollIntoView({ block: 'nearest' }));
+    await mark.dispatchEvent('mouseenter');
+    await expect(bubble).toHaveCount(1);
+    const shown = await boxOf(bubble);
+    expect(shown.y).toBeGreaterThanOrEqual(60);
+    expect(shown.y + shown.height).toBeLessThanOrEqual(bar!.y);
+    await mark.dispatchEvent('mouseleave');
+    await expect(bubble).toHaveCount(0);
+  }
+  /* oxlint-enable no-await-in-loop */
 });

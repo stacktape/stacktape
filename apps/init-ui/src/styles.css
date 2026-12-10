@@ -273,7 +273,7 @@
   .w-main.is-workspace {
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - var(--w-header-h));
+    height: calc(100dvh - var(--w-header-h) - var(--w-notice-h, 0px));
     padding: var(--w-gap) var(--w-gutter);
   }
 
@@ -284,7 +284,7 @@
   }
 
   .w-main.is-workspace:has(.w-bar) {
-    height: calc(100dvh - var(--w-header-h) - var(--w-bar-h));
+    height: calc(100dvh - var(--w-header-h) - var(--w-bar-h) - var(--w-notice-h, 0px));
   }
 
   /* A page with the bar reserves the bar's measured height (ActionBar sets it) at the end of its scroll area. */
@@ -312,30 +312,44 @@
     min-height: 0;
   }
 
-  /* Something the last click could not do: over the page, so nothing on it moves. */
+  /* Something the last click could not do: a line of its own over the bottom bar, where the click was. The page ends
+   * above it, so it covers nothing. */
   .w-notice {
-    position: fixed;
-    top: calc(var(--w-header-h) + 16px);
-    right: 0;
-    left: 0;
-    z-index: 40;
+    position: sticky;
+    bottom: var(--w-bar-space, 0px);
+    z-index: 24;
     display: flex;
-    align-items: flex-start;
-    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
     box-sizing: border-box;
-    width: fit-content;
-    max-width: min(560px, calc(100vw - 2 * var(--w-gutter)));
-    margin: 0 auto;
-    padding: 12px 12px 12px 16px;
-    border-left: 3px solid var(--w-error);
-    background: var(--w-panel-raised);
-    box-shadow: var(--w-shadow-float);
+    min-height: 48px;
+    padding: 8px var(--w-gutter);
+    border-top: 1px solid var(--w-error-line);
+    background: color-mix(in srgb, var(--w-error) 12%, var(--w-chrome));
     color: var(--w-text);
-    animation: w-rise 200ms var(--w-ease);
   }
 
   .w-notice p {
-    margin: 3px 0;
+    margin: 0;
+  }
+
+  .w-main:has(+ .w-notice) {
+    --w-notice-h: 48px;
+  }
+
+  /* Help opens among the page's content: the header and the bottom bar lie over it. */
+  .w-help {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 20;
+  }
+
+  /* What the keyboard goes to comes up above the bottom bar, not under it. */
+  html {
+    scroll-padding-bottom: calc(var(--w-bar-space, 0px) + 16px);
   }
 
   /* The CLI has stopped: the page can be read, and nothing on it works or moves. */
@@ -550,6 +564,15 @@
     opacity: 1;
     transform: none;
     transition-delay: 200ms;
+  }
+
+  /* The page shows an earlier step: the dot is on that one. */
+  .w-stop.is-current:not(.is-shown) {
+    color: var(--w-muted);
+  }
+
+  .w-stop.is-current:not(.is-shown) .w-stop-dot::after {
+    opacity: 0;
   }
 
   /* Analyzing or deploying: the dot breathes while the step runs. */
