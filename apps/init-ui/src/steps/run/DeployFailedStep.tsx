@@ -61,7 +61,7 @@ const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Afte
   if (wasInterrupted(deployment)) return 'The deploy was stopped';
   if (aftermath === 'live') {
     const hook = failedHookOf(deployment);
-    return `Your app is deployed, but ${hook === undefined ? 'a later step' : `\`${hook}\``} failed`;
+    return `Your app is deployed, but ${hook === undefined ? 'a final step' : `\`${hook}\``} failed`;
   }
   if (cause !== undefined && FAILURE_TITLES[cause] !== undefined) return FAILURE_TITLES[cause];
   const failed = model.phases.find((phase) => phase.status === 'failed')?.id;
@@ -85,9 +85,9 @@ const aftermathText = (aftermath: Aftermath, state: WizardState, model: DeployMo
     case 'restored':
       return `AWS is restoring ${stage} to the previous version. Your app is still running.`;
     case 'kept':
-      return `Your app keeps running on ${stage}.`;
+      return `AWS didn't roll back the ${stage} stack. Resources it already updated stay on the new version.`;
     case 'live':
-      return 'Your app is running on AWS and being billed. Only the step after deploy needs to run again.';
+      return 'Your app is running on AWS and being billed. Only the failed step needs to run again.';
     case 'unknown':
       return 'AWS may still be deploying or undoing changes, and it bills what it created. Check the stack before deploying again.';
   }
@@ -280,7 +280,7 @@ export function DeployFailedStep({
       )}
 
       {isAwsBusy && !isStopped && (
-        <Alert className="r-after-fix" tone="warning" title="AWS is still working on the last attempt">
+        <Alert className="r-after-fix" tone="warning" title="AWS is still working on this stack">
           This usually takes a few minutes. Press Deploy again once it's done.
         </Alert>
       )}

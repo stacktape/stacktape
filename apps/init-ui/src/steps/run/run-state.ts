@@ -264,7 +264,7 @@ export const activeOperation = ({
   if (worked.length === 0) {
     // A release command runs as a step of its own, after everything else is there.
     const step = running.steps.findLast((one) => one.status === 'running' && !one.key.startsWith('UPDATE_STACK::'));
-    if (step !== undefined) return { title: step.label, detail: 'In your AWS account.' };
+    if (step !== undefined) return { title: step.label, detail: 'This step is running in your AWS account.' };
     return model.resources.length === 0
       ? { title: 'Waiting for AWS', detail: 'AWS starts the first resources in less than a minute.' }
       : { title: 'Finishing on AWS', detail: 'AWS is finishing the remaining resources.' };
