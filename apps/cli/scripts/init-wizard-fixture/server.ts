@@ -22,6 +22,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 
@@ -63,12 +64,17 @@ export type WizardFixtureScenario = {
   deployHolds?: DeployHoldPoint[];
   /** A failing deploy already stops while it builds, so nothing is created. */
   failsWhileBuilding?: boolean;
+  /** Whether the failed deploy fails in the hook after it, with the app already running. */
+  failsAfterDeploy?: boolean;
   /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
   deployError?: string;
   /** Whether the deploy logs warnings on the way. */
   deployWarnings?: boolean;
-  /** An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, or finds nothing to change. */
-  repair?: 'fixed' | 'nothing' | 'fails-again';
+  /**
+   * An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, fixes it with bigger
+   * instances (which waits for a click), or finds nothing to change.
+   */
+  repair?: 'fixed' | 'costs-more' | 'nothing' | 'fails-again';
   /** Whether the deploy has public addresses to show. Defaults to true. */
   publicAddresses?: boolean;
   /**
@@ -113,6 +119,25 @@ export type WizardFixtureScenario = {
   uncertainties?: unknown[];
   /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
   cliCommand?: string;
+};
+
+/** A fix that changes neither the price nor a database: one more environment variable on the first workload with any. */
+const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
+  const { resources } = composition.config;
+  const name = Object.keys(resources).find((key) => Array.isArray(resources[key]!.properties.environment));
+  if (name === undefined) return composition;
+  const resource = resources[name]!;
+  const environment = [
+    { name: 'DATABASE_URL', value: "$ResourceParam('mainDatabase', 'connectionString')" },
+    ...(resource.properties.environment as unknown[])
+  ];
+  return {
+    ...composition,
+    config: {
+      ...composition.config,
+      resources: { ...resources, [name]: { ...resource, properties: { ...resource.properties, environment } } }
+    }
+  };
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
@@ -699,7 +724,9 @@ const main = async () => {
       deployAttempts += 1;
       // A repaired deploy works the second time.
       const outcome =
-        scenario.deploy === 'fail' && scenario.repair === 'fixed' && deployAttempts > 1
+        scenario.deploy === 'fail' &&
+        (scenario.repair === 'fixed' || scenario.repair === 'costs-more') &&
+        deployAttempts > 1
           ? 'succeed'
           : (scenario.deploy ?? 'succeed');
       const result = await replayDeploy({
@@ -710,6 +737,7 @@ const main = async () => {
         outcome,
         ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
         ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
+        ...(scenario.failsAfterDeploy === true ? { failsAfterDeploy: true } : {}),
         ...(scenario.target === 'updateable' ? { updates: true } : {}),
         ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,
@@ -751,12 +779,18 @@ const main = async () => {
             const composition = composeConfig({
               facts: current,
               projectName,
-              // Any change the page can name will do: bigger instances.
-              preferences: scenario.repair === 'nothing' ? preferences : { ...preferences, capacity: 'performance' },
+              preferences: scenario.repair === 'costs-more' ? { ...preferences, capacity: 'performance' } : preferences,
               decisions,
               engineVersions: versionJson.rds
             });
-            return { facts: current, composition, changed: scenario.repair !== 'nothing' };
+            return {
+              facts: current,
+              composition:
+                scenario.repair === 'fixed' || scenario.repair === 'fails-again'
+                  ? withDatabaseUrl(composition)
+                  : composition,
+              changed: scenario.repair !== 'nothing'
+            };
           }
         }),
     staticRoot: bundle

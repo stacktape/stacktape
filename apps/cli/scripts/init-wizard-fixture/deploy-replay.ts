@@ -40,6 +40,8 @@ export type DeployReplayOptions = {
   holds?: readonly DeployHoldPoint[];
   /** A `fail` outcome stops while building, before anything is created. */
   failsWhileBuilding?: boolean;
+  /** It fails in the hook that runs after the deploy, with everything on AWS in place. */
+  failsAfterDeploy?: boolean;
   /** The stack is already there: CloudFormation updates it. */
   updates?: boolean;
   /** Logs a few warnings on the way. */
@@ -478,7 +480,7 @@ export const replayDeploy = async (
     for (const entry of plan) if (entry.start <= time && !startedAt.has(entry.id)) startedAt.set(entry.id, Date.now());
     for (const entry of finishing) done.add(entry.id);
     const inProgress = plan.filter((entry) => startedAt.has(entry.id) && !done.has(entry.id));
-    if (options.outcome === 'fail' && done.size / total >= 0.7) {
+    if (options.outcome === 'fail' && options.failsAfterDeploy !== true && done.size / total >= 0.7) {
       log('error', options.failureMessage.log);
       // Automatic rollback: what was created is removed again, newest first.
       const created = plan.filter((entry) => done.has(entry.id)).toReversed();
@@ -514,6 +516,12 @@ export const replayDeploy = async (
       'completed',
       'Invalidation has started but it might take few seconds until all edge locations are invalidated.'
     );
+  }
+  if (options.outcome === 'fail') {
+    const { result: message } = options.failureMessage;
+    log('error', message);
+    emit({ type: 'result', ts: at(), ok: false, code: 'AFTER_DEPLOY_HOOK_FAILED', message });
+    return { ok: false, code: 'AFTER_DEPLOY_HOOK_FAILED', message };
   }
   emit({ type: 'result', ts: at(), ok: true, code: 'OK', message: 'deploy completed' });
   return { ok: true, code: 'OK', message: 'deploy completed' };
