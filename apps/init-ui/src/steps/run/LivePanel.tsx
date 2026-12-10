@@ -114,8 +114,8 @@ export function LivePanel({
                   <strong>{estimate.totalText}</strong>/month{estimate.usage ? ' + usage' : ''}
                 </span>
                 <InfoTip about="the estimated cost" placement="bottom">
-                  AWS list prices in {estimate.region}, for what runs all month
-                  {estimate.secrets === undefined ? '' : `, with ${estimate.secrets.count} stored secrets`}.
+                  This estimate uses AWS list prices in {estimate.region} for what runs all month
+                  {estimate.secrets === undefined ? '' : `, including stored secrets (${estimate.secrets.count})`}.
                   {estimate.usage ? ' AWS bills requests and traffic separately based on usage.' : ''}
                   {estimate.unpriced.length > 0
                     ? ` The total excludes ${estimate.unpriced.join(', ')} because pricing isn't available.`
@@ -282,7 +282,7 @@ function ManageDeployment({
             <p className="w-quiet">
               {changed.length > 0
                 ? `This deploy ${update ? 'changed' : 'created'} ${changed.length} AWS ${changed.length === 1 ? 'resource' : 'resources'}.`
-                : 'Its steps and its log.'}
+                : 'See the steps and log from this deploy.'}
             </p>
           </div>
           <button

@@ -101,6 +101,7 @@ export function DeployLog({
     .map((section) => Object.assign({}, section, { lines: section.lines.filter(matches) }))
     .filter((section) => !narrowed || section.lines.length > 0);
   const shownLines = visible.reduce((sum, section) => sum + section.lines.length, 0);
+  const totalLines = sections.reduce((sum, section) => sum + section.lines.length, 0);
 
   // Follow the newest line while the reader is at the bottom.
   useLayoutEffect(() => {
@@ -235,10 +236,7 @@ export function DeployLog({
         })}
       </div>
       <div className="r-log-foot">
-        <span>
-          {narrowed ? `${shownLines} of ` : ''}
-          {sections.reduce((sum, section) => sum + section.lines.length, 0)} lines
-        </span>
+        <span>{narrowed ? `${shownLines} of ${totalLines} lines` : `Lines: ${totalLines}`}</span>
         {live && !following && !narrowed && (
           <button
             className="r-log-latest"

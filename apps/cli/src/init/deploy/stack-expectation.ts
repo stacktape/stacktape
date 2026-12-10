@@ -211,7 +211,9 @@ export const assertDeployTargetExpectation = ({
   if (expectation === undefined) return;
   for (const key of ['accountId', 'stackName', 'projectName', 'stage', 'region'] as const) {
     if (expectation[key] !== observation[key]) {
-      return expectationError(`Couldn't deploy: ${key} changed after review. Check the stack again first.`);
+      return expectationError(
+        "Couldn't deploy because the AWS account, stack, project, stage or region changed. Press Deploy again to check."
+      );
     }
   }
   if (expectation.configSha256 !== observation.configSha256) {

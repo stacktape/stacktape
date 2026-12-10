@@ -110,7 +110,7 @@ export function DeployPanel({
               {rollingBack
                 ? ''
                 : isLate
-                  ? `Longer than the usual ${usual.words}. AWS is still working on it.`
+                  ? `This usually takes ${usual.words}. AWS is still working.`
                   : `Usually ${usual.words}`}
             </p>
             {!rollingBack && (
