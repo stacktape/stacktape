@@ -598,7 +598,8 @@ flow(
         await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
         await page.getByRole('textbox', { name: 'Secret access key' }).fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEX');
         await page.getByRole('button', { name: 'Save on this machine' }).click();
-        await page.getByText('Saved, but AWS did not accept these keys').waitFor();
+        // The target check runs again and refuses the saved key; the form that held the keys folds.
+        await page.getByText('AWS did not accept these credentials').filter({ visible: true }).first().waitFor();
       }
     });
   }
@@ -939,7 +940,7 @@ flow('price not available', { ...NEW_CUSTOMER, price: false }, async (context) =
   await toDeploy(page);
   await shoot({
     title: 'Price not available',
-    note: 'The price service did not answer (they are behind a firewall or offline).',
+    note: 'What this configuration costs could not be worked out, so the page shows no price.',
     viewportOnly: true
   });
   await shoot({

@@ -59,6 +59,12 @@ const showLog = (page: Page) =>
     .first()
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
+const openDelete = async (page: Page) => {
+  await page.getByRole('button', { name: /^Delete (command|steps)$/ }).click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+};
+
 const waitForLive = (page: Page) => page.getByRole('region', { name: 'Live' }).waitFor({ timeout: 60_000 });
 
 const waitForFailed = (page: Page) => page.locator('.w-fail').waitFor({ timeout: 60_000 });
@@ -798,14 +804,10 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     }
   });
   await shoot({
-    title: 'Delete command opened',
-    note: 'They opened "Delete command" at the end of the page.',
+    title: 'Delete steps opened',
+    note: 'They opened "Delete steps" at the end of the page. The database is protected from deletion, so it takes two steps.',
     viewportOnly: true,
-    reach: async () => {
-      await page.getByRole('button', { name: 'Delete command' }).click();
-      await page.waitForTimeout(500);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    }
+    reach: () => openDelete(page)
   });
 });
 
@@ -1123,7 +1125,7 @@ for (const [title, note, scenario] of [
   ],
   [
     'Live without a price',
-    'The price service did not answer (they are behind a firewall or offline).',
+    'What this configuration costs could not be worked out, so the page leaves the price out.',
     { price: false }
   ]
 ] as Array<[string, string, Partial<WizardScenario>]>) {
@@ -1133,6 +1135,18 @@ for (const [title, note, scenario] of [
     await shoot({ title, note: `${note} ${SPED_UP}`, reach: () => waitForLive(page) });
   });
 }
+
+flow('live, deleting', { ...NEW_CUSTOMER, project: 'epic-stack' }, async ({ page, start, shoot }) => {
+  await start();
+  await deployFromStart(page);
+  await waitForLive(page);
+  await shoot({
+    title: 'Delete command opened',
+    note: 'A project in which nothing is protected from deletion. They opened "Delete command" at the end of the page.',
+    viewportOnly: true,
+    reach: () => openDelete(page)
+  });
+});
 
 flow('the CLI stops after the deploy', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   const wizard = await start();
