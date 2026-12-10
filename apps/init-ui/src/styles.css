@@ -1015,6 +1015,10 @@
     line-height: 22px;
   }
 
+  .w-start-go {
+    width: 100%;
+  }
+
   /* How the project is analyzed, then the button, on one line at the button's height. */
   .w-start-action {
     --stp-control-height: 46px;
@@ -3512,6 +3516,19 @@
     /* The button is what the screen is for: first, above the steps, with how the project is analyzed under it. */
     .w-start-go {
       order: -1;
+    }
+
+    .w-starter {
+      --stp-tab-padding-x: 6px;
+    }
+
+    .w-starter .stp-ui-tabs,
+    .w-starter .stp-ui-tabs__list {
+      width: 100%;
+    }
+
+    .w-starter .stp-ui-tab {
+      flex: 1 1 auto;
     }
 
     .w-start-title {

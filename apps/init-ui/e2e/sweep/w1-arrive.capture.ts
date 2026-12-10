@@ -210,7 +210,7 @@ flow(
       title: 'Analyzing, writing down what it found',
       note: 'The end of the analysis: every file is read and Claude Code is writing down the result.',
       moving: true,
-      reach: () => status.filter({ hasText: 'writing down' }).waitFor({ timeout: 20_000 })
+      reach: () => status.filter({ hasText: 'summarizing' }).waitFor({ timeout: 20_000 })
     });
     const workspace = page.locator('.ws');
     await shoot({
