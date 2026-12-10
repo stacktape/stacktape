@@ -96,5 +96,8 @@ export const setSecretWithCli = async ({
   }
   return exitCode === 0
     ? { ok: true, detail: `Saved in AWS Secrets Manager in ${region}.` }
-    : { ok: false, detail: message?.slice(0, 400) ?? 'The secret could not be saved. Check the AWS credentials.' };
+    : {
+        ok: false,
+        detail: message?.slice(0, 400) ?? "Couldn't save the secret. Check your AWS credentials and permissions."
+      };
 };

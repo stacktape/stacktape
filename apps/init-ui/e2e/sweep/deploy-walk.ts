@@ -30,27 +30,30 @@ export const toDeploy = async (page: Page) => {
 /** The visible Deploy button: in the summary beside the list, or in the bar. */
 export const deployButton = (page: Page) =>
   page
-    .getByRole('button', { name: /^Deploy to / })
+    .getByRole('button', { name: /^(Deploy to|Update) / })
     .filter({ visible: true })
     .first();
 
 /** The ui-react radio hides its input; its label is what gets clicked. */
 export const choose = (page: Page, name: RegExp) => page.locator('label.stp-ui-radio', { hasText: name }).click();
 
-/** The page says nothing is left to do. On a wide screen the bar that says so is hidden behind the summary. */
+/** The page says nothing is left to do. On a wide screen the bar that carries the mark is hidden. */
 export const isReady = (page: Page) => page.locator('.w-bar.is-ready').waitFor({ state: 'attached', timeout: 12_000 });
 
-/** The link (on a phone, the button) to the next thing to do. */
-export const nextAction = (page: Page) =>
-  page.locator('.w-bar-next-button, .w-bar-next button').filter({ visible: true }).first();
+/** The link to the next thing to do, under the Deploy button. */
+export const nextAction = (page: Page) => page.locator('.w-bar-next button').filter({ visible: true }).first();
 
-/** Does what is left on the Deploy step: the secrets are already in AWS, the migration is run by hand. */
+/** Types a value into every secret that has none. */
+export const fillSecrets = async (page: Page) => {
+  for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
+    // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
+    if ((await field.inputValue()) === '') await field.fill('sk_test_51NxExampleExample');
+  }
+};
+
+/** Does what is left on the Deploy step. */
 export const readyToDeploy = async (page: Page) => {
-  const saved = page.getByRole('button', { name: 'I already saved these in AWS' });
-  if (await saved.isVisible()) await saved.click();
-  const self = page.locator('label.stp-ui-radio', { hasText: 'I run it myself' });
-  await page.waitForTimeout(500);
-  if (await self.isVisible()) await self.click();
+  await fillSecrets(page);
   await isReady(page);
 };
 
