@@ -1,5 +1,5 @@
 import { Button } from '@stacktape/ui-react/button';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import { cli } from '../deploy-commands';
 import type { WizardState } from '../session';
@@ -106,11 +106,14 @@ export function AnalyzeFailedStep({
     </Button>
   );
   /** What to do before trying again, when there is something. */
-  const first = outOfCredit
-    ? `To try again, check or add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
-    : usesAi
-      ? undefined
-      : `If it keeps stopping, run ${cli('init --headless')} in a terminal to see the full output.`;
+  const first: ReactNode = outOfCredit ? (
+    `To try again, check or add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
+  ) : usesAi ? undefined : (
+    <>
+      If it keeps stopping, run <span className="wizard-code whitespace-nowrap">{cli('init --headless')}</span> in a
+      terminal to see the full output.
+    </>
+  );
 
   return (
     <div className="w-enter">

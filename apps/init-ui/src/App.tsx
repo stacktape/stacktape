@@ -542,7 +542,7 @@ function Connecting() {
   }, []);
   if (!isSlow) return null;
   return (
-    <div className="w-enter flex items-center gap-3 text-[var(--w-muted)]">
+    <div className="w-enter flex min-h-[50dvh] items-center justify-center gap-3 text-[var(--w-muted)]">
       <Spinner /> Connecting to stacktape init…
     </div>
   );
