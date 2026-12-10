@@ -16,7 +16,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
+import type { PriceEstimate } from '../pricing';
 import type { FileView } from './file-view';
+import type { ChangedLines } from './merge-text';
 import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
 import type { EnvironmentValues } from './environment-values';
@@ -132,8 +134,10 @@ export type WizardDeployment = {
     applied: boolean;
     needsApproval?: true;
     changedResources?: string[];
-    /** The estimated monthly price before and after, when the repair changed it. */
-    price?: { before: string; after: string };
+    /** The lines of the file it changed. */
+    changes?: ChangedLines[];
+    /** The estimate before and after, when the repair changed the price. */
+    price?: { before: PriceEstimate; after: PriceEstimate };
   }>;
   /**
    * Whether a failed deploy left its progress standing rather than rolling back.

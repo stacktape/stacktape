@@ -75,3 +75,17 @@ export const mergeText = ({
   }
   return [...merged, ...lines.slice(at)].join('\n');
 };
+
+/** Lines of a file that changed: the line of the new file they start at, what stood there, and what does now. */
+export type ChangedLines = { line: number; removed: string[]; added: string[] };
+
+/** What changed from one version of a file to the next. */
+export const changedLines = (before: string, after: string): ChangedLines[] => {
+  const lines = before.split('\n');
+  let shift = 0;
+  return hunksOf(lines, after.split('\n')).map(({ start, end, lines: added }) => {
+    const line = start + shift + 1;
+    shift += added.length - (end - start);
+    return { line, removed: lines.slice(start, end), added };
+  });
+};

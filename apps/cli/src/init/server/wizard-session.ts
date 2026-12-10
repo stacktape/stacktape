@@ -57,7 +57,7 @@ import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
 import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
 import { configProblems, nothingToDeploy, plainYamlError, type ConfigProblem } from './config-check';
-import { mergeText } from './merge-text';
+import { changedLines, mergeText } from './merge-text';
 import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
 import {
   requiredSecrets,
@@ -668,7 +668,7 @@ export const startWizardSession = async ({
     before: CompositionResult;
     after: CompositionResult;
     region: string;
-  }): Promise<{ isSame: boolean; price?: { before: string; after: string } }> => {
+  }): Promise<{ isSame: boolean; price?: { before: PriceEstimate; after: PriceEstimate } }> => {
     const dataOf = (result: CompositionResult) =>
       JSON.stringify(
         Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
@@ -686,7 +686,7 @@ export const startWizardSession = async ({
       isSame: isSamePrice && dataOf(before) === dataOf(after),
       ...(was === undefined || now === undefined || was.monthly === now.monthly
         ? {}
-        : { price: { before: was.monthly, after: now.monthly } })
+        : { price: { before: was, after: now } })
     };
   };
 
@@ -1880,7 +1880,7 @@ export const startWizardSession = async ({
             // attempt left behind — resources that exist are resources that bill.
             const keptThisAttempt = keepProgressNextAttempt;
             const outcome = await attemptDeploy(keepProgressNextAttempt);
-            if (outcome.ok || deployment === undefined) {
+            if (outcome.ok || deployment === undefined || outcome.code === 'AFTER_DEPLOY_HOOK_FAILED') {
               const { urls, ...publicOutcome } = outcome;
               deployment = {
                 ...deployment!,
@@ -1926,7 +1926,13 @@ export const startWizardSession = async ({
               return;
             }
 
-            deployment = { ...deployment, status: 'repairing', repairStep: 'reading', outcome };
+            deployment = {
+              ...deployment,
+              status: 'repairing',
+              repairStep: 'reading',
+              outcome,
+              ...(keptThisAttempt ? { keptPartialProgress: true } : {})
+            };
             publish(buildState());
 
             const repaired = await repair!({
@@ -1970,6 +1976,13 @@ export const startWizardSession = async ({
             });
             ownFile = written.path;
             configFile = { ...previousConfigFile, ...written };
+            const fileText = (of: CompositionResult) => {
+              const settings = { region: previousConfigFile.region };
+              return previousConfigFile.format === 'typescript'
+                ? renderTypeScript(of, settings)
+                : renderYaml(of, settings);
+            };
+            const changes = changedLines(await fileText(reviewedBefore), await fileText(composition!));
 
             // It goes on by itself only on the terms the user approved: no higher price and the same databases. The
             // deploy refuses a file other than the approved one, so the target is looked at again for the new file.
@@ -1979,7 +1992,7 @@ export const startWizardSession = async ({
               repairStep: 'waiting',
               repairs: [
                 ...(deployment.repairs ?? []),
-                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
+                { attempt, applied: true, changes, ...(changedResources.length === 0 ? {} : { changedResources }) }
               ]
             };
             publish(buildState());

@@ -809,7 +809,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         // Stopped with the wizard. The session would otherwise take it for a failed deploy and start repairing it.
         if (closing) return new Promise<never>(() => {});
         sayAll(deployFailedLines(outcome.message));
-        return outcome;
+        // A hook that failed after the deploy leaves the app running, so the page says where it is.
+        if (outcome.code !== 'AFTER_DEPLOY_HOOK_FAILED') return outcome;
       }
 
       const urls = (
@@ -833,7 +834,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       const byUrl = new Map<string, string[]>();
       for (const { resourceName, url } of urls) byUrl.set(url, [...(byUrl.get(url) ?? []), resourceName]);
       const addresses = [...byUrl].map(([url, names]) => ({ resourceName: names.join(' and '), url }));
-      sayAll(deployedLines(deployMs, addresses));
+      if (outcome.ok) sayAll(deployedLines(deployMs, addresses));
       return { ...outcome, urls: addresses };
     },
     ...(bundle === undefined ? {} : { staticRoot: bundle }),

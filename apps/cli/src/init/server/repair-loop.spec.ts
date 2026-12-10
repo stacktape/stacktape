@@ -57,9 +57,18 @@ type Deployment = {
     applied: boolean;
     needsApproval?: true;
     changedResources?: string[];
-    price?: { before: string; after: string };
+    changes?: Array<{ line: number; removed: string[]; added: string[] }>;
+    price?: Record<
+      'before' | 'after',
+      { monthly: string; flatMonthly: number; byResource: Record<string, string>; region: string }
+    >;
   }>;
 };
+
+/** What the repair below changes in the file. */
+const CHANGES = [
+  { line: 10, removed: ['          startCommand: npm start'], added: ['          startCommand: node server.js'] }
+];
 
 type Client = {
   origin: string;
@@ -183,7 +192,7 @@ describe('deploying with repairs', () => {
     // diffed from the compositions, so the page can say where the deployed file differs.
     expect(run.attempts).toEqual([false, true]);
     expect(run.deployment.status).toBe('succeeded');
-    expect(run.deployment.repairs).toEqual([{ attempt: 1, applied: true, changedResources: ['api'] }]);
+    expect(run.deployment.repairs).toMatchObject([{ attempt: 1, applied: true, changedResources: ['api'] }]);
   });
 
   it('never disables rollback while the stack is still being created', async () => {
@@ -414,7 +423,7 @@ describe('deploying with repairs', () => {
     // The second deploy is bound to the repaired file, which the deploy child checks.
     expect(expected).toEqual(['a', 'b']);
     expect(deployment.status).toBe('succeeded');
-    expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, changedResources: ['api'] }]);
+    expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, changedResources: ['api'], changes: CHANGES }]);
     expect(writes).toEqual([undefined, '/tmp/stacktape.yml']);
   });
 
@@ -429,7 +438,11 @@ describe('deploying with repairs', () => {
         applied: true,
         needsApproval: true,
         changedResources: ['api'],
-        price: { before: '$31', after: '$56' }
+        changes: CHANGES,
+        price: {
+          before: { monthly: '$31', flatMonthly: 31, byResource: {}, region: 'eu-west-1' },
+          after: { monthly: '$56', flatMonthly: 56, byResource: {}, region: 'eu-west-1' }
+        }
       }
     ]);
   });
@@ -439,6 +452,8 @@ describe('deploying with repairs', () => {
 
     expect(expected).toEqual(['a']);
     expect(deployment.status).toBe('failed');
-    expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, needsApproval: true, changedResources: ['api'] }]);
+    expect(deployment.repairs).toEqual([
+      { attempt: 1, applied: true, needsApproval: true, changedResources: ['api'], changes: CHANGES }
+    ]);
   });
 });

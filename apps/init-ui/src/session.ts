@@ -219,8 +219,10 @@ export type WizardState = {
       applied: boolean;
       needsApproval?: true;
       changedResources?: string[];
-      /** The estimated monthly price before and after, when the repair changed it. */
-      price?: { before: string; after: string };
+      /** The lines of the file it changed: the new file's line, what stood there, and what does now. */
+      changes?: Array<{ line: number; removed: string[]; added: string[] }>;
+      /** The estimate before and after, when the repair changed the price. */
+      price?: { before: PriceEstimate; after: PriceEstimate };
     }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
@@ -322,23 +324,7 @@ export type WizardState = {
      * Absent until then, and absent for good if the machine is offline. The review screen renders
      * without it rather than waiting for it.
      */
-    price?: {
-      monthly: string;
-      byResource: Record<string, string>;
-      region: string;
-      /** What each other answer to a choice changes the monthly price by, by choice and answer. */
-      options?: Record<string, Record<string, string>>;
-      /** The fixed monthly total as a number. Absent when the estimate is incomplete. */
-      flatMonthly?: number;
-      /** Each resource's fixed monthly amount, by name. Absent for a resource that could not be priced. */
-      resourceFlat?: Record<string, number>;
-      /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
-      resourceUpTo?: Record<string, number>;
-      /** What each resource's price is made of: its instance, storage, requests. */
-      lines?: Record<string, CostLine[]>;
-      /** What each option of each priced setting would cost: the resource's amount and the stack's, by option value. */
-      settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
-    };
+    price?: PriceEstimate;
     /** The price service did not answer for this configuration; nothing else depends on it. */
     priceUnavailable?: boolean;
     /** Infrastructure choices whose every answer composes the same file, so the page does not ask them. */
@@ -353,6 +339,24 @@ export type WizardState = {
   };
   answers: Record<string, string>;
   error?: string;
+};
+
+export type PriceEstimate = {
+  monthly: string;
+  byResource: Record<string, string>;
+  region: string;
+  /** What each other answer to a choice changes the monthly price by, by choice and answer. */
+  options?: Record<string, Record<string, string>>;
+  /** The fixed monthly total as a number. Absent when the estimate is incomplete. */
+  flatMonthly?: number;
+  /** Each resource's fixed monthly amount, by name. Absent for a resource that could not be priced. */
+  resourceFlat?: Record<string, number>;
+  /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+  resourceUpTo?: Record<string, number>;
+  /** What each resource's price is made of: its instance, storage, requests. */
+  lines?: Record<string, CostLine[]>;
+  /** What each option of each priced setting would cost: the resource's amount and the stack's, by option value. */
+  settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
 };
 
 /** One product of a resource's price, as the estimator names it ("RDS-instance-db.t4g.micro-postgres"). */

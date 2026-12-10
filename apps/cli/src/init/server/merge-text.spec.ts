@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mergeText } from './merge-text';
+import { changedLines, mergeText } from './merge-text';
 
 const base = 'a\nb\nc\nd\n';
 
@@ -24,5 +24,15 @@ describe('mergeText', () => {
   it('refuses when both changed the same line', () => {
     expect(mergeText({ base, next: 'a\nB\nc\nd\n', edited: 'a\nbb\nc\nd\n' })).toBeUndefined();
     expect(mergeText({ base, next: 'a\nd\n', edited: 'a\nb\nC\nd\n' })).toBeUndefined();
+  });
+});
+
+describe('changedLines', () => {
+  it('says what stood where and what stands there now, at the new file’s lines', () => {
+    expect(changedLines(base, 'a\nx\ny\nc\nD\n')).toEqual([
+      { line: 2, removed: ['b'], added: ['x', 'y'] },
+      { line: 5, removed: ['d'], added: ['D'] }
+    ]);
+    expect(changedLines(base, base)).toEqual([]);
   });
 });
