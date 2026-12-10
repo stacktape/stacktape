@@ -13,7 +13,7 @@
 import { stacktapeConsoleUrl } from 'src/config/params';
 import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { detectAgents, type DetectedAgent } from './agent/detect';
 import { modelFlagFor, modelsFor } from './agent/models';
 import { CliError } from '@utils/errors';
@@ -315,6 +315,9 @@ export const regionForNewConfig = (machineRegion: string | undefined): string =>
 export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> => {
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const projectName = options.projectName ?? (await projectNameFor(repositoryRoot));
+  // The printed commands work where the person typed this one.
+  const directory = relative(process.cwd(), repositoryRoot);
+  const directoryOption = directory === '' ? {} : { directory };
   const say = options.onOutput ?? (() => {});
   const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
 
@@ -439,6 +442,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         cli: cliCommand(),
         canPrompt: options.interactive ?? true,
         region,
+        ...directoryOption,
         ...accountOption
       })
     );
@@ -473,7 +477,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       result,
       configFile,
       ...(price === undefined ? {} : { price }),
-      deployCommand: headlessDeployCommand({ configFile, cli: cliCommand(), ...accountOption })
+      deployCommand: headlessDeployCommand({ configFile, cli: cliCommand(), ...directoryOption, ...accountOption })
     };
   }
 
@@ -812,7 +816,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     createAwsProfile: async ({ accessKeyId, secretAccessKey, profile: picked }) => {
       const profile = picked ?? options.awsProfile ?? 'default';
       await upsertAwsProfile(profile, accessKeyId, secretAccessKey);
-      say(`Saved the AWS access keys as profile ${profile}.`);
+      say(`\nSaved AWS access keys as profile ${profile}.`);
       return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };
     },
     ...(await (async () => {
@@ -905,6 +909,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           state,
           cli: cliCommand(),
           deployReachedAws,
+          ...directoryOption,
           createsStack: createdStacks.has(`${state.deployment?.stage} ${state.deployment?.region}`)
         }),
         stopsDeploy: activeDeploy !== undefined

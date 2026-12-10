@@ -200,7 +200,7 @@ describe('without a browser', () => {
     const { output, outcome } = await runHeadless(app);
     expect(output).toContain('Saved stacktape.yml.');
     expect(output.at(-1)).toMatch(/stacktape deploy --stage dev$/);
-    expect(outcome.deployCommand).toBe(output.at(-1)?.trim());
+    expect(outcome.deployCommand).toEndWith(output.at(-1)!.trim());
   });
 
   it.each(['stacktape.yml', 'stacktape.js'])(

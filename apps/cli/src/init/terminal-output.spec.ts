@@ -45,7 +45,7 @@ describe('the end of a wizard session', () => {
 
   it('with nothing saved, is an interruption', () => {
     expect(ending({ projectName: 'orders' })).toEqual({
-      text: 'The wizard is closed. Nothing was saved.\n  npx stacktape init',
+      text: 'The wizard is closed. Nothing was saved.\n  Start again  npx stacktape init',
       finished: false
     });
   });

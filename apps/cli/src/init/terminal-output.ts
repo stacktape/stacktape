@@ -21,6 +21,14 @@ import type { WriteConfigResult } from './write-config';
 const commandLine = (cli: string, command: string, args: Record<string, unknown>): string =>
   publicCommandLine(command, args).replace(/^stacktape/, cli);
 
+/** The same for a project folder other than the one init was started in. */
+const commandIn = (
+  directory: string | undefined,
+  cli: string,
+  command: string,
+  args: Record<string, unknown>
+): string => `${directory === undefined ? '' : `cd ${shellQuote(directory)} && `}${commandLine(cli, command, args)}`;
+
 /** Labels lined up, one value per line. */
 const labelled = (rows: ReadonlyArray<readonly [label: string, value: string]>): string[] => {
   const width = Math.max(...rows.map(([label]) => label.length));
@@ -115,13 +123,13 @@ export const deployFailedLines = (message: string): string[] => {
 
 /** A command for the stack the wizard deployed, with the same arguments the page's copyable commands have. */
 const stackCommand = (
-  cli: string,
+  { cli, directory }: { cli: string; directory?: string },
   action: 'deploy' | 'delete',
   state: EndingState,
   filename: string,
   fallbackRegion: string | undefined
 ): string =>
-  commandLine(cli, action, {
+  commandIn(directory, cli, action, {
     configPath: filename,
     projectName: state.projectName,
     stage: state.deployment?.stage ?? 'dev',
@@ -145,10 +153,13 @@ export const wizardEnding = ({
   state,
   cli,
   deployReachedAws,
-  createsStack
+  createsStack,
+  directory
 }: {
   state: EndingState;
   cli: string;
+  /** The project's folder, when init was started in another one. */
+  directory?: string;
   /** The running deploy had already handed its changes to CloudFormation, which carries on without it. */
   deployReachedAws: boolean;
   /** The deploy created the stack, so removing it removes nothing that was there before init. */
@@ -156,9 +167,13 @@ export const wizardEnding = ({
 }): { lines: string[]; finished: boolean } => {
   const { configFile, deployment } = state;
   if (configFile === undefined) {
-    return { lines: ['The wizard is closed. Nothing was saved.', `  ${cli} init`], finished: false };
+    return {
+      lines: ['The wizard is closed. Nothing was saved.', ...labelled([['Start again', `${cli} init`]])],
+      finished: false
+    };
   }
-  const deploy = stackCommand(cli, 'deploy', state, configFile.filename, configFile.region ?? state.region);
+  const target = { cli, ...(directory === undefined ? {} : { directory }) };
+  const deploy = stackCommand(target, 'deploy', state, configFile.filename, configFile.region ?? state.region);
   if (deployment === undefined) {
     return {
       lines: [
@@ -172,7 +187,7 @@ export const wizardEnding = ({
     };
   }
   const remove: Array<readonly [string, string]> = createsStack
-    ? [['Remove it', stackCommand(cli, 'delete', state, configFile.filename, undefined)]]
+    ? [['Remove it', stackCommand(target, 'delete', state, configFile.filename, undefined)]]
     : [];
   const stackName = getStackName(state.projectName, deployment.stage);
 
@@ -192,7 +207,7 @@ export const wizardEnding = ({
   if (deployment.status === 'running' && deployReachedAws) {
     return {
       lines: [
-        `Stopped watching the deploy. AWS is still working on ${stackName} in ${deployment.region}.`,
+        `Stopped watching the deploy. AWS is still working on ${stackName} in ${deployment.region}, and bills what it creates.`,
         ...labelled([['Follow it', cloudFormationUrl(deployment.region, stackName)], ...remove])
       ],
       finished: false
@@ -318,7 +333,8 @@ export const savedConfigLines = ({
   cli,
   canPrompt,
   region,
-  awsAccount
+  awsAccount,
+  directory
 }: {
   configFile: WriteConfigResult;
   projectName: string;
@@ -330,10 +346,13 @@ export const savedConfigLines = ({
   canPrompt: boolean;
   region: string;
   awsAccount?: string;
+  /** The project's folder, when init was started in another one. */
+  directory?: string;
 }): string[] => {
   const { devDependency } = configFile;
   const secrets = requiredSecrets(resources);
   const steps = [
+    ...(directory === undefined ? [] : [`cd ${shellQuote(directory)}`]),
     ...(devDependency === undefined ? [] : [devDependency.installCommand]),
     ...(secrets.length === 0 || canPrompt
       ? []
@@ -373,13 +392,15 @@ export const savedConfigLines = ({
 export const headlessDeployCommand = ({
   configFile,
   cli,
-  awsAccount
+  awsAccount,
+  directory
 }: {
   configFile: WriteConfigResult;
   cli: string;
   awsAccount?: string;
+  directory?: string;
 }): string =>
-  commandLine(cli, 'deploy', {
+  commandIn(directory, cli, 'deploy', {
     ...(configFile.existingPath === undefined ? {} : { configPath: configFile.filename }),
     stage: 'dev',
     awsAccount
