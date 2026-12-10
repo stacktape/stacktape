@@ -39,7 +39,7 @@ const fillSecrets = async (page: Page) => {
 };
 
 /** Opens the choice of when the database migration runs. */
-const openMigrations = (page: Page) => page.getByRole('button', { name: 'Change: database migrations' }).click();
+const openMigrations = (page: Page) => page.getByRole('button', { name: 'Change database migrations' }).click();
 
 const liveHeading = (page: Page) => page.getByRole('heading', { name: 'Your app is live' });
 
@@ -87,9 +87,9 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
   await page.goto(wizard.url);
   // The first screen promises that analyzing creates nothing.
-  await expect(page.getByText(/Doesn't change your code or create anything on AWS/)).toBeVisible();
+  await expect(page.getByText(/Analyzing doesn't change any files or create anything on AWS/)).toBeVisible();
   // The four steps are stops on a track in the header; the current one is marked for assistive technology.
-  await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText(
+  await expect(page.getByRole('navigation', { name: 'Wizard steps' }).locator('[aria-current="step"]')).toContainText(
     'Analyze'
   );
   await analyzeAndReview(page);
@@ -101,7 +101,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   // Nothing picked, the panel beside the picture is the monthly estimate and a row per resource with its size and price.
   const overview = page.getByRole('complementary', { name: 'Overview' });
-  await expect(overview.getByRole('region', { name: 'Estimated cost' })).toContainText(/\$\d+/);
+  await expect(overview.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
   const databaseRow = overview
     .getByRole('list', { name: 'Resources' })
     .getByRole('button', { name: /Postgres database/ });
@@ -114,7 +114,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(database).toContainText('Multi-AZ');
   // What the price is made of is one help mark away, not a list in the panel.
   await expect(database).not.toContainText('Instance db.t4g.small');
-  await database.getByRole('button', { name: 'About the price' }).hover();
+  await database.getByRole('button', { name: 'About this estimate' }).hover();
   await expect(page.locator('.rv-breakdown')).toContainText('Instance db.t4g.small');
   await page.mouse.move(0, 0);
   await expect(database.locator('label.stp-ui-radio', { hasText: 'db.t4g.micro' })).toContainText(/\$\d+\/mo/);
@@ -158,7 +158,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   // Review stays one click away in the header while on Deploy.
   await expect(
-    page.getByRole('navigation', { name: 'Progress' }).getByRole('button', { name: /Review/ })
+    page.getByRole('navigation', { name: 'Wizard steps' }).getByRole('button', { name: /Review/ })
   ).toBeVisible();
 
   // The secrets are one list. The app's own session key already holds a random value, never shown.
@@ -182,9 +182,11 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   // Nothing is saved before the deploy; the page says the click saves them.
-  await expect(page.getByText('Saves 2 secrets first.').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('This saves 2 secrets first.').filter({ visible: true })).toBeVisible();
   // The migration has its answer already: a Next.js site runs it as a release command, and the file says so.
-  await expect(page.locator('#deploy-migrations')).toContainText('npx drizzle-kit migrate runs before each deploy');
+  await expect(page.locator('#deploy-migrations')).toContainText(
+    'Each deploy runs npx drizzle-kit migrate before going live'
+  );
   expect(await configYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
   // Another choice rewrites the file, and the stack is checked again for it. The page keeps the last answer
   // meanwhile: the account section never drops back to checking.
@@ -205,7 +207,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(summary).toContainText('Postgres database');
   await expect(summary).toContainText('Database access server');
   await expect(summary).toContainText(/\$\d+\/month \+ usage/);
-  await expect(summary).toContainText('12–18 min');
+  await expect(summary).toContainText('12-18 minutes');
 
   await deployButton(page).click();
   await expect(page.getByRole('heading', { name: 'Deploying to dev' })).toBeVisible();
@@ -219,22 +221,22 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
   await expect(databaseGroup).toContainText('RDS DB instance');
   await databaseGroup.getByRole('button', { name: /Postgres database/ }).click();
-  await expect(databaseGroup.getByRole('list', { name: 'AWS resources of Postgres database' })).toContainText(
+  await expect(databaseGroup.getByRole('list', { name: 'AWS resources for Postgres database' })).toContainText(
     'MainDatabaseDbInstance'
   );
   // The network and roles every part uses are their own group, done before the parts that need them.
-  await expect(progress.getByRole('region', { name: 'Shared setup' })).toContainText(/\d+ done/);
+  await expect(progress.getByRole('region', { name: 'Shared resources' })).toContainText(/\d+ done/);
   // The log is one tab away: a section per phase, each resource where it happened, and a search that narrows it.
   await progress.getByRole('tab', { name: /^Log/ }).click();
   const log = progress.getByRole('log', { name: 'Deploy log' });
   await expect(log).toContainText('Creating MainDatabaseDbInstance');
-  await progress.getByRole('searchbox', { name: 'Find in the deploy log' }).fill('DbInstance');
+  await progress.getByRole('searchbox', { name: 'Search deploy log' }).fill('DbInstance');
   await expect(log.locator('.r-line')).toHaveCount(1);
   wizard.release('deploy');
 
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   // What the deploy did stays one click away under the live app.
-  await page.getByRole('button', { name: /Deploy details/ }).click();
+  await page.getByRole('button', { name: /View steps and log/ }).click();
   await expect(page.locator('#deploy-details').getByRole('region', { name: 'Postgres database' })).toContainText(
     'done'
   );
@@ -248,7 +250,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('.stp-ui-command-line').first()).toContainText('stacktape deploy --stage dev');
   // Deployed signed in: the stage is already in the Console, so the page links there and offers nothing.
   await expect(page.getByRole('region', { name: 'Stacktape Console' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Open in the Stacktape Console' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveAttribute(
     'href',
     /\/projects\/saas-starter\/dev\/overview$/
   );
@@ -270,7 +272,9 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
   const amounts = await rows.locator('.rv-price').allTextContents();
   const sum = amounts.reduce((total, text) => total + Number(/\$(\d+)/.exec(text)?.[1] ?? 0), 0);
-  await expect(page.getByRole('region', { name: 'Estimated cost' })).toContainText(new RegExp(`\\$${sum}\\s*/mo`));
+  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(
+    new RegExp(`\\$${sum}\\s*/mo`)
+  );
 
   // The wheel over the picture scrolls the page it is on, not the picture.
   const pane = page.locator('.ws-left');
@@ -306,7 +310,7 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await analyzeAndReview(page);
   // No instructions over the code: the status line says the file is valid and how to get help.
   await expect(editorStatus(page)).toContainText('Valid');
-  await expect(editorStatus(page)).toContainText('Hover for docs');
+  await expect(editorStatus(page)).toContainText('Hover a key for docs');
 
   const editor = page.locator('.monaco-editor').first();
   await expect(editor).toBeVisible({ timeout: 15_000 });
@@ -323,7 +327,7 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('\n# tuned by hand\n');
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   // The edit can be read against the generated file.
   await editorStatus(page).getByRole('button', { name: 'Show changes' }).click();
   await expect(page.locator('#config-file .monaco-diff-editor')).toBeVisible();
@@ -338,20 +342,20 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   const database = page.getByRole('complementary', { name: 'Postgres database settings' });
   await database.getByRole('switch', { name: 'Standby copy' }).click();
   await expect(page.locator('.monaco-editor .view-line', { hasText: 'multiAz: true' })).toBeVisible();
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
   // Going private changes lines the edit did not touch: it goes into the edited file too.
   await database.getByRole('tab', { name: /Private network/ }).click();
   await expect(page.locator('.monaco-editor .view-line', { hasText: 'accessibilityMode: vpc' })).toBeVisible();
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
 
   // Discarding is at once, and can be undone.
   await editorStatus(page).getByRole('button', { name: 'Discard edits', exact: true }).click();
   await expect(editorStatus(page)).toContainText('Edits discarded');
   await editorStatus(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
@@ -367,14 +371,14 @@ test('a hand edit takes nothing away from Deploy: the region and the migration a
   await page.locator('#config-file .monaco-editor').first().locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('\n# tuned by hand\n');
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   await continueToDeploy(page);
 
   const migrations = page.locator('#deploy-migrations');
-  await expect(migrations).toContainText('runs before each deploy goes live');
+  await expect(migrations).toContainText('Each deploy runs npx drizzle-kit migrate before going live');
   expect(await editedYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
   await migrations.getByRole('button', { name: /Change/ }).click();
-  await choose(page, /I run it myself/);
+  await choose(page, /Run manually/);
   await expect.poll(() => editedYaml(page)).not.toContain('releaseCommand');
   await page.getByRole('combobox', { name: 'Region' }).click();
   await page.getByRole('option', { name: /eu-central-1/ }).click();
@@ -383,7 +387,7 @@ test('a hand edit takes nothing away from Deploy: the region and the migration a
   const edited = await editedYaml(page);
   expect(edited).toContain('# tuned by hand');
   expect(edited).not.toContain('releaseCommand');
-  await expect(migrations.getByRole('radio', { name: /I run it myself/ })).toBeChecked();
+  await expect(migrations.getByRole('radio', { name: /Run manually/ })).toBeChecked();
 });
 
 test('a file with a problem cannot be deployed: the panel names the line, and fixing it opens the way', async ({
@@ -401,13 +405,13 @@ test('a file with a problem cannot be deployed: the panel names the line, and fi
   await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
   await page.keyboard.insertText('instanceSizee: db.t4g.small');
-  await expect(editorStatus(page)).toContainText("instanceSizee isn't a Stacktape property", { timeout: 20_000 });
+  await expect(editorStatus(page)).toContainText("instanceSizee isn't a valid property here", { timeout: 20_000 });
   await expect(continueButton).toBeDisabled();
   // The picture and the price are those of the last file that worked, and say so.
   await expect(page.locator('.ws-review[data-outdated]')).toContainText('Showing last valid');
   // No file, no template.
   await page.getByRole('tab', { name: 'CloudFormation' }).click();
-  await expect(page.locator('#config-file')).toContainText('Fix the file to see CloudFormation');
+  await expect(page.locator('#config-file')).toContainText('Fix the file to see the template');
 
   // The button's own line leads to the place.
   await page.getByRole('button', { name: /^Go to error on line \d+$/ }).click();
@@ -429,7 +433,7 @@ test('the keyboard can leave the editor, and a half-width window gives it room',
   await page.keyboard.type('# here');
   // While typing, Tab indents; Escape gives it back to the page.
   await page.keyboard.press('Tab');
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(page.locator('#config-file .monaco-editor :focus')).toHaveCount(0);
@@ -460,7 +464,7 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await expect(group).toContainText('mainDatabase');
   await expect(page.locator('#config-file .ws-cf-section')).toContainText('Postgres database');
   await expect(page.locator('#config-file .ws-cf-body .view-lines')).toContainText('AWS::RDS::DBParameterGroup');
-  await expect(editorStatus(page)).toContainText('compiled on this machine without AWS');
+  await expect(editorStatus(page)).toContainText('compiled locally without AWS');
   // A resource picked on the diagram is the one the template shows.
   await group.click();
   await page.getByRole('option', { name: /Whole template/ }).click();
@@ -492,7 +496,7 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
   await page.keyboard.type('deletionProtection: false,');
-  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await expect(editorStatus(page)).toContainText('Discard edits');
   await expect(page.getByText('Saves stacktape.ts')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue to deploy' })).toBeEnabled({ timeout: 10_000 });
   await continueToDeploy(page);
@@ -525,7 +529,7 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   await pickAnalyzer(/^Codex/);
   // Codex reads its model from its own settings, so there is no model to pick.
   await expect(page.locator('.w-model-select [role="combobox"], .w-model-select input').first()).toBeDisabled();
-  await expect(page.getByText('Codex reads your code')).toBeVisible();
+  await expect(page.getByText('Codex helps if needed.')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.getByRole('heading', { name: / on AWS$|^Writing/ })).toBeVisible({ timeout: 15_000 });
   const choice = await page.evaluate(
@@ -547,7 +551,7 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
   await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
   // Of an environment file the agent gets the names, never the values.
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading names in .env.example');
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only names in .env.example');
   await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
   await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
   // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
@@ -555,8 +559,8 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(tree.locator('[data-kind="directory"][aria-expanded="false"]').first()).toContainText(/\d+ files?$/);
   await expect(tree).not.toContainText('POSTGRES_URL');
   // The file already has its first lines, and what the scan is sure of while the agent reads on.
-  await expect(page.getByRole('list', { name: 'Found so far' })).toContainText('Postgres database');
-  await expect(page.getByText('Claude Code is checking what else your app needs')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Resources found' })).toContainText('Postgres database');
+  await expect(page.getByText('Claude Code is checking the rest of your app')).toBeVisible();
   await expect(page.locator('.ws-editor .view-lines')).toContainText('projectName: saas-starter');
 
   // The result is told one resource at a time: the finding across both panes, the line, the block level with it.
@@ -695,20 +699,24 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await continueToDeploy(page);
   await waitForTarget(page);
   // Without Docker the site's release command cannot be built here, so it runs after the deploy instead.
-  await expect(page.locator('#deploy-migrations')).toContainText('from this machine, right after each deploy');
+  await expect(page.locator('#deploy-migrations')).toContainText(
+    'This machine runs npx drizzle-kit migrate right after each deploy'
+  );
   await openMigrations(page);
   await expect(page.getByRole('radio', { name: /Before each deploy goes live/ })).toBeDisabled();
-  await expect(page.locator('#deploy-migrations')).toContainText('Needs Docker, which is not running');
+  await expect(page.locator('#deploy-migrations')).toContainText(
+    "Docker isn't running on this machine. Start Docker to use this option."
+  );
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   await deployButton(page).click();
   // The failed part leads, then what is left on AWS.
-  await expect(page.getByRole('heading', { name: 'app did not start on AWS' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: "app didn't start on AWS" })).toBeVisible({ timeout: 15_000 });
   // What happened, why and the fix use this project's names, not a hypothetical database.
   const failure = page.locator('.w-fail');
-  await expect(failure).toContainText('could not reach a database at localhost:5432');
+  await expect(failure).toContainText("couldn't reach a database at localhost:5432");
   await expect(failure).toContainText('mainDatabase');
   await expect(failure).not.toContainText('myDatabase');
-  await expect(page.getByText(/AWS is deleting what this deploy created\. Secrets .* may remain/)).toBeVisible();
+  await expect(page.getByText(/AWS is deleting the resources it created\..* Secrets .* may still exist/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Update your code to read POSTGRES_URL/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
   await page.getByRole('button', { name: 'Full error' }).click();
@@ -719,8 +727,8 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await page.goBack();
 
   await wizard.stop();
-  await expect(page.getByText('stacktape init has stopped').first()).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(/Deploy again from your project folder/)).toBeVisible();
+  await expect(page.getByText('stacktape init stopped').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Run this in your project folder to deploy again/)).toBeVisible();
 });
 
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
@@ -734,7 +742,7 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await expect(page.getByRole('heading', { level: 1, name: 'Connect AWS to deploy' })).toBeVisible();
   await expect(nextStep(page)).toContainText('Next: connect AWS');
   // Secrets are saved in the AWS account, so they wait for it.
-  await expect(page.locator('#deploy-secrets')).toContainText('After AWS is connected');
+  await expect(page.locator('#deploy-secrets')).toContainText('2 secrets to set up after you connect AWS');
   await expect(secretField(page, 'AUTH_SECRET')).toHaveCount(0);
   // The way in is chosen first; no field shows before that.
   await expect(page.getByRole('textbox', { name: 'Access key ID' })).toHaveCount(0);
@@ -748,7 +756,7 @@ test('without AWS credentials, pasted keys become a profile and the check contin
     'href',
     /portal\.aws\.amazon\.com/
   );
-  await expect(page.getByText(/Paste it here, under/)).toBeVisible();
+  await expect(page.getByText(/Come back and paste the key under/)).toBeVisible();
   await choosePath(/With an access key/);
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
@@ -759,7 +767,9 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await secretField(page, 'STRIPE_SECRET_KEY').fill('x');
   await deployButton(page).click();
   // The deploy saves the secrets first; AWS refused, so nothing was deployed and the rows say why.
-  await expect(page.getByText("Couldn't save secrets: this AWS profile lacks permission.").first()).toBeVisible();
+  await expect(
+    page.getByText("Couldn't save secrets. This AWS profile doesn't have permission.").first()
+  ).toBeVisible();
   await expect(deployButton(page)).toBeEnabled();
   await expect(page).toHaveURL(/#deploy$/);
 });
@@ -769,7 +779,7 @@ test('an expired AWS session names the other profiles of this machine', async ({
   await page.goto(wizard.url);
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  await expect(page.locator('#deploy-aws')).toContainText('The AWS session for profile default expired.');
+  await expect(page.locator('#deploy-aws')).toContainText('Your AWS session for profile default expired.');
   await page.getByRole('button', { name: 'acme-prod', exact: true }).click();
   await expect(accountControl(page)).toContainText('acme-production', { timeout: 10_000 });
   await waitForTarget(page);
@@ -786,16 +796,16 @@ test("values the project's .env sets are already in their fields, and the ones f
   await waitForTarget(page);
   // The analysis notes are one folded row; opened, each says what it means for the deploy.
   await page.getByRole('button', { name: /\d+ notes about compose\.yml/ }).click();
-  await expect(page.locator('#deploy-notes')).toContainText('backend runs without a health check on AWS');
+  await expect(page.locator('#deploy-notes')).toContainText('backend will run without a health check on AWS');
 
   // What .env sets is already in its field, marked as coming from there; nothing leaves the page before the deploy.
-  await page.getByRole('button', { name: /more with a value/ }).click();
+  await page.getByRole('button', { name: /more already set/ }).click();
   await expect(secretField(page, 'PROJECT_NAME')).toHaveValue('Full Stack FastAPI Project');
   await expect(page.locator('#secret-project_name')).toContainText('.env');
   // A value that points at this machine is flagged until it is changed.
-  await expect(page.locator('#secret-domain')).toContainText('Points to your machine');
+  await expect(page.locator('#secret-domain')).toContainText('This looks like a local development value.');
   await secretField(page, 'DOMAIN').fill('app.acme.io');
-  await expect(page.locator('#secret-domain')).not.toContainText('Points to your machine');
+  await expect(page.locator('#secret-domain')).not.toContainText('This looks like a local development value.');
 });
 
 test('the AWS account is picked by its profile; another profile is checked, and the stack and command follow it', async ({
@@ -816,7 +826,7 @@ test('the AWS account is picked by its profile; another profile is checked, and 
   await expect(page.locator('#deploy-aws')).toContainText('Signed in as dev@acme.io · AdministratorAccess');
   await waitForTarget(page);
   await expect(page.getByRole('region', { name: 'Deploy summary' })).toContainText('acme-production');
-  await page.getByRole('button', { name: 'Deploy from a terminal instead' }).click();
+  await page.getByRole('button', { name: 'Deploy from your terminal instead' }).click();
   await expect(page.locator('.w-terminal')).toContainText('--profile acme-prod');
 });
 
@@ -831,7 +841,7 @@ test('a stack left behind by a failed first deploy says how to clear it, and can
   await expect(page.getByText('A failed first deploy left this stack behind')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled();
-  await expect(nextStep(page)).toContainText('resolve the blocked stack');
+  await expect(nextStep(page)).toContainText('fix the blocked stack');
 });
 
 test('a stack that is already there is named with what the update changes; deleting data needs a tick', async ({
@@ -850,15 +860,15 @@ test('a stack that is already there is named with what the update changes; delet
   await analyzeAndReview(page);
   await continueToDeploy(page);
   const summary = page.getByRole('region', { name: 'Deploy summary' });
-  await expect(summary).toContainText('saas-starter-dev is already running. This updates it', { timeout: 10_000 });
-  await expect(summary).toContainText('Removes oldDatabase');
+  await expect(summary).toContainText('saas-starter-dev is already running. Deploying updates it', { timeout: 10_000 });
+  await expect(summary).toContainText('Deletes oldDatabase');
   await expect(summary).toContainText('Adds mainDatabase');
   await expect(summary).toContainText('a few minutes');
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   // The one thing left is the tick: the button leads to it, and nothing is deployed.
   await expect(nextStep(page)).toContainText('confirm what will be deleted');
   await page.getByRole('button', { name: 'Update dev' }).click();
-  const consent = summary.getByRole('checkbox', { name: 'Delete oldDatabase and the data in it' });
+  const consent = summary.getByRole('checkbox', { name: 'Delete oldDatabase and its data' });
   await expect(consent).toBeFocused();
   await expect(page).toHaveURL(/#deploy$/);
   await summary.locator('.w-update-consent label').first().click();
@@ -879,11 +889,11 @@ test('a secret that is in AWS already is kept; only Replace writes over it', asy
   await waitForTarget(page);
   // Nothing is missing, so the list is folded to one line.
   await expect(page.locator('#deploy-secrets')).toContainText('2 already in AWS');
-  await page.getByRole('button', { name: 'Change: secrets' }).click();
+  await page.getByRole('button', { name: 'Change secrets' }).click();
   await page.getByRole('button', { name: 'Replace STRIPE_SECRET_KEY' }).click();
-  await expect(page.locator('#secret-stripe_secret_key')).toContainText('gets the new value');
+  await expect(page.locator('#secret-stripe_secret_key')).toContainText('will get the new value');
   await expect(nextStep(page)).toContainText('enter STRIPE_SECRET_KEY');
-  await page.getByRole('button', { name: 'Keep STRIPE_SECRET_KEY as it is in AWS' }).click();
+  await page.getByRole('button', { name: 'Keep STRIPE_SECRET_KEY unchanged in AWS' }).click();
   // Deployed as it is: no value is sent.
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
@@ -905,7 +915,9 @@ test('a stack that changed after the page looked is not deployed to, and a phone
   await continueToDeploy(page);
   await waitForTarget(page);
   await deployButton(page).click();
-  await expect(page.locator('.w-bar')).toContainText('Nothing was deployed: a stack with this name now exists in AWS.');
+  await expect(page.locator('.w-bar')).toContainText(
+    "Couldn't deploy because a stack with this name now exists in AWS."
+  );
   await expect(page).toHaveURL(/#deploy$/);
   await expect(page.getByRole('button', { name: 'Update dev' })).toBeEnabled();
 });
@@ -956,7 +968,7 @@ test('an empty folder offers app folders below it and starter projects; a failed
   const empty = await startWizard({ project: 'empty', agents: [] });
   await page.goto(empty.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.getByRole('heading', { name: 'No app in this folder' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'No app found in this folder' })).toBeVisible({
     timeout: 15_000
   });
   await expect(page.getByText('stacktape init --starterId fullstack-nextjs-drizzle')).toBeVisible();
@@ -972,7 +984,7 @@ test('an empty folder offers app folders below it and starter projects; a failed
   await page.goto(failing.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   // The reason leads, and the way that works right now is the primary action.
-  await expect(page.getByRole('heading', { name: 'Claude Code may be out of credit' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Claude Code may have hit a limit' })).toBeVisible({
     timeout: 15_000
   });
   await expect(page.getByText(/Credit balance is too low/)).toBeVisible();
@@ -987,7 +999,7 @@ test('signed out, it deploys without an account, then offers the Console and con
 }) => {
   const wizard = await startWizard({ project: 'full-stack-fastapi', account: 'signed-out' });
   await page.goto(wizard.url);
-  await expect(page.getByText(/No Stacktape account needed\./)).toBeVisible();
+  await expect(page.getByText(/You don't need a Stacktape account\./)).toBeVisible();
   await analyzeAndReview(page);
   await continueToDeploy(page);
   // Nothing about a Stacktape account before the deploy: it goes to the AWS account of this machine's profile.
@@ -1007,19 +1019,19 @@ test('signed out, it deploys without an account, then offers the Console and con
   // Two addresses, each named for what it is, each with its own Open and Copy.
   await expect(live.getByRole('link', { name: 'Open site' })).toHaveAttribute('href', /cloudfront\.net/);
   await expect(live.getByRole('link', { name: 'Open API' })).toHaveAttribute('href', /cloudfront\.net/);
-  await expect(live.getByRole('button', { name: 'Copy the API address' })).toBeVisible();
+  await expect(live.getByRole('button', { name: 'Copy API address' })).toBeVisible();
   await expect(live).toContainText('Site');
 
   // The database is protected on production stages only, so `dev` is removed with one delete.
-  const manage = page.getByRole('region', { name: 'Manage this deployment' });
-  await expect(manage).toContainText('The data in mainDatabase is deleted too, and no backup is kept.');
+  const manage = page.getByRole('region', { name: 'Delete this stack' });
+  await expect(manage).toContainText('All data in mainDatabase is deleted too, with no backup.');
   await expect(manage).not.toContainText('Deletion protection is on');
-  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
+  await manage.getByRole('button', { name: 'Show delete command', exact: true }).click();
   await expect(manage.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
-  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
+  await manage.getByRole('button', { name: 'Show delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
-  await expect(offer).toContainText('Free up to $200/month of Stacktape-managed AWS spend');
+  await expect(offer).toContainText('free up to $200/month of Stacktape-managed AWS spend');
   const consoleTab = page.waitForEvent('popup');
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
@@ -1043,12 +1055,10 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
   await approval.getByRole('button', { name: 'Approve' }).click();
-  await expect(offer.getByText('Could not connect the AWS account. Your app is unaffected.')).toBeVisible({
+  await expect(offer.getByText("Couldn't connect your AWS account. Your app is unaffected.")).toBeVisible({
     timeout: 10_000
   });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
   await offer.getByRole('button', { name: 'Not now' }).click();
-  await expect(
-    page.getByText(/To connect this AWS account to the Console later, run .*stacktape connect/)
-  ).toBeVisible();
+  await expect(page.getByText(/Run .*stacktape connect.* later to connect this AWS account/)).toBeVisible();
 });
