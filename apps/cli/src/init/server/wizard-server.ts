@@ -126,7 +126,14 @@ export type WizardDeployment = {
    * can say what was deployed the second time differs from what was reviewed, and where.
    * `needsApproval` means the file changed but the user has not approved deploying it yet.
    */
-  repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
+  repairs?: Array<{
+    attempt: number;
+    applied: boolean;
+    needsApproval?: true;
+    changedResources?: string[];
+    /** The estimated monthly price before and after, when the repair changed it. */
+    price?: { before: string; after: string };
+  }>;
   /**
    * Whether a failed deploy left its progress standing rather than rolling back.
    *
@@ -134,6 +141,8 @@ export type WizardDeployment = {
    * minutes is the point. The page must say so: resources that exist are resources that bill.
    */
   keptPartialProgress?: boolean;
+  /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+  repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */
   urls?: Array<{ resourceName: string; url: string }>;
 };
@@ -243,6 +252,8 @@ export type WizardState = {
   signIn?: WizardSignIn;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been asked for. */
   pipeline?: {
     filename: string;

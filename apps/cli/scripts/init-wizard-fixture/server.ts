@@ -471,6 +471,7 @@ const main = async () => {
       ? {}
       : {
           gitHost: scenario.gitHost,
+          gitRepository: `acme/${projectName}`,
           writePipeline: async ({ configFile, stage, region }) => {
             const written = await writePipeline({
               repositoryRoot,

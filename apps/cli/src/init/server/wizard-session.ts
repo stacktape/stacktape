@@ -84,6 +84,21 @@ const MAX_DEPLOY_LINES = 400;
  */
 const MAX_DEPLOY_ATTEMPTS = 3;
 
+/** Resource kinds that hold data. A repair that changes one is never deployed without the user. */
+const DATA_RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  'relational-database',
+  'mongo-db-atlas-cluster',
+  'dynamo-db-table',
+  'open-search-domain',
+  'redis-cluster',
+  'upstash-redis',
+  'bucket',
+  'efs-filesystem'
+]);
+
+/** How long a repaired deploy waits for AWS to clear the failed one: a database takes its time to delete. */
+const REPAIR_TARGET_WAIT_MS = 20 * 60_000;
+
 /** Resource kinds whose typed `url` parameter is a public application entry point. */
 const PUBLIC_URL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'web-service',
@@ -172,6 +187,7 @@ export const startWizardSession = async ({
   write,
   deploy,
   inspectDeployTarget,
+  deployTargetPollMs = 10_000,
   repair,
   awsIdentity,
   awsProfiles,
@@ -181,6 +197,7 @@ export const startWizardSession = async ({
   signIn,
   connectConsole,
   gitHost,
+  gitRepository,
   writePipeline,
   codingAgentSetup,
   mode: initialMode,
@@ -272,6 +289,8 @@ export const startWizardSession = async ({
     onLine: (line: string) => void;
     onCommand: (commandLine: string) => void;
   }) => Promise<{ ok: boolean; code: string; message: string; urls?: Array<{ resourceName: string; url: string }> }>;
+  /** How often the target is looked at again while AWS clears a failed attempt. */
+  deployTargetPollMs?: number;
   /** Probe in a child that resolves the same connected account/profile as the deploy child. */
   inspectDeployTarget?: (input: {
     configFile: { path: string; filename: string };
@@ -329,6 +348,8 @@ export const startWizardSession = async ({
   connectConsole?: () => Promise<{ ok: boolean; detail: string }>;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there, for instructions that name it. */
+  gitRepository?: string;
   /** How much infrastructure to compose for. Chosen on the first screen, before anything is read. */
   mode?: InfrastructureMode;
   /** Explicit preference overrides used by non-browser callers or a restored wizard session. */
@@ -555,6 +576,40 @@ export const startWizardSession = async ({
         return 'refused' in outcome ? undefined : writeIntoText(yaml, name, outcome.writes);
       }
     });
+  };
+
+  /**
+   * Whether a repaired configuration is on the terms the user approved: it costs no more, and what holds data is
+   * declared as it was. A price that cannot be told counts as a higher one.
+   */
+  const repairTerms = async ({
+    before,
+    after,
+    region
+  }: {
+    before: CompositionResult;
+    after: CompositionResult;
+    region: string;
+  }): Promise<{ isSame: boolean; price?: { before: string; after: string } }> => {
+    const dataOf = (result: CompositionResult) =>
+      JSON.stringify(
+        Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
+      );
+    const [was, now] = await Promise.all([
+      estimateOnce(renderYaml(before), region),
+      estimateOnce(renderYaml(after), region)
+    ]);
+    const isSamePrice =
+      was?.flatMonthly !== undefined &&
+      now?.flatMonthly !== undefined &&
+      now.flatMonthly <= was.flatMonthly &&
+      JSON.stringify(was.unpricedFixed ?? []) === JSON.stringify(now.unpricedFixed ?? []);
+    return {
+      isSame: isSamePrice && dataOf(before) === dataOf(after),
+      ...(was === undefined || now === undefined || was.monthly === now.monthly
+        ? {}
+        : { price: { before: was.monthly, after: now.monthly } })
+    };
   };
 
   /** The file's price, and each option of each priced setting priced as the same file with that one option changed. */
@@ -819,6 +874,7 @@ export const startWizardSession = async ({
     ...(deployment === undefined ? {} : { deployment }),
     ...(deployTarget === undefined ? {} : { deployTarget }),
     ...(gitHost === undefined ? {} : { gitHost }),
+    ...(gitRepository === undefined ? {} : { gitRepository }),
     ...(mode === undefined ? {} : { mode }),
     ...(composition === undefined
       ? {}
@@ -1257,6 +1313,40 @@ export const startWizardSession = async ({
           });
 
         /**
+         * The approval carried over to the repaired file: the same account, stack and kind of deploy, once AWS has
+         * cleared the failed attempt. Undefined when anything else is there now, which is the user's to look at.
+         */
+        const approveRepairedFile = async (): Promise<DeployTargetExpectation | undefined> => {
+          const approved = targetExpectation;
+          if (approved === undefined || inspectDeployTarget === undefined) return undefined;
+          const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
+          for (;;) {
+            const observed = await inspectDeployTarget({
+              configFile: configFile!,
+              stage,
+              region,
+              ...profileInput()
+            }).catch(() => undefined);
+            if (observed === undefined) return undefined;
+            if (observed.accountId !== approved.accountId || observed.stackName !== approved.stackName)
+              return undefined;
+            if (observed.status === 'absent' && approved.expected === 'create') {
+              return { ...observed, expected: 'create' };
+            }
+            if (
+              observed.status === 'updateable' &&
+              approved.expected === 'update' &&
+              observed.stackId === approved.stackId
+            ) {
+              return { ...observed, expected: 'update', stackId: observed.stackId };
+            }
+            const isClearing = observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true;
+            if (!isClearing || Date.now() > giveUpAt) return undefined;
+            await new Promise((resolve) => setTimeout(resolve, deployTargetPollMs));
+          }
+        };
+
+        /**
          * Deploy, and if it fails for a reason the code could be wrong about, fix and try again.
          *
          * Not awaited by the caller, for the same reason `onStart` is not: this takes minutes and
@@ -1315,7 +1405,7 @@ export const startWizardSession = async ({
               return;
             }
 
-            deployment = { ...deployment, status: 'repairing', outcome };
+            deployment = { ...deployment, status: 'repairing', repairStep: 'reading', outcome };
             publish(buildState());
 
             const repaired = await repair!({
@@ -1346,6 +1436,7 @@ export const startWizardSession = async ({
             // Named by diffing what was reviewed against what will deploy now, so the page can say
             // where the configurations differ. Computed here, never taken from the agent's words.
             const changedResources = changedResourceNames(composition, withTweaks(repaired.composition));
+            const reviewedBefore = composition!;
             const previousConfigFile = configFile!;
             facts = repaired.facts;
             adoptComposition(repaired.composition);
@@ -1359,36 +1450,40 @@ export const startWizardSession = async ({
             ownFile = written.path;
             configFile = { ...previousConfigFile, ...written };
 
-            // The approval is for the file as the user reviewed it, and the deploy refuses any other one. The page
-            // says what the agent changed, and the user's next click approves that.
-            if (targetExpectation !== undefined) {
+            // It goes on by itself only on the terms the user approved: no higher price and the same databases. The
+            // deploy refuses a file other than the approved one, so the target is looked at again for the new file.
+            const terms = await repairTerms({ before: reviewedBefore, after: composition!, region });
+            deployment = {
+              ...deployment,
+              repairStep: 'waiting',
+              repairs: [
+                ...(deployment.repairs ?? []),
+                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
+              ]
+            };
+            publish(buildState());
+            repriceInBackground();
+            const approved = terms.isSame && targetExpectation !== undefined ? await approveRepairedFile() : undefined;
+            if (!terms.isSame || (targetExpectation !== undefined && approved === undefined)) {
               deployment = {
                 ...deployment,
                 status: 'failed',
                 outcome,
-                repairs: [
-                  ...(deployment.repairs ?? []),
-                  {
-                    attempt,
-                    applied: true,
-                    needsApproval: true,
-                    ...(changedResources.length === 0 ? {} : { changedResources })
-                  }
-                ],
+                repairs: deployment.repairs!.map((entry) =>
+                  entry.attempt === attempt
+                    ? { ...entry, needsApproval: true, ...(terms.price === undefined ? {} : { price: terms.price }) }
+                    : entry
+                ),
                 ...(keptThisAttempt ? { keptPartialProgress: true } : {})
               };
               publish(buildState());
-              repriceInBackground();
               return;
             }
+            targetExpectation = approved;
 
             deployment = {
               ...deployment,
               status: 'running',
-              repairs: [
-                ...(deployment.repairs ?? []),
-                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
-              ],
               // A retry is a fresh attempt as far as the page is concerned; keeping the old stream
               // would make it look like one long failing deploy.
               events: [],
@@ -1397,7 +1492,6 @@ export const startWizardSession = async ({
             };
             resources = new Map();
             publish(buildState());
-            repriceInBackground();
           }
         };
 

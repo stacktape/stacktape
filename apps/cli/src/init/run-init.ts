@@ -555,6 +555,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     stacktapeAccount: () => resolveStacktapeAccount(),
     ...(options.signIn === undefined ? {} : { signIn: options.signIn, connectConsole: () => connectConsole() }),
     ...(repository === undefined ? {} : { gitHost: repository.host }),
+    ...(repository?.slug === undefined ? {} : { gitRepository: repository.slug }),
     ...(repository === undefined
       ? {}
       : {

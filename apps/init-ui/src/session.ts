@@ -173,6 +173,8 @@ export type WizardState = {
   };
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been written. */
   pipeline?: {
     filename: string;
@@ -203,9 +205,18 @@ export type WizardState = {
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
      * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
+    repairs?: Array<{
+      attempt: number;
+      applied: boolean;
+      needsApproval?: true;
+      changedResources?: string[];
+      /** The estimated monthly price before and after, when the repair changed it. */
+      price?: { before: string; after: string };
+    }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+    repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
   };
