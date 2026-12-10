@@ -157,7 +157,7 @@ const expectationError = (message: string): never => {
     category: 'STACK',
     code: 'INIT_STACK_EXPECTATION_MISMATCH',
     message,
-    hints: 'Return to the init wizard and review the freshly checked stack target before deploying.'
+    hints: 'Return to the init wizard, click Check again, and review the stack before deploying.'
   });
 };
 
@@ -185,12 +185,12 @@ export const parseDeployTargetExpectation = (raw: string | undefined): DeployTar
       (value.expected !== 'create' && value.expected !== 'update') ||
       (value.expected === 'update' && !nonEmptyString(value.stackId))
     ) {
-      return expectationError('The init deploy target expectation is malformed.');
+      return expectationError("Couldn't verify the stack check. Return to the wizard and click Check again.");
     }
     return value as DeployTargetExpectation;
   } catch (error) {
     if (error instanceof CliError) throw error;
-    return expectationError('The init deploy target expectation is not valid JSON.');
+    return expectationError("Couldn't read the stack check data. Return to the wizard and click Check again.");
   }
 };
 
@@ -207,24 +207,24 @@ export const assertDeployTargetExpectation = ({
   if (expectation === undefined) return;
   for (const key of ['accountId', 'stackName', 'projectName', 'stage', 'region'] as const) {
     if (expectation[key] !== observation[key]) {
-      return expectationError(`The deploy target changed (${key}) after it was reviewed.`);
+      return expectationError(`Couldn't deploy: ${key} changed after review. Check the stack again first.`);
     }
   }
   if (expectation.configSha256 !== observation.configSha256) {
-    return expectationError('The authored configuration changed after it was reviewed.');
+    return expectationError("Couldn't deploy: the config file changed after review. Review it again first.");
   }
   if (observation.status === 'blocked') {
-    return expectationError('The target stack is not safe for this wizard to modify.');
+    return expectationError("Couldn't deploy: this stack is blocked. Return to the wizard to see why.");
   }
   if (expectation.expected === 'create') {
     if (observation.status !== 'absent') {
-      return expectationError('A stack now exists where a new stack was approved.');
+      return expectationError("Couldn't deploy: a stack with this name now exists. Recheck it in the wizard.");
     }
     return;
   }
   if (expectation.expected === 'update') {
     if (observation.status !== 'updateable' || observation.stackId !== expectation.stackId) {
-      return expectationError('The existing stack is not the same stack that was approved for update.');
+      return expectationError("Couldn't deploy: this stack changed since you approved updating it. Check again.");
     }
     return;
   }

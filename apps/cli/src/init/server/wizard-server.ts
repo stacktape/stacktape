@@ -1227,7 +1227,7 @@ export const startWizardServer = async ({
             body.value.length === 0 ||
             body.value.length > 32 * 1024
           ) {
-            json(response, 400, { error: 'Expected a secret name and a value of up to 32 KB.' });
+            json(response, 400, { error: "Couldn't save the secret. Enter a name and a value up to 32 KB." });
             return;
           }
           json(
@@ -1321,7 +1321,7 @@ export const startWizardServer = async ({
           const body = JSON.parse(await readBody(request)) as { profile?: unknown };
           // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
           if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
-            json(response, 400, { error: 'Expected the name of an AWS profile on this machine.' });
+            json(response, 400, { error: "Couldn't use that profile. Pick an AWS profile on this machine." });
             return;
           }
           json(response, 200, await hooks.onAwsProfile(body.profile));

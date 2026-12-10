@@ -70,7 +70,7 @@ export const deployTodos = ({
       if (problem === 'name-taken') {
         todos.push({ section: 'aws', field: FIELD.stage, text: 'pick another stage name' });
       } else if (problem === 'broken') {
-        todos.push({ section: 'aws', field: FIELD.stack, text: 'fix the stack that is in the way' });
+        todos.push({ section: 'aws', field: FIELD.stack, text: 'resolve the blocked stack' });
       } else if (problem === 'unchecked') {
         todos.push({ section: 'aws', field: FIELD.stack, text: 'check the stack again' });
       }
@@ -94,7 +94,7 @@ export const deployTodos = ({
 
 /** "Next: enter STRIPE_SECRET_KEY", with how many things are left when there are more. */
 export const todoText = (todos: readonly Todo[]): { count: string | undefined; next: string } => ({
-  count: todos.length > 1 ? `${todos.length} things left.` : undefined,
+  count: todos.length > 1 ? `${todos.length} steps left.` : undefined,
   next: todos[0]?.text ?? ''
 });
 
