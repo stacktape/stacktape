@@ -92,7 +92,7 @@ export const parseClaudeStream = (lines: readonly string[]): ClaudeStreamResult 
   const events: AgentEvent[] = [];
   let usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
   let stopReason: ClaudeStreamResult['stopReason'] = 'error';
-  let errorMessage: string | undefined = 'Claude Code produced no result.';
+  let errorMessage: string | undefined = "Claude Code didn't return a result.";
   let sawResult = false;
 
   for (const line of lines) {
@@ -144,7 +144,7 @@ export const parseClaudeStream = (lines: readonly string[]): ClaudeStreamResult 
       } else {
         stopReason = 'error';
         errorMessage =
-          typeof event.result === 'string' ? event.result : `Claude Code reported ${subtype || 'an error'}.`;
+          typeof event.result === 'string' ? event.result : `Claude Code stopped with ${subtype || 'an error'}.`;
       }
     }
   }
@@ -282,7 +282,7 @@ export const interpretClaudeRun = (
   // Only a failed process can be rate limited, and only stderr is the CLI's own voice — stdout is
   // model output, which may discuss rate limits perfectly innocently.
   if (result.exitCode !== 0 && looksRateLimited(result.stderr)) {
-    return { failure: new TransportError({ message: 'Claude Code was rate limited.', rateLimited: true }) };
+    return { failure: new TransportError({ message: 'Claude Code hit a rate limit.', rateLimited: true }) };
   }
 
   const parsed = parseClaudeStream(result.stdout.split(/\r?\n/));

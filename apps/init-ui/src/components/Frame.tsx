@@ -12,9 +12,9 @@ import { StepPath, type PathStep } from './StepPath';
 export type Layout = 'start' | 'form' | 'workspace';
 
 const CONNECTION_WORDS: Record<ConnectionState, string> = {
-  connected: 'Running on this machine',
+  connected: 'Running in your terminal',
   reconnecting: 'Reconnecting…',
-  stopped: 'stacktape init has stopped'
+  stopped: 'stacktape init stopped'
 };
 
 /** What is the same on every step: the header with the step track, the page under it, and what lies over both. */
@@ -74,7 +74,7 @@ export function Frame({
             <Tooltip
               content={
                 <>
-                  This page is served by <code>{cli('init')}</code> in your terminal. Keep it running until you are
+                  This page is served by <code>{cli('init')}</code> in your terminal. Keep it running until you&apos;re
                   done.
                 </>
               }

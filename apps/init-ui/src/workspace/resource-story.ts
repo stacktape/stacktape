@@ -31,7 +31,7 @@ export type ResourceStory = {
   technology?: string;
   /**
    * Stacktape adds it for another resource rather than because the code asks for it, and why, said after "Added by
-   * Stacktape": "so you can reach the private database". Its citations are the other resource's, so it shows none.
+   * Stacktape": "to reach your private database". Its citations are the other resource's, so it shows none.
    */
   designChoice?: string;
   /** `$15/mo`, `Pay per use`, or absent until the price arrives. */
@@ -171,7 +171,7 @@ const parseMonthly = (label: string | undefined): number | undefined => {
 
 /** Resources Stacktape adds for another one, and why, in a developer's words, after "Added by Stacktape". */
 const DESIGN_CHOICES: Readonly<Record<string, string>> = {
-  bastion: 'so you can reach the private database'
+  bastion: 'to reach your private database'
 };
 
 /** The data a dependency stands for, by its kind, as people name it. */
@@ -212,13 +212,13 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
     provenance === undefined
       ? undefined
       : technology !== undefined && provenance.reason.startsWith('Stacktape has first-class support')
-        ? `Runs your ${technology} app, built the way ${technology} expects.`
+        ? `Detected ${technology} app`
         : provenance.reason;
   const evidence = bestEvidence(state, name);
   const citations = [...(service?.evidence ?? []), ...(provenance?.evidence ?? [])];
   const hint = hintFor(state, service, provenance?.evidence ?? []);
   // A disk added for a SQLite file is named for what it keeps.
-  const named = resource.type === 'efs-filesystem' && hint === 'sqlite' ? 'Disk for SQLite data' : plainName;
+  const named = resource.type === 'efs-filesystem' && hint === 'sqlite' ? 'SQLite data disk' : plainName;
   const designChoice = provenance === undefined ? undefined : DESIGN_CHOICES[resource.type];
   const engine =
     resource.type === 'relational-database' ? plainName.replace(/ database$/, '') : DATA_ENGINES[hint ?? ''];
@@ -296,7 +296,7 @@ const SQL_ENGINES: ReadonlySet<string> = new Set(['Postgres', 'MySQL', 'MariaDB'
 
 /**
  * What a resource's evidence shows, in plain words with any name from the code in backticks: "Postgres driver",
- * "Postgres container", "FastAPI app", "Next.js dependency", "`BUCKET_NAME` setting". Undefined when the line says
+ * "Postgres container", "FastAPI app", "Next.js dependency", "`BUCKET_NAME` env var". Undefined when the line says
  * nothing a person would name (a Dockerfile's `FROM`): the page quotes the line instead.
  */
 export const evidenceSays = (story: Pick<ResourceStory, 'type' | 'technology' | 'hint'>, evidence: Evidence) => {
@@ -306,7 +306,7 @@ export const evidenceSays = (story: Pick<ResourceStory, 'type' | 'technology' | 
   const isApp = !DATA_TYPES.test(story.type);
   const technology = story.technology;
   const setting = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(quote)?.[1];
-  if (setting !== undefined && /^\.env/i.test(file)) return `\`${setting}\` setting`;
+  if (setting !== undefined && /^\.env/i.test(file)) return `\`${setting}\` env var`;
   if (technology === undefined) return undefined;
   if (!isApp) {
     if (MANIFEST.test(file)) return `${technology} ${SQL_ENGINES.has(technology) ? 'driver' : 'client'}`;

@@ -17,7 +17,7 @@ const STATUS_WORDS: Record<PathStepStatus, string> = {
   current: '',
   working: ', in progress',
   done: ', done',
-  failed: ', stopped here'
+  failed: ', failed'
 };
 
 /**
@@ -54,7 +54,7 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
         </button>
       )}
       <nav
-        aria-label="Progress"
+        aria-label="Wizard steps"
         className={`w-track${steps[shown]?.status === 'failed' ? ' is-failed' : ''}${isComplete ? ' is-complete' : ''}`}
         style={track}
       >
@@ -85,7 +85,7 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
                 {step.onSelect === undefined ? (
                   <span className={className}>{content}</span>
                 ) : (
-                  <button className={className} onClick={step.onSelect} title={`Open ${step.title}`} type="button">
+                  <button className={className} onClick={step.onSelect} title={`Go to ${step.title}`} type="button">
                     {content}
                   </button>
                 )}

@@ -15,27 +15,27 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
     // Without an agent the analysis reads a handful of files and is done in seconds.
     time: choice.usesAi ? USUAL_TIME : 'a few seconds',
     text: choice.usesAi
-      ? `${choice.agent?.label} reads your code and works out what your app needs.`
-      : 'Stacktape reads your manifests and config files to see what your app needs.'
+      ? `Stacktape reads your files to draft a config. ${choice.agent?.label} helps if needed.`
+      : 'Stacktape reads your code and project files locally to draft a config.'
   },
   {
     id: 'review',
     name: 'Review',
-    time: 'a few minutes',
-    text: 'See the architecture and estimated monthly cost. Change anything you want.'
+    time: 'up to you',
+    text: 'See the diagram, estimated monthly costs, and config. You can edit anything.'
   },
   {
     id: 'deploy',
     name: 'Deploy',
     // What is in the app is not known yet: from the shortest to the longest the Deploy step will say.
     time: '3–18 min',
-    text: 'Stacktape creates the resources in your AWS account when you deploy.'
+    text: 'Pick a stage, region, and AWS profile to deploy. This step is optional.'
   },
   {
     id: 'live',
     name: 'Live',
     time: 'right after',
-    text: 'Your app runs on AWS, with a URL for any public service.'
+    text: 'Your app runs on AWS. Public services and websites get a URL.'
   }
 ];
 
@@ -50,15 +50,15 @@ const awsNote = (state: WizardState): string | undefined =>
   state.awsIdentity === undefined || state.awsIdentity.available
     ? undefined
     : state.awsIdentity.reason === 'rejected'
-      ? 'AWS rejected the credentials on this machine. You can fix that on the Deploy step.'
+      ? 'AWS rejected the credentials on this machine. You can fix them on the Deploy step.'
       : 'This machine has no AWS credentials yet. You can add them on the Deploy step.';
 
 /** What the CLI reports about a run. Signed in, it belongs to the account; otherwise nothing in it names anyone. */
 const usageNote = (state: WizardState): string =>
   state.stacktapeAccount === undefined
-    ? 'Sends usage statistics.'
+    ? 'The CLI sends usage stats.'
     : state.stacktapeAccount.signedIn
-      ? 'Sends usage statistics and crash reports, linked to your Stacktape account.'
+      ? 'The CLI sends usage stats and crash reports linked to your Stacktape account.'
       : 'Sends anonymous usage statistics, never code or names.';
 
 /**
@@ -101,7 +101,7 @@ export function StartStep({
           to your AWS account
         </h1>
 
-        <ol aria-label="From here to a running app" className="w-start-track">
+        <ol aria-label="Steps to deploy your app" className="w-start-track">
           {journey(choice).map((step, index) => (
             <li className={`w-start-step is-${step.id}${index === 0 ? ' is-next' : ''}`} key={step.id}>
               <span aria-hidden className="w-start-stop">
@@ -131,8 +131,8 @@ export function StartStep({
             {failure === undefined ? (
               <p>
                 {isAgain
-                  ? 'Replaces the proposal you have now, and your changes to it.'
-                  : "Doesn't change your code or create anything on AWS. No Stacktape account needed."}
+                  ? 'A new analysis replaces your current proposal and any edits you made.'
+                  : "Analyzing doesn't change any files or create anything on AWS. You don't need a Stacktape account."}
               </p>
             ) : (
               <p className="is-error" role="alert">
@@ -141,8 +141,8 @@ export function StartStep({
             )}
             {state.existingConfig !== undefined && (
               <p>
-                Your {state.existingConfig.split(/[\\/]/).at(-1)} stays unchanged. The new one is saved as{' '}
-                {filenameFor('yaml', true)}.
+                Stacktape won&apos;t change your {state.existingConfig.split(/[\\/]/).at(-1)}. It will save the new
+                config as {filenameFor('yaml', true)}.
               </p>
             )}
             <p>{awsNote(state)}</p>
@@ -151,7 +151,8 @@ export function StartStep({
       </div>
 
       <p className="w-start-foot">
-        {usageNote(state)} <span className="w-mono-inline">STP_DISABLE_TELEMETRY=1</span> turns this off.
+        {usageNote(state)} Set <span className="w-mono-inline">STP_DISABLE_TELEMETRY=1</span> before init to turn this
+        off.
       </p>
     </div>
   );

@@ -136,7 +136,7 @@ describe('the reveal', () => {
     expect(plan.steps.map((step) => step.story.name)).toEqual(['mainDatabase', 'databaseBastion', 'app']);
     expect(plan.steps[2]!.story).toMatchObject({
       plainName: 'Next.js site',
-      reason: 'Runs your Next.js app, built the way Next.js expects.',
+      reason: 'Detected Next.js app',
       priceLabel: 'Pay per use',
       monthly: 0
     });
@@ -262,7 +262,7 @@ describe('checking a citation against its file', () => {
     });
     expect(
       storyOf(withBastion, 'databaseBastion', withBastion.composition!.resources.databaseBastion!).designChoice
-    ).toBe('so you can reach the private database');
+    ).toBe('to reach your private database');
   });
 });
 
@@ -325,7 +325,7 @@ describe('what the evidence shows, in plain words', () => {
     [data('Postgres'), { file: 'go.mod', line: 22, quote: 'pgx' }, 'Postgres driver'],
     [data('Postgres'), { file: 'compose.yml', line: 4, quote: 'image: postgres:18' }, 'Postgres container'],
     [data('Postgres'), { file: 'deploy/docker-compose.yml', line: 52, quote: 'image: postgres' }, 'Postgres container'],
-    [data('Postgres'), { file: '.env.example', line: 3, quote: 'POSTGRES_URL=' }, '`POSTGRES_URL` setting'],
+    [data('Postgres'), { file: '.env.example', line: 3, quote: 'POSTGRES_URL=' }, '`POSTGRES_URL` env var'],
     [
       { type: 'efs-filesystem', technology: 'SQLite', hint: 'sqlite' },
       { file: 'prisma/schema.prisma', line: 6, quote: 'provider        =' },
@@ -339,7 +339,7 @@ describe('what the evidence shows, in plain words', () => {
     [
       { type: 'bucket', hint: 'object-storage' },
       { file: '.env.example', line: 29, quote: 'BUCKET_NAME=' },
-      '`BUCKET_NAME` setting'
+      '`BUCKET_NAME` env var'
     ],
     [app('Next.js', 'next'), { file: 'package.json', line: 27, quote: '"next"' }, 'Next.js dependency'],
     [app('Fiber', 'fiber'), { file: 'go.mod', line: 20, quote: 'fiber' }, 'Fiber dependency'],

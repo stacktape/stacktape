@@ -584,7 +584,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
-        throw new SessionError("Couldn't start the analysis. Check your terminal and try again.");
+        throw new SessionError("Couldn't start the analysis. Try again.");
       }
       const next = (await started.json()) as WizardState;
       publish(next);
@@ -597,7 +597,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ format })
       });
       if (!wrote.ok) {
-        throw new SessionError("Couldn't save the file. Check that the project folder is writable, then try again.");
+        throw new SessionError("Couldn't save the file. Check that your project folder is writable, then try again.");
       }
       publish((await wrote.json()) as WizardState);
       return current;
@@ -611,7 +611,7 @@ export const connect = async (): Promise<Session> => {
       if (!deploying.ok) {
         const problem = (await deploying.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(
-          problem.error ?? "Couldn't start the deploy. Check the steps above or run it from a terminal."
+          problem.error ?? "Couldn't start the deploy. Check the settings above, or deploy from your terminal."
         );
       }
       publish((await deploying.json()) as WizardState);
@@ -624,7 +624,9 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
+        throw new SessionError(
+          "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
+        );
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -635,7 +637,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
+        throw new SessionError(`Couldn't add Stacktape to your coding agent. Try again, or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -659,7 +661,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify(change)
       });
       if (!changed.ok) {
-        throw new SessionError('That setting could not be applied.');
+        throw new SessionError("Couldn't update that setting.");
       }
       publish((await changed.json()) as WizardState);
       return current;
@@ -669,7 +671,7 @@ export const connect = async (): Promise<Session> => {
         method: 'POST',
         headers: { 'x-csrf-token': csrfToken }
       });
-      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Check your terminal and try again.");
+      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Try again.");
       publish((await stopped.json()) as WizardState);
       return current;
     },
@@ -679,7 +681,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
         body: JSON.stringify({ folder })
       });
-      if (!opened.ok) throw new SessionError("Couldn't open the folder. Check your terminal and try again.");
+      if (!opened.ok) throw new SessionError("Couldn't open that folder. Try again.");
       const { hash } = (await opened.json()) as { hash: string };
       window.history.replaceState(null, '', `/${hash}`);
       window.location.reload();
@@ -705,7 +707,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ region })
       });
       if (!priced.ok) {
-        throw new SessionError("Couldn't switch to that region. Pick another region or check the terminal.");
+        throw new SessionError("Couldn't switch to that region. Try another one.");
       }
       publish((await priced.json()) as WizardState);
       return current;
@@ -718,7 +720,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
+        throw new SessionError(problem.error ?? "Couldn't continue signing in. Try again.");
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -731,8 +733,8 @@ export const connect = async (): Promise<Session> => {
       if (!changed.ok) {
         throw new SessionError(
           action === 'connect'
-            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
-            : 'Could not dismiss the Console offer. Try again.'
+            ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
+            : "Couldn't dismiss the Console prompt. Try again."
         );
       }
       publish((await changed.json()) as WizardState);
@@ -740,7 +742,7 @@ export const connect = async (): Promise<Session> => {
     },
     setConfigText: async (edit) => {
       const changed = await post('/api/config-text', edit ?? { yaml: null });
-      if (!changed.ok) throw new SessionError('The edited file could not be sent to stacktape init.');
+      if (!changed.ok) throw new SessionError("Couldn't apply your config edit.");
       publish((await changed.json()) as WizardState);
       return current;
     },
@@ -749,7 +751,7 @@ export const connect = async (): Promise<Session> => {
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(
-          problem.error ?? "Couldn't save the secret. Check your AWS credentials and permissions."
+          problem.error ?? "Couldn't save the secret to AWS. Check your AWS credentials and permissions."
         );
       }
       publish((await saved.json()) as WizardState);
@@ -757,7 +759,7 @@ export const connect = async (): Promise<Session> => {
     },
     confirmSecrets: async (areThere) => {
       const confirmed = await post('/api/secrets/confirm', { confirmed: areThere });
-      if (!confirmed.ok) throw new SessionError("Couldn't save that choice. Check the terminal and try again.");
+      if (!confirmed.ok) throw new SessionError("Couldn't save that choice. Try again.");
       publish((await confirmed.json()) as WizardState);
       return current;
     },
@@ -769,7 +771,7 @@ export const connect = async (): Promise<Session> => {
     },
     signInToAws: async (action) => {
       const started = await post(`/api/aws-sign-in/${action}`, {});
-      if (!started.ok) throw new SessionError('The AWS sign-in could not be started.');
+      if (!started.ok) throw new SessionError("Couldn't start AWS sign-in.");
       publish((await started.json()) as WizardState);
       return current;
     },
@@ -778,7 +780,7 @@ export const connect = async (): Promise<Session> => {
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(
-          problem.error ?? "Couldn't save the access keys. Check the keys or configure AWS in a terminal."
+          problem.error ?? "Couldn't save your access keys. Check them, or configure AWS in your terminal."
         );
       }
       publish((await saved.json()) as WizardState);
@@ -788,9 +790,7 @@ export const connect = async (): Promise<Session> => {
       const switched = await post('/api/aws-profile', { profile });
       if (!switched.ok) {
         const problem = (await switched.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(
-          problem.error ?? "Couldn't use that AWS profile. Pick another profile or check the terminal."
-        );
+        throw new SessionError(problem.error ?? "Couldn't switch to that AWS profile. Try another one.");
       }
       publish((await switched.json()) as WizardState);
       return current;
@@ -800,8 +800,8 @@ export const connect = async (): Promise<Session> => {
       if (!changed.ok) {
         throw new SessionError(
           dismissed
-            ? "Couldn't remove the secret from config. Check the terminal or edit the file."
-            : "Couldn't put the secret back in config. Check the terminal or edit the file."
+            ? "Couldn't remove that secret from config. Edit the file directly instead."
+            : "Couldn't add that secret back to config. Edit the file directly instead."
         );
       }
       publish((await changed.json()) as WizardState);
@@ -814,7 +814,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ id: questionId, value })
       });
       if (!answered.ok) {
-        throw new SessionError('That answer could not be recorded.');
+        throw new SessionError("Couldn't save that choice.");
       }
       const next = (await answered.json()) as WizardState;
       publish(next);

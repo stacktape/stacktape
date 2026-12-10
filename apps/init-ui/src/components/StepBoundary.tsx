@@ -17,11 +17,11 @@ export class StepBoundary extends Component<{ children: ReactNode }, { error: Er
     if (error === undefined) return this.props.children;
     return (
       <div className="w-broken" role="alert">
-        <h1 className="w-title">This step could not be shown</h1>
-        <p className="w-lede">Nothing is lost. Reload the page, or open another step above.</p>
+        <h1 className="w-title">Couldn&apos;t load this step</h1>
+        <p className="w-lede">Your progress is kept while stacktape init runs. Reload, or open another step.</p>
         <p className="w-code w-broken-detail">{error.message}</p>
         <Button onClick={() => window.location.reload()} variant="primary">
-          Reload the page
+          Reload page
         </Button>
       </div>
     );
