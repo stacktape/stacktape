@@ -484,6 +484,7 @@
   /* ── AWS resources, by part of the app ──────────────────────────────────────────────────── */
 
   .r-groups {
+    container: deploy-groups / inline-size;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -665,6 +666,37 @@
   .r-res.is-removed .r-res-type,
   .r-res.is-removed .r-res-id {
     color: var(--w-faint);
+  }
+
+  @container deploy-groups (max-width: 500px) {
+    /* The type over the logical ID, the time beside both. */
+    .r-res {
+      grid-template-columns: 16px minmax(0, 1fr) auto;
+      grid-template-areas:
+        'mark type time'
+        'mark id time';
+      padding: 4px 12px;
+    }
+
+    .r-res .r-mark {
+      grid-area: mark;
+      align-self: start;
+      margin-top: 2px;
+    }
+
+    .r-res-type {
+      grid-area: type;
+    }
+
+    .r-res-id {
+      grid-area: id;
+      font-size: 11.5px;
+      line-height: 16px;
+    }
+
+    .r-res .r-time {
+      grid-area: time;
+    }
   }
 
   /* ── The log ─────────────────────────────────────────────────────────────────────────────── */
@@ -1210,6 +1242,11 @@
     padding-left: 20px;
     font-size: 14px;
     line-height: 20px;
+    list-style: decimal;
+  }
+
+  .w-steps-left > li::marker {
+    color: var(--w-subtle);
   }
 
   .w-steps-left .w-quiet {
@@ -1451,33 +1488,9 @@
       overflow-wrap: anywhere;
     }
 
-    /* The type over the logical ID, the time beside both. */
-    .r-res {
-      grid-template-columns: 16px minmax(0, 1fr) auto;
-      grid-template-areas:
-        'mark type time'
-        'mark id time';
-      padding: 4px 12px;
-    }
-
-    .r-res .r-mark {
-      grid-area: mark;
-      align-self: start;
-      margin-top: 2px;
-    }
-
-    .r-res-type {
-      grid-area: type;
-    }
-
-    .r-res-id {
-      grid-area: id;
-      font-size: 11.5px;
-      line-height: 16px;
-    }
-
-    .r-res .r-time {
-      grid-area: time;
+    /* Its own time is beside the part's. */
+    .r-group-since {
+      display: none;
     }
 
     .r-step-line {
