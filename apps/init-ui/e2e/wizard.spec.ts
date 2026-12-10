@@ -600,8 +600,8 @@ test('without AWS credentials, pasted keys become a profile and the check contin
 
   await secretField(page, 'STRIPE_SECRET_KEY').fill('x');
   await deployButton(page).click();
-  // The deploy saves the secrets first; AWS refused, so nothing was deployed and the row says why.
-  await expect(page.getByText(/not authorized to perform: secretsmanager:CreateSecret/).first()).toBeVisible();
+  // The deploy saves the secrets first; AWS refused, so nothing was deployed and the rows say why.
+  await expect(page.getByText('This AWS login is not allowed to save secrets.').first()).toBeVisible();
   await expect(deployButton(page)).toBeEnabled();
   await expect(page).toHaveURL(/#deploy$/);
 });
