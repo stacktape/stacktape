@@ -27,7 +27,8 @@ export const closeOverlay = async (page: Page) => {
  * `showsForThisFocus` in ui-react's Tooltip. Tapping here would photograph nothing.)
  */
 export const openTooltip = async (page: Page, target: Locator) => {
-  await target.scrollIntoViewIfNeeded();
+  // Unlike Playwright's own, this keeps it clear of the bottom bar (`scroll-padding`).
+  await target.evaluate((element) => element.scrollIntoView({ block: 'nearest' }));
   if (isPhone(page)) await page.mouse.move(0, 0);
   await (isPhone(page) ? target.dispatchEvent('mouseenter') : target.hover());
   await tooltip(page).first().waitFor({ timeout: 4000 });
