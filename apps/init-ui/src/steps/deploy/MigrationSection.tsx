@@ -60,6 +60,8 @@ export function MigrationSection({
   onRecheck: () => void;
 }) {
   const [picked, setPicked] = useState<MigrationTiming | undefined>();
+  /** The choice pressed last: if it could not be applied, its own card says why. */
+  const [pressed, setPressed] = useState<MigrationTiming | undefined>();
   const isApplying = busy === migration.decisionId;
   // The choice shows as chosen from the click on; the configuration's own answer takes over once it is applied.
   if (picked !== undefined && !isApplying && busy === undefined) setPicked(undefined);
@@ -95,6 +97,11 @@ export function MigrationSection({
 
   const settled = migration.chosen === undefined ? undefined : chosenTiming(migration.chosen, migration.runner);
   const shown = picked ?? settled;
+  const failureLine = (
+    <p className="w-error-text" role="alert">
+      {failure}
+    </p>
+  );
   const options = migrationOptions({ runner: migration.runner, docker, chosen: settled, isUpdate });
   return (
     <Section
@@ -135,6 +142,8 @@ export function MigrationSection({
                 <Button isLoading={busy === 'recheck'} onClick={onRecheck} variant="secondary">
                   Check for Docker again
                 </Button>
+              ) : failure !== undefined && pressed === option.value ? (
+                failureLine
               ) : undefined
             }
             isChecked={shown === option.value}
@@ -153,6 +162,7 @@ export function MigrationSection({
             name="migration-timing"
             onSelect={() => {
               setPicked(option.value);
+              setPressed(option.value);
               onDecision(migration.decisionId, timingToAnswer(option.value, migration.runner));
             }}
             value={option.value}
@@ -163,11 +173,7 @@ export function MigrationSection({
           </ChoiceCard>
         ))}
       </fieldset>
-      {failure !== undefined && (
-        <p className="w-error-text" role="alert">
-          {failure}
-        </p>
-      )}
+      {failure !== undefined && pressed === undefined && failureLine}
     </Section>
   );
 }

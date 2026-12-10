@@ -27,9 +27,21 @@ export const awsProblemOf = (identity: Extract<Identity, { available: false }>):
 export const profileKind = (state: WizardState, identity: Identity): 'sso' | 'keys' | 'role' | 'other' | undefined =>
   state.awsProfiles?.available.find((profile) => profile.name === (identity.profile ?? 'default'))?.kind;
 
-/** Where pasted keys are saved: a machine without any profile gets `default`; otherwise nothing existing changes. */
+/**
+ * Where pasted keys are saved: a machine without any profile gets `default`; otherwise nothing existing changes. A
+ * second try replaces the first one.
+ */
 export const keysProfile = (state: WizardState): string =>
-  (state.awsProfiles?.available.length ?? 0) === 0 ? 'default' : 'stacktape';
+  state.awsKeys?.profile ?? ((state.awsProfiles?.available.length ?? 0) === 0 ? 'default' : 'stacktape');
+
+/**
+ * What to check about a key AWS refuses, by field. AWS tells a wrong secret (`SignatureDoesNotMatch`) from a key it
+ * does not know; a deactivated key is one it does not know.
+ */
+export const keyRefusal = (detail: string): { keyId?: string; secret?: string } =>
+  /SignatureDoesNotMatch/i.test(detail)
+    ? { secret: 'This secret does not belong to the key ID. Copy it again.' }
+    : { keyId: 'AWS does not know this key ID. Check that you copied all of it, and that the key is active in IAM.' };
 
 /** What is wrong with a pasted access key, by field, before it is sent anywhere. */
 export const keyProblems = (keyId: string, secret: string): { keyId?: string; secret?: string } => ({

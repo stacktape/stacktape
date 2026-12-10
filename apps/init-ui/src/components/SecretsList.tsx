@@ -1,7 +1,7 @@
 import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
 import {
   generateSecretValue,
@@ -39,6 +39,7 @@ export function SecretsList({
   failures,
   readers,
   environmentFile,
+  readCommand,
   isLocked,
   canLeaveOut,
   filename,
@@ -64,6 +65,8 @@ export function SecretsList({
   /** The resource that reads each, when more than one does. */
   readers: ReadonlyMap<string, string>;
   environmentFile: string | undefined;
+  /** Prints a saved value in a terminal. */
+  readCommand: string;
   isLocked: boolean;
   /** False while the file is edited by hand: a variable is taken out there. */
   canLeaveOut: boolean;
@@ -87,6 +90,33 @@ export function SecretsList({
         failures[entry.name] !== undefined ||
         (showMissing && !inAws.has(entry.name) && (drafts[entry.name]?.value ?? '').trim() === '')
     );
+  // Skipping or adding one changes its row in place: it stays where it was, and the focus stays on it.
+  const list = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState<readonly string[]>([]);
+  const moved = useRef<{ name: string; isOut: boolean } | undefined>(undefined);
+  const leaveOut = (secret: LeftOutSecret, isOut: boolean) => {
+    setPinned([...(list.current?.querySelectorAll('[data-secret]') ?? [])].map((row) => row.id));
+    moved.current = { name: secret.name, isOut };
+    onLeaveOut(secret, isOut);
+  };
+  const isLeftOut = new Set(leftOut.map((secret) => secret.name));
+  const leftOutKey = [...isLeftOut].join(',');
+  useEffect(() => {
+    if (moved.current === undefined || pendingName !== undefined) return;
+    const { name, isOut } = moved.current;
+    // The page hears of the new file a moment after the request is answered.
+    if (leftOutKey.split(',').includes(name) === isOut) moved.current = undefined;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const row = document.getElementById(rowId(name));
+    const control = row?.querySelector<HTMLElement>('input:not(:disabled)') ?? row?.querySelector('button');
+    control?.focus({ preventScroll: true });
+  }, [pendingName, leftOutKey]);
+  const place = (name: string) => {
+    const index = pinned.indexOf(rowId(name));
+    return index === -1 ? pinned.length : index;
+  };
+  // A refused permission is one thing to say, not one per secret.
+  const refused = [...open, ...filled].filter((entry) => secretFailure(failures[entry.name] ?? '').isPermission);
   const row = (entry: SecretEntry) => (
     <SecretRow
       canLeaveOut={canLeaveOut}
@@ -94,46 +124,53 @@ export function SecretsList({
       entry={entry}
       environmentFile={environmentFile}
       failure={failures[entry.name]}
+      isFailureSaid={refused.indexOf(entry) > 0}
       isInAws={inAws.has(entry.name)}
       isLocked={isLocked}
       isPending={pendingName === entry.name}
       isReplacing={replacing.has(entry.name)}
       key={entry.name}
       onDraft={(draft) => onDraft(entry.name, draft)}
-      onLeaveOut={() => onLeaveOut({ name: entry.name, variable: entry.variable }, true)}
+      onLeaveOut={() => leaveOut({ name: entry.name, variable: entry.variable }, true)}
       onReplace={(isReplacing) => onReplace(entry.name, isReplacing)}
+      readCommand={readCommand}
       reader={readers.get(entry.name)}
       savedHere={savedHere.get(entry.name)}
       showMissing={showMissing}
     />
   );
+  const leftOutRow = (secret: LeftOutSecret) => (
+    <li className="w-secret is-left-out" data-secret id={rowId(secret.name)} key={secret.name}>
+      <div className="w-secret-label">
+        <span className="w-secret-name">{secret.variable}</span>
+      </div>
+      <p className="w-secret-out">
+        {canLeaveOut
+          ? (secret.reason ?? `Skipped. Not in ${filename}; use Add to include it.`)
+          : `Not in your edited ${filename}.`}
+      </p>
+      {canLeaveOut && (
+        <button
+          aria-label={`Add ${secret.variable}`}
+          className="w-link w-small w-secret-action"
+          disabled={isLocked || pendingName === secret.name}
+          onClick={() => leaveOut(secret, false)}
+          type="button"
+        >
+          Add
+        </button>
+      )}
+    </li>
+  );
+  const shown = [...open, ...(folds ? [] : filled)]
+    .filter((entry) => !isLeftOut.has(entry.name))
+    .map((entry) => ({ name: entry.name, element: row(entry) }));
+  const rows = [...shown, ...leftOut.map((secret) => ({ name: secret.name, element: leftOutRow(secret) }))].toSorted(
+    (one, other) => place(one.name) - place(other.name)
+  );
   return (
-    <div className="w-secrets">
-      <ul className="w-secret-list">
-        {open.map(row)}
-        {!folds && filled.map(row)}
-        {leftOut.map((secret) => (
-          <li className="w-secret is-left-out" key={secret.name}>
-            <div className="w-secret-label">
-              <span className="w-secret-name">{secret.variable}</span>
-            </div>
-            <p className="w-secret-out">
-              {secret.reason ?? `Skipped. Not in ${filename}${canLeaveOut ? '; use Add to include it' : ''}.`}
-            </p>
-            {canLeaveOut && (
-              <button
-                aria-label={`Add ${secret.variable}`}
-                className="w-link w-small w-secret-action"
-                disabled={isLocked || pendingName === secret.name}
-                onClick={() => onLeaveOut(secret, false)}
-                type="button"
-              >
-                Add
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+    <div className="w-secrets" ref={list}>
+      <ul className="w-secret-list">{rows.map(({ element }) => element)}</ul>
       {folds && (
         <div className="w-fold">
           <button
@@ -151,12 +188,12 @@ export function SecretsList({
           </Expand>
         </div>
       )}
-      {Object.values(failures).some((detail) => secretFailure(detail).isPermission) && (
-        <PermissionRequest detail={Object.values(failures).find((detail) => secretFailure(detail).isPermission)!} />
-      )}
+      {refused[0] !== undefined && <PermissionRequest detail={failures[refused[0].name] ?? ''} />}
     </div>
   );
 }
+
+const rowId = (name: string) => `secret-${name}`;
 
 /** Enter in a value's field goes to the next empty one. */
 const focusNextEmpty = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -176,6 +213,8 @@ function SecretRow({
   isReplacing,
   savedHere,
   failure,
+  isFailureSaid,
+  readCommand,
   reader,
   environmentFile,
   isLocked,
@@ -192,6 +231,9 @@ function SecretRow({
   isReplacing: boolean;
   savedHere: string | undefined;
   failure: string | undefined;
+  /** Another row says why already. */
+  isFailureSaid: boolean;
+  readCommand: string;
   reader: string | undefined;
   environmentFile: string | undefined;
   isLocked: boolean;
@@ -210,7 +252,9 @@ function SecretRow({
   const local = isEmpty || draft?.origin === 'random' ? undefined : localValueReason(value);
   const problem =
     failure !== undefined && !isKept
-      ? secretFailure(failure).text
+      ? isFailureSaid
+        ? 'Not saved.'
+        : secretFailure(failure).text
       : isUnreachable(entry, value)
         ? "AWS can't reach this local address. Enter a remote address."
         : showMissing && isEmpty && !isKept
@@ -229,7 +273,7 @@ function SecretRow({
     isKept || isEmpty
       ? undefined
       : draft?.origin === 'random'
-        ? 'Random value'
+        ? 'Random'
         : draft?.origin === 'env'
           ? `From ${environmentFile ?? '.env'}`
           : undefined;
@@ -248,7 +292,11 @@ function SecretRow({
   const canFill = entry.canGenerate && !isKept && draft?.origin !== 'random' && !isLocked;
 
   return (
-    <li className={`w-secret${problem === undefined ? '' : ' is-wrong'}`} id={`secret-${entry.name}`}>
+    <li
+      className={`w-secret${problem === undefined ? '' : ' is-wrong'}${isKept ? ' is-kept' : ''}`}
+      data-secret
+      id={rowId(entry.name)}
+    >
       <div className="w-secret-label">
         <span className="w-secret-name">{entry.variable}</span>
         {(where.length > 0 || canFill) && (
@@ -279,6 +327,11 @@ function SecretRow({
             <BiCheck aria-hidden size={16} /> In AWS
           </span>
           {isShown && savedHere !== undefined && <span className="w-secret-value">{savedHere}</span>}
+          {isShown && savedHere === undefined && entry.kind === 'secret' && (
+            <span className="w-secret-kept">
+              To read it: <span className="w-code">{readCommand}</span>
+            </span>
+          )}
           {failure !== undefined && <span className="w-secret-kept">{failure}</span>}
         </div>
       ) : (
@@ -291,7 +344,13 @@ function SecretRow({
             onChange={(event) => onDraft({ value: event.target.value, origin: 'typed' })}
             onKeyDown={focusNextEmpty}
             placeholder={
-              entry.kind === 'outside' ? 'https://example.com' : entry.kind === 'setting' ? 'Value' : 'Secret value'
+              entry.kind === 'outside'
+                ? /ur[li]$/i.test(entry.variable)
+                  ? 'URL'
+                  : 'Address'
+                : entry.kind === 'setting'
+                  ? 'Value'
+                  : 'Secret value'
             }
             reserveMessageSpace={false}
             spellCheck={false}
@@ -324,38 +383,41 @@ function SecretRow({
         </div>
       )}
 
-      {isInAws ? (
-        <button
-          aria-label={isReplacing ? `Keep ${entry.variable} as it is in AWS` : `Replace ${entry.variable}`}
-          className="w-link w-small w-secret-action"
-          disabled={isLocked}
-          onClick={() => {
-            onReplace(!isReplacing);
-            // The field it opens is what comes next.
-            if (!isReplacing) setTimeout(() => document.getElementById(FIELD.secret(entry.name))?.focus(), 0);
-          }}
-          type="button"
-        >
-          {isReplacing ? 'Cancel' : 'Replace'}
-        </button>
-      ) : canLeaveOut ? (
-        isPending ? (
-          <span className="w-secret-action">
-            <Spinner />
-          </span>
-        ) : (
+      <div className="w-secret-actions">
+        {isInAws && (
           <button
-            aria-label={`Skip ${entry.variable}`}
+            aria-label={isReplacing ? `Keep ${entry.variable} as it is in AWS` : `Replace ${entry.variable}`}
             className="w-link w-small w-secret-action"
-            data-testid="secret-dismiss"
             disabled={isLocked}
-            onClick={onLeaveOut}
+            onClick={() => {
+              onReplace(!isReplacing);
+              // The field it opens is what comes next.
+              if (!isReplacing) setTimeout(() => document.getElementById(FIELD.secret(entry.name))?.focus(), 0);
+            }}
             type="button"
           >
-            Skip
+            {isReplacing ? 'Cancel' : 'Replace'}
           </button>
-        )
-      ) : null}
+        )}
+        {canLeaveOut &&
+          !isReplacing &&
+          (isPending ? (
+            <span className="w-secret-action">
+              <Spinner />
+            </span>
+          ) : (
+            <button
+              aria-label={`Skip ${entry.variable}`}
+              className="w-link w-small w-secret-action"
+              data-testid="secret-dismiss"
+              disabled={isLocked}
+              onClick={onLeaveOut}
+              type="button"
+            >
+              Skip
+            </button>
+          ))}
+      </div>
     </li>
   );
 }

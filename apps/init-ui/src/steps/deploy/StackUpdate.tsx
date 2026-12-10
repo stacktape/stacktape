@@ -19,6 +19,7 @@ export function StackUpdate({
   filename,
   existingFilename,
   hasChanged,
+  isNew,
   isAccepted,
   showMissing,
   isLocked,
@@ -32,6 +33,8 @@ export function StackUpdate({
   existingFilename: string | undefined;
   /** The stack changed between the page's check and the click, so the click did nothing. */
   hasChanged: boolean;
+  /** There was no stack when Deploy was pressed. */
+  isNew: boolean;
   isAccepted: boolean;
   /** Deploy was pressed without the tick. */
   showMissing: boolean;
@@ -47,7 +50,11 @@ export function StackUpdate({
       <p className="w-update-title">
         <BiErrorCircle aria-hidden size={16} />
         <span>
-          {hasChanged ? "Couldn't update: the stack changed in AWS. Check what changed and try again. " : ''}
+          {isNew
+            ? 'Nothing was deployed: a stack with this name appeared in AWS meanwhile. '
+            : hasChanged
+              ? "Couldn't update: the stack changed in AWS. Check what changed and try again. "
+              : ''}
           <span className="w-nobreak">{target.stackName}</span> is already running. This updates it
           {existingFilename === undefined ? '' : ` from ${filename}, not from your ${existingFilename}`}.
         </span>

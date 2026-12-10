@@ -99,6 +99,20 @@ export function DeploySummary({
             </li>
           );
         })}
+        {/* A release command runs in a task of its own, which the deploy creates and AWS bills too. */}
+        {parts.map(([name, resource]) => {
+          const release = releaseCommandOf(resource.properties);
+          return release === undefined ? undefined : (
+            <li key={`${name}-release`}>
+              <ResourceIcon resourceType="multi-container-workload" size={20} />
+              <span className="w-summary-part">
+                <span className="w-summary-part-name">Release task</span>
+                <span className="w-summary-part-kind">{release}, before each deploy</span>
+              </span>
+              <span className="w-summary-part-price is-usage">Per run</span>
+            </li>
+          );
+        })}
         {estimate?.secrets !== undefined && (
           <li>
             <BiKey aria-hidden className="w-summary-key" size={18} />
@@ -150,3 +164,12 @@ export function DeploySummary({
     </section>
   );
 }
+
+/** The command a service runs before its new version takes traffic, when the file gives it one. */
+const releaseCommandOf = (properties: Record<string, unknown>): string | undefined => {
+  const { releaseCommand } = properties;
+  if (typeof releaseCommand === 'string') return releaseCommand;
+  return typeof releaseCommand === 'object' && releaseCommand !== null
+    ? String((releaseCommand as { command?: unknown }).command ?? 'the release command')
+    : undefined;
+};

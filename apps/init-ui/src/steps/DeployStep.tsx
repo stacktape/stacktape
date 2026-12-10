@@ -10,7 +10,7 @@ import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
 import { SecretsList } from '../components/SecretsList';
 import { resourcesOf } from '../config-resources';
-import { deletionProtectedResources, secretCommand, stackCommand } from '../deploy-commands';
+import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../deploy-commands';
 import { gapsToList, plainNote, type PlainNote } from '../gaps';
 import { isMigrationSetByFile } from '../migrations';
 import {
@@ -59,10 +59,12 @@ const BUSY_STACK_MS = 10_000;
  * What was typed or filled in for each secret, for as long as the page is open: a look at Review and back must not
  * lose it. Only in this page's memory, per project.
  */
-const kept: { project: string | undefined; drafts: Readonly<Record<string, SecretDraft | undefined>> } = {
-  project: undefined,
-  drafts: {}
-};
+const kept: {
+  project: string | undefined;
+  drafts: Readonly<Record<string, SecretDraft | undefined>>;
+  /** The customer left this step after Deploy was pressed and before the deploy began, which lets the deploy go. */
+  isLetGo?: boolean;
+} = { project: undefined, drafts: {} };
 
 type Failure = { label: string; message: string };
 
@@ -275,7 +277,8 @@ export function DeployStep({
         (entry) => (!inAws.has(entry.name) || replacing.has(entry.name)) && hasUsableValue(entry, drafts[entry.name])
       );
 
-  const leftOut = leftOutSecrets(state);
+  // One a hand-edited file reads after all is in the list with the others.
+  const leftOut = leftOutSecrets(state).filter((secret) => !plan.entries.some((entry) => entry.name === secret.name));
   const hasSecretsSection = plan.entries.length > 0 || leftOut.length > 0;
   const readers = new Set(plan.groups.map((group) => group.resourceName));
   const readerOf = new Map(
@@ -386,7 +389,9 @@ export function DeployStep({
       : awsReadiness === 'missing'
         ? 'todo'
         : awsReadiness !== 'connected'
-          ? 'blocked'
+          ? state.awsSignIn?.status === 'running'
+            ? 'checking'
+            : 'blocked'
           : stage === ''
             ? 'todo'
             : shownTarget === undefined || stackProblem === 'busy'
@@ -394,14 +399,17 @@ export function DeployStep({
               : stackProblem !== undefined
                 ? 'blocked'
                 : 'ready';
+  const notSaved = toSave.filter((entry) => state.secrets?.failures?.[entry.name] !== undefined);
   const secretsState: SectionState =
     plan.entries.length > 0 && canSaveSecrets && !isConnected && !areSavedByUser
       ? 'waiting'
       : missingSecrets.length > 0
         ? 'todo'
-        : toSave.some((entry) => state.secrets?.failures?.[entry.name] !== undefined)
+        : notSaved.length > 0
           ? 'blocked'
-          : 'ready';
+          : areSavedByUser && plan.entries.length > 0
+            ? 'note'
+            : 'ready';
 
   /** The customer said yes to this update deleting data; another stack or another list of resources asks again. */
   const consentKey =
@@ -417,8 +425,8 @@ export function DeployStep({
     needsMigrationChoice: migration !== undefined && migration.chosen === undefined && migrationInFile === undefined,
     needsRemovalConsent
   });
-  /** Deploy was pressed with something missing: the missing fields say so. */
-  const [showMissing, setShowMissing] = useState(false);
+  /** The parts Deploy was pressed for and went to: their missing fields say so. */
+  const [asked, setAsked] = useState<ReadonlySet<Todo['section']>>(new Set());
 
   // A part is open when the user opened it, and otherwise while it waits for something at the time the page opens; it
   // does not fold under the cursor once that is filled in.
@@ -436,7 +444,7 @@ export function DeployStep({
   const isOpen = (id: SectionId) => openChoice[id] ?? needed[id] ?? false;
   const toggle = (id: SectionId) => setOpenChoice((current) => ({ ...current, [id]: !isOpen(id) }));
   const goTo = (todo: Todo) => {
-    setShowMissing(true);
+    setAsked((current) => new Set([...current, todo.section]));
     if (todo.section !== 'summary') setOpenChoice((current) => ({ ...current, [todo.section]: true }));
     focusField(todo);
   };
@@ -457,6 +465,20 @@ export function DeployStep({
   /** The stack as the page showed it when the button was pressed; the deploy goes only to that. */
   const [queued, setQueued] = useState<{ status: string; stackId: string | undefined } | undefined>();
   const [stackChanged, setStackChanged] = useState(false);
+  const [pressedFor, setPressedFor] = useState<string | undefined>();
+  /** How many secrets the click is saving, so the line about them stays the same while they go one by one. */
+  const [saving, setSaving] = useState(0);
+  const [wasLetGo, setLetGo] = useState(() => kept.isLetGo === true);
+  const isWaitingToDeploy = useRef(false);
+  useEffect(() => {
+    isWaitingToDeploy.current = phase === 'saving' || queued !== undefined;
+  }, [phase, queued]);
+  useEffect(() => {
+    kept.isLetGo = false;
+    return () => {
+      kept.isLetGo = isWaitingToDeploy.current;
+    };
+  }, []);
   const canDeployNow = isReady && file !== undefined && target !== undefined && busy === undefined;
   useEffect(() => {
     if (queued === undefined) return;
@@ -491,6 +513,8 @@ export function DeployStep({
     if (first !== undefined) return goTo(first);
     if (!isReady || shownTarget === undefined) return;
     setStackChanged(false);
+    setLetGo(false);
+    setSaving(toSave.length);
     if (toSave.length > 0) {
       setPhase('saving');
       const failed = await saveSecrets(toSave);
@@ -501,13 +525,19 @@ export function DeployStep({
       }
     }
     setPhase('starting');
+    setPressedFor(shownTarget.status);
     setQueued({
       status: shownTarget.status,
       stackId: shownTarget.status === 'updateable' ? shownTarget.stackId : undefined
     });
   };
 
-  const isUpdate = shownTarget?.status === 'updateable';
+  // A stack in the way that runs already gets updated once it is free again.
+  const isUpdate =
+    shownTarget?.status === 'updateable' ||
+    (shownTarget?.status === 'blocked' &&
+      shownTarget.reason === 'unsafe-status' &&
+      /^(UPDATE|IMPORT)_/.test(shownTarget.stackStatus ?? ''));
   const verb = isUpdate ? 'Update' : 'Deploy to';
   const deployButton = (className: string) => (
     <Button
@@ -517,13 +547,7 @@ export function DeployStep({
       onClick={() => void press()}
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
-      {phase === 'saving'
-        ? 'Saving secrets…'
-        : isWorking
-          ? 'Starting the deploy…'
-          : stage === ''
-            ? 'Deploy'
-            : `${verb} ${stage}`}
+      {phase === 'saving' ? 'Saving secrets…' : isWorking ? 'Starting…' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
     </Button>
   );
 
@@ -551,6 +575,7 @@ export function DeployStep({
     ...(profile === undefined ? {} : { profile })
   };
   const { count, next } = todoText(todos);
+  const savingCount = isWorking ? saving : toSave.length;
   const isActionFailure =
     failure !== undefined && (failure.label === 'deploy' || (!isWorking && !IN_PLACE.test(failure.label)));
   /** Under the button, at every width: what is missing, what the click waits for, or what it starts. */
@@ -570,20 +595,50 @@ export function DeployStep({
     </>
   ) : !isReady ? (
     waitingText
+  ) : wasLetGo && !isWorking ? (
+    'Nothing was deployed: you left this step before the deploy started.'
+  ) : notSaved.length > 0 && !isWorking ? (
+    <>
+      <span className="w-error-text" role="alert">
+        {notSaved.length === 1 ? 'A secret' : `${notSaved.length} secrets`} could not be saved in AWS.
+      </span>{' '}
+      <button
+        className="w-link"
+        onClick={() => goTo({ section: 'secrets', field: FIELD.secret(notSaved[0]!.name), text: '' })}
+        type="button"
+      >
+        See why
+      </button>
+    </>
   ) : (
     <>
-      {toSave.length > 0 &&
-        `Saves ${toSave.length} ${toSave.length === 1 ? 'secret' : 'secrets'} in your AWS account first. `}
+      {migrationNote !== undefined && !isUpdate && (
+        <>
+          <button
+            className="w-link"
+            onClick={() => goTo({ section: 'migrations', field: 'deploy-migrations', text: '' })}
+            type="button"
+          >
+            Set up migrations
+          </button>{' '}
+          first, or the app starts without tables.{' '}
+        </>
+      )}
+      {areSavedByUser && plan.entries.length > 0 && 'If a secret is not in AWS, the deploy fails. '}
+      {savingCount > 0 && `Saves ${savingCount} ${savingCount === 1 ? 'secret' : 'secrets'} first. `}
       {isUpdate ? (
         'AWS bills any changes once you update.'
       ) : (
         <>
-          AWS starts billing once you deploy. One command removes the stack.
-          <InfoTip about="removing what the deploy creates">
-            <span className="w-code">{stackCommand('delete', commandTarget)}</span>
-            {isProtected ? ' Turn deletion protection off first.' : ''}
-            {plan.entries.length > 0 ? ' Secrets stay until you delete them.' : ''}
-          </InfoTip>
+          AWS starts billing once you deploy. One command removes the{' '}
+          <span className="w-keep">
+            stack.
+            <InfoTip about="removing what the deploy creates">
+              <span className="w-code">{stackCommand('delete', commandTarget)}</span>
+              {isProtected ? ' Turn deletion protection off first.' : ''}
+              {plan.entries.length > 0 ? ' Secrets stay until you delete them.' : ''}
+            </InfoTip>
+          </span>
         </>
       )}
     </>
@@ -607,12 +662,13 @@ export function DeployStep({
         existingFilename={existingFilename}
         filename={configPath}
         hasChanged={stackChanged}
+        isNew={stackChanged && pressedFor === 'absent'}
         idSuffix={idSuffix}
         isAccepted={consentedTo === consentKey}
         isLocked={isFormLocked}
         onAccept={(accepted) => setConsentedTo(accepted ? consentKey : '')}
         resources={resources}
-        showMissing={showMissing}
+        showMissing={asked.has('summary')}
         target={shownTarget}
       />
     ) : stackChanged && shownTarget !== undefined && !isWorking ? (
@@ -627,7 +683,7 @@ export function DeployStep({
       notice={updateNotice(inSide ? '-side' : '')}
       region={region}
       resources={resources}
-      stackName={shownTarget?.stackName ?? `${state.projectName}-${stage || 'dev'}`}
+      stackName={stage === '' ? `${state.projectName}-…` : (shownTarget?.stackName ?? `${state.projectName}-${stage}`)}
       stage={stage}
       state={state}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}
@@ -642,7 +698,7 @@ export function DeployStep({
     <div className="w-enter w-deploy">
       <header className="w-hero">
         <h1 className="w-title">
-          {awsProblem === 'missing' ? 'Connect AWS to deploy' : stage === '' ? 'Deploy' : `Deploy to ${stage}`}
+          {awsProblem === 'missing' ? 'Connect AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
         </h1>
         <p className="w-lede">
           {failureOf('write') !== undefined ? (
@@ -705,7 +761,7 @@ export function DeployStep({
                         }
                         stage={stage}
                         stageProblem={
-                          stage === '' && showMissing
+                          stage === '' && asked.has('aws')
                             ? 'Enter a stage name, such as dev.'
                             : stackProblem === 'name-taken' && shownTarget?.status === 'blocked'
                               ? withStackName(blockedTargetCopy(shownTarget).body, shownTarget.stackName)
@@ -769,7 +825,8 @@ export function DeployStep({
                     </>
                   ) : areSavedByUser ? (
                     <p className="w-check-meta">
-                      You said they are saved in AWS already.{' '}
+                      You said {withCode(plainList(plan.entries.map((entry) => `\`${entry.name}\``)))}{' '}
+                      {plan.entries.length === 1 ? 'is' : 'are'} in AWS already.{' '}
                       <button className="w-link" onClick={() => onConfirmSecrets(false)} type="button">
                         Enter them here instead
                       </button>
@@ -796,19 +853,20 @@ export function DeployStep({
                         onReplace={startReplacing}
                         open={openRows}
                         pendingName={pendingName}
+                        readCommand={cli(`secret get --show-secrets --region ${region}`)}
                         readers={readerOf}
                         replacing={replacing}
                         savedHere={savedHere}
-                        showMissing={showMissing}
+                        showMissing={asked.has('secrets')}
                       />
                       {failureText(secretsFailure)}
                       {isEdited && (
                         <p className="w-quiet">
-                          Defined in your edited config.{' '}
+                          These come from your edited config.{' '}
                           <button className="w-link" onClick={onEditFile} type="button">
                             Edit the file
                           </button>{' '}
-                          to remove one.
+                          to add or remove one.
                         </p>
                       )}
                       {(plan.setByStacktape.length > 0 || notNeeded.length > 0) && (
@@ -916,7 +974,9 @@ export function DeployStep({
             )}
           </span>
         }
-        price={<MonthlyPrice state={state} />}
+        price={
+          <MonthlyPrice more="AWS bills it from the deploy on, and one command removes the stack." state={state} />
+        }
       >
         {deployButton('w-big')}
       </ActionBar>
