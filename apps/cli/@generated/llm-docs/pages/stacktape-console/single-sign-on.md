@@ -5,7 +5,7 @@ Google Workspace, or any SAML 2.0 or OIDC provider. With SCIM, your directory al
 disabling someone in the directory removes them from your Stacktape organization.
 
 An organization Owner sets it up under **Single sign-on** on the **Organization settings** page, which opens from the
-organization menu at the top. The section has five steps, in this order: email domains, identity provider, test
+organization menu at the top. Owners can also open the section directly from Members or Find. The section has five steps, in this order: email domains, identity provider, test
 sign-in, access, and SCIM.
 
 ## Before you start

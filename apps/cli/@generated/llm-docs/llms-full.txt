@@ -53163,37 +53163,40 @@ The Console complements the [Stacktape CLI](/cli/deploy), which is open source a
 
 ## Console navigation
 
-The sidebar starts with Overview and Incidents, followed by five groups. Some items appear only when your role has the required permission; see [Permission-gated navigation](#permission-gated-navigation). Incidents, Error tracking, Posture, Vulnerabilities and Alarms show a count badge when there is something to look at.
+The sidebar starts with Projects, Incidents and Activity, followed by six groups. Some items appear only when your role has the required permission; see [Permission-gated navigation](#permission-gated-navigation). Incidents, Error tracking, Security and Alarms show a count badge when there is something to look at.
 
 | Group | Pages | What it covers |
 |---|---|---|
-| **Top** | Overview, Incidents | Default dashboard and the [incident](/observability/incidents) queue |
-| **Organization** | Projects, Runners, Activity, Members, Audit log, Single sign-on, Costs | Projects and stages, the EC2 runners that run Git deploys and GitHub Actions jobs, CLI operation history, [members and roles](/stacktape-console/team-and-access-control), the [audit log](/stacktape-console/audit-log), [single sign-on and SCIM](/stacktape-console/single-sign-on), [cost tracking](/managing-costs/dashboards) |
-| **Observability** | Logs, Metrics, Traces, Uptime, Synthetics, Error tracking | [Logs](/observability/logs), [metrics](/observability/metrics), [traces](/observability/tracing), [uptime checks](/observability/uptime-checks), [synthetic tests](/observability/synthetic-tests), [runtime errors](/observability/error-tracking) |
-| **Security** | Overview, Posture, Vulnerabilities, Exposure, Guardrails | Security score per stack, configuration findings, vulnerable packages, what the internet can reach, [guardrails](/guardrails/overview) |
-| **Alerting** | Channels, Sent alerts, Alarms, Budgets | [Alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), [sent alerts](/observability/alert-history), [alarm state](/observability/alarms), [budgets](/managing-costs/budgets) and the alerts they sent |
-| **Configuration** | Secrets, SSM parameters, AWS accounts, Domains | [Secrets](/configuration/secrets), SSM parameters, [AWS account connections](/stacktape-console/connecting-your-aws-account), [custom domains](/resources/networking/custom-domains) |
+| **Top** | Projects, Incidents, Activity | Projects and stages, the [incident](/observability/incidents) queue and CLI operation history |
+| **Observability** | Logs, Metrics, Traces, Workflows, Error tracking, Uptime, Synthetics | [Logs](/observability/logs), [metrics](/observability/metrics), [traces](/observability/tracing), workflow runs, [runtime errors](/observability/error-tracking), [uptime checks](/observability/uptime-checks) and [synthetic tests](/observability/synthetic-tests) |
+| **Costs** | AWS spend, Savings, Budgets, Billing | [Cost tracking](/managing-costs/dashboards), savings, [budgets](/managing-costs/budgets) and Stacktape billing |
+| **Alerting** | Alarms, Channels, Sent alerts | [Alarm state](/observability/alarms), [alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), and [sent alerts](/observability/alert-history) |
+| **Security** | Overview, Exposure, Guardrails, Settings | Security score per stack, configuration findings, vulnerable packages, what the internet can reach and [guardrails](/guardrails/overview) |
+| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains), [secrets](/configuration/secrets) and SSM parameters |
+| **Organization** | Members, API keys, Audit log | [Members and roles](/stacktape-console/team-and-access-control), API keys and the [audit log](/stacktape-console/audit-log) |
 
-The profile menu in the header opens Account (your account settings), API keys, Subscription plans, Billing, Third-party providers and Git connections.
+The organization menu opens **Organization settings**. Owners can also open its [Single sign-on](/stacktape-console/single-sign-on) section from Members or Find. It does not have a separate sidebar item.
 
-## The Overview route
+The account menu in the header opens your account settings and lets you sign out. Subscription plans are reached from Billing.
 
-The Overview page (`/overview`) is the Console's default route for the selected organization. Use the sidebar to open the detailed pages, such as Projects, Incidents, Costs or Error tracking.
+## The Projects page
+
+Projects is the organization's home page. Links to `/overview` still open the same page. Use the sidebar to open other pages, such as Incidents, Costs or Error tracking.
 
 ## Getting started
 
 This walkthrough covers the path from first login to viewing a deployed stage.
 
-1. **Sign in.** The Console opens on the Overview page (`/overview`).
+1. **Sign in.** The Console opens on Projects.
 2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the profile menu and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
-4. **View your stage.** Open **Projects** in the Organization group and select your project to see its stages and deployment activity.
+3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the Configuration group and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
+4. **View your stage.** Open **Projects** at the top of the sidebar and select your project to see its stages and deployment activity.
 
 ## Common tasks
 
 ### Viewing deployment activity
 
-Open **Activity** in the Organization group. The page lists Stacktape CLI operations across your organization, so you can see who ran deploys, deletes, scripts, bucket syncs and other recorded commands.
+Open **Activity** at the top of the sidebar. The page lists Stacktape CLI operations across your organization, so you can see who ran deploys, deletes, scripts, bucket syncs and other recorded commands.
 
 For each recorded operation, the CLI sends the command, the project, stage, region and AWS account, the Git branch, commit and repository URL, the Stacktape version, timing and the result. It also sends the flags that name the target and change how the command runs, such as `--stage`, `--region`, `--config`, `--full`, `--auto-rollback`, `--no-cache`, `--target-version`, `--script-name`, `--resource-name` and `--bucket-id`. Flags whose value is free-form input are never sent: `--docker-args`, script `--env` values, commands, SDK inputs, secret values and API keys stay on your machine or CI runner.
 
@@ -53203,7 +53206,7 @@ Open **Secrets** in the Configuration group to manage sensitive values stored in
 
 ### Managing SSM parameters
 
-Open **SSM parameters** in the Configuration group to manage values stored in AWS Systems Manager Parameter Store. Use parameters for non-sensitive configuration your workloads need at runtime, such as feature flags or endpoint URLs. Click **New parameter** to add one. The page requires the `ssm-params:view` permission.
+Open **Parameters** in the Configuration group to manage values stored in AWS Systems Manager Parameter Store. Use parameters for non-sensitive configuration your workloads need at runtime, such as feature flags or endpoint URLs. Click **New parameter** to add one. The page requires the `ssm-params:view` permission.
 
 ### Setting up alarms
 
@@ -53221,7 +53224,7 @@ Open **Members** in the Organization group and click **Invite member**. Each mem
 
 ### Setting budgets
 
-Open **Budgets** in the Alerting group and click **New budget**. Each budget monitors one connected AWS account for the calendar month. Stacktape creates the AWS budget when you save it and removes it when you delete the budget. The **Alerts sent** section on the same page lists the budget alerts that were sent. See [Budgets](/managing-costs/budgets).
+Open **Budgets** in the Costs group and click **New budget**. Each budget monitors one connected AWS account for the calendar month. Stacktape creates the AWS budget when you save it and removes it when you delete the budget. The **Alerts sent** section on the same page lists the budget alerts that were sent. See [Budgets](/managing-costs/budgets).
 
 ### Configuring alert channels and notification rules
 
@@ -53236,17 +53239,17 @@ The Console uses role-based access control. Sidebar items are hidden when your r
 | Incidents | `incidents:view` |
 | Members | `members:view` |
 | Audit log | `audit-log:view` (Owners and Admins) |
-| Single sign-on | `sso:manage` (Owners only) |
+| Single sign-on section (Organization settings) | `sso:manage` (Owners only) |
 | Costs | `org:view-billing` |
 | Error tracking | `issues:view` |
-| Security group (Overview, Posture, Vulnerabilities, Exposure, Guardrails) | `security:view` |
+| Security group (Overview, Exposure, Guardrails, Settings) | `security:view` |
 | Alarms | `org:manage-alarms` |
 | Budgets | `org:manage-budgets` |
 | Secrets | `secrets:view` |
-| SSM parameters | `ssm-params:view` |
+| Parameters | `ssm-params:view` |
 | Domains | `domains:manage` |
 
-Overview, Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
+Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
 
 
 > **Warning:** If a sidebar item is missing, your role may not include the required permission. Ask your organization's owner or admin to adjust your access. See [Team and access control](/stacktape-console/team-and-access-control) for role details.
@@ -53742,7 +53745,7 @@ Google Workspace, or any SAML 2.0 or OIDC provider. With SCIM, your directory al
 disabling someone in the directory removes them from your Stacktape organization.
 
 An organization Owner sets it up under **Single sign-on** on the **Organization settings** page, which opens from the
-organization menu at the top. The section has five steps, in this order: email domains, identity provider, test
+organization menu at the top. Owners can also open the section directly from Members or Find. The section has five steps, in this order: email domains, identity provider, test
 sign-in, access, and SCIM.
 
 ## Before you start
