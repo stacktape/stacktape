@@ -265,7 +265,13 @@ export const startWizardSession = async ({
    */
   start?: (
     choice: { agentId: string; modelId: string },
-    onProgress: (entry: { kind: string; label: string }) => void
+    onProgress: (entry: { kind: string; label: string }) => void,
+    run: {
+      /** Aborted when the user stops the analysis, or starts another. Whatever it answers then is ignored. */
+      signal: AbortSignal;
+      /** What the scan found by itself, while an agent still works on the rest. */
+      onDraft: (draft: ProjectFacts) => void;
+    }
   ) => Promise<GreenfieldResult>;
   /**
    * Writes the composed configuration to the repository and reports where it landed.
@@ -842,7 +848,10 @@ export const startWizardSession = async ({
   };
   let failure: string | undefined;
   let choice: { agentId: string; modelId: string } | undefined;
-  let running = false;
+  /** The analysis that runs now: how to stop it, and how to put back what the page showed before it. */
+  let analysis: { controller: AbortController; restore: () => void } | undefined;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  let draft: WizardState['draft'];
   /** When the latest analysis began, so a page that reloads during it counts from there. */
   let analysisStartedAt: string | undefined;
   let configFile: WizardState['configFile'];
@@ -926,7 +935,7 @@ export const startWizardSession = async ({
         ? 'failed'
         : composition !== undefined
           ? 'reviewing'
-          : running || start === undefined
+          : analysis !== undefined || start === undefined
             ? 'analysing'
             : 'ready',
     projectName,
@@ -939,6 +948,7 @@ export const startWizardSession = async ({
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
     ...(analysisStartedAt === undefined ? {} : { analysisStartedAt }),
+    ...(draft === undefined ? {} : { draft }),
     ...(configFile === undefined ? {} : { configFile }),
     region: declaredRegion(),
     ...(identity === undefined ? {} : { awsIdentity: identity }),
@@ -1293,6 +1303,17 @@ export const startWizardSession = async ({
     publish(buildState());
   };
 
+  /** Stops the analysis that runs, if one does, and puts back what the page showed before it. */
+  const stopAnalysis = (): boolean => {
+    if (analysis === undefined) return false;
+    const { controller, restore } = analysis;
+    analysis = undefined;
+    draft = undefined;
+    controller.abort();
+    restore();
+    return true;
+  };
+
   /** Ask AWS who this machine is, again if asked: a failure to ask is a failure to answer. */
   const resolveIdentity = async (): Promise<void> => {
     if (awsIdentity === undefined) return;
@@ -1507,15 +1528,17 @@ export const startWizardSession = async ({
           throw new Error('That is not one of the models offered for this agent.');
         }
         // Idempotent rather than an error: a double-click, or a second tab, should not fail — and
-        // must certainly not run the analysis twice on one subscription. Two exceptions: an analysis that found
-        // nothing, which the page offers to repeat with an agent, and a customer who asks for another analysis
-        // before anything was deployed.
+        // must certainly not run the analysis twice on one subscription. Three exceptions: an analysis that found
+        // nothing, which the page offers to repeat with an agent; a customer who asks for another analysis before
+        // anything was deployed; and one who does not want to wait for the analysis that runs.
         const hasProposal = composition !== undefined && Object.keys(composition.config.resources).length > 0;
-        if (running || start === undefined || (hasProposal && (requested.again !== true || deployment !== undefined))) {
-          return;
-        }
+        if (start === undefined || deployment !== undefined) return;
+        if ((analysis !== undefined || hasProposal) && requested.again !== true) return;
+        stopAnalysis();
+
         // The proposal on screen steps aside while the project is read again, and comes back if that fails.
         const before = { composition, untweaked, facts, configText, configFile, configEdit, deployTarget };
+        const beforeRun = { choice, analysisStartedAt, timeline: [...timeline] };
         composition = undefined;
         untweaked = undefined;
         facts = undefined;
@@ -1529,18 +1552,51 @@ export const startWizardSession = async ({
         // A failed analysis is not the end of the session: the page offers to try again, possibly
         // with a different agent, and a stale failure would keep the phase stuck on `failed`.
         failure = undefined;
-        running = true;
+        const controller = new AbortController();
+        const run: NonNullable<typeof analysis> = {
+          controller,
+          restore: () => {
+            ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
+            ({ choice, analysisStartedAt } = beforeRun);
+            timeline.splice(0, timeline.length, ...beforeRun.timeline);
+          }
+        };
+        analysis = run;
         analysisStartedAt = new Date().toISOString();
         choice = { agentId: requested.agentId, modelId: requested.modelId };
         if (requested.mode !== undefined) mode = requested.mode;
         publish(buildState());
+        const compose = (from: ProjectFacts) =>
+          composeConfig({
+            facts: from,
+            projectName,
+            ...(mode === undefined ? {} : { mode }),
+            ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
+            decisions: answers,
+            engineVersions: versionJson.rds
+          });
         // Deliberately not awaited: the mission takes tens of seconds and this is an HTTP handler.
         // The page is told it started, and hears the rest over the event stream.
-        void start(choice, noteProgress).then(
+        void start(
+          choice,
+          (entry) => {
+            if (analysis === run) noteProgress(entry);
+          },
+          {
+            signal: controller.signal,
+            onDraft: (found) => {
+              if (analysis !== run) return;
+              draft = { services: found.services, resources: compose(found).config.resources };
+              publish(buildState());
+            }
+          }
+        ).then(
           async (finished) => {
             // Whether Docker runs decides how a site's migration runs by default; the answer is usually long in.
             await Promise.race([dockerCheck, new Promise((resolve) => setTimeout(resolve, 1_500).unref?.())]);
-            running = false;
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
             facts = finished.facts;
             // A new proposal starts clean: what was changed on the last one was about that one.
             tweaks.clear();
@@ -1548,26 +1604,24 @@ export const startWizardSession = async ({
             for (const id of Object.keys(answers)) delete answers[id];
             // Recomposed here rather than taken as-is: the mission composes with defaults, and the
             // mode the user picked on the first screen is what this configuration must reflect.
-            const compose = () =>
-              composeConfig({
-                facts: facts!,
-                projectName,
-                ...(mode === undefined ? {} : { mode }),
-                ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
-                decisions: answers,
-                engineVersions: versionJson.rds
-              });
-            settleFirstDeploy(compose());
-            adoptComposition(compose());
+            settleFirstDeploy(compose(facts));
+            adoptComposition(compose(facts));
             publish(buildState());
           },
           (error: unknown) => {
-            running = false;
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
             failure = error instanceof Error ? error.message : 'Reading the project failed.';
+            // The choice and what was read stay: they are what failed.
             ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
             publish(buildState());
           }
         );
+      },
+      onStopAnalysis: () => {
+        if (stopAnalysis()) publish(buildState());
+        return currentPublished();
       },
       onDeploy: async ({ stage, region, expected }) => {
         // Nothing to deploy until there is a file, and never two deploys at once — which includes

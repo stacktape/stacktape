@@ -203,6 +203,11 @@ export type WizardState = {
   choice?: { agentId: string; modelId: string };
   /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
   analysisStartedAt?: string;
+  /**
+   * What the scan found by itself, while the agent still works on the rest: the resources it would propose now and the
+   * services they run. Absent once the analysis has ended.
+   */
+  draft?: unknown;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
@@ -369,6 +374,8 @@ export type WizardServerHooks = {
     /** Read a project that already has a proposed configuration once more, and replace it. */
     again?: boolean;
   }) => Promise<void> | void;
+  /** Called when the user stops the analysis that runs. The page goes back to what it showed before it. */
+  onStopAnalysis: () => Promise<WizardState> | WizardState;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
   /** Called when one explicit infrastructure preference changes. */
@@ -903,6 +910,15 @@ export const startWizardServer = async ({
         } catch (error) {
           json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
         }
+        return;
+      }
+
+      if (url.pathname === '/api/stop-analysis' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onStopAnalysis());
         return;
       }
 

@@ -1,6 +1,7 @@
 import { Button } from '@stacktape/ui-react/button';
 import { Fragment } from 'react';
 import type { WizardState } from '../session';
+import { USUAL_TIME } from '../workspace/scan-activity';
 import { type AnalyzerChoice, AnalyzerPicker, useAnalyzerChoice } from './start/analyzer';
 
 type JourneyStep = { id: 'analyze' | 'review' | 'deploy' | 'live'; name: string; time: string; text: string };
@@ -11,7 +12,7 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
     id: 'analyze',
     name: 'Analyze',
     // Without an agent the analysis reads a handful of files and is done in seconds.
-    time: choice.usesAi ? 'about 1 min' : 'a few seconds',
+    time: choice.usesAi ? USUAL_TIME : 'a few seconds',
     text: choice.usesAi
       ? `${choice.agent?.label} reads your code and works out what your app needs.`
       : 'Stacktape reads your config files and works out what your app needs.'

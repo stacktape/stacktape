@@ -43,7 +43,12 @@ import {
 import { compileTemplatePreview } from './template-preview/compile';
 import { runAgentSessionWithRetry } from './agent/session-runner';
 import type { AgentEvent } from './agent/transport';
-import { runGreenfieldMission, type AgentRunner, type GreenfieldResult } from './missions/greenfield';
+import {
+  runGreenfieldMission,
+  type AgentRunner,
+  type GreenfieldResult,
+  type RunGreenfieldOptions
+} from './missions/greenfield';
 import { projectNameFor } from './project-name';
 import { createRailpackPlanner } from './railpack-planner';
 import { runRepairMission } from './missions/repair';
@@ -169,11 +174,11 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Reads your code locally, on your Claude plan'
+    description: 'Sends the files it reads to Anthropic, on your Claude plan'
   },
   codex: {
     label: 'Codex',
-    description: 'Reads your code locally, on your Codex plan'
+    description: 'Sends the files it reads to OpenAI, on your Codex plan'
   }
 };
 
@@ -202,7 +207,7 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads only manifests and config files',
+    description: 'Reads manifests and config files. Your code stays on this machine',
     models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
@@ -370,7 +375,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
 
   const mode = options.mode;
 
-  const runMission = (runAgent: AgentRunner | undefined, onEvent: (event: AgentEvent) => void) =>
+  const runMission = (
+    runAgent: AgentRunner | undefined,
+    onEvent: (event: AgentEvent) => void,
+    { signal, onDraft }: Pick<RunGreenfieldOptions, 'signal' | 'onDraft'> = {}
+  ) =>
     runGreenfieldMission({
       repositoryRoot,
       projectName,
@@ -380,7 +389,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       // The container builder answers what the repository and the convention table could not; the
       // eval harness deliberately runs without it so the baseline never depends on a binary.
       planner: createRailpackPlanner(repositoryRoot),
-      ...(runAgent === undefined ? {} : { runAgent })
+      ...(runAgent === undefined ? {} : { runAgent }),
+      ...(signal === undefined ? {} : { signal }),
+      ...(onDraft === undefined ? {} : { onDraft })
     });
 
   if (presentation === 'terminal') {
@@ -530,7 +541,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     timeline: [],
-    start: async (choice, onProgress) => {
+    start: async (choice, onProgress, { signal, onDraft }) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
       // model the user picked for the scan, not by whichever agent we happen to rank best.
@@ -543,11 +554,22 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         (event) => {
           const entry = toTimelineEntry(event);
           if (entry !== undefined) onProgress(entry);
-        }
-      ).catch((error: unknown) => {
-        say('Reading your project failed. See the browser.');
-        throw error;
-      });
+        },
+        { signal, onDraft }
+      )
+        .then((finished) => {
+          // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
+          if (chosen !== undefined && finished.agent?.submitted === false) {
+            throw new Error(
+              finished.agent.errorMessage ?? `${AGENT_COPY[chosen.id]!.label} stopped before it reported what it found.`
+            );
+          }
+          return finished;
+        })
+        .catch((error: unknown) => {
+          say(signal.aborted ? 'Stopped reading your project.' : 'Reading your project failed. See the browser.');
+          throw error;
+        });
       analysisMs = Date.now() - analysisStartedAt;
       if (result.agentSkipped === true) {
         agentWasSkipped = true;

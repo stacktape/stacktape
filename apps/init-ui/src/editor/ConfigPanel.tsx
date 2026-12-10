@@ -310,15 +310,7 @@ export function ConfigPanel({
             </>
           )}
         </footer>
-      ) : (
-        <footer className="ws-editor-status">
-          <div className="ws-status-row">
-            <span className="ws-statusbar-note">
-              {phase === 'scan' ? 'Written from what the analysis finds' : 'Read-only while it is written'}
-            </span>
-          </div>
-        </footer>
-      )}
+      ) : null}
     </>
   );
 }

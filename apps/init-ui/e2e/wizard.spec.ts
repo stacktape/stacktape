@@ -504,14 +504,17 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   const tree = page.getByRole('tree', { name: 'Project files' });
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
   await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading .env.example');
-  await expect(page.locator('.ws-tree-window .ws-window-meta')).toContainText(/55 files·?\s*Read-only · \d:\d\d/);
+  // Of an environment file the agent gets the names, never the values.
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only the names in .env.example');
+  await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
+  await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
   // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
   await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
   await expect(tree.locator('[data-kind="directory"][aria-expanded="false"]').first()).toContainText(/\d+ files?$/);
   await expect(tree).not.toContainText('POSTGRES_URL');
-  // The file already has its first lines, and says it is waiting for the rest.
-  await expect(page.getByText('Waiting for the first finding')).toBeVisible();
+  // The file already has its first lines, and what the scan is sure of while the agent reads on.
+  await expect(page.getByRole('list', { name: 'Found so far' })).toContainText('Postgres database');
+  await expect(page.getByText('Claude Code is checking what else your app needs')).toBeVisible();
   await expect(page.locator('.ws-editor .view-lines')).toContainText('projectName: saas-starter');
 
   // The result is told one resource at a time: the finding across both panes, the line, the block level with it.
@@ -535,9 +538,8 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   // The file it came from is lit in the tree with the line right under it, and says what it became so far.
   const lit = tree.locator('.ws-tree-row[data-focus]');
   await expect(lit).toHaveAttribute('data-path', 'package.json');
-  await expect(lit).toContainText('Next.js site, Postgres database');
+  await expect(lit).toContainText('Postgres database');
   await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('"postgres": "^3.4.5"');
-  await expect(page.getByRole('list', { name: 'Found so far' })).toContainText('3 secrets');
   // The cited line and the first line of the block written for it sit at the same height.
   await expect
     .poll(
@@ -582,7 +584,7 @@ test('on a phone the scan is the tree, and each finding shows its file, its line
 
   const tree = page.getByRole('tree', { name: 'Project files' });
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env');
-  await expect(page.getByText('Waiting for findings')).toBeVisible();
+  await expect(page.getByText('4 found so far')).toBeVisible();
 
   wizard.release('scan');
   const finding = page.locator('.ws-phone-finding');

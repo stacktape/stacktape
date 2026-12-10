@@ -440,7 +440,7 @@ const main = async () => {
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
     ),
     timeline: [],
-    start: async (choice, onProgress) => {
+    start: async (choice, onProgress, { onDraft }) => {
       // Files only reads without an agent, so there are no tool calls to report.
       const timeline = choice.agentId === 'none' ? [] : SCAN_TIMELINE;
       const isPaced = (scenario.scan ?? 'paced') === 'paced';
@@ -452,6 +452,8 @@ const main = async () => {
           if (isPaced) await sleep(delays[index]!);
         }
       };
+      // What the scan finds by itself is there at once; an agent then takes its time.
+      if (choice.agentId !== 'none') onDraft(facts);
       await report(0, 3);
       if (scenario.scan === 'held') await waitFor('scan');
       await report(3, timeline.length);

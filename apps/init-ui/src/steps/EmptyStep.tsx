@@ -51,7 +51,9 @@ export function EmptyStep({
           <h2 className="w-section-title">
             {nearby.length === 1 ? 'Is this the app you want to deploy?' : 'Choose the app you want to deploy'}
           </h2>
-          <p className="w-section-lede">Run its command in the terminal you started init from.</p>
+          <p className="w-section-lede">
+            Stop init with Ctrl+C in the terminal you started it from, then run the app’s command.
+          </p>
           <ul className="w-card w-next">
             {nearby.map((folder) => (
               <Row
@@ -64,7 +66,7 @@ export function EmptyStep({
                   </span>
                 }
               >
-                <CommandLine command={`cd ${folder} && ${cli('init')}`} label={`Copy the command for ${folder}`} />
+                <CommandLine command={`cd ${folder} && ${cli('init')}`} fill label={`Copy the command for ${folder}`} />
               </Row>
             ))}
           </ul>
@@ -89,7 +91,9 @@ export function EmptyStep({
       )}
 
       <section className="w-section w-starters">
-        <h2 className="w-section-title">Or start from a working app</h2>
+        <h2 className="w-section-title">
+          {nearby.length > 0 || (!usedAgent && agent !== undefined) ? 'Or start' : 'Start'} from a working app
+        </h2>
         <p className="w-section-lede">Run a starter’s command in a new, empty folder. It deploys as it is.</p>
         <div className="w-starter">
           <Tabs
@@ -101,7 +105,7 @@ export function EmptyStep({
             width="fit"
           />
           <p className="w-starter-text">{starter.text}</p>
-          <CommandLine command={cli(`init --starterId ${starter.id}`)} label="Copy the command" />
+          <CommandLine command={cli(`init --starterId ${starter.id}`)} fill label="Copy the command" />
         </div>
       </section>
     </div>

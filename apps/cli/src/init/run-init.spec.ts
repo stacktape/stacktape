@@ -1,3 +1,4 @@
+import { PROJECT_FACTS_SCHEMA_VERSION } from '@stacktape/config-inference/facts';
 import { describe, expect, it } from 'bun:test';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -90,6 +91,7 @@ it('the printed wizard address still starts, streams analysis and saves a projec
   const root = await mkdtemp(join(tmpdir(), 'stp-init-browser-refusal-'));
   let outcome: InitOutcome | undefined;
   const output: string[] = [];
+  let sessions = 0;
   try {
     await writeFile(
       join(root, 'package.json'),
@@ -106,7 +108,21 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       runSession: async (_input, hooks) => {
         hooks.onEvent({ type: 'tool-call', name: 'read_file', summary: 'index.js' });
         hooks.onEvent({ type: 'text', text: 'UNTRUSTED_AGENT_PROSE' });
-        return { stopReason: 'no-submission', usage: { inputTokens: 0, outputTokens: 0 } };
+        sessions += 1;
+        const usage = { inputTokens: 0, outputTokens: 0 };
+        return sessions === 1
+          ? { stopReason: 'error', usage, errorMessage: 'Credit balance is too low.' }
+          : {
+              stopReason: 'complete',
+              usage,
+              submission: {
+                schemaVersion: PROJECT_FACTS_SCHEMA_VERSION,
+                services: [],
+                dependencies: [],
+                migrations: [],
+                unknowns: []
+              }
+            };
       },
       estimateCost: async () => undefined,
       openBrowser: async () => {
@@ -133,18 +149,24 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       'Content-Type': 'application/json',
       'x-csrf-token': csrfToken
     };
-    const started = await fetch(`${origin}/api/start`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
-    });
-    expect(started.status).toBe(200);
-    let reviewed: WizardState = (await started.json()) as WizardState;
-    const deadline = Date.now() + 5000;
-    while (reviewed.phase === 'analysing' && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      reviewed = (await (await fetch(`${origin}/api/state`, { headers })).json()) as WizardState;
-    }
+    const analyze = async (): Promise<WizardState> => {
+      const started = await fetch(`${origin}/api/start`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
+      });
+      expect(started.status).toBe(200);
+      let seen: WizardState = (await started.json()) as WizardState;
+      const deadline = Date.now() + 5000;
+      while (seen.phase === 'analysing' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        seen = (await (await fetch(`${origin}/api/state`, { headers })).json()) as WizardState;
+      }
+      return seen;
+    };
+    // An agent that could not run is never passed off as one that read the project.
+    expect(await analyze()).toMatchObject({ phase: 'failed', error: 'Credit balance is too low.' });
+    const reviewed = await analyze();
     expect(reviewed.phase).toBe('reviewing');
     expect(reviewed.timeline).toContainEqual({ kind: 'tool', label: 'read_file index.js' });
     expect(JSON.stringify(reviewed.timeline)).not.toContain('UNTRUSTED_AGENT_PROSE');
