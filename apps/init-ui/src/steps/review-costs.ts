@@ -278,6 +278,8 @@ export type Estimate = {
   unpriced: string[];
   /** The stored secrets and what they cost together, when the file reads any. */
   secrets?: { count: number; monthly: number; text: string };
+  /** What the total holds that is no resource of the file: parts the whole stack shares. A row each. */
+  shared: Array<{ key: string; label: string; detail: string; about: string; text: string }>;
   region: string;
 };
 
@@ -286,14 +288,34 @@ export type Estimate = {
  * summary and Live: the total a reader gets by adding up the rows, the secrets as a row of their own, and whether a
  * resource is missing from it. Undefined while there is no estimate.
  */
+/**
+ * The estimator's amounts that belong to the stack, not to one resource. They are part of the total, so each is a row
+ * of the list: a reader who adds up the rows gets the total.
+ */
+const SHARED_PARTS: Readonly<Record<string, { label: string; detail: string; about: string }>> = {
+  'service discovery': {
+    label: 'Service discovery',
+    detail: 'AWS Cloud Map',
+    about:
+      'The services of this app find each other by name inside its private network. AWS charges for the one private DNS zone that holds those names.'
+  },
+  'vpc nat': {
+    label: 'NAT',
+    detail: 'Private network',
+    about: 'Lets what runs in the private network reach the internet.'
+  }
+};
+
 export const estimateOf = (state: WizardState, resourceNames?: readonly string[]): Estimate | undefined => {
   const price = state.composition?.price;
   const resources = monthlyTotal(price);
   if (price === undefined || resources === undefined) return undefined;
   // Without the caller's list: what the composition has and what the estimator was asked to price (a hand-edited file).
-  const names = resourceNames ?? [
-    ...new Set([...Object.keys(state.composition?.resources ?? {}), ...Object.keys(price.byResource)])
-  ];
+  const names =
+    resourceNames ??
+    [...new Set([...Object.keys(state.composition?.resources ?? {}), ...Object.keys(price.byResource)])].filter(
+      (name) => SHARED_PARTS[name] === undefined
+    );
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
   const count = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml).length;
@@ -306,6 +328,12 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
     usage: names.some((name) => billedByUse(price, name)),
     unpriced,
     ...(count === 0 ? {} : { secrets: { count, monthly: secretsMonthly, text: `${money(secretsMonthly)}/mo` } }),
+    shared: Object.entries(price.resourceFlat ?? {}).flatMap(([key, amount]) => {
+      const part = SHARED_PARTS[key];
+      return part === undefined || names.includes(key) || amount === 0
+        ? []
+        : [{ key, ...part, text: `${money(amount)}/mo` }];
+    }),
     region: price.region
   };
 };

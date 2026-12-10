@@ -164,9 +164,26 @@ describe('the estimate every screen states', () => {
       totalText: '$33',
       usage: true,
       unpriced: [],
+      shared: [],
       region: 'eu-west-1'
     });
     expect(estimateOf({ composition: { resources: {} } } as unknown as WizardState)).toBeUndefined();
+  });
+
+  it('gives what the stack shares a row of its own, so the rows still add up to the total', () => {
+    const shared = estimateOf(
+      state({
+        price: {
+          ...price,
+          resourceFlat: { ...price.resourceFlat, 'service discovery': 0.5 },
+          byResource: { ...price.byResource, 'service discovery': '$0.50/mo' }
+        }
+      })
+    )!;
+    expect(shared.total).toBe(33.5);
+    expect(shared.shared.map((part) => [part.label, part.text])).toEqual([['Service discovery', '$0.50/mo']]);
+    // It is no resource of the file: it is neither unpriced nor counted among the resources.
+    expect(shared.unpriced).toEqual([]);
   });
 
   it('counts every stored secret once, at what Secrets Manager charges', () => {
