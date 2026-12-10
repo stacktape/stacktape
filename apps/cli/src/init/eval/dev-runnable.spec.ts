@@ -205,7 +205,9 @@ describe('init writes a config stacktape dev can run', () => {
         expect(resources[resource]?.type).toBe('function');
         expect(resources[resource]?.properties.events).toBeUndefined();
         expect(
-          result.composition.gaps.some((gap) => gap.subject === service && gap.message.includes('which route'))
+          result.composition.gaps.some(
+            (gap) => gap.subject === service && gap.message.includes("its route isn't in the code")
+          )
         ).toBe(true);
       }
     }
@@ -529,7 +531,7 @@ describe('init writes a config stacktape dev can run', () => {
       {
         subject: 'jobQueue.redrivePolicy',
         message:
-          'README.md line 11 mentions a dead-letter queue for jobQueue after 2 failed receives. init does not add one from README text. If jobQueue should keep failed messages, add jobDeadLetterQueue as an sqs-queue and set redrivePolicy on jobQueue to { targetSqsQueueName: jobDeadLetterQueue, maxReceiveCount: 2 } before deploying. Without it, a message that keeps failing is retried until it expires and is then lost.'
+          "README.md line 11 mentions a dead-letter queue for jobQueue after 2 failed attempts. Stacktape doesn't create queues from README text. Without a dead-letter queue, messages that keep failing are retried until they expire and are lost. To keep them, add jobDeadLetterQueue as an sqs-queue and set redrivePolicy on jobQueue to { targetSqsQueueName: jobDeadLetterQueue, maxReceiveCount: 2 } before you deploy."
       }
     ]);
     expect(result.composition.unsetSettings).toEqual([]);
@@ -667,12 +669,12 @@ describe('init writes a config stacktape dev can run', () => {
       {
         subject: 'mainTable.primaryKey',
         message:
-          "Your code writes items with id and expiresAt to mainTable, but no request names the table's key. Its partition key is the placeholder pk, which these items do not have, so DynamoDB rejects every write. Before deploying, set primaryKey.partitionKey to whichever of id or expiresAt identifies an item."
+          "DynamoDB will reject writes to mainTable until you set its partition key. Stacktape set it to the placeholder pk, which your items don't have. Your code writes id and expiresAt, so set primaryKey.partitionKey to whichever of id or expiresAt identifies each item before you deploy."
       },
       {
         subject: 'jobQueue.consumers',
         message:
-          "audit and billing both consume jobQueue, so each message reaches only one of them. If each consumer must receive every message, give each its own queue subscribed to notificationsTopic before deploying. For audit: add auditQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point audit's sqs event at auditQueue, and add auditQueueSubscription to cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('auditQueue', 'arn') } }. Do the same for billing. Add RawMessageDelivery: true to a subscription only if its handler parses the published message from the record body rather than SNS's envelope. README.md line 2 names billingQueue and auditQueue in a sentence about a topic. Leave it as is only if they share the work on purpose."
+          "audit and billing both read from jobQueue, so each message goes to only one of them. If every consumer needs every message, give each one its own queue subscribed to notificationsTopic before you deploy. For audit, add auditQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point audit's sqs event to auditQueue, and add auditQueueSubscription under cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('auditQueue', 'arn') } }. Repeat this for billing. Only add RawMessageDelivery: true if the handler reads the message directly from the record body instead of the SNS envelope. README.md line 2 mentions billingQueue and auditQueue alongside a topic. Leave this as is if they are meant to share the work."
       }
     ]);
     expect(result.composition.unsetSettings).toEqual([]);
