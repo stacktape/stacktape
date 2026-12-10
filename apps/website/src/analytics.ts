@@ -12,13 +12,13 @@ const loadPostHog = async (): Promise<PostHog | null> => {
     explicitEnvironment: import.meta.env.PUBLIC_POSTHOG_ENVIRONMENT
   });
   if (!settings) return null;
-  const [{ default: posthog }, { getCookielessPostHogConfig }] = await Promise.all([
+  const [{ default: posthog }, { getPublicSitePostHogConfig }] = await Promise.all([
     import('posthog-js'),
     import('@stacktape/analytics/web')
   ]);
   posthog.init(
     settings.token,
-    getCookielessPostHogConfig({
+    getPublicSitePostHogConfig({
       apiHost: settings.apiHost,
       app: 'website',
       capturePageview: 'history_change',

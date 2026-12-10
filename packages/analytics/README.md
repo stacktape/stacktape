@@ -24,6 +24,11 @@ SDK client and no application lifecycle code. Each application owns initializati
 recognizes a link by its address. Mark a page's part with `ctaPlacement('home_hero')` to name where its links stand, and
 build links to the Console's sign-up with `getConsoleUrl`, which adds `utm_source` and `utm_content`.
 
+Both sites start posthog-js with `getPublicSitePostHogConfig` from `src/web.ts`. It keeps the visitor's anonymous ID in
+PostHog's cookie on `.stacktape.com`, with the same identity settings as the Console UI, so a sign-up in the Console
+joins that visitor's earlier page views. The sites show no consent banner, by the owner's decision. Keep the three
+identity settings equal in both places, or the join breaks without any error.
+
 ## Environments
 
 Production uses the existing Stacktape PostHog project. Preview, development, and local runs must use an explicit

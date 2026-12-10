@@ -9,6 +9,7 @@ export const ANALYTICS_EVENTS = {
   integrationConnected: 'integration_connected',
   templateCreated: 'template_created',
   projectCreationStarted: 'project_creation_started',
+  projectSetupCopied: 'project_setup_copied',
   awsAccountConnectionStarted: 'aws_account_connection_started',
   awsAccountConnectionCompleted: 'aws_account_connection_completed',
   apiKeyCreated: 'api_key_created',
@@ -151,6 +152,17 @@ export type ProductAnalyticsEventMap = {
     source: 'cli' | 'console';
     method: 'empty' | 'git' | 'starter' | (string & {});
     placement: string;
+  };
+  /** The Console's new project page handed its setup to a terminal or a coding agent. Sent on the click. */
+  [ANALYTICS_EVENTS.projectSetupCopied]: {
+    /** The `init` command, or the prompt that has a coding agent do the setup. Never the text. */
+    what: 'init_command' | 'agent_prompt';
+    how: 'copied' | 'shared';
+    /** The page's layout: a phone's has no command, and its prompt is written for an agent that runs elsewhere. */
+    screen: 'desktop' | 'phone';
+    /** The ID of the starter picked on the page, or `null` for the developer's own app. */
+    starter: string | null;
+    has_aws_account: boolean;
   };
   [ANALYTICS_EVENTS.awsAccountConnectionStarted]: { source: 'cli' | 'console' };
   [ANALYTICS_EVENTS.awsAccountConnectionCompleted]: {

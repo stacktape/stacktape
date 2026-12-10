@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { ANALYTICS_SCHEMA_VERSION } from './events';
 import { POSTHOG_UI_HOST } from './posthog';
-import { getCookielessPostHogConfig } from './web';
+import { getPublicSitePostHogConfig } from './web';
 
 // The docs and website pass this configuration to posthog-js unchanged.
-const config = getCookielessPostHogConfig({
+const config = getPublicSitePostHogConfig({
   apiHost: 'https://eu.i.posthog.com',
   app: 'docs',
   capturePageview: 'history_change',
@@ -32,7 +32,8 @@ test('browser events carry the app and environment and are scrubbed before they 
       $referrer: 'https://[REDACTED]@git.example.com/repo'
     }
   });
-  // posthog-js puts these two on every event. PostHog drops an event without its token, and answers 400 to a masked flag.
+  // posthog-js adds the token to every event and the flag to a cookieless one. PostHog drops an event without its token,
+  // and answers 400 to a masked flag.
   const routing = { token: 'phc_public', $cookieless_mode: true };
   expect(config.before_send({ event: '$pageview', properties: routing })?.properties).toEqual(routing);
   expect(config.before_send({ event: '$exception', properties: routing })?.properties).toEqual(routing);
@@ -62,14 +63,14 @@ test('browser events carry the app and environment and are scrubbed before they 
   });
 });
 
-test('browser analytics never identify a visitor or store anything on their device', () => {
-  // No cookie, no local storage, no person profile and no session recording: the sites need no consent banner.
+test('the sites keep the anonymous visitor ID where the Console reads it, and record nothing else', () => {
+  // The Console starts posthog-js with the same three identity settings, so its sign-up joins the visitor's page views.
   expect(config).toMatchObject({
     api_host: 'https://eu.i.posthog.com',
     ui_host: POSTHOG_UI_HOST,
-    person_profiles: 'never',
-    cookieless_mode: 'always',
-    persistence: 'memory',
+    person_profiles: 'identified_only',
+    cross_subdomain_cookie: true,
+    persistence: 'localStorage+cookie',
     autocapture: false,
     capture_pageview: 'history_change',
     disable_session_recording: true
