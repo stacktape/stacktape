@@ -8,7 +8,7 @@
 import { basename } from 'node:path';
 import { getStackName } from '@stacktape/naming/stacks';
 import type { Assumption } from '@stacktape/config-inference/compose/assumptions';
-import { requiredSecrets } from '@stacktape/config-inference/compose/required-secrets';
+import { requiredSecrets, requiredSecretUses } from '@stacktape/config-inference/compose/required-secrets';
 import { bold, formatDuration, stripAnsi } from '@application-services/tui-manager/format/text';
 import { appendResourceRows, formatResourceType } from '../commands/init/utils/output-formatting';
 import { publicCommandLine, shellQuote } from '../config/cli/public-names';
@@ -69,13 +69,19 @@ export const wizardStartLines = ({
   '',
   ...(forwardCommand === undefined
     ? []
-    : ['You are connected over SSH. Run this on your own computer first:', '', `  ${forwardCommand}`, '']),
+    : [
+        'You are connected over SSH. Run this on your own computer, and keep it running:',
+        '',
+        `  ${forwardCommand}`,
+        ''
+      ]),
   opensBrowser ? 'Opening the wizard in your browser:' : 'Open the wizard in your browser:',
   '',
   `  ${bold(url)}`,
   '',
   ...(waitsUnread ? [`To run without a browser instead: ${cli} init --headless`] : []),
-  'Keep this running while you use the wizard. Ctrl+C stops it.',
+  `The link works once. Keep ${forwardCommand === undefined ? 'this' : 'init'} running while you use the wizard.`,
+  "Ctrl+C closes the wizard, but doesn't undo anything on AWS.",
   ''
 ];
 
@@ -99,6 +105,14 @@ export const readLine = (resourceCount: number): string =>
     ? 'No deployable resources found in this folder. See the browser.'
     : 'Done reading. Review the result in the browser.';
 
+/** Why `package.json` changed: a TypeScript configuration imports the resource classes from `stacktape`. */
+export const devDependencyLine = ({ filename, devDependency }: WriteConfigResult): string | undefined =>
+  devDependency === undefined
+    ? undefined
+    : devDependency.previousVersion === undefined
+      ? `Added ${devDependency.specifier} to devDependencies in package.json, because ${filename} imports it.`
+      : `Changed stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}.`;
+
 export const savedLine = ({ filename, existingPath }: Pick<WriteConfigResult, 'filename' | 'existingPath'>): string =>
   existingPath === undefined ? `Saved ${filename}.` : `Saved ${filename}. Left ${basename(existingPath)} untouched.`;
 
@@ -112,13 +126,8 @@ export const deployingLine = ({
   region: string;
 }): string => `Deploying ${projectName} to stage ${stage} in ${region}. The browser shows the progress.`;
 
-export const deployedLines = (
-  durationMs: number,
-  urls: ReadonlyArray<{ resourceName: string; url: string }>
-): string[] => [
-  `Deployed in ${formatDuration(durationMs)}.`,
-  ...(urls.length === 0 ? [] : labelled(urls.map(({ resourceName, url }) => [resourceName, url] as const)))
-];
+export const deployedLine = (durationMs: number): string =>
+  `Deployed in ${formatDuration(durationMs)}. See the browser.`;
 
 const MAX_REASON_LENGTH = 200;
 
@@ -158,7 +167,14 @@ type EndingState = Pick<
 >;
 
 /**
+ * How far the last deploy got. `preparing` is before it changes the stack: it builds, and has created missing secrets and
+ * a place for its files. From `deploying` on AWS carries on without it. `finishing` comes after the new version is live.
+ */
+export type DeployProgress = 'preparing' | 'deploying' | 'finishing';
+
+/**
  * The last words of a wizard session, whoever ended it: what is on disk, what is on AWS, and the commands to go on.
+ * Nothing watches AWS once the deploy is over, so it is never said to be empty or done.
  *
  * `finished` decides the exit code: Ctrl+C is how init is normally left, so leaving it after the file was saved, with no
  * deploy cut short, is not an interruption.
@@ -166,20 +182,25 @@ type EndingState = Pick<
 export const wizardEnding = ({
   state,
   cli,
-  deployReachedAws,
-  createsStack,
+  deployProgress,
+  isFirstDeploy,
+  createdStack,
+  savedSecrets,
   directory
 }: {
   state: EndingState;
   cli: string;
   /** The project's folder, when init was started in another one. */
   directory?: string;
-  /** The running deploy had already handed its changes to CloudFormation, which carries on without it. */
-  deployReachedAws: boolean;
-  /** The deploy created the stack, so removing it removes nothing that was there before init. */
-  createsStack: boolean;
+  deployProgress: DeployProgress;
+  /** The last deploy was to create the stack, which AWS deletes again when that fails. */
+  isFirstDeploy: boolean;
+  /** This session created the stack, so removing it removes nothing that was there before init. */
+  createdStack: boolean;
+  /** The secrets this session wrote to AWS, by name. */
+  savedSecrets: readonly string[];
 }): { lines: string[]; finished: boolean } => {
-  const { configFile, deployment } = state;
+  const { configFile, deployment, projectName } = state;
   if (configFile === undefined) {
     return {
       lines: ['The wizard is closed. Nothing was saved.', ...labelled([['Start again', `${cli} init`]])],
@@ -187,55 +208,74 @@ export const wizardEnding = ({
     };
   }
   const target = { cli, ...(directory === undefined ? {} : { directory }) };
+  const saved = [
+    ['Saved', configFile.filename],
+    ...(savedSecrets.length === 0
+      ? []
+      : [['Secrets', `${savedSecrets.join(', ')} (on AWS, $0.40/month each)`] as const])
+  ] as const;
   const deploy = stackCommand(target, 'deploy', state, configFile.filename, configFile.region ?? state.region);
   if (deployment === undefined) {
     return {
-      lines: [
-        'The wizard is closed. Nothing was deployed.',
-        ...labelled([
-          ['Saved', configFile.filename],
-          ['Deploy it', deploy]
-        ])
-      ],
+      lines: ['The wizard is closed. Nothing was deployed.', ...labelled([...saved, ['Deploy it', deploy]])],
       finished: true
     };
   }
-  const remove: Array<readonly [string, string]> = createsStack
-    ? [['Remove it', stackCommand(target, 'delete', state, configFile.filename, undefined)]]
+  const { stage, region, status, outcome } = deployment;
+  const stackName = getStackName(projectName, stage);
+  const again = ['Deploy again', deploy] as const;
+  const view = ['View in AWS', cloudFormationUrl(region, stackName)] as const;
+  const remove = createdStack
+    ? [['Remove it', stackCommand(target, 'delete', state, configFile.filename, undefined)] as const]
     : [];
-  const stackName = getStackName(state.projectName, deployment.stage);
 
-  if (deployment.status === 'succeeded') {
+  if (status === 'succeeded') {
     return {
       lines: [
-        `${state.projectName} is live on stage ${deployment.stage} in ${deployment.region}.`,
+        `${projectName} is live on stage ${stage} in ${region}.`,
         ...labelled([
           ...(deployment.urls ?? []).map(({ resourceName, url }) => [resourceName, url] as const),
-          ['Deploy again', deploy],
+          again,
           ...remove
         ])
       ],
       finished: true
     };
   }
-  if (deployment.status === 'running' && deployReachedAws) {
+
+  const isStopped = status === 'running';
+  if (deployProgress === 'finishing' || outcome?.code === 'AFTER_DEPLOY_HOOK_FAILED') {
     return {
       lines: [
-        `Stopped watching. AWS is still deploying ${stackName} in ${deployment.region} and bills what it creates.`,
-        ...labelled([['View in AWS', cloudFormationUrl(deployment.region, stackName)], ...remove])
+        `${projectName} is deployed on stage ${stage} in ${region}, but a later step ${isStopped ? 'was stopped' : 'failed'}.`,
+        ...labelled([...saved, view, again, ...remove])
       ],
       finished: false
     };
   }
+  if (deployProgress === 'preparing' && deployment.keptPartialProgress !== true) {
+    return {
+      lines: [
+        isStopped
+          ? 'Stopped the deploy before it changed your app on AWS.'
+          : "The wizard is closed. The failed deploy didn't change your app on AWS.",
+        'Secrets and build files it prepared there may remain.',
+        ...labelled([...saved, again])
+      ],
+      finished: false
+    };
+  }
+  const closed = isStopped ? 'Stopped watching.' : 'The wizard is closed.';
   return {
     lines: [
-      deployment.status === 'running'
-        ? 'Stopped the deploy before it changed your app on AWS.'
-        : `The deploy failed.${deployment.keptPartialProgress === true ? ' What it created is still on AWS.' : ''}`,
-      ...labelled([
-        ['Saved', configFile.filename],
-        ['Deploy again', deploy]
-      ])
+      deployment.keptPartialProgress === true
+        ? `${closed} What the failed deploy created is still on AWS and billed.`
+        : isStopped || outcome?.code !== 'STACK_ERROR'
+          ? `${closed} AWS may still be deploying or rolling back ${stackName} in ${region}, and bills what it created.`
+          : isFirstDeploy
+            ? `${closed} AWS removes what a failed first deploy created. Check that nothing is left.`
+            : `${closed} AWS restores the previous version after a failed update. Check that it did.`,
+      ...labelled([...saved, view, again, ...remove])
     ],
     finished: false
   };
@@ -299,6 +339,14 @@ export const decisionSentence = ({ kind, chosen, parameters }: Pick<Assumption, 
   }
 };
 
+/** Whether someone adding up the listed prices gets another total, because each is rounded by itself. */
+const roundingShows = ({ resourceFlat, flatMonthly }: PriceEstimate): boolean => {
+  if (resourceFlat === undefined || flatMonthly === undefined) return false;
+  const shown = (amount: number) => (amount >= 10 ? Math.round(amount) : Math.round(amount * 100) / 100);
+  const sum = Object.values(resourceFlat).reduce((total, amount) => total + shown(amount), 0);
+  return Math.abs(sum - shown(flatMonthly)) >= 1;
+};
+
 /** What a run without a browser found, before anything is saved. */
 export const describeResult = (
   result: GreenfieldResult,
@@ -326,7 +374,12 @@ export const describeResult = (
       hasCosts: price !== undefined,
       makeBold: bold
     });
-    if (price !== undefined) lines.push('', `Estimated AWS cost: ${price.monthly} in ${price.region}.`);
+    if (price !== undefined) {
+      lines.push(
+        '',
+        `Estimated AWS cost: ${price.monthly} in ${price.region}${roundingShows(price) ? ' (prices are rounded)' : ''}.`
+      );
+    }
   }
 
   // Above the decisions: these can stop the deploy.
@@ -352,22 +405,35 @@ export const describeResult = (
   return lines;
 };
 
-/** What a run without a browser saved, and the commands that come next: the last one deploys. */
-export const savedConfigLines = ({
+/**
+ * One command per secret, for a place that cannot ask for the value. It is read from the environment variable the app
+ * itself uses, so it is never an argument other processes can see.
+ */
+const secretCommands = (
+  resources: Record<string, unknown>,
+  { cli, region, awsAccount, platform }: { cli: string; region: string; awsAccount?: string; platform: NodeJS.Platform }
+): string[] => {
+  const uses = requiredSecretUses(resources);
+  return requiredSecrets(resources).map((secretName) => {
+    const variable =
+      uses.find((use) => use.secret === secretName)?.variable ?? secretName.replaceAll(/\W/g, '_').toUpperCase();
+    const value = platform === 'win32' ? `$env:${variable}` : `printf %s "$${variable}"`;
+    return `${value} | ${commandLine(cli, 'secret:set', { secretName, region, awsAccount })}`;
+  });
+};
+
+/** What comes after a run without a browser, in order: the last command deploys. All of it runs in the project's folder. */
+export const headlessNextSteps = ({
   configFile,
-  projectName,
-  regionChoice,
   resources,
   cli,
   canPrompt,
   region,
   awsAccount,
-  directory
+  directory,
+  platform = process.platform
 }: {
   configFile: WriteConfigResult;
-  projectName: string;
-  /** The region and why, as the end of a sentence. */
-  regionChoice: string;
   resources: Record<string, unknown>;
   cli: string;
   /** Whether a deploy typed here could ask for a secret's value. */
@@ -376,63 +442,64 @@ export const savedConfigLines = ({
   awsAccount?: string;
   /** The project's folder, when init was started in another one. */
   directory?: string;
+  platform?: NodeJS.Platform;
+}): { directory?: string; installCommand?: string; secretCommands: string[]; deployCommand: string } => {
+  const installCommand = configFile.devDependency?.installCommand;
+  return {
+    ...(directory === undefined ? {} : { directory }),
+    ...(installCommand === undefined ? {} : { installCommand }),
+    secretCommands: canPrompt ? [] : secretCommands(resources, { cli, region, awsAccount, platform }),
+    // The file declares the project and the region, so the deploy needs only a stage, and the file when it is a second.
+    deployCommand: commandLine(cli, 'deploy', {
+      ...(configFile.existingPath === undefined ? {} : { configPath: configFile.filename }),
+      stage: 'dev',
+      awsAccount
+    })
+  };
+};
+
+/** What a run without a browser saved, and the commands that come next. */
+export const savedConfigLines = ({
+  configFile,
+  projectName,
+  regionChoice,
+  resources,
+  nextSteps
+}: {
+  configFile: WriteConfigResult;
+  projectName: string;
+  /** The region and why, as the end of a sentence. */
+  regionChoice: string;
+  resources: Record<string, unknown>;
+  nextSteps: ReturnType<typeof headlessNextSteps>;
 }): string[] => {
-  const { devDependency } = configFile;
   const secrets = requiredSecrets(resources);
-  const steps = [
-    ...(directory === undefined ? [] : [`cd ${shellQuote(directory)}`]),
-    ...(devDependency === undefined ? [] : [devDependency.installCommand]),
-    ...(secrets.length === 0 || canPrompt
-      ? []
-      : [
-          `${cli} secret set <name> --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${shellQuote(awsAccount)}`}`
-        ]),
-    headlessDeployCommand({ configFile, cli, awsAccount })
-  ];
+  const { directory, installCommand, deployCommand } = nextSteps;
+  const dependency = devDependencyLine(configFile);
   return [
     '',
-    savedLine(configFile),
+    `${savedLine(configFile)} Nothing was deployed.`,
     ...labelled([
       ['Project', projectName],
       ['Region', regionChoice]
     ]),
-    ...(devDependency === undefined
-      ? []
-      : [
-          devDependency.previousVersion === undefined
-            ? `Added ${devDependency.specifier} to package.json.`
-            : `Changed stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}.`
-        ]),
-    ...(secrets.length === 0
-      ? []
-      : [
+    ...(dependency === undefined ? [] : [dependency]),
+    ...(nextSteps.secretCommands.length > 0
+      ? [
           '',
-          canPrompt ? 'The deploy asks for these secrets:' : 'Set these secrets before you deploy:',
-          `  ${secrets.join(', ')}`
-        ]),
+          'Set these secrets once, before the first deploy. Each command reads an environment variable:',
+          ...nextSteps.secretCommands.map((command) => `  ${command}`)
+        ]
+      : secrets.length > 0
+        ? ['', 'The deploy asks for these secrets:', `  ${secrets.join(', ')}`]
+        : []),
     '',
     bold('Next:'),
-    ...steps.map((step) => `  ${step}`)
+    ...(directory === undefined ? [] : [`  cd ${shellQuote(directory)}`]),
+    ...(installCommand === undefined ? [] : [`  ${installCommand}`]),
+    `  ${deployCommand}`
   ];
 };
-
-/** The file declares the project and the region, so the deploy needs only a stage, and the file when it is a second one. */
-export const headlessDeployCommand = ({
-  configFile,
-  cli,
-  awsAccount,
-  directory
-}: {
-  configFile: WriteConfigResult;
-  cli: string;
-  awsAccount?: string;
-  directory?: string;
-}): string =>
-  commandIn(directory, cli, 'deploy', {
-    ...(configFile.existingPath === undefined ? {} : { configPath: configFile.filename }),
-    stage: 'dev',
-    awsAccount
-  });
 
 /** What to try when a run without a browser found nothing to deploy. */
 export const nothingToDeployHints = ({

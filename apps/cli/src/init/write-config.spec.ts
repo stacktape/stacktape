@@ -183,6 +183,9 @@ describe('the stacktape dev dependency of a TypeScript config', () => {
       installCommand: 'pnpm install'
     });
     expect((await manifest()).devDependencies).toEqual({ stacktape: '4.2.0', vitest: '3.0.0' });
+    // Someone who finds the file needs the package it imports before the deploy.
+    expect((await readFile(written.path, 'utf8')).split('\n')[0]).toEndWith('deploy --stage dev');
+    expect(await readFile(written.path, 'utf8')).toContain('Deploy: pnpm install && ');
     // The project's own indentation is kept.
     expect(await readFile(join(root, 'package.json'), 'utf8')).toContain('\n    "name": "orders"');
   });

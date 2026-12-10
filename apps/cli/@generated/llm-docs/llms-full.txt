@@ -5610,8 +5610,9 @@ Run it in the directory of the project you want to deploy. The command prints a 
 address and opens it. Keep the terminal open while you use the wizard, and press Ctrl+C when you are done.
 
 Ctrl+C prints where you left off: the file that was saved, the command that deploys it, or the address of
-the app. If you press it during a deploy, init stops watching, but AWS finishes what it already started.
-The terminal then prints a link to follow it and, for a new stack, the command that removes it.
+the app. It doesn't undo anything on AWS. If you press it during a deploy, AWS finishes what it already
+started, and secrets that were saved stay. The terminal then prints a link to the stack and, for a new
+stack, the command that removes it.
 
 ## What happens, in order
 
@@ -5838,7 +5839,8 @@ the Console.
 
 `--headless`, or `--agent` for JSONL output. Nothing prompts: everything the code cannot answer is decided,
 and the terminal prints what was decided. With `--agent`, the final `result` event carries the file that was
-written, the resources with their prices, the secrets the deploy needs, and the command that deploys it.
+written, the resources with their prices, the commands that set the secrets the deploy needs, and the
+command that deploys it.
 
 ### Why does it barely ask me anything?
 

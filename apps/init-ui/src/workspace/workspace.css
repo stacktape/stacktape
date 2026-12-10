@@ -1297,6 +1297,11 @@
     .ws-status-wide {
       display: none;
     }
+
+    /* "Show changes" and "Discard edits" say it too, and need the room. */
+    .ws-status-row:has(.ws-status-button[aria-pressed]) .ws-status-edited {
+      display: none;
+    }
   }
 
   /* A panel with no room for the tabs, the format and the copy button in full gives up the icons, then spells
@@ -1309,6 +1314,10 @@
 
     .ws-editor-tabs .stp-ui-tab__icon {
       display: none;
+    }
+
+    .ws-editor-head[data-long] .ws-editor-tabs {
+      --stp-tab-font-size: 13px;
     }
   }
 
@@ -1340,6 +1349,39 @@
 
     .ws-editor:has(.ws-editor-tabs) .ws-cf .ws-cf-bar {
       display: block;
+    }
+  }
+
+  /* `stacktape.generated.yml` is too long for one row with the rest in a narrow panel: the format and the copy button
+   * get a row of their own, where the template has its select. */
+  @container ws-editor (max-width: 500px) {
+    .ws-editor-head[data-long] {
+      flex-wrap: wrap;
+      gap: 0;
+      height: auto;
+    }
+
+    .ws-editor-head[data-long] .ws-editor-tabs {
+      flex: none;
+      height: 48px;
+    }
+
+    .ws-editor-head[data-long] .ws-editor-head-end:has(.ws-editor-format) {
+      flex: 1 0 100%;
+      justify-content: space-between;
+      height: 46px;
+      margin: 0 -8px 0 -16px;
+      padding: 0 8px 0 12px;
+      border-top: 1px solid var(--w-line);
+    }
+
+    /* There "TypeScript" has room again. */
+    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--full {
+      display: inline;
+    }
+
+    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--compact {
+      display: none;
     }
   }
 
@@ -1657,6 +1699,11 @@
     font-size: 13px;
     line-height: 20px;
     text-align: right;
+  }
+
+  /* Under the tabs it reads with the lines over them. */
+  .ws-switch + .ws-save-note {
+    text-align: left;
   }
 
   .ws-external-list {

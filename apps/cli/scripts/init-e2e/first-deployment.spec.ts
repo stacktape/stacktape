@@ -251,7 +251,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       });
       expect(nodeInit.exitCode, nodeInit.output).toBe(0);
       expect(nodeInit.output).toContain('Saved stacktape.ts.');
-      expect(nodeInit.output).toContain(`Added stacktape@${cliVersion} to package.json`);
+      expect(nodeInit.output).toContain(`Added stacktape@${cliVersion} to devDependencies in package.json`);
       expect(nodeInit.output).toContain('\n  npm install\n');
       expect(existsSync(join(node.project, 'stacktape.yml'))).toBe(false);
       const manifest = JSON.parse(await readFile(join(node.project, 'package.json'), 'utf8')) as {

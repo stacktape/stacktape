@@ -221,7 +221,8 @@ export default function ConfigFileEditor({
       clearTimeout(timer);
       timer = setTimeout(() => !model.isDisposed() && onProblemsRef.current?.(problemsOf(model)), after);
     };
-    report(0);
+    // The marks there now can be about the text before: new ones come with the language's answer, if it has any.
+    report(1500);
     const typing = model.onDidChangeContent(() => report(800));
     const marking = monaco.editor.onDidChangeMarkers((uris) => {
       if (uris.some((uri) => uri.toString() === model.uri.toString())) report(300);
