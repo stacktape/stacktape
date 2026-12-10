@@ -32,7 +32,7 @@ import { clock, spokenDuration, type DeployModel } from '../deploy-model';
 import { partName } from '../part-names';
 import type { SignInRequest, WizardState } from '../session';
 import { useMediaQuery } from '../workspace/use-media-query';
-import { runnableMigration } from './DeployStep';
+import { runnableMigration } from './deploy/MigrationSection';
 import { plainList, splitMonthly } from './review-model';
 import { aftermathOf, cloudFormationUrl, reachedAws, wasInterrupted, type Aftermath } from './run/aftermath';
 import { DeployActivity } from './run/DeployActivity';

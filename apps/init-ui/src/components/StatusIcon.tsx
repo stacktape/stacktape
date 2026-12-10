@@ -4,8 +4,8 @@ export type CheckStatus = 'ok' | 'todo' | 'warn' | 'error' | 'busy' | 'idle' | '
 
 const WORDS: Record<CheckStatus, string> = {
   ok: 'Done',
-  todo: 'Needs you',
-  warn: 'Check this',
+  todo: 'Needs input',
+  warn: 'Needs attention',
   error: 'Blocked',
   busy: 'Checking',
   idle: 'Optional',
