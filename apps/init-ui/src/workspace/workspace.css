@@ -23,7 +23,7 @@
     --ws-code-selection: rgba(54, 190, 190, 0.25);
     --ws-code-guide: rgb(36, 44, 44);
     /* A resource's name and price after its key line: present, quieter than any code. */
-    --ws-code-label: rgb(112, 124, 124);
+    --ws-code-label: rgb(142, 154, 154);
     --ws-code-punctuation: rgb(138, 150, 150);
     --ws-code-error: rgb(229, 115, 122);
     --ws-code-warning: rgb(216, 180, 95);
@@ -1340,7 +1340,11 @@
 
   /* ── In the code: labels after a resource's key, headings between the template's groups ───────── */
 
+  /* On its own ground, apart from the line's text: a note on the file, not a value in it. */
   .monaco-editor .ws-editor-label {
+    margin-left: 14px;
+    padding: 1px 6px;
+    background: rgb(255 255 255 / 6%);
     color: var(--ws-code-label);
     font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
     font-size: 11.5px;

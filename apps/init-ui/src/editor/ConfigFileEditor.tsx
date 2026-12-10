@@ -314,14 +314,14 @@ export default function ConfigFileEditor({
             label.line >= 1 &&
             label.line <= model.getLineCount() &&
             // The label's sans-serif letters are narrower than the code's: about 0.85 of a column each.
-            model.getLineMaxColumn(label.line) + 2 + Math.ceil(label.text.length * 0.85) <= columns
+            model.getLineMaxColumn(label.line) + 4 + Math.ceil(label.text.length * 0.85) <= columns
         )
         .map((label) => ({
           range: new monaco.Range(label.line, 1, label.line, model.getLineMaxColumn(label.line)),
           options: {
             showIfCollapsed: true,
             after: {
-              content: `\u2003${label.text}`,
+              content: label.text,
               inlineClassName: 'ws-editor-label',
               cursorStops: monaco.editor.InjectedTextCursorStops.None
             },
