@@ -1595,6 +1595,21 @@
     line-height: 20px;
   }
 
+  /* A button at work keeps its width: the dots take the label's place, or the icon's. */
+  .stp-ui-button__content--busy > .stp-ui-spinner {
+    margin-inline: -3px;
+  }
+
+  .stp-ui-button__content--bare > .stp-ui-button__label {
+    opacity: 0;
+  }
+
+  .stp-ui-button__content--bare > .stp-ui-spinner {
+    position: absolute;
+    inset: 0;
+    justify-content: center;
+  }
+
   .w-next-title {
     margin: 28px 0 12px;
     color: var(--w-text);
@@ -2494,8 +2509,36 @@
       padding: 16px;
     }
 
-    .w-next-icon {
+    .w-next-icon:not(.is-done) {
       display: none;
+    }
+
+    /* A row that is set up says so here too: its check, beside the title. */
+    .w-next-row:has(> .w-next-icon.is-done) {
+      grid-template-columns: 24px minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .w-next-icon.is-done {
+      width: 24px;
+      height: 24px;
+    }
+
+    /* Why something failed, or what to do first, is read before the button that tries again. */
+    .w-next-row > :last-child:has(> .w-next-body) {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head {
+      display: contents;
+    }
+
+    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head > :last-child:not(:first-child) {
+      order: 1;
+      align-self: flex-start;
+      margin-top: 12px;
     }
 
     .w-next-actions {

@@ -155,7 +155,8 @@ export function NodeStatusPill({
   const suffix = status.more > 0 ? ` +${status.more}` : '';
   const text = truncate(status.text, getStatusTextBudget(node) - suffix.length) + suffix;
   // The average character, and the extra of the wide ones: "Removing…" ran into its icon.
-  const textWidth = text.length * STATUS_CHAR_PX + (text.match(/[mwMW…]/g)?.length ?? 0) * 3.5;
+  const textWidth =
+    text.length * STATUS_CHAR_PX + (text.match(/[mwMW…]/g)?.length ?? 0) * 4.5 + (text.match(/\p{Lu}/gu)?.length ?? 0);
   const width = textWidth + STATUS_PILL_CHROME_PX - 4;
   const top = tip.y + STATUS_PILL_TOP_PX;
   const left = tip.x - width / 2;
