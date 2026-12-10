@@ -606,7 +606,9 @@ export const connect = async (): Promise<Session> => {
       });
       if (!deploying.ok) {
         const problem = (await deploying.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'The deploy could not be started.');
+        throw new SessionError(
+          problem.error ?? "Couldn't start the deploy. Check the steps above or run it from a terminal."
+        );
       }
       publish((await deploying.json()) as WizardState);
       return current;
@@ -699,7 +701,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ region })
       });
       if (!priced.ok) {
-        throw new SessionError('That region could not be chosen.');
+        throw new SessionError("Couldn't switch to that region. Pick another region or check the terminal.");
       }
       publish((await priced.json()) as WizardState);
       return current;
@@ -742,14 +744,16 @@ export const connect = async (): Promise<Session> => {
       const saved = await post('/api/secret', { name, value, replace });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'The secret could not be saved.');
+        throw new SessionError(
+          problem.error ?? "Couldn't save the secret. Check your AWS credentials and permissions."
+        );
       }
       publish((await saved.json()) as WizardState);
       return current;
     },
     confirmSecrets: async (areThere) => {
       const confirmed = await post('/api/secrets/confirm', { confirmed: areThere });
-      if (!confirmed.ok) throw new SessionError('Could not record that.');
+      if (!confirmed.ok) throw new SessionError("Couldn't save that choice. Check the terminal and try again.");
       publish((await confirmed.json()) as WizardState);
       return current;
     },
@@ -769,7 +773,9 @@ export const connect = async (): Promise<Session> => {
       const saved = await post('/api/aws-keys', { accessKeyId, secretAccessKey });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'The keys could not be saved.');
+        throw new SessionError(
+          problem.error ?? "Couldn't save the access keys. Check the keys or configure AWS in a terminal."
+        );
       }
       publish((await saved.json()) as WizardState);
       return current;
@@ -778,7 +784,9 @@ export const connect = async (): Promise<Session> => {
       const switched = await post('/api/aws-profile', { profile });
       if (!switched.ok) {
         const problem = (await switched.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That AWS profile could not be used.');
+        throw new SessionError(
+          problem.error ?? "Couldn't use that AWS profile. Pick another profile or check the terminal."
+        );
       }
       publish((await switched.json()) as WizardState);
       return current;
@@ -786,7 +794,11 @@ export const connect = async (): Promise<Session> => {
     dismissSecret: async (name, dismissed) => {
       const changed = await post('/api/secret-dismiss', { name, dismissed });
       if (!changed.ok) {
-        throw new SessionError(dismissed ? 'The secret could not be removed.' : 'The secret could not be put back.');
+        throw new SessionError(
+          dismissed
+            ? "Couldn't remove the secret from config. Check the terminal or edit the file."
+            : "Couldn't put the secret back in config. Check the terminal or edit the file."
+        );
       }
       publish((await changed.json()) as WizardState);
       return current;

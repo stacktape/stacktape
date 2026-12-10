@@ -25,7 +25,7 @@ describe('a blocked deploy target', () => {
     ['unsafe-status', 'UPDATE_ROLLBACK_FAILED', 'This stack is stuck after a failed update', 'rollback'],
     ['foreign-stack', 'CREATE_COMPLETE', 'Another tool owns a stack with this name', undefined],
     ['identity-mismatch', 'UPDATE_COMPLETE', 'This stack belongs to another project or stage', undefined],
-    ['incomplete-stack-data', undefined, 'AWS did not fully describe this stack', undefined]
+    ['incomplete-stack-data', undefined, "AWS didn't return full stack details", undefined]
   ] as const)('%s %s reads "%s"', (reason, status, title, fix) => {
     const copy = blockedTargetCopy(blocked(reason, status));
     expect(copy.title).toBe(title);

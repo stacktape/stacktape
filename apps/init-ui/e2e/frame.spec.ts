@@ -69,10 +69,11 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
   await page.goto(wizard.url);
   await toReview(page);
   await page.getByRole('button', { name: 'Continue to deploy' }).click();
-  await page.getByRole('button', { name: 'I already saved these in AWS' }).click();
-  const migration = page.locator('label.stp-ui-radio', { hasText: /I run it myself/ });
   await expect(page.locator('#deploy-aws')).toHaveClass(/\bis-ready\b/, { timeout: 10_000 });
-  if ((await migration.count()) > 0) await migration.click();
+  for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
+    // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
+    if ((await field.inputValue()) === '') await field.fill('some-value');
+  }
   await page
     .getByRole('button', { name: /^Deploy to / })
     .first()

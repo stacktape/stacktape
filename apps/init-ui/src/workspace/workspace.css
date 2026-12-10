@@ -119,8 +119,9 @@
     min-width: 0;
   }
 
-  /* A button without a box ends where its text does. */
+  /* A button without a box ends where its text does, and is not cut to the room that takes away. */
   .ws-head-actions > .stp-ui-button--plain {
+    max-width: none;
     margin-right: -4px;
   }
 
@@ -1739,6 +1740,10 @@
     /* Three names on a phone: each takes its own width, not a third. */
     .ws-switch .stp-ui-tab {
       flex: 1 1 auto;
+    }
+
+    .ws-switch .stp-ui-tab {
+      flex: 1 1 0;
     }
 
     .ws-left,
