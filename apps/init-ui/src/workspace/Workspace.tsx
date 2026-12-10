@@ -606,7 +606,8 @@ export function Workspace({
       ? undefined
       : fileCountLabel(listing.files.length, listing.truncated);
   const chips = phase === 'scan' ? [] : allChips(plan.current).slice(0, chipCount(plan.current, step));
-  const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', state.existingConfig !== undefined);
+  const hasExisting = state.existingConfig !== undefined;
+  const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
   const brokenLine = draft.problems[0]?.line;
   // Pressed while the file is being checked, Continue waits for the answer.
@@ -647,6 +648,11 @@ export function Workspace({
     </button>
   ) : (
     `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`
+  );
+  // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
+  // project already has, which of the two is written comes first on the page.
+  const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
+    <p className="ws-save-note">{barNote}</p>
   );
   const showFile = !stacked || phase !== 'review' || !showsPicture;
   const showLeft = !stacked || phase !== 'review' || showsPicture;
@@ -742,7 +748,8 @@ export function Workspace({
               { value: 'architecture' as const, label: 'Architecture' },
               {
                 value: 'file' as const,
-                label: filename.replace('.generated', ''),
+                // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
+                label: hasExisting ? 'Config file' : filename,
                 ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
               },
               { value: 'template' as const, label: 'CloudFormation' }
@@ -751,6 +758,7 @@ export function Workspace({
             width="fill"
           />
         )}
+        {hasExisting && saveNote}
 
         <div className="ws-left" hidden={!showLeft}>
           {(phase !== 'review' || leaving) && (
@@ -844,6 +852,7 @@ export function Workspace({
             draft={draft}
             filename={filename}
             hasOuterTabs={stacked}
+            isDeployed={state.deployment?.status === 'succeeded'}
             isLocked={isLocked}
             isTouch={isTouch}
             jump={jump}
@@ -877,10 +886,7 @@ export function Workspace({
             }
           />
         </section>
-        {/* A phone's bar has room for the price and the button only: what the click does is said above it. */}
-        {phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
-          <p className="ws-save-note">{barNote}</p>
-        )}
+        {!hasExisting && saveNote}
       </div>
 
       {stacked && actions !== null && (

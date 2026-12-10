@@ -1106,7 +1106,7 @@
   .monaco-editor .monaco-hover .hover-contents :is(p, ul, h1, h2, h3, h4, h5, h6) {
     margin: 0 0 8px !important;
     font-size: inherit;
-    line-height: 20px;
+    line-height: 20px !important;
   }
 
   .monaco-editor .monaco-hover .hover-contents ul {
@@ -1130,7 +1130,21 @@
   }
 
   .monaco-editor .monaco-hover .hover-copy-button {
-    display: none;
+    display: none !important;
+  }
+
+  /* A touch screen's docs card leaves most of the code in view, and fades out where it can be scrolled on. */
+  @media (hover: none) {
+    .monaco-editor .monaco-hover,
+    .monaco-editor .monaco-hover :is(.monaco-scrollable-element, .monaco-hover-content) {
+      max-height: 168px !important;
+    }
+
+    .monaco-editor .monaco-hover .monaco-hover-content {
+      mask-image: linear-gradient(to bottom, #000 calc(100% - var(--stp-ui-select-list-fade)), transparent);
+      animation: stp-ui-select-list-fade linear both;
+      animation-timeline: scroll(self block);
+    }
   }
 
   /* ── Marks, facts and quiet lines ──────────────────────────────────────────────────────────── */
