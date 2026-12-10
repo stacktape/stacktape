@@ -74,7 +74,7 @@ class ApplicationManager {
 
   /**
    * For a command that people normally leave with Ctrl+C: prints its own last words in place of "Received SIGINT.
-   * Exiting.", and says whether the command had done its work, which then counts as stopping on purpose.
+   * Exiting." and the interruption's result line, and says whether the command had done its work, which then counts as stopping on purpose.
    */
   setInterruptionEnding = (ending: () => { finished: boolean }) => {
     this.interruptionEnding = ending;
@@ -217,7 +217,8 @@ class ApplicationManager {
       tuiManager.forceRestoreTerminal();
     }
 
-    tuiManager.emitJsonlResult(this.interruptionResult());
+    // A command with its own last words has said how it ended; only a program still needs the result.
+    if (!ending || tuiManager.writesJsonl) tuiManager.emitJsonlResult(this.interruptionResult());
 
     if (globalStateManager.command === 'dev') {
       // Drain stdout before exiting so cleanup messages are fully flushed
