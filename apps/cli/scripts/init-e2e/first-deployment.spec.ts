@@ -45,7 +45,8 @@ afterEach(async () => {
       failures.map((failure) => failure.reason),
       'Cleanup failed.'
     );
-});
+  // A test can have eight sandboxes to remove, through Docker.
+}, 30_000);
 
 const sandboxFor = async (...args: Parameters<typeof createInitSandbox>) => {
   const sandbox = await createInitSandbox(...args);
