@@ -119,19 +119,27 @@ export const guardrailScope = (guardrail: GuardrailDefinition): GuardrailScope =
   ('scope' in guardrail && guardrail.scope) || 'EVERY_STAGE';
 
 /**
- * Whether a guardrail that stops only production stages stops this one. A config that declares its stage
- * `non-production` does not lift it: guardrails bind the people who write that config.
+ * Whether a guardrail that stops only production stages stops this one. The Console and the CLI both decide with this.
+ *
+ * A config that says `production` decides it, whether that is the config at hand or the one the stage last deployed:
+ * a rollback or a delete without a config, or a deploy of a config that stopped saying so, is still held to it. Then
+ * the type chosen in the Console decides, then the stage's name. A config that says `non-production` does not lift a
+ * guardrail: guardrails bind the people who write that config.
  */
 export const isProductionForGuardrails = ({
   stageName,
   configStageType,
+  deployedStageType,
   consoleStageType
 }: {
   stageName: string;
   configStageType?: StageType | null;
+  /** What the config of the stage's last successful deploy said, as the Console recorded it. */
+  deployedStageType?: StageType | null;
   consoleStageType?: StageType | null;
 }): boolean =>
   configStageType === 'production' ||
+  deployedStageType === 'production' ||
   (consoleStageType ? consoleStageType === 'production' : isProductionStageName(stageName));
 
 /**

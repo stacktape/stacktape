@@ -506,6 +506,12 @@ test('a stage named constructor reads no Console stage type from the prototype',
   }
   expect(lookup({ constructor: 'production' }, 'constructor')).toBe('production');
   expect(lookup({ main: 'not-a-type' }, 'main')).toBeUndefined();
+  // What the last deploy declared is kept apart from what was chosen in the Console.
+  const { deployedStageTypeOf } = await import('./console-stage-type');
+  const api = { name: 'api', consoleStageTypes: {}, deployedStageTypes: { main: 'production' } };
+  expect(consoleStageTypeOf({ projects: [api], projectName: 'api', stage: 'main' })).toBeUndefined();
+  expect(deployedStageTypeOf({ projects: [api], projectName: 'api', stage: 'main' })).toBe('production');
+  expect(deployedStageTypeOf({ projects: [api], projectName: 'api', stage: 'constructor' })).toBeUndefined();
   // With no type, a `constructor` stage's name says neither, so its database is protected.
   expect(resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'constructor' })).toBe(true);
 });

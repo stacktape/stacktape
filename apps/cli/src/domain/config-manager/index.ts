@@ -193,6 +193,8 @@ export class ConfigManager {
   #helperLambdaDetails: HelperLambdaDetails | undefined;
   #securityScanning: SecurityScanningContext = {};
   #consoleStageType: ConfigManagerInitContext['consoleStageType'];
+  /** What the Console knows of the stage, for the guardrails that stop production stages only. */
+  #consoleStageTypes: Pick<ConfigManagerInitContext, 'consoleStageType' | 'deployedStageType'> = {};
   #consoleConnected = true;
   #previewDefaults: PreviewDefaults | undefined;
   #sleepOffForProduction: SleepOffForProduction | undefined;
@@ -280,6 +282,10 @@ export class ConfigManager {
     candidate.#cliRemoteResourceNames = [...(context.resolver.builtInDirectives.cliArgs.remoteResources ?? [])];
     candidate.#securityScanning = context.securityScanning ?? {};
     candidate.#consoleStageType = context.consoleStageType;
+    candidate.#consoleStageTypes = {
+      consoleStageType: context.consoleStageType,
+      deployedStageType: context.deployedStageType
+    };
     candidate.#consoleConnected = context.consoleConnected ?? true;
     // Reuse what discovery loaded rather than loading the configuration again, so a TypeScript config and its
     // transform side channel are produced by exactly one execution of the user's module.
@@ -365,6 +371,7 @@ export class ConfigManager {
     this.#stackContext = candidate.#stackContext;
     this.#helperLambdaDetails = candidate.#helperLambdaDetails;
     this.#securityScanning = candidate.#securityScanning;
+    this.#consoleStageTypes = candidate.#consoleStageTypes;
     this.#consoleConnected = candidate.#consoleConnected;
     this.#cliRemoteResourceNames = candidate.#cliRemoteResourceNames;
     this.#previewDefaults = candidate.#previewDefaults;
@@ -403,6 +410,7 @@ export class ConfigManager {
     this.#stackContext = undefined;
     this.#helperLambdaDetails = undefined;
     this.#securityScanning = {};
+    this.#consoleStageTypes = {};
     this.#consoleConnected = true;
     this.#previewDefaults = undefined;
     this.#sleepOffForProduction = undefined;
@@ -497,7 +505,8 @@ export class ConfigManager {
       isProduction: isProductionForGuardrails({
         stageName: this.stackContext.stage,
         configStageType: this.config?.stackConfig?.stageType,
-        consoleStageType: this.consoleStageType
+        deployedStageType: this.#consoleStageTypes.deployedStageType?.(),
+        consoleStageType: this.#consoleStageTypes.consoleStageType?.()
       })
     });
 
