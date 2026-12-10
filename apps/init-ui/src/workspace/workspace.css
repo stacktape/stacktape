@@ -127,30 +127,13 @@
     min-height: 0;
   }
 
-  /* While the file has a problem, what stands beside it is the last file that worked: it steps back and says so. */
-  .ws-left > *,
+  /* While the file has a problem, the price is the last file's that worked: it steps back, as the picture does. */
   .ws-bar-slot .w-bar-price {
     transition: opacity 200ms var(--w-ease);
   }
 
-  .ws-left[data-stale] > :not(.ws-stale),
   .ws-bar-slot[data-stale] .w-bar-price {
-    opacity: 0.45;
-  }
-
-  .ws-stale {
-    position: absolute;
-    top: 14px;
-    left: 14px;
-    z-index: 3;
-    margin: 0;
-    padding: 4px 10px;
-    background: var(--w-text);
-    color: var(--w-page);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 18px;
-    animation: ws-fade-in 200ms var(--w-ease) both;
+    opacity: 0.5;
   }
 
   /* "Fix line 12 to continue", beside the button it holds back. */

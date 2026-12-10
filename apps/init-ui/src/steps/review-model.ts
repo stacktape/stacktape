@@ -61,13 +61,27 @@ const TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
   express: 'Express',
   react: 'React',
   remix: 'Remix',
+  koa: 'Koa',
+  spring: 'Spring',
+  echo: 'Echo',
+  phoenix: 'Phoenix',
+  angular: 'Angular',
+  svelte: 'Svelte',
+  solid: 'Solid',
+  preact: 'Preact',
+  java: 'Java',
+  elixir: 'Elixir',
+  dotnet: '.NET',
+  csharp: '.NET',
+  node: 'Node.js',
   javascript: 'JavaScript',
   typescript: 'TypeScript'
 };
 
 export const technologyOf = (service: { framework?: string; language?: string } | undefined): string | undefined => {
-  const raw = service?.framework ?? service?.language;
-  return raw === undefined || raw === 'unknown' ? undefined : (TECHNOLOGY_LABELS[raw.toLowerCase()] ?? raw);
+  // A framework the scan could not name leaves the language: "Go service" says more than "Web service".
+  const raw = [service?.framework, service?.language].find((value) => value !== undefined && value !== 'unknown');
+  return raw === undefined ? undefined : (TECHNOLOGY_LABELS[raw.toLowerCase()] ?? raw);
 };
 
 const named = (
@@ -87,7 +101,14 @@ const named = (
  */
 export const summarise = (
   state: WizardState,
-  { external: withExternal = true }: { external?: boolean } = {}
+  {
+    external: withExternal = true,
+    resources
+  }: {
+    external?: boolean;
+    /** What the file declares now. A dependency whose resource was taken out of the file is left out of the sentence. */
+    resources?: Readonly<Record<string, { type: string }>>;
+  } = {}
 ): string => {
   const services = state.facts?.services ?? [];
   const dependencies = state.facts?.dependencies ?? [];
@@ -158,7 +179,12 @@ export const summarise = (
   };
   // Composition creates nothing for these kinds (see composeDependency), so the sentence that says
   // what will exist on AWS cannot list them as part of it; they get their own sentence instead.
-  const created = dependencies.filter((entry) => !NOT_CREATED_KINDS.has(entry.kind));
+  const declared = resources === undefined ? undefined : new Set(Object.values(resources).map(({ type }) => type));
+  const created = dependencies.filter((entry) => {
+    if (NOT_CREATED_KINDS.has(entry.kind)) return false;
+    const types = DEPENDENCY_RESOURCE_TYPES[entry.kind];
+    return declared === undefined || types === undefined || types.some((type) => declared.has(type));
+  });
   const external = dependencies.filter((entry) => NOT_CREATED_KINDS.has(entry.kind));
   const phrase = (entries: typeof dependencies) => entries.map((entry) => DEPENDENCY_PHRASES[entry.kind] ?? entry.kind);
   const list = created.length === 0 ? '' : `, using ${plainList(phrase(created))}`;
@@ -168,6 +194,24 @@ export const summarise = (
       : ` It also needs ${plainList(phrase(external))}, which Stacktape does not create.`;
 
   return `${opening}${list}.${elsewhere}`;
+};
+
+/** The resource types a dependency of each kind becomes in the file. Kinds not listed are always named. */
+const DEPENDENCY_RESOURCE_TYPES: Readonly<Record<string, readonly string[]>> = {
+  postgres: ['relational-database'],
+  mysql: ['relational-database'],
+  mssql: ['relational-database'],
+  mongodb: ['mongo-db-atlas-cluster'],
+  redis: ['redis', 'redis-cluster', 'upstash-redis'],
+  'object-storage': ['bucket'],
+  dynamodb: ['dynamo-db-table'],
+  queue: ['sqs-queue'],
+  search: ['open-search-domain'],
+  sqlite: ['efs-filesystem'],
+  topic: ['sns-topic'],
+  'event-bus': ['event-bus'],
+  'state-machine': ['state-machine'],
+  'user-pool': ['user-auth-pool']
 };
 
 /** Dependency kinds `composeDependency` answers with `unsupported`. */
@@ -202,8 +246,9 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
   'remix-web': 'Remix app',
   'solid-start-web': 'SolidStart app',
   'hosting-bucket': 'Static site',
-  bucket: 'File storage',
+  bucket: 'Storage bucket',
   'efs-filesystem': 'Persistent disk',
+  redis: 'Redis cache',
   'redis-cluster': 'Redis cache',
   'dynamo-db-table': 'DynamoDB table',
   'sqs-queue': 'Queue',
@@ -216,8 +261,15 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
   'user-auth-pool': 'User sign-in',
   'open-search-domain': 'Search',
   'mongo-db-atlas-cluster': 'MongoDB database',
-  'upstash-redis': 'Redis cache'
+  'upstash-redis': 'Redis cache',
+  'network-load-balancer': 'Load balancer',
+  'web-app-firewall': 'Firewall',
+  'tanstack-web': 'TanStack Start app'
 };
+
+/** Whether Stacktape has a resource of this type. A type it does not know is a typing mistake in the file. */
+export const isKnownResourceType = (type: string): boolean =>
+  type === 'relational-database' || TYPE_NAMES[type] !== undefined || AWS_SERVICES[type] !== undefined;
 
 /** A resource as a person would name it: "Postgres database", "Next.js app", "Web service (FastAPI)". */
 export const plainResourceName = (
@@ -240,7 +292,8 @@ const SITE_FRAMEWORKS: Readonly<Record<string, string>> = {
   'sveltekit-web': 'SvelteKit',
   'astro-web': 'Astro',
   'remix-web': 'Remix',
-  'solid-start-web': 'SolidStart'
+  'solid-start-web': 'SolidStart',
+  'tanstack-web': 'TanStack Start'
 };
 
 /**
@@ -337,8 +390,22 @@ export const awsServiceOf = (resource: { type: string; properties: Record<string
   return AWS_SERVICES[resource.type];
 };
 
+/** How a database can be reached, as its row, its diagram badge and the Deploy summary say it. */
+export type Exposure = 'public' | 'private';
+
+/** A data store with a public address, or one only the private network reaches. Undefined for anything else. */
+export const exposureOf = (resource: { type: string; properties?: Record<string, unknown> }): Exposure | undefined => {
+  if (resource.type !== 'relational-database') return undefined;
+  const mode = (resource.properties?.accessibility as { accessibilityMode?: unknown } | undefined)?.accessibilityMode;
+  return mode === 'vpc' || mode === 'scoping-workloads-in-vpc' ? 'private' : 'public';
+};
+
+/** One explanation of a public database, for its row and its badge on the diagram. */
+export const PUBLIC_DATABASE_ABOUT =
+  'This database has a public address. Only the generated password, over TLS, gets in. "Reachable from" in its settings moves it to a private network.';
+
 /**
- * A resource's size in a few words, from its settings' current values: "db.t4g.micro · 20 GB", "0.5 vCPU · 1 GB ×2",
+ * A resource's size in a few words, from its settings' current values: "t4g.micro · 20 GB", "0.5 vCPU · 1 GB ×2",
  * "1024 MB". What a cost row says the money buys.
  */
 export const sizeSummary = (
@@ -359,7 +426,8 @@ export const sizeSummary = (
   const parts = [
     size?.id === 'size' && sizeOption !== undefined
       ? `${sizeOption.label} · ${sizeOption.detail?.replace(' memory', '') ?? ''}`
-      : sizeOption?.label,
+      : // "db.t4g.micro" and "cache.t4g.micro" say their kind twice beside the resource's name.
+        sizeOption?.label.replace(/^(?:db|cache)\./, ''),
     labelOf('storage'),
     byId.get('multiAz')?.value === true ? 'standby' : undefined,
     typeof byId.get('minInstances')?.value === 'number' && (byId.get('minInstances')!.value as number) > 1
@@ -367,4 +435,25 @@ export const sizeSummary = (
       : undefined
   ].filter((part): part is string => part !== undefined && part !== '');
   return parts.length === 0 ? undefined : parts.join(' · ');
+};
+
+/**
+ * The line under a resource's name, the same kind of fact on every row and every screen: what the money buys (its
+ * size), or the AWS service it is when it has no size; for a database, whether it has a public address; for the
+ * access server, what it is there for.
+ */
+export const resourceFacts = (
+  resource: { type: string; properties?: Record<string, unknown> },
+  settings: Parameters<typeof sizeSummary>[0]
+): string => {
+  const whole = { type: resource.type, properties: resource.properties ?? {} };
+  if (!isKnownResourceType(resource.type)) return 'Not a Stacktape resource type';
+  const size = sizeSummary(settings);
+  const exposure = exposureOf(whole);
+  const parts = [
+    resource.type === 'bastion' ? 'Reaches the private database' : undefined,
+    size ?? awsServiceOf(whole),
+    exposure === undefined ? undefined : exposure === 'public' ? 'public address' : 'private'
+  ].filter((part): part is string => part !== undefined);
+  return parts.join(' · ');
 };

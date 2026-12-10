@@ -225,6 +225,7 @@ export function IsometricDiagram({
   focusDimming,
   framePadding,
   maxFitScale,
+  scrollGesture,
   resourceTypeLabels,
   resourceTitles,
   bastionTunnels = false,
@@ -404,6 +405,7 @@ export function IsometricDiagram({
       focusDimming={focusDimming}
       framePadding={framePadding}
       maxFitScale={maxFitScale}
+      scrollGesture={scrollGesture}
       onToggleGroup={toggleGroup}
       toolbar={
         choices.length > 0 ? (

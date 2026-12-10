@@ -663,8 +663,8 @@ export function Workspace({
           ) : (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false })}>
-                {summarise(state, { external: false })}
+              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
+                {summarise(state, { external: false, resources })}
               </p>
               <p className="ws-head-side ws-receipt">{receipt}</p>
             </>
@@ -694,8 +694,7 @@ export function Workspace({
           />
         )}
 
-        <div className="ws-left" data-stale={isBlocked ? 'true' : undefined} hidden={!showLeft}>
-          {isBlocked && <p className="ws-stale">Out of date</p>}
+        <div className="ws-left" hidden={!showLeft}>
           {(phase !== 'review' || leaving) && (
             <div className="ws-scan" data-leaving={phase === 'review' ? 'true' : undefined}>
               {stacked && phase === 'reveal' && focusedStory !== undefined ? (
@@ -762,7 +761,6 @@ export function Workspace({
           {phase === 'review' && (
             <ReviewPane
               busy={busy}
-              isBroken={isBlocked}
               isLocked={isLocked}
               onDecision={(id, value) => {
                 draft.flush();
@@ -777,6 +775,7 @@ export function Workspace({
                 onSetting(change);
               }}
               onSelect={select}
+              outdated={isBlocked}
               progress={nodeProgress}
               resources={resources}
               selected={selected}
