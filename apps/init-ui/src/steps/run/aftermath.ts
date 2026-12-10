@@ -1,3 +1,4 @@
+import { resourcesOf } from '../../config-resources';
 import type { DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { isRollingBack } from './run-state';
@@ -7,8 +8,8 @@ type Deployment = NonNullable<WizardState['deployment']>;
 /**
  * What a deploy that stopped leaves on AWS.
  *
- * - `nothing`: it stopped before AWS changed anything.
- * - `removed`: a first deploy failed, and AWS deletes everything it created.
+ * - `nothing`: it stopped before AWS changed the app; see `preparedText` for what it had prepared by then.
+ * - `removed`: a first deploy failed, and AWS deletes the app it was creating; see `preparedText` for the rest.
  * - `restored`: an update failed, and AWS puts the version from before back.
  * - `kept`: the failed attempt's resources stay for the next one.
  * - `live`: the new version is deployed; a step after it failed.
@@ -39,6 +40,21 @@ export const aftermathOf = (deployment: Deployment, model: DeployModel, update: 
   if (hasStarted(model, 'POST_DEPLOY')) return 'live';
   if (isRollingBack(model) || code === 'STACK_ERROR') return update ? 'restored' : 'removed';
   return 'unknown';
+};
+
+/**
+ * What a deploy prepares on AWS before the app, outside its stack: the secrets (the database passwords it makes
+ * included) and a place for the build. A rollback keeps the secrets, and the CLI's own cleanup of the build files can
+ * fall short, so neither is ever said to be gone. The terminal says the same when `stacktape init` ends.
+ */
+export const preparedText = (state: WizardState, model: DeployModel): string | undefined => {
+  const prepared = [
+    ...(JSON.stringify(resourcesOf(state)).includes('$Secret(') ? ['secrets ($0.40/month each)'] : []),
+    ...(hasStarted(model, 'BUILD_AND_PACKAGE') ? ['build files'] : [])
+  ].join(' and ');
+  return prepared === ''
+    ? undefined
+    : `${prepared.charAt(0).toUpperCase()}${prepared.slice(1)} prepared on AWS may remain.`;
 };
 
 /**

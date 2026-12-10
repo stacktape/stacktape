@@ -7,7 +7,7 @@ import { cli, stackCommand } from '../../deploy-commands';
 import { clock, type DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { scanActivity } from '../../workspace/scan-activity';
-import { cloudFormationUrl, reachedAws } from './aftermath';
+import { aftermathOf, cloudFormationUrl, preparedText, reachedAws, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import { StatusMark, type RunContext } from './DeploySteps';
 import { failedPartOf, failureReason } from './failure';
@@ -49,6 +49,7 @@ export function DeployPanel({
   );
   const isLate = elapsed !== undefined && elapsed > usual.overMinutes * 60_000;
   const fix = deployment.repairs?.findLast((repair) => repair.applied);
+  const aftermath = aftermathOf(deployment, model, update);
   const operation = activeOperation({ model, resources, statuses, services, update });
 
   return (
@@ -60,15 +61,13 @@ export function DeployPanel({
         {isStopped ? (
           <>
             <p className="w-run-op">
-              {reachedAws(model)
-                ? 'The deploy is still running on AWS'
-                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}. ${
-                    (state.secrets?.set.length ?? 0) > 0
-                      ? 'Your secrets are saved; nothing else changed on AWS.'
-                      : 'Nothing changed on AWS.'
-                  }`}
+              {aftermath === 'nothing'
+                ? `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}`
+                : aftermath === 'live'
+                  ? 'Your app is deployed, but a later step was stopped'
+                  : 'Stopped watching the deploy'}
             </p>
-            <StoppedDeploy model={model} state={state} update={update} />
+            <StoppedDeploy aftermath={aftermath} model={model} state={state} update={update} />
           </>
         ) : repairing ? (
           <RepairSteps model={model} state={state} />
@@ -203,34 +202,51 @@ function RepairSteps({ state, model }: { state: WizardState; model: DeployModel 
 
 /**
  * `stacktape init` ended while its deploy ran. Before CloudFormation started that ends the deploy; after it, AWS goes
- * on by itself, and the page can only say where to look and what to run.
+ * on by itself, finishing or undoing it, and the page can only say where to look and what to run.
  */
-function StoppedDeploy({ state, model, update }: { state: WizardState; model: DeployModel; update: boolean }) {
+function StoppedDeploy({
+  state,
+  model,
+  aftermath,
+  update
+}: {
+  state: WizardState;
+  model: DeployModel;
+  aftermath: Aftermath;
+  update: boolean;
+}) {
   const target = stackTarget(state);
-  const onAws = reachedAws(model);
+  const onAws = aftermath !== 'nothing';
   return (
     <>
       <p className="r-stopped-text">
-        {onAws ? (
+        {aftermath === 'live' ? (
+          'Your app is running on AWS and being billed.'
+        ) : onAws ? (
           <>
-            AWS is still {update ? 'updating' : 'creating'} <span className="w-code">{stackNameOf(state)}</span> on its
-            own. Anything it creates is billed, and this page can't show its progress.
+            AWS may still be deploying or rolling back <span className="w-code">{stackNameOf(state)}</span>, and bills
+            what it created. This page can't show its progress.
           </>
-        ) : update ? (
-          `${target.stage} runs the version from before.`
         ) : (
-          "AWS hadn't started creating your app."
+          <>
+            {update ? `${target.stage} still runs the version from before.` : "AWS hadn't started creating your app."}{' '}
+            {preparedText(state, model)}
+          </>
         )}
       </p>
       {onAws && (
         <div className="r-stopped-link">
-          <StackLink state={state}>Watch it in the AWS console</StackLink>
+          <StackLink state={state}>
+            {aftermath === 'live' ? 'View stack in AWS console' : 'Watch it in the AWS console'}
+          </StackLink>
         </div>
       )}
       <LabelledCommand
         command={stackCommand('deploy', target)}
         copyLabel="Copy deploy command"
-        label={onAws ? 'When AWS is done, finish the deploy:' : 'Deploy again from your project folder:'}
+        label={
+          onAws && aftermath !== 'live' ? 'When AWS is done, deploy again:' : 'Deploy again from your project folder:'
+        }
       />
       {onAws && !update && (
         <LabelledCommand

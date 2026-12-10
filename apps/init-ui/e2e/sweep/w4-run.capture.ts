@@ -392,7 +392,7 @@ flow(
     await page.getByText('Linting and checking validity').first().waitFor({ timeout: 20_000 });
     await shoot({
       title: 'Terminal stopped while building',
-      note: 'They pressed Ctrl+C in the terminal while the app was being built, before anything was sent to AWS.',
+      note: 'They pressed Ctrl+C in the terminal while the app was being built, before AWS had started on it.',
       reach: async () => {
         await wizard.stop();
         await page.getByRole('heading', { name: 'stacktape init was stopped' }).waitFor({ timeout: 20_000 });
@@ -518,7 +518,7 @@ flow('failed update', { ...NEW_CUSTOMER, deploy: 'fail', target: 'updateable' },
 for (const [title, note, scenario] of [
   [
     'Build failed',
-    'The first deploy stopped while building the app, because of a type error in their code. Nothing was created on AWS.',
+    'The first deploy stopped while building the app, because of a type error in their code. AWS had not started creating the app.',
     {
       failsWhileBuilding: true,
       deployError:
@@ -527,7 +527,7 @@ for (const [title, note, scenario] of [
   ],
   [
     'Docker not running',
-    'The first deploy stopped while building, because Docker is not running on their machine. Nothing was created on AWS.',
+    'The first deploy stopped while building, because Docker is not running on their machine. AWS had not started creating the app.',
     {
       project: 'go-clean-template',
       failsWhileBuilding: true,
@@ -918,7 +918,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
     title: 'Live, everything set up',
     note: 'They connected the Console, added Stacktape to Claude Code and added the GitHub pipeline.',
     reach: async () => {
-      await page.getByText(/and push it to the default branch/).waitFor();
+      await page.getByText(/^Commit .* and push it to /).waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -1086,9 +1086,9 @@ for (const [host, name] of [
       viewportOnly: true,
       reach: async () => {
         await add.click();
-        await page.getByText(/and push it to the default branch/).waitFor();
+        await page.getByText(/^Commit .* and push it to /).waitFor();
         await page
-          .getByText(/and push it to the default branch/)
+          .getByText(/^Commit .* and push it to /)
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       }
     });

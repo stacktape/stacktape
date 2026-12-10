@@ -11,7 +11,7 @@ import { scriptCommand, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
 import type { PriceEstimate, WizardState } from '../../session';
 import { estimateOf } from '../review-costs';
-import { aftermathOf, wasInterrupted, type Aftermath } from './aftermath';
+import { aftermathOf, preparedText, wasInterrupted, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import {
   changeExcerpt,
@@ -71,26 +71,17 @@ const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Afte
 };
 
 /** What the failed deploy leaves on AWS, and whether that costs anything. */
-const aftermathText = (
-  aftermath: Aftermath,
-  deployment: Deployment,
-  update: boolean,
-  /** Nothing of this stage costs anything: it is a first deploy and no secret was saved for it. */
-  billsNothing: boolean
-): string => {
-  const { stage } = deployment;
+const aftermathText = (aftermath: Aftermath, state: WizardState, model: DeployModel, update: boolean): string => {
+  const { stage } = state.deployment!;
+  const prepared = preparedText(state, model);
+  const withPrepared = (text: string) => (prepared === undefined ? text : `${text} ${prepared}`);
   switch (aftermath) {
     case 'nothing':
-      if (wasInterrupted(deployment)) {
-        return `AWS hadn't started creating your app.${billsNothing ? ' Nothing is billed.' : ''}`;
-      }
-      return update
-        ? `Nothing changed on AWS. ${stage} still runs the version from before.`
-        : 'Nothing was created on AWS, so there is nothing to pay for.';
+      return withPrepared(
+        update ? `${stage} still runs the version from before.` : "AWS hadn't started creating your app."
+      );
     case 'removed':
-      return `AWS is deleting everything this deploy created. ${
-        billsNothing ? 'Nothing will stay running or billed.' : 'Only your saved secrets stay, at $0.40/month each.'
-      }`;
+      return withPrepared('AWS is deleting what this deploy created.');
     case 'restored':
       return `AWS is restoring ${stage} to the previous version. Your app keeps running.`;
     case 'kept':
@@ -98,7 +89,7 @@ const aftermathText = (
     case 'live':
       return 'Your app is running on AWS and being billed. Only the step after deploy needs to run again.';
     case 'unknown':
-      return 'AWS may still be running the deploy, and anything it creates is billed. Check the stack before you deploy again.';
+      return 'AWS may still be deploying or rolling back, and bills what it created. Check the stack before you deploy again.';
   }
 };
 
@@ -180,7 +171,7 @@ export function DeployFailedStep({
           )}
         </h1>
         <p className="w-lede">
-          {aftermathText(aftermath, deployment, update, !update && (state.secrets?.set.length ?? 0) === 0)}
+          {aftermathText(aftermath, state, model, update)}
           {aftermath === 'restored' && migrates ? ' Database changes from your migrations stay.' : ''}
         </p>
         {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
@@ -190,7 +181,8 @@ export function DeployFailedStep({
             {spokenDuration(ran - started)}
           </p>
         )}
-        {aftermath === 'unknown' && (
+        {/* Once init has ended, nothing here says when AWS is done, or that it could not delete something. */}
+        {(aftermath === 'unknown' || (isStopped && (aftermath === 'removed' || aftermath === 'restored'))) && (
           <div className="r-stopped-link">
             <StackLink state={state}>Open the stack in the AWS console</StackLink>
           </div>
