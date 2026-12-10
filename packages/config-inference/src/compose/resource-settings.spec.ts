@@ -27,7 +27,7 @@ const RESOURCES: Record<string, { type: string; properties: Record<string, unkno
       automatedBackupRetentionDays: 7,
       alarms: [
         {
-          description: 'Database has less than 2 GiB of free storage',
+          description: 'Database has less than 2 GB of free storage',
           trigger: { type: 'database-free-storage', properties: { thresholdMB: 2048 } },
           evaluation: { period: 300, evaluationPeriods: 3, breachedPeriods: 2 },
           includeInHistory: true

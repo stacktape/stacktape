@@ -254,7 +254,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
 
   // What people open first, then where the data lives; never by price.
   const rows = page.getByRole('list', { name: 'Resources' });
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
   // The estimate is what the rows add up to, the stored secrets among them.
   await expect(rows).toContainText(/\d+ secrets?/);
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
@@ -284,7 +284,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
   await expect(rows.getByRole('button', { name: /Postgres database/ })).toBeFocused();
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
 });
 
 test('stacktape.yml is editable with schema help, settings write into hand edits, and reset brings the generated file back', async ({
