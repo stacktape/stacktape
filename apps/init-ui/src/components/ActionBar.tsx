@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { WizardState } from '../session';
+import { estimateOf } from '../steps/review-costs';
 import { splitMonthly } from '../steps/review-model';
 import { AnimatedPrice } from './AnimatedPrice';
 import { InfoTip } from './InfoTip';
@@ -110,17 +111,25 @@ export function MonthlyPrice({
   if (price === undefined) {
     return <BarPrice amount={undefined} pending={state.composition?.priceUnavailable !== true} />;
   }
-  const { amount, usage } = splitMonthly(price.monthly);
+  // The same statement as Review's cost card: the rows added up, the stored secrets among them, and "From" when a
+  // resource in the file has no price.
+  const estimate = estimateOf(state);
+  if (estimate === undefined) {
+    const { amount, usage } = splitMonthly(price.monthly);
+    return <BarPrice amount={amount ?? price.monthly} suffix={amount === undefined ? undefined : suffix(usage)} />;
+  }
   return (
     <BarPrice
-      amount={amount ?? price.monthly}
+      amount={estimate.totalText}
       help={
         <>
-          AWS list prices in {price.region}, for what runs all month.
-          {usage ? ' Traffic, requests and storage are billed on top, by use.' : ''}
+          AWS list prices in {estimate.region}, for what runs all month
+          {estimate.secrets === undefined ? '' : `, with ${estimate.secrets.count} stored secrets`}.
+          {estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
+          {estimate.unpriced.length > 0 ? ` Without ${estimate.unpriced.join(', ')}, which has no price.` : ''}
         </>
       }
-      suffix={amount === undefined ? undefined : suffix(usage)}
+      suffix={suffix(estimate.usage)}
     />
   );
 }
