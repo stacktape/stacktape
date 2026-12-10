@@ -4,7 +4,7 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
-import { DeploySummary } from '../components/DeploySummary';
+import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
@@ -980,7 +980,13 @@ export function DeployStep({
             )}
           </span>
         }
-        price={<MonthlyPrice more="AWS starts billing once you deploy. One command removes the stack." state={state} />}
+        price={
+          <MonthlyPrice
+            missing={NO_PRICE_HELP}
+            more="AWS starts billing once you deploy. One command removes the stack."
+            state={state}
+          />
+        }
       >
         {deployButton('w-big')}
       </ActionBar>

@@ -816,6 +816,17 @@
     line-height: 16px;
   }
 
+  /* A migration command can be long: it stays one line, whole in its title. */
+  .w-summary-part-command {
+    overflow: hidden;
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .w-summary-part-price {
     color: var(--w-text);
     font-size: 13px;
@@ -900,6 +911,7 @@
   }
 
   .w-summary-foot .w-info,
+  .w-summary-pending .w-info,
   .w-bar.is-deploy .w-bar-note .w-info {
     margin-left: 5px;
   }
