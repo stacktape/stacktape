@@ -96,6 +96,12 @@ export const errorLines = (message: string): string[] =>
     .map((line) => line.trimEnd())
     .filter((line) => line.trim() !== '' && !/^\s*\d+\.(\s+\S+)?$/.test(line));
 
+/** The part of the app the error names: "1. app", or "Resource AppService (part of app): …". */
+export const failedPartOf = (message: string, resources: ConfigResources): string | undefined =>
+  [/^\s*\d+\.\s+(\S+)/m, /\((?:part of|in) ([^)\s]+)\)/]
+    .map((pattern) => pattern.exec(message)?.[1])
+    .find((name) => name !== undefined && Object.hasOwn(resources, name));
+
 /** What the shared explanations say about it, and the failures that only happen on the machine running the wizard. */
 export const explainDeployFailure = (message: string): FailureExplanation[] =>
   /cannot connect to the docker daemon|is the docker daemon running/i.test(message)

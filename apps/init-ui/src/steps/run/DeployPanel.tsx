@@ -6,10 +6,10 @@ import { resourcesOf } from '../../config-resources';
 import { cli, stackCommand } from '../../deploy-commands';
 import { clock, type DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
-import { reachedAws } from './aftermath';
+import { cloudFormationUrl, reachedAws } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import { StatusMark, type RunContext } from './DeploySteps';
-import { failureReason } from './failure';
+import { failedPartOf, failureReason } from './failure';
 import { activeOperation, deployPercent, isRollingBack, usualTime, type PartStatus } from './run-state';
 import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackNameOf, stackTarget, StackLink } from './target';
 
@@ -85,8 +85,19 @@ export function DeployPanel({
               <p aria-live="polite" className="w-run-op" title={operation.title}>
                 {operation.title}
               </p>
-              <p className="w-run-op-detail" title={operation.detail}>
-                {operation.detail}
+              <p className="w-run-op-detail" title={isLate ? undefined : operation.detail}>
+                {isLate && reachedAws(model) ? (
+                  <a
+                    className="wizard-link"
+                    href={cloudFormationUrl(stackNameOf(state), deployment.region)}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    See what it is doing in the AWS console
+                  </a>
+                ) : (
+                  operation.detail
+                )}
               </p>
             </div>
             <p className={`w-run-time${isLate && !rollingBack ? ' is-late' : ''}`}>
@@ -109,6 +120,7 @@ export function DeployPanel({
       <DeployActivity
         context={context}
         failed={repairing}
+        failedPart={failedPartOf(deployment.outcome?.message ?? '', resources)}
         initialView={repairing ? 'log' : 'steps'}
         key={repairing ? 'repairing' : 'deploying'}
         live={!isStopped && !repairing}

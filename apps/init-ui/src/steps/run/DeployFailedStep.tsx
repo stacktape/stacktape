@@ -16,6 +16,7 @@ import {
   configExcerpt,
   errorLines,
   explainDeployFailure,
+  failedPartOf,
   failureStory,
   fixPrompt,
   writtenConfig,
@@ -129,7 +130,7 @@ export function DeployFailedStep({
     state.deployTarget?.status === 'blocked' && (state.deployTarget.stackStatus ?? '').endsWith('IN_PROGRESS');
 
   return (
-    <div className="w-enter">
+    <div className="r-failed w-enter">
       <header className="w-hero">
         <h1 className="w-title">
           {story === undefined ? (
@@ -473,6 +474,7 @@ function FailureDetails({
           className="is-inline"
           context={{ resources, services: state.facts?.services ?? [] }}
           failed
+          failedPart={failedPartOf(message, resources)}
           initialView="log"
           initiallyOpen={['DEPLOY']}
           live={false}

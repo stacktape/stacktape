@@ -27,9 +27,6 @@ export type RunContext = {
 
 const NONE: readonly string[] = [];
 
-/** How many resources a group lists before "Show all". */
-const GROUP_ROWS = 8;
-
 export function StatusMark({ status, size = 'normal' }: { status: StepStatus | 'removed'; size?: 'normal' | 'small' }) {
   const icon = size === 'small' ? 15 : 17;
   return (
@@ -73,6 +70,7 @@ export function DeploySteps({
   context,
   live,
   failed = false,
+  failedPart,
   initiallyOpen = NONE
 }: {
   model: DeployModel;
@@ -80,6 +78,8 @@ export function DeploySteps({
   /** The deploy is running: the open phase follows it and the times tick. */
   live: boolean;
   failed?: boolean;
+  /** The part of the app that failed, when the error says: the others only stopped with it. */
+  failedPart?: string | undefined;
   /** Phases open from the start on a finished deploy. */
   initiallyOpen?: readonly string[];
 }) {
@@ -123,6 +123,7 @@ export function DeploySteps({
                   <DeployPhaseBody
                     context={context}
                     failed={failed}
+                    failedPart={failedPart}
                     live={live}
                     model={model}
                     now={now}
@@ -253,6 +254,7 @@ function DeployPhaseBody({
   context,
   live,
   failed,
+  failedPart,
   now
 }: {
   model: DeployModel;
@@ -260,12 +262,10 @@ function DeployPhaseBody({
   context: RunContext;
   live: boolean;
   failed: boolean;
+  failedPart: string | undefined;
   now: number;
 }) {
-  const names = Object.keys(context.resources);
-  const groups = groupResources(model.resources, names, failed && phase.status === 'failed');
-  const total = model.cloudformation?.total ?? 0;
-  const notStarted = phase.status === 'running' ? Math.max(0, total - model.resources.length) : 0;
+  const groups = groupResources(model.resources, Object.keys(context.resources));
   // CloudFormation's own operation is the groups below; anything else the phase ran (a release command) is a step.
   const otherSteps = phase.steps.filter((step) => !step.key.startsWith('UPDATE_STACK::'));
   return (
@@ -273,20 +273,23 @@ function DeployPhaseBody({
       {groups.length === 0 && phase.status === 'running' && (
         <p className="r-empty">
           <StatusMark size="small" status="running" />
-          Waiting for CloudFormation to report its first resources
+          Waiting for AWS to start the first resources
         </p>
       )}
       {groups.length > 0 && (
         <div className="r-groups">
           {groups.map((group) => (
-            <GroupBlock context={context} group={group} key={group.name || 'shared'} live={live} now={now} />
+            <GroupBlock
+              context={context}
+              group={group}
+              isFailed={failed && group.running > 0 && (failedPart === undefined || failedPart === group.name)}
+              key={group.name || 'shared'}
+              live={live}
+              now={now}
+              onlyPart={groups.length === 1}
+            />
           ))}
         </div>
-      )}
-      {notStarted > 0 && (
-        <p className="r-not-started">
-          {notStarted} more AWS {notStarted === 1 ? 'resource has' : 'resources have'} not started yet
-        </p>
       )}
       {otherSteps.length > 0 && <StepList live={live} model={model} now={now} steps={otherSteps} />}
     </>
@@ -304,55 +307,60 @@ const groupTitle = (group: ResourceGroup, context: RunContext): { title: string;
   };
 };
 
-const statusOf = (resource: DeployResource, failed: boolean): StepStatus | 'removed' =>
+const statusOf = (resource: DeployResource, live: boolean, isFailed: boolean): StepStatus | 'removed' =>
   resource.status === 'in-progress'
-    ? failed
+    ? isFailed
       ? 'failed'
-      : 'running'
+      : live
+        ? 'running'
+        : 'pending'
     : resource.action === 'DELETE'
       ? 'removed'
       : 'done';
 
 const epoch = (iso: string | undefined) => (iso === undefined ? undefined : Date.parse(iso));
 
+/** The resource a part waits for: of those in progress, the one that started first. */
+const slowestOf = (resources: readonly DeployResource[]): DeployResource | undefined =>
+  resources
+    .filter((resource) => resource.status === 'in-progress')
+    .toSorted((left, right) => (left.startedAt ?? '').localeCompare(right.startedAt ?? ''))[0];
+
 /**
- * One part of the app and the AWS resources it is made of. Open while CloudFormation works on it; what is in progress
- * leads, then what finished, newest first.
+ * One part of the app and the AWS resources it is made of. Folded, it is one line with the resource it waits for
+ * under it; opened, every resource in the order AWS started them, so nothing in the list changes places.
  */
 function GroupBlock({
   group,
   context,
   live,
+  isFailed,
+  onlyPart,
   now
 }: {
   group: ResourceGroup;
   context: RunContext;
   live: boolean;
+  /** This part is the one that failed. */
+  isFailed: boolean;
+  /** The only part of the deploy: opened from the start. */
+  onlyPart: boolean;
   now: number;
 }) {
   const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
-  const [showAll, setShowAll] = useState(false);
-  const isOpen = userOpen ?? (live && group.status === 'running');
+  const isOpen = userOpen ?? (onlyPart && !live);
   const { title, icon } = groupTitle(group, context);
-  const failed = group.status === 'failed';
-  const running = group.resources
-    .filter((resource) => resource.status === 'in-progress')
-    .toSorted((left, right) => (left.startedAt ?? '').localeCompare(right.startedAt ?? ''));
-  const finished = group.resources
-    .filter((resource) => resource.status === 'complete')
-    .toSorted((left, right) => (right.endedAt ?? '').localeCompare(left.endedAt ?? ''));
-  const ordered = [...running, ...finished];
-  const shown = showAll ? ordered : ordered.slice(0, GROUP_ROWS);
   const removed = group.resources.every((resource) => resource.action === 'DELETE' && resource.status === 'complete');
-  const count =
-    group.running > 0
-      ? `${group.running} in progress · ${group.done} done`
-      : removed
-        ? `${group.done} removed`
-        : `${group.done} done`;
+  const status = isFailed ? 'failed' : group.running === 0 ? 'done' : live ? 'running' : 'stopped';
+  const count = removed
+    ? `${group.done} removed`
+    : group.running === 0
+      ? `${group.done} done`
+      : `${group.done} of ${group.resources.length} done`;
+  const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
 
   return (
-    <section aria-label={title} className={`r-group is-${group.status}${isOpen ? ' is-open' : ''}`}>
+    <section aria-label={title} className={`r-group is-${status}${isOpen ? ' is-open' : ''}`}>
       <button aria-expanded={isOpen} className="r-group-head" onClick={() => setUserOpen(!isOpen)} type="button">
         <span aria-hidden className="r-group-icon">
           {icon}
@@ -362,38 +370,40 @@ function GroupBlock({
           {group.name !== SHARED_GROUP && <span className="r-group-name">{group.name}</span>}
         </span>
         <span className="r-group-count">{count}</span>
-        <span className="r-time">
-          {timeText(group.startedAt, group.endedAt, live && group.status === 'running', now)}
-        </span>
+        <span className="r-time">{timeText(group.startedAt, group.endedAt, live && group.running > 0, now)}</span>
         <BiChevronRight aria-hidden className="r-chevron" size={18} />
       </button>
+      {waitsFor !== undefined && !isOpen && (
+        <p className="r-group-now">
+          <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
+          <span title={waitsFor.id}>{awsTypeName(waitsFor.type)}</span>
+          <span className="r-time">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
+        </p>
+      )}
       <Expand isOpen={isOpen}>
         <ul aria-label={`AWS resources of ${title}`} className="r-resources">
-          {shown.map((resource) => {
-            const status = statusOf(resource, failed);
-            const started = epoch(resource.startedAt);
+          {group.resources.map((resource) => {
+            const resourceStatus = statusOf(resource, live, isFailed);
             return (
-              <li className={`r-res is-${status}`} key={resource.id} title={awsTypeDescription(resource.type)}>
-                <StatusMark size="small" status={status} />
+              <li className={`r-res is-${resourceStatus}`} key={resource.id} title={awsTypeDescription(resource.type)}>
+                <StatusMark size="small" status={resourceStatus} />
                 <span className="r-res-type">{awsTypeName(resource.type)}</span>
                 <span className="r-res-id" title={resource.id}>
                   {resource.id}
                 </span>
                 <span className="r-time">
-                  {status === 'removed'
+                  {resourceStatus === 'removed'
                     ? 'removed'
-                    : timeText(started, epoch(resource.endedAt), live && status === 'running', now)}
+                    : timeText(
+                        epoch(resource.startedAt),
+                        epoch(resource.endedAt),
+                        live && resource.status === 'in-progress',
+                        now
+                      )}
                 </span>
               </li>
             );
           })}
-          {ordered.length > GROUP_ROWS && (
-            <li className="r-res-more">
-              <button className="w-link w-small" onClick={() => setShowAll(!showAll)} type="button">
-                {showAll ? 'Show fewer' : `Show all ${ordered.length}`}
-              </button>
-            </li>
-          )}
         </ul>
       </Expand>
     </section>

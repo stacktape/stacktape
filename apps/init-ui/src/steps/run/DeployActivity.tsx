@@ -15,6 +15,7 @@ export function DeployActivity({
   context,
   live,
   failed = false,
+  failedPart,
   initialView = 'steps',
   initiallyOpen,
   className
@@ -23,6 +24,8 @@ export function DeployActivity({
   context: RunContext;
   live: boolean;
   failed?: boolean;
+  /** The part of the app that failed, when the error says. */
+  failedPart?: string | undefined;
   initialView?: ActivityView;
   initiallyOpen?: readonly string[];
   className?: string;
@@ -65,6 +68,7 @@ export function DeployActivity({
             <DeploySteps
               context={context}
               failed={failed}
+              failedPart={failedPart}
               live={live}
               model={model}
               {...(initiallyOpen === undefined ? {} : { initiallyOpen })}

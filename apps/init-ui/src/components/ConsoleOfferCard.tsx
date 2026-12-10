@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { BiCheck, BiLinkExternal } from 'react-icons/bi';
+import { BiLinkExternal } from 'react-icons/bi';
 import { TbLayoutDashboard } from 'react-icons/tb';
 import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
@@ -13,6 +13,7 @@ import { FailureExplanationText } from './FailureExplanation';
 import { InfoTip } from './InfoTip';
 import { Row } from './RowList';
 import { SignInPanel, startSignInInNewTab } from './SignInPanel';
+import { groupedAccount } from './TargetFacts';
 
 const icon = <TbLayoutDashboard size={17} />;
 const LABEL = 'Stacktape Console';
@@ -34,8 +35,7 @@ export function ConsoleOfferCard({
   onSignIn,
   onRecheck,
   isRechecking,
-  isLocked,
-  monthly
+  isLocked
 }: {
   state: WizardState;
   stage: string;
@@ -49,41 +49,19 @@ export function ConsoleOfferCard({
   isRechecking: boolean;
   /** `stacktape init` has ended: nothing here can be started. */
   isLocked: boolean;
-  /** The stage's fixed monthly price, to say plainly where it sits against the Free plan's limit. */
-  monthly?: string | undefined;
 }) {
   const offer = state.consoleConnection;
   const [isStarting, setIsStarting] = useState(false);
   const [wasTabBlocked, setWasTabBlocked] = useState(false);
-  if (offer === undefined) return null;
+  // A deploy that ran signed in is in the Console already.
+  if (offer === undefined || offer.status === 'linked') return null;
 
   const identity = state.awsIdentity;
-  const accountId = identity?.available === true ? identity.accountId : undefined;
-  const account = accountId === undefined ? 'on this machine' : <span className="wizard-code">{accountId}</span>;
+  const account =
+    identity?.available === true ? `AWS account ${groupedAccount(identity.accountId)}` : 'the AWS account';
   const organization = state.stacktapeAccount?.organization;
+  const inOrganization = organization === undefined ? '' : ` in ${organizationLabel(organization)}`;
   const signedIn = state.stacktapeAccount?.signedIn === true;
-
-  if (offer.status === 'linked') {
-    return (
-      <Row
-        action={
-          <ButtonLink
-            href={stageUrl}
-            icon={<BiLinkExternal size={14} />}
-            iconPosition="end"
-            rel="noreferrer"
-            target="_blank"
-            variant="secondary"
-          >
-            Open the Console
-          </ButtonLink>
-        }
-        description={`Logs, metrics, alerts and every deploy of ${stage}, already connected.`}
-        icon={icon}
-        title={`Watch ${stage} in the Console`}
-      />
-    );
-  }
 
   if (offer.status === 'dismissed') {
     return (
@@ -98,6 +76,66 @@ export function ConsoleOfferCard({
         label={LABEL}
         title="Stacktape Console"
       />
+    );
+  }
+
+  if (offer.status === 'connected') {
+    return (
+      <Row
+        action={
+          <ButtonLink
+            href={stageUrl}
+            icon={<BiLinkExternal size={14} />}
+            iconPosition="end"
+            rel="noreferrer"
+            target="_blank"
+            variant="secondary"
+          >
+            Open the Console
+          </ButtonLink>
+        }
+        description={`${stage} and the other Stacktape stacks in ${account} are there${inOrganization}. Nothing was redeployed.`}
+        icon={icon}
+        isDone
+        label={LABEL}
+        title="Connected to the Stacktape Console"
+      />
+    );
+  }
+
+  const title = 'See it in the Stacktape Console';
+
+  if (offer.status === 'connecting') {
+    return (
+      <Row
+        action={
+          <span aria-busy className="w-next-busy">
+            <Spinner />
+            Connecting
+          </span>
+        }
+        description={`Connecting ${account}${inOrganization}. Usually a minute or two. Your app is not touched.`}
+        icon={icon}
+        label={LABEL}
+        title={title}
+      />
+    );
+  }
+
+  const signIn = state.signIn;
+  if (offer.status === 'signing-in' && signIn?.step !== 'signed-out') {
+    return (
+      // The sign-in's own Cancel is the way out of it.
+      <Row icon={icon} label={LABEL} title={title}>
+        <SignInPanel
+          isFramed={false}
+          isRechecking={isRechecking}
+          onRecheck={onRecheck}
+          onSignIn={onSignIn}
+          signIn={signIn}
+          wasTabBlockedAtStart={wasTabBlocked}
+        />
+      </Row>
     );
   }
 
@@ -119,113 +157,45 @@ export function ConsoleOfferCard({
     );
   };
 
-  const notNow = (
-    <button className="w-link w-small text-[var(--w-muted)]" onClick={onDismiss} type="button">
-      Not now
-    </button>
-  );
-
-  const title = (
-    <span className="inline-flex items-center gap-1.5">
-      Connect your AWS account to the Stacktape Console
-      <InfoTip about="the Stacktape Console">
-        {signedIn ? '' : 'Signs you in or creates an account first. '}Every Stacktape stack in AWS account{' '}
-        {accountId ?? 'on this machine'} shows up there, not only {stage}. Nothing is redeployed, and you can disconnect
-        it there.
-        {monthly === undefined ? '' : ` This stage is about ${monthly}.`}
-      </InfoTip>
-    </span>
-  );
-  const description = 'Logs, costs and alerts, and your team on it. Free while your AWS spend stays under $200/month.';
-
-  if (offer.status === 'connected') {
-    return (
-      <Row
-        action={
-          <ButtonLink
-            href={stageUrl}
-            icon={<BiLinkExternal size={14} />}
-            iconPosition="end"
-            rel="noreferrer"
-            target="_blank"
-            variant="secondary"
-          >
-            Open {stage} in the Console
-          </ButtonLink>
-        }
-        description={
-          <>
-            {stage} and the other Stacktape stacks in AWS account {account} show up there as they are
-            {organization === undefined ? '' : `, in ${organizationLabel(organization)}`}. Nothing was redeployed.
-          </>
-        }
-        icon={icon}
-        label={LABEL}
-        title={
-          <span className="inline-flex items-center gap-2">
-            <span aria-hidden className="wizard-check-mark">
-              <BiCheck size={14} />
-            </span>
-            Connected to the Stacktape Console
-          </span>
-        }
-      />
-    );
-  }
-
-  if (offer.status === 'connecting') {
-    return (
-      <Row description={description} icon={icon} label={LABEL} title={title}>
-        <div aria-busy className="flex items-start gap-3">
-          <span className="flex h-5 flex-none items-center">
-            <Spinner />
-          </span>
-          <p className="w-quiet m-0">
-            <span className="text-[var(--w-text)]">
-              Connecting AWS account {account}
-              {organization === undefined ? '' : ` to ${organizationLabel(organization)}`}…
-            </span>{' '}
-            Usually a minute or two. Your app is not touched.
-          </p>
-        </div>
-      </Row>
-    );
-  }
-
-  if (offer.status === 'signing-in') {
-    return (
-      // The sign-in's own Cancel is the way out of it.
-      <Row description={description} icon={icon} label={LABEL} title={title}>
-        <SignInPanel
-          isFramed={false}
-          isRechecking={isRechecking}
-          onRecheck={onRecheck}
-          onSignIn={onSignIn}
-          signIn={state.signIn}
-          wasTabBlockedAtStart={wasTabBlocked}
-        />
-      </Row>
-    );
-  }
-
-  const explained = offer.status === 'failed' ? explainFailure(offer.detail) : [];
+  const failed = offer.status === 'failed';
+  const explained = failed ? explainFailure(offer.detail) : [];
+  const signInError = signIn?.step === 'signed-out' ? signIn.error : undefined;
+  const needsOrganization = signInError !== undefined && /not a member of any organization/i.test(signInError.message);
 
   return (
     <Row
       action={
-        <span className="inline-flex flex-none items-center gap-4">
-          {!isLocked && notNow}
+        <span className="w-next-actions">
           <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
-            {offer.status === 'failed' ? 'Try again' : 'Connect to the Console'}
+            {failed || signInError !== undefined ? 'Try again' : 'Connect to the Console'}
           </Button>
+          {!isLocked && (
+            <button className="w-link w-small text-[var(--w-muted)]" onClick={onDismiss} type="button">
+              Not now
+            </button>
+          )}
         </span>
       }
-      description={description}
+      description={
+        <>
+          Logs, costs and alerts, and your team on it. Free while your AWS spend stays under $200/month. It adds a role
+          to {account} that lets Stacktape deploy and manage everything in it.
+        </>
+      }
       icon={icon}
       label={LABEL}
-      title={title}
+      title={
+        <>
+          {title}
+          <InfoTip about="the Stacktape Console" placement="bottom">
+            {signedIn ? '' : 'Signs you in or creates an account first. '}Every Stacktape stack in {account} shows up
+            there, not only {stage}. Nothing is redeployed. To take the access back, delete the CloudFormation stack it
+            adds in eu-west-1.
+          </InfoTip>
+        </>
+      }
     >
-      {offer.status === 'failed' && (
+      {failed ? (
         <>
           <Alert tone="danger" title="The AWS account was not connected">
             {explained.length > 0 && <FailureExplanationText explanations={explained} />}
@@ -239,6 +209,21 @@ export function ConsoleOfferCard({
             </>
           )}
         </>
+      ) : needsOrganization ? (
+        <Alert tone="danger" title="You need a Stacktape organization first">
+          Create one in{' '}
+          <a
+            className="wizard-link"
+            href={state.consoleUrl ?? 'https://console.stacktape.com'}
+            rel="noreferrer"
+            target="_blank"
+          >
+            the Console
+          </a>
+          , then try again.
+        </Alert>
+      ) : signInError === undefined ? null : (
+        <Alert tone="danger">{signInError.message}</Alert>
       )}
     </Row>
   );

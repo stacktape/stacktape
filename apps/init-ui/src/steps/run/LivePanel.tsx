@@ -15,7 +15,15 @@ import { splitMonthly } from '../review-model';
 import { DeployActivity } from './DeployActivity';
 import type { RunContext } from './DeploySteps';
 import { addressLabels, dataResources, isPublicDatabase, pendingMigration, spoken } from './live';
-import { agentNameOf, capitalize, CodeNames, databaseAddressCommand, LabelledCommand, stackTarget } from './target';
+import {
+  agentNameOf,
+  capitalize,
+  CodeNames,
+  databaseAddressCommand,
+  LabelledCommand,
+  nextDeployCommand,
+  stackTarget
+} from './target';
 
 /** The right side of Live: the app's addresses and price, what to do next, and how to see or remove the deploy. */
 export function LivePanel({
@@ -104,9 +112,10 @@ export function LivePanel({
                 <span>
                   <strong>{monthly.amount}</strong>/month{monthly.usage ? ' + usage' : ''}
                 </span>
-                <InfoTip about="the price">
+                <InfoTip about="the price" placement="bottom">
                   AWS list prices in {deployment.region}, for what runs all month.
-                  {monthly.usage ? ' Traffic, requests and storage are billed on top, by use.' : ''}
+                  {monthly.usage ? ' Traffic, requests and storage are billed on top, by use.' : ''} To stop paying,
+                  remove the deployment at the end of this page.
                 </InfoTip>
               </dd>
             </div>
@@ -217,7 +226,7 @@ export function LivePanel({
           icon={<BiCodeAlt size={17} />}
           title="Deploy from your terminal"
         >
-          <CommandLine command={stackCommand('deploy', target)} fill label="Copy the deploy command" />
+          <CommandLine command={nextDeployCommand(state)} fill label="Copy the deploy command" />
         </Row>
       </ul>
       <p className="r-live-terminal">
@@ -469,11 +478,7 @@ function CodingAgentRow({
   return (
     <Row
       action={
-        isAdded ? (
-          <span className="w-saved">
-            <BiCheck aria-hidden size={16} /> Added
-          </span>
-        ) : (
+        isAdded ? undefined : (
           <Button
             disabled={isLocked}
             isLoading={!isLocked && (isBusy || status === 'running')}
@@ -486,22 +491,23 @@ function CodingAgentRow({
       }
       description={
         isAdded ? (
-          <>{detail} Then ask it, for example:</>
+          <>{detail} Ask it, for example:</>
         ) : (
           `So you can ask ${label} to deploy ${stage}, or to find the errors in its logs.`
         )
       }
       icon={<BiBot size={17} />}
+      isDone={isAdded}
       label={`Use Stacktape from ${label}`}
       title={
-        <span className="inline-flex items-center gap-1.5">
+        <>
           Use Stacktape from {label}
-          <InfoTip about={`adding Stacktape to ${label}`}>
+          <InfoTip about={`adding Stacktape to ${label}`} placement="bottom">
             Adds the Stacktape MCP server to {label}’s settings for your user, not to this repository: the same as
             running <span className="w-code">{command}</span>. Its tools can deploy and delete stacks, so {label} uses
             them under the permissions you gave it.
           </InfoTip>
-        </span>
+        </>
       }
     >
       {isAdded ? (

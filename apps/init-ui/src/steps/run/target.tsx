@@ -2,9 +2,10 @@ import { ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Fragment, type ReactNode } from 'react';
 import { BiLinkExternal } from 'react-icons/bi';
-import { cli, quoteArgument } from '../../deploy-commands';
+import { cli, quoteArgument, stackCommand } from '../../deploy-commands';
 import type { WizardState } from '../../session';
 import { cloudFormationUrl } from './aftermath';
+import { writtenConfig } from './failure';
 
 /** The stack of the deploy on screen, and the words and commands its screens share. */
 
@@ -41,6 +42,28 @@ const locationArguments = ({ projectName, stage, region, awsAccount, profile }: 
 /** Prints a deployed database's address, with its password. */
 export const databaseAddressCommand = (database: string, target: StackTarget): string =>
   cli(`param get ${database} connectionString --show-secrets ${locationArguments(target)}`);
+
+/**
+ * The command for every deploy after this one. The configuration says the project and the region, so run in its folder
+ * the command needs only the stage; where the file was edited not to, everything is spelled out.
+ */
+export const nextDeployCommand = (state: WizardState): string => {
+  const target = stackTarget(state);
+  const text = writtenConfig(state);
+  const says = (key: string, value: string) =>
+    text.split('\n').some((line) => new RegExp(`^\\s*${key}:\\s*['"]?([^'",\\s]+)`).exec(line)?.[1] === value);
+  const isFound = /^stacktape\.(yml|ts)$/.test(target.configPath);
+  if (!isFound || !says('projectName', target.projectName) || !says('region', target.region)) {
+    return stackCommand('deploy', target);
+  }
+  return cli(
+    [
+      `deploy --stage ${target.stage}`,
+      ...(target.profile === undefined ? [] : [`--profile ${quoteArgument(target.profile)}`]),
+      ...(target.awsAccount === undefined ? [] : [`--aws-account ${quoteArgument(target.awsAccount)}`])
+    ].join(' ')
+  );
+};
 
 /** The coding agent that read the project, by its name, or undefined when none did. */
 export const agentNameOf = (state: WizardState): string | undefined => {

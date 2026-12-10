@@ -2268,6 +2268,11 @@
 
   /* ── Deploying ─────────────────────────────────────────────────────────────────────────────── */
 
+  /* The same height while it deploys and once it is live, so the picture under it stays where it is. */
+  .w-run-head {
+    min-height: 74px;
+  }
+
   .w-run-head .w-lede {
     margin: 4px 0 0;
   }
@@ -2347,7 +2352,7 @@
   }
 
   .w-run-time {
-    margin: 10px 0 0;
+    margin: 12px 0 10px;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
@@ -2355,8 +2360,18 @@
   }
 
   .w-run-time strong {
+    margin-right: 8px;
     color: var(--w-text);
     font-weight: 600;
+  }
+
+  .w-run-time.is-late,
+  .w-run-time.is-late strong {
+    color: var(--w-warn);
+  }
+
+  .w-run-now.is-failed .w-run-op {
+    color: var(--w-error);
   }
 
   /* Whether the tab matters, at the foot of the panel: true, and only needed once. */
@@ -2365,7 +2380,7 @@
     align-items: flex-start;
     gap: 8px;
     margin: auto 0 0;
-    padding: 14px 20px 16px;
+    padding: 12px 20px;
     border-top: 1px solid var(--w-line);
     color: var(--w-subtle);
     font-size: 12px;
@@ -2375,10 +2390,6 @@
   .w-run-tab svg {
     flex: none;
     margin-top: 1px;
-  }
-
-  .w-run-progress {
-    padding: 14px 0 0;
   }
 
   .w-run-meter {
@@ -2416,39 +2427,10 @@
     background: var(--w-error);
   }
 
-  .w-run-count {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 8px 0 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
-  }
-
   /* ── Live ──────────────────────────────────────────────────────────────────────────────────── */
 
   .w-live {
-    position: relative;
-    padding: 28px;
-    overflow: hidden;
-    background: radial-gradient(90% 140% at 0% 0%, var(--w-ok-soft), transparent 55%), var(--w-panel-fill);
-  }
-
-  .w-live-title {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .w-live-dot {
-    flex: none;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--w-ok);
-    animation: w-beacon 2.2s ease-out infinite;
+    padding: 8px 24px 20px;
   }
 
   .w-live-url {
@@ -2478,7 +2460,7 @@
   .w-live-addresses {
     display: flex;
     flex-direction: column;
-    margin: 14px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -2490,7 +2472,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 16px;
-    padding: 12px 0;
+    padding: 16px 0;
   }
 
   .w-live-where {
@@ -2572,33 +2554,18 @@
   }
 
   .w-live-note {
-    margin: 14px 0 0;
+    margin: 16px 0 0;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
   }
 
   .w-next-title {
-    margin: 36px 0 12px;
+    margin: 28px 0 12px;
     color: var(--w-text);
     font-size: 15px;
     font-weight: 600;
     line-height: 20px;
-  }
-
-  .w-next-optional {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
-    margin-top: 28px;
-  }
-
-  .w-next-optional span {
-    color: var(--w-subtle);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
   }
 
   .w-next {
@@ -2611,7 +2578,7 @@
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 14px;
-    padding: 18px 20px;
+    padding: 16px 20px;
   }
 
   .w-next-row + .w-next-row {
@@ -2628,9 +2595,15 @@
     color: var(--w-muted);
   }
 
+  .w-next-icon.is-done {
+    background: var(--w-ok-soft);
+    color: var(--w-ok);
+  }
+
+  /* The action at the first line, whatever the text under the title wraps to. */
   .w-next-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 8px 16px;
     min-height: 32px;
@@ -2638,6 +2611,29 @@
 
   .w-next-head > div {
     min-width: 0;
+    padding-top: 2px;
+  }
+
+  .w-next-row .stp-ui-button {
+    --stp-control-height: 32px;
+    --stp-button-padding-x: 12px;
+    font-size: 13px;
+  }
+
+  .w-next-actions {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .w-next-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    color: var(--w-muted);
+    font-size: 13px;
   }
 
   .w-next-head > :last-child:not(:first-child) {
@@ -2651,6 +2647,12 @@
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
+  }
+
+  /* The help mark right after the title's last word. */
+  .w-next-row h3 .w-info {
+    margin-left: 6px;
+    vertical-align: -2px;
   }
 
   .w-next-row p {
@@ -2767,16 +2769,6 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 22px;
-  }
-
-  /* The full error, on its own row under the diagnosis. */
-  .w-fail-more {
-    padding: 10px 20px 12px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-fail-more .w-log {
-    margin-top: 8px;
   }
 
   /* The one expand animation: a part grows to its content's height and shrinks back, the content fading with it. */
@@ -3192,47 +3184,40 @@
       overflow: visible;
     }
 
-    /* The steps open and fold while AWS works, so they come last and nothing under them moves: the progress, the
-     * note about the tab and the picture first, each on its own. */
-    .w-run:not(.is-log) .w-run-side {
+    /* What is happening now and every step of it come first, each on its own; the picture and the note about the tab
+     * are under them. */
+    .w-run .w-run-side {
       display: contents;
     }
 
-    .w-run:not(.is-log) .w-run-now,
-    .w-run:not(.is-log) .w-run-side > .r-activity {
+    .w-run .w-run-now,
+    .w-run .w-run-side > .r-activity {
       border: 1px solid transparent;
       border-radius: var(--w-radius);
       background: var(--w-panel-fill);
       box-shadow: var(--w-shadow-rest);
     }
 
-    .w-run:not(.is-log) .w-run-now {
+    .w-run .w-run-now {
       order: 1;
     }
 
-    .w-run:not(.is-log) .w-run-side > .w-run-tab {
+    .w-run .w-run-side > .r-activity {
       order: 2;
-      padding: 0 4px;
-      border-top: none;
-    }
-
-    .w-run:not(.is-log) .w-run-diagram {
-      order: 3;
-    }
-
-    .w-run:not(.is-log) .w-run-side > .r-activity {
-      order: 4;
       overflow: hidden;
     }
 
-    .w-run-diagram {
+    .w-run .w-run-diagram {
       flex: none;
-      order: 2;
-      height: 300px;
+      order: 3;
+      height: 340px;
     }
 
-    .w-run-tab {
+    .w-run .w-run-side > .w-run-tab {
+      order: 4;
       margin-top: 0;
+      padding: 0 4px;
+      border-top: none;
     }
   }
 
@@ -3542,7 +3527,7 @@
     }
 
     .w-live {
-      padding: 20px;
+      padding: 4px 16px 16px;
     }
 
     .w-next-row {
@@ -3577,32 +3562,7 @@
       padding: 16px;
     }
 
-    /* Each address: its name and its buttons on one line, the address under them at full width. */
-    .w-live-addresses li {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 6px 12px;
-    }
-
-    .w-live-where {
-      display: contents;
-    }
-
-    .w-live-addresses .w-live-label {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .w-live-addresses .w-live-row-actions {
-      grid-row: 1;
-      grid-column: 2;
-    }
-
-    .w-live-addresses .w-live-url {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-
+    /* Each address: its name and the address, then its buttons under them. */
     .w-live-addresses .w-live-url,
     .w-live-addresses li.is-primary .w-live-url {
       font-size: 15px;
@@ -3625,15 +3585,11 @@
       flex-direction: column;
     }
 
-    .w-run-diagram {
-      height: 260px;
-    }
-
     .w-run-now {
       padding: 16px 16px 14px;
     }
 
-    /* Up to two lines of each on a phone; the room for both is kept under the detail. */
+    /* Two lines of title and of detail on a phone, so a longer one does not push what is under it. */
     .w-run-what {
       min-height: 92px;
     }
