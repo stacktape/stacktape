@@ -339,7 +339,6 @@
   }
 
   .ws-tree-row[data-kind='directory'] {
-    gap: 6px;
     color: var(--w-text);
     font-weight: 500;
   }
