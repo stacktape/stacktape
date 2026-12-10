@@ -52,24 +52,32 @@ export const plainMessage = (message: string, written: string): string => {
   return message.split('\n')[0]!;
 };
 
+const byLine = (left: { line?: number }, right: { line?: number }) => (left.line ?? 0) - (right.line ?? 0);
+
 /**
- * What is wrong with the file, the first line first: what a deploy would refuse, and what the editor's own rules say
- * about other lines. Once the file is known to work, what the editor says is advice.
+ * What is wrong with the file: what a deploy would refuse, then what the editor's own rules say about other lines.
+ * Once the file is known to work, what the editor says is advice. A file that cannot be read at all has that one
+ * problem: the rest of what the editor says about it is made of guesses.
  */
 export const shownProblems = (
   refused: readonly ConfigProblem[],
   inEditor: ReadonlyArray<{ line: number; message: string; isError: boolean }>,
-  isBlocked: boolean
+  { isBlocked, isUnreadable = false }: { isBlocked: boolean; isUnreadable?: boolean }
 ): ShownProblem[] => {
-  const lines = new Set(refused.map((problem) => problem.line));
-  return [
-    ...refused.map((problem) => ({
+  const blocking = refused
+    .map((problem) => ({
       ...(problem.line === undefined ? {} : { line: problem.line }),
       message: problem.hint === undefined ? problem.message : `${problem.message} ${problem.hint}`,
       isBlocking: true
-    })),
-    ...inEditor
-      .filter((problem) => !lines.has(problem.line))
-      .map((problem) => ({ line: problem.line, message: problem.message, isBlocking: isBlocked && problem.isError }))
-  ].toSorted((left, right) => (left.line ?? 0) - (right.line ?? 0));
+    }))
+    .toSorted(byLine);
+  if (isUnreadable) return blocking;
+  const lines = new Set(refused.map((problem) => problem.line));
+  // "instanceSize is missing" says again what "instanceSizee … Did you mean instanceSize?" just did.
+  const meant = new Set(refused.flatMap((problem) => /^Did you mean (\S+)\?$/.exec(problem.hint ?? '')?.[1] ?? []));
+  const others = inEditor
+    .filter(({ line, message }) => !lines.has(line) && !meant.has(/^(\S+) is missing\.$/.exec(message)?.[1] ?? ''))
+    .map(({ line, message, isError }) => ({ line, message, isBlocking: isBlocked && isError }))
+    .toSorted(byLine);
+  return [...blocking, ...others];
 };

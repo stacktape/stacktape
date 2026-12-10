@@ -142,7 +142,10 @@ export function ConfigPanel({
 
   const isBlocked = draft.gate === 'blocked';
   const problems = useHeld(
-    useMemo(() => shownProblems(draft.problems, inEditor, isBlocked), [draft.problems, inEditor, isBlocked]),
+    useMemo(
+      () => shownProblems(draft.problems, inEditor, { isBlocked, isUnreadable: draft.isUnreadable }),
+      [draft.problems, inEditor, isBlocked, draft.isUnreadable]
+    ),
     draft.gate !== 'checking'
   );
 
@@ -460,7 +463,10 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
         ) : status === 'failed' ? (
           'Not compiled'
         ) : (
-          `Stage ${status.stage} in ${status.region}, compiled on this machine without AWS`
+          <>
+            Stage {status.stage} in {status.region}
+            <span className="ws-status-wide">, compiled on this machine without AWS</span>
+          </>
         )}
       </span>
       {typeof status === 'object' && <span className="ws-statusbar-hints ws-statusbar-readonly">Read-only</span>}

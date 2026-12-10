@@ -1094,14 +1094,61 @@
 
   /* Monaco's hover widget, in the wizard's type and panel style. */
   .monaco-editor .monaco-hover {
-    max-width: 460px;
-    border: 1px solid var(--w-line-strong) !important;
-    border-radius: var(--w-radius-chip);
-    background: var(--w-panel-raised) !important;
-    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.6);
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
     font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
-    font-size: 12.5px;
-    line-height: 1.55;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .monaco-editor .monaco-resizable-hover {
+    border: 1px solid var(--w-line-strong) !important;
+    border-radius: 0;
+    background: var(--w-panel-raised) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .monaco-editor .monaco-hover .hover-row:not(:first-child) {
+    border-top: 1px solid var(--w-line);
+  }
+
+  .monaco-editor .monaco-hover .hover-row hr {
+    display: none;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents {
+    padding: 12px 14px !important;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents :is(p, ul, h1, h2, h3, h4, h5, h6) {
+    margin: 0 0 8px !important;
+    font-size: inherit;
+    line-height: 20px;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents ul {
+    padding-left: 18px !important;
+    list-style: disc;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents li + li {
+    margin-top: 4px;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents :is(p, ul):last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .monaco-editor .monaco-hover code {
+    padding: 1px 5px;
+    border-radius: 0 !important;
+    background: rgba(0, 0, 0, 0.28);
+    font-size: 12px;
+  }
+
+  .monaco-editor .monaco-hover .hover-copy-button {
+    display: none;
   }
 
   .w-detail-list {

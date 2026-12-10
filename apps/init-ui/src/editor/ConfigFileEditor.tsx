@@ -564,6 +564,8 @@ export default function ConfigFileEditor({
           // The docs card opens under the key, so the key and the lines above it stay in view.
           hover: { delay: 250, above: false },
           fixedOverflowWidgets: true,
+          // YAML's only offer behind the bulb is to open the schema; TypeScript's are fixes.
+          ...(language === 'yaml' ? { lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.Off } } : {}),
           scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
           codeLens: false,
           lineNumbers,
