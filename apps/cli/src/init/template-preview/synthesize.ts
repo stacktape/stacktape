@@ -8,6 +8,7 @@ import { resolveAllResources } from '@domain-services/calculated-stack-overview-
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import { domainManager } from '@domain-services/domain-manager';
 import { ec2Manager } from '@domain-services/ec2-manager';
 import { packagingManager } from '@domain-services/packaging-manager';
 import type { StackContext } from '@domain-services/stack-context';
@@ -19,6 +20,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { resetDomainServiceInitialization } from '@utils/decorators';
+import { CliError } from '@utils/errors';
 import { fsPaths } from 'src/config/runtime-paths';
 import { loadHelperLambdaDetailsFromDir, type HelperLambdaData, type HelperLambdaDetails } from '@utils/helper-lambdas';
 import { getConfigManagerContext } from '../../commands/_utils/initialization';
@@ -26,6 +28,9 @@ import type { TemplatePreviewRequest } from './protocol';
 
 /** Stands in for the account when the wizard does not know it yet. Names derived from it say so. */
 export const PLACEHOLDER_ACCOUNT_ID = '000000000000';
+
+/** A custom domain's certificate and DNS zone are looked up in AWS; the preview assumes they are there. */
+const PLACEHOLDER_HOSTED_ZONE = 'Z0000000000000000000';
 
 const PLACEHOLDER_HELPER: HelperLambdaData = {
   digest: 'preview',
@@ -140,11 +145,45 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
       templateManager.init({ stackDetails: undefined, stackName }),
       calculatedStackOverviewManager.init({ context: stackContext })
     ]);
+    domainManager.validateDomainUsability = () => {};
+    domainManager.getCertificateForDomain = (_domain, attachingTo) =>
+      `arn:aws:acm:${attachingTo === 'cdn' || attachingTo === 'appsync-api' ? 'us-east-1' : region}:${accountId}:certificate/custom-domain`;
+    domainManager.getDomainStatus = () =>
+      ({ hostedZoneInfo: { HostedZone: { Id: PLACEHOLDER_HOSTED_ZONE } } }) as ReturnType<
+        typeof domainManager.getDomainStatus
+      >;
     await resolveAllResources();
     await finalizeTemplate();
     return templateManager.getTemplate();
   });
 };
+
+/** A request was refused, so whatever the compile says is about what it could not look up. */
+let wasRefused = false;
+
+/** Errors about what exists in AWS: other stacks, the account, its domains. */
+const AWS_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
+  'API_KEY',
+  'API_SERVER',
+  'AWS',
+  'AWS_ACCOUNT',
+  'CREDENTIALS',
+  'DOMAIN_MANAGEMENT',
+  'EXISTING_STACK',
+  'FREE_PLAN_LIMIT',
+  'MISSING_OUTPUT',
+  'NON_EXISTING_STACK',
+  'SUBSCRIPTION_REQUIRED'
+]);
+
+/**
+ * Whether a failed compile failed on something only AWS knows (another stack's output, an imported resource). The
+ * deploy can look it up; this machine cannot, so it says nothing about the configuration.
+ */
+export const askedForAws = (error: unknown): boolean =>
+  wasRefused ||
+  (error instanceof CliError &&
+    (AWS_ERROR_CATEGORIES.has(error.category) || error.code.startsWith('DIRECTIVE_STACK_')));
 
 const AWS_ENVIRONMENT = [
   'AWS_ACCESS_KEY_ID',
@@ -170,6 +209,7 @@ const withoutNetwork = async <Result>(operation: () => Promise<Result>): Promise
     });
   }
   const refuse = (destination: unknown): never => {
+    wasRefused = true;
     throw new Error(`The template preview does not contact AWS or the internet (asked for ${String(destination)}).`);
   };
   globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => refuse(input), {

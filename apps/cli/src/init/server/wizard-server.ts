@@ -17,6 +17,7 @@ import { AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { FileView } from './file-view';
+import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
 import type { EnvironmentValues } from './environment-values';
 import {
@@ -276,8 +277,23 @@ export type WizardState = {
    * A YAML edit is `yaml`. A TypeScript edit is `typescript`, with `yaml` the configuration it evaluated to last, which
    * the diagram, the price and the secrets read. `error` says why the text does not parse or evaluate, `errorLine`
    * where, when known.
+   *
+   * `check` is what compiling it says, `problems` what is wrong with it; absent when this session cannot compile.
+   * `workingYaml` is the last configuration that worked, present while this one does not: the page keeps showing it,
+   * and its price, beside the text. `lockedSettings` are the settings the file has no one place for, by resource.
+   * `refused` says why the last change asked for outside the text could not be made to it.
    */
-  configEdit?: { yaml: string; typescript?: string; error?: string; errorLine?: number };
+  configEdit?: {
+    yaml: string;
+    typescript?: string;
+    error?: string;
+    errorLine?: number;
+    check?: 'checking' | 'valid' | 'invalid';
+    problems?: ConfigProblem[];
+    workingYaml?: string;
+    lockedSettings?: Record<string, string[]>;
+    refused?: string;
+  };
   /** Secrets set from the page in this session, by name, and whether the user said the rest already exist. */
   secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
   /**
@@ -360,8 +376,13 @@ export type WizardServerHooks = {
    * `onSignIn`: signing in and connecting finish minutes after the click.
    */
   onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
-  /** The configuration edited by hand, in either format, or `null` to go back to the generated one. */
-  onConfigText?: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState> | WizardState;
+  /**
+   * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
+   * the edited file in the other format.
+   */
+  onConfigText?: (
+    edit: { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null
+  ) => Promise<WizardState> | WizardState;
   /**
    * The CloudFormation template the configuration under review compiles to, for the page's read-only view. Compiled
    * on this machine without AWS; absent when the session cannot compile.
@@ -1045,16 +1066,23 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request, 512 * 1024)) as { yaml?: unknown; typescript?: unknown };
+          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
+            yaml?: unknown;
+            typescript?: unknown;
+            format?: unknown;
+          };
           const edit =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
               : typeof body.yaml === 'string'
                 ? { yaml: body.yaml }
-                : body.yaml === null
-                  ? null
-                  : undefined;
-          const text = edit === null || edit === undefined ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
+                : body.format === 'yaml' || body.format === 'typescript'
+                  ? { format: body.format as 'yaml' | 'typescript' }
+                  : body.yaml === null
+                    ? null
+                    : undefined;
+          const text =
+            edit === null || edit === undefined || 'format' in edit ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
           if (edit === undefined || text.length > 256 * 1024) {
             json(response, 400, { error: 'Expected the configuration text, or null.' });
             return;
