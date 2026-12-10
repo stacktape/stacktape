@@ -598,6 +598,11 @@ function ProjectSettings({
                 flag={decision.notable ? 'Check' : undefined}
                 key={decision.id}
                 label={label}
+                // A select takes the row's width: under the name, where it cannot push the name's mark out.
+                wide={
+                  decision.alternatives.length > 3 ||
+                  decision.alternatives.some((value) => copy.option(value, decision.parameters).length > 24)
+                }
               >
                 <Choice
                   disabled={decisionsOff}

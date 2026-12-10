@@ -210,7 +210,8 @@ describe('what a resource is, for people who know AWS', () => {
       resourceFacts({ type: 'relational-database', properties: { accessibility: { accessibilityMode: 'vpc' } } }, size)
     ).toBe('t4g.micro · 20 GB · private');
     expect(resourceFacts({ type: 'nextjs-web', properties: {} }, [])).toBe('Lambda · CloudFront · S3');
-    expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toStartWith('Reaches the private database');
+    // Its name says what the access server is for; the line under it is what the money buys, like every other row.
+    expect(resourceFacts({ type: 'bastion', properties: {} }, [])).toBe('Amazon EC2');
     expect(resourceFacts({ type: 'relational-databse', properties: {} }, [])).toBe('Not a Stacktape resource type');
   });
 

@@ -703,7 +703,12 @@ export function ResourceRows({
   attention?: { count: number; onOpen: () => void } | undefined;
 }) {
   return (
-    <section aria-label="Resources" className="rv-group rv-list" data-dense={entries.length > 4 ? 'true' : undefined}>
+    <section
+      aria-label="Resources"
+      className="rv-group rv-list"
+      // Every line of the list counts: the secrets and what is not created take room under the picture too.
+      data-dense={entries.length + external.length + (estimate?.secrets === undefined ? 0 : 1) > 4 ? 'true' : undefined}
+    >
       <h3 className="rv-group-title">Resources</h3>
       <ul aria-label="Resources" className="rv-rows">
         {entries.map((entry) => {

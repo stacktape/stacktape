@@ -136,15 +136,27 @@
     min-height: 200px;
   }
 
-  /* The rows are as tall as they are; with many resources they scroll and the picture keeps half the column. */
+  /* The rows are as tall as they are, so what is not created is on the first view; past two thirds of the column
+     they scroll, and their last lines fade at the lower edge instead of being cut by it. */
   .rv-list-panel {
     flex: 0 1 auto;
     min-height: 0;
-    max-height: 52%;
+    max-height: 66%;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     container-type: inline-size;
+  }
+
+  .rv-list-panel::after {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 20px;
+    margin-top: -20px;
+    background: linear-gradient(180deg, transparent, rgb(29, 35, 35));
+    content: '';
+    pointer-events: none;
   }
 
   .rv-inspector {
