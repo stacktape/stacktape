@@ -9,8 +9,14 @@ const ADMINISTRATOR = 'arn:aws:iam::aws:policy/AdministratorAccess';
 const GITHUB_OIDC = 'token.actions.githubusercontent.com';
 const MAX_IAM_NAME = 64;
 
-/** The branches the written GitHub workflow deploys from. */
-export const PIPELINE_BRANCHES = ['main', 'master'];
+const MAIN_BRANCHES: readonly string[] = ['main', 'master'];
+
+/**
+ * The branches a written pipeline deploys from, as `init/cicd/templates.ts` of the CLI writes them. GitLab's file
+ * names none: it deploys from whichever branch is the project's default.
+ */
+export const pipelineBranches = (host: string): readonly string[] | undefined =>
+  host === 'gitlab' ? undefined : MAIN_BRANCHES;
 
 const identityNameOf = (projectName: string, stage: string): string =>
   `${projectName}-${stage}-deploy`.replace(/[^\w+=,.@-]/g, '-').slice(-MAX_IAM_NAME);
@@ -66,7 +72,7 @@ export const pipelineAccess = ({
         Condition: {
           StringEquals: {
             [`${GITHUB_OIDC}:aud`]: 'sts.amazonaws.com',
-            [`${GITHUB_OIDC}:sub`]: PIPELINE_BRANCHES.map((branch) => `repo:${repository}:ref:refs/heads/${branch}`)
+            [`${GITHUB_OIDC}:sub`]: MAIN_BRANCHES.map((branch) => `repo:${repository}:ref:refs/heads/${branch}`)
           }
         }
       }

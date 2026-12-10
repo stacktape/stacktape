@@ -4,7 +4,7 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Fragment, useState } from 'react';
 import { BiChevronRight, BiGitBranch } from 'react-icons/bi';
-import { PIPELINE_BRANCHES, pipelineAccess } from '../pipeline-access';
+import { pipelineAccess, pipelineBranches } from '../pipeline-access';
 import type { WizardState } from '../session';
 import { Expand } from './Expand';
 import { Row } from './RowList';
@@ -59,7 +59,8 @@ export function PipelineCard({
       <Row
         description={
           <>
-            Finish these steps, and a push to the default branch deploys <span className="wizard-code">{stage}</span>.
+            Finish these steps, and a push to <Branches host={written.host} /> deploys{' '}
+            <span className="wizard-code">{stage}</span>.
           </>
         }
         icon={<BiGitBranch size={17} />}
@@ -84,14 +85,26 @@ export function PipelineCard({
       }
       description={
         <>
-          This project pushes to {HOST_NAMES[host!] ?? host}. Deploy <span className="wizard-code">{stage}</span> when
-          the default branch changes.
+          This project pushes to {HOST_NAMES[host!] ?? host}. Deploy <span className="wizard-code">{stage}</span> when{' '}
+          <Branches host={host!} /> changes.
         </>
       }
       icon={<BiGitBranch size={17} />}
       title="Deploy on every push"
     />
   );
+}
+
+/** The branches whose pushes the pipeline deploys. */
+function Branches({ host }: { host: string }) {
+  const branches = pipelineBranches(host);
+  if (branches === undefined) return 'the default branch';
+  return branches.map((branch, index) => (
+    <Fragment key={branch}>
+      {index > 0 ? ' or ' : ''}
+      <span className="wizard-code">{branch}</span>
+    </Fragment>
+  ));
 }
 
 /** What is left after the file was written: the access first, because a push without it runs a pipeline that fails. */
@@ -144,14 +157,8 @@ function StepsLeft({
             <span className="w-quiet">
               {isGitHub ? (
                 <>
-                  Creates a role with administrator access. Only pushes to{' '}
-                  {PIPELINE_BRANCHES.map((branch, index) => (
-                    <Fragment key={branch}>
-                      {index > 0 ? ' or ' : ''}
-                      <span className="wizard-code">{branch}</span>
-                    </Fragment>
-                  ))}{' '}
-                  of {repository} can use it. If AWS says the provider already exists, skip to the next command.
+                  Creates a role with administrator access. Only pushes to <Branches host={written.host} /> of{' '}
+                  {repository} can use it. If AWS says the provider already exists, skip to the next command.
                 </>
               ) : (
                 'Creates a user with administrator access and its access key.'
@@ -215,7 +222,8 @@ function StepsLeft({
         </li>
         <li>
           <span>
-            Commit <span className="wizard-code">{written.filename}</span> and push it to the default branch
+            Commit <span className="wizard-code">{written.filename}</span> and push it to{' '}
+            <Branches host={written.host} />
           </span>
         </li>
       </ol>
