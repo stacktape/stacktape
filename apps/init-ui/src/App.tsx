@@ -186,13 +186,36 @@ export function App() {
       'The deploy could not be started.'
     );
   };
-  const retryExpectation = (): Parameters<Session['deploy']>[2] => {
-    const target = state.deployTarget;
-    return target?.status === 'absent'
-      ? { kind: 'create' }
-      : target?.status === 'updateable'
-        ? { kind: 'update', stackId: target.stackId }
-        : { kind: 'check' };
+  /**
+   * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
+   * looks at AWS and stops when that changed: the file was edited, or the failed stack is gone. For a first deploy that
+   * needs no new answer, as there is nothing to replace, so it is asked once more; anything else goes to the Deploy
+   * step, which shows the target. A stack AWS is still working on is said on the failed screen.
+   */
+  const deployAgain = (deployStage: string, region: string) => {
+    const attempt = (from: WizardState) => {
+      const target = from.deployTarget;
+      return session.deploy(
+        deployStage,
+        region,
+        target?.status === 'absent'
+          ? { kind: 'create' }
+          : target?.status === 'updateable'
+            ? { kind: 'update', stackId: target.stackId }
+            : { kind: 'check' }
+      );
+    };
+    void run(
+      'deploy',
+      async () => {
+        let next = await attempt(state);
+        if (next.deployment?.status === 'failed' && next.deployTarget?.status === 'absent') next = await attempt(next);
+        const target = next.deployTarget;
+        const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
+        if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
+      },
+      'The deploy could not be started.'
+    );
   };
 
   return (
@@ -315,7 +338,9 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && <DeployingStep model={model} state={state} />}
+      {screen === 'deploying' && model !== undefined && (
+        <DeployingStep isStopped={isStopped} model={model} state={state} />
+      )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
@@ -324,13 +349,15 @@ export function App() {
             go('review');
             setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
           }}
-          onDeployAgain={() => deployTo(deployment.stage, deployment.region, retryExpectation())}
+          isStopped={isStopped}
+          onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
           state={state}
         />
       )}
       {screen === 'live' && model !== undefined && (
         <LiveStep
           busy={busy}
+          isStopped={isStopped}
           model={model}
           onConnectCodingAgent={() =>
             void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')
