@@ -12,6 +12,7 @@ import { connect, LinkUsedError, SessionError, type ConnectionState, type Sessio
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
+import { leftBehind } from './steps/run/aftermath';
 import { DeployFailedStep } from './steps/run/DeployFailedStep';
 import { RunStep } from './steps/RunStep';
 import { useNow } from './steps/run/use-now';
@@ -46,13 +47,18 @@ const writtenFormat = (state: WizardState, format: 'yaml' | 'typescript'): 'yaml
  */
 export function App() {
   const [session, setSession] = useState<Session | undefined>();
-  const [state, setState] = useState<WizardState | undefined>();
+  const [received, setState] = useState<WizardState | undefined>();
   /** Why there is no session to show: the link was spent in another browser, or the CLI does not answer. */
   const [failure, setFailure] = useState<'link-used' | 'unreachable' | undefined>();
   /** What the last click could not do, and which action it was. */
   const [actionFailure, setActionFailure] = useState<{ action: string; text: string } | undefined>();
   const [connection, setConnection] = useState<ConnectionState>('connected');
   const [busy, setBusy] = useState<string | undefined>();
+  const isStopped = connection === 'stopped';
+  const state = useMemo(
+    () => (isStopped && received !== undefined ? leftBehind(received) : received),
+    [isStopped, received]
+  );
   const { step, go, open } = useNavigation(state);
   const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
   const [stage, setStage] = useState('dev');
@@ -99,7 +105,6 @@ export function App() {
   }, []);
 
   const screen = state === undefined || step === undefined ? undefined : screenFor(state, step);
-  const isStopped = connection === 'stopped';
 
   // A new step starts at its top: on a phone the deploy's progress is long, and Live must not open halfway down its
   // card. Analyze becoming Review is the one exception: it is the same workspace, changing in place.
@@ -135,11 +140,7 @@ export function App() {
       : buildDeployModel(
           deployment.events as DeployEvent[],
           deployment.lines,
-          deployment.status === 'running' || deployment.status === 'repairing'
-            ? undefined
-            : deployment.status === 'succeeded'
-              ? 'succeeded'
-              : 'failed',
+          deployment.status === 'running' ? undefined : deployment.status === 'succeeded' ? 'succeeded' : 'failed',
           deployment.resources ?? []
         );
   }, [state?.deployment]);

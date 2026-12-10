@@ -98,6 +98,18 @@ export function StackLink({ state, children }: { state: WizardState; children: R
   );
 }
 
+/** `stacktape init` has ended: said under a title, where the page's header has no room for it. */
+export function StoppedMark() {
+  return (
+    <p className="r-stopped-mark">
+      <span aria-hidden className="w-top-dot" />
+      <span>
+        <span className="w-code">{cli('init')}</span> was stopped
+      </span>
+    </p>
+  );
+}
+
 /** A command with what it is for, over it. */
 export function LabelledCommand({
   label,

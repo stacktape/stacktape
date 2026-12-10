@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { buildDeployModel, type DeployEvent } from '../../deploy-model';
 import type { WizardState } from '../../session';
-import { aftermathOf } from './aftermath';
-import { configExcerpt, errorLines, failedPartOf } from './failure';
+import { aftermathOf, leftBehind } from './aftermath';
+import { changeExcerpt, configExcerpt, errorLines, failedPartOf } from './failure';
 
 type Deployment = NonNullable<WizardState['deployment']>;
 
@@ -44,6 +44,45 @@ describe('what a failed deploy leaves on AWS', () => {
   it('is unknown when nothing watched AWS to the end, so the page does not promise there is no bill', () => {
     const model = reached('INITIALIZE', 'DEPLOY');
     expect(aftermathOf(failedWith('USER_INTERRUPTION'), model, false)).toBe('unknown');
+  });
+});
+
+describe('a repair that stopped with stacktape init', () => {
+  const repairing = (deployment: Partial<Deployment>) =>
+    ({ deployment: { ...failedWith('STACK_ERROR'), status: 'repairing', ...deployment } }) as WizardState;
+
+  it('leaves a failed attempt', () => {
+    expect(leftBehind(repairing({ repairStep: 'reading' })).deployment).toMatchObject({ status: 'failed' });
+  });
+
+  it('leaves the change the agent made, which no deploy has tried', () => {
+    const fix = { attempt: 1, applied: true, changedResources: ['app'] };
+    expect(leftBehind(repairing({ repairStep: 'waiting', repairs: [fix] })).deployment).toMatchObject({
+      status: 'failed',
+      repairs: [{ ...fix, needsApproval: true }]
+    });
+  });
+
+  it('changes nothing about a deploy that nothing was repairing', () => {
+    const state = { deployment: failedWith('STACK_ERROR') } as WizardState;
+    expect(leftBehind(state)).toBe(state);
+  });
+});
+
+describe('what a repair changed', () => {
+  it('is each line the file no longer has, then the one it has instead', () => {
+    const change = changeExcerpt([
+      { line: 14, removed: ['        instanceSize: db.t4g.small'], added: ['        instanceSize: db.t4g.medium'] },
+      { line: 20, removed: [], added: ['      connectTo:', '        - mainDatabase'] }
+    ]);
+    expect(change?.more).toBe(0);
+    expect(change?.lines).toEqual([
+      { text: '  instanceSize: db.t4g.small', isMarked: false, isRemoved: true },
+      { number: 14, text: '  instanceSize: db.t4g.medium', isMarked: true },
+      { number: 20, text: 'connectTo:', isMarked: true },
+      { number: 21, text: '  - mainDatabase', isMarked: true }
+    ]);
+    expect(changeExcerpt([])).toBeUndefined();
   });
 });
 

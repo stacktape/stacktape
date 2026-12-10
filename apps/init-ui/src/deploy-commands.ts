@@ -34,9 +34,16 @@ type StackCommandTarget = {
 export const quoteArgument = (argument: string): string => (argument.includes(' ') ? `"${argument}"` : argument);
 
 export const stackCommand = (action: 'deploy' | 'delete' | 'stack recover', target: StackCommandTarget): string =>
+  command(action.split(' '), target);
+
+/** The command that runs one of the configuration's scripts, the way a hook of the deploy does. */
+export const scriptCommand = (script: string, target: StackCommandTarget): string =>
+  command(['script', 'run', script], target);
+
+const command = (action: readonly string[], target: StackCommandTarget): string =>
   [
     ...cliProgram.split(' '),
-    ...action.split(' '),
+    ...action,
     '--config',
     target.configPath,
     '--project',

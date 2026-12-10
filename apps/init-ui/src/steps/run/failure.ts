@@ -133,7 +133,8 @@ export const writtenConfig = (state: WizardState): string => {
   return (state.configFile?.format === 'typescript' ? text?.typescript : text?.yaml) ?? '';
 };
 
-export type ConfigLine = { number: number; text: string; isMarked: boolean };
+/** `isRemoved`: a line the file no longer has. */
+export type ConfigLine = { number?: number; text: string; isMarked: boolean; isRemoved?: boolean };
 
 const MAX_LINE_CONTEXT = 2;
 
@@ -157,6 +158,25 @@ export const configExcerpt = (text: string, names: readonly (string | undefined)
     }));
   }
   return undefined;
+};
+
+const MAX_CHANGED_LINES = 16;
+
+/** What changed in the configuration: each line it no longer has, then the ones it has instead. */
+export const changeExcerpt = (
+  changes: ReadonlyArray<{ line: number; removed: string[]; added: string[] }>
+): { lines: ConfigLine[]; more: number } | undefined => {
+  const lines = changes.flatMap(({ line, removed, added }) => [
+    ...removed.map((text): ConfigLine => ({ text, isMarked: false, isRemoved: true })),
+    ...added.map((text, index): ConfigLine => ({ number: line + index, text, isMarked: true }))
+  ]);
+  if (lines.length === 0) return undefined;
+  const indent = Math.min(
+    ...lines.filter(({ text }) => text.trim() !== '').map(({ text }) => /^ */.exec(text)![0].length)
+  );
+  const shown = lines.slice(0, MAX_CHANGED_LINES);
+  for (const line of shown) line.text = line.text.slice(indent);
+  return { lines: shown, more: lines.length - shown.length };
 };
 
 const unquoted = (text: string) => text.replaceAll('`', '');

@@ -7,12 +7,14 @@ import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { Expand } from '../../components/Expand';
 import { WithCode } from '../../components/FailureExplanation';
 import { resourcesOf } from '../../config-resources';
-import { cli, stackCommand } from '../../deploy-commands';
+import { scriptCommand, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
-import type { WizardState } from '../../session';
+import type { PriceEstimate, WizardState } from '../../session';
+import { estimateOf } from '../review-costs';
 import { aftermathOf, wasInterrupted, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import {
+  changeExcerpt,
   configExcerpt,
   errorLines,
   explainDeployFailure,
@@ -24,7 +26,7 @@ import {
 } from './failure';
 import { addressLabels } from './live';
 import { isUpdate } from './run-state';
-import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink } from './target';
+import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink, StoppedMark } from './target';
 
 type Deployment = NonNullable<WizardState['deployment']>;
 
@@ -50,11 +52,15 @@ const FAILURE_TITLES: Readonly<Record<string, string>> = {
   'docker-hub-rate-limit': 'Docker Hub refused a download'
 };
 
+/** The script that failed after the deploy was done, as the file names it. */
+const failedHookOf = (deployment: Deployment): string | undefined =>
+  /afterDeploy hook (\S+) failed/i.exec(deployment.outcome?.message ?? '')?.[1];
+
 /** What stopped, as the page's title. */
 const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Aftermath, cause: string | undefined) => {
   if (wasInterrupted(deployment)) return 'The deploy was stopped';
   if (aftermath === 'live') {
-    const hook = /afterDeploy hook (\S+) failed/i.exec(deployment.outcome?.message ?? '')?.[1];
+    const hook = failedHookOf(deployment);
     return `Your app is deployed, but ${hook === undefined ? 'a later step' : `\`${hook}\``} failed`;
   }
   if (cause !== undefined && FAILURE_TITLES[cause] !== undefined) return FAILURE_TITLES[cause];
@@ -82,7 +88,9 @@ const aftermathText = (
         ? `Nothing changed on AWS. ${stage} still runs the version from before.`
         : 'Nothing was created on AWS, so there is nothing to pay for.';
     case 'removed':
-      return 'AWS is deleting everything this deploy created. Nothing will stay running or billed.';
+      return `AWS is deleting everything this deploy created. ${
+        billsNothing ? 'Nothing will stay running or billed.' : 'Only your saved secrets stay, at $0.40/month each.'
+      }`;
     case 'restored':
       return `AWS is restoring ${stage} to the previous version. Your app keeps running.`;
     case 'kept':
@@ -139,18 +147,18 @@ export function DeployFailedStep({
   const triedOn = [...new Set(repairs.flatMap((repair) => repair.changedResources ?? []))];
   const agent = agentNameOf(state);
   const agentName = agent ?? 'your coding agent';
+  /** How many times it was deployed again with what the agent changed. */
+  const retries = repairs.filter((repair) => repair.applied && repair.needsApproval !== true).length;
+  const hook = aftermath === 'live' ? failedHookOf(deployment) : undefined;
   /** What the agent changed in the file to fix it, waiting for this screen's Deploy again. */
   const agentFix = repairs.at(-1)?.needsApproval === true ? repairs.at(-1) : undefined;
   const isWaitingOnYou = isAboutCode && agentFix === undefined;
   /** The lines of the file the fix is about. */
   const excerpt = configExcerpt(
     writtenConfig(state),
-    agentFix !== undefined
-      ? (agentFix.changedResources ?? []).slice(0, 1)
-      : story !== undefined
-        ? [story.variable, story.part]
-        : [failedPartOf(message, resources)]
+    story === undefined ? [failedPartOf(message, resources)] : [story.variable, story.part]
   );
+  const changedAt = agentFix?.changes?.[0]?.line;
   const address = addressLabels(deployment.urls ?? [], resources)[0];
   const ran = Date.parse(deployment.events.findLast((event) => hasTime(event))?.ts ?? '');
   const started = Date.parse(deployment.startedAt ?? '');
@@ -173,37 +181,41 @@ export function DeployFailedStep({
         </h1>
         <p className="w-lede">
           {aftermathText(aftermath, deployment, update, !update && (state.secrets?.set.length ?? 0) === 0)}
-          {aftermath === 'removed' && (state.secrets?.set.length ?? 0) > 0
-            ? ' Saved secrets stay at $0.40/month each.'
-            : ''}
           {aftermath === 'restored' && migrates ? ' Database changes from your migrations stay.' : ''}
         </p>
-        {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
-          <p className="r-failed-when">
-            {repairs.some((repair) => repair.applied && repair.needsApproval !== true)
-              ? `Attempt ${repairs.filter((repair) => repair.applied && repair.needsApproval !== true).length + 1} stopped`
-              : 'Stopped'}{' '}
-            at {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
-            {spokenDuration(ran - started)}
-          </p>
-        )}
+        <p className="r-failed-when">
+          Stage <span className="w-code">{deployment.stage}</span>
+          {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
+            <>
+              {' · '}
+              {retries > 0 ? `Attempt ${retries + 1} ` : ''}
+              {interrupted ? (retries > 0 ? 'stopped' : 'Stopped') : retries > 0 ? 'failed' : 'Failed'} at{' '}
+              {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
+              {spokenDuration(ran - started)}
+            </>
+          )}
+        </p>
+        {isStopped && <StoppedMark />}
         {aftermath === 'unknown' && (
           <div className="r-stopped-link">
             <StackLink state={state}>Open the stack in the AWS console</StackLink>
           </div>
         )}
-        {aftermath === 'live' && address !== undefined && (
+        {aftermath === 'live' && (
           <div className="r-stopped-link">
-            <ButtonLink
-              href={address.url}
-              icon={<BiLinkExternal size={14} />}
-              iconPosition="end"
-              rel="noreferrer"
-              target="_blank"
-              variant="secondary"
-            >
-              {address.action}
-            </ButtonLink>
+            {address !== undefined && (
+              <ButtonLink
+                href={address.url}
+                icon={<BiLinkExternal size={14} />}
+                iconPosition="end"
+                rel="noreferrer"
+                target="_blank"
+                variant="secondary"
+              >
+                {address.action}
+              </ButtonLink>
+            )}
+            <StackLink state={state}>See the stack in the AWS console</StackLink>
           </div>
         )}
       </header>
@@ -275,6 +287,7 @@ export function DeployFailedStep({
           configPath={configPath}
           excerpt={excerpt}
           explained={explained}
+          hook={hook}
           state={state}
           story={story}
         />
@@ -296,7 +309,8 @@ export function DeployFailedStep({
             variant="primary"
           />
         )}
-        {!isStopped && (
+        {/* After a failed script the app runs: the script's own command above is the way on, not another deploy. */}
+        {!isStopped && hook === undefined && (
           <Button
             className="w-big"
             isLoading={busy === 'deploy'}
@@ -309,7 +323,7 @@ export function DeployFailedStep({
         {isAboutCode && !isStopped && (
           <button
             className="w-link w-small"
-            onClick={() => onBackToFile(excerpt?.find((line) => line.isMarked)?.number ?? 1)}
+            onClick={() => onBackToFile(changedAt ?? excerpt?.find((line) => line.isMarked)?.number ?? 1)}
             type="button"
           >
             {agentFix === undefined ? 'Edit' : 'Open'} {configPath}
@@ -321,12 +335,12 @@ export function DeployFailedStep({
           </button>
         )}
       </div>
-      {isStopped && (
+      {isStopped && hook === undefined && (
         <div className="r-after-fix">
           <LabelledCommand
             command={stackCommand('deploy', target)}
             copyLabel="Copy deploy command"
-            label={`${cli('init')} was stopped. Deploy again from your project folder:`}
+            label="Deploy again from your project folder:"
           />
         </div>
       )}
@@ -345,6 +359,13 @@ export function DeployFailedStep({
 const hasTime = (event: unknown): event is { ts: string } =>
   typeof event === 'object' && event !== null && typeof (event as { ts?: unknown }).ts === 'string';
 
+/** An estimate in the words of every other screen: "$32/month + usage". */
+const priceText = (state: WizardState, price: PriceEstimate | undefined): string | undefined => {
+  if (price === undefined || state.composition === undefined) return undefined;
+  const estimate = estimateOf({ ...state, composition: { ...state.composition, price } });
+  return estimate && `${estimate.totalText}/month${estimate.usage ? ' + usage' : ''}`;
+};
+
 /** What to change, when it is known: the agent's change waiting to be deployed, the fix in this project, or the advice. */
 function TheFix({
   state,
@@ -353,7 +374,8 @@ function TheFix({
   agentFix,
   agentName,
   configPath,
-  excerpt
+  excerpt,
+  hook
 }: {
   state: WizardState;
   story: ReturnType<typeof failureStory>;
@@ -362,9 +384,14 @@ function TheFix({
   agentName: string;
   configPath: string;
   excerpt: ConfigLine[] | undefined;
+  /** The script that failed after the deploy. */
+  hook: string | undefined;
 }) {
   if (agentFix !== undefined) {
     const changed = agentFix.changedResources ?? [];
+    const change = changeExcerpt(agentFix.changes ?? []);
+    const before = priceText(state, agentFix.price?.before);
+    const after = priceText(state, agentFix.price?.after);
     return (
       <section aria-label="The fix" className="w-card w-fix">
         <p className="w-fix-label">The fix</p>
@@ -372,15 +399,14 @@ function TheFix({
           {capitalize(agentName)} changed <CodeNames names={changed.length === 0 ? [configPath] : changed} />
         </h2>
         <p className="w-fix-text">
-          {agentFix.price === undefined ? (
-            'Look at the change, then deploy it.'
-          ) : (
+          {before !== undefined && after !== undefined && before !== after && (
             <>
-              The estimate goes from {agentFix.price.before} to <strong>{agentFix.price.after}</strong>.
+              The estimate goes from {before} to <strong>{after}</strong>.{' '}
             </>
           )}
+          <span className="w-code">{configPath}</span> already has the change. It isn't deployed yet.
         </p>
-        {excerpt !== undefined && <ConfigLines filename={configPath} lines={excerpt} />}
+        {change !== undefined && <ConfigLines filename={configPath} lines={change.lines} more={change.more} />}
       </section>
     );
   }
@@ -400,6 +426,27 @@ function TheFix({
     );
   }
   const [first] = explained;
+  if (hook !== undefined) {
+    return (
+      <section aria-label="The fix" className="w-card w-fix">
+        <p className="w-fix-label">The fix</p>
+        <h2 className="w-fix-title">
+          Fix the cause, then run <span className="w-code">{hook}</span> again
+        </h2>
+        {first !== undefined && (
+          <p className="w-fix-text">
+            <WithCode text={first.action} />
+          </p>
+        )}
+        <CommandLine
+          className="r-fix-command"
+          command={scriptCommand(hook, stackTarget(state))}
+          fill
+          label={`Copy the command that runs ${hook}`}
+        />
+      </section>
+    );
+  }
   if (first === undefined) return null;
   return (
     <section aria-label="The fix" className="w-card w-fix">
@@ -531,21 +578,32 @@ function FailureDetails({
 }
 
 /** A few lines of the configuration with the ones that matter marked, so the fix and its place are read together. */
-function ConfigLines({ filename, lines }: { filename: string; lines: ConfigLine[] }) {
+function ConfigLines({ filename, lines, more = 0 }: { filename: string; lines: ConfigLine[]; more?: number }) {
+  const isChange = lines.some((line) => line.isRemoved === true || line.number === undefined);
   return (
     <figure className="r-lines">
       <figcaption>{filename}</figcaption>
       <pre>
-        {lines.map((line) => (
-          <span className={line.isMarked ? 'is-marked' : undefined} key={line.number}>
+        {lines.map((line, index) => (
+          <span
+            className={line.isRemoved === true ? 'is-removed' : line.isMarked ? 'is-marked' : undefined}
+            // oxlint-disable-next-line react/no-array-index-key -- a fixed list; a removed line has no number.
+            key={index}
+          >
             <span aria-hidden className="r-lines-number">
-              {line.number}
+              {line.number ?? ''}
             </span>
-            {line.text}
+            {isChange && <span className="r-lines-sign">{line.isRemoved === true ? '−' : '+'}</span>}
+            <span className="r-lines-text">{line.text}</span>
             {'\n'}
           </span>
         ))}
       </pre>
+      {more > 0 && (
+        <p className="r-lines-more">
+          {more} more changed {more === 1 ? 'line' : 'lines'} in the file
+        </p>
+      )}
     </figure>
   );
 }

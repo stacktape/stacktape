@@ -41,6 +41,25 @@ export const aftermathOf = (deployment: Deployment, model: DeployModel, update: 
   return 'unknown';
 };
 
+/**
+ * The session once `stacktape init` has ended. An agent that was fixing a failed attempt stopped with it, so that
+ * attempt simply failed; a fix it had already made is in the file, for the next deploy.
+ */
+export const leftBehind = (state: WizardState): WizardState => {
+  const { deployment } = state;
+  if (deployment?.status !== 'repairing') return state;
+  const repairs = deployment.repairs ?? [];
+  const fix = deployment.repairStep === 'waiting' ? repairs.at(-1) : undefined;
+  return {
+    ...state,
+    deployment: {
+      ...deployment,
+      status: 'failed',
+      ...(fix === undefined ? {} : { repairs: [...repairs.slice(0, -1), { ...fix, needsApproval: true as const }] })
+    }
+  };
+};
+
 /** The stack's page in the AWS console: found by its name, so it opens before the stack's ID is known. */
 export const cloudFormationUrl = (stackName: string, region: string): string =>
   `https://${region}.console.aws.amazon.com/cloudformation/home?region=${region}#/stacks?filteringText=${encodeURIComponent(stackName)}`;
