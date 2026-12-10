@@ -7,6 +7,8 @@
  * - The first time the row comes into view, its cards arrive from the right.
  * - A mouse can drag the row. Touch, trackpads and the wheel use native scrolling, and vertical page scrolling is
  *   never intercepted.
+ * - With a mouse or a trackpad the row scrolls freely and comes to rest on a card when the scrolling stops. The
+ *   browser's own snapping pulls the row back after every small step of a wheel, so it is used for touch only.
  * - With a card focused, the left and right arrow keys move to its neighbour.
  * - A card with an animation plays it once when the pointer or the keyboard reaches it, and once on a touch screen
  *   when it comes into view. Nothing plays for someone who asked for reduced motion.
@@ -16,8 +18,10 @@
 const ARRIVE_IN_TURN = 4;
 /** How far the mouse moves with its button down before the row follows it. */
 const DRAG_START = 5;
-/** How far past a card's edge a drag has to end to settle on the next card, as a share of a card's width. */
-const DRAG_BIAS = 0.3;
+/** How far the row has to move before it comes to rest on the next card that way instead of going back. */
+const SETTLE_START = 24;
+/** How long the row has to stand still to count as stopped. */
+const SCROLL_STOPPED = 130;
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -37,8 +41,6 @@ function mount(rail: HTMLElement) {
     const [room, by] = [end(), first.offsetLeft + lead()];
     return cards.map((card) => Math.min(Math.max(card.offsetLeft - by, 0), room));
   };
-  const nearestStop = (left: number) =>
-    stops().reduce((best, stop) => (Math.abs(stop - left) < Math.abs(best - left) ? stop : best));
   const go = (left: number) => track.scrollTo({ left, behavior: reducedMotion() ? 'auto' : 'smooth' });
 
   const sync = () => {
@@ -99,6 +101,48 @@ function mount(rail: HTMLElement) {
     go(stops()[at + by] ?? 0);
   });
 
+  /**
+   * Where the row comes to rest after it moved from `from`: the stop nearest to where it stands, among the stops on
+   * the side it moved to. So a short push still brings the next card, and a long one lands where it ended.
+   */
+  const restingPlace = (from: number) => {
+    const [here, all] = [track.scrollLeft, stops()];
+    const moved = here - from;
+    const onward = all.filter((stop) => (moved > 0 ? stop > from + 1 : stop < from - 1));
+    const among = Math.abs(moved) >= SETTLE_START && onward.length > 0 ? onward : all;
+    return among.reduce((best, stop) => (Math.abs(stop - here) < Math.abs(best - here) ? stop : best));
+  };
+
+  // With a mouse or a trackpad the row scrolls freely, then comes to rest on a card.
+  const free = matchMedia('(hover: hover) and (pointer: fine)');
+  let rest = track.scrollLeft;
+  let resting = false;
+  const stopped = () => {
+    if (drag || !free.matches) return;
+    const target = resting ? track.scrollLeft : restingPlace(rest);
+    resting = false;
+    if (Math.abs(target - track.scrollLeft) < 1) {
+      rest = track.scrollLeft;
+      return;
+    }
+    resting = true;
+    go(target);
+  };
+  // A wheel scrolls in many small steps, and the browser reports the end of each one. The row has stopped only once
+  // nothing has moved it for a moment; someone who scrolls again while it comes to rest takes over.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  for (const type of ['scroll', 'wheel', 'pointerdown'] as const) {
+    track.addEventListener(
+      type,
+      () => {
+        if (type !== 'scroll') resting = false;
+        clearTimeout(timer);
+        timer = setTimeout(stopped, SCROLL_STOPPED);
+      },
+      { passive: true }
+    );
+  }
+
   // Dragging with a mouse. The row follows the pointer without snapping, then settles on a card.
   let drag: { pointer: number; x: number; left: number; moved: boolean } | undefined;
   const settled = () => rail.removeAttribute('data-dragging');
@@ -123,9 +167,8 @@ function mount(rail: HTMLElement) {
     const { moved, left } = drag;
     drag = undefined;
     if (!moved) return;
-    const here = track.scrollLeft;
-    const target = nearestStop(here + Math.sign(here - left) * first.offsetWidth * DRAG_BIAS);
-    if (Math.abs(target - here) < 1) return settled();
+    const target = restingPlace(left);
+    if (Math.abs(target - track.scrollLeft) < 1) return settled();
     track.addEventListener('scrollend', settled, { once: true });
     setTimeout(settled, 800);
     go(target);

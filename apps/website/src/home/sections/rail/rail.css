@@ -97,13 +97,12 @@
 
 /*
  * The scrolling row. It is as wide as the window: its cards start at the frame's left edge and run to the window's
- * right edge. Native scrolling, snapping card by card, no scrollbar. Cards fade out at the window's right edge
+ * right edge. Native scrolling, no scrollbar. Cards fade out at the window's right edge
  * while the row goes on that way, and at its left edge once the row has scrolled.
  */
 .rail__track {
   overflow: auto hidden;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
   scroll-padding-inline-start: calc(var(--rail-inset) + var(--rail-lead));
   scrollbar-width: none;
   mask-image: linear-gradient(
@@ -113,6 +112,20 @@
     #000 calc(100% - min(var(--rail-ahead), var(--rail-fade))),
     transparent
   );
+}
+
+/* Touch snaps card by card. A mouse or a trackpad scrolls freely and `rail.ts` brings the row to rest on a card:
+   the browser's snapping would pull the row back after every small step of a wheel. A mouse can also drag the row. */
+@media (hover: none), (pointer: coarse) {
+  .rail__track {
+    scroll-snap-type: x mandatory;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rail__track {
+    cursor: grab;
+  }
 }
 
 .rail__track::-webkit-scrollbar {
