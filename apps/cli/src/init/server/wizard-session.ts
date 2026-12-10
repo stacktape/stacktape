@@ -1424,7 +1424,10 @@ export const startWizardSession = async ({
     void (async () => {
       const outcome =
         connectConsole === undefined
-          ? { ok: false, detail: 'This session cannot connect the account from the page.' }
+          ? {
+              ok: false,
+              detail: `Cannot connect from this page. Run ${cliCommand ?? 'stacktape'} connect in a terminal.`
+            }
           : await connectConsole().catch((error: unknown) => ({
               ok: false,
               detail: error instanceof Error ? error.message : String(error)

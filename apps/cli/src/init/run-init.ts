@@ -664,7 +664,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const [outcome] = agents;
         if (!outcome.ok) return { ok: false, detail: `${outcome.error} To set it up by hand: ${outcome.manualSetup}` };
         if (connectionCheck && !connectionCheck.ok) {
-          return { ok: false, detail: `The Stacktape MCP server did not start: ${connectionCheck.reason}` };
+          return { ok: false, detail: `Could not start the Stacktape MCP server: ${connectionCheck.reason}` };
         }
         // Set up for the user, but this project's own entry still wins here: say what to remove, then try again.
         const [override] = projectEntries;
@@ -680,7 +680,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to load it.`;
         return {
           ok: true,
-          detail: outcome.server?.change === 'unchanged' ? `It was already set up and works. ${reload}` : reload
+          detail: outcome.server?.change === 'unchanged' ? `Already set up and working. ${reload}` : reload
         };
       }
     },
@@ -771,8 +771,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         ({
           ok: exitCode === 0,
           code: exitCode === 0 ? 'OK' : 'DEPLOY_FAILED',
-          message:
-            exitCode === 0 ? 'Deployed.' : 'The deploy stopped without saying why. The output below is what it printed.'
+          message: exitCode === 0 ? 'Deployed.' : 'The deploy stopped without an error message. Check the output below.'
         } as const);
       if (!outcome.ok) {
         // Stopped with the wizard. The session would otherwise take it for a failed deploy and start repairing it.

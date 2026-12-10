@@ -139,7 +139,7 @@ export const FAILURE_RULES: FailureRule[] = [
         "The app started, but the load balancer's health check never got an answer, so AWS replaced the container until the deploy gave up.",
       action:
         'Make the app listen on the `PORT` environment variable (3000 by default), or set `port` to the port it uses. The health check path (`/` unless you set `healthcheckPath`) must answer with status 200.',
-      link: { label: 'Port', url: `${DOCS}/resources/compute/web-service#port` }
+      link: { label: 'Port configuration', url: `${DOCS}/resources/compute/web-service#port` }
     })
   },
   {
