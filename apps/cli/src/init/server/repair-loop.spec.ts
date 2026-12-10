@@ -52,7 +52,7 @@ type Attempt = { outcome: Outcome; action?: 'create' | 'update' };
 
 type Deployment = {
   status: string;
-  repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+  repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
 };
 
 type Client = {
@@ -336,5 +336,52 @@ describe('deploying with repairs', () => {
     // not revoke it — the deploy just fails, plainly.
     expect(repairCalls).toBe(0);
     expect(deployment.status).toBe('failed');
+  });
+
+  it('rewrites the file it wrote, and leaves a deploy of a target the user approved to their next click', async () => {
+    const writes: Array<string | undefined> = [];
+    let deployCalls = 0;
+    const observed = {
+      schemaVersion: 'stacktape.init-target.v2' as const,
+      status: 'absent' as const,
+      accountId: '123456789012',
+      stackName: 'demo-dev',
+      projectName: 'demo',
+      stage: 'dev',
+      region: 'eu-west-1',
+      configSha256: 'a'.repeat(64)
+    };
+
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: resultFor(factsFor('npm start')),
+      write: async ({ replaces }) => {
+        writes.push(replaces);
+        return { path: '/tmp/stacktape.yml', filename: 'stacktape.yml' };
+      },
+      inspectDeployTarget: async () => observed,
+      deploy: async () => {
+        deployCalls += 1;
+        return FAILED;
+      },
+      repair: async () => {
+        const facts = factsFor('node server.js');
+        return { facts, composition: composeConfig({ facts, projectName: 'demo' }), changed: true };
+      }
+    });
+
+    const client = await connectClient(session.server);
+    const post = (path: string, body: unknown) =>
+      fetch(`${client.origin}${path}`, { method: 'POST', headers: client.headers, body: JSON.stringify(body) });
+    await post('/api/write', { format: 'yaml' });
+    await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } });
+    await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+
+    const deployment = await settledDeployment(client);
+    // The deploy child refuses a file other than the approved one, so trying by itself could only fail.
+    expect(deployCalls).toBe(1);
+    expect(deployment.status).toBe('failed');
+    expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, needsApproval: true, changedResources: ['api'] }]);
+    expect(writes).toEqual([undefined, '/tmp/stacktape.yml']);
   });
 });

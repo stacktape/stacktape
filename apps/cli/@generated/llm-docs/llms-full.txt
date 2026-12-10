@@ -5598,7 +5598,7 @@ the generated configuration does not leave your machine either.
 To be precise about where your code goes: an agent works the way it always does — it sends the file
 contents it chooses to read to its own model provider, under the account you already have with it, with
 read-only tools (it cannot run scripts or install anything). If you would rather no AI read the code at
-all, pick **Files only** — the built-in scanner reads manifests locally and sends no code anywhere.
+all, pick **Stacktape, without AI** — the built-in scanner reads manifests locally and sends no code anywhere.
 
 ## Usage
 
@@ -5607,8 +5607,11 @@ stacktape init
 ```
 
 Run it in the directory of the project you want to deploy. The command prints a `http://127.0.0.1:…`
-address and opens it; the wizard runs there and the terminal keeps the session alive until you close it
-with Ctrl+C.
+address and opens it. Keep the terminal open while you use the wizard, and press Ctrl+C when you are done.
+
+Ctrl+C prints where you left off: the file that was saved, the command that deploys it, or the address of
+the app. If you press it during a deploy, init stops watching, but AWS finishes what it already started.
+The terminal then prints a link to follow it and, for a new stack, the command that removes it.
 
 ## What happens, in order
 
@@ -5648,14 +5651,14 @@ The wizard has four steps:
 `init` drives a coding agent that is already installed and already paid for — your subscription, your
 machine. It never sends your code to Stacktape.
 
-The preview has no Stacktape-hosted AI fallback. If neither local agent is available, the **No agent**
+The preview has no Stacktape-hosted AI fallback. If neither local agent is available, the **Without AI**
 mode below performs deterministic file analysis instead of uploading source or snippets elsewhere.
 
 | Agent | How it is used |
 |---|---|
 | **Claude Code** | Every built-in tool is switched off; the only tools it has are the ones Stacktape gives it, all read-only. You can pick the model. |
 | **Codex** | Runs read-only in a scratch working directory, because its patch tool cannot be disabled. |
-| **No agent** | Reads package manifests, Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, supported IaC declarations, lockfiles, environment-variable names, and whatever already deploys the project. Free, instant, and leans on defaults more often. |
+| **Without AI** | Reads package manifests, Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, supported IaC declarations, lockfiles, environment-variable names, and whatever already deploys the project. Free, instant, and leans on defaults more often. |
 
 An imported deployment file describes what the project expects; it does not give `init` access to
 the provider account or prove that the deployment is currently running. The Review step says when it
@@ -5680,10 +5683,11 @@ stacktape init --coding-agent none          # static analysis only
 
 ### `--headless`
 
-Runs init in the terminal instead of opening a browser. Use it over SSH, in a container, or in CI. It
-reads the project, prints the resources, what was decided for you and the monthly estimate, and writes
-the configuration. Nothing prompts, and it doesn't deploy. Init also runs this way on its own in CI and
-on Linux without a display.
+Runs init in the terminal instead of opening a browser. Use it in a container or in CI. It reads the
+project, prints the resources with their price, what was decided for you and the secrets the deploy needs,
+writes the configuration, and prints the command that deploys it. Nothing prompts, and it doesn't deploy.
+Init also runs this way on its own in CI and on Linux without a display. If there is nothing to deploy, it
+writes no file and fails.
 
 ```bash
 stacktape init --headless
@@ -5692,7 +5696,8 @@ stacktape init --headless
 ### `--no-browser`
 
 Starts the wizard and prints its address without opening anything. Use it when the browser you want is not
-this machine's default, or when the port is forwarded from somewhere else.
+this machine's default, or over SSH: init then also prints the command that forwards the wizard's port to
+your own computer.
 
 ```bash
 stacktape init --no-browser
@@ -5752,7 +5757,7 @@ Point it at a new or empty directory.
 
 ## Existing and generated configuration files
 
-Init preserves `stacktape.yml`, `stacktape.yaml` and `stacktape.ts`. When one exists, it writes `stacktape.generated.yml` or `.ts` beside it, replacing any previous file at that generated path. Review or save edits to an existing generated file before rerunning init. For a TypeScript config in a project with `package.json`, init also adds or updates the `stacktape` dependency to match the CLI and prints the install command; it does not run the package manager. Deploy the generated config with `--config`, or merge it yourself:
+Init preserves `stacktape.yml`, `stacktape.yaml`, `stacktape.ts` and `stacktape.js`. When one exists, it writes `stacktape.generated.yml` or `.ts` beside it, replacing any previous file at that generated path. Review or save edits to an existing generated file before rerunning init. For a TypeScript config in a project with `package.json`, init also adds or updates the `stacktape` dependency to match the CLI and prints the install command; it does not run the package manager. Deploy the generated config with `--config`, or merge it yourself:
 
 ```bash
 stacktape deploy \
@@ -5761,10 +5766,6 @@ stacktape deploy \
   --stage dev \
   --region eu-west-1
 ```
-
-Init doesn't detect an existing `stacktape.js`. It writes a new `stacktape.yml` or `stacktape.ts` next to it, and
-commands then stop because the directory has two config files. Move or delete the old file, or pass `--config` every
-time.
 
 ## Examples
 
@@ -5791,7 +5792,7 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 ### Does my code leave my machine?
 
 If you choose Claude Code or Codex, that local agent sends the file contents it selects to its own
-model provider under your account, just as it normally does. If you choose **Files only**, no AI
+model provider under your account, just as it normally does. If you choose **Stacktape, without AI**, no AI
 provider receives code either. Stacktape receives no source code and no configuration: the Review
 step's prices are computed on your machine.
 
@@ -5835,8 +5836,9 @@ the Console.
 
 ### How do I run init non-interactively, in CI or from an AI coding agent?
 
-`--headless`, optionally with `--agent` for JSONL output. Nothing prompts: everything the code cannot
-answer is decided, and the terminal prints what was decided.
+`--headless`, or `--agent` for JSONL output. Nothing prompts: everything the code cannot answer is decided,
+and the terminal prints what was decided. With `--agent`, the final `result` event carries the file that was
+written, the resources with their prices, the secrets the deploy needs, and the command that deploys it.
 
 ### Why does it barely ask me anything?
 
@@ -5848,7 +5850,7 @@ resources and monthly estimate on the Review step.
 ### Which agent should I choose?
 
 Whichever you already have. Claude Code and Codex both produce a better result than static analysis,
-because they read the code rather than pattern-matching over it. If you have neither, "Files only" still
+because they read the code rather than pattern-matching over it. If you have neither, "Stacktape, without AI" still
 produces a working configuration — it just falls back to defaults more often.
 
 ### What happens when the deploy fails?
@@ -5859,7 +5861,7 @@ If it could be about the code, the same agent that read your project reads it ag
 error in hand, corrects what we believed, and the deploy runs again with the rebuilt configuration.
 The wizard names exactly which resources the repair rewrote, and the file in your project is always
 the version that deployed. It stops after two repairs and shows the real error rather than looping.
-If you chose "Files only", nothing is ever handed to an agent — the deploy just fails, plainly.
+If you chose "Stacktape, without AI", nothing is ever handed to an agent — the deploy just fails, plainly.
 
 ### Does init deploy anything?
 

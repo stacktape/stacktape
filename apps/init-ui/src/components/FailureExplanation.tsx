@@ -1,8 +1,8 @@
 import { Fragment } from 'react';
 import type { FailureExplanation as Explanation } from '@stacktape/console-api/failure-explanations';
 
-/** Explanation text with its backticked names set as code. */
-function WithCode({ text }: { text: string }) {
+/** Text with its backticked names set as code. */
+export function WithCode({ text }: { text: string }) {
   return text.split(/`([^`]+)`/).map((part, index) =>
     index % 2 ? (
       // oxlint-disable-next-line react/no-array-index-key -- positions in a fixed string.
@@ -28,7 +28,8 @@ export function FailureExplanationText({
   return explanations.map(({ id, cause, action, link }) => (
     <span className="mb-1.5 block" key={id}>
       {part !== 'action' && <WithCode text={cause} />} {part !== 'cause' && <WithCode text={action} />}
-      {link !== undefined && !link.url.startsWith('/') && (
+      {/* Where the cause and the action are two places, the link belongs to the action. */}
+      {part !== 'cause' && link !== undefined && !link.url.startsWith('/') && (
         <>
           {' '}
           <a className="wizard-link" href={link.url} rel="noreferrer" target="_blank">

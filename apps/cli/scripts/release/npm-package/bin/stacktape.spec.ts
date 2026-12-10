@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -161,6 +162,8 @@ test.skipIf(process.platform === 'win32')(
       expect(installed.stdout).toContain(`Stacktape version: ${versions[0]}.`);
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[0]);
       expect(downloads).toBe(1);
+      // Someone who came to run a command is not told to run `stacktape init`.
+      expect(installed.stdout).not.toContain('To get started');
 
       // The same version installed by curl is reused without a download; another version never is.
       await writeFile(join(globalBin, 'release-data.json'), JSON.stringify({ version: versions[0] }));
@@ -190,6 +193,43 @@ test.skipIf(process.platform === 'win32')(
     }
   },
   60_000
+);
+
+test.skipIf(process.platform === 'win32')(
+  'npm launcher outlives Ctrl+C until the CLI has finished',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'stacktape-launcher-interrupt-'));
+    try {
+      const version = '4.0.0';
+      const packageDir = await launcherPackage(root, version);
+      const globalBin = join(root, 'home', '.stacktape', 'bin');
+      await mkdir(join(globalBin, 'helper-lambdas'), { recursive: true });
+      await writeFile(join(globalBin, 'release-data.json'), JSON.stringify({ version }));
+      for (const name of HELPER_LAMBDAS) await writeFile(join(globalBin, 'helper-lambdas', `${name}-1.zip`), 'x');
+      await writeFile(
+        join(globalBin, 'stacktape'),
+        '#!/bin/sh\ntrap \'sleep 0.3; echo "last words"; exit 5\' INT\necho ready\nwhile :; do sleep 0.05; done\n',
+        { mode: 0o755 }
+      );
+      // Its own process group, interrupted whole, the way a terminal delivers Ctrl+C.
+      const child = spawn('node', [join(packageDir, 'bin', 'stacktape.js'), 'init'], {
+        detached: true,
+        env: { PATH: process.env.PATH, HOME: join(root, 'home') },
+        stdio: ['ignore', 'pipe', 'inherit']
+      });
+      let output = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        output += chunk.toString();
+        if (output === 'ready\n') process.kill(-child.pid!, 'SIGINT');
+      });
+      const exitCode = await new Promise((resolve) => child.on('close', resolve));
+      expect(output).toBe('ready\nlast words\n');
+      expect(exitCode).toBe(5);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  15_000
 );
 
 // The operating system, architecture and libc are substituted; archive selection is the launcher's.

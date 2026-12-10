@@ -35,4 +35,12 @@ export type TemplatePreviewResult =
       /** The resource of the configuration each logical ID was created for; absent for the stack's shared ones. */
       owners: Record<string, string>;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /**
+       * It says nothing about the configuration: the compile itself could not run, or needed something only AWS knows
+       * (another stack's output).
+       */
+      isInconclusive?: true;
+    };
