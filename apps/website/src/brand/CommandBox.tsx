@@ -3,6 +3,7 @@ import { detectInstallPlatform } from '@stacktape/ui-react/install-platform';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { MorphIcon } from 'morphicons/react';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { trackCopiedCode } from '../analytics';
 import './command-box.css';
 import './controls.css';
 import { COPY_ICON, copyCommand } from './copy-command';
@@ -120,6 +121,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
       message,
       duration
     } = await copyCommand(command, fieldRef.current?.querySelector('[data-cmd]'));
+    if (next === 'copied') trackCopiedCode({ code: command, element: fieldRef.current });
     setState(next);
     setStatus(message);
     window.clearTimeout(timer.current);

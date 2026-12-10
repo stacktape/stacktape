@@ -48,6 +48,7 @@ const bright = runner ? command.slice(runnerEnd + 1) : command;
 </div>
 
 <script>
+  import { trackCopiedCode } from '../analytics';
   import { copyCommand } from './copy-command';
 
   for (const box of document.querySelectorAll<HTMLElement>('[data-command-field]')) {
@@ -59,6 +60,7 @@ const bright = runner ? command.slice(runnerEnd + 1) : command;
     let timer: number | undefined;
     button.addEventListener('click', async () => {
       const { state, message, duration } = await copyCommand(text.textContent, text);
+      if (state === 'copied') trackCopiedCode({ code: text.textContent, element: box });
       box.dataset.state = state;
       status.textContent = message;
       window.clearTimeout(timer);

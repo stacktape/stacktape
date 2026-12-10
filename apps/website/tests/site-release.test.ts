@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { redirectFunctionCode } from '../src/build/redirects.ts';
@@ -71,6 +71,49 @@ test('the former README and benchmarks addresses redirect to the homepage', () =
     const html = readFileSync(join(directory, pathname, 'index.html'), 'utf8');
     assert.match(html, /<meta http-equiv="refresh" content="0;url=\/">/, pathname);
   }
+});
+
+const pages = () =>
+  readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.html'))
+    .map((path) => ({ path, html: readFileSync(join(directory, path), 'utf8') }))
+    // Astro's redirect pages only refresh to another address.
+    .filter(({ html }) => !html.includes('http-equiv="refresh"'));
+
+/** The code a page loads at once: its script files and everything they import statically, so not `import()`. */
+const eagerCode = (html: string) => {
+  const files = [...html.matchAll(/<script\b[^>]*?src="(\/[^"]+)"/g)].map(([, src]) => join(directory, src ?? ''));
+  for (const file of files) {
+    const code = readFileSync(file, 'utf8');
+    for (const [, path] of code.matchAll(/(?:from|import)\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      const imported = join(dirname(file), path ?? '');
+      if (!files.includes(imported)) files.push(imported);
+    }
+  }
+  return [html, ...files.map((file) => readFileSync(file, 'utf8'))].join('\n');
+};
+
+test('every page starts PostHog once it has loaded, without loading it up front, and none starts Plausible', () => {
+  for (const { path, html } of pages()) {
+    const code = eagerCode(html);
+    assert.doesNotMatch(code, /plausible/i, path);
+    assert.match(code, /form-submissions\.stacktape\.com/, path);
+    assert.match(code, /requestIdleCallback/, path);
+    // Only posthog-js names this event. It is 270 kB, so it must stay in a chunk the page imports when idle.
+    assert.doesNotMatch(code, /\$pageleave/, path);
+  }
+});
+
+test('every link to the Console says which part of the website it stands in', () => {
+  for (const { path, html } of pages()) {
+    const links = [...html.matchAll(/href="(https:\/\/console\.stacktape\.com[^"]*)"/g)].map(([, href]) => href ?? '');
+    for (const href of links) {
+      assert.match(href, /\/(?:sign-up)?\?utm_source=website&(?:amp;|#38;)?utm_content=[a-z_]+$/, `${path}: ${href}`);
+    }
+  }
+  const home = readFileSync(join(directory, 'index.html'), 'utf8');
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_hero/);
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_closing/);
 });
 
 test('the home page is indexable and has the places the header and footer link to', () => {
