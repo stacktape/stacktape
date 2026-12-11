@@ -1,4 +1,5 @@
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
+import { authUrl, describeAnswer, isNetworkFailure, isRecord, requestAuth } from './auth-request';
 
 /**
  * Signing in to Stacktape with the OAuth device authorization flow (RFC 8628), served by Better Auth in the Stacktape
@@ -11,9 +12,8 @@ import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
  */
 
 export const STACKTAPE_CLI_CLIENT_ID = 'stacktape-cli';
-const DEVICE_CODE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
+export const DEVICE_CODE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 
-const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_INTERVAL_SECONDS = 5;
 /** RFC 8628 section 3.5: every `slow_down` adds five seconds to the polling interval. */
 const SLOW_DOWN_INCREMENT_SECONDS = 5;
@@ -45,57 +45,6 @@ export type DeviceSignIn = {
   completed: Promise<DeviceSignInOutcome>;
   /** Stops polling. Safe to call at any time, repeatedly. */
   cancel: () => void;
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const CONNECTION_FAILURE =
-  /fetch failed|unable to connect|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ConnectionRefused|ConnectionClosed|socket|network/i;
-
-/** Whether a failed request never reached the API or got no answer from it, as opposed to an answer saying no. */
-export const isNetworkFailure = (error: unknown): boolean => {
-  for (let current = error, depth = 0; current !== undefined && current !== null && depth < 5; depth += 1) {
-    if (!(current instanceof Error)) return false;
-    const code = (current as { code?: unknown }).code;
-    if (current.name === 'AbortError' || current.name === 'TimeoutError') return true;
-    if (CONNECTION_FAILURE.test(current.message) || (typeof code === 'string' && CONNECTION_FAILURE.test(code))) {
-      return true;
-    }
-    current = current.cause;
-  }
-  return false;
-};
-
-const authUrl = (endpoint: string, path: string) => `${endpoint.replace(/\/+$/, '')}/auth${path}`;
-
-const post = async (url: string, body: Record<string, string>, signal?: AbortSignal) => {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-    signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout])
-  });
-  const text = await response.text();
-  let json: unknown;
-  try {
-    json = text === '' ? undefined : JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, json };
-};
-
-/** A short, printable reason from an error answer, for the person to quote when asking for help. */
-const describeAnswer = (status: number, json: unknown): string => {
-  const parts = isRecord(json)
-    ? [json.error, json.error_description, json.message].filter(
-        (part): part is string => typeof part === 'string' && part !== ''
-      )
-    : [];
-  const described = parts.length === 0 ? `HTTP ${status}` : parts.join(': ');
-  return described.replace(/[^\x20-\x7E]/g, '').slice(0, 200);
 };
 
 /**
@@ -150,13 +99,12 @@ const poll = async ({
     if (signal.aborted) return undefined;
     if (Date.now() >= expiresAt) return { ok: false, reason: 'expired' };
 
-    let answer: Awaited<ReturnType<typeof post>>;
+    let answer: Awaited<ReturnType<typeof requestAuth>>;
     try {
-      answer = await post(
-        authUrl(endpoint, '/device/token'),
-        { grant_type: DEVICE_CODE_GRANT_TYPE, device_code: deviceCode, client_id: STACKTAPE_CLI_CLIENT_ID },
+      answer = await requestAuth(authUrl(endpoint, '/device/token'), {
+        body: { grant_type: DEVICE_CODE_GRANT_TYPE, device_code: deviceCode, client_id: STACKTAPE_CLI_CLIENT_ID },
         signal
-      );
+      });
     } catch (error) {
       if (signal.aborted) return undefined;
       if (!isNetworkFailure(error)) {
@@ -214,11 +162,13 @@ export const startDeviceSignIn = async ({
   /** The organization the command named. Without one, the Console asks for it when the account has several. */
   organizationId?: string;
 } = {}): Promise<DeviceSignIn | DeviceSignInFailure> => {
-  let answer: Awaited<ReturnType<typeof post>>;
+  let answer: Awaited<ReturnType<typeof requestAuth>>;
   try {
-    answer = await post(authUrl(endpoint, '/device/code'), {
-      client_id: STACKTAPE_CLI_CLIENT_ID,
-      scope: organizationId === undefined ? 'choose-organization' : `organization:${organizationId}`
+    answer = await requestAuth(authUrl(endpoint, '/device/code'), {
+      body: {
+        client_id: STACKTAPE_CLI_CLIENT_ID,
+        scope: organizationId === undefined ? 'choose-organization' : `organization:${organizationId}`
+      }
     });
   } catch (error) {
     return isNetworkFailure(error)

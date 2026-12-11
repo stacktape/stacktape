@@ -9,6 +9,7 @@ import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
 import { CommandLine } from '@stacktape/ui-react/command-line';
+import { isSignUpUnfinished, UnfinishedSignUp } from './AccountBox';
 import { FailureExplanationText } from './FailureExplanation';
 import { InfoTip } from './InfoTip';
 import { Row } from './RowList';
@@ -139,6 +140,9 @@ export function ConsoleOfferCard({
     );
   }
 
+  // Signed up in the box before the deploy, without entering the emailed code: that comes before connecting.
+  const isFinishingSignUp = !isLocked && isSignUpUnfinished(state);
+
   const connect = () => {
     // Signed out, accepting starts the sign-in, which opens the Console in a new tab: opened inside this click.
     if (signedIn || state.signIn === undefined) {
@@ -166,9 +170,11 @@ export function ConsoleOfferCard({
     <Row
       action={
         <span className="w-next-actions">
-          <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
-            {failed || signInError !== undefined ? 'Try again' : 'Connect to the Console'}
-          </Button>
+          {!isFinishingSignUp && (
+            <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
+              {failed || signInError !== undefined ? 'Try again' : 'Connect to the Console'}
+            </Button>
+          )}
           {!isLocked && (
             <button className="w-link w-small text-[var(--w-muted)]" onClick={onDismiss} type="button">
               Not now
@@ -195,7 +201,9 @@ export function ConsoleOfferCard({
         </>
       }
     >
-      {failed ? (
+      {isFinishingSignUp ? (
+        <UnfinishedSignUp isRechecking={isRechecking} onRecheck={onRecheck} onSignIn={onSignIn} state={state} />
+      ) : failed ? (
         <>
           <Alert tone="danger" title="Couldn't connect your AWS account. Your app is unaffected.">
             {/* Only why: the advice is about deploying, and the deploy worked. */}

@@ -10,10 +10,11 @@ import { isOpenableSignInAddress, organizationLabel } from '../sign-in';
 /**
  * Signing in to Stacktape, on the page that needs it.
  *
- * Nothing in the wizard needs an account; this appears only when the person accepts the Console after a deploy, and
- * for most people it is the first time they meet one. "Sign in" opens the Console's device page in a new tab, where
- * the person signs in with any method (or creates an account) and approves the code shown here. The CLI holds where
- * the attempt has got to, so a reload lands on the same step; this component only renders that step.
+ * Nothing in the wizard needs an account; this appears only when the person accepts the Console after a deploy, or
+ * picks a way to sign in that the sign-up box cannot ask for itself (`AccountBox.tsx`). "Sign in" opens the Console's
+ * device page in a new tab, where the person signs in with any method (or creates an account) and approves the code
+ * shown here. The CLI holds where the attempt has got to, so a reload lands on the same step; this component only
+ * renders that step.
  */
 
 /** A quiet inline control that reads as a link and behaves as the button it is. */
@@ -33,7 +34,7 @@ function QuietAction({
   );
 }
 
-const CLI_UNREACHABLE = "Couldn't reach the Stacktape CLI. Check that it's still running in your terminal.";
+export const CLI_UNREACHABLE = "Couldn't reach the Stacktape CLI. Check that it's still running in your terminal.";
 
 /** Opens the Console tab without giving it a handle back to this page. */
 const openConsoleTab = (address: string) => {
@@ -67,6 +68,7 @@ export function SignInPanel({
   onRecheck,
   isRechecking,
   isFramed = true,
+  connectsAws = true,
   wasTabBlockedAtStart = false
 }: {
   /** The step to render. Absent when this CLI cannot sign in from the page, which leaves the terminal. */
@@ -77,6 +79,8 @@ export function SignInPanel({
   isRechecking: boolean;
   /** Draws its own panel. Off inside a card that already is one. */
   isFramed?: boolean;
+  /** The AWS account is connected as soon as the sign-in is done. */
+  connectsAws?: boolean;
   /** The sign-in was started outside this panel, and the browser blocked the tab it tried to open. */
   wasTabBlockedAtStart?: boolean;
 }) {
@@ -210,13 +214,24 @@ export function SignInPanel({
     );
   }
 
+  if (signIn.step === 'finishing') {
+    return (
+      <div className={frame}>
+        <div aria-busy className="flex items-center gap-3">
+          <Spinner />
+          <strong className="font-semibold">Signing in</strong>
+        </div>
+      </div>
+    );
+  }
+
   if (signIn.step === 'needs-organization') {
     return (
       <div className={frame}>
         <div>
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
-            Your AWS account will connect to the organization you choose. You can switch later with{' '}
+            {connectsAws && 'Your AWS account will connect to the organization you choose. '}You can switch later with{' '}
             <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>

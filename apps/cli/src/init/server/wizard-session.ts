@@ -46,6 +46,10 @@ import { summariseFailure, type DeployFailure } from '../deploy/failure';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
 import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
+import type { AccountFreeRun } from '@application-services/global-state-manager/runner-credentials';
+import type { StacktapeAccount } from '../deploy/stacktape-account';
+import type { InitAccountEvent } from '../telemetry';
+import { ANALYTICS_EVENTS, type InitAccountScreen } from '@stacktape/analytics/events';
 import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from '../pricing';
@@ -214,6 +218,7 @@ export const startWizardSession = async ({
   dockerAvailable,
   machineRegion,
   stacktapeAccount,
+  onAccountEvent,
   signIn,
   connectConsole,
   gitHost,
@@ -316,6 +321,8 @@ export const startWizardSession = async ({
     targetExpectation?: DeployTargetExpectation;
     /** Public resources whose deployed, typed `url` parameters should be shown after success. */
     urlResourceNames: string[];
+    /** Read when each child process starts: set, it runs as without a Stacktape account (`accountFreeRun` below). */
+    accountFreeRun?: () => AccountFreeRun | undefined;
     onEvent: (event: unknown) => void;
     onLine: (line: string) => void;
     onCommand: (commandLine: string) => void;
@@ -329,6 +336,8 @@ export const startWizardSession = async ({
     region: string;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
+    /** Set: look as without a Stacktape account, as the deploy will run. */
+    accountFreeRun?: AccountFreeRun;
   }) => Promise<DeployTargetObservation | undefined>;
   /**
    * Asks the agent what we got wrong about the repository, given a failure.
@@ -363,7 +372,9 @@ export const startWizardSession = async ({
    * Whether this machine is signed in to Stacktape. Neither step needs it: signed in, the deploy is recorded in the
    * Console and the page links there; signed out, it runs on local AWS credentials and the page offers the Console.
    */
-  stacktapeAccount?: () => Promise<NonNullable<WizardState['stacktapeAccount']>>;
+  stacktapeAccount?: () => Promise<StacktapeAccount>;
+  /** Counts what happens around the page's sign-up box. Categories only. */
+  onAccountEvent?: (event: InitAccountEvent) => void;
   /**
    * How to sign in to Stacktape without leaving the page.
    *
@@ -376,7 +387,7 @@ export const startWizardSession = async ({
    * stacks deployed without an account appear in the Console. Never redeploys. Absent when the session cannot; the
    * page then hands out the command.
    */
-  connectConsole?: () => Promise<{ ok: boolean; detail: string }>;
+  connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   /** Its `owner/name` there, for instructions that name it. */
@@ -419,6 +430,8 @@ export const startWizardSession = async ({
     replace: boolean;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
+    /** Set: run as without a Stacktape account, as the deploy will. */
+    accountFreeRun?: AccountFreeRun;
   }) => Promise<{ ok: boolean; detail: string; exists?: true }>;
   /**
    * Which of these secrets exist in the AWS account and region the deploy goes to. Undefined when that cannot be
@@ -876,16 +889,21 @@ export const startWizardSession = async ({
     const edited = configEdit === undefined ? undefined : workingText();
     return (edited === undefined ? undefined : regionOfText(edited)) ?? generatedRegion();
   };
-  let account: WizardState['stacktapeAccount'];
+  let account: StacktapeAccount | undefined;
   /** The account check in flight, if any, so a deploy can wait for its answer instead of guessing. */
   let accountCheck: Promise<void> | undefined;
-  /** Whether the latest deploy ran signed in, which decides between the Console link and the Console offer. */
-  let deployedSignedIn = false;
+  /** Whether the latest deploy went through the Console, which decides between the Console link and the Console offer. */
+  let deployedThroughConsole = false;
   /** How far the Console offer after an account-free deploy has got. Kept across redeploys. */
   let connection: Exclude<NonNullable<WizardState['consoleConnection']>['status'], 'linked'> = 'offered';
   let connectionDetail = '';
   /** Set once the server exists. Its step is published; what it holds to authenticate never is. */
   let signInFlow: WizardSignInFlow | undefined;
+  /** A sign-in on this page saved an API key, whether or not the account check has seen it yet. */
+  let savedApiKey = false;
+  /** The screen whose sign-up box the page showed last, and the screens it was counted on. */
+  let accountBoxScreen: InitAccountScreen = 'deploy';
+  const accountBoxScreens = new Set<InitAccountScreen>();
   let deployment: WizardDeployment | undefined;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
@@ -908,6 +926,49 @@ export const startWizardSession = async ({
   /** The profile flag every AWS call from here passes, so the page, the target check and the deploy agree. */
   const profileInput = (): { profile?: string } => (selectedProfile === undefined ? {} : { profile: selectedProfile });
 
+  /** A sign-in on this page saved an API key, or may any moment. */
+  const apiKeyMayAppear = (): boolean => savedApiKey || (signInFlow?.state().step ?? 'signed-out') !== 'signed-out';
+
+  /**
+   * Signing up must not change the deploy, so while the AWS account it goes to is not connected to the user's
+   * organization, a deploy and its checks leave the API key aside and run on this machine's AWS credentials, exactly
+   * as without an account. Connecting the account stays the user's own click, after the deploy.
+   *
+   * Undefined: nothing to leave aside, or nothing is known, and the CLI decides by itself as `stacktape deploy` does.
+   */
+  const accountFreeRun = (): AccountFreeRun | undefined => {
+    // `--awsAccount` names a connected account.
+    if (awsAccount !== undefined) return undefined;
+    // Signed out, as far as the last check knows; a key that appears meanwhile must not change a running deploy.
+    if (account?.signedIn !== true) return apiKeyMayAppear() ? {} : undefined;
+    const { connectedAwsAccountIds, userId, organizationId } = account;
+    if (connectedAwsAccountIds === undefined || identity?.available !== true) return undefined;
+    if (connectedAwsAccountIds.includes(identity.accountId)) return undefined;
+    return {
+      ...(userId === undefined ? {} : { userId }),
+      ...(organizationId === undefined ? {} : { organizationId })
+    };
+  };
+  const accountFreeRunInput = (): { accountFreeRun?: AccountFreeRun } => {
+    const run = accountFreeRun();
+    return run === undefined ? {} : { accountFreeRun: run };
+  };
+  const deploysThroughConsole = (): boolean => account?.signedIn === true && accountFreeRun() === undefined;
+
+  /** What the page learns about the account. The IDs stay here. */
+  const publicAccount = ({
+    signedIn,
+    detail,
+    email,
+    organization
+  }: StacktapeAccount): WizardState['stacktapeAccount'] => ({
+    signedIn,
+    detail,
+    ...(email === undefined ? {} : { email }),
+    ...(organization === undefined ? {} : { organization }),
+    ...(signedIn ? { deploysThroughConsole: deploysThroughConsole() } : {})
+  });
+
   const codingAgentSetupState = (): Pick<WizardState, 'codingAgentSetup'> => {
     // Offered once there is something deployed for the agent to work with.
     if (choice === undefined || deployment?.status !== 'succeeded') return {};
@@ -927,7 +988,7 @@ export const startWizardSession = async ({
   const consoleConnectionState = (): Pick<WizardState, 'consoleConnection'> => {
     if (deployment?.status !== 'succeeded') return {};
     // A session that does not check the account cannot know; it links, as it always did.
-    if (stacktapeAccount === undefined || deployedSignedIn) return { consoleConnection: { status: 'linked' } };
+    if (stacktapeAccount === undefined || deployedThroughConsole) return { consoleConnection: { status: 'linked' } };
     return {
       consoleConnection:
         connection === 'failed' ? { status: 'failed', detail: connectionDetail } : { status: connection }
@@ -963,7 +1024,7 @@ export const startWizardSession = async ({
           awsProfiles: { available: profiles, ...(selectedProfile === undefined ? {} : { selected: selectedProfile }) }
         }),
     ...(docker === undefined ? {} : { docker: { available: docker } }),
-    ...(account === undefined ? {} : { stacktapeAccount: account }),
+    ...(account === undefined ? {} : { stacktapeAccount: publicAccount(account) }),
     // Only while signed out: once the account check passes there is no step left to render.
     ...(signInFlow === undefined || account?.signedIn === true ? {} : { signIn: signInFlow.state() }),
     ...(deployment === undefined ? {} : { deployment }),
@@ -1055,7 +1116,7 @@ export const startWizardSession = async ({
   const compileYaml = (yaml: string): Promise<CompiledYaml> => {
     const region = regionOfText(yaml) ?? declaredRegion();
     const accountId = identity?.available === true ? identity.accountId : undefined;
-    const consoleConnected = account?.signedIn === true;
+    const consoleConnected = deploysThroughConsole();
     const key = JSON.stringify([yaml, region, accountId, consoleConnected]);
     const cached = templates.get(key);
     if (cached !== undefined) return cached;
@@ -1458,7 +1519,7 @@ export const startWizardSession = async ({
               ok: false,
               detail: `The wizard can't connect this AWS account. Run ${cliCommand ?? 'stacktape'} connect in your terminal.`
             }
-          : await connectConsole().catch((error: unknown) => ({
+          : await connectConsole(profileInput()).catch((error: unknown) => ({
               ok: false,
               detail: error instanceof Error ? error.message : String(error)
             }));
@@ -1467,11 +1528,14 @@ export const startWizardSession = async ({
       connection = outcome.ok ? 'connected' : 'failed';
       connectionDetail = outcome.detail;
       publish(buildState());
+      // The next deploy goes through the Console.
+      if (outcome.ok) void resolveAccount();
     })();
   };
 
   const checkAccount = async (): Promise<void> => {
     if (stacktapeAccount === undefined) return;
+    const wentThroughConsole = deploysThroughConsole();
     try {
       account = await stacktapeAccount();
     } catch {
@@ -1480,6 +1544,8 @@ export const startWizardSession = async ({
     // Signed in — from this page, or in a terminal while it was open. Either way an attempt still
     // in progress here has nothing left to do, and what it was holding is dropped.
     if (account.signedIn) signInFlow?.reset();
+    // A deploy through the Console can go to another AWS account than one on this machine's credentials.
+    if (deploysThroughConsole() !== wentThroughConsole && !deploymentInFlight()) deployTarget = undefined;
     // Signing in was the first half of connecting from the Console offer; the second follows by itself.
     if (account.signedIn && connection === 'signing-in') startConnecting();
     publish(buildState());
@@ -1495,12 +1561,17 @@ export const startWizardSession = async ({
     signInFlow = createWizardSignIn({
       dependencies: signIn,
       onChange: () => publish(buildState()),
+      onSignedIn: ({ method, isNewAccount }) => {
+        // After a deploy that worked, a sign-in in a tab belongs to the Console offer. One with an email began in the box.
+        if (deployment?.status === 'succeeded' && method === 'browser_tab') return;
+        onAccountEvent?.({
+          name: isNewAccount ? ANALYTICS_EVENTS.initAccountSignedUp : ANALYTICS_EVENTS.initAccountSignedIn,
+          properties: { screen: accountBoxScreen, method }
+        });
+      },
       confirmAccount: async () => {
-        // Cleared first, as a recheck does: the page shows "checking" rather than the old answer.
-        // The deploy target goes too, because a different account can mean a different AWS account.
-        account = undefined;
-        deployTarget = undefined;
-        publish(buildState());
+        // Nothing is cleared meanwhile: a deploy that could start before the sign-in can still start now.
+        savedApiKey = true;
         await resolveAccount();
         return account ?? { signedIn: false, detail: "Couldn't check your Stacktape account." };
       }
@@ -1638,6 +1709,8 @@ export const startWizardSession = async ({
         // A deploy pressed during such a look waits for it: dropped, it would read as if the stack had changed.
         const previouslyReviewedTarget = deployTarget;
         if (expected.kind !== 'check' && previouslyReviewedTarget !== undefined) await targetLook;
+        // Whether the deploy leaves an API key aside depends on the account, so a check still in flight is waited for.
+        if (stacktapeAccount !== undefined && account === undefined) await accountCheck;
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.
         // Both are answered by doing nothing rather than by an error: the page reflects the state
@@ -1670,7 +1743,8 @@ export const startWizardSession = async ({
             configFile: reviewedConfigFile,
             stage,
             region,
-            ...profileInput()
+            ...profileInput(),
+            ...accountFreeRunInput()
           }).catch(() => undefined);
           if (expected.kind === 'check') targetLook = check;
           const observed = await check;
@@ -1733,9 +1807,18 @@ export const startWizardSession = async ({
         }
 
         // No sign-in is needed: signed out, the deploy runs on this machine's AWS credentials. Which of the two it is
-        // decides what the page offers afterwards, so an account check still in flight is waited for.
-        if (stacktapeAccount !== undefined && account === undefined) await accountCheck;
-        deployedSignedIn = account?.signedIn === true;
+        // decides what the page offers afterwards. Settled now, so a sign-in during the deploy changes nothing in it.
+        deployedThroughConsole = deploysThroughConsole();
+        const decidedRun = accountFreeRun();
+        const startedThroughConsole = deployedThroughConsole;
+        if (account?.signedIn === false) {
+          onAccountEvent?.({
+            name: ANALYTICS_EVENTS.initDeployStartedWithoutAccount,
+            properties: { screen: accountBoxScreen }
+          });
+        }
+        const runOfThisDeploy = (): AccountFreeRun | undefined =>
+          decidedRun ?? (!startedThroughConsole && apiKeyMayAppear() ? {} : undefined);
         deployment = {
           status: 'running',
           stage,
@@ -1785,6 +1868,7 @@ export const startWizardSession = async ({
                       .filter(([, resource]) => PUBLIC_URL_RESOURCE_TYPES.has(resource.type))
                       .map(([name]) => name),
               ...(keepPartialProgress ? { keepPartialProgress: true } : {}),
+              accountFreeRun: runOfThisDeploy,
               onEvent: (event) => {
                 if (deployment === undefined) return;
                 // A successful deploy result can carry the complete detailed stack info. The page
@@ -1847,11 +1931,13 @@ export const startWizardSession = async ({
           if (approved === undefined || inspectDeployTarget === undefined) return undefined;
           const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
           for (;;) {
+            const run = runOfThisDeploy();
             const observed = await inspectDeployTarget({
               configFile: configFile!,
               stage,
               region,
-              ...profileInput()
+              ...profileInput(),
+              ...(run === undefined ? {} : { accountFreeRun: run })
             }).catch(() => undefined);
             if (observed === undefined) return undefined;
             if (observed.accountId !== approved.accountId || observed.stackName !== approved.stackName)
@@ -2035,6 +2121,12 @@ export const startWizardSession = async ({
         };
 
         void runWithRepairs();
+      },
+      onAccountBoxShown: (screen) => {
+        accountBoxScreen = screen;
+        if (accountBoxScreens.has(screen)) return;
+        accountBoxScreens.add(screen);
+        onAccountEvent?.({ name: ANALYTICS_EVENTS.initAccountBoxShown, properties: { screen } });
       },
       onCodingAgentSetup: async () => {
         if (codingAgentSetup === undefined || choice === undefined) return;
@@ -2285,16 +2377,22 @@ export const startWizardSession = async ({
           }),
       onSecret: async ({ name, value, replace }) => {
         if (setSecret === undefined) return buildState();
-        const outcome = await setSecret({ name, value, region: declaredRegion(), replace, ...profileInput() }).catch(
-          (error: unknown) => ({
-            ok: false,
-            detail:
-              error instanceof Error
-                ? error.message
-                : "Couldn't save this secret. Check your AWS credentials and permissions.",
-            exists: undefined
-          })
-        );
+        if (stacktapeAccount !== undefined && account === undefined) await accountCheck;
+        const outcome = await setSecret({
+          name,
+          value,
+          region: declaredRegion(),
+          replace,
+          ...profileInput(),
+          ...accountFreeRunInput()
+        }).catch((error: unknown) => ({
+          ok: false,
+          detail:
+            error instanceof Error
+              ? error.message
+              : "Couldn't save this secret. Check your AWS credentials and permissions.",
+          exists: undefined
+        }));
         if (outcome.ok) {
           secretsSet.add(name);
           secretFailures.delete(name);

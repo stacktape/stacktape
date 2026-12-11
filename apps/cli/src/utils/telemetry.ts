@@ -118,7 +118,7 @@ const runsInCi = () => detectCiProvider() !== undefined;
 
 /** Whether anything may be sent, and under which rules. Without an API key: the allowlist, never in CI. */
 const telemetryMode = (): 'signed-in' | 'account-free' | 'off' => {
-  if (!globalStateManager.isAccountFree) return 'signed-in';
+  if (!globalStateManager.isAccountFree || globalStateManager.telemetryReporter) return 'signed-in';
   return accountFreeNoticeShown && !runsInCi() ? 'account-free' : 'off';
 };
 
@@ -126,8 +126,9 @@ const telemetryMode = (): 'signed-in' | 'account-free' | 'off' => {
 export const accountFreeTelemetryWouldSend = () => telemetryEnabled && !runsInCi();
 
 const getIdentity = () => {
-  const userId = globalStateManager.userData?.id;
-  const organizationId = globalStateManager.organizationData?.id;
+  const { userData, organizationData, telemetryReporter } = globalStateManager;
+  const userId = userData?.id ?? telemetryReporter?.userId;
+  const organizationId = organizationData?.id ?? telemetryReporter?.organizationId;
   return {
     distinctId: userId || globalStateManager.systemId || fallbackDistinctId,
     hasIdentifiedUser: Boolean(userId),

@@ -2,15 +2,17 @@
  * Signing in to Stacktape from inside the wizard.
  *
  * Deploying is the first thing in the wizard that needs an account, and for most people it is also the first time
- * they meet one. Sending them to a terminal for it loses them, so the page offers "Sign in" and this module drives the
- * steps: the device authorization flow `stacktape login` uses (the Console's `/device` page opens in a new tab, the
- * person signs in there with any method and approves the code), then an organization choice when the account has
- * several.
+ * they meet one. Sending them to a terminal for it loses them, so the page offers it and this module drives the steps.
+ * There are two ways in. One is the device authorization flow `stacktape login` uses: the Console's `/device` page
+ * opens in a new tab, the person signs in there with any method and approves the code. The other is the page's own form:
+ * an email and a password, and for a new account the code Stacktape emails. Both end with an organization choice when
+ * the account has several.
  *
  * Two kinds of state live here and they never mix. `WizardSignIn` is what the page renders, and is pushed to it like
  * the rest of the wizard state: which step, the code to compare and what went wrong. Everything that authenticates (the
- * device code, the session token while an organization is chosen, the API key) stays in this closure or in the
- * dependencies, and is dropped on success, on cancel and when the session ends.
+ * device code, the password while its emailed code is awaited, that code, the session token while an organization is
+ * chosen, the API key) stays in this closure or in the dependencies, and is dropped on success, on cancel and when the
+ * session ends. None of it is ever part of an error.
  *
  * The Stacktape API is reached only through `WizardSignInDependencies`, so the flow runs end to end over the real HTTP
  * server against a loopback stand-in for the API.
@@ -27,9 +29,18 @@ export type WizardSignInErrorCode =
   | 'exchange-failed'
   | 'save-failed'
   | 'not-confirmed'
+  | 'password-refused'
+  | 'email-refused'
+  | 'wrong-credentials'
+  | 'needs-browser'
+  | 'wrong-code'
+  | 'code-expired'
+  | 'too-many-codes'
+  | 'newer-sign-up'
+  | 'rate-limited'
   | 'unknown';
 
-/** What went wrong at the current step. `code` lets the page offer the matching way out. */
+/** What went wrong at the current step. `code` lets the page offer the matching way out, or mark the field. */
 export type WizardSignInError = { code: WizardSignInErrorCode; message: string };
 
 export type WizardSignInOrganization = { id: string; name: string };
@@ -49,14 +60,24 @@ export type WizardSignIn =
       /** Milliseconds since the epoch. */
       expiresAt: number;
     }
-  | { step: 'needs-organization'; organizations: WizardSignInOrganization[]; error?: WizardSignInError };
+  /** Waiting for the code emailed to an address that is not confirmed yet. `codesSent` counts them, from 1. */
+  | { step: 'confirm-code'; email: string; codesSent: number; error?: WizardSignInError }
+  | { step: 'needs-organization'; organizations: WizardSignInOrganization[]; error?: WizardSignInError }
+  /** Signed in; the key is being issued, saved and checked. */
+  | { step: 'finishing' };
 
 export type WizardSignInAction =
   | { kind: 'start' }
+  | { kind: 'sign-up' | 'sign-in'; email: string; password: string }
+  | { kind: 'code'; code: string }
+  | { kind: 'resend' }
   | { kind: 'organization'; organizationId: string }
   | { kind: 'cancel' };
 
 export type SignInFailure = { ok: false; code: WizardSignInErrorCode; detail?: string };
+
+type EmailCredentials = { email: string; password: string };
+type EmailOutcome = { ok: true; sessionToken: string } | { ok: true; codeSent: true } | SignInFailure;
 
 type ApiKeyIssued = { ok: true; apiKey: string };
 
@@ -75,6 +96,16 @@ export type WizardSignInDependencies = {
       }
     | SignInFailure
   >;
+  /** Signing up and signing in with an email and a password. Absent: only the Console tab. */
+  email?: {
+    signUp: (credentials: EmailCredentials) => Promise<EmailOutcome>;
+    signIn: (credentials: EmailCredentials) => Promise<EmailOutcome>;
+    /** Confirms the address with the emailed code, which also signs in. */
+    confirm: (
+      input: EmailCredentials & { code: string }
+    ) => Promise<{ ok: true; sessionToken: string } | SignInFailure>;
+    sendCode: (email: string) => Promise<{ ok: true } | SignInFailure>;
+  };
   /** Exchanges the session token for the API key, or reports which organizations the user must pick from. */
   exchange: (sessionToken: string) => Promise<
     | ApiKeyIssued
@@ -111,12 +142,33 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
       return `You're signed in, but the wizard couldn't save the API key on this machine${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home folder is writable, then try again.`;
     case 'not-confirmed':
       return `You're signed in, but the wizard couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again", or sign in again.`;
+    case 'password-refused':
+      return detail ?? "That password wasn't accepted. Choose a different one.";
+    case 'email-refused':
+      return 'Enter a valid email address.';
+    case 'wrong-credentials':
+      return 'Incorrect email or password. Try Google or GitHub if you signed up that way.';
+    case 'needs-browser':
+      return 'This account needs more than a password to sign in. Continue in the Console.';
+    case 'wrong-code':
+      return 'That code is not correct. Use the code from the most recent email.';
+    case 'code-expired':
+      return 'This code has expired. Send a new code.';
+    case 'too-many-codes':
+      return 'Too many attempts with this code. Send a new code.';
+    case 'newer-sign-up':
+      return 'A newer sign-up changed the password for this email, so this code is invalid. Sign up again for a new code.';
+    case 'rate-limited':
+      return 'Too many attempts. Wait a few minutes and try again.';
     case 'unknown':
       return `Couldn't sign in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
   }
 };
 
 const MAX_ORGANIZATION_ID_LENGTH = 200;
+const MAX_EMAIL_LENGTH = 254;
+/** Above the API's own limit of 128, which answers with a sentence for the person. */
+const MAX_PASSWORD_LENGTH = 1000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -133,6 +185,20 @@ export const parseSignInAction = (route: string, body: unknown): WizardSignInAct
       return { kind: 'start' };
     case 'cancel':
       return { kind: 'cancel' };
+    case 'sign-up':
+    case 'sign-in': {
+      const { email, password } = fields;
+      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(email) || email.length > MAX_EMAIL_LENGTH)
+        return undefined;
+      if (typeof password !== 'string' || password === '' || password.length > MAX_PASSWORD_LENGTH) return undefined;
+      return { kind: route, email, password };
+    }
+    case 'code': {
+      const { code } = fields;
+      return typeof code === 'string' && /^\d{6}$/.test(code) ? { kind: 'code', code } : undefined;
+    }
+    case 'resend':
+      return { kind: 'resend' };
     case 'organization': {
       const { organizationId } = fields;
       if (typeof organizationId !== 'string') return undefined;
@@ -147,6 +213,7 @@ export const parseSignInAction = (route: string, body: unknown): WizardSignInAct
 /** Held in memory between two requests of one attempt. Never serialised. */
 type Pending =
   | { kind: 'waiting'; cancel: () => void }
+  | { kind: 'code'; email: string; password: string }
   | {
       kind: 'organization';
       organizations: WizardSignInOrganization[];
@@ -167,14 +234,20 @@ export type WizardSignInFlow = {
   reset: () => void;
 };
 
+/** How a person signed in, for counting: which way in, and whether it confirmed a new account. */
+export type WizardSignInMethod = { method: 'email' | 'browser_tab'; isNewAccount: boolean };
+
 export const createWizardSignIn = ({
   dependencies,
   onChange,
+  onSignedIn,
   confirmAccount
 }: {
   dependencies: WizardSignInDependencies;
   /** Called when the step changes with no request in flight to report it: the approval arriving. */
   onChange: () => void;
+  /** Called once the account check has confirmed a sign-in made here. */
+  onSignedIn?: (how: WizardSignInMethod) => void;
   /** Re-runs the session's account check once the key is saved, and reports what it found. */
   confirmAccount: () => Promise<{ signedIn: boolean; detail: string }>;
 }): WizardSignInFlow => {
@@ -183,6 +256,7 @@ export const createWizardSignIn = ({
   /** Incremented by every action and every reset, so work that was overtaken can tell and stop. */
   let generation = 0;
   let workingOn: number | undefined;
+  let how: WizardSignInMethod = { method: 'browser_tab', isNewAccount: false };
 
   const describe = (failure: SignInFailure): WizardSignInError => ({
     code: failure.code,
@@ -218,14 +292,20 @@ export const createWizardSignIn = ({
       return;
     }
     dropPending();
-    current = { step: 'signed-out' };
     const account = await confirmAccount();
-    if (!account.signedIn && isCurrent()) {
+    if (account.signedIn) {
+      onSignedIn?.(how);
+      // The check has reset the flow already, and the page has nothing left to show for it.
+      current = { step: 'signed-out' };
+    } else if (isCurrent()) {
       current = { step: 'signed-out', error: describe({ ok: false, code: 'not-confirmed', detail: account.detail }) };
     }
   };
 
   const finish = async (sessionToken: string, isCurrent: () => boolean): Promise<void> => {
+    dropPending();
+    current = { step: 'finishing' };
+    onChange();
     const exchanged = await attempt(() => dependencies.exchange(sessionToken));
     if (!isCurrent()) return;
     if (exchanged.ok === false) {
@@ -233,7 +313,6 @@ export const createWizardSignIn = ({
       return;
     }
     if ('organizations' in exchanged) {
-      dropPending();
       pending = { kind: 'organization', organizations: exchanged.organizations, choose: exchanged.choose };
       current = { step: 'needs-organization', organizations: exchanged.organizations };
       return;
@@ -245,7 +324,58 @@ export const createWizardSignIn = ({
     action: Exclude<WizardSignInAction, { kind: 'cancel' }>,
     isCurrent: () => boolean
   ): Promise<void> => {
+    if (action.kind === 'sign-up' || action.kind === 'sign-in') {
+      const { kind, email, password } = action;
+      how = { method: 'email', isNewAccount: false };
+      dropPending();
+      const outcome = await attempt(() =>
+        kind === 'sign-up'
+          ? dependencies.email!.signUp({ email, password })
+          : dependencies.email!.signIn({ email, password })
+      );
+      if (!isCurrent()) return;
+      if (outcome.ok === false) {
+        signedOutWith(outcome);
+        return;
+      }
+      if ('codeSent' in outcome) {
+        pending = { kind: 'code', email, password };
+        current = { step: 'confirm-code', email, codesSent: 1 };
+        return;
+      }
+      await finish(outcome.sessionToken, isCurrent);
+      return;
+    }
+
+    if (action.kind === 'code' || action.kind === 'resend') {
+      if (pending?.kind !== 'code' || current.step !== 'confirm-code') return;
+      const { email, password } = pending;
+      const { codesSent } = current;
+      if (action.kind === 'resend') {
+        const sent = await attempt(() => dependencies.email!.sendCode(email));
+        if (!isCurrent()) return;
+        current =
+          sent.ok === false
+            ? { step: 'confirm-code', email, codesSent, error: describe(sent) }
+            : { step: 'confirm-code', email, codesSent: codesSent + 1 };
+        return;
+      }
+      const { code } = action;
+      const confirmed = await attempt(() => dependencies.email!.confirm({ email, password, code }));
+      if (!isCurrent()) return;
+      if (confirmed.ok === false) {
+        // The code belongs to another sign-up, so no code will ever match this one.
+        if (confirmed.code === 'newer-sign-up') signedOutWith(confirmed);
+        else current = { step: 'confirm-code', email, codesSent, error: describe(confirmed) };
+        return;
+      }
+      how = { method: 'email', isNewAccount: true };
+      await finish(confirmed.sessionToken, isCurrent);
+      return;
+    }
+
     if (action.kind === 'start') {
+      how = { method: 'browser_tab', isNewAccount: false };
       dropPending();
       const started = await attempt(() => dependencies.start());
       if (!isCurrent()) {
@@ -283,7 +413,7 @@ export const createWizardSignIn = ({
       return;
     }
 
-    if (pending?.kind !== 'organization') return;
+    if (action.kind !== 'organization' || pending?.kind !== 'organization') return;
     const { organizations, choose } = pending;
     // Checked again after the choice: a cancel or a new start while it ran makes its result irrelevant.
     const chosen = await attempt(() => choose(action.organizationId));
@@ -292,6 +422,8 @@ export const createWizardSignIn = ({
       current = { step: 'needs-organization', organizations, error: describe(chosen) };
       return;
     }
+    current = { step: 'finishing' };
+    onChange();
     await persist(chosen.apiKey, isCurrent);
   };
 
@@ -310,6 +442,7 @@ export const createWizardSignIn = ({
         reset();
         return;
       }
+      if ((action.kind === 'sign-up' || action.kind === 'sign-in') && dependencies.email === undefined) return;
       if (action.kind === 'organization') {
         // A choice from a stale tab must not overtake the approval this flow is waiting for.
         if (pending?.kind !== 'organization') return;

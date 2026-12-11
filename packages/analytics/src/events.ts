@@ -26,6 +26,10 @@ export const ANALYTICS_EVENTS = {
   subscriptionCancelled: 'subscription_cancelled',
   stackDeploymentStarted: 'stack_deployment_started',
   initCompleted: 'init_completed',
+  initAccountBoxShown: 'init_account_box_shown',
+  initAccountSignedUp: 'init_account_signed_up',
+  initAccountSignedIn: 'init_account_signed_in',
+  initDeployStartedWithoutAccount: 'init_deploy_started_without_account',
   cliConsoleHintShown: 'cli_console_hint_shown'
 } as const;
 
@@ -87,6 +91,20 @@ export type MarketingAnalyticsEventMap = {
     /** The kind of command, never its text. `agent_prompt` is the home page's setup prompt for coding agents. */
     method: 'npx' | 'npm' | 'pnpm' | 'bun' | 'uv' | 'uvx' | 'curl' | 'powershell' | 'agent_prompt';
   };
+};
+
+/** The init wizard's screen with the sign-up box: before a deploy, or after one that failed. */
+export type InitAccountScreen = 'deploy' | 'deploy_failed';
+
+/**
+ * How someone signed in there: with the box's own form, or in a Console tab. Whether a tab signed in or signed up is
+ * only known to the Console, which reports `user_signed_up` with the origin `cli`.
+ */
+type InitAccountProperties = {
+  screen: InitAccountScreen;
+  method: 'email' | 'browser_tab';
+  /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
+  internal?: boolean;
 };
 
 export type ProductAnalyticsEventMap = {
@@ -238,6 +256,12 @@ export type ProductAnalyticsEventMap = {
     /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
     internal?: boolean;
   };
+  /** The init wizard showed its sign-up box to someone without an account. Once per screen and session. */
+  [ANALYTICS_EVENTS.initAccountBoxShown]: { screen: InitAccountScreen; internal?: boolean };
+  [ANALYTICS_EVENTS.initAccountSignedUp]: InitAccountProperties;
+  [ANALYTICS_EVENTS.initAccountSignedIn]: InitAccountProperties;
+  /** Once per deploy someone without an account started in the init wizard, so a retry counts again. */
+  [ANALYTICS_EVENTS.initDeployStartedWithoutAccount]: { screen: InitAccountScreen; internal?: boolean };
   /** The CLI printed a one-line suggestion of the Console to a user without an account. */
   [ANALYTICS_EVENTS.cliConsoleHintShown]: {
     hint: 'first_deploy' | 'stack_lock_of_another_machine';

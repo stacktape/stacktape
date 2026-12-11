@@ -3,6 +3,7 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
+import { AccountBox, accountVersion, type AccountActions } from '../components/AccountBox';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
@@ -37,6 +38,7 @@ import { Section, type SectionState } from './deploy/Section';
 import { StackStatus, withStackName } from './deploy/StackStatus';
 import { deletesData, stackChangedText, StackUpdate } from './deploy/StackUpdate';
 import { plainList } from './review-model';
+import { useMediaQuery } from '../workspace/use-media-query';
 import './deploy/deploy.css';
 
 type Expectation = { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
@@ -96,7 +98,8 @@ export function DeployStep({
   onDecision,
   onRegion,
   onEditFile,
-  onLoadEnvironment
+  onLoadEnvironment,
+  accountActions
 }: {
   state: WizardState;
   busy: string | undefined;
@@ -123,6 +126,7 @@ export function DeployStep({
   onLoadEnvironment: () => Promise<
     { file: string; values: Array<{ name: string; value: string }> } | { file: undefined }
   >;
+  accountActions: AccountActions;
 }) {
   const file = state.configFile;
   const region = file?.region ?? state.region ?? 'eu-west-1';
@@ -654,6 +658,9 @@ export function DeployStep({
   // ── The page ───────────────────────────────────────────────────────────────────────────────────
 
   const [showTerminal, setShowTerminal] = useState(false);
+  const [offerVersion] = useState(accountVersion);
+  /** The summary is beside the checklist (`deploy.css`). */
+  const hasSide = useMediaQuery('(min-width: 1200px)');
   const hasDatabase = Object.values(resources).some((resource) => resource.type === 'relational-database');
   const duration = isUpdate
     ? 'a few minutes'
@@ -688,6 +695,16 @@ export function DeployStep({
         {stackChangedNote}
       </p>
     ) : undefined;
+  const accountBox = (place: 'checklist' | 'summary') => (
+    <AccountBox
+      {...accountActions}
+      busy={busy}
+      isLocked={isFormLocked}
+      place={place}
+      state={state}
+      {...(place === 'checklist' ? { onDeployWithout: () => void press() } : {})}
+    />
+  );
   const summary = (inSide: boolean) => (
     <DeploySummary
       duration={duration}
@@ -698,6 +715,8 @@ export function DeployStep({
       stackName={stage === '' ? `${state.projectName}-…` : (shownTarget?.stackName ?? `${state.projectName}-${stage}`)}
       stage={stage}
       state={state}
+      // The form is in the one summary that shows, so what is typed is in one place.
+      offer={offerVersion === 'b' && inSide === hasSide ? accountBox('summary') : undefined}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}
     />
   );
@@ -945,6 +964,8 @@ export function DeployStep({
               )}
 
               {notes.length > 0 && <Notes notes={notes} />}
+
+              {offerVersion === 'a' && accountBox('checklist')}
             </ul>
           </section>
 

@@ -5,16 +5,19 @@ import { join } from 'node:path';
 import { composeConfig } from '@stacktape/config-inference/compose';
 import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema, type ProjectFacts } from '@stacktape/config-inference/facts';
 import type { GreenfieldResult } from '../missions/greenfield';
+import type { StacktapeAccount } from '../deploy/stacktape-account';
 import { INIT_TARGET_SCHEMA_VERSION } from '../deploy/stack-expectation';
 import type { WizardState } from './wizard-server';
 import { startWizardSession, toTimelineEntry, type WizardSession } from './wizard-session';
 import {
   developerIdentity,
   LOOPBACK_DEVICE_CODE,
+  LOOPBACK_EMAIL_CODE,
   LOOPBACK_SESSION_TOKEN,
   LOOPBACK_USER_CODE,
   LOOPBACK_VERIFICATION_URI,
   scriptDeviceAuthorization,
+  scriptEmailAccounts,
   startLoopbackConsole,
   type DevicePollAnswer,
   type LoopbackConsole
@@ -1437,15 +1440,18 @@ describe('signing in to Stacktape from the page', () => {
   const fakeStacktape = async ({
     answers = ['authorization_pending', 'approve'],
     organizations = [{ id: 'org_1', name: 'Acme' }],
-    exchange
+    exchange,
+    email
   }: {
     answers?: DevicePollAnswer[];
     organizations?: Organization[];
     exchange?: (input: Record<string, unknown>) => unknown;
+    email?: Parameters<typeof scriptEmailAccounts>[1];
   } = {}) => {
     const api: LoopbackConsole = await startLoopbackConsole({ identity: developerIdentity({ projectName: 'demo' }) });
     stopApi.push(() => api.close());
     const device = scriptDeviceAuthorization(api, { answers });
+    const emailAccounts = scriptEmailAccounts(api, email);
     const apiKeyFor = (organizationId: string) => `api-key-secret:${organizationId}`;
     api.on(
       'exchangeTokenForApiKey',
@@ -1478,6 +1484,7 @@ describe('signing in to Stacktape from the page', () => {
     return {
       api,
       device,
+      emailAccounts,
       savedKeys,
       apiKeyFor,
       failSavingWith: (error: Error) => {
@@ -1491,7 +1498,7 @@ describe('signing in to Stacktape from the page', () => {
         }
       }),
       // The account check reads what was saved, the way `info:whoami` reads the persisted key.
-      stacktapeAccount: async () =>
+      stacktapeAccount: async (): Promise<StacktapeAccount> =>
         savedKeys.length === 0
           ? { signedIn: false, detail: 'Not signed in.' }
           : { signedIn: true, detail: 'Signed in.', email: 'dev@example.com', organization: 'Acme' }
@@ -1505,7 +1512,15 @@ describe('signing in to Stacktape from the page', () => {
 
   const open = async (
     fake: Pick<Awaited<ReturnType<typeof fakeStacktape>>, 'dependencies' | 'stacktapeAccount'>,
-    { connectConsole }: { connectConsole?: () => Promise<{ ok: boolean; detail: string }> } = {}
+    {
+      connectConsole,
+      ...overrides
+    }: {
+      connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
+    } & Pick<
+      Partial<Parameters<typeof startWizardSession>[0]>,
+      'awsAccount' | 'awsIdentity' | 'deploy' | 'onAccountEvent'
+    > = {}
   ) => {
     let deployCalls = 0;
     session = await startWizardSession({
@@ -1523,7 +1538,8 @@ describe('signing in to Stacktape from the page', () => {
       },
       stacktapeAccount: fake.stacktapeAccount,
       signIn: fake.dependencies,
-      ...(connectConsole === undefined ? {} : { connectConsole })
+      ...(connectConsole === undefined ? {} : { connectConsole }),
+      ...overrides
     });
     const origin = `http://127.0.0.1:${session.server.port}`;
     const token = new URL(session.server.url).hash.replace('#token=', '');
@@ -1661,6 +1677,145 @@ describe('signing in to Stacktape from the page', () => {
     expect(connectCalls).toBe(0);
   });
 
+  describe('signing up does not change the deploy', () => {
+    const awsIdentity = async () => ({
+      available: true as const,
+      accountId: '111111111111',
+      arn: 'arn',
+      region: 'eu-west-1'
+    });
+    type SessionInput = Parameters<typeof startWizardSession>[0];
+
+    /** Runs one deploy and answers what each kind of child would have been told. */
+    const deployAs = async (
+      account: Partial<Awaited<ReturnType<NonNullable<SessionInput['stacktapeAccount']>>>>,
+      overrides: Pick<Partial<SessionInput>, 'awsAccount'> = {}
+    ) => {
+      const fake = await fakeStacktape();
+      const runs: unknown[] = [];
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({ signedIn: true, detail: 'Signed in.', organization: 'Acme', ...account })
+        },
+        {
+          awsIdentity,
+          ...overrides,
+          deploy: async ({ accountFreeRun }) => {
+            runs.push(accountFreeRun?.());
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      const deployed = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      return { runs, deployed, sent: await page.sentToPage() };
+    };
+
+    it('deploys without the API key while the AWS account is not connected, then offers the Console', async () => {
+      const { runs, deployed, sent } = await deployAs({
+        userId: 'user-secret-id',
+        organizationId: 'org-secret-id',
+        connectedAwsAccountIds: ['222222222222']
+      });
+      expect(runs).toEqual([{ userId: 'user-secret-id', organizationId: 'org-secret-id' }]);
+      expect(deployed.consoleConnection).toEqual({ status: 'offered' });
+      expect(deployed.stacktapeAccount).toEqual({
+        signedIn: true,
+        detail: 'Signed in.',
+        organization: 'Acme',
+        deploysThroughConsole: false
+      });
+      for (const hidden of ['user-secret-id', 'org-secret-id', '222222222222']) expect(sent).not.toContain(hidden);
+    });
+
+    for (const { title, connectedAwsAccountIds, overrides = {} } of [
+      { title: 'the AWS account is connected', connectedAwsAccountIds: ['111111111111'] },
+      { title: 'the connected accounts are not known' },
+      {
+        title: 'the run names a connected account',
+        connectedAwsAccountIds: ['222222222222'],
+        overrides: { awsAccount: 'production' }
+      }
+    ]) {
+      it(`deploys as before when ${title}`, async () => {
+        const { runs, deployed } = await deployAs(
+          connectedAwsAccountIds === undefined ? {} : { connectedAwsAccountIds },
+          overrides
+        );
+        expect(runs).toEqual([undefined]);
+        expect(deployed.consoleConnection).toEqual({ status: 'linked' });
+      });
+    }
+
+    it('keeps a deploy that started signed out as it was when a sign-in finishes meanwhile', async () => {
+      const fake = await fakeStacktape();
+      let finishDeploy: () => void = () => {};
+      const runs: unknown[] = [];
+      const page = await open(fake, {
+        awsIdentity,
+        deploy: async ({ accountFreeRun }) => {
+          runs.push(accountFreeRun?.());
+          await new Promise<void>((resolve) => {
+            finishDeploy = resolve;
+          });
+          // The reads of the addresses, which start after the sign-in.
+          runs.push(accountFreeRun?.());
+          return { ok: true, code: 'OK', message: 'Deployed.' };
+        }
+      });
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await page.signIn('start');
+      await page.until((candidate) => candidate.stacktapeAccount?.signedIn === true);
+      finishDeploy();
+      const deployed = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      expect(runs).toEqual([undefined, {}]);
+      expect(deployed.consoleConnection).toEqual({ status: 'offered' });
+    });
+
+    it('deploys through the Console once the account is connected', async () => {
+      const fake = await fakeStacktape();
+      const connectedAwsAccountIds: string[] = [];
+      const runs: unknown[] = [];
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            connectedAwsAccountIds: [...connectedAwsAccountIds]
+          })
+        },
+        {
+          awsIdentity,
+          connectConsole: async () => {
+            connectedAwsAccountIds.push('111111111111');
+            return { ok: true, detail: 'Connected.' };
+          },
+          deploy: async ({ accountFreeRun }) => {
+            runs.push(accountFreeRun?.());
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      const deploy = () =>
+        page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await deploy();
+      await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      await page.post('/api/console-connection/connect');
+      await page.until((candidate) => candidate.stacktapeAccount?.deploysThroughConsole === true);
+      await deploy();
+      await page.until((candidate) => candidate.consoleConnection?.status === 'linked');
+      expect(runs).toEqual([{}, undefined]);
+    });
+  });
+
   it('says why connecting failed, and "Not now" sets the offer aside', async () => {
     const fake = await fakeStacktape();
     const page = await open(fake, {
@@ -1722,6 +1877,196 @@ describe('signing in to Stacktape from the page', () => {
     // The search above means something only if the page really was sent these states.
     expect(sent).toContain('"step":"waiting"');
     expect(sent).toContain('"step":"needs-organization"');
+  });
+
+  describe('with an email and a password', () => {
+    const credentials = { email: 'ada@example.com', password: 'correct horse battery' };
+    const account = (extra: { isConfirmed?: boolean; needsSecondFactor?: boolean } = {}) => ({
+      accounts: new Map([[credentials.email, { password: credentials.password, isConfirmed: true, ...extra }]])
+    });
+    /** Better Auth answers the approval the form just made, so the poll is never pending. */
+    const approved = { answers: ['approve' as const] };
+
+    it('creates an account, signs in with the emailed code, and shows the page neither', async () => {
+      const fake = await fakeStacktape(approved);
+      const events: unknown[] = [];
+      const page = await open(fake, { onAccountEvent: (event) => events.push(event) });
+
+      expect((await page.signIn('sign-up', credentials)).state.signIn).toEqual({
+        step: 'confirm-code',
+        email: credentials.email,
+        codesSent: 1
+      });
+      const wrong = await page.signIn('code', { code: '191919' });
+      expect(wrong.state.signIn).toMatchObject({ step: 'confirm-code', error: { code: 'wrong-code' } });
+      expect((await page.signIn('resend')).state.signIn).toEqual({
+        step: 'confirm-code',
+        email: credentials.email,
+        codesSent: 2
+      });
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+      expect(done.state.signIn).toBeUndefined();
+      expect(fake.savedKeys).toEqual([fake.apiKeyFor('org_1')]);
+      expect(fake.emailAccounts.approvals()).toBe(1);
+      expect(events).toEqual([{ name: 'init_account_signed_up', properties: { screen: 'deploy', method: 'email' } }]);
+
+      const sent = `${await page.sentToPage()}\n${JSON.stringify(events)}`;
+      expect(sent).toContain('"step":"confirm-code"');
+      for (const secret of [
+        credentials.password,
+        '191919',
+        LOOPBACK_EMAIL_CODE,
+        'browser-session-loopback-secret',
+        LOOPBACK_DEVICE_CODE,
+        LOOPBACK_SESSION_TOKEN,
+        'api-key-secret'
+      ]) {
+        expect(sent).not.toContain(secret);
+      }
+    });
+
+    it('finishes and counts a sign-up whose code is entered once the app is live', async () => {
+      const events: unknown[] = [];
+      const page = await open(await fakeStacktape(approved), { onAccountEvent: (event) => events.push(event) });
+      await page.post('/api/write', { format: 'yaml' });
+      await page.signIn('sign-up', credentials);
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      const live = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      expect(live.signIn).toMatchObject({ step: 'confirm-code', email: credentials.email });
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+      expect(events).toContainEqual({
+        name: 'init_account_signed_up',
+        properties: { screen: 'deploy', method: 'email' }
+      });
+    });
+
+    it('never repeats a password or a code it refused', async () => {
+      const page = await open(await fakeStacktape(approved));
+      const answers = [
+        await page.signIn('sign-up', { email: 'not an address', password: credentials.password }),
+        await page.signIn('sign-in', { ...credentials, password: `${credentials.password}, but wrong` }),
+        await page.signIn('code', { code: `${LOOPBACK_EMAIL_CODE}0` })
+      ];
+      expect(answers.map(({ status }) => status)).toEqual([400, 200, 400]);
+      const sent = await page.sentToPage();
+      for (const secret of [credentials.password, LOOPBACK_EMAIL_CODE]) expect(sent).not.toContain(secret);
+    });
+
+    it('signs an existing account in from either button', async () => {
+      for (const route of ['sign-in', 'sign-up']) {
+        const fake = await fakeStacktape({ ...approved, email: account() });
+        const events: unknown[] = [];
+        const page = await open(fake, { onAccountEvent: (event) => events.push(event) });
+        expect((await page.signIn(route, credentials)).state.stacktapeAccount?.signedIn).toBe(true);
+        expect(events).toEqual([{ name: 'init_account_signed_in', properties: { screen: 'deploy', method: 'email' } }]);
+      }
+    });
+
+    it('sends a new code to an account whose address was never confirmed', async () => {
+      const page = await open(await fakeStacktape({ ...approved, email: account({ isConfirmed: false }) }));
+      expect((await page.signIn('sign-in', credentials)).state.signIn).toMatchObject({ step: 'confirm-code' });
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+    });
+
+    it('asks which organization when the account has several', async () => {
+      const organizations = [
+        { id: 'org_a', name: 'Acme' },
+        { id: 'org_b', name: 'Globex' }
+      ];
+      const page = await open(await fakeStacktape({ ...approved, organizations, email: account() }));
+      expect((await page.signIn('sign-in', credentials)).state.signIn).toEqual({
+        step: 'needs-organization',
+        organizations
+      });
+      const chosen = await page.signIn('organization', { organizationId: 'org_b' });
+      expect(chosen.state.stacktapeAccount?.signedIn).toBe(true);
+    });
+
+    for (const { title, route, email, code, says } of [
+      {
+        title: 'a password found in a leak',
+        route: 'sign-up',
+        email: { passwordProblem: { code: 'PASSWORD_COMPROMISED', message: 'This password was found in a leak.' } },
+        code: 'password-refused',
+        says: 'This password was found in a leak.'
+      },
+      { title: 'wrong credentials', route: 'sign-in', email: {}, code: 'wrong-credentials', says: 'Incorrect email' },
+      {
+        title: 'an account with a second factor',
+        route: 'sign-in',
+        email: account({ needsSecondFactor: true }),
+        code: 'needs-browser',
+        says: 'Continue in the Console'
+      }
+    ] as const) {
+      it(`says so for ${title}`, async () => {
+        const fake = await fakeStacktape({ ...approved, email });
+        const page = await open(fake);
+        const { state } = await page.signIn(route, credentials);
+        expect(state.signIn?.step).toBe('signed-out');
+        expect(errorOf(state)?.code).toBe(code);
+        expect(errorOf(state)?.message).toContain(says);
+        expect(fake.savedKeys).toEqual([]);
+      });
+    }
+
+    it('takes no more attempts with a code than Stacktape allows, until a new one is sent', async () => {
+      const page = await open(await fakeStacktape(approved));
+      await page.signIn('sign-up', credentials);
+      for (let attempt = 0; attempt < 3; attempt += 1) await page.signIn('code', { code: '191919' });
+      const refused = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(errorOf(refused.state)?.code).toBe('too-many-codes');
+      await page.signIn('resend');
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+    });
+
+    it('forgets the password when the attempt is cancelled', async () => {
+      const fake = await fakeStacktape(approved);
+      const page = await open(fake);
+      await page.signIn('sign-up', credentials);
+      expect((await page.signIn('cancel')).state.signIn).toEqual({ step: 'signed-out' });
+      await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(fake.savedKeys).toEqual([]);
+    });
+
+    it('never holds a deploy up while it waits for the code', async () => {
+      const page = await open(await fakeStacktape(approved));
+      await page.signIn('sign-up', credentials);
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      expect(page.deployCalls()).toBe(1);
+      // The code that arrives afterwards still works.
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+    });
+  });
+
+  it('counts the sign-up box, what came of it and a deploy without an account', async () => {
+    const events: unknown[] = [];
+    const page = await open(await fakeStacktape({ answers: ['authorization_pending', 'approve'] }), {
+      onAccountEvent: (event) => events.push(event),
+      deploy: async () => ({ ok: false, code: 'STACK', message: 'It failed.' })
+    });
+    await page.post('/api/write', { format: 'yaml' });
+    // Shown again after a reload: counted once.
+    await page.post('/api/account-box/deploy');
+    await page.post('/api/account-box/deploy');
+    await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+    await page.until((candidate) => candidate.deployment?.status === 'failed');
+    await page.post('/api/account-box/deploy_failed');
+    await page.signIn('start');
+    await page.until((candidate) => candidate.stacktapeAccount?.signedIn === true);
+    expect(events).toEqual([
+      { name: 'init_account_box_shown', properties: { screen: 'deploy' } },
+      { name: 'init_deploy_started_without_account', properties: { screen: 'deploy' } },
+      { name: 'init_account_box_shown', properties: { screen: 'deploy_failed' } },
+      { name: 'init_account_signed_in', properties: { screen: 'deploy_failed', method: 'browser_tab' } }
+    ]);
   });
 
   it('asks which organization when there are several, and accepts only one it offered', async () => {

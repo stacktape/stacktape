@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { request } from 'node:http';
-import { startWizardServer, type WizardServer, type WizardState } from './wizard-server';
+import { startWizardServer, type WizardServer, type WizardServerHooks, type WizardState } from './wizard-server';
 import type { WizardSignInAction } from './wizard-sign-in';
 
 let server: WizardServer | undefined;
@@ -22,7 +22,10 @@ let deployed: Array<{
 let signInActions: WizardSignInAction[] = [];
 let consoleActions: Array<'connect' | 'dismiss'> = [];
 
-const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]> = {}) => {
+const start = async ({
+  onAccountBoxShown,
+  ...overrides
+}: Partial<Parameters<typeof startWizardServer>[0]> & Pick<WizardServerHooks, 'onAccountBoxShown'> = {}) => {
   started = [];
   deployed = [];
   signInActions = [];
@@ -57,7 +60,8 @@ const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]>
       },
       onConsoleConnection: (action) => {
         consoleActions.push(action);
-      }
+      },
+      onAccountBoxShown
     },
     ...overrides
   });
@@ -578,7 +582,7 @@ describe('deploying', () => {
 });
 
 describe('signing in from the page', () => {
-  const ROUTES = ['start', 'organization', 'cancel'];
+  const ROUTES = ['start', 'organization', 'cancel', 'sign-up', 'sign-in', 'code', 'resend'];
 
   const opened = async () => {
     const { origin, token } = await start();
@@ -616,20 +620,31 @@ describe('signing in from the page', () => {
     expect((await post('start', {})).status).toBe(200);
     expect((await post('organization', { organizationId: 'org_1' })).status).toBe(200);
     expect((await post('cancel', {})).status).toBe(200);
+    expect((await post('sign-up', { email: 'dev@example.com', password: 'correct horse' })).status).toBe(200);
+    expect((await post('sign-in', { email: 'dev@example.com', password: 'correct horse' })).status).toBe(200);
+    expect((await post('code', { code: '123456' })).status).toBe(200);
+    expect((await post('resend', {})).status).toBe(200);
 
     expect(signInActions).toEqual([
       { kind: 'start' },
       { kind: 'organization', organizationId: 'org_1' },
-      { kind: 'cancel' }
+      { kind: 'cancel' },
+      { kind: 'sign-up', email: 'dev@example.com', password: 'correct horse' },
+      { kind: 'sign-in', email: 'dev@example.com', password: 'correct horse' },
+      { kind: 'code', code: '123456' },
+      { kind: 'resend' }
     ]);
   });
 
   it('refuses anything that is not exactly one of those shapes', async () => {
     const { post } = await opened();
     const rejected: Array<[string, unknown]> = [
-      // The steps of the removed email sign-in no longer exist.
-      ['email', { intent: 'sign-in', email: 'dev@example.com', password: 'correct horse' }],
-      ['code', { code: '123456' }],
+      ['sign-up', { email: 'dev@example.com' }],
+      ['sign-up', { email: 'not an address', password: 'correct horse' }],
+      ['sign-in', { email: 'dev@example.com', password: '' }],
+      ['sign-in', { email: 'dev@example.com', password: ['correct horse'] }],
+      ['code', { code: '12345' }],
+      ['code', { code: 123456 }],
       ['google', {}],
       ['organization', { organizationId: '' }],
       ['organization', { organizationId: ['org_1'] }],
@@ -641,6 +656,27 @@ describe('signing in from the page', () => {
 
     expect(statuses).toEqual(rejected.map(() => 400));
     expect(signInActions).toEqual([]);
+  });
+});
+
+describe('the sign-up box', () => {
+  it('says which screen showed it, and nothing without the CSRF token', async () => {
+    const shown: string[] = [];
+    const { origin, token } = await start({ onAccountBoxShown: (screen) => shown.push(screen) });
+    const { cookie, body } = await handshake(origin, token);
+    const post = (screen: string, withCsrf = true) =>
+      fetch(`${origin}/api/account-box/${screen}`, {
+        method: 'POST',
+        headers: { Origin: origin, Cookie: cookie, ...(withCsrf ? { 'x-csrf-token': body.csrfToken ?? '' } : {}) }
+      });
+
+    expect((await post('deploy', false)).status).toBe(403);
+    expect((await post('elsewhere')).status).toBe(404);
+    expect(shown).toEqual([]);
+
+    expect((await post('deploy')).status).toBe(200);
+    expect((await post('deploy_failed')).status).toBe(200);
+    expect(shown).toEqual(['deploy', 'deploy_failed']);
   });
 });
 

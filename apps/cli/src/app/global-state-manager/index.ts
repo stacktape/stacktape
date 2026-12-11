@@ -60,7 +60,7 @@ import type { StacktapeConfig } from '@stacktape/config';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
 import { selectAwsCredentialProfile } from './credential-source';
 import { loadApiKey, storeApiKey } from './credential-store';
-import { consumeRunnerCredentials, rememberEnvironmentApiKey } from './runner-credentials';
+import { consumeRunnerCredentials, readAccountFreeRun, rememberEnvironmentApiKey } from './runner-credentials';
 import {
   configProvidedArgs,
   resolveInvocationTarget,
@@ -85,6 +85,12 @@ import {
 /** A prompt needs a person at a terminal. Agent mode (`--agent`, `--agent-port`) never answers one, and never confirms. */
 const canPromptPerson = (args: StacktapeCliArgs) =>
   !args.agent && args.agentPort === undefined && tuiManager.isTTY && !!process.stdout.isTTY && !!process.stdin.isTTY;
+
+/** Removes any key from the environment, so nothing this run starts finds one, and uses none. */
+const takeNoCredentials = (): ReturnType<typeof consumeRunnerCredentials> => {
+  consumeRunnerCredentials();
+  return { apiKey: undefined, githubActionsToken: undefined };
+};
 
 const CREDENTIAL_REFRESH_LEAD_TIME_MS = 5 * 60 * 1000;
 const CREDENTIAL_REFRESH_RETRY_DELAY_MS = 30 * 1000;
@@ -117,6 +123,8 @@ export class GlobalStateManager {
   private credentialRefreshStopped = false;
   userData?: GlobalStateUser;
   organizationData?: GlobalStateOrganization;
+  /** Whom telemetry belongs to in a run that does not load its Console user: the init wizard and its deploys. */
+  telemetryReporter?: { userId: string; organizationId?: string };
   connectedAwsAccounts?: GlobalStateConnectedAwsAccount[];
   localTargetAwsAccount?: GlobalStateConnectedAwsAccount;
   localCredentialsProvider?: AwsCredentialsProvider;
@@ -144,7 +152,11 @@ export class GlobalStateManager {
     // The runner's override belongs to this invocation. Hooks and builds must not pass it to nested CLIs,
     // whose startup/exit cleanup would otherwise remove this deployment's temporary artifacts.
     delete process.env.STP_INVOCATION_ID;
-    const runnerCredentials = consumeRunnerCredentials();
+    const accountFreeRun = readAccountFreeRun();
+    const runnerCredentials = accountFreeRun ? takeNoCredentials() : consumeRunnerCredentials();
+    this.telemetryReporter = accountFreeRun?.userId
+      ? { userId: accountFreeRun.userId, organizationId: accountFreeRun.organizationId }
+      : undefined;
     clearTimeout(this.credentialsRefreshTimeout);
     this.credentialsRefreshTimeout = undefined;
     this.credentialRefreshGeneration += 1;
@@ -245,7 +257,7 @@ export class GlobalStateManager {
       await this.saveSystemId();
     }
     rememberEnvironmentApiKey(runnerCredentials.apiKey);
-    this.apiKey = runnerCredentials.apiKey || (await this.loadStoredApiKey());
+    this.apiKey = accountFreeRun ? undefined : runnerCredentials.apiKey || (await this.loadStoredApiKey());
     // Without an API key, every command except the Console features runs account-free, on local AWS credentials.
     const consoleReason = this.apiKey ? undefined : consoleOnlyReason({ command: this.command, args: this.rawArgs });
     if (consoleReason) {

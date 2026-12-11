@@ -33,7 +33,8 @@ export function DeploySummary({
   duration,
   notice,
   action,
-  footnote
+  footnote,
+  offer
 }: {
   state: WizardState;
   resources: ConfigResources;
@@ -48,6 +49,8 @@ export function DeploySummary({
   action?: ReactNode;
   /** Under the action: what is still missing, or what the click does. */
   footnote?: ReactNode;
+  /** The end of the card, under its own divider. */
+  offer?: ReactNode;
 }) {
   const identity = state.awsIdentity?.available === true ? state.awsIdentity : undefined;
   const price = state.composition?.price;
@@ -61,7 +64,11 @@ export function DeploySummary({
   const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
   const isProduction = isProductionStageName(stage);
   const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
-  const organization = state.stacktapeAccount?.signedIn === true ? state.stacktapeAccount.organization : undefined;
+  // A deploy to an AWS account that is not connected is not in the Console.
+  const organization =
+    state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.deploysThroughConsole !== false
+      ? state.stacktapeAccount.organization
+      : undefined;
 
   return (
     <section aria-label="Deploy summary" className="w-summary">
@@ -187,6 +194,7 @@ export function DeploySummary({
       {notice !== undefined && <div className="w-summary-notice">{notice}</div>}
       {action !== undefined && <div className="w-summary-action">{action}</div>}
       {footnote !== undefined && <div className="w-summary-foot">{footnote}</div>}
+      {offer}
     </section>
   );
 }

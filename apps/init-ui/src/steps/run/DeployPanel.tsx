@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { BiInfoCircle } from 'react-icons/bi';
+import { UnfinishedSignUp, type AccountActions } from '../../components/AccountBox';
 import { WithCode } from '../../components/FailureExplanation';
 import { InfoTip } from '../../components/InfoTip';
 import { resourcesOf } from '../../config-resources';
@@ -25,8 +26,11 @@ export function DeployPanel({
   statuses,
   update,
   now,
-  isStopped
-}: {
+  isStopped,
+  isRechecking,
+  onRecheck,
+  onSignIn
+}: Pick<AccountActions, 'onRecheck' | 'onSignIn'> & {
   state: WizardState;
   model: DeployModel;
   context: RunContext;
@@ -35,6 +39,7 @@ export function DeployPanel({
   now: number;
   /** `stacktape init` has ended: nothing here moves any more. */
   isStopped: boolean;
+  isRechecking: boolean;
 }) {
   const deployment = state.deployment!;
   const { resources, services } = context;
@@ -122,6 +127,9 @@ export function DeployPanel({
               />
             )}
           </>
+        )}
+        {!isStopped && (
+          <UnfinishedSignUp isRechecking={isRechecking} onRecheck={onRecheck} onSignIn={onSignIn} state={state} />
         )}
       </div>
       <DeployActivity

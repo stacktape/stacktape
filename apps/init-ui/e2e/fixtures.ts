@@ -15,7 +15,7 @@ export type WizardScenario = {
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
-  account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
+  account?: 'signed-in' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced. */
   price?: boolean;
   target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';

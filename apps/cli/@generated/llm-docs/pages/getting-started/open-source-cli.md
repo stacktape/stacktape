@@ -135,11 +135,11 @@ When `stacktape init` ends, it also sends how the session went:
 - the options you chose: coding agent, capacity, availability, data protection and database access
 - how long the analysis and the deploy took, and whether repairs and the local try-out worked
 
-When the CLI prints a hint about the Console, it sends which hint it was.
+When the CLI prints a hint about the Console, it sends which hint it was. When `stacktape init` shows its sign-up box, it sends whether that was before a deploy or after a failed one, and whether you deployed without an account.
 
 It never sends project, stack, stage, resource or AWS account names or IDs, file paths, configuration contents, or error messages.
 
-The data is anonymous until you sign in. If you later run `stacktape login` or `stacktape connect` on the same machine, the data this installation sent before is linked to your Stacktape user.
+The data is anonymous until you sign in. If you later sign in on the same machine, for example with `stacktape login`, `stacktape connect` or in `stacktape init`, the data this installation sent before is linked to your Stacktape user.
 
 Our analytics service, [PostHog](https://posthog.com), adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 

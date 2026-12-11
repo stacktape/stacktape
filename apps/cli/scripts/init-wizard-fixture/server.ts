@@ -45,7 +45,15 @@ export type WizardFixtureScenario = {
    * not even ask who it is. `held` answers once `aws` arrives on stdin.
    */
   aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
-  account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
+  /**
+   * `signed-in-unconnected`: signed in to an organization the AWS account is not connected to, as everyone is right
+   * after signing up on the page.
+   *
+   * The page's form signs in `dev@acme.io` (password `correct horse battery`), refuses to without a second factor for
+   * `2fa@acme.io`, and signs any other address up with the emailed code `424242`. The password `password123` is
+   * refused as leaked, and the third wrong code asks for a new one.
+   */
+  account?: 'signed-in' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced, so the page shows no price. */
   price?: boolean;
   /**
@@ -166,6 +174,10 @@ const main = async (
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  /** Who is signed in: the scenario's person, or whoever signed in from the page's form. */
+  const person = { email: 'dev@acme.io', organization: 'Acme' };
+  let wrongCodes = 0;
+
   /** The device sign-in the stand-in API is waiting on: approved from its `/device` page. */
   const deviceSignIn = { userCode: 'WDJB-MJHT', approved: false };
 
@@ -211,6 +223,49 @@ const main = async (
           deviceSignIn.approved ? { access_token: 'fixture-session-token' } : { error: 'authorization_pending' }
         );
         return;
+      }
+      // Better Auth's email routes, then the approval of the device code by the session they sign in.
+      if (path.startsWith('/auth/') && path !== '/auth/device/code' && path !== '/auth/device/token') {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const fields = (text === '' ? {} : JSON.parse(text)) as Record<string, string>;
+        const refuse = (status: number, code: string, message = code) => json(status, { code, message });
+        const signIn = () => {
+          person.email = fields.email!;
+          // A new account has only the organization made for it.
+          person.organization = fields.email === 'dev@acme.io' ? 'Acme' : "Ada's organization";
+          response.setHeader('set-cookie', 'stacktape.session_token=fixture; Path=/; HttpOnly');
+          json(200, { user: { email: fields.email } });
+        };
+        await sleep(400);
+        switch (path) {
+          case '/auth/sign-in/email':
+            if (fields.email === '2fa@acme.io') return json(200, { twoFactorRedirect: true });
+            if (fields.email === 'dev@acme.io' && fields.password === 'correct horse battery') return signIn();
+            return refuse(401, 'INVALID_EMAIL_OR_PASSWORD');
+          case '/auth/sign-up/email':
+            wrongCodes = 0;
+            if (fields.password === 'password123') {
+              return refuse(
+                400,
+                'PASSWORD_COMPROMISED',
+                'This password appears in known data breaches. Choose a different one, such as a long passphrase.'
+              );
+            }
+            return json(200, { token: null });
+          case '/auth/email-otp/send-verification-otp':
+            wrongCodes = 0;
+            return json(200, { success: true });
+          case '/auth/email-otp/verify-email':
+            if (wrongCodes >= 3) return refuse(403, 'TOO_MANY_ATTEMPTS');
+            if (fields.otp === '424242') return signIn();
+            wrongCodes += 1;
+            return refuse(400, 'INVALID_OTP');
+          case '/auth/device/approve':
+            deviceSignIn.approved = true;
+            return json(200, { success: true });
+          default:
+            return json(200, {});
+        }
       }
       if (path === '/device') {
         if (request.method === 'POST') deviceSignIn.approved = true;
@@ -611,12 +666,18 @@ const main = async (
       await sleep(150);
       return scenario.account === 'signed-out' || scenario.account === 'no-page-sign-in'
         ? { signedIn: false, detail: 'This machine is not signed in to Stacktape.' }
-        : { signedIn: true, detail: 'Signed in.', email: 'dev@acme.io', organization: 'Acme' };
+        : {
+            signedIn: true,
+            detail: 'Signed in.',
+            ...person,
+            ...(scenario.account === 'signed-in-unconnected' ? { connectedAwsAccountIds: [] } : {})
+          };
     },
     connectConsole: async () => {
       // Long enough to see "Connecting…"; the real one waits for a CloudFormation stack.
       await sleep(1200);
       if (scenario.connect === 'held') await waitFor('connect');
+      if (scenario.connect !== 'fail') scenario.account = 'signed-in';
       return scenario.connect === 'fail'
         ? {
             ok: false,
@@ -630,7 +691,7 @@ const main = async (
           // The real device sign-in and key exchange, against the stand-in API above; only saving is scripted.
           signIn: createWizardSignInDependencies({
             saveApiKey: async () => {
-              scenario.account = 'signed-in';
+              scenario.account = 'signed-in-unconnected';
             }
           })
         }),
@@ -710,9 +771,11 @@ const main = async (
       }
       return { ...identity, status: 'absent' };
     },
-    deploy: async ({ configFile, stage, region, profile, onEvent, onCommand }) => {
-      // Signed out, the deploy runs on AWS credentials alone and gets AWS addresses, not Stacktape default domains.
-      const accountFree = scenario.account === 'signed-out' || scenario.account === 'no-page-sign-in';
+    deploy: async ({ configFile, stage, region, profile, accountFreeRun, onEvent, onCommand }) => {
+      // Signed out, or with the AWS account not connected, the deploy runs on AWS credentials alone and gets AWS
+      // addresses, not Stacktape default domains.
+      const accountFree =
+        scenario.account === 'signed-out' || scenario.account === 'no-page-sign-in' || accountFreeRun?.() !== undefined;
       onCommand(
         deployCommandLine({
           repositoryRoot,

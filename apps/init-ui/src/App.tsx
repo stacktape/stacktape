@@ -3,6 +3,7 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { AccountActions } from './components/AccountBox';
 import { Frame, StoppedBar, type Layout } from './components/Frame';
 import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, type DeployEvent } from './deploy-model';
@@ -181,6 +182,12 @@ export function App() {
   const isLocked = connection !== 'connected';
   const isDeployed = deploymentStatus !== undefined && deploymentStatus !== 'failed';
   const deployment = state.deployment;
+  const accountActions: AccountActions = {
+    onSignIn: (request) => session.signIn(request),
+    onRecheck: () =>
+      void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again."),
+    onShown: session.accountBoxShown
+  };
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
     void run(label, () => session.start(agentId, modelId, again), "Couldn't start the analysis. Try again.");
@@ -332,6 +339,7 @@ export function App() {
       )}
       {screen === 'deploy' && (
         <DeployStep
+          accountActions={accountActions}
           busy={busy}
           failure={
             actionFailure === undefined ? undefined : { label: actionFailure.action, message: actionFailure.text }
@@ -396,6 +404,7 @@ export function App() {
       )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
+          accountActions={accountActions}
           busy={busy}
           model={model}
           onBackToDeploy={() => go('deploy')}
@@ -440,10 +449,8 @@ export function App() {
               "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
             )
           }
-          onRecheck={() =>
-            void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again.")
-          }
-          onSignIn={(request) => session.signIn(request)}
+          onRecheck={accountActions.onRecheck}
+          onSignIn={accountActions.onSignIn}
           state={state}
         />
       )}

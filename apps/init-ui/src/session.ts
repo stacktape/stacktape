@@ -74,7 +74,7 @@ export type WizardAgentOption = {
   installed?: false;
 };
 
-/** What went wrong at the current sign-in step. `code` selects the way out the panel offers. */
+/** What went wrong at the current sign-in step. `code` selects the way out the panel offers, or the field it is about. */
 export type WizardSignInError = { code: string; message: string };
 
 /**
@@ -94,10 +94,24 @@ export type WizardSignIn =
       /** Milliseconds since the epoch. */
       expiresAt: number;
     }
-  | { step: 'needs-organization'; organizations: Array<{ id: string; name: string }>; error?: WizardSignInError };
+  /** Waiting for the code emailed to an address that is not confirmed yet. `codesSent` counts them, from 1. */
+  | { step: 'confirm-code'; email: string; codesSent: number; error?: WizardSignInError }
+  | { step: 'needs-organization'; organizations: Array<{ id: string; name: string }>; error?: WizardSignInError }
+  /** Signed in; the CLI is saving the API key and checking the account. */
+  | { step: 'finishing' };
 
-/** One step of signing in, as sent to the CLI. The route names the step; the rest is its body. */
-export type SignInRequest = { route: 'start' | 'cancel' } | { route: 'organization'; organizationId: string };
+/**
+ * One step of signing in, as sent to the CLI. The route names the step; the rest is its body. A password or a code goes
+ * to the CLI on this machine, which sends it to Stacktape and to nothing else.
+ */
+export type SignInRequest =
+  | { route: 'start' | 'cancel' | 'resend' }
+  | { route: 'sign-up' | 'sign-in'; email: string; password: string }
+  | { route: 'code'; code: string }
+  | { route: 'organization'; organizationId: string };
+
+/** The screens that show the sign-up box. */
+export type AccountBoxScreen = 'deploy' | 'deploy_failed';
 
 export type WizardState = {
   /** Server-assigned, increasing on every update. See `publish` below for what it is for. */
@@ -156,9 +170,16 @@ export type WizardState = {
   /**
    * Whether this machine is signed in to Stacktape. Nothing in the wizard needs it: signed out, the deploy runs on this
    * machine's AWS credentials alone. Absent while checking. `email` and `organization` are present when the account
-   * check could name them.
+   * check could name them. `deploysThroughConsole` is `false` while the AWS account is not connected to that
+   * organization: the deploy then runs as it does signed out, and the Console does not record it.
    */
-  stacktapeAccount?: { signedIn: boolean; detail: string; email?: string; organization?: string };
+  stacktapeAccount?: {
+    signedIn: boolean;
+    detail: string;
+    email?: string;
+    organization?: string;
+    deploysThroughConsole?: boolean;
+  };
   /** The sign-in step to render while signed out. Absent when this CLI cannot sign in from the page. */
   signIn?: WizardSignIn;
   /**
@@ -482,6 +503,8 @@ export type Session = {
   setRegion: (region: string) => Promise<WizardState>;
   /** Take one step of signing in to Stacktape. What it led to is in the returned state's `signIn`. */
   signIn: (request: SignInRequest) => Promise<WizardState>;
+  /** Says that the sign-up box is on the screen, for the CLI to count. Nothing waits for it. */
+  accountBoxShown: (screen: AccountBoxScreen) => void;
   /**
    * Accept the Console offer after a deploy (sign in when needed, then connect the AWS account), or set it aside.
    * Accepting while signed out starts the sign-in, so the returned state carries its first step.
@@ -725,6 +748,10 @@ export const connect = async (): Promise<Session> => {
       publish((await stepped.json()) as WizardState);
       return current;
     },
+    accountBoxShown: (screen) =>
+      void fetch(`/api/account-box/${screen}`, { method: 'POST', headers: { 'x-csrf-token': csrfToken } }).catch(
+        () => {}
+      ),
     consoleConnection: async (action) => {
       const changed = await fetch(`/api/console-connection/${action}`, {
         method: 'POST',

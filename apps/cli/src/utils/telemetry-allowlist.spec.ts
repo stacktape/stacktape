@@ -19,6 +19,8 @@ const expectedFields = {
     ...['verification', 'verification_passed_services', 'verification_failed_services'],
     ...['verification_inconclusive_services', 'verification_skipped_services']
   ],
+  init_account_box_shown: [...common, 'screen'],
+  init_deploy_started_without_account: [...common, 'screen'],
   cli_console_hint_shown: [...common, 'hint']
 };
 

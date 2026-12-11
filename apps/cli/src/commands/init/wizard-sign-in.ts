@@ -9,7 +9,9 @@
 import { globalStateManager } from '@application-services/global-state-manager';
 import type { SignInFailure, WizardSignInDependencies } from 'src/init/server/wizard-sign-in';
 import { startApiKeyExchange } from '../_utils/auth/api-key-exchange';
-import { isNetworkFailure, startDeviceSignIn, type DeviceSignInFailure } from '../_utils/auth/device-authorization';
+import { createEmailSignIn, type EmailSignInFailure } from '../_utils/auth/email-sign-in';
+import { isNetworkFailure } from '../_utils/auth/auth-request';
+import { startDeviceSignIn, type DeviceSignInFailure } from '../_utils/auth/device-authorization';
 
 const withDetail = (code: SignInFailure['code'], detail: string | undefined): SignInFailure => ({
   ok: false,
@@ -17,7 +19,22 @@ const withDetail = (code: SignInFailure['code'], detail: string | undefined): Si
   ...(detail === undefined || detail === '' ? {} : { detail })
 });
 
-const failureFrom = ({ reason, detail }: DeviceSignInFailure): SignInFailure => withDetail(reason, detail);
+const failureFrom = ({ reason, detail }: DeviceSignInFailure | EmailSignInFailure): SignInFailure =>
+  withDetail(reason, detail);
+
+const emailSignIn = (endpoint: string | undefined): NonNullable<WizardSignInDependencies['email']> => {
+  const { signUp, signIn, confirm, sendCode } = createEmailSignIn(endpoint === undefined ? {} : { endpoint });
+  const orFailure = async <Outcome extends { ok: true }>(outcome: Promise<Outcome | EmailSignInFailure>) => {
+    const settled = await outcome;
+    return settled.ok === false ? failureFrom(settled) : settled;
+  };
+  return {
+    signUp: (credentials) => orFailure(signUp(credentials)),
+    signIn: (credentials) => orFailure(signIn(credentials)),
+    confirm: (input) => orFailure(confirm(input)),
+    sendCode: (email) => orFailure(sendCode(email))
+  };
+};
 
 const messageOf = (error: unknown): string | undefined => (error instanceof Error ? error.message : undefined);
 
@@ -53,6 +70,8 @@ export const createWizardSignInDependencies = ({
       )
     };
   },
+
+  email: emailSignIn(endpoint),
 
   exchange: async (sessionToken) => {
     const failed = (error: unknown): SignInFailure =>

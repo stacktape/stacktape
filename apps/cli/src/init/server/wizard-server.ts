@@ -10,6 +10,7 @@
  * the CLI process wants to exit.
  */
 
+import type { InitAccountScreen } from '@stacktape/analytics/events';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -258,7 +259,17 @@ export type WizardState = {
    * `email` and `organization` are who the account check found, when it said: enough for the page
    * to confirm which account a deploy will run as.
    */
-  stacktapeAccount?: { signedIn: boolean; detail: string; email?: string; organization?: string };
+  stacktapeAccount?: {
+    signedIn: boolean;
+    detail: string;
+    email?: string;
+    organization?: string;
+    /**
+     * Signed in: whether deploys from this page go through the Console, which records them for the organization. False
+     * while the AWS account they go to is not connected to it: they then run on this machine's AWS credentials alone.
+     */
+    deploysThroughConsole?: boolean;
+  };
   /**
    * Where signing in from this page has got to. Absent when the session cannot sign anyone in, which
    * leaves the terminal as the only way.
@@ -420,6 +431,8 @@ export type WizardServerHooks = {
    * Publishes for itself, like `onDeploy`: the approval arrives minutes after the request that started it.
    */
   onSignIn: (action: WizardSignInAction) => Promise<void> | void;
+  /** Called when the page shows its sign-up box. Only counted. */
+  onAccountBoxShown?: (screen: InitAccountScreen) => void;
   /** Called when the user asks to connect their coding agent to Stacktape. Publishes for itself, like `onDeploy`. */
   onCodingAgentSetup: () => Promise<void> | void;
   /**
@@ -1036,8 +1049,8 @@ export const startWizardServer = async ({
 
       // Signing in to Stacktape from the page. One prefix for every step, so the CSRF gate cannot be
       // forgotten on one of them; the route names the step and the body is read against that step's
-      // exact shape. No credential ever arrives here: the person signs in on the Console page, and
-      // the token the CLI receives for it stays in the sign-in flow.
+      // exact shape. A password or an emailed code may arrive here; it goes to the sign-in flow and
+      // nowhere else, so a body that does not parse is refused without saying what was in it.
       if (url.pathname.startsWith('/api/sign-in/') && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
@@ -1047,8 +1060,15 @@ export const startWizardServer = async ({
         }
         try {
           const text = await readBody(request);
-          const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
-          const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
+          const body = ((): unknown => {
+            try {
+              return text.trim() === '' ? {} : JSON.parse(text);
+            } catch {
+              return undefined;
+            }
+          })();
+          const action =
+            body === undefined ? undefined : parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (action === undefined) {
             json(response, 400, {
               error: "Couldn't start sign-in. Reload the page and try again."
@@ -1209,6 +1229,24 @@ export const startWizardServer = async ({
             error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
           });
         }
+        return;
+      }
+
+      // The page shows its sign-up box. The screen is in the path; there is no body.
+      if (url.pathname.startsWith('/api/account-box/') && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        const screen = url.pathname.slice('/api/account-box/'.length);
+        if (screen !== 'deploy' && screen !== 'deploy_failed') {
+          json(response, 404, { error: 'Not found.' });
+          return;
+        }
+        hooks.onAccountBoxShown?.(screen);
+        json(response, 200, state);
         return;
       }
 
