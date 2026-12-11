@@ -180,11 +180,12 @@ export function DeploySummary({
                 Off for this stage
                 <InfoTip about="sleep" placement="bottom-end">
                   Stage <code className="w-code">{stage}</code> counts as production because {sleepOff.because}.
-                  Stacktape never puts production to sleep.
+                  Stacktape never puts production stages to sleep.
                   {sleepOff.canBeOverridden && (
                     <>
                       {' '}
-                      If it isn't, set <span className="w-code">stackConfig.stageType: non-production</span>.
+                      If this isn't a production stage, set{' '}
+                      <span className="w-code">stackConfig.stageType: non-production</span> in your config.
                     </>
                   )}
                 </InfoTip>

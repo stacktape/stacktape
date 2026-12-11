@@ -133,17 +133,17 @@ describe('"Sleep when unused"', () => {
     expect(copy.label({})).toBe('Sleep when unused');
     expect([copy.option('off', {}), copy.option('on', {})]).toEqual(['Off', 'On']);
     expect(copy.detail({ databases: 1 }, 'off')).toBe(
-      'On non-production stages, 30 minutes without requests puts your containers and database to sleep. The next request wakes them in about 5–6 minutes. You still pay for storage.'
+      'On non-production stages, your containers and database go to sleep after 30 minutes without requests. The next request wakes them in about 5–6 minutes. AWS still charges for things like database storage, load balancers, and resources that stay running.'
     );
     expect(copy.detail({ databases: 0, minutes: 45 }, 'on')).toBe(
-      'On non-production stages, 45 minutes without requests puts your containers to sleep. The next request wakes them in about 2 minutes. You still pay for storage.'
+      'On non-production stages, your containers go to sleep after 45 minutes without requests. The next request wakes them in about 2 minutes. AWS still charges for things like database storage, load balancers, and resources that stay running.'
     );
-    expect(copy.detail({ databases: 2 }, 'off')).toContain('puts your containers and databases to sleep');
+    expect(copy.detail({ databases: 2 }, 'off')).toContain('your containers and databases go to sleep');
   });
 
   it('says what a visitor sees when the site is not among what sleeps', () => {
     expect(DECISION_COPY[STAGE_SLEEP_DECISION]!.detail({ databases: 1, hasSeparateSite: true }, 'on')).toBe(
-      "On non-production stages, 30 minutes without API requests puts your containers and database to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about 5–6 minutes later. You still pay for storage."
+      "On non-production stages, your containers and database go to sleep after 30 minutes without API requests. The site keeps loading. The next API request starts waking them, and API calls fail for about 5–6 minutes until they're ready. AWS still charges for things like database storage, load balancers, and resources that stay running."
     );
   });
 });

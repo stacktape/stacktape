@@ -1100,7 +1100,7 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await page.getByRole('button', { name: 'About Sleep when unused' }).hover();
   // This app's site is static and stays up, so what sleeps is the API behind it.
   const whatSleeps =
-    "On non-production stages, 30 minutes without API requests puts your containers and database to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about 5–6 minutes later. You still pay for storage.";
+    "On non-production stages, your containers and database go to sleep after 30 minutes without API requests. The site keeps loading. The next API request starts waking them, and API calls fail for about 5–6 minutes until they're ready. AWS still charges for things like database storage, load balancers, and resources that stay running.";
   await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
   await page.mouse.move(0, 0);
 

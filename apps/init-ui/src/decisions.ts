@@ -317,8 +317,8 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
       // How long a wake takes, as measured on AWS (the sleeping stages page of the docs).
       const wake = databases === 0 ? '2 minutes' : '5–6 minutes';
       return parameters.hasSeparateSite === true
-        ? `On non-production stages, ${minutes} minutes without API requests puts your ${stops} to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about ${wake} later. You still pay for storage.`
-        : `On non-production stages, ${minutes} minutes without requests puts your ${stops} to sleep. The next request wakes them in about ${wake}. You still pay for storage.`;
+        ? `On non-production stages, your ${stops} go to sleep after ${minutes} minutes without API requests. The site keeps loading. The next API request starts waking them, and API calls fail for about ${wake} until they're ready. AWS still charges for things like database storage, load balancers, and resources that stay running.`
+        : `On non-production stages, your ${stops} go to sleep after ${minutes} minutes without requests. The next request wakes them in about ${wake}. AWS still charges for things like database storage, load balancers, and resources that stay running.`;
     },
     option: (value) => (value === 'on' ? 'On' : 'Off')
   },
