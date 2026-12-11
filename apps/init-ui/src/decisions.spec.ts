@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { uncertaintySchema } from '@stacktape/config-inference/facts/uncertainty';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from './decisions';
 
@@ -7,7 +8,11 @@ import { consequenceRank, DECISION_COPY, keptDependencyLabel } from './decisions
  * Adding a decision kind without adding its copy fails here rather than reaching a user as a blank
  * row — which is the coupling the whole typed-decision design depends on.
  */
-const KINDS = uncertaintySchema.options.map((option) => option.shape.kind.value as string);
+const KINDS = [
+  ...uncertaintySchema.options.map((option) => option.shape.kind.value as string),
+  // Not a question the scan raises: the session offers it where it saves money.
+  STAGE_SLEEP_DECISION
+];
 
 describe('every decision a user can see has house copy', () => {
   it('covers the whole vocabulary', () => {
@@ -119,5 +124,20 @@ describe('the order decisions are read in', () => {
   it('ranks every kind, with what changes the list of resources before how one is built', () => {
     for (const kind of KINDS) expect(consequenceRank(kind)).toBeLessThan(consequenceRank('a kind nobody wrote'));
     expect(consequenceRank('service-deployment-intent')).toBeLessThan(consequenceRank('dockerfile-ownership'));
+  });
+});
+
+describe('"Sleep when unused"', () => {
+  it('says what it stops in this app', () => {
+    const copy = DECISION_COPY[STAGE_SLEEP_DECISION]!;
+    expect(copy.label({})).toBe('Sleep when unused');
+    expect([copy.option('off', {}), copy.option('on', {})]).toEqual(['Off', 'On']);
+    expect(copy.detail({ databases: 1 }, 'off')).toBe(
+      'After 30 minutes without visitors the stage stops its containers and database. The next visit wakes it, which takes a few minutes.'
+    );
+    expect(copy.detail({ databases: 0 }, 'off')).toContain('stops its containers. The');
+    expect(copy.detail({ databases: 2, minutes: 45 }, 'on')).toBe(
+      'After 45 minutes without visitors the stage stops its containers and databases. The next visit wakes it, which takes a few minutes.'
+    );
   });
 });

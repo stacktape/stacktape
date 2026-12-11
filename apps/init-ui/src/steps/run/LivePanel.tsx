@@ -1,3 +1,4 @@
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
@@ -8,10 +9,12 @@ import { Expand } from '../../components/Expand';
 import { InfoTip } from '../../components/InfoTip';
 import { PipelineCard } from '../../components/PipelineCard';
 import { Row } from '../../components/RowList';
+import { DECISION_COPY } from '../../decisions';
 import { cli, deletionProtectedResources, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
 import { leftOutSecrets } from '../../secrets-model';
 import type { SignInRequest, WizardState } from '../../session';
+import { fileSleepOf, sleepOffReason } from '../../stage-sleep';
 import { estimateOf } from '../review-costs';
 import { DeployActivity } from './DeployActivity';
 import type { RunContext } from './DeploySteps';
@@ -27,6 +30,8 @@ import {
 } from './target';
 
 /** The right side of Live: the app's addresses and price, what to do next, and how to see or remove the deploy. */
+const sleepCopy = DECISION_COPY[STAGE_SLEEP_DECISION]!;
+
 export function LivePanel({
   state,
   model,
@@ -60,6 +65,9 @@ export function LivePanel({
   const events = deployment.events as Array<{ ts?: string }>;
   const elapsed = Date.parse(events.at(-1)?.ts ?? '') - Date.parse(deployment.startedAt ?? events[0]?.ts ?? '');
   const estimate = estimateOf(state);
+  const sleep = fileSleepOf(state);
+  const idleMinutes =
+    sleep === undefined || sleepOffReason(sleep, deployment.stage) !== undefined ? undefined : sleep.idleMinutes;
   const savedSecrets = state.secrets?.set.length ?? 0;
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
@@ -130,6 +138,20 @@ export function LivePanel({
             <div>
               <dt>{update ? 'Updated in' : 'Deployed in'}</dt>
               <dd>{spokenDuration(elapsed)}</dd>
+            </div>
+          )}
+          {idleMinutes !== undefined && (
+            <div>
+              <dt>{sleepCopy.label({})}</dt>
+              <dd>
+                After {idleMinutes} minutes
+                <InfoTip about="sleep" placement="bottom">
+                  {sleepCopy.detail(
+                    { minutes: idleMinutes, databases: state.composition?.price?.sleep?.databases },
+                    'on'
+                  )}
+                </InfoTip>
+              </dd>
             </div>
           )}
           {isInConsole && (

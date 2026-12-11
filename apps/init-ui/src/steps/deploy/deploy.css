@@ -904,7 +904,7 @@
   }
 
   .w-summary-foot .w-info,
-  .w-summary-pending .w-info,
+  .w-summary-totals dd .w-info,
   .w-bar.is-deploy .w-bar-note .w-info {
     margin-left: 5px;
   }

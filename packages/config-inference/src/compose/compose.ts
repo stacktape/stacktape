@@ -46,6 +46,7 @@ import {
   type DeploymentPreferences,
   type InfrastructureProfile
 } from './preferences';
+import { SLEEP_WHEN_UNUSED, STAGE_SLEEP_DECISION } from './stage-sleep';
 
 /**
  * A resource entry as Stacktape reads it.
@@ -61,6 +62,7 @@ export type ComposedResource = {
 
 export type ComposedConfig = {
   projectName?: string;
+  stackConfig?: { sleep: typeof SLEEP_WHEN_UNUSED };
   resources: Record<string, ComposedResource>;
   /** Deploy-time migration scripts referenced from `hooks`, and the project's own seed and migrate commands. */
   scripts?: Record<string, ComposedResource>;
@@ -2206,6 +2208,11 @@ export const composeConfig = ({
   return {
     config: {
       ...(projectName === undefined ? {} : { projectName }),
+      // Only a visit to a container wakes the stage, so one without any would sleep for good.
+      ...(decisions[STAGE_SLEEP_DECISION] === 'on' &&
+      Object.values(resources).some((resource) => resource.type === 'web-service')
+        ? { stackConfig: { sleep: SLEEP_WHEN_UNUSED } }
+        : {}),
       resources,
       ...(Object.keys(scripts).length === 0 ? {} : { scripts }),
       ...(migrationHooks.afterDeploy.length === 0 ? {} : { hooks: { afterDeploy: migrationHooks.afterDeploy } })

@@ -14,6 +14,8 @@
  * an agent that reads untrusted files must never be able to put a sentence in front of a user.
  */
 
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
+
 export type DecisionCopy = {
   /** The row's name in the settings list: a few words, the same whatever was chosen. */
   label: (parameters: Record<string, unknown>) => string;
@@ -109,7 +111,8 @@ const CONSEQUENCE_ORDER: readonly string[] = [
   'command-unknown',
   'conflicting-observation',
   'dockerfile-ownership',
-  'stage-intent'
+  'stage-intent',
+  STAGE_SLEEP_DECISION
 ];
 
 export const consequenceRank = (kind: string): number => {
@@ -301,6 +304,19 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
       value === 'probe'
         ? 'The wizard read this directly from your project files.'
         : 'The coding agent inferred this from your code.'
+  },
+
+  [STAGE_SLEEP_DECISION]: {
+    label: () => 'Sleep when unused',
+    summary: (_parameters, chosen) =>
+      chosen === 'on' ? 'Stopping the stage while nobody uses it' : 'Keeping the stage awake all month',
+    detail: (parameters) => {
+      const databases = typeof parameters.databases === 'number' ? parameters.databases : 0;
+      const stops = `containers${databases === 0 ? '' : databases === 1 ? ' and database' : ' and databases'}`;
+      const minutes = typeof parameters.minutes === 'number' ? parameters.minutes : 30;
+      return `After ${minutes} minutes without visitors the stage stops its ${stops}. The next visit wakes it, which takes a few minutes.`;
+    },
+    option: (value) => (value === 'on' ? 'On' : 'Off')
   },
 
   'stage-intent': {
