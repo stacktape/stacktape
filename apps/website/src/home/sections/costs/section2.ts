@@ -13,7 +13,7 @@ export const HEADLINE = { before: 'The', taped: 'most advanced', plain: 'cost op
 
 export const OPENER = {
   frame: 'Cost dashboards show charts.',
-  claim: 'Stacktape finds the savings in your real AWS usage and sends them to your team.'
+  claim: 'Stacktape gives your team the exact config edit that safely cuts your AWS bill.'
 };
 
 const PROJECT = 'acme-shop';
@@ -24,8 +24,8 @@ const PROJECT = 'acme-shop';
  * config edit and the usage behind a finding are not in the message: its one link opens the Console, where they are.
  */
 export const SAVINGS = {
-  title: 'Automatic savings from real AWS usage',
-  line: 'Stacktape checks your last 14 days of AWS usage daily. Safe ways to save go to Slack.',
+  title: 'Savings alerts from real AWS usage',
+  line: 'Stacktape reads 14 days of usage daily and sends new ways to save every Monday.',
   workspace: 'Acme',
   channels: ['general', 'deploys', 'aws-costs', 'incidents', 'support'],
   channel: 'aws-costs',
@@ -71,7 +71,7 @@ const clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 export const SLEEP = {
   title: 'Stages that sleep',
-  line: 'Staging and previews stop their containers and databases off-hours, and wake on the next visit.',
+  line: 'Staging and previews can stop containers and databases when idle and wake on the next visit.',
   stage: 'staging',
   range: '30 Nov – 6 Dec',
   /** The hours named under the calendar: the day's two ends, and the two the working day runs between. */
@@ -97,8 +97,8 @@ export const SLEEP = {
  *   (about $2.40 a month for 30 GB) is not in its price.
  */
 export const CHEAP = {
-  title: 'Engineered cheap from day one',
-  line: 'No load balancer or NAT Gateway unless you ask. Switch to EC2 or ARM in one line.',
+  title: 'Cheaper AWS from day one',
+  line: 'Stacktape skips load balancers and NAT gateways by default, and lets you pick EC2 or ARM.',
   columns: { usual: 'Typical AWS', ours: 'Stacktape' },
   rows: [
     {
@@ -131,7 +131,7 @@ export const CHEAP = {
  * production's Spot tasks that AWS takes back while the card plays; they return before it ends.
  */
 export const SPOT = {
-  title: 'Mix on-demand with Spot compute',
+  title: 'Mix on-demand and Spot containers',
   line: 'Production keeps an on-demand base. Extra tasks, staging and previews run on Spot.',
   kinds: { onDemand: 'On-demand', spot: 'Spot, up to 70% off' },
   stages: [
@@ -163,7 +163,7 @@ const dollars = (amount: number) => `$${amount.toFixed(2)}`;
 
 export const BILL = {
   title: 'Spend by project, stage and resource',
-  line: 'Daily AWS spend, split by project, stage and resource.',
+  line: 'The Console reads your AWS cost report daily and alerts you when spend passes your budget.',
   project: PROJECT,
   month: 'November 2026',
   total: dollars(BILL_STAGES.reduce((sum, { cost }) => sum + cost, 0)),
@@ -183,8 +183,8 @@ export const BILL = {
  * itself after at most 24 hours. It is not a limit on the bill.
  */
 export const RUNAWAY = {
-  title: 'Stop runaway queues in minutes',
-  line: 'An opt-in check pauses a runaway SQS-triggered function and keeps its messages in the queue.',
+  title: 'Pause runaway queues in minutes',
+  line: 'Opt-in spend protection can pause a runaway SQS trigger and keep messages in the queue.',
   alert: { what: 'sendEmail spends 40× its normal', rate: '$4.80/h' },
   queue: { name: 'emailQueue', kept: 120, says: 'messages kept' },
   trigger: 'Trigger paused',

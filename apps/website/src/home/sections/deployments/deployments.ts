@@ -11,8 +11,8 @@ import { BENCHMARKS, findGroup, toolName } from '../../benchmarks';
 export const HEADLINE = { taped: 'Fastest', plain: 'deployments and CI' };
 
 export const OPENER = {
-  frame: 'You changed application code, not your VPC.',
-  claim: 'Stacktape skips CloudFormation for code-only updates on both ECS containers and Lambda functions.'
+  frame: "A code change shouldn't wait for an infrastructure deploy.",
+  claim: 'Stacktape skips CloudFormation on code-only deploys for both ECS containers and Lambda functions.'
 };
 
 /** One measured group as the rows of a bar chart, fastest first. */
@@ -38,8 +38,8 @@ const lastRun = BENCHMARKS.runs[BENCHMARKS.runs.length - 1];
  * is `what` for a narrow card. `source` says when the times were measured and links to the method and the raw data.
  */
 export const SPEED = {
-  title: 'Containers and functions in seconds',
-  line: 'Seconds from deploy start until your changed code is live. Median of 10 runs.',
+  title: 'Deploy code in seconds',
+  line: 'Each bar is the median of 10 code deploys, using opt-in code swap for containers.',
   charts: [
     {
       name: 'Container',
@@ -73,7 +73,7 @@ const [PUSH_ONE] = rowsOf('git-push', 'warm', 'container-node');
  */
 export const GIT_PUSH = {
   title: `Git push live in ${Math.round(PUSH_ONE.seconds)} s`,
-  line: 'Push to GitHub, GitLab or Bitbucket. A runner in your AWS account builds only what changed.',
+  line: 'A warm runner in your AWS account builds only what changed, with opt-in code swap.',
   command: 'git push origin main',
   repository: 'acme/shop',
   branch: 'main',
@@ -116,7 +116,7 @@ const PROJECTED = (AWAKE_MONTHLY * AWAKE_HOURS + ASLEEP_MONTHLY * (LIFETIME - AW
 
 export const PREVIEWS = {
   title: 'PR previews that sleep',
-  line: 'Every pull request gets its own stack. It sleeps when idle and reports its cost when closed.',
+  line: 'Each pull request gets its own AWS stack that sleeps after 30 idle minutes.',
   pullRequest: { title: 'Add gift cards', number: 142, repository: 'acme/shop' },
   author: 'stacktape',
   stage: 'pr-142',
@@ -131,8 +131,8 @@ export const PREVIEWS = {
  * serving. The task's lines are what Prisma prints for a migration that fails.
  */
 export const MIGRATION = {
-  title: 'Failed migrations never hit users',
-  line: 'Your migration runs in a one-off task before traffic moves. If it fails, the old version keeps serving.',
+  title: 'Failed migrations stop the deploy',
+  line: 'Stacktape runs your migration before updating services, so the live version keeps serving if it fails.',
   next: {
     version: 'v000042',
     task: 'One-off task',
@@ -153,7 +153,7 @@ export const MIGRATION = {
 export const ROLLBACK = {
   title: 'Roll back without rebuilding',
   /** Backticks mark code. */
-  line: '`stacktape rollback` redeploys an earlier release from its stored images and bundles. No checkout, no rebuild.',
+  line: '`stacktape rollback` redeploys an earlier version from its stored images and bundles.',
   stage: 'production',
   command: 'stacktape rollback',
   releases: [
@@ -182,7 +182,7 @@ const resizeWay = (name: string, says: string, pause: [number, number], startsAt
 
 export const RESIZE = {
   title: 'Resize a live database',
-  line: 'Change the size of a Postgres, MySQL or Aurora database. Writes pause for seconds, not minutes.',
+  line: 'Opt in at deploy to switch to a resized copy, pausing writes for seconds.',
   database: 'mainDb',
   sizes: { from: 'db.t4g.medium', to: 'db.t4g.small' },
   ours: resizeWay('With Stacktape', 'Writes pause', [13, 16], 140),

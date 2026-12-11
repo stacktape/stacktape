@@ -11,8 +11,8 @@
 export const HEADLINE = { plain: 'From alert to', taped: 'fix PR' };
 
 export const OPENER = {
-  frame: 'CloudWatch is painful and Datadog is overkill.',
-  claim: 'Read logs, errors, and traces straight from your AWS account, and turn outages into a reviewable fix PR.'
+  frame: 'CloudWatch is hard to use, and Datadog costs too much for a small team.',
+  claim: 'Stacktape reads your AWS logs, errors and traces, and collects incident details for you or a coding agent.'
 };
 
 const PROJECT = 'acme-shop';
@@ -41,8 +41,8 @@ const FAILED_STEP = 'Place order';
  * `diff` is the change with a line of the function around it on each side.
  */
 export const FIX = {
-  title: 'Alert to draft fix PR',
-  line: 'Claude Code or Codex checks out the live commit on your AWS runner and opens a draft fix PR.',
+  title: 'Draft a fix PR with AI',
+  line: 'Run Claude Code or Codex in your AWS account to open a draft PR on GitHub.',
   incident: { title: `${ERROR.type}: ${ERROR.message}`, action: 'Fix with AI' },
   run: {
     agent: 'Claude Code',
@@ -94,8 +94,8 @@ const ERROR_LOGS = REQUESTS.flatMap((request, index) => {
 });
 
 export const ERRORS = {
-  title: 'Errors grouped, zero SDK',
-  line: 'Stacktape finds runtime errors in your logs and maps stack traces to your TypeScript. No Sentry, no SDK.',
+  title: 'Error tracking without an SDK',
+  line: 'Stacktape groups runtime errors from logs for bundled functions and containers, with no code changes.',
   source: 'CloudWatch logs',
   service: SERVICE,
   lines: ERROR_LOGS,
@@ -115,8 +115,8 @@ export const ERRORS = {
  * name of who asked, before anything is deployed.
  */
 export const INCIDENT = {
-  title: 'One Slack card, quick rollback',
-  line: 'Related errors, alarms and failed checks arrive as one Slack card, with the live commit and a rollback.',
+  title: 'Related failures become one incident',
+  line: 'Stacktape collects logs, metrics, errors and the live commit for you or your coding agent.',
   channel: 'incidents',
   sender: 'Stacktape',
   sent: '14:02',
@@ -143,8 +143,8 @@ export const INCIDENT = {
  * showed at that step, redrawn.
  */
 export const CHECKS = {
-  title: 'Health green, checkout broken',
-  line: 'Uptime checks from three regions prove the endpoint responds. Scheduled Playwright tests prove users can check out.',
+  title: 'Catch what /health misses',
+  line: 'Stacktape runs your Playwright scripts on a schedule and uptime checks from three AWS regions.',
   uptime: { target: 'GET /health', status: '200', fact: 'Up in 3 regions' },
   test: {
     name: 'checkoutFlow',
@@ -171,7 +171,7 @@ export const CHECKS = {
  */
 export const TRACES = {
   title: 'Logs and traces stay in AWS',
-  line: 'Read your CloudWatch logs, metrics and X-Ray traces in the Console. No per-GB vendor markup.',
+  line: 'The Console reads your CloudWatch logs, metrics and X-Ray traces, adding no per-GB fee.',
   kind: 'X-Ray trace',
   total: 412,
   unit: 'ms',
@@ -190,7 +190,7 @@ export const TRACES = {
  */
 export const INSPECT = {
   title: 'Inspect production without SSH',
-  line: 'Run read-only SQL on a private database or open a shell in a running container over SSM. No SSH keys.',
+  line: 'Run read-only SQL on private databases or open a container shell using your AWS permissions.',
   stage: `${PROJECT} · ${STAGE}`,
   query: {
     command: 'stacktape query sql mainDb',

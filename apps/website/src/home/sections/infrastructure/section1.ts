@@ -83,9 +83,8 @@ export const RESOURCES = [
 ] as const;
 
 export const PROPOSAL = {
-  title: 'Proposed by the setup wizard',
-  /** Backticks mark code. */
-  line: 'Run `stacktape init` locally to see your AWS stack, monthly cost, and why each part is there.',
+  title: 'See your AWS setup before deploying',
+  line: 'The setup wizard reads your repo locally and shows which line of code needs each resource.',
   project: 'acme-shop',
   /** The sum of the monthly prices above, at AWS list prices in this region. */
   monthly: RESOURCES.reduce((sum, { monthly }) => sum + monthly, 0),
@@ -111,7 +110,7 @@ export const SET_UP_TOTAL = SET_UP.reduce((sum, { count }) => sum + count, SET_U
 
 export const HEAVY_LIFTING = {
   title: 'The AWS heavy lifting, done right',
-  line: `You name ${RESOURCES.length} app resources, and Stacktape wires ${SET_UP_TOTAL} more like a senior AWS engineer.`,
+  line: `You name ${RESOURCES.length} resources and Stacktape creates ${SET_UP_TOTAL} more, including VPC, security groups, and IAM.`,
   named: { count: RESOURCES.length, what: 'you name' },
   setUp: { count: SET_UP_TOTAL, what: 'set up for you' }
 };
@@ -129,7 +128,7 @@ export const HEAVY_LIFTING = {
  */
 export const EXTEND = {
   title: 'Override or extend anything',
-  line: 'Everything Stacktape creates is plain CloudFormation. Change any property, or add resources of your own.',
+  line: 'Stacktape generates plain CloudFormation, so you can change any property or add any AWS resource.',
   file: 'stacktape.ts',
   edits: [
     {
@@ -155,9 +154,8 @@ export const EXTEND = {
  * wizard reads the file; it does not connect to Render, Fly.io or a running Compose project, and moves no data.
  */
 export const IMPORT = {
-  title: 'Import Render, Fly, or Compose',
-  /** Backticks mark code. */
-  line: '`stacktape init` turns your `render.yaml`, `fly.toml` or Compose file into AWS.',
+  title: 'Import Render, Fly.io, or Compose configs',
+  line: 'The setup wizard also reads Heroku, Dockerfiles, and Terraform to propose a separate AWS setup.',
   files: ['render.yaml', 'fly.toml', 'docker-compose.yml'],
   groups: [
     {
@@ -177,8 +175,8 @@ export const IMPORT = {
  * that has not started. Waiting costs no compute, which is the card's one teal thing.
  */
 export const WORKFLOW = {
-  title: 'Durable workflows, zero idle compute',
-  line: 'Multi-step jobs, long waits and human approvals in TypeScript, on AWS Lambda.',
+  title: 'Durable workflows, no idle compute',
+  line: 'TypeScript or Python jobs on AWS Lambda pause up to 366 days and resume after crashes.',
   name: 'orderFollowUp',
   run: 'Run for order 1042',
   steps: [
