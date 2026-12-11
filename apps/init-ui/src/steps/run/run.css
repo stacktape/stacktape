@@ -22,6 +22,10 @@
     min-height: calc(100dvh - var(--w-header-h));
   }
 
+  .r-run.is-live {
+    --w-pane-right: clamp(540px, 50vw, 880px);
+  }
+
   .r-run.is-live > .w-pane {
     position: sticky;
     top: calc(var(--w-header-h) + var(--w-gap));
@@ -82,6 +86,26 @@
 
   .r-live .w-manage {
     margin-top: 20px;
+  }
+
+  /* All of them are in view on a laptop. */
+  @media (min-width: 761px) {
+    .r-live .w-live {
+      padding: 4px 24px 14px;
+    }
+
+    .r-live .w-next-title {
+      margin: 20px 0 10px;
+    }
+
+    .r-live .w-next-row {
+      padding: 12px 20px;
+    }
+
+    .r-live .w-next-body {
+      gap: 10px;
+      margin-top: 10px;
+    }
   }
 
   .r-remove-secrets {
@@ -1078,8 +1102,24 @@
     line-height: 20px;
   }
 
-  .w-next-body > .r-command {
+  .w-next-body > .r-command,
+  .r-secret-steps > .r-command {
     margin-top: 0;
+  }
+
+  .w-next-body:has(> .w-expand:only-child:not([data-open])) {
+    margin-top: 0;
+  }
+
+  .r-secret-steps {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .r-secret-steps > .r-command {
+    width: 100%;
   }
 
   /* In a long alert the mark stands beside the first line. */

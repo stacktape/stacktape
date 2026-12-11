@@ -18,6 +18,16 @@ const GENERATED_PATHS: readonly RegExp[] = [
 ];
 
 export const requiredSecrets = (resources: Record<string, unknown>): string[] => {
+  const { names, generated } = referencedSecrets(resources);
+  return [...names].filter((name) => !generated.has(name)).toSorted();
+};
+
+/** The database passwords the deploy generates and stores. */
+export const generatedSecrets = (resources: Record<string, unknown>): string[] => [
+  ...referencedSecrets(resources).generated
+];
+
+const referencedSecrets = (resources: Record<string, unknown>) => {
   const names = new Set<string>();
   // A generated secret stays generated wherever else it is referenced (an app reading the database password from
   // its environment), the same way the deploy's preflight classifies it by name.
@@ -37,7 +47,7 @@ export const requiredSecrets = (resources: Record<string, unknown>): string[] =>
     }
   };
   visit(resources, '');
-  return [...names].filter((name) => !generated.has(name)).toSorted();
+  return { names, generated };
 };
 
 /** Each secret a deploy will ask for with the environment variable a resource reads it as, once per pair. */

@@ -18,7 +18,7 @@ import {
 const { flow } = journey('w2-review');
 
 /**
- * Closes an open tooltip or menu. A resource's panel takes Escape as its way back, so the key is pressed only while
+ * Closes an open tooltip or menu. Escape also closes an open resource, so the key is pressed only while
  * something is open over the page.
  */
 const closeOverlay = async (page: Page) => {
@@ -42,23 +42,32 @@ const TWO = ['desktop', 'phone'] as const;
 const DESKTOP = ['desktop'] as const;
 
 const continueButton = (page: Page) => page.getByRole('button', { name: 'Save and continue' });
-const overview = (page: Page) => page.getByRole('complementary', { name: 'Overview' });
+/** The line of a resource that is open to its settings, and what is inside it. */
+const openLine = (page: Page) => page.locator('.rv-items .rv-item[data-open]');
 const settingRow = (page: Page, name: string) =>
-  page.locator('.rv-setting').filter({ has: page.locator('.rv-setting-name', { hasText: name }) });
-const helpOf = (row: Locator) => row.locator('.rv-setting-name .w-info');
-const radio = (page: Page, name: RegExp) => page.locator('.rv-inspector label.stp-ui-radio', { hasText: name });
+  openLine(page)
+    .locator('.rv-setting')
+    .filter({ has: page.locator('.rv-setting-name', { hasText: name }) });
+/** A choice for this app, under the resources. */
+const choiceRow = (page: Page, name: string) =>
+  page.locator('.rv-choice').filter({ has: page.locator('.rv-choice-name', { hasText: name }) });
+const helpOf = (row: Locator) => row.locator(':is(.rv-setting-name, .rv-choice-name) .w-info');
+const radio = (page: Page, name: RegExp) => openLine(page).locator('label.stp-ui-radio', { hasText: name });
 
-const backToAll = async (page: Page) => {
-  const back = page.locator('.rv-back');
-  if (await back.isVisible()) await back.click();
-  await overview(page).waitFor();
+/** Closes the resource that is open: every line of the bill is closed again. */
+const closeResource = async (page: Page) => {
+  const line = openLine(page).locator('.rv-row-toggle');
+  if ((await line.count()) > 0) await line.click();
+  await openLine(page).waitFor({ state: 'detached' });
+  await page.locator('.rv-resource').waitFor({ state: 'detached' });
 };
 
 const openResource = async (page: Page, title: string) => {
   await showPicture(page);
-  await backToAll(page);
-  await page.locator('.rv-row', { hasText: title }).click();
-  await page.locator('.rv-resource').waitFor();
+  await closeResource(page);
+  await page.locator('.rv-items .rv-row-toggle', { hasText: title }).click();
+  await openLine(page).locator('.rv-resource').waitFor();
+  await pause(page, 400);
 };
 
 /** A change was made: the file, the prices and the picture follow within a second. */
@@ -71,12 +80,14 @@ const reviewOf = (context: FlowContext) => async () => {
 
 /** The names of the settings on the open resource, as the page lists them. */
 const settingsShown = (page: Page) =>
-  page.locator('.rv-setting').evaluateAll((rows) =>
-    rows.map((row) => ({
-      name: row.querySelector('.rv-setting-name')?.firstChild?.textContent?.trim() ?? '',
-      hasSelect: row.querySelector('[role="combobox"]') !== null
-    }))
-  );
+  openLine(page)
+    .locator('.rv-setting')
+    .evaluateAll((rows) =>
+      rows.map((row) => ({
+        name: row.querySelector('.rv-setting-name')?.firstChild?.textContent?.trim() ?? '',
+        hasSelect: row.querySelector('[role="combobox"]') !== null
+      }))
+    );
 
 /** Every tooltip and every select of the open resource. */
 const shootDetails = async (
@@ -84,7 +95,7 @@ const shootDetails = async (
   label: string,
   skip: ReadonlySet<string> = new Set<string>()
 ) => {
-  await page.evaluate(() => document.querySelector('.rv-inspector')?.scrollTo(0, 0));
+  await page.evaluate(() => document.querySelector('.rv-lines')?.scrollTo(0, 0));
   /* oxlint-disable no-await-in-loop -- one picture after another */
   for (const { name, hasSelect } of await settingsShown(page)) {
     if (skip.has(name)) continue;
@@ -131,15 +142,14 @@ flow('Review as it opens', SAAS, async (context) => {
   const { page, shoot } = context;
   await shoot({
     title: 'Review',
-    note: 'The analysis of their Next.js app just finished. This is the proposal: what will be created on AWS, what it costs, and the file that describes it.',
+    note: 'The analysis of their Next.js app just finished. This is the proposal: what will be created on AWS, and what it costs.',
     reach: reviewOf(context)
   });
   await shoot({
     title: 'Review, the file',
-    note: 'On a phone or narrow window they switched from the picture to the configuration file.',
-    sizes: ['phone'],
+    note: 'They switched from the picture to the configuration file.',
     viewportOnly: true,
-    reach: () => (isPhone(page) ? showFile(page) : Promise.resolve())
+    reach: () => showFile(page)
   });
   await showPicture(page);
   await shoot({
@@ -164,21 +174,21 @@ flow('Review as it opens', SAAS, async (context) => {
   });
   await shoot({
     title: 'Review, a resource clicked on the diagram',
-    note: 'They clicked the database in the diagram: its settings open and its lines are marked in the file.',
+    note: 'They clicked the database in the diagram: its settings open in the list.',
     reach: async () => {
-      await page.evaluate(() => document.querySelector('.ws-left')?.scrollTo(0, 0));
+      await page.evaluate(() => document.querySelector('.rv-lines')?.scrollTo(0, 0));
       const node = page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]').first();
       await (isPhone(page) ? node.tap() : node.click());
-      await page.locator('.rv-resource').waitFor();
+      await openLine(page).locator('.rv-resource').waitFor();
       await pause(page, 800);
     }
   });
-  await backToAll(page);
+  await closeResource(page);
+  await page.locator('.w-bar-opener > button').click();
+  await pause(page, 400);
 
   const tips: Array<[string, string, () => Locator]> = [
-    ['the price in the bar', 'the total in the bottom bar', () => page.locator('.w-bar .w-info')],
     ['the traffic estimate', '“With traffic”', () => page.getByRole('button', { name: 'About traffic estimates' })],
-    ['+ usage', 'the “+ usage” tag (pointed at)', () => page.locator('.rv-usage-tag')],
     ['Region', '“Region”', () => page.getByRole('button', { name: 'About region' })]
   ];
   for (const [title, where, target] of tips) {
@@ -247,7 +257,7 @@ flow('The database', SAAS, async (context) => {
     note: 'They opened the help mark beside the database’s price.',
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, page.getByRole('button', { name: 'About this estimate' }).first())
+    reach: () => openTooltip(page, openLine(page).getByRole('button', { name: 'About this estimate' }).first())
   });
   await closeOverlay(page);
   await shootDetails(context, label);
@@ -329,9 +339,9 @@ flow('The database, changed', SAAS, async (context) => {
   });
   await context.shoot({
     title: 'Review after several changes',
-    note: 'Back on “All resources” after changing the database: bigger instance, standby copy, private network.',
+    note: 'They closed the database after changing the database: bigger instance, standby copy, private network.',
     reach: async () => {
-      await backToAll(page);
+      await closeResource(page);
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -354,7 +364,7 @@ flow('The site', SAAS, async (context) => {
     sizes: TWO,
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, page.getByRole('button', { name: 'About this estimate' }).first())
+    reach: () => openTooltip(page, openLine(page).getByRole('button', { name: 'About this estimate' }).first())
   });
   await closeOverlay(page);
   await shoot({
@@ -558,9 +568,9 @@ flow('Editing the YAML', SAAS, async (context) => {
   });
   await shoot({
     title: 'All resources while the file has hand edits',
-    note: 'Back on all resources with a hand-edited file.',
+    note: 'They closed the database again, with a hand-edited file.',
     sizes: TWO,
-    reach: () => backToAll(page)
+    reach: () => closeResource(page)
   });
   await shoot({
     title: 'The file, edits discarded',
@@ -677,8 +687,9 @@ flow('Adding a resource by hand', SAAS, async (context) => {
     note: 'They opened the Lambda function they had just typed into the file.',
     sizes: TWO,
     reach: async () => {
-      await backToAll(page);
-      await page.locator('.rv-row', { hasText: /function|seedDatabase/i }).click();
+      await closeResource(page);
+      await page.locator('.rv-items .rv-row-toggle', { hasText: /function|seedDatabase/i }).click();
+      await pause(page, 400);
     }
   });
   await shootDetails(context, 'Function');
@@ -760,7 +771,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
     sizes: TWO,
     viewportOnly: true,
     reach: async () => {
-      await backToAll(page);
+      await closeResource(page);
       await showFile(page);
       await replaceLine('deletionProtection', "deletionProtection: 'no',");
       await hasProblem(page);
@@ -857,17 +868,17 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
     sizes: TWO,
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, helpOf(settingRow(page, 'Keep SQLite')))
+    reach: () => openTooltip(page, helpOf(choiceRow(page, 'Keep SQLite')))
   });
   await closeOverlay(page);
-  const choice = settingRow(page, 'Keep SQLite').getByRole('tab');
+  const choice = choiceRow(page, 'Keep SQLite').locator('label');
   await shoot({
     title: 'The SQLite decision, what Yes means',
     note: 'They pointed at “Yes”.',
     sizes: DESKTOP,
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, choice.first().locator('span').first())
+    reach: () => openTooltip(page, choice.first().locator('.rv-option-line > *').first())
   });
   await closeOverlay(page);
   await shoot({
@@ -876,7 +887,7 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
     sizes: DESKTOP,
     overlay: true,
     hover: true,
-    reach: () => openTooltip(page, choice.last().locator('span').first())
+    reach: () => openTooltip(page, choice.last().locator('.rv-option-line > *').first())
   });
   await closeOverlay(page);
   await shootChange(context, {
@@ -934,18 +945,13 @@ flow(
       sizes: TWO,
       overlay: true,
       hover: true,
-      reach: () => openTooltip(page, helpOf(settingRow(page, 'Build backend')))
+      reach: () => openTooltip(page, helpOf(choiceRow(page, 'Build backend')))
     });
     await closeOverlay(page);
     await shootChange(context, {
       title: 'The Dockerfile decision, changed',
       note: 'They chose “Your Dockerfile”.',
-      reach: () =>
-        page
-          .getByRole('tab', { name: /Your Dockerfile/ })
-          .or(page.locator('.rv-group label', { hasText: 'Your Dockerfile' }))
-          .first()
-          .click()
+      reach: () => page.locator('.rv-choice label', { hasText: 'Your Dockerfile' }).click()
     });
     for (const [label, sizes] of [
       ['FastAPI service', TWO],
@@ -1012,7 +1018,7 @@ flow('A project with a compose file', { project: 'compose-app', ...NEWCOMER }, a
     note: 'A project with a compose file: an Express app, a background worker, Postgres and Redis.',
     reach: reviewOf(context)
   });
-  for (const name of await page.locator('.rv-row strong').allInnerTexts()) {
+  for (const name of await page.locator('.rv-items .rv-row-toggle strong').allInnerTexts()) {
     if (!/worker|redis/i.test(name)) continue;
     // oxlint-disable-next-line no-await-in-loop -- one picture after another
     await shoot({
@@ -1139,13 +1145,32 @@ flow(
     ]
   },
   async (context) => {
-    const { shoot } = context;
+    const { page, shoot } = context;
     await shoot({
       title: 'Review with many decisions made for them',
       note: 'A messier repository (uploads to disk, migrations, a database on Neon, a worker that may not belong): Stacktape decided each and lists them under “Choices for this app”.',
       reach: reviewOf(context)
     });
-    await shootDetails(context, 'Decisions', new Set(['Region']));
+    const help = page.locator('.rv-choice-name .w-info');
+    /* oxlint-disable no-await-in-loop -- one picture after another */
+    for (let index = 0; index < (await help.count()); index += 1) {
+      const name = (
+        await page
+          .locator('.rv-choice-name', { has: page.locator('.w-info') })
+          .nth(index)
+          .innerText()
+      ).trim();
+      await shoot({
+        title: `Decisions, what ${name} means`,
+        note: `Under “Choices for this app”, they opened the help mark beside “${name}”.`,
+        sizes: TWO,
+        overlay: true,
+        hover: true,
+        reach: () => openTooltip(page, help.nth(index))
+      });
+      await closeOverlay(page);
+    }
+    /* oxlint-enable no-await-in-loop */
   }
 );
 
@@ -1179,14 +1204,9 @@ flow(
       title: 'Review, a new database instead of Neon',
       note: 'They chose to create a new database on AWS instead of keeping the Neon one.',
       reach: async () => {
-        const row = settingRow(page, 'Existing database');
-        const select = row.getByRole('combobox');
-        if (await select.isVisible()) {
-          await openSelect(page, select);
-          await pick(page, /Create new/);
-        } else {
-          await row.getByRole('tab', { name: /Create new/ }).click();
-        }
+        await choiceRow(page, 'Existing database')
+          .locator('label', { hasText: /Create new/ })
+          .click();
       }
     });
   }
@@ -1318,7 +1338,7 @@ flow('Review: the CLI stops', SAAS, async (context) => {
     title: 'Review, opened again from Deploy',
     note: 'They continued to Deploy, then clicked Review in the header to come back.',
     viewportOnly: true,
-    reach: () => page.locator('.rv-row').first().waitFor()
+    reach: () => page.locator('.rv-row-toggle').first().waitFor()
   });
   await shoot({
     title: 'Review, the CLI stopped',

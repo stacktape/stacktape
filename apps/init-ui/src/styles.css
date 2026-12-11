@@ -52,6 +52,8 @@
     --w-gap: 24px;
     --w-pane-right: clamp(440px, 38vw, 600px);
     --w-bar-h: 72px;
+    /* The two-pane screens' content: past this the panes only drift apart. */
+    --w-wide: 1760px;
     --w-column: 720px;
 
     /* Colour. Nothing below names a colour of its own: the brand palette is swapped in here. */
@@ -273,14 +275,10 @@
   .w-main.is-workspace {
     display: flex;
     flex-direction: column;
+    max-width: calc(var(--w-wide) + 2 * var(--w-gutter));
     height: calc(100dvh - var(--w-header-h) - var(--w-notice-h, 0px));
+    margin: 0 auto;
     padding: var(--w-gap) var(--w-gutter);
-  }
-
-  /* At the end of the reveal the room opens as the bar slides up, so the panes never jump. Only then: a resized
-   * window is followed at once. */
-  .w-main.is-workspace:has(> .ws[data-settling]) {
-    transition: height 320ms 180ms var(--w-ease);
   }
 
   .w-main.is-workspace:has(.w-bar) {
@@ -930,6 +928,70 @@
 
   .w-bar-amount .w-info {
     align-self: center;
+  }
+
+  /* The price as a button: what it is made of opens over the bar, from the price's left edge. */
+  .w-bar-opener > .w-bar-amount {
+    max-width: calc(100% + 16px);
+    margin: -6px -8px;
+    padding: 6px 8px;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 140ms var(--w-ease);
+  }
+
+  .w-bar-opener > .w-bar-amount:is(:hover, [aria-expanded='true']) {
+    background: var(--w-hover);
+  }
+
+  .w-bar-opener > .w-bar-amount:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: -2px;
+  }
+
+  .w-bar-chevron {
+    flex: none;
+    align-self: center;
+    color: var(--w-muted);
+    transition: transform 200ms var(--w-ease);
+  }
+
+  [aria-expanded='true'] > .w-bar-chevron {
+    transform: rotate(180deg);
+  }
+
+  .w-bar-details {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    display: grid;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 360px;
+    max-width: calc(100vw - 2 * var(--w-gutter));
+    padding: 16px 20px;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel-raised);
+    box-shadow: var(--w-shadow-float);
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    animation: w-bar-details-in 160ms var(--w-ease);
+  }
+
+  .w-bar-details[hidden] {
+    display: none;
+  }
+
+  .w-bar-details > p {
+    margin: 0;
+  }
+
+  .w-bar-details code {
+    font-family: var(--w-mono);
+    font-size: 0.92em;
   }
 
   /* ── Start ─────────────────────────────────────────────────────────────────────────────────── *
@@ -2159,6 +2221,13 @@
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes w-bar-details-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
     }
   }
 

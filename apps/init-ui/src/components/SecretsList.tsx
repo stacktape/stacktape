@@ -273,7 +273,7 @@ function SecretRow({
     isKept || isEmpty
       ? undefined
       : draft?.origin === 'random'
-        ? 'Random'
+        ? 'Generated for you'
         : draft?.origin === 'env'
           ? `From ${environmentFile ?? '.env'}`
           : undefined;

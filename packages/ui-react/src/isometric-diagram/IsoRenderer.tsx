@@ -194,9 +194,9 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
 
 // ── Node ──
 
-/** A ring on the floor around a node that is selected, focused or matches the search. */
-const NodeRing = ({ node, strong }: { node: IsoNode; strong: boolean }) => {
-  const reach = HW + 0.16;
+/** A ring on the floor around a node that is selected, focused or matches the search. `tight`: see `selectionMark`. */
+const NodeRing = ({ node, strong, tight }: { node: IsoNode; strong: boolean; tight: boolean }) => {
+  const reach = tight ? HW : HW + 0.16;
   const { x, y } = node.tile;
   return (
     <polygon
@@ -221,16 +221,18 @@ const IsoNodeBlock = ({
   idPrefix,
   node,
   ring,
+  tightRing,
   status
 }: {
   idPrefix: string;
   node: IsoNode;
   ring: 'strong' | 'soft' | null;
+  tightRing: boolean;
   status: NodeStatus | undefined;
 }) => (
   <g>
     {status && <NodeStatusRing node={node} tone={status.tone} halfWidth={HW} />}
-    {ring && <NodeRing node={node} strong={ring === 'strong'} />}
+    {ring && <NodeRing node={node} strong={ring === 'strong'} tight={tightRing} />}
     <NodeShape node={node} idBase={`${idPrefix}-n-${node.id}`} shadowFilterId={`${idPrefix}-iso-shadow-blur`} />
     <NodeBadges node={node} />
     <NodeNameTag node={node} />
@@ -482,6 +484,7 @@ const ConnSvg = ({
   nodeMap,
   animateConnectors,
   dimmed,
+  hidden,
   highlighted,
   onPointerEnter,
   onPointerLeave,
@@ -493,6 +496,8 @@ const ConnSvg = ({
   animateConnectors: boolean;
   /** Stepped back from the focus: drawn at this opacity. */
   dimmed: number | false;
+  /** One of its ends is not drawn yet. */
+  hidden: boolean;
   highlighted: boolean;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
@@ -511,7 +516,11 @@ const ConnSvg = ({
   const cc = conn.color || style.color;
 
   return (
-    <g className="stp-diagram__fade" opacity={dimmed === false ? 1 : dimmed}>
+    <g
+      className="stp-diagram__fade"
+      data-progress={hidden ? 'hidden' : undefined}
+      opacity={dimmed === false ? 1 : dimmed}
+    >
       <path
         data-iso-kind="connector-path"
         data-iso-id={conn.id}
@@ -545,7 +554,15 @@ const ConnSvg = ({
 
 // Horizontal label chip drawn on top of everything so pipes never cut through the
 // text; the chip background doubles as padding between the text and the pipe.
-const ConnectorLabelChip = ({ conn, dimmed }: { conn: IsoConnector; dimmed: number | false }) => {
+const ConnectorLabelChip = ({
+  conn,
+  dimmed,
+  hidden
+}: {
+  conn: IsoConnector;
+  dimmed: number | false;
+  hidden: boolean;
+}) => {
   const scale = useContext(LabelScale);
   if (!conn.label) return null;
 
@@ -558,6 +575,7 @@ const ConnectorLabelChip = ({ conn, dimmed }: { conn: IsoConnector; dimmed: numb
     <g
       data-iso-kind="connector-label"
       data-iso-id={conn.id}
+      data-progress={hidden ? 'hidden' : undefined}
       opacity={dimmed === false ? 1 : dimmed}
       className="stp-diagram__fade stp-diagram__chip"
     >
@@ -687,10 +705,16 @@ export type DiagramViewProps = {
   selectedResource?: string | null | undefined;
   /**
    * How far a deploy has got with each declared resource. A `pending` resource is drawn faint, a `creating` one
-   * breathes, and a `ready` one is drawn as usual, so the picture fills in as the deploy creates it. Omit it outside a
-   * deploy.
+   * breathes, and a `ready` one is drawn as usual, so the picture fills in as the deploy creates it. A `hidden` one
+   * keeps its place in the layout and is not drawn yet, nor is what Stacktape creates for it or connects to it: for a
+   * host that finds its resources one at a time. Omit it once every resource is there.
    */
-  resourceProgress?: Readonly<Record<string, 'pending' | 'creating' | 'ready'>> | undefined;
+  resourceProgress?: Readonly<Record<string, 'hidden' | 'pending' | 'creating' | 'ready'>> | undefined;
+  /**
+   * How far the mark around a selected or pointed-at resource reaches: past the resource's tile (`wide`, the default),
+   * or along its edge (`tile`), so the mark's front corner never runs through the name under it.
+   */
+  selectionMark?: 'wide' | 'tile' | undefined;
   /** Replaces the usage hint at the bottom of the frame; an empty string shows none, for a host that says it itself. */
   hint?: string | undefined;
   /**
@@ -711,6 +735,11 @@ export type DiagramViewProps = {
    * the hovered one gets a soft ring; connectors keep theirs.
    */
   onHoverResource?: ((resourceName: string | null) => void) | undefined;
+  /**
+   * The resource the host points at beside the picture (a row of its list under the pointer): drawn as if the pointer
+   * were on its node, until the pointer is on a node itself.
+   */
+  hoveredResource?: string | null | undefined;
   /**
    * How far hovering or keyboard focus on a node steps back what it does not connect to. `soft` keeps the rest of the
    * picture readable, for a small picture that is read as a whole. Defaults to `strong`.
@@ -800,9 +829,11 @@ export function IsoRenderer({
   onSelectResource,
   selectedResource,
   resourceProgress,
+  selectionMark = 'wide',
   hint = 'Hover to learn what something does · click a resource for its connections',
   resourceTooltip,
   onHoverResource,
+  hoveredResource,
   focusDimming = 'strong',
   framePadding = 80,
   maxFitScale = MAX_FIT_SCALE,
@@ -1263,7 +1294,8 @@ export function IsoRenderer({
   const isShowingAttention = showAttention && attention.nodeIds.size > 0 && !isSearching;
 
   // Keyboard focus on a node focuses the graph the same way hovering it does.
-  const focusNodeId = hoveredNodeId ?? focusedNodeId;
+  const pointedAtId = hoveredResource != null && nodeMap.has(hoveredResource) ? hoveredResource : null;
+  const focusNodeId = hoveredNodeId ?? focusedNodeId ?? pointedAtId;
   const focusNeighbors = focusNodeId ? adjacency.get(focusNodeId) : null;
 
   const isNodeDimmed = (nodeId: string) => {
@@ -1288,6 +1320,23 @@ export function IsoRenderer({
     return false;
   };
 
+  // What the host has not found yet, with what Stacktape creates for it (`web--cdn` is there for `web`) and whatever
+  // connects to nothing else.
+  const hiddenNodes = useMemo(() => {
+    const hidden = new Set<string>();
+    if (resourceProgress === undefined || !Object.values(resourceProgress).includes('hidden')) return hidden;
+    const byHost = (id: string) => resourceProgress[id.split('--')[0]!] === 'hidden';
+    for (const node of scene.nodes) if (byHost(node.id)) hidden.add(node.id);
+    for (const node of scene.nodes) {
+      if (hidden.has(node.id) || resourceProgress[node.id.split('--')[0]!] !== undefined) continue;
+      const neighbors = [...(adjacency.get(node.id) ?? [])];
+      if (neighbors.length > 0 && neighbors.every((id) => hidden.has(id))) hidden.add(node.id);
+    }
+    return hidden;
+  }, [resourceProgress, scene.nodes, adjacency]);
+  const isConnectorHidden = (connector: IsoConnector) =>
+    hiddenNodes.has(connector.from) || hiddenNodes.has(connector.to);
+
   const selectedNode = selectedId ? nodeMap.get(selectedId) : undefined;
   const selectedGroup: IsoGroup | undefined = selectedId
     ? scene.groups.find((group) => group.id === (selectedNode?.groupId ?? selectedId))
@@ -1309,6 +1358,7 @@ export function IsoRenderer({
     if (nodeId === focusedNodeId || (isSearching && matches.has(nodeId))) return 'soft';
     // A host that explains the hovered resource beside the picture is pointed back at it.
     if (onHoverResource && nodeId === hoveredNodeId) return 'soft';
+    if (nodeId === pointedAtId) return 'soft';
     return null;
   };
 
@@ -1463,6 +1513,7 @@ export function IsoRenderer({
               nodeMap={nodeMap}
               animateConnectors={animateConnectors}
               dimmed={isConnectorDimmed(c) && connectorDimOpacity}
+              hidden={isConnectorHidden(c)}
               highlighted={hoveredConnectorId === c.id}
               onPointerEnter={() => {
                 if (!isDragging) setHoveredConnectorId(c.id);
@@ -1501,7 +1552,7 @@ export function IsoRenderer({
                     : 1
                 }
                 className="stp-diagram__fade stp-diagram__node"
-                data-progress={resourceProgress?.[n.id]}
+                data-progress={hiddenNodes.has(n.id) ? 'hidden' : resourceProgress?.[n.id]}
                 onPointerEnter={() => {
                   if (isDragging) return;
                   setHoveredNodeId(n.id);
@@ -1560,13 +1611,24 @@ export function IsoRenderer({
                   setFocusedNodeId((current) => (current === n.id ? null : current));
                 }}
               >
-                <IsoNodeBlock idPrefix={idPrefix} node={n} ring={ringOf(n.id)} status={nodeStatuses.get(n.id)} />
+                <IsoNodeBlock
+                  idPrefix={idPrefix}
+                  node={n}
+                  ring={ringOf(n.id)}
+                  tightRing={selectionMark === 'tile'}
+                  status={nodeStatuses.get(n.id)}
+                />
               </g>
               {n.memberCount && onToggleGroup ? <GroupToggle node={n} onToggle={() => onToggleGroup(n.id)} /> : null}
             </Fragment>
           ))}
           {scene.connectors.map((c) => (
-            <ConnectorLabelChip key={`${c.id}-label`} conn={c} dimmed={isConnectorDimmed(c) && connectorDimOpacity} />
+            <ConnectorLabelChip
+              key={`${c.id}-label`}
+              conn={c}
+              dimmed={isConnectorDimmed(c) && connectorDimOpacity}
+              hidden={isConnectorHidden(c)}
+            />
           ))}
           {scene.labels.map((l) => (
             <ZoneTag key={l.id} label={l} />

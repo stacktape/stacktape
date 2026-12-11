@@ -1,32 +1,32 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BiCheck, BiChevronDown, BiChevronRight, BiFolder } from 'react-icons/bi';
 import { FileIcon } from './FileIcon';
 import { fitTree, isEnvironmentFile, moreLabel, rowOf, type TreeDirectory, type TreeRow } from './file-tree';
 import type { Token } from './syntax';
 
 /** Matches `.ws-tree-row` in `workspace.css`. */
-export const TREE_ROW = 24;
+const TREE_ROW = 24;
 /** The room a focused file's lines take under its row: `.ws-tree-excerpt`, two 20 px lines with padding and margin. */
-export const EXCERPT_HEIGHT = 3 * TREE_ROW;
+const EXCERPT_HEIGHT = 3 * TREE_ROW;
 /** Matches `.ws-tree`: the room above the first row and under the last one. */
-export const TREE_PADDING = 8;
+const TREE_PADDING = 8;
 
 /** What the analysis did with a file: reading it now, read it, or (in the reveal) cited it for a resource. */
 export type TreeMark = 'reading' | 'read' | 'cited';
 
-/** The lines under the file in focus: the ones that called for the resource being written, as the file has them. */
+/** The lines under the file in focus: the ones that called for the resource being told, as the file has them. */
 export type TreeFocus = {
   path: string;
   lines: ReadonlyArray<{ number: number; tokens: readonly Token[]; lit: boolean }>;
 };
 
 /**
- * The project as a file tree, in an editor-like window: the scan's left pane.
+ * The project as a file tree: what the scan reads, under the resources it found.
  *
- * It fits the rows the window has (`fitTree`): at most two files a folder. While the analysis reads, the rows stay
- * where they are: a scanner line sweeps down them, the file being read is lit and files read keep a check, on their
- * own row or on the folder they are counted in. In the reveal, the file a resource came from is lit, with the lines that called for it right
- * under its row; the host scrolls those lines level with the block written beside them (through `bodyRef`).
+ * It folds to the rows its room has when it first shows (`fitTree`): at most two files a folder. The rows then stay,
+ * though resources found above take some of that room: a scanner line sweeps down them, the file being read is lit and
+ * files read keep a check, on their own row or on the folder they are counted in. In the reveal, the file a resource
+ * came from is lit, with the lines that called for it right under its row.
  */
 export function TreeWindow({
   title,
@@ -37,14 +37,7 @@ export function TreeWindow({
   notes,
   focus,
   isScanning,
-  reducedMotion,
-  budget: fixedBudget,
-  onBudget,
-  compact = false,
-  reserve = EXCERPT_HEIGHT,
-  hasRunway = false,
-  footer,
-  bodyRef: hostBodyRef
+  reducedMotion
 }: {
   /** The window's header: the project's folder name. */
   title: ReactNode;
@@ -60,42 +53,27 @@ export function TreeWindow({
   focus?: TreeFocus | undefined;
   isScanning: boolean;
   reducedMotion: boolean;
-  /** Rows to fit, instead of as many as the window's height has room for. */
-  budget?: number;
-  /** The rows the window's height has room for. */
-  onBudget?: (rows: number) => void;
-  compact?: boolean;
-  /**
-   * Pixels kept free of rows: for a focused file's lines, and for whatever arrives under the window later, so the tree
-   * does not refold when the reveal begins.
-   */
-  reserve?: number;
-  /** Room under the tree, so the host can scroll any file up level with the block it is writing beside it. */
-  hasRunway?: boolean;
-  /** One line under the tree. */
-  footer?: ReactNode;
-  bodyRef?: RefObject<HTMLDivElement | null> | undefined;
 }) {
-  const ownBodyRef = useRef<HTMLDivElement>(null);
-  const bodyRef = hostBodyRef ?? ownBodyRef;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [bodyHeight, setBodyHeight] = useState(0);
-  const measured = Math.floor((bodyHeight - 2 * TREE_PADDING - reserve) / TREE_ROW);
+  /** The most room the tree has had: less of it later hides rows, and never folds them again. */
+  const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (fixedBudget !== undefined || body === null) return;
-    const measure = () => setBodyHeight(body.clientHeight);
+    if (body === null) return;
+    const measure = () => {
+      setBodyHeight(body.clientHeight);
+      setRoom((most) => Math.max(most, body.clientHeight));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [bodyRef, fixedBudget]);
-  const budget = Math.max(6, fixedBudget === undefined ? measured : fixedBudget - Math.ceil(reserve / TREE_ROW));
-  useLayoutEffect(() => {
-    if (fixedBudget === undefined && measured > 0) onBudget?.(budget);
-  }, [fixedBudget, measured, budget, onBudget]);
+  }, []);
+  const budget = Math.max(6, Math.floor((room - 2 * TREE_PADDING) / TREE_ROW));
   const rows = useMemo(
-    () => (tree === undefined || (fixedBudget === undefined && measured <= 0) ? [] : fitTree(tree, { pinned, budget })),
-    [tree, pinned, budget, fixedBudget, measured]
+    () => (tree === undefined || room <= 0 ? [] : fitTree(tree, { pinned, budget })),
+    [tree, pinned, budget, room]
   );
 
   /** What each row says of the files it stands for. */
@@ -115,33 +93,33 @@ export function TreeWindow({
     return all;
   }, [rows, marks]);
 
-  // A file the analysis opens comes into view, if the tree is taller than the window; so does a focused file, unless
-  // the host lines it up itself.
+  // A file the analysis opens comes into view, if the tree is taller than the window; so does a focused file.
   const reading = [...marks].find(([, mark]) => mark === 'reading')?.[0];
   useLayoutEffect(() => {
     const body = bodyRef.current;
     const target = focus === undefined ? (reading === undefined ? undefined : 'reading') : 'focus';
-    if (body === null || target === undefined || (target === 'focus' && hostBodyRef !== undefined)) return;
-    const row = body.querySelector<HTMLElement>(target === 'reading' ? '[data-mark="reading"]' : '.ws-tree-excerpt');
+    if (body === null || target === undefined) return;
+    const row = body.querySelector<HTMLElement>(
+      target === 'reading' ? '[data-mark="reading"]' : '.ws-tree-row[data-focus]'
+    );
     if (row === null) return;
     const top = row.offsetTop;
-    if (top < body.scrollTop + 8 || top + row.offsetHeight > body.scrollTop + body.clientHeight - 8) {
-      body.scrollTo({ top: Math.max(0, top - body.clientHeight * 0.35), behavior: reducedMotion ? 'auto' : 'smooth' });
+    const height = row.offsetHeight + (target === 'focus' ? EXCERPT_HEIGHT : 0);
+    if (top < body.scrollTop + 8 || top + height > body.scrollTop + body.clientHeight - 8) {
+      // By whole rows, so none is cut at the top.
+      const above = Math.round((body.clientHeight * 0.35) / TREE_ROW) * TREE_ROW;
+      body.scrollTo({ top: Math.max(0, top - above), behavior: reducedMotion ? 'auto' : 'smooth' });
     }
-  }, [reading, focus, rows, bodyRef, hostBodyRef, reducedMotion]);
+  }, [reading, focus, rows, reducedMotion]);
 
   const contentHeight = rows.length * TREE_ROW + (focus === undefined ? 0 : EXCERPT_HEIGHT);
   const sweepHeight =
     Math.max(1, Math.floor((Math.min(contentHeight, bodyHeight) - TREE_PADDING) / TREE_ROW)) * TREE_ROW;
   // Only a tree that goes on below the window fades out there.
-  const isCut = focus === undefined && bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
+  const isCut = bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
 
   return (
-    <div
-      className="ws-window ws-tree-window"
-      data-compact={compact ? 'true' : undefined}
-      data-focus={focus === undefined ? undefined : 'true'}
-    >
+    <div className="ws-window ws-tree-window" data-focus={focus === undefined ? undefined : 'true'}>
       <div className="ws-tree-head">
         <span className="ws-tree-title">
           <BiFolder aria-hidden size={15} />
@@ -149,7 +127,6 @@ export function TreeWindow({
         </span>
         {meta !== undefined && <span className="ws-window-meta">{meta}</span>}
       </div>
-      <div aria-hidden className="ws-window-fade" />
       <div
         className="ws-window-body ws-tree-body"
         ref={bodyRef}
@@ -175,13 +152,11 @@ export function TreeWindow({
                 row={row}
               />
             ))}
-            {hasRunway && <div aria-hidden className="ws-window-runway" />}
           </div>
         )}
         {isScanning && !reducedMotion && rows.length > 0 && <div aria-hidden className="ws-beam ws-tree-beam" />}
-        {isCut && <div aria-hidden className="ws-window-more" />}
       </div>
-      {footer}
+      {isCut && <div aria-hidden className="ws-window-more" />}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { InfoTip } from '../../components/InfoTip';
 import { PipelineCard } from '../../components/PipelineCard';
 import { Row } from '../../components/RowList';
 import { DECISION_COPY } from '../../decisions';
-import { cli, deletionProtectedResources, stackCommand } from '../../deploy-commands';
+import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
 import { leftOutSecrets } from '../../secrets-model';
 import type { SignInRequest, WizardState } from '../../session';
@@ -25,7 +25,7 @@ import {
   CodeNames,
   databaseAddressCommand,
   LabelledCommand,
-  nextDeployCommand,
+  nextStackCommand,
   stackTarget
 } from './target';
 
@@ -71,7 +71,9 @@ export function LivePanel({
   const savedSecrets = state.secrets?.set.length ?? 0;
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
-  const leftOut = leftOutSecrets(state).map(({ variable }) => variable);
+  const leftOut = leftOutSecrets(state);
+  const [showSecretSteps, setShowSecretSteps] = useState(false);
+  const isProtected = deletionProtectedResources(resources, target.stage).length > 0;
   // A deploy that ran signed in is in the Console already, so it is a way to look at the app, not a next step.
   const isInConsole = (state.consoleConnection?.status ?? 'linked') === 'linked';
   const stageUrl = `${state.consoleUrl ?? 'https://console.stacktape.com'}/projects/${state.projectName}/${deployment.stage}/overview`;
@@ -207,16 +209,44 @@ export function LivePanel({
         )}
         {leftOut.length > 0 && (
           <Row
+            action={
+              <Button
+                aria-controls="secret-steps"
+                aria-expanded={showSecretSteps}
+                onClick={() => setShowSecretSteps(!showSecretSteps)}
+                variant="secondary"
+              >
+                How to add {leftOut.length === 1 ? 'it' : 'them'}
+              </Button>
+            }
             description={
               <>
-                <CodeNames names={leftOut} /> {leftOut.length === 1 ? "isn't" : "aren't"} stored in AWS. If your app
-                needs {leftOut.length === 1 ? 'it' : 'one'}, add it to{' '}
-                <span className="w-code">{target.configPath}</span> and deploy again.
+                <CodeNames names={leftOut.map(({ variable }) => variable)} />{' '}
+                {leftOut.length === 1 ? "isn't" : "aren't"} saved in AWS.
               </>
             }
             icon={<BiKey size={17} />}
             title={leftOut.length === 1 ? 'Skipped secret' : `${leftOut.length} skipped secrets`}
-          />
+          >
+            <Expand id="secret-steps" isOpen={showSecretSteps}>
+              <div className="r-secret-steps">
+                <LabelledCommand
+                  command={leftOut
+                    .map(({ name }) => secretCommand(name, target.region, target.awsAccount, target.profile))
+                    .join('\n')}
+                  copyLabel="Copy command to store the secret"
+                  label="Save the value in AWS Secrets Manager (the command asks for it):"
+                />
+                <p>
+                  Add this to your app's <span className="w-code">environment</span> in{' '}
+                  <span className="w-code">{target.configPath}</span>, then deploy again:
+                </p>
+                {leftOut.map(({ name, variable }) => (
+                  <span className="w-code" key={name}>{`${variable}: $Secret('${name}')`}</span>
+                ))}
+              </div>
+            </Expand>
+          </Row>
         )}
         {state.gitHost !== undefined && (
           <PipelineCard
@@ -255,7 +285,12 @@ export function LivePanel({
           icon={<BiCodeAlt size={17} />}
           title="Deploy from your terminal"
         >
-          <CommandLine command={nextDeployCommand(state)} fill label="Copy command" />
+          <CommandLine command={nextStackCommand('deploy', state)} fill label="Copy command" />
+          <LabelledCommand
+            command={nextStackCommand('delete', state)}
+            copyLabel="Copy delete command"
+            label={`Delete the stack${dataResources(resources).length > 0 ? ' and its data' : ''}${isProtected ? ' (turn off deletion protection first)' : ''}:`}
+          />
         </Row>
       </ul>
       <p className="r-live-terminal">

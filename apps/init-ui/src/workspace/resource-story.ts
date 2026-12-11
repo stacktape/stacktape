@@ -2,12 +2,13 @@
  * What the workspace says about each resource.
  *
  * One story per resource: its plain name, why it is there (the line of code that called for it), its price. The reveal
- * plays the stories one at a time, the diagram's hover cards and the editor's code lenses read them afterwards. Pure
+ * plays the stories one at a time, the bill and the editor's code lenses read them afterwards. Pure
  * functions over the session state, so the words and the order can be tested without a browser.
  */
 
 import type { FileView, WizardState } from '../session';
-import type { Estimate } from '../steps/review-costs';
+import { resourceOrder } from '../part-names';
+import { billOrder } from '../steps/review-costs';
 import { resourceTitle, technologyOf } from '../steps/review-model';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
@@ -36,8 +37,6 @@ export type ResourceStory = {
   designChoice?: string;
   /** `$15/mo`, `Pay per use`, or absent until the price arrives. */
   priceLabel?: string;
-  /** The fixed monthly amount, for adding up. Absent when unknown; 0 for pay-per-use. */
-  monthly?: number;
 };
 
 /**
@@ -116,8 +115,6 @@ export const citationOf = (story: ResourceStory, file: FileView | undefined): Ci
   };
 };
 
-export type Chip = { id: string; label: string; kind: 'resource' | 'secrets' | 'external'; type?: string };
-
 const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The scanned service a resource runs, matched loosely: `go-clean-template` became `goCleanTemplate`. */
@@ -161,13 +158,6 @@ export const quoteLabel = (quote: string): string => {
  * is in the resource's price breakdown on Review.
  */
 export const fixedPriceLabel = (label: string): string => label.replace(/ \(up to [^)]*\)$/, '');
-
-const parseMonthly = (label: string | undefined): number | undefined => {
-  if (label === undefined) return undefined;
-  if (label === 'pay-per-use') return 0;
-  const amount = /^\$([\d,]+(?:\.\d+)?)/.exec(label)?.[1];
-  return amount === undefined ? undefined : Number(amount.replaceAll(',', ''));
-};
 
 /** Resources Stacktape adds for another one, and why, in a developer's words, after "Added by Stacktape". */
 const DESIGN_CHOICES: Readonly<Record<string, string>> = {
@@ -225,7 +215,6 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
   const builtFrom = service === undefined ? engine : technology;
   const raw = state.composition?.price?.byResource[name];
   const priceLabel = raw === undefined ? undefined : raw === 'pay-per-use' ? 'Pay per use' : fixedPriceLabel(raw);
-  const monthly = parseMonthly(raw);
   return {
     name,
     type: resource.type,
@@ -236,54 +225,8 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
     ...(hint === undefined ? {} : { hint }),
     ...(builtFrom === undefined ? {} : { technology: builtFrom }),
     ...(designChoice === undefined ? {} : { designChoice }),
-    ...(priceLabel === undefined ? {} : { priceLabel }),
-    ...(monthly === undefined ? {} : { monthly })
+    ...(priceLabel === undefined ? {} : { priceLabel })
   };
-};
-
-/**
- * What stacktape.yml written so far costs, for the editor's header while the reveal writes it ("Estimate so far ·
- * $31/mo + usage"): "estimating…" until every resource written has a price (never "$0" beside a database), then the
- * fixed amount, with "+ usage" once something is billed by use. Once every resource is told, it is the whole estimate
- * with the secrets in it, so the reveal ends on Review's number rather than on a sum of rounded parts.
- */
-export const runningPrice = (
-  written: ReadonlyArray<Pick<ResourceStory, 'priceLabel' | 'monthly'>>,
-  whole?: Pick<Estimate, 'total' | 'totalText' | 'usage'>
-): { text: string; amount?: number } => {
-  if (whole !== undefined) {
-    return { text: `${whole.totalText}/mo${whole.usage ? ' + usage' : ''}`, amount: whole.total };
-  }
-  if (written.length === 0 || written.some((story) => story.monthly === undefined)) return { text: 'estimating…' };
-  const amount = written.reduce((sum, story) => sum + (story.monthly ?? 0), 0);
-  const usage = written.some((story) => story.priceLabel === 'Pay per use');
-  const rounded = Math.round(amount);
-  return { text: `$${rounded.toLocaleString('en-US')}/mo${usage ? ' + usage' : ''}`, amount: rounded };
-};
-
-/** What a resource is, in the one word its own price is said with: "for this database". */
-const PRICE_NOUNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^(relational-database|mongo-db-atlas-cluster)$/, 'database'],
-  [/-web$|^hosting-bucket$/, 'site'],
-  [/^(web-service|private-service|multi-container-workload)$/, 'service'],
-  [/^worker-service$/, 'worker'],
-  [/^(function|batch-job)$/, 'job'],
-  [/^bastion$/, 'server'],
-  [/^efs-filesystem$/, 'disk'],
-  [/^(redis-cluster|upstash-redis)$/, 'cache'],
-  [/^bucket$/, 'bucket'],
-  [/^dynamo-db-table$/, 'table'],
-  [/^sqs-queue$/, 'queue']
-];
-
-/**
- * A resource's own price, said so it cannot be read as the total: "$31/mo for this database", "Pay per use". Undefined
- * until the estimate has it.
- */
-export const resourcePrice = (story: Pick<ResourceStory, 'type' | 'priceLabel'>): string | undefined => {
-  if (story.priceLabel === undefined || story.priceLabel === 'Pay per use') return story.priceLabel;
-  const noun = PRICE_NOUNS.find(([pattern]) => pattern.test(story.type))?.[1] ?? 'resource';
-  return `${story.priceLabel} for this ${noun}`;
 };
 
 const MANIFEST =
@@ -325,115 +268,31 @@ export const evidenceSays = (story: Pick<ResourceStory, 'type' | 'technology' | 
 export const storiesOf = (state: WizardState, resources: Resources): Record<string, ResourceStory> =>
   Object.fromEntries(Object.entries(resources).map(([name, resource]) => [name, storyOf(state, name, resource)]));
 
-/**
- * The generated YAML cut into what the reveal types: everything up to and including `resources:`, one block per
- * resource (its key line to the next key), and whatever follows the resources. Joined in order they are the text.
- */
-export const yamlSegments = (
-  yaml: string
-): { header: string; blocks: Array<{ name: string; text: string }>; trailer: string } => {
-  const lines = yaml.split('\n');
-  let offset = 0;
-  let inResources = false;
-  let headerEnd: number | undefined;
-  let trailerStart: number | undefined;
-  const starts: Array<{ name: string; at: number }> = [];
-  for (const line of lines) {
-    if (!inResources && trailerStart === undefined && /^resources:\s*$/.test(line)) {
-      inResources = true;
-      headerEnd = offset + line.length + 1;
-    } else if (inResources) {
-      const key = /^ {2}([^\s#][^:]*):\s*$/.exec(line);
-      if (key !== null) starts.push({ name: key[1]!.replace(/^["']|["']$/g, ''), at: offset });
-      else if (/^[^\s#]/.test(line)) {
-        inResources = false;
-        trailerStart = offset;
-      }
-    }
-    offset += line.length + 1;
-  }
-  if (headerEnd === undefined || starts.length === 0) return { header: yaml, blocks: [], trailer: '' };
-  const end = Math.min(trailerStart ?? yaml.length, yaml.length);
-  const header = yaml.slice(0, Math.min(headerEnd, starts[0]!.at));
-  const blocks = starts.map((start, index) => ({
-    name: start.name,
-    text: yaml.slice(start.at, index + 1 < starts.length ? starts[index + 1]!.at : end)
-  }));
-  return { header, blocks, trailer: yaml.slice(end) };
+export type RevealPlan = {
+  steps: ResourceStory[];
+  /** How long each resource is told for. */
+  stepMs: number;
 };
-
-/** The secrets a service reads that only the user can supply: API keys and the like, not generated passwords. */
-export const secretsOf = (service: Service | undefined): string[] => {
-  const variables = (service as { environmentVariables?: Array<{ name?: unknown; role?: unknown }> } | undefined)
-    ?.environmentVariables;
-  return (variables ?? []).flatMap((variable) =>
-    variable.role === 'third-party-secret' && typeof variable.name === 'string' ? [variable.name] : []
-  );
-};
-
-const EXTERNAL_NAMES: Readonly<Record<string, string>> = {
-  amqp: 'RabbitMQ',
-  nats: 'NATS',
-  kafka: 'Kafka',
-  email: 'Email sending'
-};
-
-export type RevealStep = {
-  story: ResourceStory;
-  /** Which block of `yamlSegments(text).blocks` it types. */
-  blockIndex: number;
-  chips: Chip[];
-  durationMs: number;
-};
-
-export type RevealPlan = { text: string; header: string; trailer: string; blocks: string[]; steps: RevealStep[] };
 
 /**
- * How long a resource takes to appear, its scroll into line and the pause after it included: a second each, quicker
- * past four so the whole reveal stays near 4 s. Long enough to read the finding, short enough not to wait for it.
+ * How long a resource is told for: a second each, quicker past four so the whole reveal stays near 4 s. Long enough to
+ * read the finding, short enough not to wait for it.
  */
 export const stepDuration = (count: number): number =>
   Math.round(Math.max(600, Math.min(1000, 4000 / Math.max(1, count))));
 
-/** The whole reveal, from the state the analysis finished with. Undefined when there is nothing to reveal. */
+/**
+ * The whole reveal, from the state the analysis finished with: each resource in the order the bill lists them, so a
+ * line found later joins the list at its end. Undefined when there is nothing to reveal.
+ */
 export const revealPlan = (state: WizardState): RevealPlan | undefined => {
-  const text = state.composition?.configText?.yaml;
   const resources = state.composition?.resources ?? {};
-  if (text === undefined || Object.keys(resources).length === 0) return undefined;
-  const { header, blocks, trailer } = yamlSegments(text);
-  // In the order they stand in the file: each is typed at its end, and nothing already written moves.
-  const order = blocks.map((block) => block.name).filter((name) => resources[name] !== undefined);
-  if (order.length === 0) return undefined;
-  const durationMs = stepDuration(order.length);
-  const external = (state.facts?.dependencies ?? []).filter((dependency) => EXTERNAL_NAMES[dependency.kind]);
-  const steps = order.map((name, index): RevealStep => {
-    const resource = resources[name]!;
-    const story = storyOf(state, name, resource);
-    const service = serviceFor(state, name);
-    const secrets = secretsOf(service);
-    const chips: Chip[] = [
-      { id: name, label: story.plainName, kind: 'resource', type: resource.type },
-      ...(secrets.length === 0
-        ? []
-        : [
-            {
-              id: `${name}-secrets`,
-              label: secrets.length === 1 ? '1 secret' : `${secrets.length} secrets`,
-              kind: 'secrets' as const
-            }
-          ]),
-      ...(index === order.length - 1
-        ? external.map((dependency) => ({
-            id: `external-${dependency.name}`,
-            label: `${EXTERNAL_NAMES[dependency.kind]}, not created`,
-            kind: 'external' as const
-          }))
-        : [])
-    ];
-    return { story, blockIndex: blocks.findIndex((block) => block.name === name), chips, durationMs };
-  });
-  return { text, header, trailer, blocks: blocks.map((block) => block.text), steps };
+  const names = resourceOrder(resources).map(([name]) => name);
+  if (names.length === 0) return undefined;
+  const flat = state.composition?.price?.resourceFlat;
+  const { order } = billOrder(names, (name) => flat?.[name], []);
+  return {
+    steps: order.map((name) => storyOf(state, name, resources[name]!)),
+    stepMs: stepDuration(order.length)
+  };
 };
-
-/** Every chip the reveal shows, in order: what the review keeps after a skip or a reload. */
-export const allChips = (plan: RevealPlan | undefined): Chip[] => plan?.steps.flatMap((step) => step.chips) ?? [];

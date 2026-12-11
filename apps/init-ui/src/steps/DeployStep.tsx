@@ -632,7 +632,7 @@ export function DeployStep({
         </>
       )}
       {areSavedByUser && plan.entries.length > 0 && "Secrets weren't checked. A missing one fails the deploy. "}
-      {savingCount > 0 && `This saves ${savingCount} ${savingCount === 1 ? 'secret' : 'secrets'} first. `}
+      {savingCount > 0 && `This saves your ${savingCount === 1 ? 'secret' : `${savingCount} secrets`} first. `}
       {isUpdate ? (
         'AWS bills you for changes once you update.'
       ) : (
@@ -806,6 +806,7 @@ export function DeployStep({
                   id="secrets"
                   isOpen={secretsState !== 'waiting' && isOpen('secrets')}
                   label="secrets"
+                  missing={secretsState === 'todo' && !areSavedByUser ? `${missingSecrets.length} to enter` : undefined}
                   onToggle={secretsState === 'waiting' ? undefined : () => toggle('secrets')}
                   state={secretsState}
                   summary={

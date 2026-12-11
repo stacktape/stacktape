@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { BiChevronUp } from 'react-icons/bi';
 import type { WizardState } from '../session';
 import { estimateOf } from '../steps/review-costs';
 import { splitMonthly } from '../steps/review-model';
@@ -26,7 +27,8 @@ export function ActionBar({
   className?: string | undefined;
   /** `column`: the content lines up with the form column above it (Deploy), so price, note and button read as one. */
   align?: 'window' | 'column';
-  children: ReactNode;
+  /** Absent while the step has nothing to press yet. */
+  children?: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -60,8 +62,9 @@ export function ActionBar({
 }
 
 /**
- * The price as the bar shows it: "$31 /month + usage", with what the estimate covers behind the help mark. A new
- * amount counts to its value, so a setting's effect on the price is seen.
+ * The price as the bar shows it: "$31 /month + usage", with what the estimate covers behind the help mark or, with
+ * `details`, over the bar when the price is pressed. A new amount counts to its value, so a setting's effect on the
+ * price is seen.
  *
  * `amount` is undefined while there is no estimate; `pending` then says whether one is still coming.
  */
@@ -69,17 +72,19 @@ export function BarPrice({
   amount,
   suffix,
   help,
+  details,
   pending = false
 }: {
   amount: string | undefined;
   suffix?: string | undefined;
   help?: ReactNode;
+  details?: ReactNode;
   pending?: boolean;
 }) {
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Estimating cost...' : 'Estimate unavailable'}</small>
+        <small>{pending ? 'Estimating AWS cost…' : 'Estimate unavailable'}</small>
         {!pending && help !== undefined && (
           <InfoTip about="the cost estimate" isInBar>
             {help}
@@ -88,15 +93,62 @@ export function BarPrice({
       </span>
     );
   }
+  const figure = (
+    <AnimatedPrice className="w-bar-figure" text={suffix === undefined ? amount : `${amount} ${suffix}`} />
+  );
+  if (details !== undefined) return <PriceOpener details={details}>{figure}</PriceOpener>;
   return (
     <span aria-live="polite" className="w-bar-amount">
-      <AnimatedPrice className="w-bar-figure" text={suffix === undefined ? amount : `${amount} ${suffix}`} />
+      {figure}
       {help !== undefined && (
         <InfoTip about="the cost estimate" isInBar>
           {help}
         </InfoTip>
       )}
     </span>
+  );
+}
+
+/** The price as a button: what it is made of opens over the bar, until it is pressed again, left or escaped. */
+function PriceOpener({ details, children }: { details: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const [isOpen, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPress = (event: PointerEvent) => {
+      if (event.target instanceof Node && box.current?.contains(event.target) !== true) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen]);
+  return (
+    <div className="w-bar-opener" ref={box}>
+      <button
+        aria-controls={id}
+        aria-expanded={isOpen}
+        className="w-bar-amount"
+        onClick={() => setOpen(!isOpen)}
+        ref={button}
+        type="button"
+      >
+        {children}
+        <BiChevronUp aria-hidden className="w-bar-chevron" size={18} />
+      </button>
+      <section aria-label="Estimated monthly cost" className="w-bar-details" hidden={!isOpen} id={id}>
+        {details}
+      </section>
+    </div>
   );
 }
 
@@ -110,6 +162,7 @@ export function MonthlyPrice({
   state,
   more,
   missing,
+  details,
   suffix = perMonth
 }: {
   state: WizardState;
@@ -117,6 +170,8 @@ export function MonthlyPrice({
   more?: string;
   /** Behind the help mark when there is no estimate. */
   missing?: string;
+  /** What the price opens to; the help mark's text otherwise. */
+  details?: ReactNode;
   suffix?: (usage: boolean) => string;
 }) {
   const price = state.composition?.price;
@@ -133,6 +188,7 @@ export function MonthlyPrice({
   return (
     <BarPrice
       amount={estimate.totalText}
+      details={details}
       help={
         <>
           This estimate uses AWS list prices in {estimate.region} for what runs all month
