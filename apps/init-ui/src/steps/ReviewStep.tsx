@@ -43,10 +43,9 @@ import './review.css';
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
 
 /**
- * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
- * and on a large screen it would otherwise sit small in the middle of an empty canvas.
+ * How far the picture may grow past its own size to fill its frame: names are then 15 px, under the page's own title.
  */
-const MAX_FIT_SCALE = 1.7;
+const MAX_FIT_SCALE = 1.25;
 
 const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   amqp: 'RabbitMQ',
@@ -244,7 +243,10 @@ export function ReviewPane({
   const badgePress = useRef<string | undefined>(undefined);
   const [badgeTip, setBadgeTip] = useState<{ left: number; top: number } | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement>(null);
+  /** The line under the total that opened the sheet, when one did: the keyboard goes back to it, not to the picture. */
+  const opener = useRef<HTMLElement | undefined>(undefined);
   const selectFromPicture = (name: string) => {
+    opener.current = undefined;
     const onBadge = badgePress.current === name;
     badgePress.current = undefined;
     if (onBadge) {
@@ -363,7 +365,7 @@ export function ReviewPane({
                 framePadding={16}
                 hint=""
                 // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
-                // can be, then grown to fill its frame.
+                // can be.
                 layerChoices={[]}
                 layout="shown-layers"
                 maxFitScale={MAX_FIT_SCALE}
@@ -400,10 +402,22 @@ export function ReviewPane({
           )}
         </section>
         <aside aria-label="Overview" className="rv-overview">
-          <CostCard entries={entries} estimate={estimate} external={external} hasNoPrice={hasNoPrice} price={price} />
+          <CostCard
+            entries={entries}
+            estimate={estimate}
+            external={external}
+            hasNoPrice={hasNoPrice}
+            onSelect={(name, line) => {
+              opener.current = line;
+              onSelect(name);
+            }}
+            price={price}
+            selected={picked?.name}
+          />
           <ProjectSettings
             accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
             busy={busy}
+            hasFileTab={onOpenFile === undefined}
             isBroken={isBroken}
             lockedReason={lockedReason}
             looked={looked}
@@ -420,7 +434,7 @@ export function ReviewPane({
         isOpen={isSheetOpen}
         label={shown === undefined ? 'Settings' : `${shown.title} settings`}
         onClose={closeSheet}
-        returnFocus={() => nodeOf(lastPicked.current?.name)}
+        returnFocus={() => opener.current ?? nodeOf(lastPicked.current?.name)}
         size="resource"
       >
         {shown !== undefined && (
@@ -527,6 +541,7 @@ function Choice({
 function ProjectSettings({
   state,
   busy,
+  hasFileTab,
   isBroken,
   lockedReason,
   accessRow,
@@ -537,7 +552,8 @@ function ProjectSettings({
 }: {
   state: WizardState;
   busy: string | undefined;
-  /** The file has a mistake: nothing here can be changed until it is fixed. */
+  /** The page has tabs, and no button for the file that says the file has to be fixed. */
+  hasFileTab: boolean;
   isBroken: boolean;
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
@@ -571,8 +587,8 @@ function ProjectSettings({
   return (
     <>
       <section aria-label="Project" className="rv-group">
-        {lockedReason !== undefined && (
-          <output className="rv-group-note rv-locked" data-broken={isBroken ? 'true' : undefined}>
+        {lockedReason !== undefined && (!isBroken || hasFileTab) && (
+          <output className="rv-group-note rv-locked">
             <BiErrorCircle aria-hidden size={14} />
             {lockedReason}
           </output>
@@ -580,7 +596,6 @@ function ProjectSettings({
         <PlainSettingRow
           about="This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file."
           label="Region"
-          wide
         >
           <RegionPicker
             hideLabel

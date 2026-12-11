@@ -3,7 +3,7 @@ import { Button } from '@stacktape/ui-react/button';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiInfoCircle, BiKey } from 'react-icons/bi';
+import { BiErrorCircle, BiInfoCircle, BiKey } from 'react-icons/bi';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
@@ -767,6 +767,12 @@ export function Workspace({
               </div>
               {!stacked && (
                 <div className="ws-head-file">
+                  {isBlocked && (
+                    <output className="rv-locked">
+                      <BiErrorCircle aria-hidden size={14} />
+                      Fix {filename} to edit
+                    </output>
+                  )}
                   <Button
                     aria-controls="config-file"
                     aria-expanded={isFileOpen}

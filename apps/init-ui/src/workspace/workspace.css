@@ -200,7 +200,7 @@
   }
 
   .ws[data-phase='review']:not([data-stacked]) .ws-left {
-    flex: 0 1 780px;
+    flex: 0 1 660px;
   }
 
   .ws[data-phase='review']:not([data-stacked]) .ws-head {
@@ -215,9 +215,11 @@
 
   /* The file, where a developer looks for it: at the top of the page, on the edge the sheet comes from. */
   .ws-head-file {
-    grid-row: 1 / -1;
+    display: flex;
+    grid-row: 1;
     grid-column: 2;
-    align-self: end;
+    align-items: center;
+    gap: 16px;
   }
 
   .ws-head-file .ws-editor-edited-dot {

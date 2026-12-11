@@ -165,7 +165,7 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
   return (
     <text
       x={tip.x}
-      y={tip.y + 2 + 12 * scale}
+      y={tip.y + (node.title === undefined ? 2 : 6) + 12 * scale}
       textAnchor="middle"
       stroke="rgba(9, 11, 17, 0.85)"
       strokeWidth={3}
@@ -197,7 +197,8 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
 
 /** A ring on the floor around a node that is selected, focused or matches the search. */
 const NodeRing = ({ node, strong }: { node: IsoNode; strong: boolean }) => {
-  const reach = HW + 0.16;
+  // Little past the node itself: the name hangs right under its front tip.
+  const reach = HW + 0.1;
   const { x, y } = node.tile;
   return (
     <polygon

@@ -678,15 +678,110 @@ export type ExternalEntry = { name: string; label: string; variables: string[]; 
 // ── The money ───────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The monthly estimate: the total, then what is part of the price or of the app and is no node of the picture (the
- * stored secrets, what the whole stack shares, what the deploy does not create), then what traffic would add.
+ * What the total is made of, a line each, the dearest first: the resources (a line opens its settings, like the
+ * resource in the picture does), the stored secrets and what the whole stack shares.
+ */
+const costParts = ({
+  entries,
+  estimate,
+  price,
+  hasNoPrice,
+  selected,
+  onSelect
+}: {
+  entries: readonly ResourceEntry[];
+  estimate: Estimate | undefined;
+  price: Price | undefined;
+  hasNoPrice: boolean;
+  selected: string | undefined;
+  onSelect: (name: string, line: HTMLElement) => void;
+}): Array<{ key: string; row: ReactNode }> => {
+  const parts: Array<{ key: string; amount: number; row: ReactNode }> = [];
+  for (const { name, title } of hasNoPrice ? [] : entries) {
+    const own = resourcePrice(price, name);
+    const isShared = entries.some((other) => other.name !== name && other.title === title);
+    parts.push({
+      key: `resource:${name}`,
+      // Billed by use comes after every amount, and what has no price at all after that.
+      amount: own === undefined ? -1 : (own.amount ?? 0),
+      row: (
+        <button
+          aria-haspopup="dialog"
+          className="rv-part-open"
+          data-selected={selected === name ? 'true' : undefined}
+          onClick={(event) => onSelect(name, event.currentTarget)}
+          type="button"
+        >
+          <span className="rv-part-name">
+            <span>{title}</span>
+            {isShared && <code>{name}</code>}
+          </span>
+          <span className={`rv-part-value${own?.amount === undefined ? ' rv-part-value--quiet' : ''}`}>
+            {price === undefined ? (
+              <span aria-hidden className="rv-skeleton rv-skeleton--price" />
+            ) : own === undefined ? (
+              'Unknown'
+            ) : (
+              <AnimatedPrice text={`${own.text}${own.usage ? ' + usage' : ''}`} />
+            )}
+          </span>
+        </button>
+      )
+    });
+  }
+  if (estimate?.secrets !== undefined) {
+    parts.push({
+      key: 'secrets',
+      amount: estimate.secrets.monthly,
+      row: (
+        <>
+          <span className="rv-part-name">
+            {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
+            <InfoTip about="secrets">
+              Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
+              {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
+              values you need to supply.
+            </InfoTip>
+          </span>
+          <span className="rv-part-value">
+            <AnimatedPrice text={estimate.secrets.text} />
+          </span>
+        </>
+      )
+    });
+  }
+  for (const part of estimate?.shared ?? []) {
+    parts.push({
+      key: part.key,
+      amount: price?.resourceFlat?.[part.key] ?? 0,
+      row: (
+        <>
+          <span className="rv-part-name">
+            {part.label}
+            <InfoTip about={part.label.toLowerCase()}>{part.about}</InfoTip>
+          </span>
+          <span className="rv-part-value">
+            <AnimatedPrice text={part.text} />
+          </span>
+        </>
+      )
+    });
+  }
+  return parts.toSorted((left, right) => right.amount - left.amount);
+};
+
+/**
+ * The monthly estimate: the total, then the lines it adds up from, then what the app needs and the deploy does not
+ * create, then what traffic would add.
  */
 export function CostCard({
   entries,
   estimate,
   external,
   price,
-  hasNoPrice
+  hasNoPrice,
+  selected,
+  onSelect
 }: {
   entries: readonly ResourceEntry[];
   estimate: Estimate | undefined;
@@ -694,9 +789,13 @@ export function CostCard({
   external: readonly ExternalEntry[];
   price: Price | undefined;
   hasNoPrice: boolean;
+  /** The resource whose settings are open. */
+  selected: string | undefined;
+  /** Opens a resource's settings from its line, which gets the keyboard back when they close. */
+  onSelect: (name: string, line: HTMLElement) => void;
 }) {
   const unpriced = estimate?.unpriced ?? [];
-  const hasParts = estimate?.secrets !== undefined || (estimate?.shared.length ?? 0) > 0 || external.length > 0;
+  const parts = costParts({ entries, estimate, price, hasNoPrice, selected, onSelect });
   return (
     <section aria-label="Estimated monthly cost" className="rv-costs">
       <h2 className="rv-eyebrow">
@@ -736,33 +835,10 @@ export function CostCard({
           (no estimate).
         </p>
       )}
-      {hasParts && (
+      {(parts.length > 0 || external.length > 0) && (
         <ul className="rv-parts">
-          {estimate?.secrets !== undefined && (
-            <li>
-              <span className="rv-part-name">
-                {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
-                <InfoTip about="secrets">
-                  Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
-                  {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
-                  values you need to supply.
-                </InfoTip>
-              </span>
-              <span className="rv-part-value">
-                <AnimatedPrice text={estimate.secrets.text} />
-              </span>
-            </li>
-          )}
-          {(estimate?.shared ?? []).map((part) => (
-            <li key={part.key}>
-              <span className="rv-part-name">
-                {part.label}
-                <InfoTip about={part.label.toLowerCase()}>{part.about}</InfoTip>
-              </span>
-              <span className="rv-part-value">
-                <AnimatedPrice text={part.text} />
-              </span>
-            </li>
+          {parts.map((part) => (
+            <li key={part.key}>{part.row}</li>
           ))}
           {external.map((entry) => (
             <li key={entry.name}>

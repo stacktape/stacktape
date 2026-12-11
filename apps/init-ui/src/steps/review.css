@@ -8,7 +8,7 @@
 
 @layer components {
   .rv {
-    --rv-column: clamp(320px, 30vw, 384px);
+    --rv-column: clamp(352px, 30vw, 384px);
     --rv-row-x: 24px;
     /* A head that stays in view needs a flat fill: the panel's own is a gradient. */
     --rv-head-fill: rgb(33, 39, 39);
@@ -119,12 +119,19 @@
     cursor: pointer;
   }
 
-  /* The file cannot be read: this side shows the last one that could, dimmed, with one line saying so. */
-  .rv[data-outdated] .rv-diagram-canvas,
-  .rv[data-outdated] .rv-overview,
-  .rv[data-outdated] .rv-inspector > * {
+  /* The file cannot be read: the picture is of the last one that could, dimmed, with one line saying so. */
+  .rv[data-outdated] .rv-diagram-canvas {
     opacity: 0.62;
     transition: opacity 200ms var(--w-ease);
+  }
+
+  /* Locked, a choice can still be read: it is flat and greyed once, not once for the set and again for each option. */
+  .rv .stp-ui-tabs--disabled {
+    opacity: 0.72;
+  }
+
+  .rv .stp-ui-tabs--disabled .stp-ui-tab {
+    opacity: 1;
   }
 
   /* ── Beside the picture: the estimate, the region, the choices ──────────────────────────────── */
@@ -159,6 +166,17 @@
     pointer-events: none;
   }
 
+  /* The sheet ends at the bar: its lines fade out a margin above it, and the last one clears that when scrolled to. */
+  .rv-inspector::after {
+    height: 48px;
+    margin-top: -48px;
+    background: linear-gradient(180deg, transparent, rgb(29, 35, 35) 32px);
+  }
+
+  .rv-inspector > .rv-resource {
+    padding-bottom: 48px;
+  }
+
   /* ── A resource's sheet ─────────────────────────────────────────────────────────────────────── */
 
   .rv-inspector {
@@ -174,7 +192,7 @@
   /* ── The estimate ────────────────────────────────────────────────────────────────────────────── */
 
   .rv-costs {
-    padding: 22px var(--rv-row-x) 16px;
+    padding: 20px var(--rv-row-x) 12px;
   }
 
   .rv-eyebrow,
@@ -194,7 +212,7 @@
   .rv-total {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     gap: 4px 12px;
     margin: 8px 0 0;
   }
@@ -251,7 +269,7 @@
     font-size: 0.92em;
   }
 
-  /* What is in the price, or in the app, and is no node of the picture: quiet lines under the total. */
+  /* What the total adds up from, and what the app needs besides: quiet lines, a name and an amount. */
   .rv-parts {
     display: grid;
     margin: 8px 0 0;
@@ -264,10 +282,50 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 28px;
+    min-height: 22px;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
+  }
+
+  /* A resource's line is the way to its settings, and looks like the rest of the sum until the pointer is on it. */
+  .rv-part-open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    align-self: stretch;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .rv-part-open:hover,
+  .rv-part-open[data-selected] {
+    color: var(--w-text-strong);
+  }
+
+  .rv-part-open:hover .rv-part-name > span {
+    text-decoration: underline;
+    text-decoration-color: var(--w-line-strong);
+    text-underline-offset: 3px;
+  }
+
+  .rv-part-open:focus-visible {
+    outline: 2px solid var(--w-brand-line);
+    outline-offset: 2px;
+  }
+
+  .rv-part-name code {
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 0.92em;
   }
 
   .rv-part-name {
@@ -321,7 +379,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    min-height: 28px;
+    min-height: 24px;
     margin-left: -4px;
     padding: 0;
     border: 0;
@@ -478,7 +536,19 @@
 
   /* The region is named by its own row. */
   .rv-group[aria-label='Project'] {
-    padding-top: 10px;
+    padding-block: 6px;
+  }
+
+  /* The region on one line with its select, however narrow the column. */
+  @media (min-width: 761px) {
+    .rv-group[aria-label='Project'] .rv-setting:has(.stp-ui-select) {
+      flex-wrap: nowrap;
+    }
+
+    .rv-group[aria-label='Project'] .rv-setting-control:has(.stp-ui-select) {
+      flex: 0 1 228px;
+      min-width: 0;
+    }
   }
 
   .rv-group-note {
@@ -765,18 +835,6 @@
     text-align: left;
   }
 
-  /* A mistake typed in the file: on the region's own line, at the right, so nothing under it moves. */
-  .rv-overview .rv-group:has(> .rv-locked[data-broken]) {
-    position: relative;
-  }
-
-  .rv-overview .rv-group > .rv-locked[data-broken] {
-    position: absolute;
-    top: 23px;
-    right: var(--rv-row-x);
-    margin: 0;
-  }
-
   .rv-more:focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: -2px;
@@ -1056,6 +1114,10 @@
 
     .rv-disclose {
       min-height: 44px;
+    }
+
+    .rv-parts li {
+      min-height: 36px;
     }
 
     /* A size on a phone is two lines: its name and price, then everything it has, never cut. */
