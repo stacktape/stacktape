@@ -41,7 +41,7 @@ const SAAS: WizardScenario = { project: 'saas-starter', ...NEWCOMER };
 const TWO = ['desktop', 'phone'] as const;
 const DESKTOP = ['desktop'] as const;
 
-const continueButton = (page: Page) => page.getByRole('button', { name: 'Continue to deploy' });
+const continueButton = (page: Page) => page.getByRole('button', { name: 'Save and continue' });
 const overview = (page: Page) => page.getByRole('complementary', { name: 'Overview' });
 const settingRow = (page: Page, name: string) =>
   page.locator('.rv-setting').filter({ has: page.locator('.rv-setting-name', { hasText: name }) });
@@ -1248,7 +1248,7 @@ flow('Review: something goes wrong', SAAS, async (context) => {
     [
       '/api/write',
       'the file could not be saved',
-      'They pressed “Continue to deploy” and the file could not be written to disk.',
+      'They pressed “Save and continue” and the file could not be written to disk.',
       () => continueButton(page).click()
     ],
     [
@@ -1295,7 +1295,7 @@ flow('Review: the CLI stops', SAAS, async (context) => {
   const release = await holdRequest(page, '/api/write');
   await shoot({
     title: 'Review, Continue pressed',
-    note: 'They pressed “Continue to deploy”; the file is being written (normally a fraction of a second).',
+    note: 'They pressed “Save and continue”; the file is being written (normally a fraction of a second).',
     sizes: TWO,
     moving: true,
     reach: async () => {

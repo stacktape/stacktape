@@ -465,7 +465,7 @@ describe('starting the analysis', () => {
     const response = await fetch(`${origin}/api/start`, {
       method: 'POST',
       headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
+      body: JSON.stringify({ agentId: 'claude-code', modelId: 'claude-opus-5-5' })
     });
 
     expect(response.status).toBe(403);
@@ -483,11 +483,11 @@ describe('starting the analysis', () => {
         'Content-Type': 'application/json',
         'x-csrf-token': body.csrfToken ?? ''
       },
-      body: JSON.stringify({ agentId: 'claude-code', modelId: 'opus' })
+      body: JSON.stringify({ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' })
     });
 
     expect(response.status).toBe(200);
-    expect(started).toEqual([{ agentId: 'claude-code', modelId: 'opus' }]);
+    expect(started).toEqual([{ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' }]);
   });
 
   it('rejects a body that is not two strings', async () => {
