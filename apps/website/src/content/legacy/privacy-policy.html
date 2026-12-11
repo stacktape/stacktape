@@ -32,7 +32,7 @@
   <li>Your applications and their data run in your own AWS account, not in ours.</li>
   <li>
     The Console stores what it needs to show and manage your stacks: deploy history, errors, incidents, cost reports and
-    security findings. It does not store your source code, your secret values or your application logs.
+    security findings. Your source code, your full application logs and your secret values stay in your AWS account.
   </li>
   <li>We measure how the website, the docs, the CLI and the Console are used. You can turn the CLI's telemetry off.</li>
   <li>We do not sell personal data, show ads or record your screen.</li>
@@ -49,13 +49,16 @@
   <li>a random visitor ID, kept in a cookie (see <a href="#cookies">Cookies</a>).</li>
 </ul>
 <p>
-  The visitor ID is anonymous until you sign up for the Console in the same browser. From then on, your earlier visits
-  are linked to your account, so that we can see which pages lead people to sign up.
+  We record these visits under the random ID, without your name or email. If you later sign up for the Console in the
+  same browser, we link the earlier visits to your account, so that we can see which pages lead people to sign up.
 </p>
 <p>We do not record your screen, your mouse movements or what you type.</p>
 
 <h2 id="cli">3. The CLI</h2>
-<p><strong>Without an account</strong>, the CLI sends anonymous usage data after each command:</p>
+<p>
+  <strong>Without an account</strong>, the CLI sends usage data after each command, under a random installation ID and
+  without your name or email:
+</p>
 <ul>
   <li>the command, how long it took, whether it worked, and the error code and category if it failed;</li>
   <li>the types and number of resources in your configuration, and how a <code>stacktape init</code> session went;</li>
@@ -91,7 +94,7 @@
   </li>
   <li>your sessions, with the IP address and browser they came from;</li>
   <li>what you tell us when signing up, such as company size and how you heard about us, and the campaign you came from;</li>
-  <li>your organizations, roles and API keys (only a hash of each key);</li>
+  <li>your organizations, roles and API keys;</li>
   <li>how you use the Console: pages opened, product actions and errors. We do not record your screen.</li>
 </ul>
 <p>
@@ -127,18 +130,27 @@
     and emails.
   </li>
 </ul>
-<p>The Console does <strong>not</strong> store:</p>
+<p>What stays in your AWS account:</p>
 <ul>
-  <li>your source code. Builds run in your AWS account;</li>
   <li>
-    your application logs, metrics, configuration files or the values of your secrets. The Console reads them from your
-    AWS account when you open them and does not keep them;
+    <strong>Your source code.</strong> Builds run in your AWS account. One exception: when an AI fix cannot be opened as
+    a pull request, the Console keeps its diff until it can.
   </li>
-  <li>the data in your databases, buckets and other resources.</li>
+  <li>
+    <strong>Your full logs, metrics and configuration files.</strong> The Console reads them from your AWS account when
+    you open them. It keeps only the short excerpts stored with the errors it tracks.
+  </li>
+  <li>
+    <strong>The values of your secrets.</strong> The Console reads and writes them in your AWS account when you open
+    them. One exception: alert settings made before Stacktape 4 can still contain the tokens and webhook addresses
+    entered at that time. We are removing them.
+  </li>
+  <li><strong>The data in your databases, buckets and other resources.</strong></li>
 </ul>
 <p>
   <strong>AI features</strong> run with the model provider you connect, on your own key. When you use them, a bounded
-  and masked description of the incident is sent to that provider. We do not use your data to train AI models.
+  and masked description of the incident is sent to that provider. That description and the model's answer are stored
+  with the incident. We do not use your data to train AI models.
 </p>
 
 <h2 id="customer-data">6. Personal data of your own users</h2>
@@ -164,9 +176,13 @@
     and which visits lead to sign-ups. Legal basis: our legitimate interest in improving the product.
   </li>
   <li>
-    <strong>To contact you:</strong> service messages about your account, and emails about getting started and product
-    news after you sign up. Legal basis: our contract with you and our legitimate interest in telling customers about
-    our own product. Every such email lets you opt out.
+    <strong>To send you service messages</strong> about your account, such as sign-in codes, invoices and alerts you
+    set up. Legal basis: our contract with you.
+  </li>
+  <li>
+    <strong>To email you about getting started and product news</strong> after you sign up. Legal basis: our legitimate
+    interest in telling the people who use our product about it. You can opt out in every such email, or by writing to
+    us, and we then stop.
   </li>
   <li><strong>To meet legal duties</strong>, such as keeping accounting records. Legal basis: legal obligation.</li>
 </ul>
@@ -195,6 +211,11 @@
   <li><strong>Cal.com</strong> (United States): when you book a call with us.</li>
 </ul>
 <p>
+  Of these, only AWS and Slack handle the data your applications send to the Console (see
+  <a href="#customer-data">section 6</a>): AWS stores it, and our Slack workspace receives the error description of a
+  failed deploy. They are our sub-processors for that data.
+</p>
+<p>
   Integrations you connect yourself, such as GitHub, GitLab, Bitbucket, your Slack workspace or an AI model provider,
   receive the data needed for what you set up, under your own agreement with them.
 </p>
@@ -208,7 +229,8 @@
   The Console and its database run in AWS in Ireland (eu-west-1). Analytics data is stored in the EU. Some of the
   companies above are outside the European Economic Area. When data goes to them, it is protected by an adequacy
   decision of the European Commission (such as for the United Kingdom, or the EU–US Data Privacy Framework) or by the
-  Commission's standard contractual clauses.
+  Commission's standard contractual clauses. Write to us if you want to know which safeguard applies to a recipient, or
+  to get a copy of it.
 </p>
 
 <h2 id="how-long">10. How long we keep it</h2>
@@ -267,9 +289,9 @@
 
 <h2 id="security">13. Security</h2>
 <p>
-  Data is encrypted in transit and at rest. Access to production systems is limited to the few people at Stacktape who
-  need it. API keys are stored only as hashes, and the tokens of your integrations are kept in a secrets store. No
-  system is perfectly secure; if a breach affects your data, we will tell you as the law requires.
+  Data is encrypted when it travels over the internet and when it is stored. Access to production systems is limited to
+  the few people at Stacktape who need it. No system is perfectly secure; if a breach affects your data, we will tell
+  you as the law requires.
 </p>
 <p>Stacktape is not meant for children, and we do not knowingly collect data from anyone under 16.</p>
 
