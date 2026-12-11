@@ -2,7 +2,7 @@
  * Review: the bill (left) and the picture (right).
  *
  * The bill is one list with hairlines between its lines. Every line has the same columns: the disclosure arrow, the
- * icon, what it is, what it costs. So names start and prices end at one edge from the first line to the total, also
+ * icon, what it is, what it costs. So names start and prices end at one edge from the first line to the last, also
  * inside an opened line. Colours are the frame's --w-* variables; a resource's own colour is its diagram category's,
  * set inline as --rv-tone. Corners are square, as everywhere in the product.
  */
@@ -23,6 +23,7 @@
 
   /* As tall as what is in it, up to the height of the picture beside it. */
   .rv-bill {
+    position: relative;
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
@@ -49,6 +50,24 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     container-type: inline-size;
+  }
+
+  /* More below: it fades out over the panel's lower edge, and not over its scrollbar. */
+  .rv-bill::after {
+    position: absolute;
+    right: var(--rv-scrollbar);
+    bottom: var(--rv-more-from, 0px);
+    left: 0;
+    height: 44px;
+    background: linear-gradient(to top, var(--rv-fill), transparent);
+    opacity: 0;
+    content: '';
+    pointer-events: none;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .rv-bill[data-more]:not([data-scan])::after {
+    opacity: 1;
   }
 
   .rv-lines::-webkit-scrollbar {
@@ -92,7 +111,6 @@
   /* ── The analysis: the same list, over the files being read ──────────────────────────────────── */
 
   .rv-bill[data-scan] {
-    position: relative;
     overflow: hidden;
   }
 
@@ -157,8 +175,13 @@
   }
 
   /* What was not on screen during the analysis comes in as the files go. */
-  .rv-bill[data-scan='leaving'] :is(.rv-place > *, .rv-item:has(> .rv-row--plain), .rv-choices > *, .rv-total) {
+  .rv-bill[data-scan='leaving'] :is(.rv-item:has(> .rv-row--plain), .rv-choices > *) {
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
+  }
+
+  /* The head is never empty: its new name is there at once. */
+  .rv-bill[data-scan='leaving'] .rv-place-control {
+    animation: ws-fade-in 240ms var(--w-ease) backwards;
   }
 
   /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
@@ -286,8 +309,7 @@
   }
 
   .rv-row-public,
-  .rv-row-price .w-info,
-  .rv-usage-tag {
+  .rv-row-price .w-info {
     position: relative;
     z-index: 1;
   }
@@ -391,11 +413,6 @@
     text-overflow: ellipsis;
   }
 
-  /* What the estimate leaves out is never cut. */
-  .rv-row--total .rv-row-name small {
-    white-space: normal;
-  }
-
   .rv-row-name code {
     font-family: var(--w-mono);
     font-size: 0.92em;
@@ -468,11 +485,6 @@
   .rv-skeleton--price {
     width: 60px;
     height: 14px;
-  }
-
-  .rv-skeleton--total {
-    width: 88px;
-    height: 18px;
   }
 
   /* ── An open line: its settings, under its name ──────────────────────────────────────────────── */
@@ -1019,83 +1031,20 @@
     line-height: 17px;
   }
 
-  /* ── The total ───────────────────────────────────────────────────────────────────────────────── */
+  /* ── The total, opened over the bar ──────────────────────────────────────────────────────────── */
 
-  /* The sum's line, as under a column of figures. */
-  .rv-total {
-    position: relative;
+  .w-bar-details .rv-total-asleep {
+    color: var(--w-text);
   }
 
-  .rv-total::before {
-    position: absolute;
-    top: 0;
-    right: var(--rv-end);
-    left: var(--rv-start);
-    z-index: 1;
-    border-top: 1px solid var(--w-line-strong);
-    content: '';
-  }
-
-  .rv-row--total {
-    min-height: 64px;
-  }
-
-  .rv-row--total .rv-row-price {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0;
-  }
-
-  .rv-total-figure {
-    color: var(--w-text-strong);
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    line-height: 24px;
-    white-space: nowrap;
-    font-variant-numeric: proportional-nums;
-  }
-
-  .rv-total-figure small {
-    margin-left: 4px;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 500;
-    letter-spacing: 0;
-  }
-
-  .rv-total-figure.is-changed {
-    color: var(--w-brand-text);
-    transition: color 600ms var(--w-ease);
-  }
-
-  .rv-usage-tag {
-    color: var(--w-subtle);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    cursor: help;
-  }
-
-  .rv-total-asleep {
-    color: var(--w-muted);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    white-space: nowrap;
-  }
-
-  .rv-total-warn {
+  .w-bar-details .rv-total-warn {
     color: var(--w-warn);
   }
 
-  .rv-total-missing {
-    color: var(--w-muted);
-    font-size: 14px;
-  }
-
   .rv-traffic {
-    padding: 0 var(--rv-end) 16px var(--rv-text);
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--w-line);
   }
 
   .rv-traffic-title {
@@ -1257,7 +1206,8 @@
       height: clamp(210px, 32vh, 300px);
     }
 
-    .rv-bill {
+    .rv-bill,
+    .rv-files {
       flex: none;
     }
 
@@ -1299,21 +1249,8 @@
     }
 
     /* A phone has no room for an indent. */
-    :is(.rv-resource, .rv-choices-head, .rv-choice, .rv-traffic) {
+    :is(.rv-resource, .rv-choices-head, .rv-choice) {
       padding-left: var(--rv-x);
-    }
-
-    /* The total has no icon, and its name needs that room. */
-    .rv-row--total span:empty {
-      display: none;
-    }
-
-    .rv-row--total .rv-row-toggle {
-      grid-template-columns: var(--rv-arrow) minmax(0, 1fr);
-    }
-
-    .rv-row--total.rv-row--plain {
-      grid-template-columns: minmax(0, 1fr) auto;
     }
 
     .rv-options .stp-ui-radio {

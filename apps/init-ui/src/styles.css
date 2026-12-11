@@ -930,6 +930,70 @@
     align-self: center;
   }
 
+  /* The price as a button: what it is made of opens over the bar, from the price's left edge. */
+  .w-bar-opener > .w-bar-amount {
+    max-width: calc(100% + 16px);
+    margin: -6px -8px;
+    padding: 6px 8px;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 140ms var(--w-ease);
+  }
+
+  .w-bar-opener > .w-bar-amount:is(:hover, [aria-expanded='true']) {
+    background: var(--w-hover);
+  }
+
+  .w-bar-opener > .w-bar-amount:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: -2px;
+  }
+
+  .w-bar-chevron {
+    flex: none;
+    align-self: center;
+    color: var(--w-muted);
+    transition: transform 200ms var(--w-ease);
+  }
+
+  [aria-expanded='true'] > .w-bar-chevron {
+    transform: rotate(180deg);
+  }
+
+  .w-bar-details {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    display: grid;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 360px;
+    max-width: calc(100vw - 2 * var(--w-gutter));
+    padding: 16px 20px;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel-raised);
+    box-shadow: var(--w-shadow-float);
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    animation: w-bar-details-in 160ms var(--w-ease);
+  }
+
+  .w-bar-details[hidden] {
+    display: none;
+  }
+
+  .w-bar-details > p {
+    margin: 0;
+  }
+
+  .w-bar-details code {
+    font-family: var(--w-mono);
+    font-size: 0.92em;
+  }
+
   /* ── Start ─────────────────────────────────────────────────────────────────────────────────── *
    * The first screen: the four steps from here to a running app as a large copy of the header's track, then how the
    * project is analyzed and the button that starts it, centred under the track. The small print sits at the bottom. */
@@ -2157,6 +2221,13 @@
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes w-bar-details-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
     }
   }
 

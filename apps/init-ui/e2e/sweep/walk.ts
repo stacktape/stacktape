@@ -45,7 +45,7 @@ export const pick = (page: Page, name: RegExp) => page.getByRole('option', { nam
 
 export const analyzeButton = (page: Page) => page.getByRole('button', { name: 'Analyze my project' });
 
-export const skipButton = (page: Page) => page.getByRole('button', { name: /^Skip/ });
+export const skipButton = (page: Page) => page.getByRole('button', { name: /^Go to Review/ });
 
 /** Analyzes and skips the telling, to Review with its prices. */
 export const toReview = async (page: Page) => {

@@ -9,7 +9,7 @@ import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import { resourceOrder } from '../part-names';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
-import { ReviewBill, ReviewPicture, type ReviewFocus } from '../steps/ReviewStep';
+import { ReviewBill, ReviewPicture, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
 import { billOrder } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
@@ -43,6 +43,8 @@ const READY_MS = 800;
 const REST_MS = 260;
 /** How long that takes (`.rv-files` and `.rv-bill[data-scan='leaving']` in `review.css`). */
 const LEAVE_MS = 420;
+/** The bill's lower edge, or the picture's place, as it comes to rest after that: slow at both ends. */
+const SETTLE = { duration: 560, easing: 'cubic-bezier(0.45, 0, 0.2, 1)' };
 
 const NO_RESOURCES: Resources = {};
 const NO_PRICES: Record<string, number> = {};
@@ -336,18 +338,17 @@ export function Workspace({
     const left = leftRef.current;
     const bill = left?.querySelector<HTMLElement>('.rv-bill');
     if (!arrived || !left || !bill || typeof bill.animate !== 'function') return;
-    const timing = { duration: LEAVE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
     if (stackedRef.current) {
       left.animate(
         [{ transform: `translateY(${topBefore.current - left.offsetTop}px)` }, { transform: 'none' }],
-        timing
+        SETTLE
       );
     } else if (bill.offsetHeight < left.clientHeight) {
-      bill.animate([{ minHeight: `${left.clientHeight}px` }, { minHeight: `${bill.offsetHeight}px` }], timing);
+      bill.animate([{ minHeight: `${left.clientHeight}px` }, { minHeight: `${bill.offsetHeight}px` }], SETTLE);
     }
   }, [arrived]);
 
-  // Esc skips the reveal, like the "Skip to Review" button.
+  // Esc skips the reveal, like the "Go to Review" button.
   useEffect(() => {
     if (phase !== 'reveal') return;
     const onKey = (event: KeyboardEvent) => {
@@ -502,11 +503,6 @@ export function Workspace({
     : draft.shown === 'typescript' && state.hasPackageJson === true
       ? `Saves ${filename} and updates package.json.`
       : `This saves ${filename} without deploying.`;
-  // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
-  // project already has, which of the two is written comes first on the page.
-  const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
-    <p className="ws-save-note">{barNote}</p>
-  );
   const shownView: ConfigView = phase === 'review' ? view : 'diagram';
   const showFile = !stacked || shownView !== 'diagram';
   const showLeft = !stacked || shownView === 'diagram';
@@ -519,6 +515,14 @@ export function Workspace({
       resources={resources}
       state={state}
       stories={stories}
+    />
+  );
+
+  const total = (
+    <MonthlyPrice
+      details={phase === 'review' ? <ReviewTotal resources={resources} state={state} stories={stories} /> : undefined}
+      state={state}
+      suffix={monthlySuffix}
     />
   );
 
@@ -540,7 +544,7 @@ export function Workspace({
       />
     ) : phase === 'reveal' ? (
       <Button onClick={finishReveal} variant="plain">
-        Skip to Review {!stacked && <kbd>Esc</kbd>}
+        Go to Review {!stacked && <kbd>Esc</kbd>}
       </Button>
     ) : null;
 
@@ -567,7 +571,7 @@ export function Workspace({
             </>
           ) : phase === 'reveal' ? (
             <>
-              <h1 className="ws-title">Drafting your configuration</h1>
+              <h1 className="ws-title">Drafting stacktape.yml</h1>
               {focusedStory !== undefined && (
                 <Finding
                   citation={focusedCitation}
@@ -608,7 +612,6 @@ export function Workspace({
             width="fill"
           />
         )}
-        {hasExisting && saveNote}
 
         <div className="ws-left" hidden={!showLeft} ref={leftRef}>
           {stacked && picture}
@@ -685,7 +688,6 @@ export function Workspace({
             </div>
           )}
         </section>
-        {!hasExisting && saveNote}
       </div>
 
       {stacked && actions !== null ? (
@@ -696,19 +698,18 @@ export function Workspace({
         <div className="ws-bar-slot" data-stale={isBlocked ? 'true' : undefined}>
           {onReturn === undefined ? (
             <ActionBar
-              note={phase === 'review' ? barNote : undefined}
-              price={<MonthlyPrice state={state} suffix={monthlySuffix} />}
+              // Stacked, the way to the problem is the bar's button.
+              note={phase !== 'review' || (isBlocked && stacked) ? undefined : barNote}
+              price={total}
             >
-              {isBlocked && stacked ? (
+              {phase !== 'review' ? null : isBlocked && stacked ? (
                 // A phone's bar has room for one thing: the way to the line that holds the deploy back.
                 <Button onClick={goToProblem} variant="secondary">
                   {fixLabel}
                 </Button>
               ) : (
                 <Button
-                  disabled={
-                    phase !== 'review' || isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')
-                  }
+                  disabled={isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')}
                   isLoading={busy === 'write' || isContinuing}
                   onClick={() => (draft.gate === 'checking' ? setContinuing(true) : onContinue())}
                   variant="primary"
@@ -718,7 +719,7 @@ export function Workspace({
               )}
             </ActionBar>
           ) : (
-            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar price={total}>
               <Button onClick={onReturn} variant="primary">
                 {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to deploy'}
               </Button>

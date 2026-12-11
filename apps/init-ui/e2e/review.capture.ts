@@ -17,7 +17,7 @@ test('the Review step of a compose project', async ({ page, startWizard }) => {
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   // The reveal plays first when the recorded scan has files to show; Review follows either way.
   const review = page.getByRole('heading', { name: 'my-app on AWS' });
-  const skip = page.getByRole('button', { name: /^Skip/ });
+  const skip = page.getByRole('button', { name: /^Go to Review/ });
   await expect(review.or(skip).first()).toBeVisible({ timeout: 15_000 });
   if (await skip.isVisible()) await skip.click();
   await expect(review).toBeVisible({ timeout: 15_000 });

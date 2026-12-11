@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../../session';
-import { nextDeployCommand } from './target';
+import { nextStackCommand } from './target';
 
 const state = (yaml: string): WizardState =>
   ({
@@ -12,11 +12,13 @@ const state = (yaml: string): WizardState =>
 
 describe('the command for the next deploy', () => {
   it('needs only the stage when the file names the project and the region', () => {
-    expect(nextDeployCommand(state('projectName: shop\nregion: eu-west-1\n'))).toEndWith(' deploy --stage dev');
+    expect(nextStackCommand('deploy', state('projectName: shop\nregion: eu-west-1\n'))).toEndWith(
+      ' deploy --stage dev'
+    );
   });
 
   it('spells the rest out when the file does not', () => {
-    const command = nextDeployCommand(state('resources: {}\n'));
+    const command = nextStackCommand('deploy', state('resources: {}\n'));
     expect(command).toContain('--project shop');
     expect(command).toContain('--region eu-west-1');
   });

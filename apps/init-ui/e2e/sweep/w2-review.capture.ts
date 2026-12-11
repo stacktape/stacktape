@@ -184,13 +184,11 @@ flow('Review as it opens', SAAS, async (context) => {
     }
   });
   await closeResource(page);
-  await page.locator('.rv-total .rv-row-toggle').click();
+  await page.locator('.w-bar-opener > button').click();
   await pause(page, 400);
 
   const tips: Array<[string, string, () => Locator]> = [
-    ['the price in the bar', 'the total in the bottom bar', () => page.locator('.w-bar .w-info')],
     ['the traffic estimate', '“With traffic”', () => page.getByRole('button', { name: 'About traffic estimates' })],
-    ['+ usage', 'the “+ usage” tag (pointed at)', () => page.locator('.rv-usage-tag')],
     ['Region', '“Region”', () => page.getByRole('button', { name: 'About region' })]
   ];
   for (const [title, where, target] of tips) {

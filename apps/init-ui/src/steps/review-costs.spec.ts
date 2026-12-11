@@ -15,6 +15,7 @@ import {
   requestCount,
   resourcePrice,
   secretNamesIn,
+  secretsDetail,
   trafficExamples,
   usageRate
 } from './review-costs';
@@ -187,6 +188,12 @@ describe('the estimate every screen states', () => {
     expect(shared.unpriced).toEqual([]);
   });
 
+  it('says which of the secrets nobody is asked for', () => {
+    expect(secretsDetail({ count: 2, generated: 0 })).toBe('AWS Secrets Manager');
+    expect(secretsDetail({ count: 3, generated: 1 })).toBe('Includes database password');
+    expect(secretsDetail({ count: 1, generated: 1 })).toBe('Database password');
+  });
+
   it('counts every stored secret once, at what Secrets Manager charges', () => {
     const yaml = [
       "STRIPE: $Secret('stripe_key')",
@@ -197,7 +204,7 @@ describe('the estimate every screen states', () => {
     expect(secretNamesIn(yaml)).toEqual(['stripe_key', 'smtp.password']);
     expect(secretNamesIn(undefined)).toEqual([]);
     const estimate = estimateOf(state({}, yaml))!;
-    expect(estimate.secrets).toEqual({ count: 2, monthly: 0.8, text: '$0.80/mo' });
+    expect(estimate.secrets).toEqual({ count: 2, generated: 0, monthly: 0.8, text: '$0.80/mo' });
     expect(estimate.total).toBeCloseTo(33.8, 5);
     expect(estimate.totalText).toBe('$34');
     // From a dollar up the secrets' row is in whole dollars, and the total is the rows as they are shown: $33 + $2.

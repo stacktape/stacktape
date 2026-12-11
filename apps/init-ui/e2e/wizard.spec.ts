@@ -4,7 +4,7 @@ import { test } from './fixtures';
 /** Starts the analysis, skips the reveal once it plays, and waits for Review. */
 const analyzeAndReview = async (page: Page) => {
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
 };
 
@@ -17,6 +17,8 @@ const showFile = async (page: Page) => {
 const showDiagram = (page: Page) => page.getByRole('tab', { name: 'Diagram' }).click();
 
 /** What gets created: a line per resource, which opens in place to its settings. */
+/** The month's total, in the bar: it opens to what it is made of. */
+const monthlyTotal = (page: Page) => page.locator('.w-bar-opener > button');
 const resourceList = (page: Page) => page.getByRole('list', { name: 'Resources' });
 
 const resourceLine = (page: Page, name: string) =>
@@ -114,8 +116,17 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible();
   await expect(page.getByText('A Next.js app, using a Postgres database.')).toBeVisible();
-  // Beside the picture is the bill: a line per resource with its size and price, down to the total.
-  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
+  // Beside the picture is the bill: a line per resource with its size and price. The total is in the bar, and opens
+  // to where its prices come from.
+  await expect(monthlyTotal(page)).toContainText(/\$\d+/);
+  const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
+  await expect(cost).toBeHidden();
+  await monthlyTotal(page).click();
+  await expect(cost).toContainText('AWS list prices in eu-west-1');
+  await expect(cost).toContainText(/1M requests\/month~\$\d+\/mo/);
+  await page.keyboard.press('Escape');
+  await expect(cost).toBeHidden();
+  await expect(monthlyTotal(page)).toBeFocused();
   const database = resourceLine(page, 'Postgres database');
   // What the money buys, and that the database has a public address: the word the picture's mark uses.
   await expect(database).toContainText('t4g.small · 20 GB · public');
@@ -180,7 +191,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   // The secrets are one list. The app's own session key already holds a random value, never shown.
   await expect(secretField(page, 'AUTH_SECRET')).not.toHaveValue('');
-  await expect(page.locator('#secret-auth_secret')).toContainText('Random');
+  await expect(page.locator('#secret-auth_secret')).toContainText('Generated for you');
   // A webhook signing key the app can start without is left out of the file; Add puts it in, Skip takes it out.
   await expect(secretField(page, 'STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
   expect(await configYaml(page)).not.toContain('STRIPE_WEBHOOK_SECRET');
@@ -199,7 +210,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   // Nothing is saved before the deploy; the page says the click saves them.
-  await expect(page.getByText('This saves 2 secrets first.').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('This saves your 2 secrets first.').filter({ visible: true })).toBeVisible();
   // The migration has its answer already: a Next.js site runs it as a release command, and the file says so.
   await expect(page.locator('#deploy-migrations')).toContainText(
     'Each deploy runs npx drizzle-kit migrate before going live'
@@ -290,9 +301,7 @@ test('Review lists resources dearest first, adds its lines up to the total, and 
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
   const amounts = await rows.locator('.rv-price').allTextContents();
   const sum = amounts.reduce((total, text) => total + Number(/\$(\d+)/.exec(text)?.[1] ?? 0), 0);
-  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(
-    new RegExp(`\\$${sum}\\s*/mo`)
-  );
+  await expect(monthlyTotal(page)).toContainText(new RegExp(`\\$${sum}\\s*/mo`));
 
   // Opened from the keyboard, a line has its settings under it.
   const database = resourceLine(page, 'Postgres database');
@@ -504,6 +513,7 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await page.getByRole('tab', { name: /^(TypeScript|TS)$/ }).click();
   const editor = page.locator('#config-file .monaco-editor').first();
   await expect(editor.locator('.view-lines')).toContainText('defineConfig', { timeout: 20_000 });
+  await expect(page.getByRole('tab', { name: 'stacktape.ts' })).toBeVisible();
   await expect(editorStatus(page)).toContainText('Valid', { timeout: 20_000 });
   await expect(async () => {
     await editor
@@ -591,7 +601,7 @@ test('the analysis fills Review while it reads the files, then ties each resourc
   await expect(node).toBeVisible();
   await expect(lineToggle(page, 'Postgres database')).toBeDisabled();
   await expect(page.getByRole('tab')).toHaveText(['Diagram']);
-  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toHaveCount(0);
   const places = async () => ({
     line: await line.locator('.rv-row').boundingBox(),
     node: await node.locator('[data-iso-kind="config-name"]').boundingBox(),
@@ -613,7 +623,7 @@ test('the analysis fills Review while it reads the files, then ties each resourc
   await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('"postgres": "^3.4.5"');
   // Then Review, without a skip.
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('button', { name: /^Skip/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Go to Review/ })).toHaveCount(0);
 
   await expect(page.locator('.ws-tree-window')).toHaveCount(0);
   // What the analysis put on the page is where it was.
@@ -645,7 +655,7 @@ test('on a phone the scan is the picture, the bill and the tree, and each findin
 
   const tree = page.getByRole('tree', { name: 'Project files' });
   await expect(tree.locator('[data-mark="reading"]')).toContainText('.env');
-  await expect(page.getByText('4 found so far')).toBeVisible();
+  await expect(page.getByText('4 found')).toBeVisible();
 
   wizard.release('scan');
   const finding = page.locator('.ws-finding');
@@ -656,7 +666,7 @@ test('on a phone the scan is the picture, the bill and the tree, and each findin
   // Nothing is wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-  await page.getByRole('button', { name: /^Skip/ }).click();
+  await page.getByRole('button', { name: /^Go to Review/ }).click();
   await expect(page.getByRole('heading', { name: 'full-stack-fastapi on AWS' })).toBeVisible({ timeout: 15_000 });
 
   // Review's lines sit under the picture: one opens in place, and closes from its own head.
@@ -683,7 +693,7 @@ test('skipping the reveal at once leaves the generated file exactly as it is, no
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.locator('.ws-tree-row').first()).toBeVisible();
   wizard.release('scan');
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
   await showFile(page);
   await expect(page.locator('.ws-editor .view-line').first()).toContainText('projectName:');
@@ -1105,11 +1115,13 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await analyzeAndReview(page);
   const choice = page.locator('.rv-choice').filter({ hasText: 'Sleep when unused' });
   const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
+  await monthlyTotal(page).click();
   await expect(choice.getByRole('radio', { name: 'Off' })).toBeChecked();
   await expect(choice.locator('label', { hasText: /^On/ })).toContainText(/\$\d+\/mo asleep/);
   expect(await configYaml(page)).not.toContain('sleep');
   await expect(cost).not.toContainText('asleep');
-  const awake = /\$\d+/.exec(await cost.innerText())![0];
+  const awake = /\$\d+/.exec(await monthlyTotal(page).innerText())![0];
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'About Sleep when unused' }).hover();
   // This app's site is static and stays up, so what sleeps is the API behind it.
   const whatSleeps =
@@ -1118,8 +1130,10 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await page.mouse.move(0, 0);
 
   await choice.locator('label', { hasText: /^On/ }).click();
+  await expect(monthlyTotal(page)).toContainText(awake);
+  await monthlyTotal(page).click();
   await expect(cost).toContainText(/\$\d+\/month asleep/);
-  await expect(cost).toContainText(awake);
+  await page.keyboard.press('Escape');
   expect(await configYaml(page)).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');
 
   await continueToDeploy(page);
@@ -1146,6 +1160,6 @@ test('an app whose only server is a function is not offered sleep', async ({ pag
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
-  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
+  await expect(monthlyTotal(page)).toContainText(/\$\d+/);
   await expect(page.getByText('Sleep when unused')).toHaveCount(0);
 });

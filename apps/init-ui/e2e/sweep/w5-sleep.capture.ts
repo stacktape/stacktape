@@ -42,15 +42,17 @@ flow('Sleep when unused', { project: 'full-stack-fastapi', account: 'signed-out'
     viewportOnly: true,
     reach: async () => {
       await row.locator('label', { hasText: /^On/ }).click();
-      await page.locator('.rv-total-asleep').waitFor();
       await row.scrollIntoViewIfNeeded();
     }
   });
   await shoot({
     title: 'The price of a stage that sleeps',
-    note: 'They scrolled back to the cost.',
+    note: 'They pressed the total in the bar.',
     viewportOnly: true,
-    reach: () => page.locator('.rv-total').evaluate((element) => element.scrollIntoView({ block: 'center' }))
+    reach: async () => {
+      await page.locator('.w-bar-opener > button').click();
+      await page.locator('.rv-total-asleep').waitFor();
+    }
   });
   await shoot({
     title: 'Deploy of a stage that sleeps',

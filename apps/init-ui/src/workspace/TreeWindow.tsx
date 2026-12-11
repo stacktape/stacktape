@@ -106,7 +106,9 @@ export function TreeWindow({
     const top = row.offsetTop;
     const height = row.offsetHeight + (target === 'focus' ? EXCERPT_HEIGHT : 0);
     if (top < body.scrollTop + 8 || top + height > body.scrollTop + body.clientHeight - 8) {
-      body.scrollTo({ top: Math.max(0, top - body.clientHeight * 0.35), behavior: reducedMotion ? 'auto' : 'smooth' });
+      // By whole rows, so none is cut at the top.
+      const above = Math.round((body.clientHeight * 0.35) / TREE_ROW) * TREE_ROW;
+      body.scrollTo({ top: Math.max(0, top - above), behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   }, [reading, focus, rows, reducedMotion]);
 

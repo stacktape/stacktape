@@ -41,7 +41,7 @@ import {
   OPENING_MS,
   OtherLines,
   ResourceLine,
-  TotalLine,
+  TotalDetails,
   type Choice,
   type ExternalEntry,
   type ResourceEntry
@@ -50,6 +50,7 @@ import { ResourceSettings, SettingRow } from './ReviewSettings';
 import './review.css';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
+type Dependency = NonNullable<WizardState['facts']>['dependencies'][number];
 
 /**
  * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
@@ -106,6 +107,38 @@ const useEntries = (
       })),
     [resources, stories, context]
   );
+};
+
+/** The variables a dependency was found by: "RABBITMQ_URL". */
+const variablesOf = (dependency: Dependency | undefined): string[] => [
+  ...new Set((dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? []))
+];
+
+/** What the app needs and the deploy doesn't create: what it keeps where it is, and what is bought elsewhere. */
+const externalEntries = (state: WizardState): ExternalEntry[] => {
+  const dependencies = state.facts?.dependencies ?? [];
+  // What the app keeps where it is (its Neon database, say) is part of the app, and no part of this deploy.
+  const kept = (state.facts?.decisions ?? []).flatMap((decision): ExternalEntry[] => {
+    const label = keptDependencyLabel(decision);
+    if (label === undefined) return [];
+    return [
+      {
+        name: `kept:${decision.id}`,
+        label,
+        variables: variablesOf(dependencies.find((entry) => entry.name === decision.parameters.dependencyName)),
+        about: DECISION_COPY[decision.kind]?.detail(decision.parameters, decision.chosen)
+      }
+    ];
+  });
+  const notCreated = dependencies
+    .filter((dependency) => NOT_CREATED_KINDS.has(dependency.kind))
+    .map((dependency) => ({
+      name: dependency.name,
+      label: EXTERNAL_LABELS[dependency.kind] ?? dependency.name,
+      variables: variablesOf(dependency),
+      about: state.composition?.gaps.find((entry) => entry.subject === dependency.name)?.message
+    }));
+  return [...kept, ...notCreated];
 };
 
 /** Dearest first, as first priced; a setting changed later moves no line. */
@@ -183,11 +216,55 @@ const useSteadyList = (
   }, [selected, list, lines]);
 };
 
+/** How long a found resource's line takes to come in (`rv-found` in `review.css`). */
+const FOUND_MS = 320;
+
+/** The value as it was `ms` ago. */
+const useLater = <T,>(value: T, ms: number): T => {
+  const [later, setLater] = useState(value);
+  useEffect(() => {
+    // Never cancelled by the next change: each one shows in its turn.
+    setTimeout(() => setLater(value), ms);
+  }, [value, ms]);
+  return later;
+};
+
 /**
- * Review's left side: what gets created and what it costs, as one list that reads like a bill and ends in the total.
+ * How far over the list's lower edge what is cut off there fades out, or undefined with nothing more below. That is
+ * over the choices' head while it is stuck to the edge.
+ */
+const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): number | undefined => {
+  const [from, setFrom] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    const measure = () => {
+      const isMore = element.scrollHeight - element.clientHeight - element.scrollTop > 1;
+      const head = element.querySelector<HTMLElement>('.rv-choices-head[data-check]');
+      const isStuck =
+        head !== null &&
+        getComputedStyle(head).position === 'sticky' &&
+        Math.abs(head.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom) < 1;
+      setFrom(isMore ? (isStuck ? head.offsetHeight : 0) : undefined);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const part of [element, ...element.querySelectorAll(':scope > *, .rv-choices > *')]) observer.observe(part);
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
+  }, [list, parts]);
+  return from;
+};
+
+/**
+ * Review's left side: what gets created and what it costs, as one list that reads like a bill. Its total is in the bar
+ * under it (`ReviewTotal`).
  *
- * Where it runs, a line per resource (dearest first), what else the price holds, the choices for this app with what
- * each option changes the price by, and the total. The list is also where the setup is changed: a resource's line
+ * Where it runs, a line per resource (dearest first), what else the price holds, and the choices for this app with what
+ * each option changes the price by. The list is also where the setup is changed: a resource's line
  * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
  * option. Every setting writes the file, and the picture beside the list follows.
  *
@@ -258,36 +335,7 @@ export function ReviewBill({
       ),
     [state, entries]
   );
-  const external: ExternalEntry[] = useMemo(() => {
-    const dependencies = state.facts?.dependencies ?? [];
-    const variablesOf = (dependency: (typeof dependencies)[number] | undefined): string[] => [
-      ...new Set(
-        (dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? [])
-      )
-    ];
-    // What the app keeps where it is (its Neon database, say) is part of the app, and no part of this deploy.
-    const kept = (state.facts?.decisions ?? []).flatMap((decision): ExternalEntry[] => {
-      const label = keptDependencyLabel(decision);
-      if (label === undefined) return [];
-      return [
-        {
-          name: `kept:${decision.id}`,
-          label,
-          variables: variablesOf(dependencies.find((entry) => entry.name === decision.parameters.dependencyName)),
-          about: DECISION_COPY[decision.kind]?.detail(decision.parameters, decision.chosen)
-        }
-      ];
-    });
-    const notCreated = dependencies
-      .filter((dependency) => NOT_CREATED_KINDS.has(dependency.kind))
-      .map((dependency) => ({
-        name: dependency.name,
-        label: EXTERNAL_LABELS[dependency.kind] ?? dependency.name,
-        variables: variablesOf(dependency),
-        about: state.composition?.gaps.find((entry) => entry.subject === dependency.name)?.message
-      }));
-    return [...kept, ...notCreated];
-  }, [state.facts?.dependencies, state.facts?.decisions, state.composition?.gaps]);
+  const external = useMemo(() => externalEntries(state), [state]);
   const existing = state.facts?.existingDeployments ?? [];
   const tools = plainList(
     existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
@@ -430,20 +478,29 @@ export function ReviewBill({
   useLayoutEffect(() => {
     if (isScanning && files.current !== null) filesTop.current = files.current.offsetTop;
   });
-  // The resource being told is in view, however long the list.
+  // A resource counts once its line is there to be read.
+  const shownCount = useLater(bill.length, FOUND_MS);
+  const lastFound = bill.at(-1)?.name;
+  // The resource being told is in view, however long the list, and so is the last one found.
   useEffect(() => {
-    if (!isScanning || focus.hovered === undefined) return;
-    lines.current.get(focus.hovered)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [isScanning, focus.hovered, bill.length]);
+    const name = focus.hovered ?? lastFound;
+    if (!isScanning || name === undefined) return;
+    lines.current.get(name)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [isScanning, focus.hovered, lastFound, shownCount]);
+  const below = useMoreBelow(list, bill.length + choices.length);
 
   return (
-    <div className="ws-panel rv rv-bill" data-outdated={isBroken ? 'true' : undefined} data-scan={scan?.status}>
+    <div
+      className="ws-panel rv rv-bill"
+      data-more={below === undefined ? undefined : 'true'}
+      data-outdated={isBroken ? 'true' : undefined}
+      data-scan={scan?.status}
+      style={{ ['--rv-more-from' as string]: `${below ?? 0}px` }}
+    >
       {isScanning ? (
         <div className="rv-place">
-          <span className="rv-place-name">Resources</span>
-          <span className="rv-place-found">
-            {bill.length === 0 ? 'Nothing found yet' : `${bill.length} found so far`}
-          </span>
+          <span className="rv-place-name">AWS resources</span>
+          <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>
         </div>
       ) : (
         <div className="rv-place">
@@ -525,21 +582,11 @@ export function ReviewBill({
           )}
         </ul>
         {!isScanning && (
-          <>
-            <ChoicesSection
-              choices={choices}
-              onCheck={showFirstToCheck}
-              toCheck={choices.filter((choice) => choice.isFlagged).length}
-            />
-            <TotalLine
-              entries={entries}
-              estimate={estimate}
-              hasNoPrice={hasNoPrice}
-              isSleeping={fileSleepOf(state) !== undefined}
-              notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-              price={price}
-            />
-          </>
+          <ChoicesSection
+            choices={choices}
+            onCheck={showFirstToCheck}
+            toCheck={choices.filter((choice) => choice.isFlagged).length}
+          />
         )}
       </div>
       {scan !== undefined && (
@@ -548,6 +595,34 @@ export function ReviewBill({
         </div>
       )}
     </div>
+  );
+}
+
+/** What the total in the bar opens to; nothing while there is no estimate. */
+export function ReviewTotal({
+  state,
+  resources,
+  stories
+}: {
+  state: WizardState;
+  resources: Resources;
+  stories: Readonly<Record<string, ResourceStory>>;
+}) {
+  const entries = useEntries(state, resources, stories);
+  const external = externalEntries(state);
+  const estimate = estimateOf(
+    state,
+    entries.map((entry) => entry.name)
+  );
+  if (estimate === undefined) return null;
+  return (
+    <TotalDetails
+      entries={entries}
+      estimate={estimate}
+      isSleeping={fileSleepOf(state) !== undefined}
+      notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
+      price={state.composition?.price}
+    />
   );
 }
 
@@ -636,7 +711,9 @@ export function ReviewPicture({
           <Diagram
             ariaLabel={'Diagram of the proposed AWS resources'}
             config={config}
-            emptyState={<p className="rv-diagram-empty">Resources will appear here</p>}
+            emptyState={
+              <p className="rv-diagram-empty">Your AWS setup appears here as Stacktape reads your project.</p>
+            }
             // The bill says what each resource is; the picture only points.
             focusDimming="soft"
             framePadding={16}

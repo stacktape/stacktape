@@ -153,11 +153,11 @@
   }
 
   /* While the file has a problem, the price is the last file's that worked: it steps back, as the picture does. */
-  .ws-bar-slot .w-bar-price {
+  .ws-bar-slot .w-bar-amount {
     transition: opacity 200ms var(--w-ease);
   }
 
-  .ws-bar-slot[data-stale] .w-bar-price {
+  .ws-bar-slot[data-stale] .w-bar-amount {
     opacity: 0.5;
   }
 
@@ -483,6 +483,7 @@
 
   .ws-status {
     display: flex;
+    grid-column: 1 / -1;
     align-items: center;
     color: var(--w-muted);
     font-size: 14px;
@@ -1266,14 +1267,14 @@
     --stp-control-height: 30px;
     flex: 0 1 auto;
     min-width: 148px;
-    max-width: 220px;
+    max-width: 340px;
     font-size: 12.5px;
   }
 
   .ws-cf-value {
     display: flex;
     align-items: baseline;
-    gap: 7px;
+    gap: 5px;
     max-width: 100%;
   }
 
@@ -1431,21 +1432,6 @@
     line-height: 16px;
   }
 
-  /* On a phone the bar carries the price and the button; what the click does is the page's last line. */
-  .ws-save-note {
-    display: none;
-    margin: 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    text-align: right;
-  }
-
-  /* Under the tabs it reads with the lines over them. */
-  .ws-switch + .ws-save-note {
-    text-align: left;
-  }
-
   .ws-external-list {
     display: flex;
     flex-wrap: wrap;
@@ -1555,10 +1541,19 @@
 
     .ws-left {
       flex: none;
+      gap: 12px;
     }
 
-    .ws-left {
-      gap: 12px;
+    /* The page goes on under the bar: what is cut there fades out, except the choices' head, which stops at it. */
+    .ws:not(:has(.rv-choices-head[data-check])) ~ .ws-bar-slot .w-bar::before {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 1px);
+      left: 0;
+      height: 24px;
+      background: linear-gradient(to top, var(--w-page), transparent);
+      content: '';
+      pointer-events: none;
     }
 
     .ws-window {
@@ -1571,9 +1566,21 @@
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
+    /* As many whole rows as fit, in a margin of its own, so a row is never cut at either edge. */
     .ws-tree-body {
       flex: none;
-      height: clamp(160px, calc(100dvh - var(--w-header-h) - 640px), 360px);
+      box-sizing: content-box;
+      height: round(down, clamp(96px, calc(100dvh - var(--w-header-h) - 680px), 360px), 24px);
+      border: solid var(--ws-code-bg);
+      border-width: 8px 0;
+    }
+
+    .ws-tree {
+      padding: 0;
+    }
+
+    .ws-tree-window:not([data-focus]) .ws-window-more {
+      display: none;
     }
 
     /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
@@ -1625,13 +1632,25 @@
       padding-left: 23px;
     }
 
-    .ws-save-note {
-      display: block;
+    /* The amount with its words wrapped beside it and the button, over what the button does. */
+    .ws-bar-slot .w-bar-inner:has(.w-bar-note) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
     }
 
-    /* One row: the amount with its words wrapped beside it, and the button. */
+    .ws-bar-slot .w-bar-opener > .w-bar-amount {
+      gap: 4px;
+    }
+
+    .ws-bar-slot .w-bar-end:has(.w-bar-note) {
+      display: contents;
+    }
+
     .ws-bar-slot .w-bar-note {
-      display: none;
+      grid-row: 2;
+      grid-column: 1 / -1;
+      text-align: left;
     }
 
     /* The button keeps the width its words need, also while it is busy; the amount's words wrap in what is left, so

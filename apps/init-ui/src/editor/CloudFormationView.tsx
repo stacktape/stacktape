@@ -168,7 +168,7 @@ export function TemplateGroupSelect({
     valueLabel: (
       <span className="ws-cf-value">
         <span className="ws-cf-value-name">{key === ALL ? 'All' : key === STACK ? 'Shared' : label}</span>
-        <span className="ws-cf-value-count">{count}</span>
+        <span className="ws-cf-value-count">· {resourceCount(count)}</span>
       </span>
     )
   });

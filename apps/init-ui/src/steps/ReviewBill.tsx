@@ -2,13 +2,13 @@ import { RadioGroup } from '@stacktape/ui-react/radio-group';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import type { ResourceSetting } from '@stacktape/config-inference/compose/resource-settings';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { BiChevronRight, BiErrorCircle, BiFile, BiKey, BiLinkExternal, BiNetworkChart } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
 import type { WizardState } from '../session';
-import { money, requestCount, SECRET_MONTHLY, trafficExamples, type Estimate } from './review-costs';
+import { money, requestCount, SECRET_MONTHLY, secretsDetail, trafficExamples, type Estimate } from './review-costs';
 import { isKnownResourceType, PUBLIC_DATABASE_ABOUT, resourceFacts } from './review-model';
 import { PriceHelp, ResourcePrice, ResourceTile } from './ReviewSettings';
 
@@ -214,7 +214,7 @@ export function OtherLines({
               /month each), including generated passwords. The Deploy step asks only for values you need to supply.
             </>
           }
-          detail="AWS Secrets Manager"
+          detail={secretsDetail(estimate.secrets)}
           icon={<BiKey size={18} />}
           name={`${estimate.secrets.count} ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
           price={
@@ -374,136 +374,73 @@ export function ChoicesSection({
   );
 }
 
-/**
- * The last line of the bill: what the lines above add up to, and what that leaves out. It opens to what traffic would
- * add, the "+ usage" in numbers.
- */
-export function TotalLine({
+/** What the total in the bar opens to: where its prices come from, what they leave out, and the month with traffic. */
+export function TotalDetails({
   entries,
   estimate,
   price,
-  hasNoPrice,
   isSleeping,
   notIncluded
 }: {
   entries: readonly ResourceEntry[];
-  estimate: Estimate | undefined;
+  estimate: Estimate;
   price: Price | undefined;
-  hasNoPrice: boolean;
   /** The stage sleeps when unused, so the total is what it costs awake. */
   isSleeping: boolean;
   /** What the app needs that is bought elsewhere: "RabbitMQ and NATS". */
   notIncluded: string | undefined;
 }) {
-  const id = useId();
-  const [isOpen, setOpen] = useState(false);
-  // It is the last line, so what it opens to is under the list's edge: the list follows while it opens.
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!isOpen) return;
-    const started = performance.now();
-    let frame = requestAnimationFrame(function follow() {
-      box.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-      if (performance.now() - started < OPENING_MS) frame = requestAnimationFrame(follow);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen]);
-  const unpriced = estimate?.unpriced ?? [];
   const examples = trafficExamples(
     price,
     entries.map((entry) => {
       const memory = entry.settings.find((setting) => setting.id === 'memory')?.value;
       return { name: entry.name, ...(typeof memory === 'number' ? { memoryMb: memory } : {}) };
     }),
-    { fixed: estimate?.total }
-  );
-  const name = (
-    <span className="rv-row-name">
-      <strong>Estimated monthly cost</strong>
-      {estimate !== undefined && (
-        <small>
-          {unpriced.length > 0 && (
-            <span className="rv-total-warn">
-              Excludes{' '}
-              {unpriced.map((resource) => (
-                <code key={resource}>{resource}</code>
-              ))}{' '}
-              (no estimate).{' '}
-            </span>
-          )}
-          AWS list prices in {estimate.region}
-          {notIncluded !== undefined && <> · {notIncluded} not included</>}
-        </small>
-      )}
-    </span>
+    { fixed: estimate.total }
   );
   return (
-    <section aria-label="Estimated monthly cost" className="rv-total" data-open={isOpen ? 'true' : undefined} ref={box}>
-      <div className={`rv-row${examples === undefined ? ' rv-row--plain' : ''} rv-row--total`}>
-        {examples === undefined ? (
-          <>
-            <span />
-            <span />
-            {name}
-          </>
-        ) : (
-          <button
-            aria-controls={id}
-            aria-expanded={isOpen}
-            className="rv-row-toggle"
-            onClick={() => setOpen(!isOpen)}
-            type="button"
-          >
-            <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
-            <span />
-            {name}
-          </button>
-        )}
-        <span aria-live="polite" className="rv-row-price">
-          {estimate !== undefined ? (
-            <>
-              <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /month`} />
-              {estimate.usage && (
-                <Tooltip
-                  content="AWS bills requests, data sent to visitors, and growing storage separately based on usage."
-                  maxWidth={280}
-                  placement="top-end"
-                >
-                  <span className="rv-usage-tag">+ usage</span>
-                </Tooltip>
-              )}
-              {isSleeping && estimate.asleepText !== undefined && (
-                <span className="rv-total-asleep">{estimate.asleepText}/month asleep</span>
-              )}
-            </>
-          ) : hasNoPrice ? (
-            <span className="rv-total-missing">Estimate unavailable</span>
-          ) : (
-            <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--total" />
-          )}
-        </span>
-      </div>
-      {examples !== undefined && (
-        <Expand id={id} isOpen={isOpen}>
-          <div className="rv-traffic">
-            <p className="rv-traffic-title">
-              With traffic
-              <InfoTip about="traffic estimates">
-                These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
-                visitors separately.
-              </InfoTip>
-            </p>
-            <dl className="rv-traffic-rows">
-              {examples.map((example) => (
-                <div key={example.requests}>
-                  <dt>{requestCount(example.requests)} requests/month</dt>
-                  <dd>~{money(example.total)}/mo</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </Expand>
+    <>
+      {estimate.unpriced.length > 0 && (
+        <p className="rv-total-warn">
+          Excludes{' '}
+          {estimate.unpriced.map((resource, index) => (
+            <Fragment key={resource}>
+              {index > 0 && ', '}
+              <code>{resource}</code>
+            </Fragment>
+          ))}{' '}
+          (no estimate).
+        </p>
       )}
-    </section>
+      <p>
+        AWS list prices in {estimate.region}
+        {notIncluded !== undefined && <> · {notIncluded} not included</>}
+      </p>
+      {estimate.usage && (
+        <p>AWS bills requests, data sent to visitors, and growing storage separately based on usage.</p>
+      )}
+      {isSleeping && estimate.asleepText !== undefined && (
+        <p className="rv-total-asleep">{estimate.asleepText}/month asleep</p>
+      )}
+      {examples !== undefined && (
+        <div className="rv-traffic">
+          <p className="rv-traffic-title">
+            With traffic
+            <InfoTip about="traffic estimates" isInBar placement="top-start">
+              These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
+              visitors separately.
+            </InfoTip>
+          </p>
+          <dl className="rv-traffic-rows">
+            {examples.map((example) => (
+              <div key={example.requests}>
+                <dt>{requestCount(example.requests)} requests/month</dt>
+                <dd>~{money(example.total)}/mo</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </>
   );
 }
