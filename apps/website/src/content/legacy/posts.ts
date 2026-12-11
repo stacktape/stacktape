@@ -16,7 +16,7 @@ export const legacyPosts = [
     title: 'Why I Do Not Use AWS Load Balancer for My ECS Containers',
     date: '2024-08-01',
     author: 'simon',
-    note: 'Prices are from 2024. In Stacktape v4, HTTP API Gateway is still the default for web services. Configure internalHealthCheck to enable application health checks.',
+    note: 'Prices are from 2024. In Stacktape v4, HTTP API Gateway is still the default for web services. Set internalHealthCheck to turn on app health checks.',
     body: loadBalancer
   }
 ] as const;

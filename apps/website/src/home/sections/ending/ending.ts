@@ -60,7 +60,7 @@ export const QUESTIONS: { title: string; list: Question[] } = {
   list: [
     {
       q: 'What does it cost?',
-      a: 'The CLI is free. The Console is free up to $200 a month of managed AWS spend. Above that, the Flexible plan is 19–29%, and the rate drops as spend grows.',
+      a: 'The CLI is free. The Console is free up to $200/month of managed AWS spend. Then Flexible costs 29% of all managed AWS spend, dropping to 19%. Seats are unlimited. AWS bills you directly.',
       link: { label: 'See pricing', href: '/pricing' }
     },
     {
@@ -85,7 +85,7 @@ export const QUESTIONS: { title: string; list: Question[] } = {
     },
     {
       q: 'What data leaves our AWS account?',
-      a: 'Your app data, logs, build artifacts and secrets stay in your AWS account. The Console stores what it needs to show you: errors with short log excerpts, check results, security findings, deploy history and cost data.'
+      a: 'Your app data, full logs, build artifacts and secrets stay in your AWS account. The Console stores errors with masked log excerpts, uptime check results, security findings, deploy history and costs.'
     }
   ]
 };

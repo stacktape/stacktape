@@ -105,7 +105,7 @@ export const CALCULATOR = {
     fee: 'Stacktape fee',
     total: 'Total with AWS'
   },
-  note: 'AWS bills you for the infrastructure separately. The Console shows what Flexible would cost you, in dollars, from your own costs. Large or unusual setups can ask for a custom price.'
+  note: "AWS bills you directly, and totals exclude tax. The Console estimates your Flexible fee from your managed AWS spend. If these rates don't fit, we can agree on a custom rate."
 } as const;
 
 /**

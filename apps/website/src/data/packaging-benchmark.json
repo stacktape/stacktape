@@ -43,7 +43,7 @@
     {
       "id": "hono-api",
       "name": "Hono API",
-      "description": "A small REST API written with Hono, one Lambda function behind an HTTP API: a greeting at /, a list of posts at GET /posts, and POST /posts. Its only dependency is hono, which makes it the smallest application here and the closest to what a first Lambda API looks like.",
+      "description": "This app runs one Lambda function behind an HTTP API. Its only dependency is hono.",
       "tools": [
         {
           "tool": "stacktape",

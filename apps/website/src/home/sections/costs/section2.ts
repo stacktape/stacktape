@@ -132,7 +132,7 @@ export const CHEAP = {
  */
 export const SPOT = {
   title: 'Mix on-demand and Spot containers',
-  line: 'Production keeps an on-demand base. Extra tasks, staging and previews run on Spot.',
+  line: 'Spot containers save up to 70%. Production keeps an on-demand base when you opt in.',
   kinds: { onDemand: 'On-demand', spot: 'Spot, up to 70% off' },
   stages: [
     { name: 'production', onDemand: 1, spot: 3, reclaimed: 2, note: 'Stays up if AWS takes Spot back' },

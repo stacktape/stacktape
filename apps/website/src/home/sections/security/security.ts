@@ -77,7 +77,7 @@ export const TIMELINE = {
  */
 export const FINDINGS = {
   title: 'Flag plain-text secrets and exposure',
-  line: 'Every deploy runs 11 checks, flags plain-text secrets and lists what the internet can reach.',
+  line: 'Stacktape scans every deploy for 11 config issues and shows what the internet can reach.',
   secret: {
     severity: 'Critical',
     title: 'Secret stored as a plain environment variable',
@@ -100,7 +100,7 @@ export const FINDINGS = {
  * them, the Console keeps a record, and it acts in the account through one IAM role.
  */
 export const TRUST = {
-  title: 'Revoke AWS access any time',
+  title: 'Revoke AWS access anytime',
   line: "Delete one CloudFormation stack to remove Stacktape's IAM role while your stacks keep running.",
   member: { name: 'Alice', role: 'Developer', fact: 'Chosen projects only' },
   console: { name: 'Stacktape Console', fact: '400-day audit log' },
