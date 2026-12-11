@@ -7,6 +7,7 @@ import { BiInfoCircle, BiKey } from 'react-icons/bi';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
+import { Sheet, SheetScrim } from '../components/Sheet';
 import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
 import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
@@ -30,6 +31,7 @@ import {
   type ResourceStory
 } from './resource-story';
 import { EvidenceLine } from './EvidenceLine';
+import { FileIcon } from './FileIcon';
 import { isOverdue, scanActivity, scanTime } from './scan-activity';
 import { tokenizeFile, type Token } from './syntax';
 import { EXCERPT_HEIGHT, TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
@@ -48,6 +50,9 @@ const LINE_HEIGHT = 20;
 const ALIGN_MS = 260;
 const SETTLE_MS = 180;
 
+/** How long the analysis takes to fade out before Review fades in where it belongs (`ws-leave` in `workspace.css`). */
+const LEAVE_MS = 240;
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 const lineCount = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
@@ -65,8 +70,9 @@ const fileHeader = (state: WizardState) =>
  * the file the agent is reading lit and the files it read checked; the right one is stacktape.yml with its first lines
  * and room for what comes. When the result arrives it is told one resource at a time: the head names the finding, the
  * file it came from lights up in the tree with the lines that called for it right under it, level with its block being
- * typed on the right, and the price counts up. Then the tree gives way to the diagram, the settings rise in under it
- * and the file becomes editable.
+ * typed on the right, and the price counts up. Then all of it fades, the file leaving to the right, and Review fades in:
+ * the picture with its prices, what it costs and the choices, in one centred page. The file is a sheet from then on,
+ * one button away, coming back from the side it left to.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -279,29 +285,37 @@ export function Workspace({
     node?.style.setProperty('--ws-content-left', `${editorHandle.editor.getLayoutInfo().contentLeft}px`);
   }, [phase, editorHandle, header]);
 
+  const isLeaving = useRef(false);
   const finishReveal = useCallback((handle: ConfigEditorHandle | undefined, text: string | undefined) => {
+    if (isLeaving.current) return;
+    isLeaving.current = true;
     const model = handle?.editor.getModel();
     if (model !== null && model !== undefined && text !== undefined && model.getValue() !== text) {
       model.applyEdits([{ range: model.getFullModelRange(), text }]);
     }
-    handle?.clearMarks();
-    // The review starts at the top of the file, where its first lens is.
-    handle?.editor.setScrollTop(0, 0 as Parameters<ConfigEditorHandle['editor']['setScrollTop']>[1]);
     setWritten(plan.current?.steps.length ?? 0);
+    // The two pages are laid out differently: one fades out whole before the other fades in, so nothing is seen to
+    // move from one place to another.
     setLeaving(true);
-    setArrived(true);
-    setRevealDone(true);
-    // The diagram's nodes arrive in the order the reveal told them.
-    const order = plan.current?.steps.map((entry) => entry.story.name) ?? [];
-    setNodeProgress(Object.fromEntries(order.map((name) => [name, 'pending' as const])));
-    order.forEach((name, index) =>
-      setTimeout(
-        () => setNodeProgress((current) => (current === undefined ? current : { ...current, [name]: 'ready' })),
-        160 + index * 90
-      )
-    );
-    setTimeout(() => setNodeProgress(undefined), 300 + order.length * 90);
-    setTimeout(() => setLeaving(false), 520);
+    setTimeout(() => {
+      isLeaving.current = false;
+      handle?.clearMarks();
+      // The file opens at its top, where its first lens is.
+      handle?.editor.setScrollTop(0, 0 as Parameters<ConfigEditorHandle['editor']['setScrollTop']>[1]);
+      setLeaving(false);
+      setArrived(true);
+      setRevealDone(true);
+      // The diagram's nodes arrive in the order the reveal told them.
+      const order = plan.current?.steps.map((entry) => entry.story.name) ?? [];
+      setNodeProgress(Object.fromEntries(order.map((name) => [name, 'pending' as const])));
+      order.forEach((name, index) =>
+        setTimeout(
+          () => setNodeProgress((current) => (current === undefined ? current : { ...current, [name]: 'ready' })),
+          160 + index * 90
+        )
+      );
+      setTimeout(() => setNodeProgress(undefined), 300 + order.length * 90);
+    }, LEAVE_MS);
   }, []);
   const finishRevealRef = useRef(finishReveal);
   finishRevealRef.current = finishReveal;
@@ -526,6 +540,14 @@ export function Workspace({
   const [jump, setJump] = useState<{ line: number | undefined } | undefined>(
     openAtLine === undefined ? undefined : { line: openAtLine }
   );
+  /** The file's sheet. A window that stacks has a tab for the file instead. */
+  const [isFileOpen, setFileOpen] = useState(openAtLine !== undefined);
+  const fileButton = useRef<HTMLButtonElement>(null);
+  const closeFile = useCallback(() => {
+    setFileOpen(false);
+    // Closed, the page is as it opened: the file opened from a resource does not lead back to its settings.
+    setSelected(undefined);
+  }, []);
   const select = useCallback(
     (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
     [resources]
@@ -642,6 +664,7 @@ export function Workspace({
       : `Analyzed by ${agent.label}${filesRead > 0 ? `, ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
   const goToProblem = () => {
     setShowsPicture(false);
+    setFileOpen(true);
     setJump({ line: brokenLine });
   };
   const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Go to line ${brokenLine}`;
@@ -659,8 +682,14 @@ export function Workspace({
   const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
     <p className="ws-save-note">{barNote}</p>
   );
+  // On a wide window Review is one centred column, and the bar's content lines up with it.
+  const barAlign = stacked ? 'window' : 'column';
   const showFile = !stacked || phase !== 'review' || !showsPicture;
   const showLeft = !stacked || phase !== 'review' || showsPicture;
+  const isFileSheet = phase === 'review' && !stacked;
+  const isFileSheetOpen = isFileSheet && isFileOpen;
+  const isSheetOpen =
+    isFileSheetOpen || (phase === 'review' && selected !== undefined && resources[selected] !== undefined);
 
   /** What the scan found by itself while the agent reads on. */
   const found = useMemo((): ResourceStory[] => {
@@ -700,11 +729,10 @@ export function Workspace({
         data-reduced-motion={reducedMotion ? 'true' : undefined}
         data-reveal-steps={plan.current?.steps.length}
         data-reveal-written={phase === 'reveal' ? written : undefined}
-        // The half second in which the code window gives way and the bar slides up: the page makes room for it slowly.
-        data-settling={leaving ? 'true' : undefined}
+        data-leaving={leaving ? 'true' : undefined}
         data-stacked={stacked ? 'true' : undefined}
       >
-        <header className="ws-head" data-phase={phase}>
+        <header className="ws-head" data-phase={phase} inert={isFileSheetOpen}>
           {phase === 'scan' ? (
             <>
               <h1 className="ws-title">Reading {state.projectName}</h1>
@@ -731,10 +759,28 @@ export function Workspace({
           ) : (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
-                {summarise(state, { external: false, resources })}
-              </p>
-              <p className="ws-head-side ws-receipt">{receipt}</p>
+              <div className="ws-head-line ws-subline">
+                <p className="ws-summary" title={summarise(state, { external: false, resources })}>
+                  {summarise(state, { external: false, resources })}
+                </p>
+                <p className="ws-receipt">{receipt}</p>
+              </div>
+              {!stacked && (
+                <div className="ws-head-file">
+                  <Button
+                    aria-controls="config-file"
+                    aria-expanded={isFileOpen}
+                    aria-haspopup="dialog"
+                    icon={<FileIcon path={filename} />}
+                    onClick={() => setFileOpen(true)}
+                    ref={fileButton}
+                    variant="secondary"
+                  >
+                    {filename}
+                    {isEdited && <EditedDot isBroken={isBlocked} />}
+                  </Button>
+                </div>
+              )}
             </>
           )}
           {!stacked && actions !== null && <div className="ws-head-actions">{actions}</div>}
@@ -765,9 +811,9 @@ export function Workspace({
         )}
         {hasExisting && saveNote}
 
-        <div className="ws-left" hidden={!showLeft}>
-          {(phase !== 'review' || leaving) && (
-            <div className="ws-scan" data-leaving={phase === 'review' ? 'true' : undefined}>
+        <div className="ws-left" hidden={!showLeft} inert={isFileSheetOpen}>
+          {phase !== 'review' && (
+            <div className="ws-scan">
               {stacked && phase === 'reveal' && focusedStory !== undefined ? (
                 <PhoneFinding
                   citation={focusedCitation}
@@ -817,11 +863,13 @@ export function Workspace({
             <ReviewPane
               busy={busy}
               isBroken={isBlocked}
+              isFileOpen={isFileSheetOpen}
               isLocked={isLocked}
               onDecision={(id, value) => {
                 draft.flush();
                 onDecision(id, value);
               }}
+              onOpenFile={stacked ? undefined : () => setFileOpen(true)}
               onRegion={(region) => {
                 draft.flush();
                 onRegion(region);
@@ -840,12 +888,17 @@ export function Workspace({
           )}
         </div>
 
-        <section
-          aria-label={filename}
-          className="ws-panel ws-editor"
-          data-collapsed={stacked && phase !== 'review' ? 'true' : undefined}
-          hidden={!showFile}
+        {isFileSheet && <SheetScrim isOpen={isFileOpen} onClose={closeFile} />}
+        <Sheet
+          className={`ws-panel ws-editor${stacked && phase !== 'review' ? ' is-collapsed' : ''}`}
           id="config-file"
+          isDocked={!isFileSheet}
+          isHidden={!showFile}
+          isOpen={isFileOpen}
+          label={filename}
+          onClose={closeFile}
+          returnFocus={() => fileButton.current}
+          size="file"
         >
           <ConfigPanel
             bodyOverlay={
@@ -864,6 +917,7 @@ export function Workspace({
             isLocked={isLocked}
             isTouch={isTouch}
             jump={jump}
+            onClose={isFileSheet ? closeFile : undefined}
             onEditorReady={setEditorHandle}
             onFormatChange={onFormatChange}
             onViewChange={setConfigView}
@@ -896,7 +950,7 @@ export function Workspace({
               )
             }
           />
-        </section>
+        </Sheet>
         {!hasExisting && saveNote}
       </div>
 
@@ -909,10 +963,12 @@ export function Workspace({
         <div
           className="ws-bar-slot"
           data-arrived={arrived ? 'true' : undefined}
+          // The page states the estimate; the bar repeats it only where a sheet lies over it, or it is scrolled away.
+          data-priceless={stacked || isSheetOpen ? undefined : 'true'}
           data-stale={isBlocked ? 'true' : undefined}
         >
           {onReturn === undefined ? (
-            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar align={barAlign} note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
               {isBlocked && stacked ? (
                 // A phone's bar has room for one thing: the way to the line that holds the deploy back.
                 <Button onClick={goToProblem} variant="secondary">
@@ -930,7 +986,7 @@ export function Workspace({
               )}
             </ActionBar>
           ) : (
-            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar align={barAlign} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
               <Button onClick={onReturn} variant="primary">
                 {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to deploy'}
               </Button>

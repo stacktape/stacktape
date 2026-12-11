@@ -87,6 +87,8 @@ export type IsoNode = {
    * `label`, the name in the config, under it in the code font, instead of the type line.
    */
   title?: string | undefined;
+  /** The host's own short line under `title`, in place of the name in the config: what it costs a month, say. */
+  caption?: string | undefined;
   /** One-sentence lead for the tooltip. */
   summary?: string | undefined;
   /** Up to three short sentences more, shown one per line. */

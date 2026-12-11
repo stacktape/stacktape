@@ -49,6 +49,8 @@
      * the header; the form screens are one centred column. */
     --w-header-h: 72px;
     --w-gutter: 32px;
+    /* A resource's settings: as wide as what is right of the picture on Review, or a little wider. */
+    --w-sheet: clamp(480px, calc(50vw - 204px), 680px);
     --w-gap: 24px;
     --w-pane-right: clamp(440px, 38vw, 600px);
     --w-bar-h: 72px;
@@ -275,12 +277,6 @@
     flex-direction: column;
     height: calc(100dvh - var(--w-header-h) - var(--w-notice-h, 0px));
     padding: var(--w-gap) var(--w-gutter);
-  }
-
-  /* At the end of the reveal the room opens as the bar slides up, so the panes never jump. Only then: a resized
-   * window is followed at once. */
-  .w-main.is-workspace:has(> .ws[data-settling]) {
-    transition: height 320ms 180ms var(--w-ease);
   }
 
   .w-main.is-workspace:has(.w-bar) {
@@ -785,6 +781,92 @@
 
   .stp-ui-tooltip p {
     margin: 0 0 8px;
+  }
+
+  /* ── Sheets ────────────────────────────────────────────────────────────────────────────────── *
+   * A panel over the page from the right, between the header and the bottom bar, which stays: the price it changes is
+   * in the bar. A resource's is as wide as what lies right of the picture on Review, so the picture stays whole. */
+
+  .w-sheet:not([data-state='docked']) {
+    position: fixed;
+    top: var(--w-header-h);
+    right: 0;
+    bottom: calc(var(--w-bar-space, var(--w-bar-h)) + var(--w-notice-h, 0px));
+    z-index: 16;
+    box-sizing: border-box;
+    border-left: 1px solid var(--w-line-strong);
+    background: var(--w-panel-fill);
+    box-shadow: -18px 0 44px rgba(0, 0, 0, 0.42);
+    outline: none;
+  }
+
+  .w-sheet[data-size='resource'] {
+    width: min(100vw, var(--w-sheet));
+  }
+
+  .w-sheet[data-size='file']:not([data-state='docked']) {
+    width: clamp(680px, 64vw, 1040px);
+  }
+
+  /* Once it stands still it has no transform: the editor's own hints are placed by the window. */
+  .w-sheet[data-state='open'] {
+    animation: w-sheet-in 260ms var(--w-slide) backwards;
+  }
+
+  .w-sheet[data-state='closing'] {
+    animation: w-sheet-out 180ms ease-in forwards;
+  }
+
+  /* Not seen at all: the editor's scrollbar sets its own visibility. */
+  .w-sheet[data-state='closed'] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .w-sheet-scrim {
+    position: fixed;
+    top: var(--w-header-h);
+    right: 0;
+    bottom: calc(var(--w-bar-space, var(--w-bar-h)) + var(--w-notice-h, 0px));
+    left: 0;
+    z-index: 15;
+    background: color-mix(in srgb, var(--w-page) 62%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 200ms var(--w-ease),
+      visibility 200ms;
+  }
+
+  .w-sheet-scrim[data-open] {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  @media (max-width: 1020px) {
+    .w-sheet[data-size='resource'] {
+      width: 100vw;
+      border-left: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .w-sheet[data-state='closing'] {
+      visibility: hidden;
+    }
+  }
+
+  @keyframes w-sheet-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes w-sheet-out {
+    to {
+      transform: translateX(100%);
+    }
   }
 
   /* ── The bottom action bar ─────────────────────────────────────────────────────────────────── */

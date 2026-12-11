@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { WizardState } from '../session';
-import { estimateOf } from '../steps/review-costs';
+import { estimateOf, type Estimate } from '../steps/review-costs';
 import { splitMonthly } from '../steps/review-model';
 import { AnimatedPrice } from './AnimatedPrice';
 import { InfoTip } from './InfoTip';
@@ -100,6 +100,23 @@ export function BarPrice({
   );
 }
 
+/** What the monthly estimate covers, behind its help mark. */
+export function EstimateHelp({ estimate, more }: { estimate: Estimate; more?: string | undefined }) {
+  return (
+    <>
+      This estimate uses AWS list prices in {estimate.region} for what runs all month
+      {estimate.secrets === undefined
+        ? ''
+        : `, including ${estimate.secrets.count} ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
+      .{estimate.usage ? ' AWS bills requests, data sent to visitors, and other usage on top.' : ''}
+      {estimate.unpriced.length > 0
+        ? ` This total doesn't include ${estimate.unpriced.join(', ')} because no estimate is available.`
+        : ''}
+      {more === undefined ? '' : ` ${more}`}
+    </>
+  );
+}
+
 const perMonth = (usage: boolean) => `/month${usage ? ' + usage' : ''}`;
 
 /**
@@ -133,19 +150,7 @@ export function MonthlyPrice({
   return (
     <BarPrice
       amount={estimate.totalText}
-      help={
-        <>
-          This estimate uses AWS list prices in {estimate.region} for what runs all month
-          {estimate.secrets === undefined
-            ? ''
-            : `, including ${estimate.secrets.count} ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
-          .{estimate.usage ? ' AWS bills requests, data sent to visitors, and other usage on top.' : ''}
-          {estimate.unpriced.length > 0
-            ? ` This total doesn't include ${estimate.unpriced.join(', ')} because no estimate is available.`
-            : ''}
-          {more === undefined ? '' : ` ${more}`}
-        </>
-      }
+      help={<EstimateHelp estimate={estimate} more={more} />}
       suffix={suffix(estimate.usage)}
     />
   );

@@ -5,6 +5,7 @@ import {
   type ResourceSetting,
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
+import { IconButton } from '@stacktape/ui-react/icon-button';
 import { RadioGroup } from '@stacktape/ui-react/radio-group';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import { getResourceVisual, RESOURCE_CATEGORY_COLORS } from '@stacktape/ui-react/resource-icon/catalog';
@@ -14,7 +15,8 @@ import { Tabs } from '@stacktape/ui-react/tabs';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey, BiNetworkChart } from 'react-icons/bi';
+import { BiChevronRight, BiErrorCircle, BiX } from 'react-icons/bi';
+import { EstimateHelp } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
@@ -36,7 +38,7 @@ import {
   usageRate,
   type Estimate
 } from './review-costs';
-import { awsServiceOf, isKnownResourceType, PUBLIC_DATABASE_ABOUT, resourceFacts } from './review-model';
+import { awsServiceOf, isKnownResourceType } from './review-model';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 type Resource = { type: string; properties: Record<string, unknown> };
@@ -478,19 +480,19 @@ export type ResourcePanelProps = {
   pending: Readonly<Record<string, SettingValue>>;
   /** The setting a click on the picture pointed at. */
   markedSetting?: string | undefined;
-  /** What the link back says: the rows are beside the panel ("Overview") or under it was a list ("All resources"). */
-  backLabel: string;
   /** Settings of another resource that decide about this one (the database's network, for its access server). */
   related?: ReactNode;
   onSetting: (setting: string, value: SettingValue) => void;
-  /** Back to all resources. */
-  onBack: () => void;
+  /** Closes the sheet the panel is in. */
+  onClose: () => void;
+  /** Opens the file at this resource. Absent where the page has tabs for the file. */
+  onOpenFile?: (() => void) | undefined;
 };
 
 /**
  * Everything about one resource: what it is, what it runs on and costs (the help mark beside the price says what the
  * price is made of), and every setting it has, grouped, with the rare ones under "More settings". Its head stays in
- * view while the settings scroll, so the way back and the price are always there.
+ * view while the settings scroll, so the price and the way out are always there.
  */
 export function ResourcePanel({
   name,
@@ -504,10 +506,10 @@ export function ResourcePanel({
   filename,
   pending,
   markedSetting,
-  backLabel,
   related,
   onSetting,
-  onBack
+  onClose,
+  onOpenFile
 }: ResourcePanelProps) {
   const folded = settings.filter((setting) => setting.advanced);
   // A setting pointed at from outside is shown even when it is one of the rare ones.
@@ -529,10 +531,6 @@ export function ResourcePanel({
       return `Prices are for ${copies} copies`;
     return undefined;
   };
-
-  // Opened from a row or the picture, the keyboard is at the way back; the panel takes Escape for the same.
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => back.current?.focus({ preventScroll: true }), []);
 
   const reasonOf = (setting: ResourceSetting) => setting.disabledReason ?? reasonFor(setting);
   const row = (setting: ResourceSetting, index = 0, inGroup: readonly ResourceSetting[] = []) => (
@@ -570,33 +568,8 @@ export function ResourcePanel({
     });
 
   return (
-    <div
-      className="rv-resource"
-      onKeyDown={(event) => {
-        // A menu, a tooltip or a field takes its own Escape first.
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        if (event.target instanceof Element && event.target.closest('[aria-expanded="true"], [role="listbox"]')) return;
-        // An open help text is what Escape closes; the panel stays.
-        if (document.querySelector('.stp-ui-tooltip') !== null) return;
-        event.stopPropagation();
-        onBack();
-      }}
-      role="presentation"
-    >
+    <div className="rv-resource">
       <header className="rv-resource-head">
-        <div className="rv-resource-nav">
-          <button className="rv-back" onClick={onBack} ref={back} type="button">
-            <BiChevronLeft aria-hidden size={18} />
-            {backLabel}
-          </button>
-          {/* Why nothing here can be changed right now, said once. */}
-          {lockedReason !== undefined && (
-            <output className="rv-locked">
-              <BiErrorCircle aria-hidden size={14} />
-              {lockedReason}
-            </output>
-          )}
-        </div>
         <div className="rv-resource-title">
           <ResourceTile type={resource.type} />
           <h2 className="rv-resource-name">{isKnown ? (story?.plainName ?? name) : name}</h2>
@@ -614,11 +587,34 @@ export function ResourcePanel({
               </InfoTip>
             )}
           </span>
-          <p className="rv-resource-sub" title={service === undefined ? name : `${name} · ${service}`}>
-            <code>{name}</code>
+          <IconButton
+            className="rv-resource-close"
+            icon={<BiX aria-hidden size={20} />}
+            label="Close"
+            onClick={onClose}
+            size={32}
+            variant="plain"
+          />
+          <p className="rv-resource-sub">
+            {onOpenFile === undefined ? (
+              <code>{name}</code>
+            ) : (
+              <Tooltip content={filename} placement="bottom">
+                <button aria-label={`${name} in ${filename}`} onClick={onOpenFile} type="button">
+                  <code>{name}</code>
+                </button>
+              </Tooltip>
+            )}
             {service !== undefined && <span> · {service}</span>}
           </p>
         </div>
+        {/* Why nothing here can be changed right now, said once. */}
+        {lockedReason !== undefined && (
+          <output className="rv-locked">
+            <BiErrorCircle aria-hidden size={14} />
+            {lockedReason}
+          </output>
+        )}
       </header>
 
       {groups(settings.filter((setting) => !setting.advanced))}
@@ -658,21 +654,16 @@ export function ResourcePanel({
   );
 }
 
-/** A resource's icon on a tile of its diagram colour, the same in its row and at the top of its settings. */
-function ResourceTile({ type, size = 'large' }: { type: string; size?: 'large' | 'small' }) {
+/** A resource's icon on a tile of its diagram colour, at the top of its settings. */
+function ResourceTile({ type }: { type: string }) {
   return (
-    <span
-      aria-hidden
-      className="rv-tile"
-      data-size={size}
-      style={{ '--rv-tone': categoryColor(type) } as CSSProperties}
-    >
-      <ResourceIcon resourceType={type} size={size === 'large' ? 22 : 20} />
+    <span aria-hidden className="rv-tile" style={{ '--rv-tone': categoryColor(type) } as CSSProperties}>
+      <ResourceIcon resourceType={type} size={22} />
     </span>
   );
 }
 
-// ── All resources ───────────────────────────────────────────────────────────────────────────────
+// ── What the overview lists ─────────────────────────────────────────────────────────────────────
 
 export type ResourceEntry = {
   name: string;
@@ -684,200 +675,38 @@ export type ResourceEntry = {
 /** Something the app needs that the deploy does not create: its name, the settings it is read from, what to do. */
 export type ExternalEntry = { name: string; label: string; variables: string[]; about: string | undefined };
 
-/**
- * A row per resource, in the one order every screen uses: what it is, what the money buys, its price. A row opens
- * that resource's settings and stays where it is whatever is changed. After them, what the price also holds (the
- * stored secrets) and what the app needs that this deploy does not create, so nothing the reader has to know about is
- * further down the page than the list.
- */
-export function ResourceRows({
-  entries,
-  external,
-  estimate,
-  price,
-  hasNoPrice,
-  hovered,
-  selected,
-  onSelect,
-  rowRef,
-  attention,
-  hint
-}: {
-  entries: readonly ResourceEntry[];
-  external: readonly ExternalEntry[];
-  estimate: Estimate | undefined;
-  price: Price | undefined;
-  hasNoPrice: boolean;
-  /** The resource the pointer is on in the picture: its row lights up with it. */
-  hovered: string | undefined;
-  /** The resource whose settings are open beside the list. */
-  selected: string | undefined;
-  onSelect: (name: string) => void;
-  /** Hands each row's button to the page, which gives the keyboard back to the row a panel was opened from. */
-  rowRef: (name: string, element: HTMLButtonElement | null) => void;
-  /** Choices the analysis made that it marked as worth checking: how many, and the way to them. */
-  attention?: { count: number; onOpen: () => void } | undefined;
-  /** How the list is used, said beside its name until it has been used once. */
-  hint?: string | undefined;
-}) {
-  return (
-    <section
-      aria-label="Resources"
-      className="rv-group rv-list"
-      // Every line of the list counts: the secrets and what is not created take room under the picture too.
-      data-dense={
-        entries.length + external.length + (estimate?.shared.length ?? 0) + (estimate?.secrets === undefined ? 0 : 1) >
-        4
-          ? 'true'
-          : undefined
-      }
-    >
-      <h3 className="rv-group-title">
-        Resources
-        {hint !== undefined && <span className="rv-group-hint">{hint}</span>}
-      </h3>
-      <ul aria-label="Resources" className="rv-rows">
-        {entries.map((entry) => {
-          const isKnown = isKnownResourceType(entry.resource.type);
-          const facts = resourceFacts(entry.resource, entry.settings);
-          const isPublic = facts.endsWith(' · public');
-          return (
-            <li key={entry.name}>
-              <button
-                aria-current={entry.name === selected ? 'true' : undefined}
-                className="rv-row"
-                data-hovered={entry.name === hovered ? 'true' : undefined}
-                data-unknown={isKnown ? undefined : 'true'}
-                onClick={() => onSelect(entry.name)}
-                ref={(element) => rowRef(entry.name, element)}
-                type="button"
-              >
-                <ResourceTile size="small" type={entry.resource.type} />
-                <span className="rv-row-name">
-                  <strong>{isKnown ? entry.title : entry.name}</strong>
-                  <small>
-                    {isPublic ? (
-                      <>
-                        {facts.slice(0, -'public'.length)}
-                        <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
-                          <span className="rv-row-public">public</span>
-                        </Tooltip>
-                      </>
-                    ) : (
-                      facts
-                    )}
-                  </small>
-                </span>
-                {isKnown ? (
-                  <ResourcePrice hasNoPrice={hasNoPrice} name={entry.name} price={price} />
-                ) : (
-                  <span className="rv-price rv-price--muted">Unknown</span>
-                )}
-                <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
-              </button>
-            </li>
-          );
-        })}
-        {estimate?.secrets !== undefined && (
-          <li>
-            <div className="rv-row rv-row--plain">
-              <span aria-hidden className="rv-tile" data-size="small">
-                <BiKey size={18} />
-              </span>
-              <span className="rv-row-name">
-                <strong>
-                  {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
-                </strong>
-                <small>AWS Secrets Manager</small>
-              </span>
-              <span className="rv-price">
-                <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
-              </span>
-              <InfoTip about="secrets" placement="bottom-end">
-                Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
-                {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
-                values you need to supply.
-              </InfoTip>
-            </div>
-          </li>
-        )}
-        {(estimate?.shared ?? []).map((part) => (
-          <li key={part.key}>
-            <div className="rv-row rv-row--plain">
-              <span aria-hidden className="rv-tile" data-size="small">
-                <BiNetworkChart size={18} />
-              </span>
-              <span className="rv-row-name">
-                <strong>{part.label}</strong>
-                <small>{part.detail}</small>
-              </span>
-              <span className="rv-price">
-                <AnimatedPrice text={part.text.replace('/mo', ' /mo')} />
-              </span>
-              <InfoTip about={part.label.toLowerCase()} placement="bottom-end">
-                {part.about}
-              </InfoTip>
-            </div>
-          </li>
-        ))}
-        {external.map((entry) => (
-          <li key={entry.name}>
-            <div className="rv-row rv-row--plain rv-row--external">
-              <span className="rv-row-name">
-                <strong>{entry.label}</strong>
-                <small>
-                  Not created by Stacktape
-                  {entry.variables.map((variable) => (
-                    <code key={variable}> · {variable}</code>
-                  ))}
-                </small>
-              </span>
-              {entry.about !== undefined && (
-                <InfoTip about={entry.label} placement="bottom-end">
-                  {entry.about}
-                </InfoTip>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {attention !== undefined && (
-        <button className="rv-attention" onClick={attention.onOpen} type="button">
-          <BiErrorCircle aria-hidden size={16} />
-          <span>
-            {attention.count} {attention.count === 1 ? 'choice' : 'choices'} to check
-          </span>
-          <BiChevronRight aria-hidden size={18} />
-        </button>
-      )}
-    </section>
-  );
-}
-
 // ── The money ───────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The monthly estimate: the total the rows add up to, what it leaves out, and what traffic would add. The bottom bar
- * repeats the total while this is scrolled away or a resource is open; here it is explained.
+ * The monthly estimate: the total, then what is part of the price or of the app and is no node of the picture (the
+ * stored secrets, what the whole stack shares, what the deploy does not create), then what traffic would add.
  */
 export function CostCard({
   entries,
   estimate,
+  external,
   price,
-  hasNoPrice,
-  notIncluded
+  hasNoPrice
 }: {
   entries: readonly ResourceEntry[];
   estimate: Estimate | undefined;
+  /** What the app needs that this deploy does not create. */
+  external: readonly ExternalEntry[];
   price: Price | undefined;
   hasNoPrice: boolean;
-  /** What the app needs that is bought elsewhere: "RabbitMQ and NATS". */
-  notIncluded: string | undefined;
 }) {
   const unpriced = estimate?.unpriced ?? [];
+  const hasParts = estimate?.secrets !== undefined || (estimate?.shared.length ?? 0) > 0 || external.length > 0;
   return (
     <section aria-label="Estimated monthly cost" className="rv-costs">
-      <p className="rv-eyebrow">Estimated monthly cost</p>
+      <h2 className="rv-eyebrow">
+        Estimated monthly cost
+        {estimate !== undefined && (
+          <InfoTip about="the cost estimate">
+            <EstimateHelp estimate={estimate} />
+          </InfoTip>
+        )}
+      </h2>
       <p className="rv-total">
         {estimate !== undefined ? (
           <>
@@ -898,20 +727,68 @@ export function CostCard({
           <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--total" />
         )}
       </p>
-      {estimate !== undefined && (
-        <p className="rv-costs-note">
-          {unpriced.length > 0 ? (
-            <span className="rv-costs-warn">
-              Excludes{' '}
-              {unpriced.map((name) => (
-                <code key={name}>{name}</code>
-              ))}{' '}
-              (no estimate).{' '}
-            </span>
-          ) : null}
-          AWS list prices in {estimate.region}
-          {notIncluded !== undefined && <> · {notIncluded} not included</>}
+      {unpriced.length > 0 && (
+        <p className="rv-costs-warn">
+          Excludes{' '}
+          {unpriced.map((name) => (
+            <code key={name}>{name}</code>
+          ))}{' '}
+          (no estimate).
         </p>
+      )}
+      {hasParts && (
+        <ul className="rv-parts">
+          {estimate?.secrets !== undefined && (
+            <li>
+              <span className="rv-part-name">
+                {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
+                <InfoTip about="secrets">
+                  Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
+                  {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
+                  values you need to supply.
+                </InfoTip>
+              </span>
+              <span className="rv-part-value">
+                <AnimatedPrice text={estimate.secrets.text} />
+              </span>
+            </li>
+          )}
+          {(estimate?.shared ?? []).map((part) => (
+            <li key={part.key}>
+              <span className="rv-part-name">
+                {part.label}
+                <InfoTip about={part.label.toLowerCase()}>{part.about}</InfoTip>
+              </span>
+              <span className="rv-part-value">
+                <AnimatedPrice text={part.text} />
+              </span>
+            </li>
+          ))}
+          {external.map((entry) => (
+            <li key={entry.name}>
+              <span className="rv-part-name">
+                {entry.label}
+                {(entry.about !== undefined || entry.variables.length > 0) && (
+                  <InfoTip about={entry.label}>
+                    {entry.about}
+                    {entry.variables.length > 0 && (
+                      <>
+                        {entry.about !== undefined && <br />}
+                        {entry.variables.map((variable, index) => (
+                          <span key={variable}>
+                            {index > 0 && ' · '}
+                            <code>{variable}</code>
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </InfoTip>
+                )}
+              </span>
+              <span className="rv-part-value rv-part-value--quiet">Not created by Stacktape</span>
+            </li>
+          ))}
+        </ul>
       )}
       <TrafficExamples entries={entries} fixed={estimate?.total} price={price} />
     </section>
@@ -920,7 +797,7 @@ export function CostCard({
 
 /**
  * "+ usage" in numbers: the month's total at a hundred thousand, a million and ten million requests, for a stack with
- * anything billed per request.
+ * anything billed per request. Behind a small disclosure: it answers the second question about money, not the first.
  */
 function TrafficExamples({
   entries,
@@ -932,6 +809,8 @@ function TrafficExamples({
   /** The total the card states. */
   fixed: number | undefined;
 }) {
+  const [isOpen, setOpen] = useState(false);
+  const id = useId();
   const examples = trafficExamples(
     price,
     entries.map((entry) => {
@@ -944,20 +823,31 @@ function TrafficExamples({
   return (
     <div className="rv-traffic">
       <p className="rv-traffic-title">
-        With traffic
+        <button
+          aria-controls={id}
+          aria-expanded={isOpen}
+          className="rv-disclose"
+          onClick={() => setOpen(!isOpen)}
+          type="button"
+        >
+          <BiChevronRight aria-hidden size={16} />
+          With traffic
+        </button>
         <InfoTip about="traffic estimates" placement="bottom-start">
           These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
           visitors separately.
         </InfoTip>
       </p>
-      <dl className="rv-traffic-rows">
-        {examples.map((example) => (
-          <div key={example.requests}>
-            <dt>{requestCount(example.requests)} requests/month</dt>
-            <dd>~{money(example.total)}/mo</dd>
-          </div>
-        ))}
-      </dl>
+      <Expand id={id} isOpen={isOpen}>
+        <dl className="rv-traffic-rows">
+          {examples.map((example) => (
+            <div key={example.requests}>
+              <dt>{requestCount(example.requests)} requests/month</dt>
+              <dd>~{money(example.total)}/mo</dd>
+            </div>
+          ))}
+        </dl>
+      </Expand>
     </div>
   );
 }
@@ -966,24 +856,28 @@ function TrafficExamples({
 export function OverviewSection({
   title,
   count,
-  id,
-  children,
-  note
+  toCheck,
+  children
 }: {
   title: string;
   /** How many things the section holds, when the reader should know before scrolling. */
   count?: number | undefined;
-  id?: string;
+  /** How many of them the reader should look at before deploying. */
+  toCheck?: number | undefined;
   children: ReactNode;
-  note?: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="rv-group" id={id}>
+    <section aria-label={title} className="rv-group">
       <h3 className="rv-group-title">
         {title}
-        {count !== undefined && <span className="rv-group-count">{count}</span>}
+        {toCheck !== undefined && toCheck > 0 ? (
+          <span className="rv-group-check">
+            {toCheck} {toCheck === 1 ? 'choice' : 'choices'} to check
+          </span>
+        ) : (
+          count !== undefined && <span className="rv-group-count">{count}</span>
+        )}
       </h3>
-      {note !== undefined && <p className="rv-group-note">{note}</p>}
       {children}
     </section>
   );

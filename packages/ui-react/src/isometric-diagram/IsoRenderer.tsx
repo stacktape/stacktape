@@ -159,7 +159,8 @@ const LabelScale = createContext(1);
 const NodeNameTag = ({ node }: { node: IsoNode }) => {
   const tip = frontTip(node.tile.x, node.tile.y);
   const scale = useContext(LabelScale);
-  const second = node.title === undefined ? node.typeLabel : node.label;
+  const caption = node.title === undefined ? undefined : node.caption;
+  const second = node.title === undefined ? node.typeLabel : (caption ?? node.label);
 
   return (
     <text
@@ -179,11 +180,11 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
         <tspan
           x={tip.x}
           dy={14 * scale}
-          fill={node.title === undefined ? '#8E9AAB' : '#A3AEBD'}
-          fontSize={10 * scale}
+          fill={node.title === undefined ? '#8E9AAB' : caption === undefined ? '#A3AEBD' : '#B4BFCA'}
+          fontSize={(caption === undefined ? 10 : 11) * scale}
           fontWeight={500}
-          {...(node.title === undefined ? {} : { fontFamily: NAME_TAG_CODE_FONT })}
-          data-iso-kind={node.title === undefined ? 'type-label' : 'config-name'}
+          {...(node.title === undefined || caption !== undefined ? {} : { fontFamily: NAME_TAG_CODE_FONT })}
+          data-iso-kind={node.title === undefined ? 'type-label' : caption === undefined ? 'config-name' : 'caption'}
         >
           {truncate(second, TYPE_MAX_CHARS)}
         </tspan>
@@ -1488,7 +1489,7 @@ export function IsoRenderer({
                 data-iso-id={n.id}
                 role="button"
                 tabIndex={0}
-                aria-label={[n.title, n.label, n.typeLabel, n.access?.text, nodeStatuses.get(n.id)?.line]
+                aria-label={[n.title, n.label, n.caption, n.typeLabel, n.access?.text, nodeStatuses.get(n.id)?.line]
                   .filter(Boolean)
                   .join(', ')}
                 opacity={

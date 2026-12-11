@@ -85,6 +85,12 @@ export type IsometricDiagramProps = DiagramViewProps & {
    */
   resourceTitles?: Readonly<Record<string, string>> | undefined;
   /**
+   * A short line of the host's under a titled resource's name, by its name in the config, in place of that name: what
+   * the resource costs a month, say. It is drawn in the room the second line has anyway, so a caption arriving or
+   * changing never moves a node.
+   */
+  resourceCaptions?: Readonly<Record<string, string>> | undefined;
+  /**
    * Draws a connector from each bastion to the databases, Redis clusters and search domains it is there to reach (the
    * ones not open to the internet), so it does not stand alone in the picture. Off by default, so Console's picture
    * stays as it is.
@@ -228,6 +234,7 @@ export function IsometricDiagram({
   scrollGesture,
   resourceTypeLabels,
   resourceTitles,
+  resourceCaptions,
   bastionTunnels = false,
   volumeMounts = false,
   layers,
@@ -353,15 +360,20 @@ export function IsometricDiagram({
       layers: { infrastructure: showInfrastructure, access: showAccess },
       security
     });
-    const nodes = resourceTypeLabels
-      ? view.nodes.map((node) =>
-          !node.isImplicit && !node.memberCount && resourceTypeLabels[node.id]
-            ? { ...node, typeLabel: resourceTypeLabels[node.id] }
-            : node
-        )
-      : view.nodes;
+    const nodes =
+      resourceTypeLabels || resourceCaptions
+        ? view.nodes.map((node) =>
+            node.isImplicit || node.memberCount
+              ? node
+              : {
+                  ...node,
+                  typeLabel: resourceTypeLabels?.[node.id] ?? node.typeLabel,
+                  caption: resourceCaptions?.[node.id]
+                }
+          )
+        : view.nodes;
     return { ...view, nodes, frame };
-  }, [model, showInfrastructure, showAccess, security, frame, resourceTypeLabels]);
+  }, [model, showInfrastructure, showAccess, security, frame, resourceTypeLabels, resourceCaptions]);
 
   if (!scene || scene.nodes.length === 0) {
     if (emptyState === null) return null;

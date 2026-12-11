@@ -13,15 +13,17 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Point
 import { BiErrorCircle } from 'react-icons/bi';
 import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
+import { Sheet } from '../components/Sheet';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
 import type { ResourceStory } from '../workspace/resource-story';
 import { useMediaQuery } from '../workspace/use-media-query';
-import { estimateOf } from './review-costs';
+import { estimateOf, resourcePrice } from './review-costs';
 import {
   exposureOf,
   filenameFor,
+  isKnownResourceType,
   NOT_CREATED_KINDS,
   plainList,
   PUBLIC_DATABASE_ABOUT,
@@ -32,7 +34,6 @@ import {
   OverviewSection,
   PlainSettingRow,
   ResourcePanel,
-  ResourceRows,
   SettingRow,
   type ExternalEntry,
   type ResourceEntry
@@ -40,9 +41,6 @@ import {
 import './review.css';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
-
-/** Three columns need this much room; below it the settings go under the picture. */
-const THREE_COLUMNS = '(min-width: 1360px)';
 
 /**
  * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
@@ -57,7 +55,8 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   email: 'Email service'
 };
 
-const DECISIONS_ID = 'review-decisions';
+/** What a click on the page goes to rather than past. */
+const CONTROLS = 'button, a, input, label, [role="combobox"], [role="tab"], .stp-ui-select';
 
 /** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
 const LOOKED_AT = new Set<string>();
@@ -71,14 +70,11 @@ const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
   event.target instanceof Element ? event.target.closest('[data-iso-kind="public-badge"]') : null;
 
 /**
- * Review, the left side of the workspace: the picture of what gets created, a row per resource, and what each is set
- * to and costs.
+ * Review: the picture of what gets created with what each part costs, and beside it what the whole costs a month and
+ * the few choices that matter.
  *
- * Nothing is picked: the picture, the rows (each opens its resource's settings), the monthly estimate and the
- * project's own settings. A resource picked on the picture or in the list: its settings, grouped, each with AWS's name
- * under the plain one and the price of every option. Every setting writes the file, and the editor shows the lines it
- * changed. A wide screen keeps the rows under the picture and the settings beside them; a narrower one is one column,
- * in that order.
+ * A resource of the picture is a button: its settings slide in over the estimate, beside the picture, which stays
+ * where it is. Every setting writes the file, which is a sheet of its own (`Workspace`).
  */
 export function ReviewPane({
   state,
@@ -86,6 +82,8 @@ export function ReviewPane({
   stories,
   selected,
   onSelect,
+  onOpenFile,
+  isFileOpen,
   progress,
   busy,
   isLocked,
@@ -101,6 +99,10 @@ export function ReviewPane({
   selected: string | undefined;
   /** Picks a resource, or puts it down when it is already picked. */
   onSelect: (resourceName: string) => void;
+  /** Opens the file at the resource picked. Absent where the page has tabs for the file. */
+  onOpenFile: (() => void) | undefined;
+  /** The file's sheet is open: a resource's is not. */
+  isFileOpen: boolean;
   /** Nodes still appearing after the reveal. */
   progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
   busy: string | undefined;
@@ -114,10 +116,8 @@ export function ReviewPane({
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
 }) {
-  const threeColumns = useMediaQuery(THREE_COLUMNS);
   // A phone-width screen is read with a finger even where the browser reports a mouse.
   const isTouch = useMediaQuery('(hover: none), (max-width: 760px)');
-  const [hovered, setHovered] = useState<string | undefined>(undefined);
   const price = state.composition?.price;
   const hasNoPrice = state.composition?.priceUnavailable === true;
   const context = useMemo(() => ({ engineVersions: state.engineVersions ?? {} }), [state.engineVersions]);
@@ -188,7 +188,6 @@ export function ReviewPane({
     return [...kept, ...notCreated];
   }, [state.facts?.dependencies, state.facts?.decisions, state.composition?.gaps]);
 
-  // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
   // A choice is looked at once its control was used, whichever answer was given: its mark and its count go away.
   const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set(LOOKED_AT));
   const onLooked = useCallback((id: string) => {
@@ -196,28 +195,6 @@ export function ReviewPane({
     LOOKED_AT.add(id);
     setLooked(new Set(LOOKED_AT));
   }, []);
-  const notable = (state.facts?.decisions ?? []).filter(
-    (decision) =>
-      decision.notable &&
-      !looked.has(decision.id) &&
-      DECISION_COPY[decision.kind] !== undefined &&
-      decision.alternatives.length > 1 &&
-      decision.alternatives.includes(decision.chosen)
-  ).length;
-  const openDecisions = () => {
-    if (selected !== undefined) onSelect(selected);
-    // After the overview is back on screen: the first choice still to look at, lit, with the keyboard on its control.
-    requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`#${DECISIONS_ID} .rv-setting[data-flagged]`);
-      if (row === null) return;
-      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      row.removeAttribute('data-marked');
-      requestAnimationFrame(() => row.setAttribute('data-marked', 'true'));
-      row
-        .querySelector<HTMLElement>('.rv-setting-control [aria-selected="true"], .rv-setting-control input')
-        ?.focus({ preventScroll: true });
-    });
-  };
   // The picture says once how it is used; after the first resource was opened it has been said.
   const [hasPicked, setHasPicked] = useState(false);
   if (selected !== undefined && !hasPicked) setHasPicked(true);
@@ -281,52 +258,45 @@ export function ReviewPane({
     if (marked !== undefined && marked.resource !== selected) setMarked(undefined);
   }, [marked, selected]);
 
-  // ── The keyboard: a resource's panel hands it back to the row it was opened from ─────────────────────────────────
-  const rows = useRef(new Map<string, HTMLButtonElement>());
-  const rowRef = useCallback((name: string, element: HTMLButtonElement | null) => {
-    if (element === null) rows.current.delete(name);
-    else rows.current.set(name, element);
-  }, []);
-  const inspectorRef = useRef<HTMLElement>(null);
-  const lastSelected = useRef(selected);
+  // ── The sheet of the resource picked ─────────────────────────────────────────────────────────────────────────────
+  const isSheetOpen = picked !== undefined && !isFileOpen;
+  // While it slides out, the sheet still says what it was about.
+  const lastPicked = useRef(picked);
+  if (picked !== undefined) lastPicked.current = picked;
+  const shown = picked ?? lastPicked.current;
+  const closeSheet = () => {
+    if (picked !== undefined) onSelect(picked.name);
+  };
+  const closeSheetRef = useRef(closeSheet);
+  closeSheetRef.current = closeSheet;
+  const nodeOf = (name: string | undefined) =>
+    name === undefined
+      ? null
+      : canvasRef.current?.querySelector<SVGElement>(`[data-iso-kind="node"][data-iso-id="${CSS.escape(name)}"]`);
+  // A click on the page itself closes the sheet: on the picture's floor, on nothing. One on a control or another
+  // resource does what it does, with the sheet open.
   useEffect(() => {
-    const previous = lastSelected.current;
-    lastSelected.current = selected;
-    if (previous === undefined || selected !== undefined) return;
-    // Only when the panel had the keyboard: closed from the picture with a pointer, focus stays where it is.
-    const active = document.activeElement;
-    if (active === null || active === document.body || inspectorRef.current?.contains(active) === true) {
-      rows.current.get(previous)?.focus({ preventScroll: true });
-    }
-  }, [selected]);
-
-  // A resource opened, or put down, starts at its top: beside the picture the panel scrolls itself; under it, the page
-  // brings the panel's top into view when the row that opened it was further down.
-  const besidePicture = useRef(threeColumns);
-  besidePicture.current = threeColumns;
-  const shownName = picked?.name;
-  const firstShown = useRef(true);
-  useEffect(() => {
-    if (firstShown.current) {
-      firstShown.current = false;
-      return;
-    }
-    const inspector = inspectorRef.current;
-    if (inspector === null) return;
-    if (besidePicture.current) {
-      inspector.scrollTop = 0;
-      return;
-    }
-    // The panel's top is hidden under the sticky header, or above the top of the pane that scrolls it.
-    const visibleTop = Math.max(
-      document.querySelector('.w-top')?.getBoundingClientRect().bottom ?? 0,
-      inspector.closest('.ws-left')?.getBoundingClientRect().top ?? 0
-    );
-    const top = inspector.getBoundingClientRect().top;
-    if (top < visibleTop || top > window.innerHeight * 0.45) {
-      inspector.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-  }, [shownName]);
+    if (!isSheetOpen) return;
+    let pressed: { x: number; y: number } | undefined;
+    const onPress = (event: globalThis.PointerEvent) => {
+      pressed = { x: event.clientX, y: event.clientY };
+    };
+    const onClick = (event: MouseEvent) => {
+      const { target } = event;
+      if (!(target instanceof Element) || target.closest('.w-main') === null) return;
+      if (target.closest(`.w-sheet, [data-iso-kind="node"], ${CONTROLS}`) !== null) return;
+      // The end of a drag over the picture is no click.
+      const start = pressed;
+      if (start !== undefined && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+      closeSheetRef.current();
+    };
+    document.addEventListener('pointerdown', onPress);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('pointerdown', onPress);
+      document.removeEventListener('click', onClick);
+    };
+  }, [isSheetOpen]);
 
   // One object per file: a new one is a new picture, and the diagram forgets what the pointer was on.
   const config = useMemo(() => ({ resources }) as unknown as StacktapeConfig, [resources]);
@@ -337,158 +307,157 @@ export function ReviewPane({
     [titleKey]
   );
 
-  const list = (
-    <ResourceRows
-      attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
-      // Said once, beside the list's name, where it covers nothing; gone after the first resource was opened.
-      hint={hasPicked || isBroken ? undefined : isTouch ? 'Tap a resource to edit' : 'Click a resource to edit'}
-      entries={entries}
-      estimate={estimate}
-      external={external}
-      hasNoPrice={hasNoPrice}
-      hovered={hovered}
-      onSelect={(name) => {
-        if (name !== selected) onSelect(name);
-      }}
-      price={price}
-      rowRef={rowRef}
-      selected={picked?.name}
-    />
+  // Each resource's price under its name. A name two resources share keeps its key in the file beside the price.
+  const captionKey = JSON.stringify(
+    entries.flatMap((entry): Array<[string, string]> => {
+      if (!isKnownResourceType(entry.resource.type)) return [[entry.name, 'Unknown resource type']];
+      if (price === undefined) return hasNoPrice ? [] : [[entry.name, '']];
+      const own = resourcePrice(price, entry.name);
+      const text = own === undefined ? 'Unknown' : `${own.text}${own.usage ? ' + usage' : ''}`;
+      const isShared = entries.some((other) => other !== entry && other.title === entry.title);
+      return [[entry.name, isShared ? `${entry.name} · ${text}` : text]];
+    })
+  );
+  const captions = useMemo(
+    () => Object.fromEntries(JSON.parse(captionKey) as Array<[string, string]>) as Record<string, string>,
+    [captionKey]
   );
 
   return (
-    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={isBroken ? 'true' : undefined}>
-      <div className="rv-main">
-        <div className="rv-side">
-          <section aria-label="Diagram" className="ws-panel rv-diagram">
-            <div
-              className="rv-diagram-canvas"
-              onPointerDownCapture={(event) => {
-                badgePress.current =
-                  publicBadgeAt(event)?.closest('[data-iso-id]')?.getAttribute('data-iso-id') ?? undefined;
-              }}
-              onPointerLeave={() => setBadgeTip(undefined)}
-              onPointerMove={(event) => {
-                const badge = publicBadgeAt(event);
-                const canvas = canvasRef.current;
-                if (badge === null || canvas === null) {
-                  if (badgeTip !== undefined) setBadgeTip(undefined);
-                  return;
-                }
-                if (badgeTip !== undefined) return;
-                const box = badge.getBoundingClientRect();
-                const frame = canvas.getBoundingClientRect();
-                setBadgeTip({ left: box.left + box.width / 2 - frame.left, top: box.bottom - frame.top + 8 });
-              }}
-              ref={canvasRef}
-            >
-              <Suspense
-                fallback={
-                  <div className="flex h-full items-center justify-center">
-                    <Spinner />
-                  </div>
-                }
-              >
-                <Diagram
-                  ariaLabel={'Diagram of the proposed AWS resources'}
-                  config={config}
-                  // The rows and the settings say what each resource is; the picture only points.
-                  focusDimming="soft"
-                  framePadding={16}
-                  hint=""
-                  // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
-                  // can be, then grown to fill its frame.
-                  layerChoices={[]}
-                  layout="shown-layers"
-                  maxFitScale={MAX_FIT_SCALE}
-                  minLabelSize={12}
-                  onHoverResource={(name) => setHovered(name ?? undefined)}
-                  onSelectResource={selectFromPicture}
-                  resourceProgress={progress}
-                  resourceTitles={titles}
-                  // The page scrolls under the pointer; the picture zooms with Ctrl and its own buttons.
-                  scrollGesture="page"
-                  // The database access server is drawn reaching the private database it is there for.
-                  bastionTunnels
-                  selectedResource={selected ?? null}
-                  style={{ width: '100%', height: '100%' }}
-                  volumeMounts
-                />
-              </Suspense>
-              {badgeTip !== undefined && (
-                <p className="rv-badge-tip" role="tooltip" style={{ left: badgeTip.left, top: badgeTip.top }}>
-                  {PUBLIC_DATABASE_ABOUT}
-                </p>
-              )}
-            </div>
-            {isBroken ? (
-              <output className="rv-diagram-hint rv-diagram-hint--outdated">
-                <BiErrorCircle aria-hidden size={14} />
-                Showing last valid {filename}
-              </output>
-            ) : null}
-          </section>
-          {threeColumns && <div className="ws-panel rv-list-panel">{list}</div>}
-        </div>
-        <aside
-          aria-label={picked === undefined ? 'Overview' : `${picked.title} settings`}
-          className="ws-panel rv-inspector"
-          ref={inspectorRef}
-        >
-          {picked !== undefined ? (
-            <ResourcePanel
-              backLabel={threeColumns ? 'Overview' : 'All resources'}
-              filename={filename}
-              hasNoPrice={hasNoPrice}
-              key={picked.name}
-              lockedReason={lockedReason}
-              markedSetting={marked?.resource === picked.name ? marked.setting : undefined}
-              name={picked.name}
-              onBack={() => onSelect(picked.name)}
-              onSetting={(setting, value) => changeSetting(picked.name, setting, value)}
-              pending={pending[picked.name] ?? {}}
-              price={price}
-              related={
-                // The access server exists because of the database's network: the choice that removes it is here too.
-                picked.resource.type === 'bastion' && accessRow !== null ? (
-                  <section aria-label="Database" className="rv-group">
-                    <h3 className="rv-group-title">Database</h3>
-                    {accessRow}
-                  </section>
-                ) : undefined
+    <div className="rv ws-review" data-outdated={isBroken ? 'true' : undefined}>
+      <div className="ws-panel rv-board">
+        <section aria-label="Diagram" className="rv-diagram">
+          <div
+            className="rv-diagram-canvas"
+            onPointerDownCapture={(event) => {
+              badgePress.current =
+                publicBadgeAt(event)?.closest('[data-iso-id]')?.getAttribute('data-iso-id') ?? undefined;
+            }}
+            onPointerLeave={() => setBadgeTip(undefined)}
+            onPointerMove={(event) => {
+              const badge = publicBadgeAt(event);
+              const canvas = canvasRef.current;
+              if (badge === null || canvas === null) {
+                if (badgeTip !== undefined) setBadgeTip(undefined);
+                return;
               }
-              resource={picked.resource}
-              setByCode={setByCode[picked.name] ?? []}
-              settings={picked.settings}
-              story={stories[picked.name]}
-            />
+              if (badgeTip !== undefined) return;
+              const box = badge.getBoundingClientRect();
+              const frame = canvas.getBoundingClientRect();
+              setBadgeTip({ left: box.left + box.width / 2 - frame.left, top: box.bottom - frame.top + 8 });
+            }}
+            ref={canvasRef}
+          >
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center">
+                  <Spinner />
+                </div>
+              }
+            >
+              <Diagram
+                ariaLabel={'Diagram of the proposed AWS resources'}
+                config={config}
+                // A resource's sheet says what it is; the picture has its name and price.
+                focusDimming="soft"
+                framePadding={16}
+                hint=""
+                // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
+                // can be, then grown to fill its frame.
+                layerChoices={[]}
+                layout="shown-layers"
+                maxFitScale={MAX_FIT_SCALE}
+                minLabelSize={12}
+                onHoverResource={noHoverCard}
+                onSelectResource={selectFromPicture}
+                resourceProgress={progress}
+                resourceCaptions={captions}
+                resourceTitles={titles}
+                // The page scrolls under the pointer; the picture zooms with Ctrl and its own buttons.
+                scrollGesture="page"
+                // The database access server is drawn reaching the private database it is there for.
+                bastionTunnels
+                selectedResource={selected ?? null}
+                style={{ width: '100%', height: '100%' }}
+                volumeMounts
+              />
+            </Suspense>
+            {badgeTip !== undefined && (
+              <p className="rv-badge-tip" role="tooltip" style={{ left: badgeTip.left, top: badgeTip.top }}>
+                {PUBLIC_DATABASE_ABOUT}
+              </p>
+            )}
+          </div>
+          {isBroken ? (
+            <output className="rv-diagram-hint rv-diagram-hint--outdated">
+              <BiErrorCircle aria-hidden size={14} />
+              Showing last valid {filename}
+            </output>
           ) : (
-            <div className="rv-overview">
-              {!threeColumns && list}
-              <CostCard
-                entries={entries}
-                estimate={estimate}
-                hasNoPrice={hasNoPrice}
-                notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-                price={price}
-              />
-              <ProjectSettings
-                accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
-                busy={busy}
-                lockedReason={lockedReason}
-                looked={looked}
-                onDecision={onDecision}
-                onLooked={onLooked}
-                onRegion={onRegion}
-                state={state}
-              />
-            </div>
+            <p className="rv-diagram-hint" data-gone={hasPicked || isLocked ? 'true' : undefined}>
+              {isTouch ? 'Tap a resource to edit' : 'Click a resource to edit'}
+            </p>
           )}
+        </section>
+        <aside aria-label="Overview" className="rv-overview">
+          <CostCard entries={entries} estimate={estimate} external={external} hasNoPrice={hasNoPrice} price={price} />
+          <ProjectSettings
+            accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
+            busy={busy}
+            isBroken={isBroken}
+            lockedReason={lockedReason}
+            looked={looked}
+            onDecision={onDecision}
+            onLooked={onLooked}
+            onRegion={onRegion}
+            state={state}
+          />
         </aside>
       </div>
+      <Sheet
+        className="rv-inspector"
+        focusKey={picked?.name}
+        isOpen={isSheetOpen}
+        label={shown === undefined ? 'Settings' : `${shown.title} settings`}
+        onClose={closeSheet}
+        returnFocus={() => nodeOf(lastPicked.current?.name)}
+        size="resource"
+      >
+        {shown !== undefined && (
+          <ResourcePanel
+            filename={filename}
+            hasNoPrice={hasNoPrice}
+            key={shown.name}
+            lockedReason={lockedReason}
+            markedSetting={marked?.resource === shown.name ? marked.setting : undefined}
+            name={shown.name}
+            onClose={closeSheet}
+            onOpenFile={onOpenFile}
+            onSetting={(setting, value) => changeSetting(shown.name, setting, value)}
+            pending={pending[shown.name] ?? {}}
+            price={price}
+            related={
+              // The access server exists because of the database's network: the choice that removes it is here too.
+              shown.resource.type === 'bastion' && accessRow !== null ? (
+                <section aria-label="Database" className="rv-group">
+                  <h3 className="rv-group-title">Database</h3>
+                  {accessRow}
+                </section>
+              ) : undefined
+            }
+            resource={shown.resource}
+            setByCode={setByCode[shown.name] ?? []}
+            settings={shown.settings}
+            story={stories[shown.name]}
+          />
+        )}
+      </Sheet>
     </div>
   );
 }
+
+/** With a listener for it, the picture shows no card of its own over a resource: it only lights it. */
+const noHoverCard = () => {};
 
 /** A choice between a few short options is a segmented control; anything longer is a select. */
 function Choice({
@@ -558,6 +527,7 @@ function Choice({
 function ProjectSettings({
   state,
   busy,
+  isBroken,
   lockedReason,
   accessRow,
   looked,
@@ -567,6 +537,8 @@ function ProjectSettings({
 }: {
   state: WizardState;
   busy: string | undefined;
+  /** The file has a mistake: nothing here can be changed until it is fixed. */
+  isBroken: boolean;
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
   accessRow: ReactNode;
@@ -598,9 +570,9 @@ function ProjectSettings({
   );
   return (
     <>
-      <OverviewSection title="Project">
+      <section aria-label="Project" className="rv-group">
         {lockedReason !== undefined && (
-          <output className="rv-group-note rv-locked">
+          <output className="rv-group-note rv-locked" data-broken={isBroken ? 'true' : undefined}>
             <BiErrorCircle aria-hidden size={14} />
             {lockedReason}
           </output>
@@ -627,12 +599,12 @@ function ProjectSettings({
             <span className="rv-plain-value">Untouched</span>
           </PlainSettingRow>
         )}
-      </OverviewSection>
+      </section>
       {(decisions.length > 0 || accessRow !== null) && (
         <OverviewSection
           count={decisions.length + (accessRow === null ? 0 : 1)}
-          id={DECISIONS_ID}
           title="Choices for this app"
+          toCheck={decisions.filter((decision) => decision.notable && !looked.has(decision.id)).length}
         >
           {accessRow}
           {decisions.map((decision) => {

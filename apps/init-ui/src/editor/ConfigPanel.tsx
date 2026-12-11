@@ -1,7 +1,7 @@
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle, BiLayer } from 'react-icons/bi';
+import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle, BiLayer, BiX } from 'react-icons/bi';
 import type { Session } from '../session';
 import { FileIcon } from '../workspace/FileIcon';
 import type { ResourceStory } from '../workspace/resource-story';
@@ -74,7 +74,8 @@ export function ConfigPanel({
   selected,
   writingHead,
   bodyOverlay,
-  onEditorReady
+  onEditorReady,
+  onClose
 }: {
   phase: Phase;
   session: Session;
@@ -101,6 +102,8 @@ export function ConfigPanel({
   /** Drawn over the editor while the analysis runs (the rows waiting for findings). */
   bodyOverlay?: ReactNode;
   onEditorReady: (handle: ConfigEditorHandle) => void;
+  /** Closes the sheet the panel is in, when it is in one. */
+  onClose?: (() => void) | undefined;
 }) {
   const isReview = phase === 'review';
   /** The edit next to the generated file, instead of the editor. */
@@ -269,6 +272,16 @@ export function ConfigPanel({
               />
             )}
             <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
+            {onClose !== undefined && (
+              <button
+                aria-label="Close"
+                className="ws-editor-icon-button ws-editor-close"
+                onClick={onClose}
+                type="button"
+              >
+                <BiX aria-hidden size={20} />
+              </button>
+            )}
           </span>
         )}
       </header>

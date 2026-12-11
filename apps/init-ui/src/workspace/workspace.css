@@ -146,9 +146,17 @@
     min-height: 0;
   }
 
+  /* On a wide window the page states the estimate, large. The bar takes it up where a sheet lies over the page. */
+  .ws-bar-slot[data-priceless] .w-bar-price {
+    opacity: 0;
+    visibility: hidden;
+  }
+
   /* While the file has a problem, the price is the last file's that worked: it steps back, as the picture does. */
   .ws-bar-slot .w-bar-price {
-    transition: opacity 200ms var(--w-ease);
+    transition:
+      opacity 200ms var(--w-ease),
+      visibility 200ms;
   }
 
   .ws-bar-slot[data-stale] .w-bar-price {
@@ -173,12 +181,90 @@
     text-decoration-color: currentcolor;
   }
 
-  /* With many settings on a short screen the diagram keeps its size and the column scrolls instead. */
-  .ws[data-phase='review'] .ws-left {
-    margin: -4px;
-    padding: 4px;
-    overflow-y: auto;
-    scrollbar-width: thin;
+  /* ── Review on a wide window: one centred page ────────────────────────────────────────────────── */
+
+  .ws[data-phase='review']:not([data-stacked]) {
+    --w-column: 1200px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    justify-content: center;
+    width: 100%;
+    max-width: var(--w-column);
+    margin: 0 auto;
+  }
+
+  .ws-bar-slot {
+    --w-column: 1200px;
+  }
+
+  .ws[data-phase='review']:not([data-stacked]) .ws-left {
+    flex: 0 1 780px;
+  }
+
+  .ws[data-phase='review']:not([data-stacked]) .ws-head {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+  }
+
+  .ws[data-phase='review']:not([data-stacked]) .ws-head > .ws-title {
+    grid-column: 1;
+  }
+
+  /* The file, where a developer looks for it: at the top of the page, on the edge the sheet comes from. */
+  .ws-head-file {
+    grid-row: 1 / -1;
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .ws-head-file .ws-editor-edited-dot {
+    display: inline-block;
+    margin-left: 8px;
+    vertical-align: 1px;
+  }
+
+  .ws-subline {
+    display: flex;
+    gap: 4px 12px;
+    min-width: 0;
+  }
+
+  .ws-subline > p {
+    margin: 0;
+  }
+
+  .ws-subline > .ws-summary {
+    min-width: 0;
+  }
+
+  .ws:not([data-stacked]) .ws-subline > .ws-receipt {
+    flex: none;
+    color: var(--w-subtle);
+  }
+
+  .ws:not([data-stacked]) .ws-subline > .ws-receipt::before {
+    margin-right: 12px;
+    color: var(--w-faint);
+    content: '·';
+  }
+
+  /* ── From the analysis to Review: the one fades out whole, the file leaving to the side its sheet comes back from,
+   *   then the other fades in where it stays (`LEAVE_MS`). ──────────────────────────────────────────────────────── */
+
+  .ws[data-leaving] .ws-head,
+  .ws[data-leaving] .ws-left {
+    animation: ws-fade-out 220ms var(--w-ease) both;
+  }
+
+  .ws[data-leaving] .ws-editor {
+    animation: ws-leave 220ms ease-in both;
+  }
+
+  .ws[data-arrived][data-phase='review'] .ws-head {
+    animation: ws-fade-in 360ms var(--w-ease) both;
   }
 
   .ws-panel {
@@ -197,14 +283,6 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
-  }
-
-  .ws-scan[data-leaving] {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    animation: ws-fade-out 420ms var(--w-ease) both;
   }
 
   .ws-window {
@@ -1014,6 +1092,11 @@
       color 140ms var(--w-ease);
   }
 
+  /* The way out of the file's sheet, apart from what acts on the file. */
+  .ws-editor-close {
+    margin-left: 4px;
+  }
+
   .ws-editor-icon-button:hover:not(:disabled) {
     background: var(--w-hover);
     color: var(--w-text);
@@ -1789,18 +1872,16 @@
       display: none;
     }
 
-    /* Review's heading is taller than the reveal's, so the analysis would slide down while it fades: it goes at once,
-     * and the picture fades in where it was. */
-    .ws-scan[data-leaving] {
-      display: none;
-    }
-
     .ws-head-side {
       align-self: flex-start;
     }
 
     .ws-head[data-phase='review'] .ws-summary {
       white-space: normal;
+    }
+
+    .ws-subline {
+      flex-direction: column;
     }
 
     .ws-switch {
@@ -1875,11 +1956,11 @@
     }
 
     /* Until something is found, the file is one row that says it is waiting. */
-    .ws-editor[data-collapsed] {
+    .ws-editor.is-collapsed {
       height: auto;
     }
 
-    .ws-editor[data-collapsed] .ws-editor-head {
+    .ws-editor.is-collapsed .ws-editor-head {
       height: auto;
       min-height: 48px;
       padding-top: 8px;
@@ -1888,22 +1969,22 @@
     }
 
     /* The estimate's label sits over its amount rather than squeezing the filename. */
-    .ws-editor[data-collapsed] .ws-editor-estimate {
+    .ws-editor.is-collapsed .ws-editor-estimate {
       display: grid;
       justify-items: end;
       gap: 0;
       line-height: 20px;
     }
 
-    .ws-editor[data-collapsed] .ws-editor-estimate-label {
+    .ws-editor.is-collapsed .ws-editor-estimate-label {
       line-height: 16px;
     }
 
-    .ws-editor[data-collapsed] .ws-editor-status {
+    .ws-editor.is-collapsed .ws-editor-status {
       display: none;
     }
 
-    .ws-editor[data-collapsed] .ws-editor-body {
+    .ws-editor.is-collapsed .ws-editor-body {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -2112,6 +2193,13 @@
 @keyframes ws-fade-out {
   to {
     opacity: 0;
+  }
+}
+
+@keyframes ws-leave {
+  to {
+    opacity: 0;
+    transform: translateX(48px);
   }
 }
 
