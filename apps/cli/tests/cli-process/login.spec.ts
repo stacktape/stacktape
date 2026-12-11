@@ -229,8 +229,8 @@ test('a user in several organizations chooses one in the terminal', async () => 
   await waitFor('How would you like to sign in?');
   child.terminal!.write('\r');
   await waitFor('Select the organization you want to use.');
-  // The generated personal organization reads as "Default organization", as in the Console.
-  await waitFor('Default organization');
+  // The generated personal organization reads as "Personal organization", as in the Console.
+  await waitFor('Personal organization');
   child.terminal!.write('\x1b[B');
   await Bun.sleep(100);
   child.terminal!.write('\r');
@@ -260,7 +260,7 @@ test('without a terminal, a user in several organizations is told to name one, a
 
   expect(refused.exitCode, refused.output).not.toBe(0);
   expect(refused.output.replace(/\s+/g, ' ')).toContain(
-    'Run stacktape login again with --organization-id set to one of: Default organization (org_personal), Operations Org (org_operations).'
+    'Run stacktape login again with --organization-id set to one of: Personal organization (org_personal), Operations Org (org_operations).'
   );
   expect(exchangeCalls(first.api)).toEqual([{ sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true }]);
   expect(await storedKey(home, first.api.endpoint)).toBeUndefined();
