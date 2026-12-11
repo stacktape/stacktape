@@ -134,7 +134,7 @@ export const LIMIT = {
     },
     {
       title: 'Deploys pause',
-      line: "New Git, Console and signed-in CLI deploys pause, and `stacktape dev` won't start. In-progress deploys finish.",
+      line: "New Git and Console deploys pause, and a signed-in CLI can't deploy or start `stacktape dev`. Running deploys finish.",
       deploys: false,
       days: 0
     },

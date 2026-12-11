@@ -78,7 +78,7 @@ export const REBUILD = {
 /** The dev box's two states with the docs' own prices, and what runs on the laptops instead of in AWS. */
 export const DEV_BOX = {
   title: 'Shared dev box for about $0.01/hour',
-  line: 'The dev box stops after 30 idle minutes and costs about $0.75/month while stopped.',
+  line: 'The dev box lets functions and services in AWS reach databases and services on your machine.',
   name: 'dev box',
   shared: 'Shared by the team',
   running: { state: 'Running', about: 'about', price: '$0.01', per: '/hour' },

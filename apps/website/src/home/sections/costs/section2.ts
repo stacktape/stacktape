@@ -109,7 +109,7 @@ export const CHEAP = {
     {
       part: 'Outbound internet, 2 zones',
       usual: { name: 'NAT gateways, 2 zones', price: '~$64/mo' },
-      ours: { name: '2 small EC2 instances', price: '~$14/mo', how: 'one line' }
+      ours: { name: '2 EC2 NAT instances', price: '~$14/mo', how: 'one line' }
     },
     {
       part: 'Network for 6 non-production stages',
@@ -119,7 +119,7 @@ export const CHEAP = {
     {
       part: 'Service with 2 vCPU, 4 GB',
       usual: { name: 'Fargate, 2 vCPU, 4 GB', price: '~$75/mo' },
-      ours: { name: 'EC2 instance', price: '~$53/mo + disk', how: 'one line' }
+      ours: { name: 'EC2, 2 vCPU, 4 GB', price: '~$53/mo + disk', how: 'one line' }
     }
   ]
 } as const;
