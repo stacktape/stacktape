@@ -2,29 +2,23 @@ import type { SettingChange } from '@stacktape/config-inference/compose/resource
 import { Button } from '@stacktape/ui-react/button';
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import { Tabs } from '@stacktape/ui-react/tabs';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiInfoCircle, BiKey } from 'react-icons/bi';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
-import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
-import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
 import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
+import { resourceOrder } from '../part-names';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewBill, ReviewPicture, type ReviewFocus } from '../steps/ReviewStep';
-import { estimateOf } from '../steps/review-costs';
+import { billOrder } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
 import { buildTree, fileCountLabel } from './file-tree';
 import {
-  allChips,
   citationOf,
   quoteLabel,
-  resourcePrice,
   revealPlan,
-  runningPrice,
   storiesOf,
-  type Chip,
   type Citation,
   type RevealPlan,
   type ResourceStory
@@ -32,7 +26,7 @@ import {
 import { EvidenceLine } from './EvidenceLine';
 import { isOverdue, scanActivity, scanTime } from './scan-activity';
 import { tokenizeFile, type Token } from './syntax';
-import { EXCERPT_HEIGHT, TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
+import { TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -41,32 +35,30 @@ type Phase = 'scan' | 'reveal' | 'review';
 
 /** The width at which the two panes stack (`.ws` in `workspace.css`). */
 const STACKED = '(max-width: 1020px)';
-/** Matches the editor's line height (`monaco-setup.ts`). */
-const LINE_HEIGHT = 20;
+/** Between two resources the scan found at once, so each is seen to arrive. */
+const FOUND_MS = 320;
+/** How long the resources wait for the prices that order them, and the reveal for the files it cites. */
+const READY_MS = 800;
+/** The last resource told, before the files give way to the rest of the bill. */
+const REST_MS = 260;
+/** How long that takes (`.rv-files` and `.rv-bill[data-scan='leaving']` in `review.css`). */
+const LEAVE_MS = 420;
 
-/** The reveal's pace: lining a block up with its code, and the pause after it is written (`stepDuration` holds both). */
-const ALIGN_MS = 260;
-const SETTLE_MS = 180;
+const NO_RESOURCES: Resources = {};
+const NO_PRICES: Record<string, number> = {};
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
-const lineCount = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-const easeOut = (progress: number) => 1 - (1 - progress) ** 3;
-
-/** The first lines of stacktape.yml, known before anything is found: what the scan shows above the waiting rows. */
-const fileHeader = (state: WizardState) =>
-  `projectName: ${state.projectName}\n${state.region === undefined ? '' : `region: ${state.region}\n`}resources:\n`;
 
 /**
  * Analyze and Review as one screen, so the page never jumps between them.
  *
- * One head row spans both panes and says what is happening: the file being read, then each finding, then what the
- * app is. While the analysis runs, the left pane shows the project's file tree with a scanner line sweeping down it,
- * the file the agent is reading lit and the files it read checked; the right one is stacktape.yml with its first lines
- * and room for what comes. When the result arrives it is told one resource at a time: the head names the finding, the
- * file it came from lights up in the tree with the lines that called for it right under it, level with its block being
- * typed on the right, and the price counts up. Then the tree fades into the bill (`ReviewBill`) and the file into the
- * picture (`ReviewPicture`), with the file, now editable, a tab away.
+ * The analysis happens in Review's own frame, so the page never changes when it ends. One head row spans both panes
+ * and says what is happening: the file being read, then each finding, then what the app is. On the left is the bill
+ * (`ReviewBill`): each resource joins it as it is found, over the project's file tree with a scanner line sweeping down
+ * it, the file the agent is reading lit and the files it read checked. On the right is the picture (`ReviewPicture`):
+ * each resource is drawn when it is found, where it will stay. When the analysis is over, the resources are told one at
+ * a time: the head names the finding, the file it came from lights up in the tree with the lines that called for it,
+ * and its line and its node light up too. Then the tree fades out, and the region, the choices and the total come in.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -118,10 +110,10 @@ export function Workspace({
 }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const stacked = useMediaQuery(STACKED);
-  // Nothing to hover with: a tap on a key opens its docs.
-  const isTouch = useMediaQuery('(hover: none), (max-width: 760px)');
   const stackedRef = useRef(stacked);
   stackedRef.current = stacked;
+  // Nothing to hover with: a tap on a key opens its docs.
+  const isTouch = useMediaQuery('(hover: none), (max-width: 760px)');
 
   // ── Phase ───────────────────────────────────────────────────────────────────────────────────────
   const watchedAnalysis = useRef(state.phase === 'analysing');
@@ -183,7 +175,7 @@ export function Workspace({
     [state.timeline]
   );
   useEffect(() => {
-    for (const step of plan.current?.steps ?? []) if (step.story.evidence) load(step.story.evidence.file);
+    for (const step of plan.current?.steps ?? []) if (step.evidence) load(step.evidence.file);
   }, [phase, load]);
 
   // ── The project's file tree, while it is read and told ──────────────────────────────────────────
@@ -209,10 +201,8 @@ export function Workspace({
         ? []
         : [
             ...new Set(
-              (plan.current?.steps ?? []).flatMap((entry) =>
-                entry.story.evidence === undefined || entry.story.designChoice !== undefined
-                  ? []
-                  : [entry.story.evidence.file]
+              (plan.current?.steps ?? []).flatMap((story) =>
+                story.evidence === undefined || story.designChoice !== undefined ? [] : [story.evidence.file]
               )
             )
           ],
@@ -240,13 +230,21 @@ export function Workspace({
   const draft = useConfigDraft({
     state,
     format,
-    // The reveal types into the editor itself; only the user's own typing is an edit.
+    // The file is out of reach until the analysis is over.
     isTyping: () => phaseRef.current === 'review',
     onConfigText
   });
   const isEdited = draft.isEdited;
-  const resources: Resources = draft.resources;
-  const stories = useMemo(() => storiesOf(state, resources), [state, resources]);
+  // While the agent reads on, the resources are the ones the scan found by itself.
+  const drafted = useStable(phase === 'scan' ? (state.draft?.resources ?? NO_RESOURCES) : NO_RESOURCES);
+  const draftedFlat = useStable(state.draft?.price?.resourceFlat ?? NO_PRICES);
+  const resources: Resources = phase === 'scan' ? drafted : draft.resources;
+  const stories = useMemo(() => {
+    if (phase !== 'scan' || state.draft === undefined) return storiesOf(state, resources);
+    const { composition: _last, ...scanned } = state;
+    const facts = { services: state.draft.services, dependencies: [], existingDeployments: [], decisions: [] };
+    return storiesOf({ ...scanned, facts }, resources);
+  }, [phase, state, resources]);
   const citations = useMemo(() => {
     const all: Record<string, Citation> = {};
     for (const [name, story] of Object.entries(stories)) {
@@ -258,265 +256,106 @@ export function Workspace({
   const filesRef = useRef(files);
   filesRef.current = files;
 
-  // ── The reveal ──────────────────────────────────────────────────────────────────────────────────
-  const [editorHandle, setEditorHandle] = useState<ConfigEditorHandle | undefined>(undefined);
-  const [step, setStep] = useState(-1);
-  const [written, setWritten] = useState(0);
-  const [nodeProgress, setNodeProgress] = useState<Record<string, 'pending' | 'ready'> | undefined>(undefined);
-  const cancelTyping = useRef<(() => void) | undefined>(undefined);
-  const codeBodyRef = useRef<HTMLDivElement>(null);
-  /** The YAML being typed for the current step, as the phone's reveal shows it beside its source lines. */
-  const [typedBlock, setTypedBlock] = useState('');
-
-  // While the analysis reads, the file already has the lines it will start with.
-  const header = fileHeader(state);
+  // ── What the scan found, one resource at a time ─────────────────────────────────────────────────
+  const [found, setFound] = useState<ReadonlySet<string>>(() => new Set());
+  const find = useCallback(
+    (names: readonly string[]) =>
+      setFound((current) => (names.every((name) => current.has(name)) ? current : new Set([...current, ...names]))),
+    []
+  );
   useEffect(() => {
-    if (phase !== 'scan' || editorHandle === undefined) return;
-    const model = editorHandle.editor.getModel();
-    if (model !== null && model.getValue() !== header) model.setValue(header);
-    // The waiting rows start where the text does.
-    const node = editorHandle.editor.getDomNode()?.closest<HTMLElement>('.ws-editor-body');
-    node?.style.setProperty('--ws-content-left', `${editorHandle.editor.getLayoutInfo().contentLeft}px`);
-  }, [phase, editorHandle, header]);
-
-  const finishReveal = useCallback((handle: ConfigEditorHandle | undefined, text: string | undefined) => {
-    const model = handle?.editor.getModel();
-    if (model !== null && model !== undefined && text !== undefined && model.getValue() !== text) {
-      model.applyEdits([{ range: model.getFullModelRange(), text }]);
+    // Down the bill, so no line pushes another one down. Its prices are a moment behind the resources.
+    const names = billOrder(
+      resourceOrder(drafted).map(([name]) => name),
+      (name) => draftedFlat[name],
+      []
+    ).order;
+    if (reducedMotion) {
+      find(names);
+      return;
     }
-    handle?.clearMarks();
-    // The review starts at the top of the file, where its first lens is.
-    handle?.editor.setScrollTop(0, 0 as Parameters<ConfigEditorHandle['editor']['setScrollTop']>[1]);
-    setWritten(plan.current?.steps.length ?? 0);
+    const wait = Object.keys(draftedFlat).length === 0 ? READY_MS : 0;
+    const timers = names.map((name, index) => setTimeout(() => find([name]), wait + index * FOUND_MS));
+    return () => timers.forEach(clearTimeout);
+  }, [drafted, draftedFlat, find, reducedMotion]);
+  const isFound = (name: string) => phase === 'review' || found.has(name);
+
+  // ── The reveal ──────────────────────────────────────────────────────────────────────────────────
+  const [step, setStep] = useState(-1);
+  const finishReveal = useCallback(() => {
+    if (phaseRef.current !== 'reveal') return;
     setLeaving(true);
     setArrived(true);
     setRevealDone(true);
-    // The diagram's nodes arrive in the order the reveal told them.
-    const order = plan.current?.steps.map((entry) => entry.story.name) ?? [];
-    setNodeProgress(Object.fromEntries(order.map((name) => [name, 'pending' as const])));
-    order.forEach((name, index) =>
-      setTimeout(
-        () => setNodeProgress((current) => (current === undefined ? current : { ...current, [name]: 'ready' })),
-        160 + index * 90
-      )
-    );
-    setTimeout(() => setNodeProgress(undefined), 300 + order.length * 90);
-    setTimeout(() => setLeaving(false), 640);
+    setTimeout(() => setLeaving(false), LEAVE_MS);
   }, []);
-  const finishRevealRef = useRef(finishReveal);
-  finishRevealRef.current = finishReveal;
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
-    if (phase !== 'reveal' || editorHandle === undefined || plan.current === undefined) return;
-    const current = plan.current;
-    const editor = editorHandle.editor;
-    const model = editor.getModel();
-    if (model === null) return;
+    if (phase !== 'reveal') return;
     const run = { cancelled: false };
-    cancelTyping.current = () => {
-      run.cancelled = true;
-    };
-    // The reveal is a sequence in time: each frame and each step waits for the one before it.
-    /* oxlint-disable no-await-in-loop */
-    const insert = (at: number, text: string) => {
-      const position = model.getPositionAt(at);
-      model.applyEdits([
-        {
-          range: {
-            startLineNumber: position.lineNumber,
-            startColumn: position.column,
-            endLineNumber: position.lineNumber,
-            endColumn: position.column
-          },
-          text
-        }
-      ]);
-    };
-    /**
-     * Brings the cited line under its file in the tree and the block's first line on the right to the same height,
-     * together: about a third of the way down, higher when the block would not fit under it, and never lower than
-     * either can come.
-     */
-    const align = async (cites: boolean, blockLine: number, blockLines: number) => {
-      const body = codeBodyRef.current;
-      const editorNode = editor.getDomNode();
-      if (stackedRef.current || editorNode === null) return;
-      const editorTop = editorNode.getBoundingClientRect().top;
-      const height = editor.getLayoutInfo().height;
-      const blockAt = editor.getTopForLineNumber(blockLine);
-      const lineNode =
-        !cites || body === null ? null : body.querySelector<HTMLElement>('.ws-tree-excerpt-row[data-focus]');
-      const bodyTop = body?.getBoundingClientRect().top ?? editorTop;
-      // Where the line sits in the tree's content, whatever the tree is scrolled to now.
-      const lineAt =
-        lineNode === null || body === null
-          ? undefined
-          : lineNode.getBoundingClientRect().top - bodyTop + body.scrollTop;
-      const top = Math.max(editorTop, bodyTop) + 12;
-      // A block that fits starts where all of it shows; a longer one a few lines down, the rest typed below the fold.
-      const room = Math.max(top + 3 * LINE_HEIGHT, editorTop + height - blockLines * LINE_HEIGHT - 16);
-      const wanted = Math.max(
-        top,
-        Math.min(
-          editorTop + height * 0.3,
-          room,
-          editorTop + blockAt,
-          lineAt === undefined ? Number.POSITIVE_INFINITY : bodyTop + lineAt
-        )
+    const isReady = () => {
+      const { composition } = stateRef.current;
+      return (
+        (composition?.price !== undefined || composition?.priceUnavailable === true) &&
+        plan.current!.steps.every((story) => !story.evidence || filesRef.current.has(story.evidence.file))
       );
-      // Both panes then run on one 20 px line grid through `y`. It is set so a line starts just under their top edge:
-      // the line above it shows no letters, rather than half of them pressed against the header.
-      const grid = Math.max(editorTop, bodyTop) + 4;
-      const snapped = grid + Math.round((wanted - grid) / LINE_HEIGHT) * LINE_HEIGHT;
-      const wantedY = snapped < top ? snapped + LINE_HEIGHT : snapped;
-      const fromEditor = editor.getScrollTop();
-      // Less than a line is not worth moving the file for: its first lines stay where the scan wrote them.
-      const scrolled = blockAt - (wantedY - editorTop);
-      const toEditor = scrolled < LINE_HEIGHT ? 0 : scrolled;
-      const y = editorTop + blockAt - toEditor;
-      const fromCode = body?.scrollTop ?? 0;
-      const toCode = lineAt === undefined ? fromCode : Math.max(0, lineAt - (y - bodyTop));
-      const started = performance.now();
-      const duration = ALIGN_MS;
-      for (;;) {
-        const now = await nextFrame();
-        if (run.cancelled) return;
-        const progress = Math.min(1, (now - started) / duration);
-        const eased = easeOut(progress);
-        editor.setScrollTop(
-          fromEditor + (toEditor - fromEditor) * eased,
-          1 as Parameters<ConfigEditorHandle['editor']['setScrollTop']>[1]
-        );
-        if (body !== null) {
-          body.scrollTop = fromCode + (toCode - fromCode) * eased;
-          // A row cut by the window's top edge is covered, rather than half shown.
-          const cut = (TREE_ROW - ((body.scrollTop - TREE_PADDING) % TREE_ROW)) % TREE_ROW;
-          body.parentElement?.style.setProperty('--ws-cut', `${body.scrollTop < TREE_PADDING ? 0 : cut}px`);
-        }
-        if (progress >= 1) return;
-      }
-    };
-    /**
-     * Types `text` at `offset` over `duration`, a few characters a frame. A block that ends in a newline gets its own
-     * empty line first, so the text below it moves down once and is never pulled onto the line being typed. The view
-     * stays where `align` put it, level with the code, so the end of a long block is typed below the fold; on the
-     * phone the card shows the block's first lines instead.
-     */
-    const type = async (
-      whole: string,
-      offset: number,
-      duration: number,
-      onLine?: (line: number) => void,
-      before?: (firstLine: number) => Promise<void>
-    ) => {
-      // A skip may have finished the file while this step waited: nothing more goes into it.
-      if (run.cancelled) return;
-      const text = whole.endsWith('\n') ? whole.slice(0, -1) : whole;
-      if (whole.endsWith('\n')) insert(offset, '\n');
-      await before?.(model.getPositionAt(offset).lineNumber);
-      const started = performance.now();
-      let done = 0;
-      while (done < text.length && !run.cancelled) {
-        const now = await nextFrame();
-        if (run.cancelled) return;
-        const target = Math.min(text.length, Math.ceil(((now - started) / duration) * text.length));
-        if (target <= done) continue;
-        insert(offset + done, text.slice(done, target));
-        done = target;
-        // The line of the last character typed, not the line after a trailing newline (the next block's).
-        const line = model.getPositionAt(offset + done - 1).lineNumber;
-        onLine?.(line);
-        if (stackedRef.current) setTypedBlock(text.slice(0, done));
-      }
     };
     void (async () => {
-      // The first finding is lined up with its code, so its file is read first (it is local: a moment at most).
-      const deadline = performance.now() + 600;
-      while (
-        performance.now() < deadline &&
-        current.steps.some((entry) => entry.story.evidence && !filesRef.current.has(entry.story.evidence.file))
-      ) {
-        await sleep(40);
-      }
-      if (run.cancelled) return;
-      // The scan already wrote the file's first lines; the reveal starts from them when they match.
-      if (model.getValue() !== current.header) {
-        if (model.getValueLength() > 0) model.applyEdits([{ range: model.getFullModelRange(), text: '' }]);
-        await sleep(120);
-        await type(current.header, 0, 300);
-      }
-      const typed: number[] = [];
-      for (const [index, entry] of current.steps.entries()) {
+      // The reveal is a sequence in time: each step waits for the one before it.
+      /* oxlint-disable no-await-in-loop */
+      const deadline = performance.now() + READY_MS;
+      while (performance.now() < deadline && !isReady()) await sleep(40);
+      // In the order of the bill, which its prices decide.
+      plan.current = revealPlan(stateRef.current) ?? plan.current!;
+      for (const [index, story] of plan.current.steps.entries()) {
         if (run.cancelled) return;
         setStep(index);
-        setTypedBlock('');
-        // The left window opens the cited file before anything is lined up with it.
-        await nextFrame();
-        await nextFrame();
-        if (run.cancelled) return;
-        const block = current.blocks[entry.blockIndex]!;
-        // The block goes where it sits in the file: after the header and the blocks above it typed so far.
-        const offset = current.blocks.reduce(
-          (sum, text, blockIndex) =>
-            sum + (blockIndex < entry.blockIndex && typed.includes(blockIndex) ? text.length : 0),
-          current.header.length
-        );
-        const firstLine = model.getPositionAt(offset).lineNumber;
-        await type(
-          block,
-          offset,
-          Math.max(240, entry.durationMs - ALIGN_MS - SETTLE_MS),
-          (line) => editorHandle.markWriting(firstLine, Math.max(firstLine, line)),
-          async (line) => {
-            editorHandle.markWriting(line, line);
-            const cites = entry.story.evidence !== undefined && entry.story.designChoice === undefined;
-            await align(cites, line, lineCount(block));
-          }
-        );
-        if (run.cancelled) return;
-        editorHandle.markWriting(firstLine, firstLine + lineCount(block) - 1);
-        editorHandle.markWritten();
-        typed.push(entry.blockIndex);
-        setWritten(index + 1);
-        await sleep(SETTLE_MS);
+        find([story.name]);
+        await sleep(plan.current.stepMs);
       }
-      if (run.cancelled) return;
-      await type(current.trailer, model.getValueLength(), 200);
-      if (run.cancelled) return;
-      await sleep(260);
-      if (!run.cancelled) finishRevealRef.current(editorHandle, current.text);
+      /* oxlint-enable no-await-in-loop */
+      await sleep(REST_MS);
+      if (!run.cancelled) finishReveal();
     })();
-    /* oxlint-enable no-await-in-loop */
     return () => {
       run.cancelled = true;
-      cancelTyping.current = undefined;
     };
     // The reveal plays once: a new state while it plays (the price arriving) must not start it over.
-  }, [phase, editorHandle]);
+  }, [phase, find, finishReveal]);
 
-  const editorHandleRef = useRef(editorHandle);
-  editorHandleRef.current = editorHandle;
-  const skipReveal = useCallback(() => {
-    if (phaseRef.current !== 'reveal') return;
-    cancelTyping.current?.();
-    finishRevealRef.current(editorHandleRef.current, plan.current?.text);
-  }, []);
-  // An editor that has not loaded after a few seconds does not hold the review back.
-  useEffect(() => {
-    if (phase !== 'reveal' || editorHandle !== undefined) return;
-    const timer = setTimeout(skipReveal, 4000);
-    return () => clearTimeout(timer);
-  }, [phase, editorHandle, skipReveal]);
+  // What changes size when the files are gone glides there. Side by side, that is the bill's lower edge; stacked, the
+  // page makes room for Review's lines and tabs over the picture.
+  const leftRef = useRef<HTMLDivElement>(null);
+  const topBefore = useRef(0);
+  useLayoutEffect(() => {
+    if (phase !== 'review' && leftRef.current !== null) topBefore.current = leftRef.current.offsetTop;
+  });
+  useLayoutEffect(() => {
+    const left = leftRef.current;
+    const bill = left?.querySelector<HTMLElement>('.rv-bill');
+    if (!arrived || !left || !bill || typeof bill.animate !== 'function') return;
+    const timing = { duration: LEAVE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
+    if (stackedRef.current) {
+      left.animate(
+        [{ transform: `translateY(${topBefore.current - left.offsetTop}px)` }, { transform: 'none' }],
+        timing
+      );
+    } else if (bill.offsetHeight < left.clientHeight) {
+      bill.animate([{ minHeight: `${left.clientHeight}px` }, { minHeight: `${bill.offsetHeight}px` }], timing);
+    }
+  }, [arrived]);
 
-  // Esc skips the reveal, like the "Skip to review" button.
+  // Esc skips the reveal, like the "Skip to Review" button.
   useEffect(() => {
     if (phase !== 'reveal') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') skipReveal();
+      if (event.key === 'Escape') finishReveal();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, skipReveal]);
+  }, [phase, finishReveal]);
 
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
@@ -531,24 +370,35 @@ export function Workspace({
   );
   const [hovered, setHovered] = useState<string | undefined>(undefined);
   const [marked, setMarked] = useState<ReviewFocus['marked']>(undefined);
-  const focus: ReviewFocus = {
-    selected: selected !== undefined && resources[selected] === undefined ? undefined : selected,
-    select: (name) => {
-      setMarked(undefined);
-      select(name);
-    },
-    hovered,
-    hover: setHovered,
-    marked,
-    mark: (setting) => {
-      setMarked(setting);
-      setSelected(setting.resource);
-    }
-  };
+  // The tree keeps the last finding's light while it fades out, so it never jumps to another file on the way.
+  const focusedStory = phase === 'scan' ? undefined : plan.current?.steps[step];
+  const focus: ReviewFocus =
+    phase === 'review'
+      ? {
+          selected: selected !== undefined && resources[selected] === undefined ? undefined : selected,
+          select: (name) => {
+            setMarked(undefined);
+            select(name);
+          },
+          hovered,
+          hover: setHovered,
+          marked,
+          mark: (setting) => {
+            setMarked(setting);
+            setSelected(setting.resource);
+          }
+        }
+      : {
+          // The resource being told is lit on both sides; nothing opens yet.
+          selected: undefined,
+          select: () => {},
+          hovered: phase === 'reveal' ? focusedStory?.name : hovered,
+          hover: phase === 'scan' ? setHovered : () => {},
+          marked: undefined,
+          mark: () => {}
+        };
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
-  // The tree keeps the last finding's light while it fades out, so it never jumps to another file on the way.
-  const plannedStep = phase === 'scan' ? undefined : plan.current?.steps[step];
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAgent = agent !== undefined && agent.id !== 'none';
   const lastTool = state.timeline.findLast((entry) => entry.kind === 'tool');
@@ -557,7 +407,6 @@ export function Workspace({
     phase === 'scan' && lastTool?.label.startsWith('read_file ') === true
       ? lastTool.label.slice('read_file '.length)
       : undefined;
-  const focusedStory = plannedStep?.story;
   const focusedCitation = focusedStory === undefined ? undefined : citations[focusedStory.name];
   // A resource Stacktape adds for another points at no code of its own: the last highlight goes out.
   const focusedEvidence = focusedStory?.designChoice === undefined ? focusedStory?.evidence : undefined;
@@ -596,10 +445,8 @@ export function Workspace({
   const marks = useMemo(() => {
     const all = new Map<string, TreeMark>();
     for (const path of opened) all.set(path, 'read');
-    for (const entry of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
-      if (entry.story.evidence !== undefined && entry.story.designChoice === undefined) {
-        all.set(entry.story.evidence.file, 'cited');
-      }
+    for (const story of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
+      if (story.evidence !== undefined && story.designChoice === undefined) all.set(story.evidence.file, 'cited');
     }
     if (liveFile !== undefined) all.set(liveFile, 'reading');
     return all;
@@ -607,23 +454,17 @@ export function Workspace({
   /** What each file cited so far became, in telling order: "Next.js site, Postgres database". */
   const notes = useMemo(() => {
     const all = new Map<string, string[]>();
-    for (const entry of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
-      const evidence = entry.story.designChoice === undefined ? entry.story.evidence : undefined;
-      if (evidence !== undefined) all.set(evidence.file, [...(all.get(evidence.file) ?? []), entry.story.plainName]);
+    for (const story of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
+      const evidence = story.designChoice === undefined ? story.evidence : undefined;
+      if (evidence !== undefined) all.set(evidence.file, [...(all.get(evidence.file) ?? []), story.plainName]);
     }
     return new Map([...all].map(([path, names]) => [path, names.join(', ')]));
   }, [phase, step]);
-  /** How many rows the scan's tree had, for the phone's reveal to have the same ones. */
-  const treeRows = useRef(12);
-  const keepTreeRows = useCallback((rows: number) => {
-    treeRows.current = rows;
-  }, []);
   const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const treeCount =
     listing === undefined || listing.files.length === 0
       ? undefined
       : fileCountLabel(listing.files.length, listing.truncated);
-  const chips = phase === 'scan' ? [] : allChips(plan.current).slice(0, chipCount(plan.current, step));
   const hasExisting = state.existingConfig !== undefined;
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
@@ -637,15 +478,6 @@ export function Workspace({
     setContinuing(false);
     if (draft.gate === 'open') onContinueRef.current();
   }, [isContinuing, draft.gate]);
-  // One beat per resource: when its block is written, its own price shows beside it and the estimate takes it in. The
-  // last one brings the estimate's own total, the number Review's bar shows.
-  const wholePrice = useMemo(() => estimateOf(state), [state]);
-  const price = useMemo(() => {
-    const steps = plan.current?.steps ?? [];
-    const sofar = steps.slice(0, written).map((entry) => stories[entry.story.name] ?? entry.story);
-    return runningPrice(sofar, written >= steps.length && steps.length > 0 ? wholePrice : undefined);
-  }, [written, stories, wholePrice]);
-  const focusedPriced = phase === 'reveal' && written > step;
   const filesRead = new Set(opened).size;
   // What happened before this screen: the project was analyzed, by an agent or by Stacktape's own scan, which needs no
   // agent when it finds everything itself.
@@ -675,26 +507,21 @@ export function Workspace({
   const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
     <p className="ws-save-note">{barNote}</p>
   );
-  const showFile = !stacked || phase !== 'review' || view !== 'diagram';
-  const showLeft = !stacked || phase !== 'review' || view === 'diagram';
-  const picture = phase === 'review' && (
+  const shownView: ConfigView = phase === 'review' ? view : 'diagram';
+  const showFile = !stacked || shownView !== 'diagram';
+  const showLeft = !stacked || shownView === 'diagram';
+  const picture = (
     <ReviewPicture
       focus={focus}
       isBroken={isBlocked}
-      progress={nodeProgress}
+      // The last ones fade in too, when the reveal is skipped.
+      isFound={phase === 'review' && !leaving ? undefined : isFound}
       resources={resources}
       state={state}
       stories={stories}
     />
   );
 
-  /** What the scan found by itself while the agent reads on. */
-  const found = useMemo((): ResourceStory[] => {
-    if (phase !== 'scan' || state.draft === undefined) return [];
-    const { services, resources: drafted } = state.draft;
-    const known = { ...state, facts: { services, dependencies: [], existingDeployments: [], decisions: [] } };
-    return Object.values(storiesOf(known, drafted));
-  }, [phase, state]);
   const stop = () => {
     wasStopped.current = true;
     onStop();
@@ -712,7 +539,7 @@ export function Workspace({
         usesAgent={usesAgent}
       />
     ) : phase === 'reveal' ? (
-      <Button onClick={skipReveal} variant="plain">
+      <Button onClick={finishReveal} variant="plain">
         Skip to Review {!stacked && <kbd>Esc</kbd>}
       </Button>
     ) : null;
@@ -724,14 +551,10 @@ export function Workspace({
         data-arrived={arrived ? 'true' : undefined}
         data-phase={phase}
         data-reduced-motion={reducedMotion ? 'true' : undefined}
-        data-reveal-steps={plan.current?.steps.length}
-        data-reveal-written={phase === 'reveal' ? written : undefined}
-        // The half second in which the code window gives way and the bar slides up: the page makes room for it slowly.
-        data-settling={leaving ? 'true' : undefined}
         data-stacked={stacked ? 'true' : undefined}
       >
         <header className="ws-head" data-phase={phase}>
-          {phase === 'scan' ? (
+          {phase === 'scan' || (phase === 'reveal' && focusedStory === undefined) ? (
             <>
               <h1 className="ws-title">Reading {state.projectName}</h1>
               <ScanStatus
@@ -748,7 +571,6 @@ export function Workspace({
               {focusedStory !== undefined && (
                 <Finding
                   citation={focusedCitation}
-                  isPriced={focusedPriced}
                   key={focusedStory.name}
                   story={stories[focusedStory.name] ?? focusedStory}
                 />
@@ -788,100 +610,60 @@ export function Workspace({
         )}
         {hasExisting && saveNote}
 
-        <div className="ws-left" hidden={!showLeft}>
-          {(phase !== 'review' || leaving) && (
-            <div className="ws-scan" data-leaving={phase === 'review' ? 'true' : undefined}>
-              {stacked && phase === 'reveal' && focusedStory !== undefined ? (
-                <PhoneFinding
-                  citation={focusedCitation}
-                  isPriced={focusedPriced}
-                  story={stories[focusedStory.name] ?? focusedStory}
-                  tree={
-                    <TreeWindow
-                      budget={treeRows.current}
-                      compact
-                      focus={treeFocus}
-                      isScanning={false}
-                      marks={marks}
-                      meta={treeCount}
-                      pinned={pinned}
-                      reducedMotion={reducedMotion}
-                      // The scan's rows, in a shorter window: nothing regroups when the findings begin.
-                      reserve={0}
-                      title={treeTitle}
-                      tree={tree}
-                    />
+        <div className="ws-left" hidden={!showLeft} ref={leftRef}>
+          {stacked && picture}
+          <ReviewBill
+            busy={busy}
+            focus={focus}
+            isBroken={isBlocked}
+            isFound={isFound}
+            isLocked={isLocked}
+            onDecision={(id, value) => {
+              draft.flush();
+              onDecision(id, value);
+            }}
+            onRegion={(region) => {
+              draft.flush();
+              onRegion(region);
+            }}
+            onSetting={(change) => {
+              draft.flush();
+              onSetting(change);
+            }}
+            resources={resources}
+            scan={
+              phase === 'review' && !leaving
+                ? undefined
+                : {
+                    status: phase === 'review' ? 'leaving' : 'running',
+                    files: (
+                      <TreeWindow
+                        focus={phase === 'scan' ? undefined : treeFocus}
+                        isScanning={phase === 'scan'}
+                        marks={marks}
+                        meta={treeCount}
+                        notes={notes}
+                        pinned={pinned}
+                        reducedMotion={reducedMotion}
+                        title={treeTitle}
+                        tree={tree}
+                      />
+                    )
                   }
-                  typed={typedBlock}
-                />
-              ) : (
-                <TreeWindow
-                  bodyRef={stacked ? undefined : codeBodyRef}
-                  compact={stacked}
-                  focus={phase === 'reveal' ? treeFocus : undefined}
-                  footer={stacked ? undefined : <Chips chips={chips} filesRead={filesRead} />}
-                  hasRunway={phase === 'reveal' && !stacked}
-                  isScanning={phase === 'scan'}
-                  marks={marks}
-                  notes={notes}
-                  meta={treeCount}
-                  onBudget={keepTreeRows}
-                  pinned={pinned}
-                  reducedMotion={reducedMotion}
-                  // The phone's scan tree is never focused: the reveal shows its own, under the finding.
-                  reserve={stacked ? 0 : EXCERPT_HEIGHT}
-                  title={treeTitle}
-                  tree={tree}
-                />
-              )}
-            </div>
-          )}
-          {phase === 'review' && (
-            <>
-              {stacked && picture}
-              <ReviewBill
-                busy={busy}
-                focus={focus}
-                isBroken={isBlocked}
-                isLocked={isLocked}
-                onDecision={(id, value) => {
-                  draft.flush();
-                  onDecision(id, value);
-                }}
-                onRegion={(region) => {
-                  draft.flush();
-                  onRegion(region);
-                }}
-                onSetting={(change) => {
-                  draft.flush();
-                  onSetting(change);
-                }}
-                resources={resources}
-                state={state}
-                stories={stories}
-              />
-            </>
-          )}
+            }
+            state={state}
+            stories={stories}
+          />
         </div>
 
         <section
-          aria-label={filename}
+          aria-label={phase === 'review' ? filename : 'Diagram'}
           className="ws-panel ws-editor"
-          data-collapsed={stacked && phase !== 'review' ? 'true' : undefined}
-          data-view={phase === 'review' && !stacked ? view : undefined}
+          data-view={stacked ? undefined : shownView}
           hidden={!showFile}
           id="config-file"
         >
           <ConfigPanel
-            bodyOverlay={
-              phase === 'scan' && !stacked ? (
-                <Waiting
-                  agentLabel={isAgentReading ? agent.label : undefined}
-                  found={found}
-                  lines={lineCount(header)}
-                />
-              ) : undefined
-            }
             draft={draft}
             filename={filename}
             hasOuterTabs={stacked}
@@ -889,7 +671,6 @@ export function Workspace({
             isLocked={isLocked}
             isTouch={isTouch}
             jump={jump}
-            onEditorReady={setEditorHandle}
             onFormatChange={onFormatChange}
             onViewChange={setView}
             phase={phase}
@@ -897,32 +678,9 @@ export function Workspace({
             session={session}
             stories={stories}
             view={view}
-            writingHead={
-              phase === 'scan' && stacked ? (
-                <span className="ws-editor-wait">
-                  {found.length === 0 ? 'Nothing found yet' : `${found.length} found so far`}
-                </span>
-              ) : (
-                phase === 'reveal' && (
-                  <span
-                    className="ws-editor-estimate"
-                    title="This estimate is based on AWS list prices for the current draft."
-                  >
-                    {price.text === 'estimating…' ? (
-                      <span className="ws-editor-estimate-label">Estimating…</span>
-                    ) : (
-                      <>
-                        <span className="ws-editor-estimate-label">Estimate so far</span>
-                        <AnimatedPrice className="ws-editor-price" countFromZero duration={0} text={price.text} />
-                      </>
-                    )}
-                  </span>
-                )
-              )
-            }
           />
-          {!stacked && phase === 'review' && (
-            <div className="ws-picture" inert={view !== 'diagram'}>
+          {!stacked && (
+            <div className="ws-picture" inert={shownView !== 'diagram'}>
               {picture}
             </div>
           )}
@@ -930,19 +688,17 @@ export function Workspace({
         {!hasExisting && saveNote}
       </div>
 
-      {stacked && actions !== null && (
+      {stacked && actions !== null ? (
         <div className="ws-bar-slot">
           <ActionBar className="is-ready">{actions}</ActionBar>
         </div>
-      )}
-      {phase === 'review' && (
-        <div
-          className="ws-bar-slot"
-          data-arrived={arrived ? 'true' : undefined}
-          data-stale={isBlocked ? 'true' : undefined}
-        >
+      ) : (
+        <div className="ws-bar-slot" data-stale={isBlocked ? 'true' : undefined}>
           {onReturn === undefined ? (
-            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar
+              note={phase === 'review' ? barNote : undefined}
+              price={<MonthlyPrice state={state} suffix={monthlySuffix} />}
+            >
               {isBlocked && stacked ? (
                 // A phone's bar has room for one thing: the way to the line that holds the deploy back.
                 <Button onClick={goToProblem} variant="secondary">
@@ -950,7 +706,9 @@ export function Workspace({
                 </Button>
               ) : (
                 <Button
-                  disabled={isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')}
+                  disabled={
+                    phase !== 'review' || isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')
+                  }
                   isLoading={busy === 'write' || isContinuing}
                   onClick={() => (draft.gate === 'checking' ? setContinuing(true) : onContinue())}
                   variant="primary"
@@ -983,9 +741,12 @@ const dropLeading = (tokens: readonly Token[], count: number): Token[] => {
   });
 };
 
-/** How many chips the reveal shows at `step`: every chip of the steps told so far. */
-const chipCount = (plan: RevealPlan | undefined, step: number): number =>
-  plan?.steps.slice(0, step + 1).reduce((sum, entry) => sum + entry.chips.length, 0) ?? 0;
+/** The same object for as long as it says the same: each update from the CLI brings a new one. */
+const useStable = <T,>(value: T): T => {
+  const key = JSON.stringify(value);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- the key is the value.
+  return useMemo(() => value, [key]);
+};
 
 /** Seconds since the analysis began: from when the CLI did, so a page that reloads counts on. */
 const useElapsed = (startedAt: string | undefined, isRunning: boolean): number => {
@@ -1077,20 +838,10 @@ function ScanActions({
 }
 
 /**
- * The finding the reveal is on, across both panes: the line of code on the left, what it became on the right, with
- * its own price ("$31/mo for this database") once the block is written, in the same beat as the estimate takes it. A
- * resource Stacktape adds for another says so instead of quoting code.
+ * The finding the reveal is on, across both panes: the line of code that called for it on the left, what it became on
+ * the right. A resource Stacktape adds for another says so instead of quoting code.
  */
-function Finding({
-  story,
-  citation,
-  isPriced
-}: {
-  story: ResourceStory;
-  citation: Citation | undefined;
-  isPriced: boolean;
-}) {
-  const ownPrice = resourcePrice(story);
+function Finding({ story, citation }: { story: ResourceStory; citation: Citation | undefined }) {
   return (
     <div className="ws-finding" data-design-choice={story.designChoice === undefined ? undefined : 'true'}>
       <p className="ws-finding-from">
@@ -1102,128 +853,7 @@ function Finding({
           <ResourceIcon resourceType={story.type} size={16} />
         </span>
         <strong>{story.plainName}</strong>
-        {ownPrice !== undefined && (
-          <span className="ws-finding-price" data-shown={isPriced ? 'true' : undefined}>
-            {ownPrice}
-          </span>
-        )}
       </p>
-    </div>
-  );
-}
-
-/** How much of a block the phone's reveal shows. */
-const PHONE_YAML_ROWS = 5;
-
-/**
- * The phone's reveal: the finding, the file it came from in the project's tree with its lines under it, and the YAML
- * it became, in one column, where the desktop has two panes side by side.
- */
-function PhoneFinding({
-  story,
-  citation,
-  tree,
-  typed,
-  isPriced
-}: {
-  story: ResourceStory;
-  citation: Citation | undefined;
-  tree: ReactNode;
-  typed: string;
-  isPriced: boolean;
-}) {
-  const ownPrice = resourcePrice(story);
-  // Five rows from the first letter: the block fills its place as it is typed, and nothing under it moves.
-  const typedLines = typed.split('\n');
-  const yaml = Array.from({ length: PHONE_YAML_ROWS }, (_, index) => typedLines[index] ?? '');
-  return (
-    <div className="ws-phone-finding">
-      <div className="ws-phone-finding-text" key={story.name}>
-        <p className="ws-phone-finding-head">
-          <ResourceIcon resourceType={story.type} size={16} />
-          <strong>{story.plainName}</strong>
-          {/* What the block below costs, once it is written: the estimate in the file's header takes it in. */}
-          {ownPrice !== undefined && (
-            <span className="ws-phone-finding-price" data-shown={isPriced ? 'true' : undefined}>
-              {ownPrice}
-            </span>
-          )}
-        </p>
-        <p className="ws-phone-finding-why">
-          <EvidenceLine citation={citation} story={story} />
-        </p>
-      </div>
-      {tree}
-      <div className="ws-excerpt" data-kind="yaml">
-        {yaml.map((text, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- consecutive lines being typed; position is identity.
-          <div className="ws-excerpt-row" data-focus="true" key={index}>
-            <span className="ws-excerpt-text">{text || ' '}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** What the analysis is sure of so far, where the file will have it. */
-function Waiting({
-  found,
-  agentLabel,
-  lines
-}: {
-  found: readonly ResourceStory[];
-  /** The agent that still reads. */
-  agentLabel: string | undefined;
-  lines: number;
-}) {
-  return (
-    <div className="ws-waiting" style={{ top: 12 + lines * LINE_HEIGHT }}>
-      {found.length > 0 && (
-        <ul aria-label="Resources found" className="ws-waiting-found">
-          {found.map((story) => (
-            <li key={story.name}>
-              <span className="ws-icon-box">
-                <ResourceIcon resourceType={story.type} size={16} />
-              </span>
-              {story.plainName}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="ws-waiting-label">
-        {found.length === 0
-          ? 'Resources will appear here'
-          : `${agentLabel ?? 'Stacktape'} is checking the rest of your app`}
-      </p>
-    </div>
-  );
-}
-
-/** Under the tree: how many files were read, then what they turned out to be. */
-function Chips({ chips, filesRead }: { chips: readonly Chip[]; filesRead: number }) {
-  return (
-    <div className="ws-found">
-      {chips.length === 0 ? (
-        filesRead > 0 && `${filesRead} ${filesRead === 1 ? 'file' : 'files'} read`
-      ) : (
-        <ul aria-label="Resources found" className="ws-found-list">
-          {chips.map((chip) => (
-            <li data-kind={chip.kind} key={chip.id}>
-              <span className="ws-icon-box">
-                {chip.kind === 'resource' && chip.type !== undefined ? (
-                  <ResourceIcon resourceType={chip.type} size={16} />
-                ) : chip.kind === 'secrets' ? (
-                  <BiKey aria-hidden size={16} />
-                ) : (
-                  <BiInfoCircle aria-hidden size={16} />
-                )}
-              </span>
-              {chip.label}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

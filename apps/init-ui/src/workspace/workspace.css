@@ -1,8 +1,8 @@
 /*
  * The Analyze → Review workspace.
  *
- * One two-pane grid under the header (the shared --w-* layout variables): the code being read, then the bill, on the
- * left; stacktape.yml on the right, then the picture of it with the file a tab away. Colours are variables. The code palette (--ws-code-*) is read by
+ * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, with the files being
+ * read under it while the analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette (--ws-code-*) is read by
  * the Monaco theme too, so the code window and the editor stay one palette when the brand colours change.
  */
 
@@ -192,24 +192,7 @@
     box-shadow: var(--w-shadow-rest);
   }
 
-  /* ── The scan: the project's file tree, status line, chips ──────────────────────────────────── */
-
-  .ws-scan {
-    position: relative;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 14px;
-    min-height: 0;
-  }
-
-  .ws-scan[data-leaving] {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    animation: ws-fade-out 420ms var(--w-ease) both;
-  }
+  /* ── The scan: the project's file tree, under the resources found ───────────────────────────── */
 
   .ws-window {
     position: relative;
@@ -218,20 +201,15 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
-    border-radius: var(--w-radius);
-    background: var(--w-panel-fill);
-    box-shadow: var(--w-shadow-rest);
   }
 
-  /* The same height as the file's header beside it, so both panes start their content level. */
   .ws-tree-head {
     display: flex;
     flex: none;
     align-items: center;
     gap: 12px;
-    height: 48px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--w-line);
+    height: 40px;
+    padding: 0 var(--rv-x);
     font-size: 12px;
     line-height: 16px;
   }
@@ -242,8 +220,8 @@
     gap: 8px;
     min-width: 0;
     overflow: hidden;
-    color: var(--w-text);
-    font-size: 14px;
+    color: var(--w-muted);
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -279,25 +257,6 @@
     padding-left: 24px;
     color: var(--w-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  /* A row scrolled half under the header is covered rather than cut (`--ws-cut`: how much of it shows). */
-  .ws-window-fade {
-    position: relative;
-    z-index: 3;
-    flex: none;
-    height: 0;
-  }
-
-  .ws-window-fade::after {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: var(--ws-cut, 0);
-    background: var(--ws-code-bg);
-    content: '';
-    pointer-events: none;
   }
 
   .ws-window-body {
@@ -336,7 +295,7 @@
     gap: 8px;
     box-sizing: border-box;
     height: 24px;
-    padding: 0 16px 0 calc(16px + var(--ws-depth, 0) * 20px);
+    padding: 0 var(--rv-x) 0 calc(var(--rv-x) + var(--ws-depth, 0) * 20px);
     color: var(--w-muted);
     white-space: nowrap;
     transition:
@@ -374,7 +333,7 @@
   /* "+3 more" lines up with the file names above it. */
   .ws-tree-empty {
     margin: 0;
-    padding: 6px 16px;
+    padding: 6px var(--rv-x);
     color: var(--w-subtle);
     font-size: 13px;
     line-height: 20px;
@@ -451,7 +410,7 @@
     box-sizing: border-box;
     min-height: 32px;
     margin: 0 0 8px;
-    padding: 6px 16px 6px calc(16px + var(--ws-depth, 0) * 20px + 21px);
+    padding: 6px var(--rv-x) 6px calc(var(--rv-x) + var(--ws-depth, 0) * 20px + 21px);
     background: color-mix(in srgb, var(--w-brand) 6%, transparent);
     box-shadow: inset 2px 0 0 var(--w-brand-line);
     font-family: var(--w-mono);
@@ -501,11 +460,6 @@
 
   .ws-tok-key {
     color: var(--ws-code-key);
-  }
-
-  /* Room under the tree, so the reveal can bring any file up level with the block beside it. */
-  .ws-window-runway {
-    height: 70vh;
   }
 
   /* The scanner: a light that sweeps down the tree while the project is read. Its front edge is where the light ends:
@@ -613,27 +567,6 @@
     text-overflow: ellipsis;
   }
 
-  /* The resource's own price ("$31/mo for this database"), beside its name once its block is written, in the beat the
-   * estimate in the editor's header takes it in. Its room is kept, so nothing moves when it shows. */
-  .ws-finding-price {
-    flex: none;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    opacity: 0;
-    transition: opacity 240ms var(--w-ease);
-  }
-
-  .ws-finding-price[data-shown] {
-    opacity: 1;
-  }
-
-  .ws-finding-price::before {
-    margin-right: 8px;
-    color: var(--w-faint);
-    content: '·';
-  }
-
   /* Why a resource is there, in one line: "Postgres driver in package.json:29", or "Added by Stacktape so …". */
   .ws-evidence {
     display: inline-flex;
@@ -730,40 +663,6 @@
     text-align: center;
   }
 
-  /* Under the tree: how many files were read, then what they turned out to be. One line, there from the start. */
-  .ws-found {
-    display: flex;
-    flex: none;
-    align-items: center;
-    box-sizing: border-box;
-    height: 40px;
-    padding: 0 16px;
-    border-top: 1px solid var(--w-line);
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    white-space: nowrap;
-  }
-
-  .ws-found-list {
-    display: flex;
-    gap: 4px 20px;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    list-style: none;
-  }
-
-  .ws-found-list li {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-    color: var(--w-text);
-    animation: ws-fade-in 320ms var(--w-ease) both;
-  }
-
   /* One box for every icon, whatever its drawing's size. */
   .ws-icon-box {
     display: grid;
@@ -771,11 +670,6 @@
     width: 20px;
     height: 20px;
     place-items: center;
-  }
-
-  .ws-found-list li[data-kind='secrets'] svg,
-  .ws-found-list li[data-kind='external'] svg {
-    color: var(--w-muted);
   }
 
   .ws-file-icon {
@@ -848,26 +742,8 @@
     visibility: hidden;
   }
 
-  /* While the bar slides in and the room over it opens, the bill and the picture are already at the size they will
-     have: nothing in them moves. (The head's two lines and the gap under it are 82px.) */
-  .ws[data-settling]:not([data-stacked]) {
-    --ws-settled-h: calc(
-      100dvh - var(--w-header-h) - var(--w-bar-h) - var(--w-notice-h, 0px) - 2 * var(--w-gap) - 82px
-    );
-  }
-
-  .ws[data-settling]:not([data-stacked]) .rv-bill {
-    flex: none;
-    max-height: var(--ws-settled-h);
-  }
-
-  .ws[data-settling]:not([data-stacked]) .ws-picture {
-    bottom: auto;
-    height: calc(var(--ws-settled-h) - 48px);
-  }
-
-  /* After the reveal the picture fades in over the file, as the tree fades out over the bill. */
-  .ws[data-arrived] .ws-picture {
+  /* After the analysis the file and its template join the picture's tab. */
+  .ws[data-arrived] .ws-editor-tabs .stp-ui-tab:not(:first-of-type) {
     animation: ws-fade-in 420ms var(--w-ease) backwards;
   }
 
@@ -881,15 +757,6 @@
     border-bottom: 1px solid var(--w-line);
   }
 
-  .ws-editor-file {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-  }
-
   .ws-badge {
     padding: 2px 8px;
     border-radius: var(--w-radius-chip);
@@ -898,15 +765,6 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 16px;
-  }
-
-  .ws-editor-head-end {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    margin-left: auto;
   }
 
   /* What is done with the file or its template: a row of its own over it, under the views' tabs. */
@@ -919,46 +777,6 @@
     height: 44px;
     padding: 0 12px;
     border-bottom: 1px solid var(--w-line);
-  }
-
-  /* "Estimate so far · $31/mo + usage": the draft's total, said apart from any one resource's price. */
-  .ws-editor-estimate {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 8px;
-    white-space: nowrap;
-  }
-
-  /* The head's end has room for Review's icon buttons; text keeps the panel's own padding. */
-  .ws-editor-estimate,
-  .ws-editor-wait {
-    margin-right: 8px;
-  }
-
-  /* While the file is written the view is lined up with the tree, not scrolled by hand. */
-  .ws:not([data-phase='review']) .ws-editor .monaco-scrollable-element > .scrollbar {
-    opacity: 0 !important;
-  }
-
-  .ws-editor-estimate-label {
-    color: var(--w-muted);
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .ws-editor-price {
-    color: var(--w-text);
-    font-size: 15px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    transition: color 400ms var(--w-ease);
-  }
-
-  .ws-editor-price small {
-    margin-left: 1px;
-    color: var(--w-muted);
-    font-size: 12px;
-    font-weight: 500;
   }
 
   .ws-editor-body {
@@ -1495,40 +1313,6 @@
     color: var(--w-text);
   }
 
-  /* Before the findings are written: what the analysis is sure of so far, where the file will have it. */
-  .ws-waiting {
-    position: absolute;
-    right: 24px;
-    left: var(--ws-content-left, 52px);
-    z-index: 2;
-    padding-left: 2ch;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    pointer-events: none;
-  }
-
-  .ws-waiting-found {
-    display: grid;
-    gap: 8px;
-    margin: 8px 0 16px;
-    padding: 0;
-    list-style: none;
-  }
-
-  .ws-waiting-found li {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--w-text);
-    font-size: 14px;
-    animation: ws-fade-in 320ms var(--w-ease) both;
-  }
-
-  .ws-waiting-label {
-    margin: 0;
-  }
-
   .ws-ghost-row {
     display: block;
     max-width: calc(100% - 4ch);
@@ -1576,9 +1360,7 @@
     color: var(--w-brand);
   }
 
-  /* Monaco decorations: the block being typed, the blocks already typed, a setting's change, a picked resource. */
-  .monaco-editor .ws-editor-writing,
-  .monaco-editor .ws-editor-written,
+  /* Monaco decorations: a setting's change, a picked resource. */
   .monaco-editor .ws-editor-flash-gutter,
   .monaco-editor .ws-editor-picked-gutter {
     left: 3px !important;
@@ -1586,15 +1368,6 @@
     border-radius: var(--w-radius-chip);
     background: var(--w-brand);
     transition: opacity 600ms var(--w-ease);
-  }
-
-  .monaco-editor .ws-editor-written {
-    opacity: 0.35;
-  }
-
-  .ws-editor-marks-fading .ws-editor-writing,
-  .ws-editor-marks-fading .ws-editor-written {
-    opacity: 0 !important;
   }
 
   .monaco-editor .ws-editor-flash {
@@ -1605,8 +1378,7 @@
     animation: ws-fade-out 1.8s ease-in both;
   }
 
-  /* The picked resource's key, and the key being written in the reveal, carry the finding's accent; the rest of a
-   * picked block a quieter one. */
+  /* The picked resource's key carries the finding's accent; the rest of its block a quieter one. */
   .monaco-editor .ws-editor-key {
     background: var(--ws-accent);
   }
@@ -1713,11 +1485,6 @@
     display: contents;
   }
 
-  /* After the reveal the bar arrives a beat after the review starts to rise. */
-  .ws-bar-slot[data-arrived] .w-bar {
-    animation: w-bar-in 320ms 180ms var(--w-ease) both;
-  }
-
   /* ── Narrow screens: one column that scrolls ─────────────────────────────────────────────────── */
 
   /* The same width as the frame's: the workspace stacks and scrolls like a page. */
@@ -1740,15 +1507,32 @@
       overflow-wrap: anywhere;
     }
 
-    /* The phone's reveal card names the finding itself. */
+    /* The finding on two lines, in the room the scan's status had: what was found, then why. */
+    .ws-status,
     .ws-finding {
+      min-height: 44px;
+    }
+
+    .ws-finding {
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: stretch;
+      justify-content: flex-end;
+    }
+
+    .ws-finding .ws-finding-leader {
       display: none;
     }
 
-    /* Review's heading is taller than the reveal's, so the analysis would slide down while it fades: it goes at once,
-     * and the picture fades in where it was. */
-    .ws-scan[data-leaving] {
-      display: none;
+    .ws-finding .ws-evidence {
+      font-size: 13px;
+    }
+
+    .ws-finding .ws-evidence-says:last-child {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .ws-head-side {
@@ -1769,8 +1553,7 @@
       flex: 1 1 auto;
     }
 
-    .ws-left,
-    .ws-scan {
+    .ws-left {
       flex: none;
     }
 
@@ -1788,42 +1571,23 @@
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
-    /* While it reads, the tree has most of the screen; the file under it is one row until something is found. */
-    .ws[data-phase='scan'] .ws-tree-body {
+    .ws-tree-body {
       flex: none;
-      height: clamp(240px, calc(100dvh - var(--w-header-h) - 314px), 560px);
+      height: clamp(160px, calc(100dvh - var(--w-header-h) - 640px), 360px);
     }
 
-    /* In the reveal the same tree makes room for what a finding became: less of it shows. */
-    .ws-phone-finding .ws-tree-body {
-      flex: none;
-      height: 280px;
+    /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
+    .ws[data-arrived] :is(.ws-head .ws-summary, .ws-head .ws-receipt, .ws-switch) {
+      animation: ws-fade-in 420ms var(--w-ease) backwards;
     }
 
-    .ws-phone-finding .ws-tree-window::after {
-      content: '';
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      left: 0;
-      height: 32px;
-      background: linear-gradient(transparent, var(--ws-code-bg));
-      pointer-events: none;
-    }
-
-    .ws-tree-row,
-    .ws-tree-excerpt {
-      padding-right: 12px;
-      padding-left: calc(12px + var(--ws-depth, 0) * 16px);
+    .ws-tree-row {
+      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px);
     }
 
     .ws-tree-excerpt {
-      padding-left: calc(12px + var(--ws-depth, 0) * 16px + 21px);
+      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px + 21px);
       font-size: 12px;
-    }
-
-    .ws-tree-head {
-      padding: 0 12px 0 16px;
     }
   }
 
@@ -1833,149 +1597,6 @@
       --stp-tab-padding-x: 3px;
       --stp-tab-gap: 4px;
     }
-
-    /* Until something is found, the file is one row that says it is waiting. */
-    .ws-editor[data-collapsed] {
-      height: auto;
-    }
-
-    .ws-editor[data-collapsed] .ws-editor-head {
-      height: auto;
-      min-height: 48px;
-      padding-top: 8px;
-      padding-bottom: 8px;
-      border-bottom: 0;
-    }
-
-    /* The estimate's label sits over its amount rather than squeezing the filename. */
-    .ws-editor[data-collapsed] .ws-editor-estimate {
-      display: grid;
-      justify-items: end;
-      gap: 0;
-      line-height: 20px;
-    }
-
-    .ws-editor[data-collapsed] .ws-editor-estimate-label {
-      line-height: 16px;
-    }
-
-    .ws-editor[data-collapsed] .ws-editor-status {
-      display: none;
-    }
-
-    .ws-editor[data-collapsed] .ws-editor-body {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      opacity: 0;
-      pointer-events: none;
-    }
-  }
-
-  /* The phone's reveal: the finding, its lines and the YAML they became, in one card. */
-  .ws-phone-finding {
-    display: grid;
-    gap: 12px;
-  }
-
-  /* Only what is new with each finding fades in: the tree under it stays. */
-  .ws-phone-finding-text {
-    display: grid;
-    gap: 6px;
-    animation: ws-fade-in 220ms var(--w-ease) both;
-  }
-
-  .ws-phone-finding-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    font-size: 15px;
-    line-height: 20px;
-  }
-
-  .ws-phone-finding-head strong {
-    color: var(--w-text-strong);
-    font-weight: 600;
-  }
-
-  .ws-phone-finding-why {
-    display: flex;
-    min-width: 0;
-    margin: -4px 0 0;
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .ws-phone-finding-why .ws-evidence {
-    flex-wrap: wrap;
-    white-space: normal;
-  }
-
-  /* The resource's own price under the YAML it was written for; its line is kept, so nothing moves when it shows. */
-  .ws-phone-finding-price {
-    margin: -2px 0 0;
-    color: var(--w-text);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    line-height: 18px;
-    opacity: 0;
-    transition: opacity 240ms var(--w-ease);
-  }
-
-  .ws-phone-finding-price[data-shown] {
-    opacity: 1;
-  }
-
-  .ws-excerpt {
-    padding: 6px 0;
-    overflow: hidden;
-    border-radius: var(--w-radius-small);
-    background: var(--ws-code-bg);
-    font-family: var(--w-mono);
-    font-size: 12px;
-    line-height: 20px;
-  }
-
-  .ws-excerpt-row {
-    display: flex;
-    min-width: 0;
-    padding: 0 12px 0 0;
-    color: var(--w-muted);
-    white-space: pre;
-  }
-
-  .ws-excerpt-row[data-focus] {
-    background: color-mix(in srgb, var(--w-brand) 13%, transparent);
-    box-shadow: inset 2px 0 0 var(--w-brand);
-    color: var(--w-text);
-  }
-
-  .ws-excerpt[data-kind='yaml'] .ws-excerpt-row {
-    padding-left: 12px;
-    color: var(--ws-code-key);
-  }
-
-  .ws-excerpt-number {
-    flex: none;
-    width: 36px;
-    padding-right: 10px;
-    color: var(--ws-code-line-number);
-    text-align: right;
-  }
-
-  .ws-excerpt-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .ws-editor-wait {
-    display: inline-flex;
-    align-items: center;
-    color: var(--w-muted);
-    font-size: 13px;
   }
 
   /* Phones: labels above their controls, one line of status. */
@@ -2006,11 +1627,6 @@
 
     .ws-save-note {
       display: block;
-    }
-
-    /* The tree starts where the scan's did. */
-    .ws-phone-finding {
-      margin-top: -7px;
     }
 
     /* One row: the amount with its words wrapped beside it, and the button. */
@@ -2047,7 +1663,7 @@
     }
   }
 
-  /* Reduced motion: no beam, no typing (handled in the component), nothing slides; final states at once. */
+  /* Reduced motion: no beam, nothing slides; final states at once. */
   @media (prefers-reduced-motion: reduce) {
     .ws *,
     .ws::before,
@@ -2069,23 +1685,18 @@
   }
 }
 
+@keyframes ws-ghost {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes ws-fade-out {
   to {
     opacity: 0;
-  }
-}
-
-@keyframes ws-rise {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-
-@keyframes ws-rise-small {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
   }
 }
 
@@ -2121,21 +1732,6 @@
   100% {
     opacity: 0;
     transform: translateY(calc(8px + var(--ws-sweep-h, 240px)));
-  }
-}
-
-@keyframes ws-bar-up {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes ws-ghost {
-  from {
-    opacity: 0.4;
-  }
-  to {
-    opacity: 1;
   }
 }
 

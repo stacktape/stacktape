@@ -125,6 +125,8 @@ export type WizardState = {
   draft?: {
     services: WizardService[];
     resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+    /** What those cost. It follows a moment later, and not at all without an estimate. */
+    price?: PriceEstimate;
   };
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';

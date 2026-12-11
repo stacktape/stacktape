@@ -60,7 +60,10 @@ a small picture on hover, `framePadding` lowers the room left around the picture
 lets a picture of a few resources grow past 1.15 to fill a large frame. Keyboard focus dims what a node does not connect
 to; a click that focuses it does not. A host's plain names (`resourceTitles`) count when the picture is fitted to its
 frame, so a long name at the edge is never cut. `scrollGesture="page"` is for a picture inside a page that scrolls: a
-plain wheel and an up-or-down swipe go to the page, and Ctrl or Cmd with the wheel zooms.
+plain wheel and an up-or-down swipe go to the page, and Ctrl or Cmd with the wheel zooms. `selectionMark="tile"` draws
+the mark around a selected or pointed-at node along its tile's edge; by default it reaches past it, as in Console. A
+host that finds its resources one at a time (the wizard's scan) passes `resourceProgress` with `hidden` for those still
+to come: the layout is final from the start, and each node fades in at its place with its connectors.
 
 A host whose frame is small for what it shows (the init wizard's review) can pass `minLabelSize`: when the picture is
 fitted below that size, names, type lines and chips are set larger and the layout is run again with room for them

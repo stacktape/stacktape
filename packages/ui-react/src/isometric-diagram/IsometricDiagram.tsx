@@ -218,6 +218,7 @@ export function IsometricDiagram({
   onSelectResource,
   selectedResource,
   resourceProgress,
+  selectionMark,
   hint,
   minLabelSize,
   resourceTooltip,
@@ -398,6 +399,7 @@ export function IsometricDiagram({
       onSelectResource={onSelectResource}
       selectedResource={selectedResource}
       resourceProgress={resourceProgress}
+      selectionMark={selectionMark}
       hint={hint}
       labelScale={scale}
       onFitScale={minLabelSize === undefined ? undefined : onFitScale}

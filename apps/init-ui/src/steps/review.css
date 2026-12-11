@@ -44,7 +44,7 @@
     flex: 0 1 auto;
     min-height: 0;
     padding-left: var(--rv-scrollbar);
-    overflow-y: auto;
+    overflow: hidden auto;
     overflow-anchor: none;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
@@ -66,6 +66,13 @@
     background-clip: content-box;
   }
 
+  /* What a line opens to keeps clear of its edges by itself. With the slack it has elsewhere, the list would be 4px
+     wider and taller than its panel and scroll both ways with nothing more to show. */
+  .rv-lines .w-expand-inner {
+    margin: 0;
+    padding: 0;
+  }
+
   .rv-items {
     margin: 0;
     padding: 0;
@@ -80,6 +87,78 @@
   .rv-lines,
   .rv-diagram-canvas {
     transition: opacity 200ms var(--w-ease);
+  }
+
+  /* ── The analysis: the same list, over the files being read ──────────────────────────────────── */
+
+  .rv-bill[data-scan] {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .rv-bill[data-scan='running'] {
+    flex: 1;
+  }
+
+  /* A resource found makes its own room, so the files under it slide down. */
+  .rv-bill[data-scan] .rv-item {
+    animation: rv-found 320ms var(--w-ease) backwards;
+  }
+
+  .rv-bill[data-scan] .rv-row-toggle:disabled {
+    cursor: default;
+  }
+
+  .rv-bill[data-scan='running'] .rv-row-chevron {
+    opacity: 0;
+  }
+
+  /* Beside the picture, the scrollbar's room is plain padding, so the mark below is as wide as the one in the tree. */
+  @media (min-width: 1021px) {
+    .rv-bill[data-scan='running'] .rv-lines {
+      padding-right: var(--rv-scrollbar);
+      scrollbar-gutter: auto;
+    }
+
+    .rv-bill[data-scan='running'] .rv-lines::-webkit-scrollbar {
+      width: 0;
+    }
+  }
+
+  /* The one being told, with the mark its file has in the tree. */
+  .rv-bill[data-scan='running'] .rv-item > .rv-row[data-hovered] {
+    --rv-told: color-mix(in srgb, var(--rv-fill), var(--w-brand) 15%);
+
+    background: var(--rv-told);
+    box-shadow:
+      calc(-1 * var(--rv-scrollbar)) 0 0 var(--rv-told),
+      var(--rv-scrollbar) 0 0 var(--rv-told);
+  }
+
+  .rv-bill[data-scan='running'] .rv-item:has(> .rv-row[data-hovered])::before {
+    opacity: 1;
+  }
+
+  .rv-files {
+    display: flex;
+    flex: 1 0 180px;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .rv-bill[data-scan='leaving'] .rv-files {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    pointer-events: none;
+    animation: ws-fade-out 240ms var(--w-ease) forwards;
+  }
+
+  /* What was not on screen during the analysis comes in as the files go. */
+  .rv-bill[data-scan='leaving'] :is(.rv-place > *, .rv-item:has(> .rv-row--plain), .rv-choices > *, .rv-total) {
+    animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
 
   /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
@@ -105,6 +184,13 @@
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
+  }
+
+  .rv-place-found {
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: right;
   }
 
   .rv-place-control {
@@ -205,7 +291,7 @@
     z-index: 1;
   }
 
-  .rv-row:has(.rv-row-toggle:hover),
+  .rv-row:has(.rv-row-toggle:enabled:hover),
   .rv-item:not([data-open]) > .rv-row[data-hovered] {
     background: color-mix(in srgb, var(--rv-fill), white 4%);
   }
@@ -1120,6 +1206,25 @@
     line-height: 19px;
     pointer-events: none;
     transform: translateX(-50%);
+  }
+
+  .rv-diagram-empty {
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
+  @keyframes rv-found {
+    from {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+    }
+
+    to {
+      max-height: 72px;
+      overflow: hidden;
+    }
   }
 
   @keyframes rv-marked {

@@ -8,6 +8,24 @@ const analyzeAndReview = async (page: Page) => {
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
 };
 
+/** Review opens on the picture; the file is a tab away. */
+const showFile = async (page: Page) => {
+  await page.getByRole('tab', { name: 'stacktape.yml' }).click();
+  await expect(page.locator('#config-file .monaco-editor .view-line').first()).toBeVisible({ timeout: 15_000 });
+};
+
+const showDiagram = (page: Page) => page.getByRole('tab', { name: 'Diagram' }).click();
+
+/** What gets created: a line per resource, which opens in place to its settings. */
+const resourceList = (page: Page) => page.getByRole('list', { name: 'Resources' });
+
+const resourceLine = (page: Page, name: string) =>
+  resourceList(page)
+    .locator('.rv-item')
+    .filter({ has: page.locator('.rv-row-name strong', { hasText: name }) });
+
+const lineToggle = (page: Page, name: string) => resourceLine(page, name).locator('.rv-row-toggle');
+
 /** The faint notes after each resource's key line in the configuration file. */
 const labels = (page: Page) => page.locator('#config-file .ws-editor-label');
 
@@ -96,23 +114,20 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible();
   await expect(page.getByText('A Next.js app, using a Postgres database.')).toBeVisible();
-  // Each resource's key line in stacktape.yml ends in a faint note: what it is and what it costs.
-  await expect(labels(page).filter({ hasText: 'Postgres database' })).toContainText(/\$\d+\/mo/);
-
-  // Nothing picked, the panel beside the picture is the monthly estimate and a row per resource with its size and price.
-  const overview = page.getByRole('complementary', { name: 'Overview' });
-  await expect(overview.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
-  const databaseRow = overview
-    .getByRole('list', { name: 'Resources' })
-    .getByRole('button', { name: /Postgres database/ });
+  // Beside the picture is the bill: a line per resource with its size and price, down to the total.
+  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
+  const database = resourceLine(page, 'Postgres database');
   // What the money buys, and that the database has a public address: the word the picture's mark uses.
-  await expect(databaseRow).toContainText('t4g.small · 20 GB · public');
-  await expect(databaseRow).toContainText(/\$\d+\/mo/);
-  // A row opens that resource's settings: real AWS sizes, each with its own monthly price, AWS's names beside ours.
-  await databaseRow.click();
-  const database = page.getByRole('complementary', { name: 'Postgres database settings' });
+  await expect(database).toContainText('t4g.small · 20 GB · public');
+  await expect(database).toContainText(/\$\d+\s*\/mo/);
+  // Each resource's key line in stacktape.yml ends in a faint note: what it is and what it costs.
+  await showFile(page);
+  await expect(labels(page).filter({ hasText: 'Postgres database' })).toContainText(/\$\d+\/mo/);
+  // A line opens in place to that resource's settings: real AWS sizes, each with its own monthly price, AWS's names
+  // beside ours.
+  await lineToggle(page, 'Postgres database').click();
   await expect(database).toContainText('Multi-AZ');
-  // What the price is made of is one help mark away, not a list in the panel.
+  // What the price is made of is one help mark away, not a list on the page.
   await expect(database).not.toContainText('Instance db.t4g.small');
   await database.getByRole('button', { name: 'About this estimate' }).hover();
   await expect(page.locator('.rv-breakdown')).toContainText('Instance db.t4g.small');
@@ -126,10 +141,12 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   // Each other option says what it adds; going private adds the access server to the picture.
   await expect(database.getByRole('tab', { name: /Private network/ })).toContainText(/\+\$\d/);
   await database.getByRole('tab', { name: /Private network/ }).click();
+  await showDiagram(page);
   await expect(page.locator('[data-iso-kind="node"][data-iso-id="databaseBastion"]')).toBeVisible();
+  await showFile(page);
   // The size picked before going private stays.
   await expect(page.locator('.monaco-editor .view-line', { hasText: 'instanceSize: db.t4g.medium' })).toBeVisible();
-  await database.getByRole('button', { name: 'All resources' }).click();
+  await lineToggle(page, 'Postgres database').click();
   // Secrets and migrations wait for the Deploy step, where they can be resolved.
   await expect(page.getByText('secrets your app reads')).toHaveCount(0);
 
@@ -256,7 +273,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   );
 });
 
-test('Review lists resources in one order, adds its rows up to the total, and a resource panel hands the keyboard back', async ({
+test('Review lists resources dearest first, adds its lines up to the total, and a line opened keeps the keyboard', async ({
   page,
   startWizard
 }) => {
@@ -264,9 +281,10 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await page.goto(wizard.url);
   await analyzeAndReview(page);
 
-  // What people open first, then where the data lives; never by price.
-  const rows = page.getByRole('list', { name: 'Resources' });
-  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
+  // As first priced: a setting changed later moves no line.
+  const rows = resourceList(page);
+  const names = rows.locator('.rv-row-toggle strong');
+  await expect(names).toHaveText(['Postgres database', 'Next.js site']);
   // The estimate is what the rows add up to, the stored secrets among them.
   await expect(rows).toContainText(/\d+ secrets?/);
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
@@ -276,29 +294,36 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
     new RegExp(`\\$${sum}\\s*/mo`)
   );
 
-  // The wheel over the picture scrolls the page it is on, not the picture.
-  const pane = page.locator('.ws-left');
-  await page.locator('.rv-diagram-canvas').hover();
-  await page.mouse.wheel(0, 240);
-  await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-
-  // Opened from the keyboard, a resource's panel has the keyboard at its way back.
-  const databaseRow = rows.getByRole('button', { name: /Postgres database/ });
-  await databaseRow.focus();
+  // Opened from the keyboard, a line has its settings under it.
+  const database = resourceLine(page, 'Postgres database');
+  const toggle = lineToggle(page, 'Postgres database');
+  await toggle.focus();
   await page.keyboard.press('Enter');
-  const database = page.getByRole('complementary', { name: 'Postgres database settings' });
-  await expect(database.getByRole('button', { name: 'All resources' })).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   // The file says `deletionProtection: production`, and so does the control.
   await expect(database.getByRole('tablist', { name: 'Block deleting' }).locator('[aria-selected="true"]')).toHaveText(
     /Production/
   );
+  // A change of price moves no line.
   await database.locator('label.stp-ui-radio', { hasText: 'db.t4g.micro' }).click();
-  await expect(page.locator('.monaco-editor .view-line', { hasText: 'instanceSize: db.t4g.micro' })).toBeVisible();
-  // Escape goes back, to the row the panel was opened from; a cheaper database has not moved it.
+  await expect.poll(() => configYaml(page)).toContain('instanceSize: db.t4g.micro');
+  await expect(names).toHaveText(['Postgres database', 'Next.js site']);
+  // Escape closes the line, with the keyboard on it.
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
-  await expect(rows.getByRole('button', { name: /Postgres database/ })).toBeFocused();
-  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+
+  // The list scrolls when it is longer than its panel, and never sideways.
+  const list = page.locator('.rv-lines');
+  const slack = () =>
+    list.evaluate((element) => ({
+      across: element.scrollWidth - element.clientWidth,
+      down: element.scrollHeight - element.clientHeight
+    }));
+  await expect.poll(slack).toEqual({ across: 0, down: 0 });
+  await toggle.click();
+  await expect.poll(async () => (await slack()).down).toBeGreaterThan(0);
+  expect((await slack()).across).toBe(0);
 });
 
 test('stacktape.yml is editable with schema help, settings write into hand edits, and reset brings the generated file back', async ({
@@ -308,6 +333,7 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
+  await showFile(page);
   // No instructions over the code: the status line says the file is valid and how to get help.
   await expect(editorStatus(page)).toContainText('Valid');
   await expect(editorStatus(page)).toContainText('Hover a key for docs');
@@ -335,11 +361,8 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await editorStatus(page).getByRole('button', { name: 'Hide changes' }).click();
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
   // A setting changed now is written into the edited text, which keeps the hand edit.
-  await page
-    .getByRole('complementary', { name: 'Overview' })
-    .getByRole('button', { name: /Postgres database/ })
-    .click();
-  const database = page.getByRole('complementary', { name: 'Postgres database settings' });
+  await lineToggle(page, 'Postgres database').click();
+  const database = resourceLine(page, 'Postgres database');
   await database.getByRole('switch', { name: 'Standby copy' }).click();
   await expect(page.locator('.monaco-editor .view-line', { hasText: 'multiAz: true' })).toBeVisible();
   await expect(editorStatus(page)).toContainText('Discard edits');
@@ -368,6 +391,7 @@ test('a hand edit takes nothing away from Deploy: the region and the migration a
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
+  await showFile(page);
   await page.locator('#config-file .monaco-editor').first().locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('\n# tuned by hand\n');
@@ -400,6 +424,7 @@ test('a file with a problem cannot be deployed: the panel names the line, and fi
   const continueButton = page.getByRole('button', { name: 'Save and continue' });
   await expect(continueButton).toBeEnabled();
 
+  await showFile(page);
   const editor = page.locator('#config-file .monaco-editor').first();
   await editor.locator('.view-line', { hasText: 'instanceSize' }).first().click();
   await page.keyboard.press('End');
@@ -408,7 +433,8 @@ test('a file with a problem cannot be deployed: the panel names the line, and fi
   await expect(editorStatus(page)).toContainText("instanceSizee isn't a valid property here", { timeout: 20_000 });
   await expect(continueButton).toBeDisabled();
   // The picture and the price are those of the last file that worked, and say so.
-  await expect(page.locator('.ws-review[data-outdated]')).toContainText('Showing last valid');
+  await showDiagram(page);
+  await expect(page.locator('.rv-diagram[data-outdated]')).toContainText('Showing last valid');
   // No file, no template.
   await page.getByRole('tab', { name: 'CloudFormation' }).click();
   await expect(page.locator('#config-file')).toContainText('Fix the file to see the template');
@@ -427,6 +453,7 @@ test('the keyboard can leave the editor, and a half-width window gives it room',
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
+  await showFile(page);
   const editor = page.locator('#config-file .monaco-editor').first();
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
@@ -465,11 +492,11 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await expect(page.locator('#config-file .ws-cf-section')).toContainText('Postgres database');
   await expect(page.locator('#config-file .ws-cf-body .view-lines')).toContainText('AWS::RDS::DBParameterGroup');
   await expect(editorStatus(page)).toContainText('compiled locally without AWS');
-  // A resource picked on the diagram is the one the template shows.
+  // A resource picked on the list is the one the template shows.
   await group.click();
   await page.getByRole('option', { name: /Whole template/ }).click();
   await expect(group).toContainText('All');
-  await page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]').click();
+  await lineToggle(page, 'Postgres database').click();
   await expect(group).toContainText('mainDatabase');
 
   // TypeScript, checked against the stacktape package's own types.
@@ -488,14 +515,14 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
 
   // An edit is TypeScript from then on, and the file is saved exactly as typed.
   await page.mouse.move(0, 0);
-  const protection = editor.locator('.view-line', { hasText: 'deletionProtection' }).first();
+  const size = editor.locator('.view-line', { hasText: 'instanceSize' }).first();
   // The first click can land while the picked resource's block is still scrolling into view.
-  await protection.click();
+  await size.click();
   await page.waitForTimeout(300);
-  await protection.click();
+  await size.click();
   await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
-  await page.keyboard.type('deletionProtection: false,');
+  await page.keyboard.type("instanceSize: 'db.t4g.micro',");
   await expect(editorStatus(page)).toContainText('Discard edits');
   await expect(page.getByText('Saves stacktape.ts')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save and continue' })).toBeEnabled({ timeout: 10_000 });
@@ -537,7 +564,7 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   expect(choice).toEqual({ agentId: 'codex', modelId: 'gpt-6.2-sol' });
 });
 
-test('the analysis draws the project as a file tree, then ties each resource to the line that called for it, once', async ({
+test('the analysis fills Review while it reads the files, then ties each resource to the line that called for it, once', async ({
   page,
   startWizard
 }) => {
@@ -557,58 +584,47 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
   await expect(tree.locator('[data-kind="directory"][aria-expanded="false"]').first()).toContainText(/\d+ files?$/);
   await expect(tree).not.toContainText('POSTGRES_URL');
-  // The file already has its first lines, and what the scan is sure of while the agent reads on.
-  await expect(page.getByRole('list', { name: 'Resources found' })).toContainText('Postgres database');
-  await expect(page.getByText('Claude Code is checking the rest of your app')).toBeVisible();
-  await expect(page.locator('.ws-editor .view-lines')).toContainText('projectName: saas-starter');
+  // What the scan is sure of is on the bill and in the picture, where Review will have it; there is no file yet.
+  const line = resourceLine(page, 'Postgres database');
+  const node = page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]');
+  await expect(line).toContainText(/\$\d+\s*\/mo/);
+  await expect(node).toBeVisible();
+  await expect(lineToggle(page, 'Postgres database')).toBeDisabled();
+  await expect(page.getByRole('tab')).toHaveText(['Diagram']);
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeDisabled();
+  const places = async () => ({
+    line: await line.locator('.rv-row').boundingBox(),
+    node: await node.locator('[data-iso-kind="config-name"]').boundingBox(),
+    panel: await page.locator('#config-file').boundingBox()
+  });
+  const during = await places();
 
-  // The result is told one resource at a time: the finding across both panes, the line, the block level with it.
+  // The result is told one resource at a time: the finding across both panes, its file and its line of the bill.
   wizard.release('scan');
   const finding = page.locator('.ws-finding');
   await expect(finding).toContainText('Postgres database', { timeout: 15_000 });
   // It says what the line shows, in plain words, and where.
   await expect(finding).toContainText('Postgres driver in package.json:29');
-  // Its own price is said apart from the file's estimate, which takes it in when the block is written.
-  // It shows for well under a second, between the block's last line and the next step, so the check looks often.
-  await expect
-    .poll(
-      async () =>
-        (await finding.locator('.ws-finding-price[data-shown]').count()) === 0
-          ? ''
-          : await finding.locator('.ws-finding-price[data-shown]').first().textContent(),
-      { timeout: 8_000, intervals: [50] }
-    )
-    .toMatch(/^\$\d+\/mo for this database$/);
-  await expect(page.locator('.ws-editor-estimate')).toContainText('Estimate so far');
+  await expect(line.locator('.rv-row')).toHaveAttribute('data-hovered', 'true');
   // The file it came from is lit in the tree with the line right under it, and says what it became so far.
   const lit = tree.locator('.ws-tree-row[data-focus]');
   await expect(lit).toHaveAttribute('data-path', 'package.json');
   await expect(lit).toContainText('Postgres database');
   await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('"postgres": "^3.4.5"');
-  // The cited line and the first line of the block written for it sit at the same height.
-  await expect
-    .poll(
-      async () =>
-        page.evaluate(() => {
-          const line = document.querySelector('.ws-tree-excerpt-row[data-focus]')?.getBoundingClientRect().top;
-          const block = [...document.querySelectorAll('.ws-editor .view-line')].find((node) =>
-            node.textContent?.includes('mainDatabase:')
-          );
-          return line === undefined || block === undefined ? 999 : Math.abs(block.getBoundingClientRect().top - line);
-        }),
-      { timeout: 5_000, intervals: [50] }
-    )
-    .toBeLessThan(3);
-
-  // Then Review, without a skip: the diagram and an editable file.
+  // Then Review, without a skip.
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Skip/ })).toHaveCount(0);
 
-  // Clicking a resource in the picture opens its settings beside it; its key in the file carries the same accent and
-  // comes into view.
-  await page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]').click();
-  await expect(page.getByRole('complementary', { name: 'Postgres database settings' })).toBeVisible();
+  await expect(page.locator('.ws-tree-window')).toHaveCount(0);
+  // What the analysis put on the page is where it was.
+  expect(await places()).toEqual(during);
+  await expect(page.getByRole('tab')).toHaveText(['Diagram', 'stacktape.yml', 'CloudFormation']);
+
+  // Clicking a resource in the picture opens its line; its key in the file carries the same accent.
+  await node.click();
+  await expect(lineToggle(page, 'Postgres database')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.stp-diagram__tooltip')).toHaveCount(0);
+  await showFile(page);
   await expect(page.locator('.monaco-editor .ws-editor-key')).toHaveCount(1);
   await expect(page.locator('.monaco-editor .view-line', { hasText: 'mainDatabase:' })).toBeInViewport();
 
@@ -618,7 +634,7 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(page.locator('.ws-tree-window')).toHaveCount(0);
 });
 
-test('on a phone the scan is the tree, and each finding shows its file, its line and the YAML it became', async ({
+test('on a phone the scan is the picture, the bill and the tree, and each finding shows its file and its line', async ({
   page,
   startWizard
 }) => {
@@ -628,31 +644,28 @@ test('on a phone the scan is the tree, and each finding shows its file, its line
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
   const tree = page.getByRole('tree', { name: 'Project files' });
-  await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env');
+  await expect(tree.locator('[data-mark="reading"]')).toContainText('.env');
   await expect(page.getByText('4 found so far')).toBeVisible();
 
   wizard.release('scan');
-  const finding = page.locator('.ws-phone-finding');
-  await expect(finding.locator('.ws-phone-finding-head')).toContainText('Postgres database', { timeout: 15_000 });
+  const finding = page.locator('.ws-finding');
+  await expect(finding).toContainText('Postgres database', { timeout: 15_000 });
   await expect(finding).toContainText('Postgres container in compose.yml:4');
-  await expect(finding.locator('.ws-tree-row[data-focus]')).toHaveAttribute('data-path', 'compose.yml');
-  await expect(finding.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('image: postgres:18');
-  await expect(finding.locator('.ws-excerpt[data-kind="yaml"]')).toContainText('mainDatabase:');
+  await expect(tree.locator('.ws-tree-row[data-focus]')).toHaveAttribute('data-path', 'compose.yml');
+  await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('image: postgres:18');
   // Nothing is wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: /^Skip/ }).click();
   await expect(page.getByRole('heading', { name: 'full-stack-fastapi on AWS' })).toBeVisible({ timeout: 15_000 });
 
-  // Review's settings sit under the picture: a row opens a resource's settings at their top, and the way back is there.
-  await page
-    .getByRole('list', { name: 'Resources' })
-    .getByRole('button', { name: /Postgres database/ })
-    .click();
-  const back = page.getByRole('button', { name: 'All resources' });
-  await expect(back).toBeInViewport();
-  await back.click();
-  await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
+  // Review's lines sit under the picture: one opens in place, and closes from its own head.
+  const toggle = lineToggle(page, 'Postgres database');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toBeInViewport();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -660,7 +673,7 @@ test('skipping the reveal at once leaves the generated file exactly as it is, no
   page,
   startWizard
 }) => {
-  // The price and other state arrive while the reveal plays; neither they nor a skip may leave anything in the file.
+  // The price and other state arrive while the reveal plays; neither they nor a skip may count as an edit of the file.
   const wizard = await startWizard({
     project: 'saas-starter',
     projectName: 'a-very-long-project-name-for-the-acme-corporation-billing-service',
@@ -668,11 +681,11 @@ test('skipping the reveal at once leaves the generated file exactly as it is, no
   });
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  // The scan has written the file's first lines into the editor before anything is found.
-  await expect(page.locator('.ws-editor .view-lines')).toContainText('projectName:');
+  await expect(page.locator('.ws-tree-row').first()).toBeVisible();
   wizard.release('scan');
   await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
+  await showFile(page);
   await expect(page.locator('.ws-editor .view-line').first()).toContainText('projectName:');
   await expect(page.locator('.ws-badge', { hasText: 'Edited' })).toHaveCount(0);
   await expect(page.getByText('Paused while you edit stacktape.yml by hand.')).toHaveCount(0);
@@ -1090,10 +1103,10 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   const wizard = await startWizard({ project: 'full-stack-fastapi', account: 'signed-out' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
-  const choice = page.getByRole('tablist', { name: 'Sleep when unused' });
+  const choice = page.locator('.rv-choice').filter({ hasText: 'Sleep when unused' });
   const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
-  await expect(choice.locator('[aria-selected="true"]')).toHaveText('Off');
-  await expect(choice.getByRole('tab', { name: /^On/ })).toContainText(/\$\d+\/mo asleep/);
+  await expect(choice.getByRole('radio', { name: 'Off' })).toBeChecked();
+  await expect(choice.locator('label', { hasText: /^On/ })).toContainText(/\$\d+\/mo asleep/);
   expect(await configYaml(page)).not.toContain('sleep');
   await expect(cost).not.toContainText('asleep');
   const awake = /\$\d+/.exec(await cost.innerText())![0];
@@ -1104,7 +1117,7 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
   await page.mouse.move(0, 0);
 
-  await choice.getByRole('tab', { name: /^On/ }).click();
+  await choice.locator('label', { hasText: /^On/ }).click();
   await expect(cost).toContainText(/\$\d+\/month asleep/);
   await expect(cost).toContainText(awake);
   expect(await configYaml(page)).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');

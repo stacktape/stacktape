@@ -63,6 +63,7 @@ export function ResourceLine({
   hasNoPrice,
   isOpen,
   isPointedAt,
+  isStatic,
   onToggle,
   onPointAt,
   lineRef,
@@ -74,6 +75,8 @@ export function ResourceLine({
   isOpen: boolean;
   /** The pointer is on its node in the picture. */
   isPointedAt: boolean;
+  /** The analysis is not over: the line says what it found, and has nothing to open yet. */
+  isStatic: boolean;
   onToggle: () => void;
   /** The pointer came on the line, or left it: its node in the picture lights up. */
   onPointAt: (isPointing: boolean) => void;
@@ -105,7 +108,7 @@ export function ResourceLine({
         data-hovered={isPointedAt ? 'true' : undefined}
         data-unknown={isKnown ? undefined : 'true'}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse') onPointAt(true);
+          if (event.pointerType === 'mouse' && !isStatic) onPointAt(true);
         }}
         onPointerLeave={() => onPointAt(false)}
       >
@@ -114,6 +117,7 @@ export function ResourceLine({
           aria-describedby={`${id}-price`}
           aria-expanded={isOpen}
           className="rv-row-toggle"
+          disabled={isStatic}
           onClick={onToggle}
           ref={(element) => lineRef(entry.name, element)}
           type="button"

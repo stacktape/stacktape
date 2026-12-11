@@ -1,9 +1,8 @@
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle } from 'react-icons/bi';
 import type { Session } from '../session';
-import { FileIcon } from '../workspace/FileIcon';
 import type { ResourceStory } from '../workspace/resource-story';
 import { resourceBlocks } from './config-blocks';
 import { CloudFormationView, TemplateGroupSelect, type TemplateStatus, useCloudFormation } from './CloudFormationView';
@@ -45,14 +44,14 @@ export function EditedDot({ isBroken }: { isBroken: boolean }) {
 }
 
 /**
- * The configuration panel of Analyze and Review: the file, its CloudFormation template, and a status line. On Review
- * its tabs also have the picture of the setup, which the page draws over the panel under its head.
+ * The configuration panel of Analyze and Review: the picture of the setup (which the page draws over the panel, under
+ * its head), the file, its CloudFormation template, and a status line.
  *
- * While the analysis runs the file is written into it and nothing can be changed. On Review it is the file in the
- * format picked here (YAML or TypeScript), editable with that language's own help, each resource's key line ending in
- * a faint name and price; and, in a second tab, the template it compiles to, one resource's part at a time if picked
- * in the head. The status line under it says whether the file is valid, how to reach suggestions and docs, and whether
- * the text is the user's own; the panel has no instructions above the code.
+ * While the analysis runs there is only the picture. On Review the file is in the format picked here (YAML or
+ * TypeScript), editable with that language's own help, each resource's key line ending in a faint name and price; and,
+ * in a third tab, the template it compiles to, one resource's part at a time if picked in the head. The status line
+ * under it says whether the file is valid, how to reach suggestions and docs, and whether the text is the user's own;
+ * the panel has no instructions above the code.
  */
 export function ConfigPanel({
   phase,
@@ -68,10 +67,7 @@ export function ConfigPanel({
   isDeployed,
   isTouch,
   stories,
-  selected,
-  writingHead,
-  bodyOverlay,
-  onEditorReady
+  selected
 }: {
   phase: Phase;
   session: Session;
@@ -93,11 +89,6 @@ export function ConfigPanel({
   stories: Readonly<Record<string, ResourceStory>>;
   /** The resource picked on the diagram. */
   selected: string | undefined;
-  /** The head's right side while the file is written (the estimate so far). */
-  writingHead?: ReactNode;
-  /** Drawn over the editor while the analysis runs (the rows waiting for findings). */
-  bodyOverlay?: ReactNode;
-  onEditorReady: (handle: ConfigEditorHandle) => void;
 }) {
   const isReview = phase === 'review';
   /** The edit next to the generated file, instead of the editor. */
@@ -131,13 +122,6 @@ export function ConfigPanel({
   }, [isReview, blocks, stories]);
   const highlight = selected === undefined ? undefined : blocks[selected];
 
-  const ready = useCallback(
-    (next: ConfigEditorHandle) => {
-      setHandle(next);
-      onEditorReady(next);
-    },
-    [onEditorReady]
-  );
   // A format switch brings a new editor and its own problems.
   useEffect(() => {
     setInEditor([]);
@@ -193,9 +177,8 @@ export function ConfigPanel({
         labels={labels}
         language={language}
         onChange={draft.change}
-        // While the file is being written, half of it is in the editor: what is wrong with that half says nothing.
         {...(isReview ? { onProblems: setInEditor } : {})}
-        onReady={ready}
+        onReady={setHandle}
         problems={draft.problems}
         readOnly={!isReview || isLocked}
         readOnlyMessage={
@@ -206,47 +189,40 @@ export function ConfigPanel({
             : 'You can edit the file once it finishes generating.'
         }
         resourceNames={keyLines}
-        // The reveal lines a block up with its code, which can need the last lines higher than the bottom.
-        scrollBeyondLastLine={phase === 'reveal'}
         value={isReview ? (text ?? '') : undefined}
       />
     );
 
   return (
     <>
-      {(!isReview || !hasOuterTabs) && (
+      {!hasOuterTabs && (
         <header className="ws-editor-head">
-          {isReview ? (
-            <Tabs
-              appearance="underline"
-              ariaLabel="Review views"
-              className="ws-editor-tabs"
-              onValueChange={onViewChange}
-              tabs={[
-                { value: 'diagram' as const, label: 'Diagram' },
-                {
-                  value: 'file' as const,
-                  label: filename,
-                  ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-                },
-                {
-                  value: 'template' as const,
-                  label: 'CloudFormation',
-                  title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
-                }
-              ]}
-              value={view}
-              width="fit"
-            />
-          ) : (
-            <>
-              <span className="ws-editor-file">
-                <FileIcon path={filename} />
-                {filename}
-              </span>
-              <span className="ws-editor-head-end">{writingHead}</span>
-            </>
-          )}
+          <Tabs
+            appearance="underline"
+            ariaLabel="Review views"
+            className="ws-editor-tabs"
+            onValueChange={onViewChange}
+            tabs={[
+              { value: 'diagram' as const, label: 'Diagram' },
+              // There is no file to open while the analysis runs.
+              ...(isReview
+                ? [
+                    {
+                      value: 'file' as const,
+                      label: filename,
+                      ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+                    },
+                    {
+                      value: 'template' as const,
+                      label: 'CloudFormation',
+                      title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
+                    }
+                  ]
+                : [])
+            ]}
+            value={isReview ? view : 'diagram'}
+            width="fit"
+          />
         </header>
       )}
       {isReview && view !== 'diagram' && (
@@ -268,8 +244,7 @@ export function ConfigPanel({
           <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
         </div>
       )}
-      <div className="ws-editor-body" inert={isReview && view === 'diagram'}>
-        {bodyOverlay}
+      <div className="ws-editor-body" inert={!isReview || view === 'diagram'}>
         <div className="ws-editor-pane" hidden={showsTemplate || comparing}>
           <Suspense fallback={<EditorLoading />}>{fileEditor}</Suspense>
         </div>

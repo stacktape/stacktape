@@ -16,7 +16,7 @@ const { flow } = journey('w5-sleep');
 
 flow('Sleep when unused', { project: 'full-stack-fastapi', account: 'signed-out', agents: [] }, async (context) => {
   const { page, start, shoot } = context;
-  const row = page.locator('.rv-setting').filter({ hasText: 'Sleep when unused' });
+  const row = page.locator('.rv-choice').filter({ hasText: 'Sleep when unused' });
   const totals = page.locator('.w-summary-totals');
   await start();
   await toReview(page);
@@ -41,7 +41,7 @@ flow('Sleep when unused', { project: 'full-stack-fastapi', account: 'signed-out'
     note: 'They chose On for “Sleep when unused”.',
     viewportOnly: true,
     reach: async () => {
-      await row.getByRole('tab', { name: /^On/ }).click();
+      await row.locator('label', { hasText: /^On/ }).click();
       await page.locator('.rv-total-asleep').waitFor();
       await row.scrollIntoViewIfNeeded();
     }

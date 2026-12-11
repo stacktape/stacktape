@@ -208,8 +208,8 @@ export type WizardState = {
   /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
   analysisStartedAt?: string;
   /**
-   * What the scan found by itself, while the agent still works on the rest: the resources it would propose now and the
-   * services they run. Absent once the analysis has ended.
+   * What the scan found by itself, while the agent still works on the rest: the resources it would propose now, the
+   * services they run and, a moment later, their price. Absent once the analysis has ended.
    */
   draft?: unknown;
   /** How much infrastructure this configuration is sized for. */

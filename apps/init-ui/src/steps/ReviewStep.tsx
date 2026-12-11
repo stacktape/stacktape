@@ -7,7 +7,17 @@ import {
 import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode
+} from 'react';
 import { BiErrorCircle } from 'react-icons/bi';
 import { InfoTip } from '../components/InfoTip';
 import { Diagram } from '../components/lazy-diagram';
@@ -180,6 +190,9 @@ const useSteadyList = (
  * each option changes the price by, and the total. The list is also where the setup is changed: a resource's line
  * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
  * option. Every setting writes the file, and the picture beside the list follows.
+ *
+ * The analysis fills the same list (`scan`): each resource joins it when it is found, over the files being read. When
+ * the analysis is over the files give way to the rest of the bill, and the lines stay where they are.
  */
 export function ReviewBill({
   state,
@@ -189,6 +202,8 @@ export function ReviewBill({
   busy,
   isLocked,
   isBroken,
+  scan,
+  isFound,
   onSetting,
   onDecision,
   onRegion
@@ -205,11 +220,17 @@ export function ReviewBill({
    * into the file until it works again.
    */
   isBroken: boolean;
+  /** The files being read, while the analysis runs and while they fade out after it. */
+  scan: { status: 'running' | 'leaving'; files: ReactNode } | undefined;
+  /** Whether the analysis has come to this resource. */
+  isFound: (resourceName: string) => boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
 }) {
-  const price = state.composition?.price;
+  const isScanning = scan?.status === 'running';
+  const price =
+    state.composition === undefined || state.phase === 'analysing' ? state.draft?.price : state.composition.price;
   const hasNoPrice = state.composition?.priceUnavailable === true;
   const filename = filenameFor(
     state.configEdit?.typescript === undefined ? 'yaml' : 'typescript',
@@ -228,7 +249,7 @@ export function ReviewBill({
   };
 
   const entries = useEntries(state, resources, stories);
-  const bill = useBill(entries, price);
+  const bill = useBill(entries, price).filter((entry) => isFound(entry.name));
   const estimate = useMemo(
     () =>
       estimateOf(
@@ -403,27 +424,48 @@ export function ReviewBill({
   }, []);
   useSteadyList(focus.selected, list, lines);
 
+  // The files fade out where they are, though the list over them grows at that moment.
+  const files = useRef<HTMLDivElement>(null);
+  const filesTop = useRef(0);
+  useLayoutEffect(() => {
+    if (isScanning && files.current !== null) filesTop.current = files.current.offsetTop;
+  });
+  // The resource being told is in view, however long the list.
+  useEffect(() => {
+    if (!isScanning || focus.hovered === undefined) return;
+    lines.current.get(focus.hovered)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [isScanning, focus.hovered, bill.length]);
+
   return (
-    <div className="ws-panel rv rv-bill" data-outdated={isBroken ? 'true' : undefined}>
-      <div className="rv-place">
-        <span className="rv-place-name">
-          Region
-          <InfoTip about="region">
-            This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
-          </InfoTip>
-        </span>
-        <div className="rv-place-control">
-          <RegionPicker
-            hideLabel
-            isDisabled={lockedReason !== undefined}
-            onChange={onRegion}
-            // A hand-edited file says its own region; the select shows what the file says.
-            value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-            width="100%"
-          />
+    <div className="ws-panel rv rv-bill" data-outdated={isBroken ? 'true' : undefined} data-scan={scan?.status}>
+      {isScanning ? (
+        <div className="rv-place">
+          <span className="rv-place-name">Resources</span>
+          <span className="rv-place-found">
+            {bill.length === 0 ? 'Nothing found yet' : `${bill.length} found so far`}
+          </span>
         </div>
-      </div>
-      {lockedReason !== undefined && (
+      ) : (
+        <div className="rv-place">
+          <span className="rv-place-name">
+            Region
+            <InfoTip about="region">
+              This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
+            </InfoTip>
+          </span>
+          <div className="rv-place-control">
+            <RegionPicker
+              hideLabel
+              isDisabled={lockedReason !== undefined}
+              onChange={onRegion}
+              // A hand-edited file says its own region; the select shows what the file says.
+              value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+              width="100%"
+            />
+          </div>
+        </div>
+      )}
+      {lockedReason !== undefined && !isScanning && (
         <output className="rv-locked">
           <BiErrorCircle aria-hidden size={15} />
           {lockedReason}
@@ -437,6 +479,7 @@ export function ReviewBill({
               hasNoPrice={hasNoPrice}
               isOpen={entry.name === focus.selected}
               isPointedAt={entry.name === focus.hovered}
+              isStatic={isScanning}
               key={entry.name}
               lineRef={lineRef}
               onPointAt={(isPointing) => focus.hover(isPointing ? entry.name : undefined)}
@@ -477,44 +520,55 @@ export function ReviewBill({
               />
             </ResourceLine>
           ))}
-          <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+          {!isScanning && (
+            <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+          )}
         </ul>
-        <ChoicesSection
-          choices={choices}
-          onCheck={showFirstToCheck}
-          toCheck={choices.filter((choice) => choice.isFlagged).length}
-        />
-        <TotalLine
-          entries={entries}
-          estimate={estimate}
-          hasNoPrice={hasNoPrice}
-          isSleeping={fileSleepOf(state) !== undefined}
-          notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-          price={price}
-        />
+        {!isScanning && (
+          <>
+            <ChoicesSection
+              choices={choices}
+              onCheck={showFirstToCheck}
+              toCheck={choices.filter((choice) => choice.isFlagged).length}
+            />
+            <TotalLine
+              entries={entries}
+              estimate={estimate}
+              hasNoPrice={hasNoPrice}
+              isSleeping={fileSleepOf(state) !== undefined}
+              notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
+              price={price}
+            />
+          </>
+        )}
       </div>
+      {scan !== undefined && (
+        <div className="rv-files" ref={files} style={scan.status === 'leaving' ? { top: filesTop.current } : undefined}>
+          {scan.files}
+        </div>
+      )}
     </div>
   );
 }
 
 /**
  * The picture of the same setup: pointing at a node lights its line of the bill and the other way round, and a click
- * on it opens its line.
+ * on it opens its line. While the analysis runs, a resource is drawn once it is found, where it will stay.
  */
 export function ReviewPicture({
   state,
   resources,
   stories,
   focus,
-  progress,
+  isFound,
   isBroken
 }: {
   state: WizardState;
   resources: Resources;
   stories: Readonly<Record<string, ResourceStory>>;
   focus: ReviewFocus;
-  /** Nodes still appearing after the reveal. */
-  progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
+  /** Whether the analysis has come to this resource; undefined once it has come to all of them. */
+  isFound: ((resourceName: string) => boolean) | undefined;
   /** The file has a problem: the picture is of the last one that worked. */
   isBroken: boolean;
 }) {
@@ -531,6 +585,13 @@ export function ReviewPicture({
     () => Object.fromEntries(JSON.parse(titleKey) as Array<[string, string]>) as Record<string, string>,
     [titleKey]
   );
+
+  const progress =
+    isFound === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.keys(resources).map((name) => [name, isFound(name) ? ('ready' as const) : ('hidden' as const)])
+        );
 
   // A click on the "public" mark opens the database at the setting behind it, whatever was open before.
   const badgePress = useRef<string | undefined>(undefined);
@@ -575,6 +636,7 @@ export function ReviewPicture({
           <Diagram
             ariaLabel={'Diagram of the proposed AWS resources'}
             config={config}
+            emptyState={<p className="rv-diagram-empty">Resources will appear here</p>}
             // The bill says what each resource is; the picture only points.
             focusDimming="soft"
             framePadding={16}
@@ -595,6 +657,8 @@ export function ReviewPicture({
             // The database access server is drawn reaching the private database it is there for.
             bastionTunnels
             selectedResource={focus.selected ?? null}
+            // The ring keeps clear of the names, which are longer here than in Console.
+            selectionMark="tile"
             style={{ width: '100%', height: '100%' }}
             volumeMounts
           />
