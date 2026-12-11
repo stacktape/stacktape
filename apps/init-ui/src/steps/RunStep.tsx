@@ -127,9 +127,12 @@ export function RunStep({
       ) : (
         <DeployPanel
           context={context}
+          isRechecking={busy === 'recheck'}
           isStopped={isStopped}
           model={model}
           now={now}
+          onRecheck={onRecheck}
+          onSignIn={onSignIn}
           state={state}
           statuses={statuses}
           update={update}

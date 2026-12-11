@@ -1916,6 +1916,22 @@ describe('signing in to Stacktape from the page', () => {
       }
     });
 
+    it('finishes and counts a sign-up whose code is entered once the app is live', async () => {
+      const events: unknown[] = [];
+      const page = await open(await fakeStacktape(approved), { onAccountEvent: (event) => events.push(event) });
+      await page.post('/api/write', { format: 'yaml' });
+      await page.signIn('sign-up', credentials);
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      const live = await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      expect(live.signIn).toMatchObject({ step: 'confirm-code', email: credentials.email });
+      const done = await page.signIn('code', { code: LOOPBACK_EMAIL_CODE });
+      expect(done.state.stacktapeAccount?.signedIn).toBe(true);
+      expect(events).toContainEqual({
+        name: 'init_account_signed_up',
+        properties: { screen: 'deploy', method: 'email' }
+      });
+    });
+
     it('never repeats a password or a code it refused', async () => {
       const page = await open(await fakeStacktape(approved));
       const answers = [

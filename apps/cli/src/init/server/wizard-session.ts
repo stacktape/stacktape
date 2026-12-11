@@ -1562,8 +1562,8 @@ export const startWizardSession = async ({
       dependencies: signIn,
       onChange: () => publish(buildState()),
       onSignedIn: ({ method, isNewAccount }) => {
-        // After a deploy that worked, the sign-in belongs to the Console offer, not to the box.
-        if (deployment?.status === 'succeeded') return;
+        // After a deploy that worked, a sign-in in a tab belongs to the Console offer. One with an email began in the box.
+        if (deployment?.status === 'succeeded' && method === 'browser_tab') return;
         onAccountEvent?.({
           name: isNewAccount ? ANALYTICS_EVENTS.initAccountSignedUp : ANALYTICS_EVENTS.initAccountSignedIn,
           properties: { screen: accountBoxScreen, method }

@@ -44,7 +44,7 @@ const openMigrations = (page: Page) => page.getByRole('button', { name: 'Change 
 const liveHeading = (page: Page) => page.getByRole('heading', { name: 'Your app is live' });
 
 /** The offer of a Stacktape account on the Deploy step and after a failed deploy. */
-const accountBox = (page: Page) => page.getByRole('region', { name: /^Add a free account/ });
+const accountBox = (page: Page) => page.locator('.w-account');
 
 /** What the page names as the next thing to do: in the summary beside the list, or in the bar on a narrow screen. */
 const nextStep = (page: Page) => page.locator('.w-bar-next').filter({ visible: true });
@@ -1006,7 +1006,7 @@ test('signed out, it deploys without an account, then offers the Console and con
   await analyzeAndReview(page);
   await continueToDeploy(page);
   // An account is offered and nothing more: the deploy goes to the AWS account of this machine's profile.
-  await expect(accountBox(page)).toContainText('The deploy works the same without one.');
+  await expect(accountBox(page)).toContainText("Without one, there's no Console for this app");
   // A stage name is required; the button says what is missing instead of doing nothing.
   await waitForTarget(page);
   await page.getByRole('textbox', { name: 'Stage' }).fill('');
@@ -1078,6 +1078,7 @@ test('signing up on the Deploy step leaves the deploy as it was, and the Console
   await code.press('Enter');
   await expect(page.getByText("Signed in as ada@example.com in Ada's organization.")).toBeVisible();
   await expect(box).toHaveCount(0);
+  await expect(page.locator('#deploy-account')).toContainText('Ready');
 
   await fillSecrets(page);
   await deployButton(page).click();
@@ -1120,6 +1121,50 @@ test('an existing account signs in on the Deploy step; one that needs more than 
   await expect(page.getByText(/^Signed in as dev@acme\.io in Acme\.$/)).toBeVisible({ timeout: 10_000 });
 });
 
+test('under the Deploy button, the sign-up asks for the email, then the password, and can wait until the app is live', async ({
+  page,
+  startWizard
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('stacktape-review-account', 'b'));
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', deploy: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+
+  const box = page.getByRole('region', { name: 'Deploy summary' }).locator('.w-account');
+  const create = box.getByRole('button', { name: 'Create account', exact: true });
+  await box.getByLabel('Email').fill('ada');
+  await create.click();
+  await expect(box.getByLabel('Email')).toHaveAccessibleDescription('Enter a valid email address.');
+  await box.getByLabel('Email').fill('ada@example.com');
+  await create.click();
+  await expect(box.getByLabel('Choose a password')).toBeFocused();
+  await create.click();
+  await expect(box.getByLabel('Choose a password')).toHaveAccessibleDescription('Choose a password.');
+  await box.getByRole('button', { name: 'Use a different email' }).click();
+  await expect(box.getByLabel('Email')).toHaveValue('ada@example.com');
+  await create.click();
+  await box.getByLabel('Choose a password').fill('a long enough password');
+  await create.click();
+  await expect(box.getByLabel('Enter the 6-digit code we sent to ada@example.com')).toBeFocused();
+
+  // Deployed before the code came: it can be entered while the app deploys, and once it is live.
+  await deployButton(page).click();
+  const deploying = page.getByRole('complementary', { name: 'Deploy progress' });
+  await expect(deploying.getByLabel('Enter the 6-digit code we sent to ada@example.com')).toBeVisible();
+  wizard.release('deploy');
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  const offer = page.getByRole('region', { name: 'Stacktape Console' });
+  await expect(offer.getByRole('button', { name: 'Connect to the Console' })).toHaveCount(0);
+  await offer.getByLabel('Enter the 6-digit code we sent to ada@example.com').fill('424242');
+  await offer.getByRole('button', { name: 'Confirm' }).click();
+  await offer.getByRole('button', { name: 'Connect to the Console' }).click();
+  await expect(offer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
+});
+
 test('the sign-up box deploys without an account too, and is there again when the deploy fails', async ({
   page,
   startWizard
@@ -1131,7 +1176,7 @@ test('the sign-up box deploys without an account too, and is there again when th
   await waitForTarget(page);
   await fillSecrets(page);
   await accountBox(page).getByRole('button', { name: 'Deploy without an account' }).click();
-  await expect(accountBox(page)).toContainText("We can't see this failure", { timeout: 15_000 });
+  await expect(accountBox(page)).toContainText("We can't tell whose deploy this was.", { timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
 });
 

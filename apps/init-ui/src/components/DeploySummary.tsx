@@ -33,7 +33,8 @@ export function DeploySummary({
   duration,
   notice,
   action,
-  footnote
+  footnote,
+  offer
 }: {
   state: WizardState;
   resources: ConfigResources;
@@ -48,6 +49,8 @@ export function DeploySummary({
   action?: ReactNode;
   /** Under the action: what is still missing, or what the click does. */
   footnote?: ReactNode;
+  /** The end of the card, under its own divider. */
+  offer?: ReactNode;
 }) {
   const identity = state.awsIdentity?.available === true ? state.awsIdentity : undefined;
   const price = state.composition?.price;
@@ -191,6 +194,7 @@ export function DeploySummary({
       {notice !== undefined && <div className="w-summary-notice">{notice}</div>}
       {action !== undefined && <div className="w-summary-action">{action}</div>}
       {footnote !== undefined && <div className="w-summary-foot">{footnote}</div>}
+      {offer}
     </section>
   );
 }

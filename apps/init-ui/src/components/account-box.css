@@ -1,75 +1,109 @@
 /*
- * The offer of a Stacktape account on the Deploy step and after a failed deploy. Quieter than what it sits beside: no
- * brand colour, and its own button never looks like the Deploy button.
+ * The offer of a Stacktape account: the last row of the Deploy step's checklist or the end of its summary, and a card
+ * after a failed deploy. Quieter than what it sits beside: no brand colour, and its own button never looks like the
+ * Deploy button.
  */
 
 @layer components {
-  .w-account {
-    display: flex;
-    flex-direction: column;
-    container-type: inline-size;
+  /* One line about it, as under the titles of the checklist's other rows. */
+  .w-account .w-check-meta {
     font-size: 13px;
     line-height: 20px;
   }
 
-  .w-account-pitch {
-    padding: 16px 20px 0;
+  .w-account .w-check-content {
+    gap: 10px;
+    padding-top: 4px;
   }
 
-  .w-account-title {
-    margin: 0;
-    color: var(--w-text);
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .w-account-lead {
-    margin: 4px 0 0;
-    color: var(--w-muted);
-  }
-
-  .w-account-list {
-    margin: 8px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .w-account-list li {
-    position: relative;
-    padding-left: 16px;
-    color: var(--w-text);
-  }
-
-  .w-account-list li + li {
-    margin-top: 2px;
-  }
-
-  .w-account-list li::before {
-    content: '';
-    position: absolute;
-    top: 8px;
-    left: 2px;
-    width: 4px;
-    height: 4px;
-    background: var(--w-subtle);
-  }
-
-  .w-account-free {
-    margin: 8px 0 0;
+  /* As quiet as the other small tags of the wizard. */
+  .w-account-optional {
+    padding: 0 6px;
+    background: var(--w-code-fill);
     color: var(--w-subtle);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  /* ── After a failed deploy: a card of its own ────────────────────────────────────────────── */
+
+  .w-account.is-card {
+    padding: 16px 20px;
+  }
+
+  .w-account.is-card > .w-account-step,
+  .w-account.is-card > .w-account-busy {
+    margin-top: 10px;
+  }
+
+  .w-account-head {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  /* ── Under the Deploy button ─────────────────────────────────────────────────────────────── */
+
+  .w-summary-account {
+    padding: 12px 20px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-summary-foot:has(+ .w-summary-account) {
+    padding-bottom: 12px;
+  }
+
+  .w-summary-account .w-check-title {
+    font-size: 13px;
+  }
+
+  .w-account-pitch {
+    margin: 2px 0 8px;
+    color: var(--w-muted);
     font-size: 12px;
     line-height: 18px;
   }
 
-  .w-account-form {
-    padding: 16px 20px;
+  .w-summary-account {
+    --w-account-small: 11px;
   }
+
+  .w-account-after {
+    --w-account-small: 12px;
+  }
+
+  /* ── On the screens after it, until the sign-up is done ──────────────────────────────────── */
+
+  .w-run-now > .w-account-after {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  /* ── The form ────────────────────────────────────────────────────────────────────────────── */
 
   .w-account-step {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    align-items: stretch;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-account-step .stp-ui-button {
+    font-size: 13px;
+  }
+
+  /* In a next-step row, whose own buttons are smaller than a field. */
+  .w-next-row .w-account-step .stp-ui-button {
+    --stp-control-height: 36px;
+  }
+
+  .w-account-step > div:empty {
+    display: none;
   }
 
   /* Email, password and the button on one line; the button lines up with the fields, under no label. */
@@ -80,42 +114,110 @@
     align-items: start;
   }
 
-  .w-account-submit.stp-ui-button {
+  .w-account-fields > .w-account-submit.stp-ui-button {
     width: 100%;
     margin-top: 23px;
   }
 
-  /* Each step takes at least the room of the first one, so the page stays still from one to the next. */
-  .w-account-step,
-  .w-account-busy {
-    min-height: 106px;
+  /* One field and the button. */
+  .w-account-field {
+    display: flex;
+    gap: 8px;
   }
 
-  .w-account-ways {
+  .w-account-field > .stp-ui-text-field {
+    flex: 1;
+  }
+
+  .w-account-field > .stp-ui-button {
+    --stp-button-padding-x: 12px;
+
+    flex: none;
+  }
+
+  .w-account-ways,
+  .w-account-last {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
-    min-height: var(--stp-control-height, 36px);
+    gap: 4px 16px;
+    font-size: var(--w-account-small, 13px);
+    line-height: 20px;
   }
 
-  .w-account-ways .w-link,
-  .w-account-foot .w-link {
-    color: var(--w-muted);
+  .w-account-ways:has(> .w-account-or) {
+    column-gap: 8px;
   }
 
-  .w-account-ways .w-link:hover,
-  .w-account-foot .w-link:hover {
-    color: var(--w-text);
+  .w-account-ways:has(> .w-account-or) + * {
+    margin-top: -4px;
   }
 
-  .w-account-switch {
+  .w-account-ways > output {
+    font-size: inherit;
+  }
+
+  .w-account-ways > output:empty {
+    display: none;
+  }
+
+  .w-account-ways > .w-account-or + .w-link,
+  .w-account-skip {
     margin-left: auto;
+  }
+
+  .w-account-or {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--w-subtle);
+  }
+
+  .w-summary-account .w-account-or {
+    gap: 8px;
+  }
+
+  .w-account-way {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--w-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .w-account-way:hover .w-link {
+    color: var(--w-text);
+    text-decoration-color: currentcolor;
+    text-decoration-style: solid;
+  }
+
+  .w-account-way:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .w-account-terms {
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .w-account-terms .w-link {
+    color: inherit;
+  }
+
+  .w-account-step > .w-account-skip {
+    align-self: flex-end;
   }
 
   .w-account-code-label {
     min-height: 18px;
-    margin-bottom: -7px;
+    margin-bottom: -3px;
     color: var(--w-text);
     line-height: 18px;
     overflow-wrap: anywhere;
@@ -136,33 +238,14 @@
     letter-spacing: 0.2em;
   }
 
-  .w-account-step > div:empty {
-    display: none;
-  }
-
   .w-account-busy {
     display: flex;
     align-items: center;
     gap: 12px;
     margin: 0;
     color: var(--w-muted);
-  }
-
-  .w-account-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 20px;
-    padding: 12px 20px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-account-terms {
-    margin: 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 18px;
+    font-size: 13px;
+    line-height: 20px;
   }
 
   .w-account-done {
@@ -182,46 +265,61 @@
   }
 
   @media (max-width: 760px) {
-    .w-account-pitch,
-    .w-account-form,
-    .w-account-foot {
-      padding-inline: 16px;
+    .w-account.is-card {
+      padding: 14px 16px;
+    }
+
+    .w-account:not(.w-summary-account) {
+      --w-account-small: 12px;
+    }
+
+    .w-account-or {
+      gap: 8px;
     }
 
     .w-account-fields {
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .w-account-ways {
-      gap: 8px 20px;
-    }
-
-    .w-account-submit.stp-ui-button {
+    .w-account-fields > .w-account-submit.stp-ui-button {
       margin-top: 0;
-    }
-
-    .w-account-ways > .stp-ui-button {
-      flex: 1 1 100%;
     }
 
     .w-account-code .stp-ui-text-field {
       flex: 1;
     }
-
-    .w-account-switch {
-      margin-left: 0;
-    }
   }
 
   /* Fingers: every control is at least 44 px tall. */
   @media (max-width: 760px), (pointer: coarse) {
-    .w-account {
+    .w-account,
+    .w-next-row .w-account-step .stp-ui-button {
       --stp-control-height: 44px;
     }
 
-    .w-account-ways .w-link,
-    .w-account-skip {
-      min-height: 44px;
+    .w-account-step {
+      gap: 14px;
+    }
+
+    .w-account-ways,
+    .w-account-last {
+      row-gap: 14px;
+    }
+
+    .w-account-ways:has(> .w-account-or) + * {
+      margin-top: 0;
+    }
+
+    .w-account button.w-link,
+    .w-account-way {
+      position: relative;
+    }
+
+    .w-account button.w-link::after,
+    .w-account-way::after {
+      content: '';
+      position: absolute;
+      inset: -12px -5px;
     }
   }
 }
