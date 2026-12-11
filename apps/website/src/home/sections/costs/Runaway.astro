@@ -86,6 +86,7 @@ const summary = `${alert.what}, ${alert.rate}. ${trigger}: ${queue.kept} ${queue
   .rw__flow {
     display: grid;
     --rw-trigger: 6.75rem;
+    --rw-rush: calc(var(--rw-trigger) - 0.5rem) 0;
     grid-template-columns: minmax(0, 1fr) var(--rw-trigger) 6.5rem;
     align-items: stretch;
   }
@@ -169,7 +170,7 @@ const summary = `${alert.what}, ${alert.rate}. ${trigger}: ${queue.kept} ${queue
     font-size: 0.75rem;
   }
 
-  /* A phone: a smaller alert and narrower boxes, so the three parts stay side by side. */
+  /* A standard card: a smaller alert and narrower boxes, so the three parts stay side by side. */
   @container rail-stage (max-width: 22.5rem) {
     .rw__alert {
       padding-inline: 0.625rem;
@@ -187,6 +188,55 @@ const summary = `${alert.what}, ${alert.rate}. ${trigger}: ${queue.kept} ${queue
 
     .rw small {
       font-size: 0.6875rem;
+    }
+  }
+
+  /* A phone: the three parts one under the other, the trigger's line running down from the queue to the function. */
+  @container rail-stage (max-width: 18rem) {
+    .rw {
+      gap: 0.625rem;
+    }
+
+    .rw__alert {
+      padding-block: 0.5rem;
+    }
+
+    .rw__flow {
+      --rw-trigger: 2.25rem;
+      --rw-rush: 0 calc(var(--rw-trigger) - 0.5rem);
+      grid-template: auto var(--rw-trigger) auto / minmax(0, 1fr);
+    }
+
+    .rw__box {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      padding-block: 0.5625rem;
+    }
+
+    .rw__messages {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(12, 0.75rem);
+    }
+
+    .rw__trigger {
+      --rw-line: 1.375rem;
+      grid-template-columns: auto auto;
+      align-items: center;
+      justify-content: start;
+      gap: 0.625rem;
+      padding-inline-start: calc(var(--rw-line) - 0.75rem);
+      background-position: var(--rw-line) 0;
+      background-size: 1px 100%;
+    }
+
+    .rw__rush {
+      display: contents;
+    }
+
+    .rw__rush i {
+      inset-block-start: 0;
+      inset-inline-start: calc(var(--rw-line) - 0.25rem);
     }
   }
 
@@ -225,7 +275,7 @@ const summary = `${alert.what}, ${alert.rate}. ${trigger}: ${queue.kept} ${queue
 
     to {
       opacity: 1;
-      translate: calc(var(--rw-trigger) - 0.5rem) 0;
+      translate: var(--rw-rush);
     }
   }
 
