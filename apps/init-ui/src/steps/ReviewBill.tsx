@@ -2,7 +2,7 @@ import { RadioGroup } from '@stacktape/ui-react/radio-group';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import type { ResourceSetting } from '@stacktape/config-inference/compose/resource-settings';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiErrorCircle, BiFile, BiKey, BiLinkExternal, BiNetworkChart } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
@@ -18,6 +18,9 @@ type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
  * The lines of the bill. Every line has the same four columns: the disclosure arrow, the icon, what it is, what it
  * costs. A line without one of them leaves its column empty, so names start and prices end at one edge down the list.
  */
+
+/** How long a line takes to open (`Expand`), with a frame to spare. */
+export const OPENING_MS = 280;
 
 export type ResourceEntry = {
   name: string;
@@ -387,6 +390,17 @@ export function TotalLine({
 }) {
   const id = useId();
   const [isOpen, setOpen] = useState(false);
+  // It is the last line, so what it opens to is under the list's edge: the list follows while it opens.
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const started = performance.now();
+    let frame = requestAnimationFrame(function follow() {
+      box.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      if (performance.now() - started < OPENING_MS) frame = requestAnimationFrame(follow);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen]);
   const unpriced = estimate?.unpriced ?? [];
   const examples = trafficExamples(
     price,
@@ -417,10 +431,11 @@ export function TotalLine({
     </span>
   );
   return (
-    <section aria-label="Estimated monthly cost" className="rv-total" data-open={isOpen ? 'true' : undefined}>
-      <div className="rv-row rv-row--total">
+    <section aria-label="Estimated monthly cost" className="rv-total" data-open={isOpen ? 'true' : undefined} ref={box}>
+      <div className={`rv-row${examples === undefined ? ' rv-row--plain' : ''} rv-row--total`}>
         {examples === undefined ? (
           <>
+            <span />
             <span />
             {name}
           </>
@@ -433,6 +448,7 @@ export function TotalLine({
             type="button"
           >
             <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
+            <span />
             {name}
           </button>
         )}

@@ -74,7 +74,7 @@ export const showFile = async (page: Page) => {
 };
 
 export const showPicture = async (page: Page) => {
-  const tab = page.locator('.ws-switch').getByRole('tab', { name: 'Architecture' });
+  const tab = page.locator('.ws-switch').getByRole('tab', { name: 'Diagram' });
   if (await tab.isVisible()) await tab.click();
 };
 

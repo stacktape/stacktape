@@ -24,7 +24,6 @@ const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: '
 const formatTabs = (shown: ConfigFormat, canConvert: boolean): Array<Tab<ConfigFormat>> =>
   (['yaml', 'typescript'] as const).map((value) => {
     const tab: Tab<ConfigFormat> = { value, label: FORMAT_NAMES[value] };
-    if (value === 'typescript') tab.compactLabel = 'TS';
     if (value !== shown && !canConvert) {
       tab.disabled = true;
       tab.title = 'Fix errors before switching';
@@ -215,59 +214,60 @@ export function ConfigPanel({
 
   return (
     <>
-      <header className="ws-editor-head">
-        {!isReview ? (
-          <span className="ws-editor-file">
-            <FileIcon path={filename} />
-            {filename}
-          </span>
-        ) : (
-          <span className="ws-editor-head-start" data-fills={hasOuterTabs ? 'true' : undefined}>
-            {view === 'template' ? (
-              <TemplateGroupSelect cf={cf} opensTowards="right" stories={stories} />
-            ) : view === 'file' ? (
-              <Tabs
-                appearance="segmented"
-                ariaLabel="File format"
-                className="ws-editor-format"
-                onValueChange={changeFormat}
-                size="small"
-                tabs={formatTabs(language, !draft.isEdited || draft.gate === 'open')}
-                value={language}
-                width="fit"
-              />
-            ) : null}
-            {view !== 'diagram' && (
-              <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
-            )}
-          </span>
-        )}
-        {!isReview ? (
-          <span className="ws-editor-head-end">{writingHead}</span>
-        ) : hasOuterTabs ? null : (
-          <Tabs
-            appearance="underline"
-            ariaLabel="Review views"
-            className="ws-editor-tabs"
-            onValueChange={onViewChange}
-            tabs={[
-              { value: 'diagram' as const, label: 'Diagram' },
-              {
-                value: 'file' as const,
-                label: filename,
-                ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-              },
-              {
-                value: 'template' as const,
-                label: 'CloudFormation',
-                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
-              }
-            ]}
-            value={view}
-            width="fit"
-          />
-        )}
-      </header>
+      {(!isReview || !hasOuterTabs) && (
+        <header className="ws-editor-head">
+          {isReview ? (
+            <Tabs
+              appearance="underline"
+              ariaLabel="Review views"
+              className="ws-editor-tabs"
+              onValueChange={onViewChange}
+              tabs={[
+                { value: 'diagram' as const, label: 'Diagram' },
+                {
+                  value: 'file' as const,
+                  label: filename,
+                  ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+                },
+                {
+                  value: 'template' as const,
+                  label: 'CloudFormation',
+                  title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
+                }
+              ]}
+              value={view}
+              width="fit"
+            />
+          ) : (
+            <>
+              <span className="ws-editor-file">
+                <FileIcon path={filename} />
+                {filename}
+              </span>
+              <span className="ws-editor-head-end">{writingHead}</span>
+            </>
+          )}
+        </header>
+      )}
+      {isReview && view !== 'diagram' && (
+        <div className="ws-editor-tools">
+          {showsTemplate ? (
+            <TemplateGroupSelect cf={cf} stories={stories} />
+          ) : (
+            <Tabs
+              appearance="segmented"
+              ariaLabel="File format"
+              className="ws-editor-format"
+              onValueChange={changeFormat}
+              size="small"
+              tabs={formatTabs(language, !draft.isEdited || draft.gate === 'open')}
+              value={language}
+              width="fit"
+            />
+          )}
+          <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
+        </div>
+      )}
       <div className="ws-editor-body" inert={isReview && view === 'diagram'}>
         {bodyOverlay}
         <div className="ws-editor-pane" hidden={showsTemplate || comparing}>

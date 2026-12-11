@@ -52,6 +52,8 @@
     --w-gap: 24px;
     --w-pane-right: clamp(440px, 38vw, 600px);
     --w-bar-h: 72px;
+    /* The two-pane screens' content: past this the panes only drift apart. */
+    --w-wide: 1760px;
     --w-column: 720px;
 
     /* Colour. Nothing below names a colour of its own: the brand palette is swapped in here. */
@@ -273,7 +275,9 @@
   .w-main.is-workspace {
     display: flex;
     flex-direction: column;
+    max-width: calc(var(--w-wide) + 2 * var(--w-gutter));
     height: calc(100dvh - var(--w-header-h) - var(--w-notice-h, 0px));
+    margin: 0 auto;
     padding: var(--w-gap) var(--w-gutter);
   }
 

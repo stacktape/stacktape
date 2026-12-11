@@ -26,6 +26,7 @@ import {
 } from './review-model';
 import {
   ChoicesSection,
+  OPENING_MS,
   OtherLines,
   ResourceLine,
   TotalLine,
@@ -42,10 +43,7 @@ type Resources = Record<string, { type: string; properties: Record<string, unkno
  * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
  * and on a large screen it would otherwise sit small in the middle of an empty canvas.
  */
-const MAX_FIT_SCALE = 2;
-
-/** How long a line takes to open (`Expand`), with a frame to spare. */
-const OPENING_MS = 280;
+const MAX_FIT_SCALE = 1.5;
 
 const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   amqp: 'RabbitMQ',
@@ -112,17 +110,21 @@ const useBill = (entries: readonly ResourceEntry[], price: NonNullable<WizardSta
   }, [entries, price]);
 };
 
-/** What scrolls the bill: its own list beside the picture; the page, under its sticky header, where they stack. */
+/**
+ * What scrolls the bill: its own list beside the picture; the page, under its sticky header, where they stack.
+ * `rest`: how far under its top a line just opened comes to rest. Where they stack, a line with room under it stays,
+ * and the whole picture with it; any other goes to the top, for a picture cut by the header says nothing.
+ */
 const scrollerOf = (list: HTMLElement) =>
   getComputedStyle(list).overflowY === 'auto'
     ? {
         top: () => list.getBoundingClientRect().top,
-        height: () => list.clientHeight,
+        rest: (from: number) => Math.min(from, (list.closest('.ws-left') ?? list).clientHeight * 0.3),
         by: (distance: number) => list.scrollBy({ top: distance, behavior: 'instant' })
       }
     : {
         top: () => document.querySelector('.w-top')?.getBoundingClientRect().bottom ?? 0,
-        height: () => window.innerHeight,
+        rest: (from: number) => (from < window.innerHeight * 0.45 ? from : 0),
         by: (distance: number) => window.scrollBy({ top: distance, behavior: 'instant' })
       };
 
@@ -146,7 +148,7 @@ const useSteadyList = (
     const scroller = scrollerOf(list.current);
     const placeOf = () => item.getBoundingClientRect().top - scroller.top();
     const from = placeOf();
-    const to = selected === undefined ? Math.max(0, from) : Math.max(0, Math.min(from, scroller.height() * 0.3));
+    const to = selected === undefined ? Math.max(0, from) : Math.max(0, scroller.rest(from));
     if (selected === undefined && from >= 0) return;
     const started = performance.now();
     let frame = 0;
@@ -414,13 +416,13 @@ export function ReviewBill({
             width="100%"
           />
         </div>
-        {lockedReason !== undefined && (
-          <output className="rv-locked">
-            <BiErrorCircle aria-hidden size={14} />
-            {lockedReason}
-          </output>
-        )}
       </div>
+      {lockedReason !== undefined && (
+        <output className="rv-locked">
+          <BiErrorCircle aria-hidden size={15} />
+          {lockedReason}
+        </output>
+      )}
       <div className="rv-lines" ref={list}>
         <ul aria-label="Resources" className="rv-items">
           {bill.map((entry) => (
@@ -476,14 +478,14 @@ export function ReviewBill({
           onCheck={showFirstToCheck}
           toCheck={choices.filter((choice) => choice.isFlagged).length}
         />
+        <TotalLine
+          entries={entries}
+          estimate={estimate}
+          hasNoPrice={hasNoPrice}
+          notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
+          price={price}
+        />
       </div>
-      <TotalLine
-        entries={entries}
-        estimate={estimate}
-        hasNoPrice={hasNoPrice}
-        notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-        price={price}
-      />
     </div>
   );
 }

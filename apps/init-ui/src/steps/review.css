@@ -21,21 +21,23 @@
     --rv-scrollbar: 8px;
   }
 
+  /* As tall as what is in it, up to the height of the picture beside it. */
   .rv-bill {
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     background: var(--rv-fill);
   }
 
-  /* The list is as tall as it is, with the total right under it; when that is too tall, it scrolls and the total stays.
-     The scrollbar's room is always kept (and as much at the other side), so prices end at the same edge with one and
-     without. */
+  /* What is too tall for the panel scrolls. The scrollbar's room is always kept (and as much at the other side), so
+     prices end at the same edge with one and without. */
   .rv-lines {
     --rv-start: calc(var(--rv-x) - var(--rv-scrollbar));
     --rv-end: calc(var(--rv-x) - var(--rv-scrollbar));
+    /* Where everything written in a line starts, opened or not. */
+    --rv-text: calc(var(--rv-start) + var(--rv-arrow) + var(--rv-icon) + 2 * var(--rv-gap));
 
     /* What is hidden in the lines (the radio buttons' inputs) is placed in here, so it adds no height to the page. */
     position: relative;
@@ -71,13 +73,11 @@
   }
 
   .rv[data-outdated] .rv-lines,
-  .rv[data-outdated] .rv-total,
   .rv-diagram[data-outdated] .rv-diagram-canvas {
     opacity: 0.62;
   }
 
   .rv-lines,
-  .rv-total,
   .rv-diagram-canvas {
     transition: opacity 200ms var(--w-ease);
   }
@@ -87,8 +87,9 @@
   .rv-place {
     display: grid;
     flex: none;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 236px);
+    grid-template-columns: auto minmax(0, 236px);
     align-items: center;
+    justify-content: space-between;
     gap: 0 16px;
     min-height: 48px;
     padding: 0 var(--rv-x);
@@ -109,22 +110,22 @@
   .rv-place-control {
     --stp-control-height: 32px;
 
-    grid-column: 3;
     min-width: 0;
   }
 
-  /* Why nothing here can be changed right now, said once. */
+  /* Why nothing here can be changed right now, said once, over the lines. */
   .rv-locked {
     display: flex;
-    grid-row: 1;
-    grid-column: 2;
+    flex: none;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    padding: 9px var(--rv-x);
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-warn-soft);
     color: var(--w-warn);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
-    line-height: 16px;
-    text-wrap: balance;
+    line-height: 18px;
   }
 
   .rv-locked svg {
@@ -303,7 +304,7 @@
     text-overflow: ellipsis;
   }
 
-  /* What the total leaves out is never cut. */
+  /* What the estimate leaves out is never cut. */
   .rv-row--total .rv-row-name small {
     white-space: normal;
   }
@@ -383,15 +384,15 @@
   }
 
   .rv-skeleton--total {
-    width: 120px;
-    height: 24px;
+    width: 88px;
+    height: 18px;
   }
 
   /* ── An open line: its settings, under its name ──────────────────────────────────────────────── */
 
   /* A choice's options and a size's lines end in prices: they end at the list's price edge. */
   .rv-resource {
-    padding: 0 var(--rv-end) 10px calc(var(--rv-start) + var(--rv-arrow) + var(--rv-icon) + 2 * var(--rv-gap));
+    padding: 0 var(--rv-end) 10px var(--rv-text);
   }
 
   .rv-resource-sub {
@@ -557,7 +558,8 @@
     gap: 10px;
   }
 
-  /* A size list: the AWS size, what it has, what it costs; the picked one lit. */
+  /* A size list: the AWS size, what it has, what it costs; the picked one lit. No boxes around them: a box would end
+     past the prices. */
   .rv-sizes {
     width: 100%;
   }
@@ -573,19 +575,9 @@
     align-items: center;
     width: 100%;
     min-height: 34px;
-    padding: 4px 10px;
+    padding: 4px 0;
     border-radius: 0;
     box-sizing: border-box;
-    transition: background-color 140ms var(--w-ease);
-  }
-
-  .rv-sizes .stp-ui-radio:hover {
-    background: var(--w-hover);
-  }
-
-  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) {
-    background: var(--w-brand-soft);
-    box-shadow: inset 0 0 0 1px var(--w-brand-line);
   }
 
   .rv-sizes .stp-ui-radio__content {
@@ -640,10 +632,21 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-size-name,
-  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-size-price {
-    color: var(--w-text-strong);
+  .rv-size > * {
+    transition: color 140ms var(--w-ease);
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:not(:checked)):hover :is(.rv-size-detail, .rv-size-price) {
+    color: var(--w-text);
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) :is(.rv-size-name, .rv-size-price) {
+    color: var(--w-brand-text);
     font-weight: 600;
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-size-detail {
+    color: var(--w-text);
   }
 
   /* The field, and under it one line that is always there: what is wrong, or what a domain needs on AWS. */
@@ -663,11 +666,6 @@
 
   .rv-domain-note[data-tone='error'] {
     color: var(--w-danger, rgb(240, 128, 128));
-  }
-
-  /* A size's frame reaches past its text on both sides, so its text and its price are on the list's edges. */
-  .rv-sizes .stp-ui-radio-group__options {
-    margin: 0 -10px;
   }
 
   /* What a price is made of, in the help mark's tooltip: a short bill, amounts to the right. */
@@ -798,12 +796,13 @@
   }
 
   .rv-choices-head {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--rv-gap);
     min-height: 44px;
-    padding: 0 var(--rv-end) 0 var(--rv-start);
+    padding: 0 var(--rv-end) 0 var(--rv-text);
     background: var(--rv-fill);
   }
 
@@ -811,12 +810,21 @@
     margin: 0;
   }
 
-  /* With something to check, it stays at the lower edge of what is in view. */
-  .rv-choices-head[data-check] {
+  /* With something to check, it stays at the lower edge of what is in view, but never over an open line's settings. */
+  .rv-lines:not(:has(.rv-item[data-open])) .rv-choices-head[data-check] {
     position: sticky;
     bottom: 0;
     z-index: 4;
-    box-shadow: 0 -1px 0 var(--w-line);
+  }
+
+  /* Over the hairline of the line above it, when it is in its own place. */
+  .rv-choices-head[data-check]::before {
+    position: absolute;
+    top: -1px;
+    right: var(--rv-end);
+    left: var(--rv-start);
+    border-top: 1px solid var(--w-line);
+    content: '';
   }
 
   .rv-attention {
@@ -845,7 +853,7 @@
   }
 
   .rv-choice {
-    padding: 2px var(--rv-end) 10px var(--rv-start);
+    padding: 2px var(--rv-end) 10px var(--rv-text);
   }
 
   .rv-choice + .rv-choice {
@@ -887,21 +895,15 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    margin: 0 -8px;
   }
 
   .rv-options .stp-ui-radio {
     align-items: center;
     width: 100%;
     min-height: 30px;
-    padding: 2px 8px;
+    padding: 2px 0;
     border-radius: 0;
     box-sizing: border-box;
-    transition: background-color 140ms var(--w-ease);
-  }
-
-  .rv-options .stp-ui-radio:hover {
-    background: var(--w-hover);
   }
 
   .rv-options .stp-ui-radio__content {
@@ -918,6 +920,10 @@
     color: var(--w-muted);
     font-size: 13.5px;
     line-height: 20px;
+  }
+
+  .rv-options .stp-ui-radio:hover .rv-option-line {
+    color: var(--w-text);
   }
 
   .rv-options .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-option-line {
@@ -938,23 +944,23 @@
 
   /* ── The total ───────────────────────────────────────────────────────────────────────────────── */
 
+  /* The sum's line, as under a column of figures. */
   .rv-total {
-    flex: none;
+    position: relative;
+  }
+
+  .rv-total::before {
+    position: absolute;
+    top: 0;
+    right: var(--rv-end);
+    left: var(--rv-start);
+    z-index: 1;
     border-top: 1px solid var(--w-line-strong);
+    content: '';
   }
 
   .rv-row--total {
-    min-height: 72px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-  }
-
-  .rv-row--total .rv-row-toggle {
-    grid-template-columns: var(--rv-arrow) minmax(0, 1fr);
-  }
-
-  .rv-row--total:not(:has(.rv-row-toggle)) {
-    grid-template-columns: var(--rv-arrow) minmax(0, 1fr) auto;
+    min-height: 64px;
   }
 
   .rv-row--total .rv-row-price {
@@ -965,10 +971,10 @@
 
   .rv-total-figure {
     color: var(--w-text-strong);
-    font-size: 24px;
+    font-size: 18px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    line-height: 30px;
+    line-height: 24px;
     white-space: nowrap;
     font-variant-numeric: proportional-nums;
   }
@@ -1004,7 +1010,7 @@
   }
 
   .rv-traffic {
-    padding: 0 var(--rv-x) 16px calc(var(--rv-x) + var(--rv-arrow) + var(--rv-gap));
+    padding: 0 var(--rv-end) 16px var(--rv-text);
   }
 
   .rv-traffic-title {
@@ -1165,7 +1171,7 @@
       top: var(--w-header-h);
     }
 
-    .rv-choices-head[data-check] {
+    .rv-lines:not(:has(.rv-item[data-open])) .rv-choices-head[data-check] {
       bottom: var(--w-bar-space, 0px);
     }
   }
@@ -1188,15 +1194,22 @@
       min-height: 56px;
     }
 
-    .rv-locked {
-      grid-row: 2;
-      grid-column: 1 / -1;
-      margin-bottom: 10px;
+    /* A phone has no room for an indent. */
+    :is(.rv-resource, .rv-choices-head, .rv-choice, .rv-traffic) {
+      padding-left: var(--rv-x);
     }
 
-    /* A phone has no room for an indent. */
-    .rv-resource {
-      padding-left: var(--rv-x);
+    /* The total has no icon, and its name needs that room. */
+    .rv-row--total span:empty {
+      display: none;
+    }
+
+    .rv-row--total .rv-row-toggle {
+      grid-template-columns: var(--rv-arrow) minmax(0, 1fr);
+    }
+
+    .rv-row--total.rv-row--plain {
+      grid-template-columns: minmax(0, 1fr) auto;
     }
 
     .rv-options .stp-ui-radio {

@@ -665,11 +665,11 @@ export function Workspace({
       {brokenLine === undefined ? `${fixLabel} to continue` : `Go to error on line ${brokenLine}`}
     </button>
   );
-  const saves =
-    draft.shown === 'typescript' && state.hasPackageJson === true
+  const barNote = isBlocked
+    ? fix
+    : draft.shown === 'typescript' && state.hasPackageJson === true
       ? `Saves ${filename} and updates package.json.`
       : `This saves ${filename} without deploying.`;
-  const barNote = isBlocked ? fix : saves;
   // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
   // project already has, which of the two is written comes first on the page.
   const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
@@ -773,7 +773,7 @@ export function Workspace({
             className="ws-switch"
             onValueChange={setView}
             tabs={[
-              { value: 'diagram' as const, label: 'Architecture' },
+              { value: 'diagram' as const, label: 'Diagram' },
               {
                 value: 'file' as const,
                 // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
@@ -942,14 +942,7 @@ export function Workspace({
           data-stale={isBlocked ? 'true' : undefined}
         >
           {onReturn === undefined ? (
-            <ActionBar
-              // Beside the bill, which ends in the total, the bar says what its button does. Stacked, the bill scrolls
-              // away under the bar, and the bar keeps the total.
-              note={stacked ? barNote : isBlocked && fix}
-              price={
-                stacked ? <MonthlyPrice state={state} suffix={monthlySuffix} /> : <p className="ws-bar-note">{saves}</p>
-              }
-            >
+            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
               {isBlocked && stacked ? (
                 // A phone's bar has room for one thing: the way to the line that holds the deploy back.
                 <Button onClick={goToProblem} variant="secondary">
@@ -967,7 +960,7 @@ export function Workspace({
               )}
             </ActionBar>
           ) : (
-            <ActionBar price={stacked && <MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
               <Button onClick={onReturn} variant="primary">
                 {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to deploy'}
               </Button>

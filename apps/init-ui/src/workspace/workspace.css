@@ -59,7 +59,7 @@
   .ws {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, clamp(440px, 45%, 800px)) minmax(0, 1fr);
+    grid-template-columns: minmax(0, clamp(440px, 45%, 720px)) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 16px var(--w-gap);
     min-height: 0;
@@ -161,12 +161,10 @@
     opacity: 0.5;
   }
 
-  /* Beside the bill, which ends in the total: what the button does, where the price is on the other screens. */
-  .ws-bar-note {
-    margin: 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
+  /* The bar spans the window; on one wider than the panes, what is in it lines up with them. */
+  .ws-bar-slot .w-bar-inner {
+    max-width: calc(var(--w-wide) + 2 * var(--w-gutter));
+    margin: 0 auto;
   }
 
   /* "Fix line 12 to continue", beside the button it holds back. */
@@ -860,7 +858,7 @@
 
   .ws[data-settling]:not([data-stacked]) .rv-bill {
     flex: none;
-    height: var(--ws-settled-h);
+    max-height: var(--ws-settled-h);
   }
 
   .ws[data-settling]:not([data-stacked]) .ws-picture {
@@ -911,17 +909,16 @@
     margin-left: auto;
   }
 
-  /* Review's head: what is done with the file or its template, at the start; which view this is, at the end. */
-  .ws-editor-head-start {
+  /* What is done with the file or its template: a row of its own over it, under the views' tabs. */
+  .ws-editor-tools {
     display: flex;
-    flex: 0 1 auto;
+    flex: none;
     align-items: center;
     gap: 4px;
     min-width: 0;
-  }
-
-  .ws-editor-head:has(> .ws-editor-head-start) {
+    height: 44px;
     padding: 0 12px;
+    border-bottom: 1px solid var(--w-line);
   }
 
   /* "Estimate so far · $31/mo + usage": the draft's total, said apart from any one resource's price. */
@@ -985,13 +982,16 @@
     display: none;
   }
 
-  /* ── The head: the format and copy, then the picture, the file and its template as tabs ─────────────────────────────── */
+  /* ── The head on Review: the picture, the file and its template as tabs ──────────────────────── */
+
+  .ws-editor-head:has(> .ws-editor-tabs) {
+    padding: 0 12px;
+  }
 
   .ws-editor-tabs {
     flex: 0 1 auto;
     align-self: stretch;
     min-width: 0;
-    margin-left: auto;
     --stp-tab-height: 48px;
     --stp-tab-padding-x: 8px;
     --stp-tab-gap: 8px;
@@ -1093,8 +1093,7 @@
   .ws-status-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 8px;
     min-height: 38px;
     padding: 0 8px 0 16px;
     white-space: nowrap;
@@ -1102,10 +1101,14 @@
 
   .ws-status-main {
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     align-items: center;
     gap: 14px;
     min-width: 0;
+  }
+
+  .ws-status-main:empty {
+    display: none;
   }
 
   .ws-statusbar-ok,
@@ -1146,6 +1149,11 @@
     display: inline-flex;
     flex: none;
     gap: 2px;
+  }
+
+  /* Alone in its line, it starts where the line's text does. */
+  .ws-status-main:empty + .ws-status-actions {
+    margin-left: -10px;
   }
 
   .ws-status-button {
@@ -1272,6 +1280,7 @@
     flex: none;
     align-items: center;
     gap: 14px;
+    margin-left: auto;
     padding-right: 8px;
     color: var(--w-faint);
   }
@@ -1326,7 +1335,12 @@
       min-width: 44px;
     }
 
-    .ws-editor-head {
+    .ws-status-main:empty + .ws-status-actions {
+      margin-left: -12px;
+    }
+
+    .ws-editor-head,
+    .ws-editor-tools {
       height: 56px;
     }
 
@@ -1334,17 +1348,6 @@
       --stp-tab-height: 38px;
       --stp-tab-padding-x: 14px;
     }
-  }
-
-  /* Where the page's own tabs choose between the file and its template, the head is the format and the copy button. */
-  .ws-editor-head-start[data-fills] {
-    flex: 1;
-    justify-content: space-between;
-  }
-
-  /* Copy stays at the right end, also while there is nothing to pick beside it. */
-  .ws-editor-head-start[data-fills] > :last-child {
-    margin-left: auto;
   }
 
   /* Narrow panels keep what the file's state is and drop the hints first. */
@@ -1361,37 +1364,6 @@
     /* "Show changes" and "Discard edits" say it too, and need the room. */
     .ws-status-row:has(.ws-status-button[aria-pressed]) .ws-status-edited {
       display: none;
-    }
-  }
-
-  /* A panel with no room for the tabs, the format and the copy button in full spells TypeScript "TS"; a long file name
-   * ends in an ellipsis. */
-  @container ws-editor (max-width: 580px) {
-    .ws-editor-tabs {
-      --stp-tab-gap: 6px;
-      --stp-tab-padding-x: 6px;
-      --stp-tab-font-size: 13px;
-    }
-
-    .ws-editor-head-start:not([data-fills]) .ws-editor-format {
-      --stp-tab-padding-x: 6px;
-    }
-
-    .ws-editor-head-start:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
-      display: none;
-    }
-
-    .ws-editor-head-start:not([data-fills]) .ws-editor-format .stp-ui-tab__label--compact {
-      display: inline;
-    }
-
-    /* The template's select moves out of the head, to a bar of its own across the top of the template. */
-    .ws-editor-head-start:not([data-fills]) .ws-cf-select.is-head {
-      display: none;
-    }
-
-    .ws-editor:has(.ws-editor-tabs) .ws-cf .ws-cf-bar {
-      display: block;
     }
   }
 
@@ -1470,27 +1442,14 @@
     min-height: 0;
   }
 
-  /* Which part of the template is shown: a select in the head, where the file's format switch is. As wide as what it
-   * shows; it gives way before the tabs do. */
+  /* Which part of the template is shown: a select over it, where the file's format switch is. As wide as what it
+   * shows. */
   .ws-cf-select {
     --stp-control-height: 30px;
     flex: 0 1 auto;
     min-width: 148px;
     max-width: 220px;
     font-size: 12.5px;
-  }
-
-  /* Across the top of the template, only where the head has no room for the select (see the container query). */
-  .ws-cf-bar {
-    display: none;
-    flex: none;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--w-line);
-  }
-
-  .ws-cf-select.is-bar {
-    max-width: none;
-    margin-right: 0;
   }
 
   .ws-cf-value {

@@ -194,9 +194,12 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
 
 // ── Node ──
 
-/** A ring on the floor around a node that is selected, focused or matches the search. */
+/**
+ * A ring on the floor around a node that is selected, focused or matches the search. It follows the node's tile: any
+ * wider, its front corner would run through the name under it.
+ */
 const NodeRing = ({ node, strong }: { node: IsoNode; strong: boolean }) => {
-  const reach = HW + 0.16;
+  const reach = HW;
   const { x, y } = node.tile;
   return (
     <polygon
