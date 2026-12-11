@@ -5,20 +5,17 @@ import {
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
-import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { Tabs } from '@stacktape/ui-react/tabs';
-import { Tooltip } from '@stacktape/ui-react/tooltip';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { BiErrorCircle } from 'react-icons/bi';
+import { InfoTip } from '../components/InfoTip';
 import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
 import type { ResourceStory } from '../workspace/resource-story';
-import { useMediaQuery } from '../workspace/use-media-query';
-import { estimateOf } from './review-costs';
+import { billOrder, estimateOf, optionPrice } from './review-costs';
 import {
   exposureOf,
   filenameFor,
@@ -28,27 +25,27 @@ import {
   resourceTitle
 } from './review-model';
 import {
-  CostCard,
-  OverviewSection,
-  PlainSettingRow,
-  ResourcePanel,
-  ResourceRows,
-  SettingRow,
+  ChoicesSection,
+  OtherLines,
+  ResourceLine,
+  TotalLine,
+  type Choice,
   type ExternalEntry,
   type ResourceEntry
-} from './ReviewSettings';
+} from './ReviewBill';
+import { ResourceSettings, SettingRow } from './ReviewSettings';
 import './review.css';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
-
-/** Three columns need this much room; below it the settings go under the picture. */
-const THREE_COLUMNS = '(min-width: 1360px)';
 
 /**
  * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
  * and on a large screen it would otherwise sit small in the middle of an empty canvas.
  */
-const MAX_FIT_SCALE = 1.7;
+const MAX_FIT_SCALE = 2;
+
+/** How long a line takes to open (`Expand`), with a frame to spare. */
+const OPENING_MS = 280;
 
 const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   amqp: 'RabbitMQ',
@@ -56,8 +53,6 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   kafka: 'Kafka',
   email: 'Email service'
 };
-
-const DECISIONS_ID = 'review-decisions';
 
 /** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
 const LOOKED_AT = new Set<string>();
@@ -70,23 +65,123 @@ const regionIn = (yaml: string | undefined): string | undefined =>
 const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
   event.target instanceof Element ? event.target.closest('[data-iso-kind="public-badge"]') : null;
 
+/** What the bill and the picture have open, point at and bring into view, so that each follows the other. */
+export type ReviewFocus = {
+  /** The resource whose settings are open. */
+  selected: string | undefined;
+  /** Opens a resource, or closes it when it is the open one. */
+  select: (resourceName: string) => void;
+  /** The resource under the pointer, on the bill or in the picture. */
+  hovered: string | undefined;
+  hover: (resourceName: string | undefined) => void;
+  /** The setting a click on the picture's "public" mark points at. */
+  marked: { resource: string; setting: string } | undefined;
+  mark: (setting: { resource: string; setting: string }) => void;
+};
+
+/** Every resource with its name and settings, in the order each screen lists them. */
+const useEntries = (
+  state: WizardState,
+  resources: Resources,
+  stories: Readonly<Record<string, ResourceStory>>
+): ResourceEntry[] => {
+  const context = useMemo(() => ({ engineVersions: state.engineVersions ?? {} }), [state.engineVersions]);
+  return useMemo(
+    () =>
+      resourceOrder(resources).map(([name, resource]) => ({
+        name,
+        resource,
+        title: stories[name]?.plainName ?? resourceTitle(resource),
+        settings: settingsForResource(resource, context)
+      })),
+    [resources, stories, context]
+  );
+};
+
+/** Dearest first, as first priced; a setting changed later moves no line. */
+const useBill = (entries: readonly ResourceEntry[], price: NonNullable<WizardState['composition']>['price']) => {
+  const priced = useRef<readonly string[]>([]);
+  return useMemo(() => {
+    const bill = billOrder(
+      entries.map((entry) => entry.name),
+      (name) => price?.resourceFlat?.[name],
+      priced.current
+    );
+    priced.current = bill.priced;
+    return bill.order.map((name) => entries.find((entry) => entry.name === name)!);
+  }, [entries, price]);
+};
+
+/** What scrolls the bill: its own list beside the picture; the page, under its sticky header, where they stack. */
+const scrollerOf = (list: HTMLElement) =>
+  getComputedStyle(list).overflowY === 'auto'
+    ? {
+        top: () => list.getBoundingClientRect().top,
+        height: () => list.clientHeight,
+        by: (distance: number) => list.scrollBy({ top: distance, behavior: 'instant' })
+      }
+    : {
+        top: () => document.querySelector('.w-top')?.getBoundingClientRect().bottom ?? 0,
+        height: () => window.innerHeight,
+        by: (distance: number) => window.scrollBy({ top: distance, behavior: 'instant' })
+      };
+
 /**
- * Review, the left side of the workspace: the picture of what gets created, a row per resource, and what each is set
- * to and costs.
- *
- * Nothing is picked: the picture, the rows (each opens its resource's settings), the monthly estimate and the
- * project's own settings. A resource picked on the picture or in the list: its settings, grouped, each with AWS's name
- * under the plain one and the price of every option. Every setting writes the file, and the editor shows the lines it
- * changed. A wide screen keeps the rows under the picture and the settings beside them; a narrower one is one column,
- * in that order.
+ * Keeps the line that was opened or closed where the reader is looking while lines grow and shrink above and below
+ * it: a line opened stays where it was pressed, or comes up when little room is left under it; one opened from the
+ * picture comes into view; one closed by the head that stayed at the top of the list comes to rest there.
  */
-export function ReviewPane({
+const useSteadyList = (
+  selected: string | undefined,
+  list: { current: HTMLElement | null },
+  lines: { current: Map<string, HTMLButtonElement> }
+) => {
+  const previous = useRef(selected);
+  useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = selected;
+    const name = selected ?? was;
+    const item = name === undefined || was === selected ? undefined : lines.current.get(name)?.closest('li');
+    if (item === undefined || item === null || list.current === null) return;
+    const scroller = scrollerOf(list.current);
+    const placeOf = () => item.getBoundingClientRect().top - scroller.top();
+    const from = placeOf();
+    const to = selected === undefined ? Math.max(0, from) : Math.max(0, Math.min(from, scroller.height() * 0.3));
+    if (selected === undefined && from >= 0) return;
+    const started = performance.now();
+    let frame = 0;
+    const stop = () => cancelAnimationFrame(frame);
+    const tick = () => {
+      const progress = Math.min(1, (performance.now() - started) / OPENING_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      scroller.by(placeOf() - (from + (to - from) * eased));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    // The reader's own scrolling wins.
+    window.addEventListener('wheel', stop, { passive: true, once: true });
+    window.addEventListener('touchmove', stop, { passive: true, once: true });
+    return () => {
+      stop();
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+    };
+  }, [selected, list, lines]);
+};
+
+/**
+ * Review's left side: what gets created and what it costs, as one list that reads like a bill and ends in the total.
+ *
+ * Where it runs, a line per resource (dearest first), what else the price holds, the choices for this app with what
+ * each option changes the price by, and the total. The list is also where the setup is changed: a resource's line
+ * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
+ * option. Every setting writes the file, and the picture beside the list follows.
+ */
+export function ReviewBill({
   state,
   resources,
   stories,
-  selected,
-  onSelect,
-  progress,
+  focus,
   busy,
   isLocked,
   isBroken,
@@ -98,15 +193,11 @@ export function ReviewPane({
   /** What the file declares now: the edited text when it parses, the composition otherwise. */
   resources: Resources;
   stories: Readonly<Record<string, ResourceStory>>;
-  selected: string | undefined;
-  /** Picks a resource, or puts it down when it is already picked. */
-  onSelect: (resourceName: string) => void;
-  /** Nodes still appearing after the reveal. */
-  progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
+  focus: ReviewFocus;
   busy: string | undefined;
   isLocked: boolean;
   /**
-   * The file has a problem: this side still shows the last one that worked. It says so once, dims, and writes nothing
+   * The file has a problem: the list still shows the last one that worked. It says so once, dims, and writes nothing
    * into the file until it works again.
    */
   isBroken: boolean;
@@ -114,13 +205,8 @@ export function ReviewPane({
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
 }) {
-  const threeColumns = useMediaQuery(THREE_COLUMNS);
-  // A phone-width screen is read with a finger even where the browser reports a mouse.
-  const isTouch = useMediaQuery('(hover: none), (max-width: 760px)');
-  const [hovered, setHovered] = useState<string | undefined>(undefined);
   const price = state.composition?.price;
   const hasNoPrice = state.composition?.priceUnavailable === true;
-  const context = useMemo(() => ({ engineVersions: state.engineVersions ?? {} }), [state.engineVersions]);
   const filename = filenameFor(
     state.configEdit?.typescript === undefined ? 'yaml' : 'typescript',
     state.existingConfig !== undefined
@@ -137,18 +223,8 @@ export function ReviewPane({
     onSetting({ resource, setting, value });
   };
 
-  // One order on every screen: a setting never moves a row.
-  const entries: ResourceEntry[] = useMemo(
-    () =>
-      resourceOrder(resources).map(([name, resource]) => ({
-        name,
-        resource,
-        title: stories[name]?.plainName ?? resourceTitle(resource),
-        settings: settingsForResource(resource, context)
-      })),
-    [resources, stories, context]
-  );
-  const picked = selected === undefined ? undefined : entries.find((entry) => entry.name === selected);
+  const entries = useEntries(state, resources, stories);
+  const bill = useBill(entries, price);
   const estimate = useMemo(
     () =>
       estimateOf(
@@ -187,40 +263,10 @@ export function ReviewPane({
       }));
     return [...kept, ...notCreated];
   }, [state.facts?.dependencies, state.facts?.decisions, state.composition?.gaps]);
-
-  // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
-  // A choice is looked at once its control was used, whichever answer was given: its mark and its count go away.
-  const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set(LOOKED_AT));
-  const onLooked = useCallback((id: string) => {
-    if (LOOKED_AT.has(id)) return;
-    LOOKED_AT.add(id);
-    setLooked(new Set(LOOKED_AT));
-  }, []);
-  const notable = (state.facts?.decisions ?? []).filter(
-    (decision) =>
-      decision.notable &&
-      !looked.has(decision.id) &&
-      DECISION_COPY[decision.kind] !== undefined &&
-      decision.alternatives.length > 1 &&
-      decision.alternatives.includes(decision.chosen)
-  ).length;
-  const openDecisions = () => {
-    if (selected !== undefined) onSelect(selected);
-    // After the overview is back on screen: the first choice still to look at, lit, with the keyboard on its control.
-    requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`#${DECISIONS_ID} .rv-setting[data-flagged]`);
-      if (row === null) return;
-      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      row.removeAttribute('data-marked');
-      requestAnimationFrame(() => row.setAttribute('data-marked', 'true'));
-      row
-        .querySelector<HTMLElement>('.rv-setting-control [aria-selected="true"], .rv-setting-control input')
-        ?.focus({ preventScroll: true });
-    });
-  };
-  // The picture says once how it is used; after the first resource was opened it has been said.
-  const [hasPicked, setHasPicked] = useState(false);
-  if (selected !== undefined && !hasPicked) setHasPicked(true);
+  const existing = state.facts?.existingDeployments ?? [];
+  const tools = plainList(
+    existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
+  );
 
   // Review is read-only for three different reasons, and says which one it is.
   const deployStatus = state.deployment?.status;
@@ -235,99 +281,239 @@ export function ReviewPane({
       : undefined;
   const setByCode = state.configEdit?.lockedSettings ?? {};
 
-  // ── The database's address: on its row, on the picture, in its settings, among the decisions ─────────────────────
+  // ── The choices ──────────────────────────────────────────────────────────────────────────────────────────────────
+  // A choice is looked at once its control was used, whichever answer was given: its mark and its count go away.
+  const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set(LOOKED_AT));
+  const onLooked = useCallback((id: string) => {
+    if (LOOKED_AT.has(id)) return;
+    LOOKED_AT.add(id);
+    setLooked(new Set(LOOKED_AT));
+  }, []);
+
+  // The database's address, the one choice every app with a database has: also in the database's own settings.
   const database = entries.find(
     (entry) =>
       entry.resource.type === 'relational-database' && entry.settings.some((setting) => setting.id === 'access')
   );
-  const access = database?.settings.find((setting) => setting.id === 'access');
+  const accessSetting = database?.settings.find((setting) => setting.id === 'access');
+  const access =
+    database === undefined || accessSetting === undefined
+      ? undefined
+      : { database, setting: { ...accessSetting, label: 'Database reachable from' } };
+  const accessValue =
+    access === undefined ? undefined : (pending[access.database.name]?.access ?? access.setting.value);
+  const accessReason =
+    access === undefined || setByCode[access.database.name]?.includes('access') !== true
+      ? undefined
+      : `Set by code in ${filename}`;
   // A function moved into the private network loses its way out to public APIs: said where the choice is made.
-  const privateNetworkGap = state.composition?.gaps.find((gap) => gap.subject.endsWith('.vpc-internet-access'));
-  const accessRow =
-    database === undefined || access === undefined ? null : (
-      <SettingRow
-        disabled={lockedReason !== undefined}
-        hasNoPrice={hasNoPrice}
-        note={
-          (pending[database.name]?.access ?? access.value) === 'private' && privateNetworkGap !== undefined
-            ? "Functions using this database join the private network and can't reach the public internet directly"
-            : undefined
-        }
-        onChange={(value) => changeSetting(database.name, 'access', value)}
-        price={price}
-        reason={setByCode[database.name]?.includes('access') === true ? `Set by code in ${filename}` : undefined}
-        resourceName={database.name}
-        setting={{ ...access, label: 'Database reachable from' }}
-        value={pending[database.name]?.access ?? access.value}
-      />
-    );
+  const accessNote =
+    accessValue === 'private' && state.composition?.gaps.some((gap) => gap.subject.endsWith('.vpc-internet-access'))
+      ? "Functions using this database join the private network and can't reach the public internet directly"
+      : undefined;
 
-  // A click on the picture's "public" mark opens the database at the setting behind it, whatever was open before.
-  const [marked, setMarked] = useState<{ resource: string; setting: string } | undefined>(undefined);
-  const badgePress = useRef<string | undefined>(undefined);
-  const [badgeTip, setBadgeTip] = useState<{ left: number; top: number } | undefined>(undefined);
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const selectFromPicture = (name: string) => {
-    const onBadge = badgePress.current === name;
-    badgePress.current = undefined;
-    if (onBadge) {
-      setMarked({ resource: name, setting: 'access' });
-      if (selected !== name) onSelect(name);
-      return;
-    }
-    onSelect(name);
+  const decisionsOff =
+    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
+  const choices: Choice[] = [
+    ...(access === undefined || exposureOf(access.database.resource) === undefined
+      ? []
+      : [
+          {
+            id: 'database-access',
+            label: access.setting.label,
+            about: access.setting.about,
+            isFlagged: false,
+            options: access.setting.options.map((option) => ({
+              value: String(option.value),
+              label: option.label,
+              help: option.disabledReason ?? option.detail,
+              price:
+                option.value === accessValue
+                  ? undefined
+                  : optionPrice(price, access.database.name, access.setting, option.value)?.text,
+              isDisabled: option.disabledReason !== undefined
+            })),
+            value: String(accessValue),
+            isDisabled:
+              lockedReason !== undefined || accessReason !== undefined || access.setting.disabledReason !== undefined,
+            note: access.setting.disabledReason ?? accessReason ?? accessNote,
+            onChange: (next: string) => {
+              const option = access.setting.options.find((candidate) => String(candidate.value) === next);
+              if (option !== undefined) changeSetting(access.database.name, 'access', option.value);
+            }
+          }
+        ]),
+    // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
+    // control to show it in.
+    ...(state.facts?.decisions ?? [])
+      .filter(
+        (decision) =>
+          DECISION_COPY[decision.kind] !== undefined &&
+          decision.alternatives.length > 1 &&
+          decision.alternatives.includes(decision.chosen)
+      )
+      // The ones worth checking first; within each half, what changes the list of resources before how one is built.
+      .toSorted(
+        (left, right) =>
+          Number(right.notable) - Number(left.notable) || consequenceRank(left.kind) - consequenceRank(right.kind)
+      )
+      .map((decision): Choice => {
+        const copy = DECISION_COPY[decision.kind]!;
+        return {
+          id: decision.id,
+          label: copy.label(decision.parameters),
+          about: copy.detail(decision.parameters, decision.chosen),
+          isFlagged: decision.notable && !looked.has(decision.id),
+          options: decision.alternatives.map((value) => ({
+            value,
+            label: copy.option(value, decision.parameters),
+            help: copy.consequence?.(value, decision.parameters)
+          })),
+          value: decision.chosen,
+          isDisabled: decisionsOff,
+          onChange: (next) => onDecision(decision.id, next),
+          onUse: decision.notable ? () => onLooked(decision.id) : undefined
+        };
+      })
+  ];
+
+  const list = useRef<HTMLDivElement>(null);
+  const showFirstToCheck = () => {
+    // The first choice still to look at, lit, with the keyboard on its control.
+    const choice = list.current?.querySelector<HTMLElement>('.rv-choice[data-flagged]');
+    if (choice === null || choice === undefined) return;
+    choice.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    choice.removeAttribute('data-marked');
+    requestAnimationFrame(() => choice.setAttribute('data-marked', 'true'));
+    choice.querySelector<HTMLElement>('input:checked, [role="combobox"]')?.focus({ preventScroll: true });
   };
-  useEffect(() => {
-    if (marked !== undefined && marked.resource !== selected) setMarked(undefined);
-  }, [marked, selected]);
 
-  // ── The keyboard: a resource's panel hands it back to the row it was opened from ─────────────────────────────────
-  const rows = useRef(new Map<string, HTMLButtonElement>());
-  const rowRef = useCallback((name: string, element: HTMLButtonElement | null) => {
-    if (element === null) rows.current.delete(name);
-    else rows.current.set(name, element);
+  const lines = useRef(new Map<string, HTMLButtonElement>());
+  const lineRef = useCallback((name: string, element: HTMLButtonElement | null) => {
+    if (element === null) lines.current.delete(name);
+    else lines.current.set(name, element);
   }, []);
-  const inspectorRef = useRef<HTMLElement>(null);
-  const lastSelected = useRef(selected);
-  useEffect(() => {
-    const previous = lastSelected.current;
-    lastSelected.current = selected;
-    if (previous === undefined || selected !== undefined) return;
-    // Only when the panel had the keyboard: closed from the picture with a pointer, focus stays where it is.
-    const active = document.activeElement;
-    if (active === null || active === document.body || inspectorRef.current?.contains(active) === true) {
-      rows.current.get(previous)?.focus({ preventScroll: true });
-    }
-  }, [selected]);
+  useSteadyList(focus.selected, list, lines);
 
-  // A resource opened, or put down, starts at its top: beside the picture the panel scrolls itself; under it, the page
-  // brings the panel's top into view when the row that opened it was further down.
-  const besidePicture = useRef(threeColumns);
-  besidePicture.current = threeColumns;
-  const shownName = picked?.name;
-  const firstShown = useRef(true);
-  useEffect(() => {
-    if (firstShown.current) {
-      firstShown.current = false;
-      return;
-    }
-    const inspector = inspectorRef.current;
-    if (inspector === null) return;
-    if (besidePicture.current) {
-      inspector.scrollTop = 0;
-      return;
-    }
-    // The panel's top is hidden under the sticky header, or above the top of the pane that scrolls it.
-    const visibleTop = Math.max(
-      document.querySelector('.w-top')?.getBoundingClientRect().bottom ?? 0,
-      inspector.closest('.ws-left')?.getBoundingClientRect().top ?? 0
-    );
-    const top = inspector.getBoundingClientRect().top;
-    if (top < visibleTop || top > window.innerHeight * 0.45) {
-      inspector.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-  }, [shownName]);
+  return (
+    <div className="ws-panel rv rv-bill" data-outdated={isBroken ? 'true' : undefined}>
+      <div className="rv-place">
+        <span className="rv-place-name">
+          Region
+          <InfoTip about="region">
+            This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
+          </InfoTip>
+        </span>
+        <div className="rv-place-control">
+          <RegionPicker
+            hideLabel
+            isDisabled={lockedReason !== undefined}
+            onChange={onRegion}
+            // A hand-edited file says its own region; the select shows what the file says.
+            value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+            width="100%"
+          />
+        </div>
+        {lockedReason !== undefined && (
+          <output className="rv-locked">
+            <BiErrorCircle aria-hidden size={14} />
+            {lockedReason}
+          </output>
+        )}
+      </div>
+      <div className="rv-lines" ref={list}>
+        <ul aria-label="Resources" className="rv-items">
+          {bill.map((entry) => (
+            <ResourceLine
+              entry={entry}
+              hasNoPrice={hasNoPrice}
+              isOpen={entry.name === focus.selected}
+              isPointedAt={entry.name === focus.hovered}
+              key={entry.name}
+              lineRef={lineRef}
+              onPointAt={(isPointing) => focus.hover(isPointing ? entry.name : undefined)}
+              onToggle={() => focus.select(entry.name)}
+              price={price}
+            >
+              <ResourceSettings
+                filename={filename}
+                hasNoPrice={hasNoPrice}
+                isLocked={lockedReason !== undefined}
+                markedSetting={focus.marked?.resource === entry.name ? focus.marked.setting : undefined}
+                name={entry.name}
+                onSetting={(setting, value) => changeSetting(entry.name, setting, value)}
+                pending={pending[entry.name] ?? {}}
+                price={price}
+                related={
+                  // The access server exists because of the database's network: the choice that removes it is here too.
+                  entry.resource.type === 'bastion' && access !== undefined ? (
+                    <section aria-label="Database" className="rv-group">
+                      <h3 className="rv-group-title">Database</h3>
+                      <SettingRow
+                        disabled={lockedReason !== undefined}
+                        hasNoPrice={hasNoPrice}
+                        note={accessNote}
+                        onChange={(value) => changeSetting(access.database.name, 'access', value)}
+                        price={price}
+                        reason={accessReason}
+                        resourceName={access.database.name}
+                        setting={access.setting}
+                        value={accessValue ?? access.setting.value}
+                      />
+                    </section>
+                  ) : undefined
+                }
+                resource={entry.resource}
+                setByCode={setByCode[entry.name] ?? []}
+                settings={entry.settings}
+              />
+            </ResourceLine>
+          ))}
+          <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+        </ul>
+        <ChoicesSection
+          choices={choices}
+          onCheck={showFirstToCheck}
+          toCheck={choices.filter((choice) => choice.isFlagged).length}
+        />
+      </div>
+      <TotalLine
+        entries={entries}
+        estimate={estimate}
+        hasNoPrice={hasNoPrice}
+        notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
+        price={price}
+      />
+    </div>
+  );
+}
 
+/**
+ * The picture of the same setup: pointing at a node lights its line of the bill and the other way round, and a click
+ * on it opens its line.
+ */
+export function ReviewPicture({
+  state,
+  resources,
+  stories,
+  focus,
+  progress,
+  isBroken
+}: {
+  state: WizardState;
+  resources: Resources;
+  stories: Readonly<Record<string, ResourceStory>>;
+  focus: ReviewFocus;
+  /** Nodes still appearing after the reveal. */
+  progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
+  /** The file has a problem: the picture is of the last one that worked. */
+  isBroken: boolean;
+}) {
+  const entries = useEntries(state, resources, stories);
+  const filename = filenameFor(
+    state.configEdit?.typescript === undefined ? 'yaml' : 'typescript',
+    state.existingConfig !== undefined
+  );
   // One object per file: a new one is a new picture, and the diagram forgets what the pointer was on.
   const config = useMemo(() => ({ resources }) as unknown as StacktapeConfig, [resources]);
   // The picture names each resource the way this page does ("Postgres database"), its key in the file under it.
@@ -337,333 +523,85 @@ export function ReviewPane({
     [titleKey]
   );
 
-  const list = (
-    <ResourceRows
-      attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
-      // Said once, beside the list's name, where it covers nothing; gone after the first resource was opened.
-      hint={hasPicked || isBroken ? undefined : isTouch ? 'Tap a resource to edit' : 'Click a resource to edit'}
-      entries={entries}
-      estimate={estimate}
-      external={external}
-      hasNoPrice={hasNoPrice}
-      hovered={hovered}
-      onSelect={(name) => {
-        if (name !== selected) onSelect(name);
-      }}
-      price={price}
-      rowRef={rowRef}
-      selected={picked?.name}
-    />
-  );
+  // A click on the "public" mark opens the database at the setting behind it, whatever was open before.
+  const badgePress = useRef<string | undefined>(undefined);
+  const [badgeTip, setBadgeTip] = useState<{ left: number; top: number } | undefined>(undefined);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const selectFromPicture = (name: string) => {
+    const onBadge = badgePress.current === name;
+    badgePress.current = undefined;
+    if (onBadge) focus.mark({ resource: name, setting: 'access' });
+    else focus.select(name);
+  };
 
   return (
-    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={isBroken ? 'true' : undefined}>
-      <div className="rv-main">
-        <div className="rv-side">
-          <section aria-label="Diagram" className="ws-panel rv-diagram">
-            <div
-              className="rv-diagram-canvas"
-              onPointerDownCapture={(event) => {
-                badgePress.current =
-                  publicBadgeAt(event)?.closest('[data-iso-id]')?.getAttribute('data-iso-id') ?? undefined;
-              }}
-              onPointerLeave={() => setBadgeTip(undefined)}
-              onPointerMove={(event) => {
-                const badge = publicBadgeAt(event);
-                const canvas = canvasRef.current;
-                if (badge === null || canvas === null) {
-                  if (badgeTip !== undefined) setBadgeTip(undefined);
-                  return;
-                }
-                if (badgeTip !== undefined) return;
-                const box = badge.getBoundingClientRect();
-                const frame = canvas.getBoundingClientRect();
-                setBadgeTip({ left: box.left + box.width / 2 - frame.left, top: box.bottom - frame.top + 8 });
-              }}
-              ref={canvasRef}
-            >
-              <Suspense
-                fallback={
-                  <div className="flex h-full items-center justify-center">
-                    <Spinner />
-                  </div>
-                }
-              >
-                <Diagram
-                  ariaLabel={'Diagram of the proposed AWS resources'}
-                  config={config}
-                  // The rows and the settings say what each resource is; the picture only points.
-                  focusDimming="soft"
-                  framePadding={16}
-                  hint=""
-                  // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
-                  // can be, then grown to fill its frame.
-                  layerChoices={[]}
-                  layout="shown-layers"
-                  maxFitScale={MAX_FIT_SCALE}
-                  minLabelSize={12}
-                  onHoverResource={(name) => setHovered(name ?? undefined)}
-                  onSelectResource={selectFromPicture}
-                  resourceProgress={progress}
-                  resourceTitles={titles}
-                  // The page scrolls under the pointer; the picture zooms with Ctrl and its own buttons.
-                  scrollGesture="page"
-                  // The database access server is drawn reaching the private database it is there for.
-                  bastionTunnels
-                  selectedResource={selected ?? null}
-                  style={{ width: '100%', height: '100%' }}
-                  volumeMounts
-                />
-              </Suspense>
-              {badgeTip !== undefined && (
-                <p className="rv-badge-tip" role="tooltip" style={{ left: badgeTip.left, top: badgeTip.top }}>
-                  {PUBLIC_DATABASE_ABOUT}
-                </p>
-              )}
-            </div>
-            {isBroken ? (
-              <output className="rv-diagram-hint rv-diagram-hint--outdated">
-                <BiErrorCircle aria-hidden size={14} />
-                Showing last valid {filename}
-              </output>
-            ) : null}
-          </section>
-          {threeColumns && <div className="ws-panel rv-list-panel">{list}</div>}
-        </div>
-        <aside
-          aria-label={picked === undefined ? 'Overview' : `${picked.title} settings`}
-          className="ws-panel rv-inspector"
-          ref={inspectorRef}
-        >
-          {picked !== undefined ? (
-            <ResourcePanel
-              backLabel={threeColumns ? 'Overview' : 'All resources'}
-              filename={filename}
-              hasNoPrice={hasNoPrice}
-              key={picked.name}
-              lockedReason={lockedReason}
-              markedSetting={marked?.resource === picked.name ? marked.setting : undefined}
-              name={picked.name}
-              onBack={() => onSelect(picked.name)}
-              onSetting={(setting, value) => changeSetting(picked.name, setting, value)}
-              pending={pending[picked.name] ?? {}}
-              price={price}
-              related={
-                // The access server exists because of the database's network: the choice that removes it is here too.
-                picked.resource.type === 'bastion' && accessRow !== null ? (
-                  <section aria-label="Database" className="rv-group">
-                    <h3 className="rv-group-title">Database</h3>
-                    {accessRow}
-                  </section>
-                ) : undefined
-              }
-              resource={picked.resource}
-              setByCode={setByCode[picked.name] ?? []}
-              settings={picked.settings}
-              story={stories[picked.name]}
-            />
-          ) : (
-            <div className="rv-overview">
-              {!threeColumns && list}
-              <CostCard
-                entries={entries}
-                estimate={estimate}
-                hasNoPrice={hasNoPrice}
-                notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-                price={price}
-              />
-              <ProjectSettings
-                accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
-                busy={busy}
-                lockedReason={lockedReason}
-                looked={looked}
-                onDecision={onDecision}
-                onLooked={onLooked}
-                onRegion={onRegion}
-                state={state}
-              />
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-/** A choice between a few short options is a segmented control; anything longer is a select. */
-function Choice({
-  label,
-  value,
-  options,
-  disabled,
-  onChange
-}: {
-  label: string;
-  value: string;
-  options: Array<{ value: string; label: string; help?: string | undefined }>;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  // Side by side only while every option can be read whole in the narrowest panel; a select otherwise.
-  const letters = options.reduce((sum, option) => sum + option.label.length, 0);
-  if (options.length > 3 || letters > 42 || options.some((option) => option.label.length > 24)) {
-    const choices: Array<SelectOption<string>> = options.map((option) => ({
-      value: option.value,
-      label: option.label
-    }));
-    return (
-      <Select
-        disabled={disabled}
-        hideLabel
-        label={label}
-        name={label}
-        onChange={(picked) => {
-          if (picked !== null && !Array.isArray(picked)) onChange((picked as SelectOption<string>).value);
+    <section aria-label="Diagram" className="rv-diagram" data-outdated={isBroken ? 'true' : undefined}>
+      <div
+        className="rv-diagram-canvas"
+        onPointerDownCapture={(event) => {
+          badgePress.current = publicBadgeAt(event)?.closest('[data-iso-id]')?.getAttribute('data-iso-id') ?? undefined;
         }}
-        options={choices}
-        reserveMessageSpace={false}
-        value={choices.find((choice) => choice.value === value) ?? null}
-        width="100%"
-      />
-    );
-  }
-  return (
-    <Tabs
-      appearance="segmented"
-      ariaLabel={label}
-      disabled={disabled}
-      onValueChange={onChange}
-      size="small"
-      tabs={options.map((option) => ({
-        value: option.value,
-        label:
-          option.help === undefined ? (
-            option.label
-          ) : (
-            <Tooltip content={option.help} maxWidth={280} placement="top">
-              <span>{option.label}</span>
-            </Tooltip>
-          )
-      }))}
-      value={value}
-      width="fit"
-    />
-  );
-}
-
-/**
- * The project's own settings: where it runs, and what the analysis decided for this app (the database's address, the
- * migrations, how a service is built).
- */
-function ProjectSettings({
-  state,
-  busy,
-  lockedReason,
-  accessRow,
-  looked,
-  onDecision,
-  onLooked,
-  onRegion
-}: {
-  state: WizardState;
-  busy: string | undefined;
-  lockedReason: string | undefined;
-  /** The database's "Reachable from", the one decision every app with a database has. */
-  accessRow: ReactNode;
-  /** The choices whose control was used: they are no longer marked to check. */
-  looked: ReadonlySet<string>;
-  onDecision: (id: string, value: string) => void;
-  onLooked: (id: string) => void;
-  onRegion: (region: string) => void;
-}) {
-  // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
-  // control to show it in.
-  const decisions = (state.facts?.decisions ?? [])
-    .filter(
-      (decision) =>
-        DECISION_COPY[decision.kind] !== undefined &&
-        decision.alternatives.length > 1 &&
-        decision.alternatives.includes(decision.chosen)
-    )
-    // The ones worth checking first; within each half, what changes the list of resources before how one is built.
-    .toSorted(
-      (left, right) =>
-        Number(right.notable) - Number(left.notable) || consequenceRank(left.kind) - consequenceRank(right.kind)
-    );
-  const decisionsOff =
-    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
-  const existing = state.facts?.existingDeployments ?? [];
-  const tools = plainList(
-    existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
-  );
-  return (
-    <>
-      <OverviewSection title="Project">
-        {lockedReason !== undefined && (
-          <output className="rv-group-note rv-locked">
-            <BiErrorCircle aria-hidden size={14} />
-            {lockedReason}
-          </output>
-        )}
-        <PlainSettingRow
-          about="This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file."
-          label="Region"
-          wide
+        onPointerLeave={() => setBadgeTip(undefined)}
+        onPointerMove={(event) => {
+          const badge = publicBadgeAt(event);
+          const canvas = canvasRef.current;
+          if (badge === null || canvas === null) {
+            if (badgeTip !== undefined) setBadgeTip(undefined);
+            return;
+          }
+          if (badgeTip !== undefined) return;
+          const box = badge.getBoundingClientRect();
+          const frame = canvas.getBoundingClientRect();
+          setBadgeTip({ left: box.left + box.width / 2 - frame.left, top: box.bottom - frame.top + 8 });
+        }}
+        ref={canvasRef}
+      >
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner />
+            </div>
+          }
         >
-          <RegionPicker
-            hideLabel
-            isDisabled={lockedReason !== undefined}
-            onChange={onRegion}
-            // A hand-edited file says its own region; the select shows what the file says.
-            value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-            width="100%"
+          <Diagram
+            ariaLabel={'Diagram of the proposed AWS resources'}
+            config={config}
+            // The bill says what each resource is; the picture only points.
+            focusDimming="soft"
+            framePadding={16}
+            hint=""
+            hoveredResource={focus.hovered ?? null}
+            // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
+            // can be, then grown to fill its frame.
+            layerChoices={[]}
+            layout="shown-layers"
+            maxFitScale={MAX_FIT_SCALE}
+            minLabelSize={12}
+            onHoverResource={(name) => focus.hover(name ?? undefined)}
+            onSelectResource={selectFromPicture}
+            resourceProgress={progress}
+            resourceTitles={titles}
+            // The page scrolls under the pointer; the picture zooms with Ctrl and its own buttons.
+            scrollGesture="page"
+            // The database access server is drawn reaching the private database it is there for.
+            bastionTunnels
+            selectedResource={focus.selected ?? null}
+            style={{ width: '100%', height: '100%' }}
+            volumeMounts
           />
-        </PlainSettingRow>
-        {existing.length > 0 && (
-          <PlainSettingRow
-            about={`Stacktape deploys a separate copy on AWS. It won't change anything managed by ${tools}.`}
-            label={`Config for ${tools}`}
-          >
-            <span className="rv-plain-value">Untouched</span>
-          </PlainSettingRow>
+        </Suspense>
+        {badgeTip !== undefined && (
+          <p className="rv-badge-tip" role="tooltip" style={{ left: badgeTip.left, top: badgeTip.top }}>
+            {PUBLIC_DATABASE_ABOUT}
+          </p>
         )}
-      </OverviewSection>
-      {(decisions.length > 0 || accessRow !== null) && (
-        <OverviewSection
-          count={decisions.length + (accessRow === null ? 0 : 1)}
-          id={DECISIONS_ID}
-          title="Choices for this app"
-        >
-          {accessRow}
-          {decisions.map((decision) => {
-            const copy = DECISION_COPY[decision.kind]!;
-            const label = copy.label(decision.parameters);
-            return (
-              <PlainSettingRow
-                about={copy.detail(decision.parameters, decision.chosen)}
-                flag={decision.notable && !looked.has(decision.id) ? 'Check' : undefined}
-                key={decision.id}
-                label={label}
-                onUse={decision.notable ? () => onLooked(decision.id) : undefined}
-                // Every choice has its name on a line of its own and its control under it, at the same edge.
-                wide
-              >
-                <Choice
-                  disabled={decisionsOff}
-                  label={label}
-                  onChange={(next) => onDecision(decision.id, next)}
-                  options={decision.alternatives.map((value) => ({
-                    value,
-                    label: copy.option(value, decision.parameters),
-                    help: copy.consequence?.(value, decision.parameters)
-                  }))}
-                  value={decision.chosen}
-                />
-              </PlainSettingRow>
-            );
-          })}
-        </OverviewSection>
-      )}
-    </>
+      </div>
+      {isBroken ? (
+        <output className="rv-diagram-hint">
+          <BiErrorCircle aria-hidden size={14} />
+          Showing last valid {filename}
+        </output>
+      ) : null}
+    </section>
   );
 }

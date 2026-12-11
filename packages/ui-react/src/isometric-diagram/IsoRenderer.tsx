@@ -712,6 +712,11 @@ export type DiagramViewProps = {
    */
   onHoverResource?: ((resourceName: string | null) => void) | undefined;
   /**
+   * The resource the host points at beside the picture (a row of its list under the pointer): drawn as if the pointer
+   * were on its node, until the pointer is on a node itself.
+   */
+  hoveredResource?: string | null | undefined;
+  /**
    * How far hovering or keyboard focus on a node steps back what it does not connect to. `soft` keeps the rest of the
    * picture readable, for a small picture that is read as a whole. Defaults to `strong`.
    */
@@ -803,6 +808,7 @@ export function IsoRenderer({
   hint = 'Hover to learn what something does · click a resource for its connections',
   resourceTooltip,
   onHoverResource,
+  hoveredResource,
   focusDimming = 'strong',
   framePadding = 80,
   maxFitScale = MAX_FIT_SCALE,
@@ -1263,7 +1269,8 @@ export function IsoRenderer({
   const isShowingAttention = showAttention && attention.nodeIds.size > 0 && !isSearching;
 
   // Keyboard focus on a node focuses the graph the same way hovering it does.
-  const focusNodeId = hoveredNodeId ?? focusedNodeId;
+  const pointedAtId = hoveredResource != null && nodeMap.has(hoveredResource) ? hoveredResource : null;
+  const focusNodeId = hoveredNodeId ?? focusedNodeId ?? pointedAtId;
   const focusNeighbors = focusNodeId ? adjacency.get(focusNodeId) : null;
 
   const isNodeDimmed = (nodeId: string) => {
@@ -1309,6 +1316,7 @@ export function IsoRenderer({
     if (nodeId === focusedNodeId || (isSearching && matches.has(nodeId))) return 'soft';
     // A host that explains the hovered resource beside the picture is pointed back at it.
     if (onHoverResource && nodeId === hoveredNodeId) return 'soft';
+    if (nodeId === pointedAtId) return 'soft';
     return null;
   };
 

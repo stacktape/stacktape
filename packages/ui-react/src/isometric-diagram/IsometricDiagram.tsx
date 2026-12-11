@@ -222,6 +222,7 @@ export function IsometricDiagram({
   minLabelSize,
   resourceTooltip,
   onHoverResource,
+  hoveredResource,
   focusDimming,
   framePadding,
   maxFitScale,
@@ -402,6 +403,7 @@ export function IsometricDiagram({
       onFitScale={minLabelSize === undefined ? undefined : onFitScale}
       resourceTooltip={resourceTooltip}
       onHoverResource={onHoverResource}
+      hoveredResource={hoveredResource}
       focusDimming={focusDimming}
       framePadding={framePadding}
       maxFitScale={maxFitScale}

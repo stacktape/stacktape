@@ -337,3 +337,26 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
     region: price.region
   };
 };
+
+// ── The order of the bill ───────────────────────────────────────────────────────────────────────
+
+/**
+ * The resources of the bill in order: dearest first as they were when first priced, and from then on each where it
+ * is, so changing a setting never moves the line being changed. A resource added later goes before the first one that
+ * costs less. Resources without a price come last, in the order given.
+ */
+export const billOrder = (
+  names: readonly string[],
+  priceOf: (name: string) => number | undefined,
+  /** The order last returned for resources that had a price. */
+  previous: readonly string[]
+): { order: string[]; priced: string[] } => {
+  const priced = previous.filter((name) => names.includes(name));
+  for (const name of names) {
+    const cost = priceOf(name);
+    if (cost === undefined || priced.includes(name)) continue;
+    const before = priced.findIndex((other) => (priceOf(other) ?? 0) < cost);
+    priced.splice(before === -1 ? priced.length : before, 0, name);
+  }
+  return { order: [...priced, ...names.filter((name) => !priced.includes(name))], priced };
+};

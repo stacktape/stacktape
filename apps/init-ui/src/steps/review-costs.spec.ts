@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../session';
 import {
+  billOrder,
   breakdownAmounts,
   costLineLabel,
   costLinesOf,
@@ -260,5 +261,43 @@ describe('what a resource is, for people who know AWS', () => {
         { id: 'minInstances', control: 'choice', value: 2, options: [] }
       ])
     ).toBe('0.5 vCPU · 1 GB · ×2');
+  });
+});
+
+const costs = (amounts: Record<string, number>) => (name: string) => amounts[name];
+
+describe('billOrder', () => {
+  it('lists the dearest first, and what has no price last', () => {
+    expect(billOrder(['app', 'custom', 'cache', 'database'], costs({ app: 0, cache: 10, database: 31 }), [])).toEqual({
+      order: ['database', 'cache', 'app', 'custom'],
+      priced: ['database', 'cache', 'app']
+    });
+  });
+
+  it('keeps every line where it is when a price changes', () => {
+    const { order } = billOrder(['app', 'cache', 'database'], costs({ app: 0, cache: 200, database: 31 }), [
+      'database',
+      'cache',
+      'app'
+    ]);
+    expect(order).toEqual(['database', 'cache', 'app']);
+  });
+
+  it('puts a new resource before the first that costs less, and drops one that is gone', () => {
+    const { order } = billOrder(['app', 'bastion', 'database'], costs({ app: 0, bastion: 13, database: 31 }), [
+      'database',
+      'cache',
+      'app'
+    ]);
+    expect(order).toEqual(['database', 'bastion', 'app']);
+  });
+
+  it('orders by price once there are prices', () => {
+    const before = billOrder(['app', 'database'], costs({}), []);
+    expect(before.order).toEqual(['app', 'database']);
+    expect(billOrder(['app', 'database'], costs({ app: 0, database: 31 }), before.priced).order).toEqual([
+      'database',
+      'app'
+    ]);
   });
 });

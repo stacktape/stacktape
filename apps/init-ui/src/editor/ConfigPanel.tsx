@@ -1,7 +1,7 @@
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle, BiLayer } from 'react-icons/bi';
+import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle } from 'react-icons/bi';
 import type { Session } from '../session';
 import { FileIcon } from '../workspace/FileIcon';
 import type { ResourceStory } from '../workspace/resource-story';
@@ -15,11 +15,8 @@ const ConfigFileEditor = lazy(() => import('./ConfigFileEditor'));
 const ConfigDiff = lazy(() => import('./ConfigDiff'));
 
 type Phase = 'scan' | 'reveal' | 'review';
-/** What the panel shows: the file, or the CloudFormation template it compiles to. */
-export type ConfigView = 'file' | 'template';
-
-/** A file name longer than this leaves a narrow panel's head no room for the rest (`stacktape.generated.yml`). */
-const LONG_FILENAME = 16;
+/** What is beside the bill: the picture (the page draws it over this panel), the file, or the template it compiles to. */
+export type ConfigView = 'diagram' | 'file' | 'template';
 
 const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: 'TypeScript' };
 
@@ -49,7 +46,8 @@ export function EditedDot({ isBroken }: { isBroken: boolean }) {
 }
 
 /**
- * The configuration panel of Analyze and Review: the file, its CloudFormation template, and a status line.
+ * The configuration panel of Analyze and Review: the file, its CloudFormation template, and a status line. On Review
+ * its tabs also have the picture of the setup, which the page draws over the panel under its head.
  *
  * While the analysis runs the file is written into it and nothing can be changed. On Review it is the file in the
  * format picked here (YAML or TypeScript), editable with that language's own help, each resource's key line ending in
@@ -217,46 +215,17 @@ export function ConfigPanel({
 
   return (
     <>
-      <header
-        className="ws-editor-head"
-        data-long={isReview && !hasOuterTabs && filename.length > LONG_FILENAME ? 'true' : undefined}
-      >
+      <header className="ws-editor-head">
         {!isReview ? (
           <span className="ws-editor-file">
             <FileIcon path={filename} />
             {filename}
           </span>
-        ) : hasOuterTabs ? null : (
-          <Tabs
-            appearance="underline"
-            ariaLabel="Configuration view"
-            className="ws-editor-tabs"
-            onValueChange={onViewChange}
-            tabs={[
-              {
-                value: 'file' as const,
-                label: filename,
-                icon: <FileIcon path={filename} />,
-                ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-              },
-              {
-                value: 'template' as const,
-                label: 'CloudFormation',
-                icon: <BiLayer size={15} />,
-                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
-              }
-            ]}
-            value={view}
-            width="fit"
-          />
-        )}
-        {!isReview ? (
-          <span className="ws-editor-head-end">{writingHead}</span>
         ) : (
-          <span className="ws-editor-head-end" data-fills={hasOuterTabs ? 'true' : undefined}>
-            {showsTemplate ? (
-              <TemplateGroupSelect cf={cf} opensTowards={hasOuterTabs ? 'right' : 'left'} stories={stories} />
-            ) : (
+          <span className="ws-editor-head-start" data-fills={hasOuterTabs ? 'true' : undefined}>
+            {view === 'template' ? (
+              <TemplateGroupSelect cf={cf} opensTowards="right" stories={stories} />
+            ) : view === 'file' ? (
               <Tabs
                 appearance="segmented"
                 ariaLabel="File format"
@@ -267,12 +236,39 @@ export function ConfigPanel({
                 value={language}
                 width="fit"
               />
+            ) : null}
+            {view !== 'diagram' && (
+              <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
             )}
-            <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
           </span>
         )}
+        {!isReview ? (
+          <span className="ws-editor-head-end">{writingHead}</span>
+        ) : hasOuterTabs ? null : (
+          <Tabs
+            appearance="underline"
+            ariaLabel="Review views"
+            className="ws-editor-tabs"
+            onValueChange={onViewChange}
+            tabs={[
+              { value: 'diagram' as const, label: 'Diagram' },
+              {
+                value: 'file' as const,
+                label: filename,
+                ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+              },
+              {
+                value: 'template' as const,
+                label: 'CloudFormation',
+                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
+              }
+            ]}
+            value={view}
+            width="fit"
+          />
+        )}
       </header>
-      <div className="ws-editor-body">
+      <div className="ws-editor-body" inert={isReview && view === 'diagram'}>
         {bodyOverlay}
         <div className="ws-editor-pane" hidden={showsTemplate || comparing}>
           <Suspense fallback={<EditorLoading />}>{fileEditor}</Suspense>

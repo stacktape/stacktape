@@ -11,7 +11,7 @@ import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
 import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
-import { ReviewPane } from '../steps/ReviewStep';
+import { ReviewBill, ReviewPicture, type ReviewFocus } from '../steps/ReviewStep';
 import { estimateOf } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
@@ -65,8 +65,8 @@ const fileHeader = (state: WizardState) =>
  * the file the agent is reading lit and the files it read checked; the right one is stacktape.yml with its first lines
  * and room for what comes. When the result arrives it is told one resource at a time: the head names the finding, the
  * file it came from lights up in the tree with the lines that called for it right under it, level with its block being
- * typed on the right, and the price counts up. Then the tree gives way to the diagram, the settings rise in under it
- * and the file becomes editable.
+ * typed on the right, and the price counts up. Then the tree fades into the bill (`ReviewBill`) and the file into the
+ * picture (`ReviewPicture`), with the file, now editable, a tab away.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -301,7 +301,7 @@ export function Workspace({
       )
     );
     setTimeout(() => setNodeProgress(undefined), 300 + order.length * 90);
-    setTimeout(() => setLeaving(false), 520);
+    setTimeout(() => setLeaving(false), 640);
   }, []);
   const finishRevealRef = useRef(finishReveal);
   finishRevealRef.current = finishReveal;
@@ -520,9 +520,8 @@ export function Workspace({
 
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  /** Stacked screens show the picture, the file or its template, one at a time. */
-  const [showsPicture, setShowsPicture] = useState(openAtLine === undefined);
-  const [configView, setConfigView] = useState<ConfigView>('file');
+  /** The picture, the file or its template: beside the bill, or (the picture with the bill) alone on a stacked screen. */
+  const [view, setView] = useState<ConfigView>(openAtLine === undefined ? 'diagram' : 'file');
   const [jump, setJump] = useState<{ line: number | undefined } | undefined>(
     openAtLine === undefined ? undefined : { line: openAtLine }
   );
@@ -530,6 +529,22 @@ export function Workspace({
     (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
     [resources]
   );
+  const [hovered, setHovered] = useState<string | undefined>(undefined);
+  const [marked, setMarked] = useState<ReviewFocus['marked']>(undefined);
+  const focus: ReviewFocus = {
+    selected: selected !== undefined && resources[selected] === undefined ? undefined : selected,
+    select: (name) => {
+      setMarked(undefined);
+      select(name);
+    },
+    hovered,
+    hover: setHovered,
+    marked,
+    mark: (setting) => {
+      setMarked(setting);
+      setSelected(setting.resource);
+    }
+  };
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
   // The tree keeps the last finding's light while it fades out, so it never jumps to another file on the way.
@@ -641,26 +656,37 @@ export function Workspace({
       ? `Analyzed without AI. ${agent.label} didn't run.`
       : `Analyzed by ${agent.label}${filesRead > 0 ? `, ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
   const goToProblem = () => {
-    setShowsPicture(false);
+    setView('file');
     setJump({ line: brokenLine });
   };
   const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Go to line ${brokenLine}`;
-  const barNote = isBlocked ? (
+  const fix = (
     <button className="ws-fix" onClick={goToProblem} type="button">
       {brokenLine === undefined ? `${fixLabel} to continue` : `Go to error on line ${brokenLine}`}
     </button>
-  ) : draft.shown === 'typescript' && state.hasPackageJson === true ? (
-    `Saves ${filename} and updates package.json.`
-  ) : (
-    `This saves ${filename} without deploying.`
   );
+  const saves =
+    draft.shown === 'typescript' && state.hasPackageJson === true
+      ? `Saves ${filename} and updates package.json.`
+      : `This saves ${filename} without deploying.`;
+  const barNote = isBlocked ? fix : saves;
   // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
   // project already has, which of the two is written comes first on the page.
   const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
     <p className="ws-save-note">{barNote}</p>
   );
-  const showFile = !stacked || phase !== 'review' || !showsPicture;
-  const showLeft = !stacked || phase !== 'review' || showsPicture;
+  const showFile = !stacked || phase !== 'review' || view !== 'diagram';
+  const showLeft = !stacked || phase !== 'review' || view === 'diagram';
+  const picture = phase === 'review' && (
+    <ReviewPicture
+      focus={focus}
+      isBroken={isBlocked}
+      progress={nodeProgress}
+      resources={resources}
+      state={state}
+      stories={stories}
+    />
+  );
 
   /** What the scan found by itself while the agent reads on. */
   const found = useMemo((): ResourceStory[] => {
@@ -745,12 +771,9 @@ export function Workspace({
             appearance="segmented"
             ariaLabel="Review views"
             className="ws-switch"
-            onValueChange={(value) => {
-              setShowsPicture(value === 'architecture');
-              if (value !== 'architecture') setConfigView(value);
-            }}
+            onValueChange={setView}
             tabs={[
-              { value: 'architecture' as const, label: 'Architecture' },
+              { value: 'diagram' as const, label: 'Architecture' },
               {
                 value: 'file' as const,
                 // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
@@ -759,7 +782,7 @@ export function Workspace({
               },
               { value: 'template' as const, label: 'CloudFormation' }
             ]}
-            value={showsPicture ? 'architecture' : configView}
+            value={view}
             width="fill"
           />
         )}
@@ -814,29 +837,30 @@ export function Workspace({
             </div>
           )}
           {phase === 'review' && (
-            <ReviewPane
-              busy={busy}
-              isBroken={isBlocked}
-              isLocked={isLocked}
-              onDecision={(id, value) => {
-                draft.flush();
-                onDecision(id, value);
-              }}
-              onRegion={(region) => {
-                draft.flush();
-                onRegion(region);
-              }}
-              onSetting={(change) => {
-                draft.flush();
-                onSetting(change);
-              }}
-              onSelect={select}
-              progress={nodeProgress}
-              resources={resources}
-              selected={selected}
-              state={state}
-              stories={stories}
-            />
+            <>
+              {stacked && picture}
+              <ReviewBill
+                busy={busy}
+                focus={focus}
+                isBroken={isBlocked}
+                isLocked={isLocked}
+                onDecision={(id, value) => {
+                  draft.flush();
+                  onDecision(id, value);
+                }}
+                onRegion={(region) => {
+                  draft.flush();
+                  onRegion(region);
+                }}
+                onSetting={(change) => {
+                  draft.flush();
+                  onSetting(change);
+                }}
+                resources={resources}
+                state={state}
+                stories={stories}
+              />
+            </>
           )}
         </div>
 
@@ -844,6 +868,7 @@ export function Workspace({
           aria-label={filename}
           className="ws-panel ws-editor"
           data-collapsed={stacked && phase !== 'review' ? 'true' : undefined}
+          data-view={phase === 'review' && !stacked ? view : undefined}
           hidden={!showFile}
           id="config-file"
         >
@@ -866,12 +891,12 @@ export function Workspace({
             jump={jump}
             onEditorReady={setEditorHandle}
             onFormatChange={onFormatChange}
-            onViewChange={setConfigView}
+            onViewChange={setView}
             phase={phase}
-            selected={selected}
+            selected={focus.selected}
             session={session}
             stories={stories}
-            view={configView}
+            view={view}
             writingHead={
               phase === 'scan' && stacked ? (
                 <span className="ws-editor-wait">
@@ -896,6 +921,11 @@ export function Workspace({
               )
             }
           />
+          {!stacked && phase === 'review' && (
+            <div className="ws-picture" inert={view !== 'diagram'}>
+              {picture}
+            </div>
+          )}
         </section>
         {!hasExisting && saveNote}
       </div>
@@ -912,7 +942,14 @@ export function Workspace({
           data-stale={isBlocked ? 'true' : undefined}
         >
           {onReturn === undefined ? (
-            <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar
+              // Beside the bill, which ends in the total, the bar says what its button does. Stacked, the bill scrolls
+              // away under the bar, and the bar keeps the total.
+              note={stacked ? barNote : isBlocked && fix}
+              price={
+                stacked ? <MonthlyPrice state={state} suffix={monthlySuffix} /> : <p className="ws-bar-note">{saves}</p>
+              }
+            >
               {isBlocked && stacked ? (
                 // A phone's bar has room for one thing: the way to the line that holds the deploy back.
                 <Button onClick={goToProblem} variant="secondary">
@@ -930,7 +967,7 @@ export function Workspace({
               )}
             </ActionBar>
           ) : (
-            <ActionBar price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
+            <ActionBar price={stacked && <MonthlyPrice state={state} suffix={monthlySuffix} />}>
               <Button onClick={onReturn} variant="primary">
                 {state.deployment?.status === 'succeeded' ? 'Back to your live app' : 'Back to deploy'}
               </Button>

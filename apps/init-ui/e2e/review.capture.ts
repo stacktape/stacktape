@@ -31,9 +31,9 @@ test('the Review step of a compose project', async ({ page, startWizard }) => {
   await page.mouse.move(0, 0);
   await page.screenshot({ path: `${outputDir}init-review.png` });
 
-  // The database opened from the picture: its settings beside it, its block marked in the file.
+  // The database opened from the picture: its line of the bill with its settings under it.
   await page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]').click();
-  await expect(page.getByRole('complementary', { name: /database settings$/ })).toBeVisible();
+  await expect(page.locator('.rv-item[data-open] .rv-resource')).toBeVisible();
   await expect(page.locator('.stp-diagram__tooltip')).toHaveCount(0);
   await page.mouse.move(0, 0);
   await page.screenshot({ path: `${outputDir}init-review-decisions.png` });

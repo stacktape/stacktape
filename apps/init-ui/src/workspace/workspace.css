@@ -1,8 +1,8 @@
 /*
  * The Analyze → Review workspace.
  *
- * One two-pane grid under the header (the shared --w-* layout variables): the code being read, then the diagram and
- * settings, on the left; stacktape.yml on the right. Colours are variables. The code palette (--ws-code-*) is read by
+ * One two-pane grid under the header (the shared --w-* layout variables): the code being read, then the bill, on the
+ * left; stacktape.yml on the right, then the picture of it with the file a tab away. Colours are variables. The code palette (--ws-code-*) is read by
  * the Monaco theme too, so the code window and the editor stay one palette when the brand colours change.
  */
 
@@ -59,7 +59,7 @@
   .ws {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1fr) var(--w-pane-right);
+    grid-template-columns: minmax(0, clamp(440px, 45%, 800px)) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 16px var(--w-gap);
     min-height: 0;
@@ -99,6 +99,12 @@
     grid-row: 2;
     min-width: 0;
     margin: 0;
+  }
+
+  /* Review's two lines have the whole width, whatever the panes under them are. */
+  .ws-head[data-phase='review'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--w-gap);
   }
 
   .ws-head-side {
@@ -155,6 +161,14 @@
     opacity: 0.5;
   }
 
+  /* Beside the bill, which ends in the total: what the button does, where the price is on the other screens. */
+  .ws-bar-note {
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
   /* "Fix line 12 to continue", beside the button it holds back. */
   .ws-fix {
     padding: 0;
@@ -171,14 +185,6 @@
 
   .ws-fix:hover {
     text-decoration-color: currentcolor;
-  }
-
-  /* With many settings on a short screen the diagram keeps its size and the column scrolls instead. */
-  .ws[data-phase='review'] .ws-left {
-    margin: -4px;
-    padding: 4px;
-    overflow-y: auto;
-    scrollbar-width: thin;
   }
 
   .ws-panel {
@@ -812,12 +818,59 @@
   /* ── stacktape.yml ───────────────────────────────────────────────────────────────────────────── */
 
   .ws-editor {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
     container: ws-editor / inline-size;
+  }
+
+  /* Review's picture, over the file under one head. Both stay drawn; the tabs say which of the two shows. */
+  .ws-picture {
+    position: absolute;
+    inset: 48px 0 0;
+    z-index: 3;
+    display: flex;
+    background: var(--ws-code-bg);
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .ws-editor[data-view]:not([data-view='diagram']) .ws-picture {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 160ms var(--w-ease),
+      visibility 0s linear 160ms;
+  }
+
+  /* Covered, the file is out of reach of the keyboard too. */
+  .ws-editor[data-view='diagram'] :is(.ws-editor-body, .ws-editor-status) {
+    visibility: hidden;
+  }
+
+  /* While the bar slides in and the room over it opens, the bill and the picture are already at the size they will
+     have: nothing in them moves. (The head's two lines and the gap under it are 82px.) */
+  .ws[data-settling]:not([data-stacked]) {
+    --ws-settled-h: calc(
+      100dvh - var(--w-header-h) - var(--w-bar-h) - var(--w-notice-h, 0px) - 2 * var(--w-gap) - 82px
+    );
+  }
+
+  .ws[data-settling]:not([data-stacked]) .rv-bill {
+    flex: none;
+    height: var(--ws-settled-h);
+  }
+
+  .ws[data-settling]:not([data-stacked]) .ws-picture {
+    bottom: auto;
+    height: calc(var(--ws-settled-h) - 48px);
+  }
+
+  /* After the reveal the picture fades in over the file, as the tree fades out over the bill. */
+  .ws[data-arrived] .ws-picture {
+    animation: ws-fade-in 420ms var(--w-ease) backwards;
   }
 
   .ws-editor-head {
@@ -858,8 +911,17 @@
     margin-left: auto;
   }
 
-  .ws-editor-head-end .ws-editor-format {
-    margin-right: 4px;
+  /* Review's head: what is done with the file or its template, at the start; which view this is, at the end. */
+  .ws-editor-head-start {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .ws-editor-head:has(> .ws-editor-head-start) {
+    padding: 0 12px;
   }
 
   /* "Estimate so far · $31/mo + usage": the draft's total, said apart from any one resource's price. */
@@ -909,6 +971,8 @@
     flex-direction: column;
     min-height: 0;
     background: var(--ws-code-bg);
+    /* Monaco's own layers stay under the picture. */
+    isolation: isolate;
   }
 
   .ws-editor-pane {
@@ -921,13 +985,13 @@
     display: none;
   }
 
-  /* ── The head: the file and its template as tabs, the format, copy ─────────────────────────────── */
+  /* ── The head: the format and copy, then the picture, the file and its template as tabs ─────────────────────────────── */
 
   .ws-editor-tabs {
     flex: 0 1 auto;
     align-self: stretch;
     min-width: 0;
-    margin-left: -8px;
+    margin-left: auto;
     --stp-tab-height: 48px;
     --stp-tab-padding-x: 8px;
     --stp-tab-gap: 8px;
@@ -945,28 +1009,13 @@
     color: var(--w-subtle);
   }
 
+  /* Of the three names only the file's gives way. */
+  .ws-editor-tabs .stp-ui-tab:not(:nth-of-type(2)) {
+    flex: none;
+  }
+
   .ws-editor-tabs .stp-ui-tab--active {
     color: var(--w-text);
-  }
-
-  .ws-editor-tabs .stp-ui-tab__icon {
-    color: var(--w-subtle);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon .ws-file-icon[data-tint='yaml'] {
-    color: var(--ws-file-yaml);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon .ws-file-icon[data-tint='ts'] {
-    color: var(--ws-file-ts);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon > svg {
-    color: var(--w-brand-text);
-  }
-
-  .ws-editor-tabs .stp-ui-tab__icon .ws-file-icon {
-    color: inherit;
   }
 
   /* The file's tab carries a dot while its text is the user's own, as an editor marks a changed file. */
@@ -1288,14 +1337,13 @@
   }
 
   /* Where the page's own tabs choose between the file and its template, the head is the format and the copy button. */
-  .ws-editor-head-end[data-fills] {
+  .ws-editor-head-start[data-fills] {
     flex: 1;
     justify-content: space-between;
-    margin-left: -8px;
   }
 
   /* Copy stays at the right end, also while there is nothing to pick beside it. */
-  .ws-editor-head-end[data-fills] > :last-child {
+  .ws-editor-head-start[data-fills] > :last-child {
     margin-left: auto;
   }
 
@@ -1316,84 +1364,34 @@
     }
   }
 
-  /* A panel with no room for the tabs, the format and the copy button in full gives up the icons, then spells
-   * TypeScript "TS"; a long file name ends in an ellipsis. */
-  @container ws-editor (max-width: 560px) {
+  /* A panel with no room for the tabs, the format and the copy button in full spells TypeScript "TS"; a long file name
+   * ends in an ellipsis. */
+  @container ws-editor (max-width: 580px) {
     .ws-editor-tabs {
       --stp-tab-gap: 6px;
       --stp-tab-padding-x: 6px;
-    }
-
-    .ws-editor-tabs .stp-ui-tab__icon {
-      display: none;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-tabs {
-      --stp-tab-font-size: 13px;
-    }
-  }
-
-  @container ws-editor (max-width: 500px) {
-    .ws-editor-tabs {
       --stp-tab-font-size: 13px;
     }
 
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format {
+    .ws-editor-head-start:not([data-fills]) .ws-editor-format {
       --stp-tab-padding-x: 6px;
     }
 
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
+    .ws-editor-head-start:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
       display: none;
     }
 
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--compact {
+    .ws-editor-head-start:not([data-fills]) .ws-editor-format .stp-ui-tab__label--compact {
       display: inline;
     }
 
-    .ws-editor-head {
-      padding-right: 8px;
-    }
-
     /* The template's select moves out of the head, to a bar of its own across the top of the template. */
-    .ws-editor-head-end:not([data-fills]) .ws-cf-select.is-head {
+    .ws-editor-head-start:not([data-fills]) .ws-cf-select.is-head {
       display: none;
     }
 
     .ws-editor:has(.ws-editor-tabs) .ws-cf .ws-cf-bar {
       display: block;
-    }
-  }
-
-  /* `stacktape.generated.yml` is too long for one row with the rest in a narrow panel: the format and the copy button
-   * get a row of their own, where the template has its select. */
-  @container ws-editor (max-width: 500px) {
-    .ws-editor-head[data-long] {
-      flex-wrap: wrap;
-      gap: 0;
-      height: auto;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-tabs {
-      flex: none;
-      height: 48px;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-head-end:has(.ws-editor-format) {
-      flex: 1 0 100%;
-      justify-content: space-between;
-      height: 46px;
-      margin: 0 -8px 0 -16px;
-      padding: 0 8px 0 12px;
-      border-top: 1px solid var(--w-line);
-    }
-
-    /* There "TypeScript" has room again. */
-    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--full {
-      display: inline;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--compact {
-      display: none;
     }
   }
 
@@ -1477,9 +1475,8 @@
   .ws-cf-select {
     --stp-control-height: 30px;
     flex: 0 1 auto;
-    min-width: 96px;
+    min-width: 148px;
     max-width: 220px;
-    margin-right: 4px;
     font-size: 12.5px;
   }
 
@@ -1816,6 +1813,10 @@
     .ws-left,
     .ws-scan {
       flex: none;
+    }
+
+    .ws-left {
+      gap: 12px;
     }
 
     .ws-window {
