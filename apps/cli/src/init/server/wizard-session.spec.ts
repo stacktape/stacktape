@@ -177,8 +177,8 @@ describe('startWizardSession', () => {
         label: 'Claude Code',
         description: 'Reads your project locally.',
         models: [
-          { id: 'default', label: 'Your default', description: '' },
-          { id: 'opus', label: 'Opus', description: '' }
+          { id: 'claude-opus-5-5', label: 'Opus 5.5', description: '' },
+          { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: '' }
         ]
       }
     ];
@@ -228,7 +228,7 @@ describe('startWizardSession', () => {
         return resultFor(factsWith({}));
       });
 
-      const response = await post(opened, { agentId: 'claude-code', modelId: 'opus' });
+      const response = await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5' });
       expect(response.status).toBe(200);
       // The request does not wait for the run — a real one takes tens of seconds and reports over
       // the event stream. It answers with wherever the session has got to, which for a mission this
@@ -251,7 +251,7 @@ describe('startWizardSession', () => {
         )
       ]);
 
-      expect(chosen).toEqual([{ agentId: 'claude-code', modelId: 'opus' }]);
+      expect(chosen).toEqual([{ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' }]);
       expect(finished.phase).toBe('reviewing');
       expect(finished.timeline).toHaveLength(1);
     });
@@ -259,7 +259,7 @@ describe('startWizardSession', () => {
     it('refuses an agent or model it never offered', async () => {
       const opened = await openSession(async () => resultFor(factsWith({})));
 
-      expect((await post(opened, { agentId: 'something-else', modelId: 'default' })).status).toBe(400);
+      expect((await post(opened, { agentId: 'something-else', modelId: 'claude-opus-5-5' })).status).toBe(400);
       expect((await post(opened, { agentId: 'claude-code', modelId: 'gpt-9' })).status).toBe(400);
     });
 
@@ -278,7 +278,9 @@ describe('startWizardSession', () => {
       const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
       const { csrfToken } = (await handshake.json()) as { csrfToken: string };
 
-      expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'default' })).status).toBe(400);
+      expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'gpt-6.2-sol' })).status).toBe(
+        400
+      );
     });
 
     it('analyzes a project again when asked to, and keeps the proposal when that fails', async () => {
@@ -308,26 +310,26 @@ describe('startWizardSession', () => {
       };
       const resourcesOf = (state: Seen) => Object.keys(state.composition?.resources ?? {}).join(' ');
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const first = await settled();
       expect(resourcesOf(first)).toContain('web');
       expect(Number.isNaN(Date.parse(first.analysisStartedAt ?? ''))).toBe(false);
 
       // A second click that does not ask for another analysis starts none.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus' });
-      expect(runs).toEqual(['default']);
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5' });
+      expect(runs).toEqual(['claude-opus-5-5']);
 
       // One that fails leaves the proposal where it was.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       const failed = await settled();
       expect(failed.error).toContain('crashed');
       expect(resourcesOf(failed)).toBe(resourcesOf(first));
 
       // One that succeeds replaces it, and tells only its own progress.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       const second = await settled();
       expect(second.phase).toBe('reviewing');
-      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file opus.ts']);
+      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file claude-sonnet-5-5.ts']);
       expect(resourcesOf(second)).not.toBe(resourcesOf(first));
     });
 
@@ -377,7 +379,7 @@ describe('startWizardSession', () => {
           headers: { Origin: opened.origin, Cookie: opened.cookie, 'x-csrf-token': opened.csrfToken }
         });
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       runs[0]!.report('read_file a.ts');
       runs[0]!.draft('web');
       expect(Object.keys((await seen()).draft?.resources ?? {}).join(' ')).toContain('web');
@@ -393,10 +395,10 @@ describe('startWizardSession', () => {
       expect(await seen()).toMatchObject({ phase: 'ready', timeline: [] });
 
       // A second click changes nothing; asking for another one drops the one that runs.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(runs).toHaveLength(2);
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       expect(runs[1]!.signal.aborted).toBe(true);
       runs[1]!.finish('dropped');
       runs[2]!.finish('kept');
@@ -404,7 +406,7 @@ describe('startWizardSession', () => {
       expect(Object.keys(reviewed.composition?.resources ?? {}).join(' ')).toContain('kept');
 
       // Stopping another analysis of a project that has a proposal keeps that proposal.
-      await post(opened, { agentId: 'claude-code', modelId: 'default', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5', again: true });
       expect((await seen()).phase).toBe('analysing');
       const kept = (await (await stop()).json()) as Seen;
       expect(kept.phase).toBe('reviewing');
@@ -430,11 +432,11 @@ describe('startWizardSession', () => {
         return 'timed-out';
       };
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(await phaseAfter((phase) => phase === 'failed')).toBe('failed');
 
       // The retry must clear the failure, or the page stays on `failed` forever with a run inside.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(await phaseAfter((phase) => phase === 'reviewing')).toBe('reviewing');
       expect(attempts).toBe(2);
     });
@@ -448,8 +450,8 @@ describe('startWizardSession', () => {
       });
 
       await Promise.all([
-        post(opened, { agentId: 'claude-code', modelId: 'default' }),
-        post(opened, { agentId: 'claude-code', modelId: 'default' })
+        post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' }),
+        post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' })
       ]);
 
       expect(runs).toBe(1);
@@ -474,11 +476,11 @@ describe('startWizardSession', () => {
         throw new Error('timed out');
       };
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const empty = await stateAfter((state) => state.phase === 'reviewing');
       expect(Object.keys(empty.composition?.resources ?? {})).toHaveLength(0);
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const found = await stateAfter(
         (state) => state.phase === 'reviewing' && Object.keys(state.composition?.resources ?? {}).length > 0
       );
@@ -486,7 +488,7 @@ describe('startWizardSession', () => {
       expect(Object.keys(found.composition?.resources ?? {})).toContain('api');
 
       // A composition with resources still starts only once, however often the button is pressed.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await new Promise((settle) => setTimeout(settle, 60));
       expect(runs).toBe(2);
     });
@@ -545,7 +547,7 @@ describe('startWizardSession', () => {
       };
       const connect = () => fetch(`${origin}/api/coding-agent-setup`, { method: 'POST', headers });
 
-      await post(where, { agentId: 'claude-code', modelId: 'default' });
+      await post(where, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await waitFor(() => current().phase === 'reviewing');
       // Nothing is deployed yet: no offer, and a direct request changes nothing.
       expect(current().codingAgentSetup).toBeUndefined();
@@ -585,7 +587,15 @@ describe('startWizardSession', () => {
       let attempts = 0;
       session = await startWizardSession({
         projectName: 'demo',
-        agents: [...agents, { ...agents[0], id: 'codex', label: 'Codex' }],
+        agents: [
+          ...agents,
+          {
+            ...agents[0],
+            id: 'codex',
+            label: 'Codex',
+            models: [{ id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: '' }]
+          }
+        ],
         start: async () => {
           attempts += 1;
           if (attempts === 1) throw new Error('The analysis failed.');
@@ -632,9 +642,9 @@ describe('startWizardSession', () => {
         }
       };
 
-      await post(where, { agentId: 'claude-code', modelId: 'default' });
+      await post(where, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await waitFor(() => current().phase === 'failed');
-      await post(where, { agentId: 'codex', modelId: 'default' });
+      await post(where, { agentId: 'codex', modelId: 'gpt-6.2-sol' });
       await waitFor(() => current().phase === 'reviewing');
       await fetch(`${origin}/api/write`, { method: 'POST', headers, body: JSON.stringify({ format: 'yaml' }) });
       const deploy = () =>
@@ -1392,7 +1402,7 @@ describe('startWizardSession', () => {
         throw new Error('claude exited with 1');
       });
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await new Promise((settle) => setTimeout(settle, 50));
 
       const state = (await (
