@@ -2573,4 +2573,101 @@ describe('what the page sets besides choices', () => {
     const ignored = await post('/api/answer', { id: 'migration-timing:nobody', value: 'deploy-hook' });
     expect(ignored.state.facts!.decisions.some((decision) => decision.id === 'migration-timing:nobody')).toBe(false);
   });
+
+  describe('"Sleep when unused"', () => {
+    const asleep = (savesMonthly: number) => ({ resourceFlat: { api: 0 }, savesMonthly, databases: 1 });
+    const sleepOf = (state: PageState) => state.facts!.decisions.find(({ id }) => id === 'stage-sleep');
+    const started = async (sleep: ReturnType<typeof asleep> | undefined) => {
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: factsFor(),
+        estimateCost: async () => ({ flatMonthly: 30, ...(sleep === undefined ? {} : { sleep }) }) as never
+      });
+      const page = await connect();
+      const until = async (met: (state: PageState) => unknown): Promise<PageState> => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const state = (await page.get('/api/state')) as PageState;
+          if (met(state)) return state;
+          await Bun.sleep(20);
+        }
+        throw new Error('The state never got there.');
+      };
+      const priced = await until((state) => (state.composition as { price?: object } | undefined)?.price !== undefined);
+      return { ...page, until, priced };
+    };
+    const choose = async (page: Awaited<ReturnType<typeof started>>, value: string) =>
+      (await page.post('/api/answer', { id: 'stage-sleep', value })).state;
+
+    it('is offered, off, where sleeping saves real money, and nowhere else', async () => {
+      const offered = await started(asleep(40));
+      expect(sleepOf(offered.priced)).toMatchObject({
+        kind: 'stage-sleep',
+        chosen: 'off',
+        alternatives: ['off', 'on'],
+        parameters: { databases: 1 }
+      });
+      expect(offered.priced.composition!.configText!.yaml).not.toContain('sleep');
+      for (const sleep of [undefined, asleep(9.99)]) {
+        await session!.close();
+        expect(sleepOf((await started(sleep)).priced)).toBeUndefined();
+      }
+    });
+
+    it('writes the sleep into both files and takes it out again', async () => {
+      const page = await started(asleep(40));
+      const generated = page.priced.composition!.configText!.yaml;
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.composition!.configText!.yaml).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');
+      const typescript = await page.until(
+        (state) => (state.composition!.configText as { typescript?: string }).typescript?.includes('sleep') === true
+      );
+      expect((typescript.composition!.configText as { typescript?: string }).typescript).toMatch(
+        /stackConfig: \{\s*sleep: \{\s*whenIdle: true,?\s*\},?\s*\}/
+      );
+      expect((await choose(page, 'sometimes')).composition!.configText!.yaml).toContain('whenIdle');
+      const off = await choose(page, 'off');
+      expect(sleepOf(off)).toMatchObject({ chosen: 'off' });
+      expect(off.composition!.configText!.yaml).toBe(generated);
+    });
+
+    it('is changed in place in a file edited by hand', async () => {
+      const page = await started(asleep(40));
+      const edited = `# my notes\n${page.priced.composition!.configText!.yaml}`;
+      await page.post('/api/config-text', { yaml: edited });
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.configEdit!.yaml).toBe(
+        edited.replace('resources:\n', 'stackConfig:\n  sleep:\n    whenIdle: true\nresources:\n')
+      );
+      expect((await choose(page, 'off')).configEdit!.yaml).toBe(edited);
+
+      // A static site added to the file stays up while the containers sleep.
+      expect(sleepOf(on)).toMatchObject({ parameters: { databases: 1, hasSeparateSite: false } });
+      const site = 'resources:\n  site:\n    type: hosting-bucket\n    properties:\n      uploadDirectoryPath: dist\n';
+      const withSite = await page.post('/api/config-text', { yaml: edited.replace('resources:\n', site) });
+      expect(sleepOf(withSite.state)).toMatchObject({ parameters: { hasSeparateSite: true } });
+
+      // Awake hours are their own choice, which neither Off nor On says.
+      const own = edited.replace(
+        'resources:\n',
+        'stackConfig:\n  sleep:\n    awakeHours: { timezone: UTC, days: [monday], from: "08:00", to: "18:00" }\nresources:\n'
+      );
+      expect(sleepOf((await page.post('/api/config-text', { yaml: own })).state)).toBeUndefined();
+      expect((await choose(page, 'on')).configEdit!.yaml).toBe(own);
+    });
+
+    it('is changed in place in TypeScript edited by hand', async () => {
+      const page = await started(asleep(40));
+      const { typescript } = (
+        await page.until((state) => (state.composition!.configText as { typescript?: string }).typescript)
+      ).composition!.configText as { typescript?: string };
+      const edited = `// my notes\n${typescript}`;
+      await page.post('/api/config-text', { typescript: edited });
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.configEdit!.yaml).toContain('whenIdle: true');
+      expect((await choose(page, 'off')).configEdit!.typescript).toBe(edited);
+    });
+  });
 });

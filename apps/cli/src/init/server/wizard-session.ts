@@ -13,7 +13,7 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { isMap, parse as parseYaml, parseDocument, YAMLParseError } from 'yaml';
+import { isMap, isScalar, parse as parseYaml, parseDocument, YAMLParseError } from 'yaml';
 import { composeConfig, type CompositionResult } from '@stacktape/config-inference/compose';
 import versionJson from '@generated/db-engine-versions/versions.json' with { type: 'json' };
 import { engineReleaseLines } from '@stacktape/config-inference/compose/engine-versions';
@@ -34,6 +34,14 @@ import {
 } from '@stacktape/config-inference/compose/resource-settings';
 import type { InfrastructureMode } from '@stacktape/config-inference/compose/modes';
 import {
+  hasSeparateSite,
+  SLEEP_WHEN_UNUSED,
+  STAGE_SLEEP_DECISION,
+  STAGE_SLEEP_OPTIONS,
+  stageSleepChoiceIn,
+  type StageSleepChoice
+} from '@stacktape/config-inference/compose/stage-sleep';
+import {
   DEPLOYMENT_PREFERENCE_OPTIONS,
   type DeploymentPreferenceChange,
   type DeploymentPreferenceKey,
@@ -48,14 +56,20 @@ import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
-import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from '../pricing';
+import { SLEEP_SUGGESTION_MINIMUM_SAVING_USD } from '@domain-services/price-estimate/estimate';
+import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type StageSleepPrice } from '../pricing';
 import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
 import { createWizardSignIn, type WizardSignInDependencies, type WizardSignInFlow } from './wizard-sign-in';
 import { readSeenFile, seenFilePaths } from './file-view';
 import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
-import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
+import {
+  readTypescriptConfig,
+  writeIntoTypescript,
+  writeRegionIntoTypescript,
+  writeStackSettingIntoTypescript
+} from './typescript-edit';
 import { configProblems, nothingToDeploy, plainYamlError, type ConfigProblem } from './config-check';
 import { changedLines, mergeText } from './merge-text';
 import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
@@ -530,6 +544,8 @@ export const startWizardSession = async ({
   let price: PriceEstimate | undefined;
   /** The last price request came back empty, so the page says so instead of waiting for it. */
   let priceUnavailable = false;
+  /** What sleeping would change, as last priced: kept while a new price is on its way, so the choice stays in place. */
+  let sleepPrice: StageSleepPrice | undefined;
   /** The configuration as text, exactly as writing it would produce. Shown on the Review step. */
   let configText: { yaml: string; typescript?: string } | undefined =
     composition === undefined ? undefined : { yaml: renderYaml(composition) };
@@ -561,6 +577,7 @@ export const startWizardSession = async ({
         // Another recomposition, edit or region may have come in while this was in flight. Its own call publishes.
         if (composition !== current || workingText() !== source || declaredRegion() !== region) return;
         price = answer;
+        sleepPrice = answer?.sleep;
         priceUnavailable = answer === undefined;
         publish(buildState());
       })
@@ -651,7 +668,7 @@ export const startWizardSession = async ({
           );
         }
         const outcome = settingWrites(resources[name]!, { setting: setting.id, value }, SETTINGS_CONTEXT);
-        return 'refused' in outcome ? undefined : writeIntoText(yaml, name, outcome.writes);
+        return 'refused' in outcome ? undefined : writeIntoText(yaml, propertiesOf(name), outcome.writes);
       }
     });
   };
@@ -934,6 +951,39 @@ export const startWizardSession = async ({
     };
   };
 
+  /** The configuration under review: the edited text's when there is one. */
+  const configInReview = () => {
+    const edited = configEdit === undefined ? undefined : workingText();
+    return edited === undefined ? composition?.config : configOfText(edited);
+  };
+
+  /** What the file under review says about sleep. */
+  const sleepChoice = (): StageSleepChoice | undefined => stageSleepChoiceIn(configInReview());
+
+  /**
+   * "Sleep when unused" among the decisions: offered where it would save as much as a deploy thinks worth a tip, and
+   * there for as long as it is on, so it can be turned off.
+   */
+  const sleepDecision = () => {
+    const chosen = sleepChoice();
+    if (chosen === undefined) return [];
+    if (chosen === 'off' && (sleepPrice?.savesMonthly ?? 0) < SLEEP_SUGGESTION_MINIMUM_SAVING_USD) return [];
+    return [
+      {
+        id: STAGE_SLEEP_DECISION,
+        kind: STAGE_SLEEP_DECISION,
+        chosen,
+        alternatives: [...STAGE_SLEEP_OPTIONS],
+        parameters: {
+          databases: sleepPrice?.databases ?? 0,
+          hasSeparateSite: hasSeparateSite(configInReview()?.resources)
+        },
+        evidence: [],
+        notable: false
+      }
+    ];
+  };
+
   const buildState = (): WizardState => ({
     phase:
       failure !== undefined
@@ -1021,7 +1071,7 @@ export const startWizardSession = async ({
               managesAws: entry.managesAws
             })),
             // From the composition, which carries the facts' own questions plus any it raised itself.
-            decisions: composition.assumptions
+            decisions: [...composition.assumptions, ...sleepDecision()]
           },
           composition: {
             resources: composition.config.resources,
@@ -1258,7 +1308,7 @@ export const startWizardSession = async ({
     const outcome = settingWrites(resource, change, SETTINGS_CONTEXT);
     if ('refused' in outcome) return;
     if (edit.typescript === undefined) {
-      takeEdit(await readEdit({ yaml: writeIntoText(edit.yaml, change.resource, outcome.writes) }), {
+      takeEdit(await readEdit({ yaml: writeIntoText(edit.yaml, propertiesOf(change.resource), outcome.writes) }), {
         isTrusted: edit.check !== 'checking'
       });
       return;
@@ -1274,6 +1324,29 @@ export const startWizardSession = async ({
       next !== undefined && next.error === undefined && isSameConfig(resourcesOfText(next.yaml), expected);
     if (isExact) takeEdit(next, { isTrusted: edit.check !== 'checking' });
     else refuse("Couldn't update this because your code computes it. Edit it in the file.");
+  };
+
+  /** Sleep turned on or off in an edited file. */
+  const writeSleepIntoEdit = async (choice: StageSleepChoice): Promise<void> => {
+    const edit = configEdit;
+    if (edit === undefined || !isWorking(edit) || deploymentInFlight()) return;
+    const count = configEditCount;
+    const write = { path: ['stackConfig', 'sleep'], ...(choice === 'on' ? { value: SLEEP_WHEN_UNUSED } : {}) };
+    const source =
+      edit.typescript === undefined
+        ? writeIntoText(edit.yaml, [], [write])
+        : writeStackSettingIntoTypescript(await readTypescriptConfig(edit.typescript), [write]);
+    const next =
+      source === undefined
+        ? undefined
+        : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
+    if (count !== configEditCount) return;
+    const expected = applyWrites(configOfText(edit.yaml) ?? {}, [write]);
+    if (next === undefined || next.error !== undefined || !isSameConfig(configOfText(next.yaml), expected)) {
+      refuse("Couldn't update this because your code computes it. Edit it in the file.");
+      return;
+    }
+    takeEdit(next, { isTrusted: edit.check !== 'checking' });
   };
 
   /** A region written into an edited file. */
@@ -2414,6 +2487,12 @@ export const startWizardSession = async ({
         // Nothing to change before the mission has produced anything. During a deploy, a new
         // composition would drop the file the deploy is reading; the page locks these controls too.
         if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
+        // A setting of the whole stage, not a question about the code: in an edited file it is edited in place.
+        if (decisionId === STAGE_SLEEP_DECISION) {
+          const choice = STAGE_SLEEP_OPTIONS.find((option) => option === value);
+          if (choice === undefined || sleepChoice() === undefined) return buildState();
+          if (configEdit !== undefined) return inTurn(() => writeSleepIntoEdit(choice));
+        }
         const before = { facts, answer: answers[decisionId] };
         // "Run the migration on each deploy" for a migration nothing runs yet: the same decision an agent raises when it
         // is unsure, raised here by the user's click, so the composer emits the hook from the reviewed command.
@@ -2502,34 +2581,51 @@ const SETTINGS_CONTEXT: SettingsContext = {
   )
 };
 
-/** The resources an edited configuration declares, when it parses. */
-const resourcesOfText = (
-  yaml: string
-): Record<string, { type: string; properties: Record<string, unknown> }> | undefined => {
+/** The configuration edited text says, when it parses. */
+const configOfText = (yaml: string): Record<string, unknown> | undefined => {
   try {
-    const parsed = parseYaml(yaml) as { resources?: unknown } | null;
-    const resources = parsed?.resources;
-    return resources !== null && typeof resources === 'object' && !Array.isArray(resources)
-      ? (resources as Record<string, { type: string; properties: Record<string, unknown> }>)
+    const parsed = parseYaml(yaml) as unknown;
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
       : undefined;
   } catch {
     return undefined;
   }
 };
 
+/** The resources an edited configuration declares, when it parses. */
+const resourcesOfText = (
+  yaml: string
+): Record<string, { type: string; properties: Record<string, unknown> }> | undefined => {
+  const resources = configOfText(yaml)?.resources;
+  return resources !== null && typeof resources === 'object' && !Array.isArray(resources)
+    ? (resources as Record<string, { type: string; properties: Record<string, unknown> }>)
+    : undefined;
+};
+
+/** Where a resource's settings are written, in the configuration. */
+const propertiesOf = (resourceName: string): string[] => ['resources', resourceName, 'properties'];
+
 /**
- * A setting's writes made to text someone edited, through the YAML document, so their comments, order and formatting
+ * Writes made below `base` to text someone edited, through the YAML document, so their comments, order and formatting
  * stay as they wrote them. A removal also removes a mapping it leaves empty.
  */
-const writeIntoText = (yaml: string, resourceName: string, writes: readonly SettingWrite[]): string => {
+const writeIntoText = (yaml: string, base: readonly string[], writes: readonly SettingWrite[]): string => {
   const document = parseDocument(yaml);
-  const base = ['resources', resourceName, 'properties'];
   for (const write of writes) {
     const path = [...base, ...write.path];
     if (write.value !== undefined) {
       // A plain value goes into the node that is there, which keeps the comment after it.
       const isPlain = write.value === null || typeof write.value !== 'object';
+      const isNewSection = !document.has(path[0]);
       document.setIn(path, isPlain ? write.value : document.createNode(write.value));
+      // A section the file did not have goes above its resources, where the generated file puts it.
+      const { contents } = document;
+      if (isNewSection && isMap(contents)) {
+        const [section] = contents.items.splice(-1);
+        const at = contents.items.findIndex(({ key }) => isScalar(key) && key.value === 'resources');
+        contents.items.splice(at === -1 ? contents.items.length : at, 0, section!);
+      }
       continue;
     }
     document.deleteIn(path);

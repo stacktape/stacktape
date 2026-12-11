@@ -295,6 +295,13 @@
     cursor: help;
   }
 
+  .rv-total-asleep {
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
   .rv-total-missing {
     color: var(--w-muted);
     font-size: 14px;

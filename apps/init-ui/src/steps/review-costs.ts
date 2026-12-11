@@ -274,6 +274,8 @@ export type Estimate = {
   totalText: string;
   /** Something is billed by use on top. */
   usage: boolean;
+  /** "$3": the same total for a month the stage sleeps through. Absent when it could not sleep. */
+  asleepText?: string;
   /** Resources the file declares that have no price: the total is then a lower bound. */
   unpriced: string[];
   /** The stored secrets and what they cost together, when the file reads any. */
@@ -322,9 +324,12 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
   const secretsMonthly = count * SECRET_MONTHLY;
   // The secrets' row shows its amount rounded like any other row: the total is made of what the rows show.
   const total = resources + shownAmount(secretsMonthly);
+  const asleep = price.sleep && monthlyTotal({ ...price, resourceFlat: price.sleep.resourceFlat });
+  const from = unpriced.length > 0 ? 'From ' : '';
   return {
     total,
-    totalText: `${unpriced.length > 0 ? 'From ' : ''}${money(total)}`,
+    totalText: `${from}${money(total)}`,
+    ...(asleep === undefined ? {} : { asleepText: `${from}${money(asleep + shownAmount(secretsMonthly))}` }),
     usage: names.some((name) => billedByUse(price, name)),
     unpriced,
     ...(count === 0 ? {} : { secrets: { count, monthly: secretsMonthly, text: `${money(secretsMonthly)}/mo` } }),

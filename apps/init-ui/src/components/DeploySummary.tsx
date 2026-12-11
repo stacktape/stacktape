@@ -8,6 +8,7 @@ import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
+import { fileSleepOf, sleepOffReason } from '../stage-sleep';
 import { estimateOf, resourcePrice } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
 import { storiesOf } from '../workspace/resource-story';
@@ -61,6 +62,9 @@ export function DeploySummary({
   const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
   const isProduction = isProductionStageName(stage);
   const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
+  const sleep = fileSleepOf(state);
+  // An empty field is a stage still to be named, not one that counts as production.
+  const sleepOff = sleep === undefined || stage === '' ? undefined : sleepOffReason(sleep, stage);
   const organization = state.stacktapeAccount?.signedIn === true ? state.stacktapeAccount.organization : undefined;
 
   return (
@@ -166,6 +170,29 @@ export function DeploySummary({
             )}
           </dd>
         </div>
+        {sleep !== undefined && (sleepOff !== undefined || estimate?.asleepText !== undefined) && (
+          <div>
+            <dt>{sleep.idleMinutes === undefined ? 'Sleep' : 'Sleep when unused'}</dt>
+            {sleepOff === undefined ? (
+              <dd>{estimate?.asleepText}/month asleep</dd>
+            ) : (
+              <dd>
+                Off for this stage
+                <InfoTip about="sleep" placement="bottom-end">
+                  Stage <code className="w-code">{stage}</code> counts as production because {sleepOff.because}.
+                  Stacktape never puts production stages to sleep.
+                  {sleepOff.canBeOverridden && (
+                    <>
+                      {' '}
+                      If this isn't a production stage, set{' '}
+                      <span className="w-code">stackConfig.stageType: non-production</span> in your config.
+                    </>
+                  )}
+                </InfoTip>
+              </dd>
+            )}
+          </div>
+        )}
         <div>
           <dt>Usually takes</dt>
           <dd>{duration}</dd>

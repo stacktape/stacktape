@@ -262,3 +262,24 @@ describe('what a resource is, for people who know AWS', () => {
     ).toBe('0.5 vCPU · 1 GB · ×2');
   });
 });
+
+describe('the price of a stage that sleeps', () => {
+  const stateWith = (sleep: Price['sleep']) =>
+    ({
+      composition: {
+        configText: { yaml: "value: $Secret('stripe.key')" },
+        resources: { mainDatabase: {}, app: {} },
+        price: { ...price, resourceFlat: { mainDatabase: 32.5, app: 21.57 }, ...(sleep === undefined ? {} : { sleep }) }
+      }
+    }) as unknown as WizardState;
+
+  it('is the rows with what stops taken off, beside the awake total it does not change', () => {
+    const asleep = estimateOf(
+      stateWith({ resourceFlat: { mainDatabase: 6.55, app: 0 }, savesMonthly: 47, databases: 1 })
+    )!;
+    const awake = estimateOf(stateWith(undefined))!;
+    expect(awake.asleepText).toBeUndefined();
+    // $33 + $22 + $0.40 awake; $7 + $0.40 asleep.
+    expect([awake.totalText, asleep.totalText, asleep.asleepText]).toEqual(['$55', '$55', '$7']);
+  });
+});

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
+import {
+  readTypescriptConfig,
+  writeIntoTypescript,
+  writeRegionIntoTypescript,
+  writeStackSettingIntoTypescript
+} from './typescript-edit';
 
 const SOURCE = `import { RdsEnginePostgres, RelationalDatabase, WebService, defineConfig } from 'stacktape';
 
@@ -108,5 +113,14 @@ describe('a setting written into an edited stacktape.ts', () => {
     expect(
       writeRegionIntoTypescript(await readTypescriptConfig('export default defineConfig(() => ({}))'), 'us-east-1')
     ).toBeUndefined();
+  });
+
+  it('adds a setting of the whole stack and takes it out again', async () => {
+    const path = ['stackConfig', 'sleep'];
+    const on = writeStackSettingIntoTypescript(await readTypescriptConfig(SOURCE), [
+      { path, value: { whenIdle: true } }
+    ])!;
+    expect(on).toMatch(/stackConfig: \{\s*sleep: \{\s*whenIdle: true,?\s*\},?\s*\},/);
+    expect(writeStackSettingIntoTypescript(await readTypescriptConfig(on), [{ path }])).toBe(SOURCE);
   });
 });

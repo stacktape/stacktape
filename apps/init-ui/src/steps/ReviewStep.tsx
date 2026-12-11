@@ -4,6 +4,7 @@ import {
   type SettingChange,
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Spinner } from '@stacktape/ui-react/spinner';
@@ -16,9 +17,10 @@ import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
+import { fileSleepOf } from '../stage-sleep';
 import type { ResourceStory } from '../workspace/resource-story';
 import { useMediaQuery } from '../workspace/use-media-query';
-import { estimateOf } from './review-costs';
+import { estimateOf, type Estimate } from './review-costs';
 import {
   exposureOf,
   filenameFor,
@@ -469,12 +471,14 @@ export function ReviewPane({
                 entries={entries}
                 estimate={estimate}
                 hasNoPrice={hasNoPrice}
+                isSleeping={fileSleepOf(state) !== undefined}
                 notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
                 price={price}
               />
               <ProjectSettings
                 accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
                 busy={busy}
+                estimate={estimate}
                 lockedReason={lockedReason}
                 looked={looked}
                 onDecision={onDecision}
@@ -495,12 +499,15 @@ function Choice({
   label,
   value,
   options,
+  isPriced,
   disabled,
   onChange
 }: {
   label: string;
   value: string;
-  options: Array<{ value: string; label: string; help?: string | undefined }>;
+  options: Array<{ value: string; label: string; help?: string | undefined; price?: string | undefined }>;
+  /** An option says its price under its name, or will once there is an estimate. */
+  isPriced: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
@@ -531,20 +538,31 @@ function Choice({
     <Tabs
       appearance="segmented"
       ariaLabel={label}
+      className={isPriced ? 'rv-segmented rv-segmented--priced' : ''}
       disabled={disabled}
       onValueChange={onChange}
       size="small"
-      tabs={options.map((option) => ({
-        value: option.value,
-        label:
-          option.help === undefined ? (
-            option.label
-          ) : (
-            <Tooltip content={option.help} maxWidth={280} placement="top">
-              <span>{option.label}</span>
-            </Tooltip>
-          )
-      }))}
+      tabs={options.map((option) => {
+        const text = isPriced ? (
+          <span className="rv-option">
+            <span>{option.label}</span>
+            {option.price !== undefined && <span className="rv-option-price">{option.price}</span>}
+          </span>
+        ) : (
+          option.label
+        );
+        return {
+          value: option.value,
+          label:
+            option.help === undefined ? (
+              text
+            ) : (
+              <Tooltip content={option.help} maxWidth={280} placement="top">
+                <span>{text}</span>
+              </Tooltip>
+            )
+        };
+      })}
       value={value}
       width="fit"
     />
@@ -560,6 +578,7 @@ function ProjectSettings({
   busy,
   lockedReason,
   accessRow,
+  estimate,
   looked,
   onDecision,
   onLooked,
@@ -570,6 +589,7 @@ function ProjectSettings({
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
   accessRow: ReactNode;
+  estimate: Estimate | undefined;
   /** The choices whose control was used: they are no longer marked to check. */
   looked: ReadonlySet<string>;
   onDecision: (id: string, value: string) => void;
@@ -638,6 +658,7 @@ function ProjectSettings({
           {decisions.map((decision) => {
             const copy = DECISION_COPY[decision.kind]!;
             const label = copy.label(decision.parameters);
+            const isSleep = decision.kind === STAGE_SLEEP_DECISION;
             return (
               <PlainSettingRow
                 about={copy.detail(decision.parameters, decision.chosen)}
@@ -650,12 +671,17 @@ function ProjectSettings({
               >
                 <Choice
                   disabled={decisionsOff}
+                  isPriced={isSleep}
                   label={label}
                   onChange={(next) => onDecision(decision.id, next)}
                   options={decision.alternatives.map((value) => ({
                     value,
                     label: copy.option(value, decision.parameters),
-                    help: copy.consequence?.(value, decision.parameters)
+                    help: copy.consequence?.(value, decision.parameters),
+                    price:
+                      isSleep && value === 'on' && estimate?.asleepText !== undefined
+                        ? `${estimate.asleepText}/mo asleep`
+                        : undefined
                   }))}
                   value={decision.chosen}
                 />
