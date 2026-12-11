@@ -143,6 +143,21 @@ describe('resource settings', () => {
     expect(database.at(-1)?.group).toBe('alerts');
   });
 
+  it('offer no disk space alarm for Aurora, which has no fixed disk and refuses to deploy with one', () => {
+    for (const type of ['aurora-postgresql', 'aurora-postgresql-serverless-v2', 'aurora-mysql-serverless-v2']) {
+      const aurora = {
+        type: 'relational-database',
+        properties: {
+          ...RESOURCES.mainDatabase!.properties,
+          engine: { type, properties: { version: '18' } },
+          alarms: []
+        }
+      };
+      expect(settingsForResource(aurora, context).map((setting) => setting.id)).not.toContain('alarmFreeStorage');
+      expect(applySetting(aurora, { setting: 'alarmFreeStorage', value: true }, context)).toBeUndefined();
+    }
+  });
+
   it('keep a value set by hand among the options instead of showing another one', () => {
     const database = {
       ...RESOURCES.mainDatabase!,

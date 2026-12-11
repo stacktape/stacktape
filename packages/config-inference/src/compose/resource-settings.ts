@@ -897,9 +897,9 @@ const definitionsFor = (resource: Resource): Definition[] => {
     case 'relational-database':
       return RDS_INSTANCE_ENGINES.has(engineType(properties))
         ? RELATIONAL_DATABASE
-        : // Aurora sizes itself through other properties; only what applies to every engine.
+        : // Aurora sizes itself through other properties and has no fixed disk; only what applies to every engine.
           RELATIONAL_DATABASE.filter((definition) =>
-            ['access', 'backupRetention', 'deletionProtection', 'version', 'alarmFreeStorage'].includes(definition.id)
+            ['access', 'backupRetention', 'deletionProtection', 'version'].includes(definition.id)
           );
     case 'web-service':
       return [...CONTAINER, customDomain];
