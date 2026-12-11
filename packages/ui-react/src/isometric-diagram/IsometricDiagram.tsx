@@ -85,6 +85,12 @@ export type IsometricDiagramProps = DiagramViewProps & {
    */
   resourceTitles?: Readonly<Record<string, string>> | undefined;
   /**
+   * The host's own short line under a resource's plain name (`resourceTitles`), by its name, in place of its name in
+   * the config: "$31/mo". An empty one shows no line, for a host that is still working it out. Changing it redraws the
+   * line and moves nothing.
+   */
+  resourceNotes?: Readonly<Record<string, string>> | undefined;
+  /**
    * Draws a connector from each bastion to the databases, Redis clusters and search domains it is there to reach (the
    * ones not open to the internet), so it does not stand alone in the picture. Off by default, so Console's picture
    * stays as it is.
@@ -228,6 +234,7 @@ export function IsometricDiagram({
   scrollGesture,
   resourceTypeLabels,
   resourceTitles,
+  resourceNotes,
   bastionTunnels = false,
   volumeMounts = false,
   layers,
@@ -353,15 +360,21 @@ export function IsometricDiagram({
       layers: { infrastructure: showInfrastructure, access: showAccess },
       security
     });
-    const nodes = resourceTypeLabels
-      ? view.nodes.map((node) =>
-          !node.isImplicit && !node.memberCount && resourceTypeLabels[node.id]
-            ? { ...node, typeLabel: resourceTypeLabels[node.id] }
-            : node
-        )
-      : view.nodes;
+    const nodes =
+      resourceTypeLabels || resourceNotes
+        ? view.nodes.map((node) => {
+            if (node.isImplicit || node.memberCount) return node;
+            const typeLabel = resourceTypeLabels?.[node.id];
+            const titleNote = resourceNotes?.[node.id];
+            return {
+              ...node,
+              ...(typeLabel ? { typeLabel } : {}),
+              ...(titleNote === undefined ? {} : { titleNote })
+            };
+          })
+        : view.nodes;
     return { ...view, nodes, frame };
-  }, [model, showInfrastructure, showAccess, security, frame, resourceTypeLabels]);
+  }, [model, showInfrastructure, showAccess, security, frame, resourceTypeLabels, resourceNotes]);
 
   if (!scene || scene.nodes.length === 0) {
     if (emptyState === null) return null;

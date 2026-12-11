@@ -159,7 +159,8 @@ const LabelScale = createContext(1);
 const NodeNameTag = ({ node }: { node: IsoNode }) => {
   const tip = frontTip(node.tile.x, node.tile.y);
   const scale = useContext(LabelScale);
-  const second = node.title === undefined ? node.typeLabel : node.label;
+  const isNote = node.title !== undefined && node.titleNote !== undefined;
+  const second = isNote ? node.titleNote : node.title === undefined ? node.typeLabel : node.label;
 
   return (
     <text
@@ -178,12 +179,12 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
       {second && (
         <tspan
           x={tip.x}
-          dy={14 * scale}
-          fill={node.title === undefined ? '#8E9AAB' : '#A3AEBD'}
-          fontSize={10 * scale}
+          dy={(isNote ? 15 : 14) * scale}
+          fill={isNote ? '#B9C2CC' : node.title === undefined ? '#8E9AAB' : '#A3AEBD'}
+          fontSize={(isNote ? 11 : 10) * scale}
           fontWeight={500}
-          {...(node.title === undefined ? {} : { fontFamily: NAME_TAG_CODE_FONT })}
-          data-iso-kind={node.title === undefined ? 'type-label' : 'config-name'}
+          {...(node.title === undefined || isNote ? {} : { fontFamily: NAME_TAG_CODE_FONT })}
+          data-iso-kind={isNote ? 'title-note' : node.title === undefined ? 'type-label' : 'config-name'}
         >
           {truncate(second, TYPE_MAX_CHARS)}
         </tspan>
@@ -1097,13 +1098,15 @@ export function IsoRenderer({
     (nodeId: string) => {
       setTooltip(null);
       if (onSelectResource) {
-        onSelectResource(nodeId);
+        // A host that shows resources itself has nothing to show for a group of them: the click opens the group.
+        if (nodeMap.get(nodeId)?.memberCount && onToggleGroup) onToggleGroup(nodeId);
+        else onSelectResource(nodeId);
         return;
       }
       if (typeof document !== 'undefined') panelOpenerRef.current = document.activeElement;
       setSelectedId(nodeId);
     },
-    [onSelectResource]
+    [onSelectResource, nodeMap, onToggleGroup]
   );
 
   const closePanel = useCallback(() => {
@@ -1308,7 +1311,7 @@ export function IsoRenderer({
     if (nodeId === selectedId || nodeId === selectedResource) return 'strong';
     if (nodeId === focusedNodeId || (isSearching && matches.has(nodeId))) return 'soft';
     // A host that explains the hovered resource beside the picture is pointed back at it.
-    if (onHoverResource && nodeId === hoveredNodeId) return 'soft';
+    if (onHoverResource && nodeId === hoveredNodeId && !nodeMap.get(nodeId)?.isImplicit) return 'soft';
     return null;
   };
 
@@ -1488,7 +1491,7 @@ export function IsoRenderer({
                 data-iso-id={n.id}
                 role="button"
                 tabIndex={0}
-                aria-label={[n.title, n.label, n.typeLabel, n.access?.text, nodeStatuses.get(n.id)?.line]
+                aria-label={[n.title, n.label, n.titleNote ?? n.typeLabel, n.access?.text, nodeStatuses.get(n.id)?.line]
                   .filter(Boolean)
                   .join(', ')}
                 opacity={
@@ -1501,6 +1504,7 @@ export function IsoRenderer({
                     : 1
                 }
                 className="stp-diagram__fade stp-diagram__node"
+                data-implicit={n.isImplicit ? 'true' : undefined}
                 data-progress={resourceProgress?.[n.id]}
                 onPointerEnter={() => {
                   if (isDragging) return;

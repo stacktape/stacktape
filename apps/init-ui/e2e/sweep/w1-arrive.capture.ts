@@ -648,7 +648,7 @@ flow(
       on: second,
       reach: async () => {
         await second.goto(wizard.url);
-        await second.locator('.rv-row, .w-hero').first().waitFor();
+        await second.locator('.rv-scope, .w-hero').first().waitFor();
       }
     });
     await shoot({
@@ -662,7 +662,7 @@ flow(
         const other = await start({ open: false });
         await second.goto(other.url);
         await analyzeButton(second).click();
-        await second.locator('.rv-row').first().waitFor({ timeout: 15_000 });
+        await second.locator('.rv-scope').waitFor({ timeout: 15_000 });
       }
     });
   }

@@ -59,15 +59,11 @@
   .ws {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1fr) var(--w-pane-right);
+    /* The same two panes in every phase: what is read, then the picture of what it becomes; the file, then the panel. */
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 16px var(--w-gap);
     min-height: 0;
-  }
-
-  .ws-left[hidden],
-  .ws-editor[hidden] {
-    display: none !important;
   }
 
   /* ── The head: what is happening, across both panes ──────────────────────────────────────────── *
@@ -173,14 +169,6 @@
     text-decoration-color: currentcolor;
   }
 
-  /* With many settings on a short screen the diagram keeps its size and the column scrolls instead. */
-  .ws[data-phase='review'] .ws-left {
-    margin: -4px;
-    padding: 4px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-
   .ws-panel {
     box-sizing: border-box;
     border-radius: var(--w-radius);
@@ -201,10 +189,11 @@
 
   .ws-scan[data-leaving] {
     position: absolute;
-    inset: 0;
+    /* As tall as it was before the bar took its room, so nothing in it moves while it fades. */
+    inset: 0 0 calc(-1 * var(--w-bar-h));
     z-index: 2;
     pointer-events: none;
-    animation: ws-fade-out 420ms var(--w-ease) both;
+    animation: ws-fade-out 220ms var(--w-ease) both;
   }
 
   .ws-window {
@@ -812,6 +801,7 @@
   /* ── stacktape.yml ───────────────────────────────────────────────────────────────────────────── */
 
   .ws-editor {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -856,10 +846,6 @@
     gap: 4px;
     min-width: 0;
     margin-left: auto;
-  }
-
-  .ws-editor-head-end .ws-editor-format {
-    margin-right: 4px;
   }
 
   /* "Estimate so far · $31/mo + usage": the draft's total, said apart from any one resource's price. */
@@ -921,52 +907,25 @@
     display: none;
   }
 
-  /* ── The head: the file and its template as tabs, the format, copy ─────────────────────────────── */
-
-  .ws-editor-tabs {
-    flex: 0 1 auto;
-    align-self: stretch;
-    min-width: 0;
-    margin-left: -8px;
-    --stp-tab-height: 48px;
-    --stp-tab-padding-x: 8px;
-    --stp-tab-gap: 8px;
-    --stp-tab-font-size: 14px;
+  /* In Review the panel has its own head and tabs: over the code, the format and copy. */
+  .ws[data-phase='review'] .ws-file:not([data-leaving]) .ws-editor-head {
+    justify-content: space-between;
+    height: 46px;
+    padding: 0 12px 0 var(--rv-x);
   }
 
-  .ws-editor-tabs .stp-ui-tabs__list {
-    align-items: stretch;
-    height: 100%;
-    gap: 6px;
-    border-bottom: 0;
+  @media (max-width: 1020px) {
+    .ws[data-phase='review'] .ws-file:not([data-leaving]) .ws-editor-head {
+      height: 56px;
+    }
   }
 
-  .ws-editor-tabs .stp-ui-tab {
-    color: var(--w-subtle);
+  .ws[data-phase='review'] .ws-status-row {
+    padding-left: var(--rv-x);
   }
 
-  .ws-editor-tabs .stp-ui-tab--active {
-    color: var(--w-text);
-  }
-
-  .ws-editor-tabs .stp-ui-tab__icon {
-    color: var(--w-subtle);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon .ws-file-icon[data-tint='yaml'] {
-    color: var(--ws-file-yaml);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon .ws-file-icon[data-tint='ts'] {
-    color: var(--ws-file-ts);
-  }
-
-  .ws-editor-tabs .stp-ui-tab--active .stp-ui-tab__icon > svg {
-    color: var(--w-brand-text);
-  }
-
-  .ws-editor-tabs .stp-ui-tab__icon .ws-file-icon {
-    color: inherit;
+  .ws[data-phase='review'] :is(p.ws-problem, .ws-problem-go) {
+    padding-left: var(--rv-x);
   }
 
   /* The file's tab carries a dot while its text is the user's own, as an editor marks a changed file. */
@@ -1287,18 +1246,6 @@
     }
   }
 
-  /* Where the page's own tabs choose between the file and its template, the head is the format and the copy button. */
-  .ws-editor-head-end[data-fills] {
-    flex: 1;
-    justify-content: space-between;
-    margin-left: -8px;
-  }
-
-  /* Copy stays at the right end, also while there is nothing to pick beside it. */
-  .ws-editor-head-end[data-fills] > :last-child {
-    margin-left: auto;
-  }
-
   /* Narrow panels keep what the file's state is and drop the hints first. */
   @container ws-editor (max-width: 440px) {
     .ws-statusbar-hint {
@@ -1312,87 +1259,6 @@
 
     /* "Show changes" and "Discard edits" say it too, and need the room. */
     .ws-status-row:has(.ws-status-button[aria-pressed]) .ws-status-edited {
-      display: none;
-    }
-  }
-
-  /* A panel with no room for the tabs, the format and the copy button in full gives up the icons, then spells
-   * TypeScript "TS"; a long file name ends in an ellipsis. */
-  @container ws-editor (max-width: 560px) {
-    .ws-editor-tabs {
-      --stp-tab-gap: 6px;
-      --stp-tab-padding-x: 6px;
-    }
-
-    .ws-editor-tabs .stp-ui-tab__icon {
-      display: none;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-tabs {
-      --stp-tab-font-size: 13px;
-    }
-  }
-
-  @container ws-editor (max-width: 500px) {
-    .ws-editor-tabs {
-      --stp-tab-font-size: 13px;
-    }
-
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format {
-      --stp-tab-padding-x: 6px;
-    }
-
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
-      display: none;
-    }
-
-    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--compact {
-      display: inline;
-    }
-
-    .ws-editor-head {
-      padding-right: 8px;
-    }
-
-    /* The template's select moves out of the head, to a bar of its own across the top of the template. */
-    .ws-editor-head-end:not([data-fills]) .ws-cf-select.is-head {
-      display: none;
-    }
-
-    .ws-editor:has(.ws-editor-tabs) .ws-cf .ws-cf-bar {
-      display: block;
-    }
-  }
-
-  /* `stacktape.generated.yml` is too long for one row with the rest in a narrow panel: the format and the copy button
-   * get a row of their own, where the template has its select. */
-  @container ws-editor (max-width: 500px) {
-    .ws-editor-head[data-long] {
-      flex-wrap: wrap;
-      gap: 0;
-      height: auto;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-tabs {
-      flex: none;
-      height: 48px;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-head-end:has(.ws-editor-format) {
-      flex: 1 0 100%;
-      justify-content: space-between;
-      height: 46px;
-      margin: 0 -8px 0 -16px;
-      padding: 0 8px 0 12px;
-      border-top: 1px solid var(--w-line);
-    }
-
-    /* There "TypeScript" has room again. */
-    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--full {
-      display: inline;
-    }
-
-    .ws-editor-head[data-long] .ws-editor-format.ws-editor-format .stp-ui-tab__label--compact {
       display: none;
     }
   }
@@ -1481,19 +1347,6 @@
     max-width: 220px;
     margin-right: 4px;
     font-size: 12.5px;
-  }
-
-  /* Across the top of the template, only where the head has no room for the select (see the container query). */
-  .ws-cf-bar {
-    display: none;
-    flex: none;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--w-line);
-  }
-
-  .ws-cf-select.is-bar {
-    max-width: none;
-    margin-right: 0;
   }
 
   .ws-cf-value {
@@ -1713,11 +1566,6 @@
     text-align: right;
   }
 
-  /* Under the tabs it reads with the lines over them. */
-  .ws-switch + .ws-save-note {
-    text-align: left;
-  }
-
   .ws-external-list {
     display: flex;
     flex-wrap: wrap;
@@ -1803,16 +1651,6 @@
       white-space: normal;
     }
 
-    .ws-switch {
-      flex: none;
-      --stp-tab-height: 44px;
-    }
-
-    /* Three names on a phone: each takes its own width, not a third. */
-    .ws-switch .stp-ui-tab {
-      flex: 1 1 auto;
-    }
-
     .ws-left,
     .ws-scan {
       flex: none;
@@ -1868,12 +1706,6 @@
   }
 
   @media (max-width: 600px) {
-    .ws-switch {
-      --stp-tab-font-size: 12px;
-      --stp-tab-padding-x: 3px;
-      --stp-tab-gap: 4px;
-    }
-
     /* Until something is found, the file is one row that says it is waiting. */
     .ws-editor[data-collapsed] {
       height: auto;

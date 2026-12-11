@@ -8,10 +8,10 @@ import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
 import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
-import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
+import { ConfigPanel, EditedDot } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
-import { ReviewPane } from '../steps/ReviewStep';
+import { ReviewBody, ReviewDiagram, ReviewScope, useReview, type ReviewTab } from '../steps/ReviewStep';
 import { estimateOf } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
@@ -520,15 +520,10 @@ export function Workspace({
 
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  /** Stacked screens show the picture, the file or its template, one at a time. */
-  const [showsPicture, setShowsPicture] = useState(openAtLine === undefined);
-  const [configView, setConfigView] = useState<ConfigView>('file');
+  /** What the panel shows, about the app or about the resource picked. It stays when another one is picked. */
+  const [tab, setTab] = useState<ReviewTab>(openAtLine === undefined ? 'settings' : 'file');
   const [jump, setJump] = useState<{ line: number | undefined } | undefined>(
     openAtLine === undefined ? undefined : { line: openAtLine }
-  );
-  const select = useCallback(
-    (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
-    [resources]
   );
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
@@ -613,6 +608,32 @@ export function Workspace({
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
   const brokenLine = draft.problems[0]?.line;
+  const review = useReview({
+    state,
+    resources,
+    stories,
+    selected,
+    onSelect: setSelected,
+    onTab: setTab,
+    busy,
+    filename,
+    isLocked,
+    isBroken: isBlocked,
+    onSetting: (change) => {
+      draft.flush();
+      onSetting(change);
+    },
+    onDecision: (id, value) => {
+      draft.flush();
+      onDecision(id, value);
+    },
+    onRegion: (region) => {
+      draft.flush();
+      onRegion(region);
+    }
+  });
+  // A resource taken out of the file by hand takes its panel with it.
+  const picked = review.picked?.name;
   // Pressed while the file is being checked, Continue waits for the answer.
   const [isContinuing, setContinuing] = useState(false);
   const onContinueRef = useRef(onContinue);
@@ -641,7 +662,7 @@ export function Workspace({
       ? `Analyzed without AI. ${agent.label} didn't run.`
       : `Analyzed by ${agent.label}${filesRead > 0 ? `, ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
   const goToProblem = () => {
-    setShowsPicture(false);
+    setTab('file');
     setJump({ line: brokenLine });
   };
   const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Go to line ${brokenLine}`;
@@ -659,8 +680,9 @@ export function Workspace({
   const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
     <p className="ws-save-note">{barNote}</p>
   );
-  const showFile = !stacked || phase !== 'review' || !showsPicture;
-  const showLeft = !stacked || phase !== 'review' || showsPicture;
+  const isFileTab = tab === 'file' || tab === 'template';
+  // The file the reveal wrote fades out over the panel that takes its place, as the tree does over the picture.
+  const isFileLeaving = phase === 'review' && leaving && !stacked && !isFileTab;
 
   /** What the scan found by itself while the agent reads on. */
   const found = useMemo((): ResourceStory[] => {
@@ -740,32 +762,9 @@ export function Workspace({
           {!stacked && actions !== null && <div className="ws-head-actions">{actions}</div>}
         </header>
 
-        {stacked && phase === 'review' && (
-          <Tabs
-            appearance="segmented"
-            ariaLabel="Review views"
-            className="ws-switch"
-            onValueChange={(value) => {
-              setShowsPicture(value === 'architecture');
-              if (value !== 'architecture') setConfigView(value);
-            }}
-            tabs={[
-              { value: 'architecture' as const, label: 'Architecture' },
-              {
-                value: 'file' as const,
-                // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
-                label: hasExisting ? 'Configuration' : filename,
-                ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-              },
-              { value: 'template' as const, label: 'CloudFormation' }
-            ]}
-            value={showsPicture ? 'architecture' : configView}
-            width="fill"
-          />
-        )}
         {hasExisting && saveNote}
 
-        <div className="ws-left" hidden={!showLeft}>
+        <div className="ws-left">
           {(phase !== 'review' || leaving) && (
             <div className="ws-scan" data-leaving={phase === 'review' ? 'true' : undefined}>
               {stacked && phase === 'reveal' && focusedStory !== undefined ? (
@@ -813,89 +812,119 @@ export function Workspace({
               )}
             </div>
           )}
-          {phase === 'review' && (
-            <ReviewPane
-              busy={busy}
-              isBroken={isBlocked}
-              isLocked={isLocked}
-              onDecision={(id, value) => {
-                draft.flush();
-                onDecision(id, value);
-              }}
-              onRegion={(region) => {
-                draft.flush();
-                onRegion(region);
-              }}
-              onSetting={(change) => {
-                draft.flush();
-                onSetting(change);
-              }}
-              onSelect={select}
-              progress={nodeProgress}
-              resources={resources}
-              selected={selected}
-              state={state}
-              stories={stories}
-            />
-          )}
+          {phase === 'review' && <ReviewDiagram isTouch={isTouch} progress={nodeProgress} review={review} />}
         </div>
 
         <section
-          aria-label={filename}
+          aria-label={
+            phase !== 'review' ? filename : review.picked === undefined ? 'Overview' : `${review.picked.title} settings`
+          }
           className="ws-panel ws-editor"
           data-collapsed={stacked && phase !== 'review' ? 'true' : undefined}
-          hidden={!showFile}
-          id="config-file"
+          data-outdated={isBlocked && !isFileTab ? 'true' : undefined}
         >
-          <ConfigPanel
-            bodyOverlay={
-              phase === 'scan' && !stacked ? (
-                <Waiting
-                  agentLabel={isAgentReading ? agent.label : undefined}
-                  found={found}
-                  lines={lineCount(header)}
-                />
-              ) : undefined
-            }
-            draft={draft}
-            filename={filename}
-            hasOuterTabs={stacked}
-            isDeployed={state.deployment?.status === 'succeeded'}
-            isLocked={isLocked}
-            isTouch={isTouch}
-            jump={jump}
-            onEditorReady={setEditorHandle}
-            onFormatChange={onFormatChange}
-            onViewChange={setConfigView}
-            phase={phase}
-            selected={selected}
-            session={session}
-            stories={stories}
-            view={configView}
-            writingHead={
-              phase === 'scan' && stacked ? (
-                <span className="ws-editor-wait">
-                  {found.length === 0 ? 'Nothing found yet' : `${found.length} found so far`}
-                </span>
-              ) : (
-                phase === 'reveal' && (
-                  <span
-                    className="ws-editor-estimate"
-                    title="This estimate is based on AWS list prices for the current draft."
-                  >
-                    {price.text === 'estimating…' ? (
-                      <span className="ws-editor-estimate-label">Estimating…</span>
-                    ) : (
-                      <>
-                        <span className="ws-editor-estimate-label">Estimate so far</span>
-                        <AnimatedPrice className="ws-editor-price" countFromZero duration={0} text={price.text} />
-                      </>
-                    )}
+          {phase === 'review' && (
+            <div className="rv-panel-head">
+              <ReviewScope review={review} />
+              <Tabs
+                appearance="underline"
+                ariaLabel="Review views"
+                className="rv-tabs"
+                onValueChange={setTab}
+                tabs={[
+                  {
+                    value: 'settings' as const,
+                    label: 'Settings',
+                    panelId: 'review-panel',
+                    ...(review.notable > 0 && picked === undefined
+                      ? {
+                          suffix: (
+                            <span
+                              className="rv-tab-count"
+                              title={`${review.notable} ${review.notable === 1 ? 'choice' : 'choices'} to check`}
+                            >
+                              {review.notable}
+                            </span>
+                          )
+                        }
+                      : {})
+                  },
+                  { value: 'cost' as const, label: 'Cost', panelId: 'review-panel' },
+                  {
+                    value: 'file' as const,
+                    // `stacktape.generated.yml` does not fit a phone's row; the note over the picture says it whole.
+                    label: hasExisting && stacked ? 'Configuration' : filename,
+                    panelId: 'config-file',
+                    ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+                  },
+                  {
+                    value: 'template' as const,
+                    label: 'CloudFormation',
+                    panelId: 'config-file',
+                    title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
+                  }
+                ]}
+                value={tab}
+                width="fit"
+              />
+            </div>
+          )}
+          {phase === 'review' && (tab === 'settings' || tab === 'cost') && <ReviewBody review={review} tab={tab} />}
+          <div
+            className="ws-file"
+            data-leaving={isFileLeaving ? 'true' : undefined}
+            hidden={phase === 'review' && !isFileTab && !isFileLeaving}
+            id="config-file"
+          >
+            <ConfigPanel
+              bodyOverlay={
+                phase === 'scan' && !stacked ? (
+                  <Waiting
+                    agentLabel={isAgentReading ? agent.label : undefined}
+                    found={found}
+                    lines={lineCount(header)}
+                  />
+                ) : undefined
+              }
+              draft={draft}
+              filename={filename}
+              isDeployed={state.deployment?.status === 'succeeded'}
+              isLocked={isLocked}
+              isTouch={isTouch}
+              jump={jump}
+              onEditorReady={setEditorHandle}
+              onFormatChange={onFormatChange}
+              onShowFile={() => setTab('file')}
+              phase={isFileLeaving ? 'reveal' : phase}
+              selected={picked}
+              session={session}
+              stories={stories}
+              view={phase !== 'review' ? 'file' : tab === 'template' ? 'template' : tab === 'file' ? 'file' : undefined}
+              writingHead={
+                phase === 'scan' && stacked ? (
+                  <span className="ws-editor-wait">
+                    {found.length === 0 ? 'Nothing found yet' : `${found.length} found so far`}
                   </span>
+                ) : (
+                  (phase === 'reveal' || isFileLeaving) && (
+                    <span
+                      className="ws-editor-estimate"
+                      title="This estimate is based on AWS list prices for the current draft."
+                    >
+                      {price.text === 'estimating…' ? (
+                        <span className="ws-editor-estimate-label">Estimating…</span>
+                      ) : (
+                        <>
+                          <span className="ws-editor-estimate-label">Estimate so far</span>
+                          <AnimatedPrice className="ws-editor-price" countFromZero duration={0} text={price.text} />
+                        </>
+                      )}
+                    </span>
+                  )
                 )
-              )
-            }
-          />
+              }
+            />
+          </div>
         </section>
         {!hasExisting && saveNote}
       </div>

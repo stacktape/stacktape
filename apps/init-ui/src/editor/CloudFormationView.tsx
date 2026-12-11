@@ -56,7 +56,7 @@ export type TemplateStatus = 'compiling' | 'stale' | 'failed' | { stage: string;
  *
  * Its resources are grouped by the resource of the configuration they are for, in the configuration's order, then the
  * stack's own (its network, the Lambda that runs Stacktape's custom resources). One group is shown at a time, picked
- * in the panel's head (`TemplateGroupSelect`) or by picking a resource on the diagram.
+ * over the template (`TemplateGroupSelect`) or by picking a resource on the diagram.
  */
 export const useCloudFormation = ({
   session,
@@ -74,12 +74,13 @@ export const useCloudFormation = ({
 }) => {
   const { template, isLoading } = useTemplate(session, source);
   const [picked, setPicked] = useState<string>(ALL);
-  // A newly picked resource picks its group; the user's own choice stays until something else is picked.
+  // A newly picked resource picks its group, and the whole app the whole template; the user's own choice stays until
+  // something else is picked.
   const lastFocus = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (focus === lastFocus.current) return;
     lastFocus.current = focus;
-    if (focus !== undefined) setPicked(keyOf(focus));
+    setPicked(focus === undefined ? ALL : keyOf(focus));
   }, [focus]);
 
   const ready = template?.status === 'ready' ? template : undefined;
@@ -143,20 +144,14 @@ const groupIcon = (
 
 /**
  * Which AWS resources the template shows: the whole template, one resource of the configuration with what it is and
- * how many AWS resources it makes, or what the stack itself has. In the panel's head; a panel too narrow for it there
- * (a phone) shows it across the top of the template instead (`CloudFormationView`).
+ * how many AWS resources it makes, or what the stack itself has.
  */
 export function TemplateGroupSelect({
   cf,
-  stories,
-  placement = 'head',
-  opensTowards = placement === 'head' ? 'left' : 'right'
+  stories
 }: {
   cf: CloudFormation;
   stories: Readonly<Record<string, ResourceStory>>;
-  placement?: 'head' | 'bar';
-  /** Where the list has room to be wider than the closed select. */
-  opensTowards?: 'left' | 'right';
 }) {
   if (cf.layout === undefined) return null;
   const option = (
@@ -188,11 +183,11 @@ export function TemplateGroupSelect({
   ];
   return (
     <Select
-      className={`ws-cf-select is-${placement}`}
+      className="ws-cf-select"
       hideLabel
       label="Filter template by resource"
-      menuAlignment={opensTowards === 'left' ? 'end' : 'start'}
-      name={`template-group-${placement}`}
+      menuAlignment="start"
+      name="template-group"
       onChange={(selected) => {
         if (selected !== null && !Array.isArray(selected)) cf.setGroup((selected as SelectOption<string>).value);
       }}
@@ -274,9 +269,6 @@ export function CloudFormationView({
   }
   return (
     <div className="ws-cf">
-      <div className="ws-cf-bar">
-        <TemplateGroupSelect cf={cf} placement="bar" stories={stories} />
-      </div>
       <div className="ws-cf-body">
         <Suspense fallback={null}>
           <ConfigFileEditor

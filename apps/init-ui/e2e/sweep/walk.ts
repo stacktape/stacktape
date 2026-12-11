@@ -54,9 +54,9 @@ export const toReview = async (page: Page) => {
   await skipButton(page)
     .click({ timeout: 10_000 })
     .catch(() => {});
-  await page.locator('.rv-row').first().waitFor({ timeout: 15_000 });
+  await page.locator('.rv-scope').waitFor({ timeout: 15_000 });
   await page
-    .locator('.rv-row .rv-price')
+    .locator('.rv-scope .rv-price')
     .first()
     .waitFor({ timeout: 4000 })
     .catch(() => {});
@@ -66,16 +66,18 @@ export const toReview = async (page: Page) => {
 /** The status line under the configuration file. */
 export const editorStatus = (page: Page) => page.locator('#config-file .ws-editor-status');
 
-/** On a phone, or any stacked page, Review shows the picture or the file: this brings the file to the front. */
+/** Review's panel opens on the settings: this brings the file to the front. */
 export const showFile = async (page: Page) => {
-  const tab = page.locator('.ws-switch').getByRole('tab', { name: /stacktape/ });
-  if (await tab.isVisible()) await tab.click();
+  await page
+    .locator('.rv-tabs')
+    .getByRole('tab', { name: /stacktape|Configuration/ })
+    .click();
   await page.locator('#config-file .monaco-editor .view-line').first().waitFor({ timeout: 15_000 });
 };
 
+/** The picture is always on the page; beside it, this opens the settings again. */
 export const showPicture = async (page: Page) => {
-  const tab = page.locator('.ws-switch').getByRole('tab', { name: 'Architecture' });
-  if (await tab.isVisible()) await tab.click();
+  await page.locator('.rv-tabs').getByRole('tab', { name: 'Settings' }).click();
 };
 
 /** Answers a request the page makes with a failure, until undone. */

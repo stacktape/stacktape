@@ -401,6 +401,12 @@
     outline: none;
   }
 
+  /* The keyboard is on a node that the picture's host opens: its ring says so, and its name is underlined. */
+  .stp-diagram__node:focus-visible text {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   .stp-diagram__group-toggle:hover circle,
   .stp-diagram__group-toggle:focus-visible circle {
     stroke: var(--stp-color-brand);

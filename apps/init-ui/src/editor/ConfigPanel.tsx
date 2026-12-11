@@ -1,7 +1,7 @@
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle, BiLayer } from 'react-icons/bi';
+import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle } from 'react-icons/bi';
 import type { Session } from '../session';
 import { FileIcon } from '../workspace/FileIcon';
 import type { ResourceStory } from '../workspace/resource-story';
@@ -18,16 +18,12 @@ type Phase = 'scan' | 'reveal' | 'review';
 /** What the panel shows: the file, or the CloudFormation template it compiles to. */
 export type ConfigView = 'file' | 'template';
 
-/** A file name longer than this leaves a narrow panel's head no room for the rest (`stacktape.generated.yml`). */
-const LONG_FILENAME = 16;
-
 const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: 'TypeScript' };
 
 /** YAML and TypeScript. An edited file is rewritten in the other one, which it has to work for. */
 const formatTabs = (shown: ConfigFormat, canConvert: boolean): Array<Tab<ConfigFormat>> =>
   (['yaml', 'typescript'] as const).map((value) => {
     const tab: Tab<ConfigFormat> = { value, label: FORMAT_NAMES[value] };
-    if (value === 'typescript') tab.compactLabel = 'TS';
     if (value !== shown && !canConvert) {
       tab.disabled = true;
       tab.title = 'Fix errors before switching';
@@ -49,13 +45,13 @@ export function EditedDot({ isBroken }: { isBroken: boolean }) {
 }
 
 /**
- * The configuration panel of Analyze and Review: the file, its CloudFormation template, and a status line.
+ * The configuration file on Analyze and Review, its CloudFormation template, and a status line.
  *
- * While the analysis runs the file is written into it and nothing can be changed. On Review it is the file in the
- * format picked here (YAML or TypeScript), editable with that language's own help, each resource's key line ending in
- * a faint name and price; and, in a second tab, the template it compiles to, one resource's part at a time if picked
- * in the head. The status line under it says whether the file is valid, how to reach suggestions and docs, and whether
- * the text is the user's own; the panel has no instructions above the code.
+ * While the analysis runs the file is written into it and nothing can be changed. On Review it is what two of the
+ * panel's tabs show: the file in the format picked here (YAML or TypeScript), editable with that language's own help,
+ * each resource's key line ending in a faint name and price; and the template it compiles to, one resource's part at a
+ * time if picked here. The status line under it says whether the file is valid, how to reach suggestions and docs, and
+ * whether the text is the user's own; the panel has no instructions above the code.
  */
 export function ConfigPanel({
   phase,
@@ -63,8 +59,7 @@ export function ConfigPanel({
   filename,
   draft,
   view,
-  onViewChange,
-  hasOuterTabs,
+  onShowFile,
   jump,
   onFormatChange,
   isLocked,
@@ -80,10 +75,10 @@ export function ConfigPanel({
   session: Session;
   filename: string;
   draft: ReturnType<typeof useConfigDraft>;
-  view: ConfigView;
-  onViewChange: (view: ConfigView) => void;
-  /** The page's own tabs choose between the file and its template (a window that shows one pane at a time). */
-  hasOuterTabs: boolean;
+  /** Undefined while another of the panel's tabs is open: the editor is kept, hidden. */
+  view: ConfigView | undefined;
+  /** Brings the file's tab to the front. */
+  onShowFile: () => void;
   /** Brings a line of the file into view; a new object does it again. */
   jump: { line: number | undefined } | undefined;
   onFormatChange: (format: ConfigFormat) => void;
@@ -132,7 +127,15 @@ export function ConfigPanel({
       ];
     });
   }, [isReview, blocks, stories]);
-  const highlight = selected === undefined ? undefined : blocks[selected];
+  // The block is brought into view each time the file is: a hidden editor has no view to bring it into.
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => {
+    if (view !== 'file') return;
+    const timer = setTimeout(() => setReveal((current) => current + 1), 60);
+    return () => clearTimeout(timer);
+  }, [view]);
+  const block = selected === undefined ? undefined : blocks[selected];
+  const highlight = block === undefined ? undefined : { ...block, reveal };
 
   const ready = useCallback(
     (next: ConfigEditorHandle) => {
@@ -159,7 +162,7 @@ export function ConfigPanel({
   const comparing = isReview && isComparing && draft.isEdited && !showsTemplate;
   const goToLine = (line: number | undefined) => {
     setComparing(false);
-    onViewChange('file');
+    onShowFile();
     // The editor has its place back by then.
     setTimeout(() => handle?.goToLine(line ?? 1), 60);
   };
@@ -217,45 +220,19 @@ export function ConfigPanel({
 
   return (
     <>
-      <header
-        className="ws-editor-head"
-        data-long={isReview && !hasOuterTabs && filename.length > LONG_FILENAME ? 'true' : undefined}
-      >
+      <header className="ws-editor-head">
         {!isReview ? (
-          <span className="ws-editor-file">
-            <FileIcon path={filename} />
-            {filename}
-          </span>
-        ) : hasOuterTabs ? null : (
-          <Tabs
-            appearance="underline"
-            ariaLabel="Configuration view"
-            className="ws-editor-tabs"
-            onValueChange={onViewChange}
-            tabs={[
-              {
-                value: 'file' as const,
-                label: filename,
-                icon: <FileIcon path={filename} />,
-                ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-              },
-              {
-                value: 'template' as const,
-                label: 'CloudFormation',
-                icon: <BiLayer size={15} />,
-                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
-              }
-            ]}
-            value={view}
-            width="fit"
-          />
-        )}
-        {!isReview ? (
-          <span className="ws-editor-head-end">{writingHead}</span>
+          <>
+            <span className="ws-editor-file">
+              <FileIcon path={filename} />
+              {filename}
+            </span>
+            <span className="ws-editor-head-end">{writingHead}</span>
+          </>
         ) : (
-          <span className="ws-editor-head-end" data-fills={hasOuterTabs ? 'true' : undefined}>
+          <>
             {showsTemplate ? (
-              <TemplateGroupSelect cf={cf} opensTowards={hasOuterTabs ? 'right' : 'left'} stories={stories} />
+              <TemplateGroupSelect cf={cf} stories={stories} />
             ) : (
               <Tabs
                 appearance="segmented"
@@ -269,7 +246,7 @@ export function ConfigPanel({
               />
             )}
             <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
-          </span>
+          </>
         )}
       </header>
       <div className="ws-editor-body">
