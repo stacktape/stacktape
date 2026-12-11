@@ -235,7 +235,7 @@ test('an account in several organizations is signed in to the one the user chose
   expect(choose).toMatchObject({ ok: true, code: 'SIGN_IN_CHOOSE_ORGANIZATION' });
   expect(choose.data?.signIn?.organizations).toEqual([
     { id: 'org_acme', name: 'Acme' },
-    { id: 'org_personal', name: 'Default organization' }
+    { id: 'org_personal', name: 'Personal organization' }
   ]);
   expect(choose.nextActions?.join(' ')).toContain('Do not choose for them');
 

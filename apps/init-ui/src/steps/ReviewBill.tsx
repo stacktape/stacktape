@@ -379,12 +379,15 @@ export function TotalLine({
   estimate,
   price,
   hasNoPrice,
+  isSleeping,
   notIncluded
 }: {
   entries: readonly ResourceEntry[];
   estimate: Estimate | undefined;
   price: Price | undefined;
   hasNoPrice: boolean;
+  /** The stage sleeps when unused, so the total is what it costs awake. */
+  isSleeping: boolean;
   /** What the app needs that is bought elsewhere: "RabbitMQ and NATS". */
   notIncluded: string | undefined;
 }) {
@@ -464,6 +467,9 @@ export function TotalLine({
                 >
                   <span className="rv-usage-tag">+ usage</span>
                 </Tooltip>
+              )}
+              {isSleeping && estimate.asleepText !== undefined && (
+                <span className="rv-total-asleep">{estimate.asleepText}/month asleep</span>
               )}
             </>
           ) : hasNoPrice ? (

@@ -357,6 +357,8 @@ export type PriceEstimate = {
   lines?: Record<string, CostLine[]>;
   /** What each option of each priced setting would cost: the resource's amount and the stack's, by option value. */
   settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
+  /** Each resource's fixed monthly amount if the stage slept all month. Absent when a visit could not wake it. */
+  sleep?: { resourceFlat: Record<string, number>; savesMonthly: number; databases: number };
 };
 
 /** One product of a resource's price, as the estimator names it ("RDS-instance-db.t4g.micro-postgres"). */

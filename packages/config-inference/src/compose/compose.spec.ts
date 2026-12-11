@@ -8,6 +8,7 @@ import {
 import type { ServiceFactInput } from '../facts/service';
 import { classifyService } from './classify';
 import { composeConfig } from './compose';
+import { hasSeparateSite, stageSleepChoiceIn } from './stage-sleep';
 
 const service = (overrides: Partial<ServiceFactInput> = {}): ServiceFactInput => ({
   name: 'web',
@@ -1809,5 +1810,47 @@ describe('composing detected migrations into deploy hooks', () => {
     expect(
       withTiming({ 'migration-timing:web': 'manual' }).config.resources.web?.properties.releaseCommand
     ).toBeUndefined();
+  });
+});
+
+const choice = (sleep?: unknown) => stageSleepChoiceIn({ stackConfig: { sleep } });
+
+describe('"Sleep when unused"', () => {
+  const composed = (decisions: Record<string, string>, overrides: Partial<ServiceFactInput> = {}) =>
+    composeConfig({ projectName: 'shop', decisions, facts: facts({ services: [service(overrides)] }) }).config;
+
+  it('goes above the resources when it is on, and is not there otherwise', () => {
+    const on = composed({ 'stage-sleep': 'on' });
+    expect(on.stackConfig).toEqual({ sleep: { whenIdle: true } });
+    expect(Object.keys(on)).toEqual(['projectName', 'stackConfig', 'resources']);
+    expect(composed({})).not.toHaveProperty('stackConfig');
+    expect(composed({ 'stage-sleep': 'off' })).not.toHaveProperty('stackConfig');
+  });
+
+  it('is left out when no container is there for a visit to wake', () => {
+    expect(composed({ 'stage-sleep': 'on' }, { exposesHttp: false, port: undefined })).not.toHaveProperty(
+      'stackConfig'
+    );
+    expect(composed({ 'stage-sleep': 'on' }, { framework: 'nextjs' })).not.toHaveProperty('stackConfig');
+  });
+
+  it('knows a site that loads while the containers sleep', () => {
+    expect(
+      [{ type: 'hosting-bucket' }, { type: 'nextjs-web' }, { type: 'web-service' }, null].map((resource) =>
+        hasSeparateSite({ resource })
+      )
+    ).toEqual([true, true, false, false]);
+    expect(hasSeparateSite(undefined)).toBe(false);
+  });
+
+  it('reads a file as off, on, or neither', () => {
+    expect(stageSleepChoiceIn({ resources: {} })).toBe('off');
+    expect(stageSleepChoiceIn(null)).toBe('off');
+    expect([choice(false), choice({ whenIdle: true })]).toEqual(['off', 'on']);
+    expect([{ whenIdle: { afterMinutes: 10 } }, { whenIdle: true, keepAwake: ['db'] }, {}].map(choice)).toEqual([
+      undefined,
+      undefined,
+      undefined
+    ]);
   });
 });

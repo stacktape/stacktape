@@ -1082,3 +1082,57 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await offer.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByText(/Run .*stacktape connect.* later to connect this AWS account/)).toBeVisible();
 });
+
+test('a stage can sleep when unused: off at first, priced beside the awake cost, never for production', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'full-stack-fastapi', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  const choice = page.getByRole('tablist', { name: 'Sleep when unused' });
+  const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
+  await expect(choice.locator('[aria-selected="true"]')).toHaveText('Off');
+  await expect(choice.getByRole('tab', { name: /^On/ })).toContainText(/\$\d+\/mo asleep/);
+  expect(await configYaml(page)).not.toContain('sleep');
+  await expect(cost).not.toContainText('asleep');
+  const awake = /\$\d+/.exec(await cost.innerText())![0];
+  await page.getByRole('button', { name: 'About Sleep when unused' }).hover();
+  // This app's site is static and stays up, so what sleeps is the API behind it.
+  const whatSleeps =
+    "On non-production stages, your containers and database go to sleep after 30 minutes without API requests. The site keeps loading. The next API request starts waking them, and API calls fail for about 5–6 minutes until they're ready. AWS still charges for things like database storage, load balancers, and resources that stay running.";
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
+  await page.mouse.move(0, 0);
+
+  await choice.getByRole('tab', { name: /^On/ }).click();
+  await expect(cost).toContainText(/\$\d+\/month asleep/);
+  await expect(cost).toContainText(awake);
+  expect(await configYaml(page)).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');
+
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  const summary = page.getByRole('region', { name: 'Deploy summary' });
+  const totals = summary.locator('dl');
+  await expect(totals).toContainText(/Sleep when unused\$\d+\/month asleep/);
+  const stage = page.getByRole('textbox', { name: 'Stage' });
+  await stage.fill('production');
+  await expect(totals).toContainText('Sleep when unusedOff for this stage');
+  await expect(totals).toContainText(awake);
+  await stage.fill('dev');
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  const live = page.getByRole('region', { name: 'Live' });
+  await expect(live).toContainText('Sleep when unusedAfter 30 minutes');
+  await live.getByRole('button', { name: 'About sleep' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
+});
+
+test('an app whose only server is a function is not offered sleep', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
+  await expect(page.getByText('Sleep when unused')).toHaveCount(0);
+});

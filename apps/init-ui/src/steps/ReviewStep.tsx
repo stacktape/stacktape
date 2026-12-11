@@ -4,6 +4,7 @@ import {
   type SettingChange,
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
@@ -14,6 +15,7 @@ import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
+import { fileSleepOf } from '../stage-sleep';
 import type { ResourceStory } from '../workspace/resource-story';
 import { billOrder, estimateOf, optionPrice } from './review-costs';
 import {
@@ -369,7 +371,11 @@ export function ReviewBill({
           options: decision.alternatives.map((value) => ({
             value,
             label: copy.option(value, decision.parameters),
-            help: copy.consequence?.(value, decision.parameters)
+            help: copy.consequence?.(value, decision.parameters),
+            price:
+              decision.kind === STAGE_SLEEP_DECISION && value === 'on' && estimate?.asleepText !== undefined
+                ? `${estimate.asleepText}/mo asleep`
+                : undefined
           })),
           value: decision.chosen,
           isDisabled: decisionsOff,
@@ -482,6 +488,7 @@ export function ReviewBill({
           entries={entries}
           estimate={estimate}
           hasNoPrice={hasNoPrice}
+          isSleeping={fileSleepOf(state) !== undefined}
           notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
           price={price}
         />

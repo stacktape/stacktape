@@ -1,323 +1,304 @@
+<p>Last updated: 11 December 2026</p>
 <p>
-  Stacktape s.r.o, company ID 53071930, with its address being Ľudovíta Fullu 3104/15, 841 05, Bratislava, Slovakia
-  (furthermore as <strong>"Stacktape"</strong>, <strong>"we"</strong>, <strong>"us"</strong> or<!-- -->
-  <strong>"our"</strong>) considers fair use of data, its protection and privacy to be of upmost importance.
+  This policy explains what personal data <strong>Stacktape s.r.o.</strong> ("Stacktape", "we") collects, why, who
+  receives it and what you can do about it. It covers our website and documentation, the Stacktape CLI, the Stacktape
+  Console and our support channels.
 </p>
 <p>
-  In case of using any of our products or services (furthermore regarded as <strong>"Products"</strong> and / or
-  <strong>"Services"</strong>) described in our<!-- -->
-  <a href="/terms-of-use">Terms of Use</a>, you are subject to both our Terms of Use and Privacy Policy (and thus are
-  furthermore referred to as <strong>"User"</strong>, <strong>"Client"</strong>,<!-- -->
-  <strong>"Customer"</strong>, <strong>"you"</strong> or <strong>"your"</strong>). By doing so, you claim responsibility
-  of being properly informed about us collecting, storing, using and / or otherwise being in contact with your data
-  according to our Privacy Policy and / or Terms of Use. You also declare consent with us doing so.
+  Stacktape s.r.o., company ID 53071930, Ľudovíta Fullu 3104/15, 841 05 Bratislava, Slovakia, is the controller of this
+  data. For anything about privacy, write to <a href="mailto:support@stacktape.com">support@stacktape.com</a>.
 </p>
-<p>
-  This Privacy Policy has been created to serve beneficially to anyone subject to our Terms of Use or Privacy Policy,
-  especially those with data usage concerns. Hence, please do take your time to read our Privacy Policy thoroughly and
-  carefully.
-</p>
+
 <h2 id="contents">Contents</h2>
+<ol>
+  <li><a href="#in-short">In short</a></li>
+  <li><a href="#website-and-docs">Website and documentation</a></li>
+  <li><a href="#cli">The CLI</a></li>
+  <li><a href="#console-account">Your Console account</a></li>
+  <li><a href="#console-data">What the Console stores about your organization</a></li>
+  <li><a href="#customer-data">Personal data of your own users</a></li>
+  <li><a href="#why">Why we use the data</a></li>
+  <li><a href="#who-receives-data">Who receives data</a></li>
+  <li><a href="#where">Where the data is</a></li>
+  <li><a href="#how-long">How long we keep it</a></li>
+  <li><a href="#cookies">Cookies</a></li>
+  <li><a href="#your-rights">Your rights</a></li>
+  <li><a href="#security">Security</a></li>
+  <li><a href="#changes">Changes to this policy</a></li>
+</ol>
+
+<h2 id="in-short">1. In short</h2>
 <ul>
-  <li><a href="#data-collection-and-usage">1. Data Collection and Usage</a></li>
-  <li><a href="#data-retention">2. Data Retention</a></li>
-  <li><a href="#data-protection">3. Data Protection</a></li>
-  <li><a href="#cookies">4. Cookies</a></li>
-  <li><a href="#third-party-disclosure">5. Third-Party Disclosure</a></li>
-  <li><a href="#contacting-stacktape">6. Contacting Stacktape</a></li>
-  <li><a href="#about-this-privacy-policy">7. About this Privacy Policy</a></li>
+  <li>Your applications and their data run in your own AWS account, not in ours.</li>
+  <li>
+    The Console stores what it needs to show and manage your stacks: deploy history, errors, incidents, cost reports and
+    security findings. Your source code, your full application logs and your secret values stay in your AWS account.
+  </li>
+  <li>We measure how the website, the docs, the CLI and the Console are used. You can turn the CLI's telemetry off.</li>
+  <li>We do not sell personal data, show ads or record your screen.</li>
+  <li>When you sign up, we may email you about getting started. You can stop these emails at any time.</li>
 </ul>
-<h2 id="data-collection-and-usage">1. Data Collection and Usage</h2>
-<p>
-  Stacktape uses <a href="https://splitbee.io/">Splitbee</a>, and<!-- -->
-  <a href="https://clarity.microsoft.com/">Microsoft Clarity</a> for collecting and analyzing data. For more information
-  regarding third-party service providers, please read the<!-- -->
-  <a href="#third-party-disclosure">Third-Party Disclosure</a> section.
-</p>
-<p>
-  Stacktape vows to maintain maximum effort to collect and / or get in touch with the minimum amount of both personal
-  and non-personal data necessary for providing our Services. These may include:
-</p>
+
+<h2 id="website-and-docs">2. Website and documentation</h2>
+<p>When you visit stacktape.com or docs.stacktape.com, we record:</p>
 <ul>
-  <li>
-    <strong>Email</strong> - necessary for providing paid subscriptions Services, newsletters, email support
-    <ul>
-      <li>
-        Used to:
-        <ul>
-          <li>Send information, respond to inquiries, requests or questions</li>
-          <li>Process subscriptions, send information and / or updates regarding subscriptions</li>
-          <li>Send additional information, updates related to our Products and / or Services</li>
-          <li>Send notifications about changes in Terms of Use, Privacy Policy or other documents</li>
-          <li>Marketing purposes within our own mailing list</li>
-        </ul>
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Telemetry data</strong> - fully anonymous and can be opt-out of
-    <ul>
-      <li>
-        For full specifications, see<!-- -->
-        <a href="https://docs.stacktape.com/user-guides/telemetry/">Stacktape's telemetry</a>
-      </li>
-      <li>
-        Used to:
-        <ul>
-          <li>Improve the quality of our Products &amp; Services</li>
-        </ul>
-      </li>
-      <li>
-        Overview of collected data
-        <ul>
-          <li><strong>command</strong> - Command used</li>
-          <li><strong>cliArgs</strong> - Used command line arguments (only names, not values)</li>
-          <li><strong>timestamp</strong> - Invocation timestamp</li>
-          <li><strong>locale</strong> - Preferred system locale</li>
-          <li><strong>timeZone</strong> - System timezone</li>
-          <li><strong>platform</strong> - Command used</li>
-          <li><strong>systemId</strong> - Random, non-identifiable system signature (UUID)</li>
-          <li><strong>invokedFrom</strong> - "cli" or "sdk"</li>
-          <li><strong>invocationId</strong> - Unique identifier of the invocation</li>
-          <li><strong>duration</strong> - Duration of the command in milliseconds</li>
-          <li><strong>outcome</strong> - "Success", "user interruption" or an error code</li>
-          <li><strong>version</strong> - Stacktape version used</li>
-        </ul>
-      </li>
-    </ul>
-  </li>
-</ul>
-<h2 id="data-retention">2. Data Retention</h2>
-<p>
-  According to both Splitbee and Microsoft Clarity, both third-party service providers should be GDPR- and
-  CCPA-compliant. The data provided to both are stored by each respective third-party according to their policies. For
-  more information regarding third-party service providers, please read the<!-- -->
-  <a href="#third-party-disclosure">Third-Party Disclosure</a> section.
-</p>
-<p>Data collected directly by Stacktape is stored on our own AWS account, region eu-west-1, Ireland, Europe.</p>
-<p>
-  At any given time, you are entitled to access your personal information and / or ask for it being corrected, updated
-  or deleted. If you would like to exercise this right, please contact us<!-- -->
-  <strong>solely via email means</strong> of communication listed in the<!-- -->
-  <a href="#contacting-stacktape">Contacting Stacktape</a> section. Please be aware that this process might take up to
-  14 days.
-</p>
-<p>
-  In case of terminating your account, please note, that Stacktape might retain your data for any given time, as long as
-  we have a legitimate reason to do so. We also reserve the right to provide the data to any respective law enforcement
-  and / or other eligible entities and / or institutions, even after termination of your account.
-</p>
-<p>
-  In case deletion of personal data, please contact us <strong>solely via email means</strong> of communication listed
-  in the <a href="#contacting-stacktape">Contacting Stacktape</a> section. Please be aware that for your own protection,
-  this process might take up to 14 days and may require additional means of identification. Stacktape reserves the right
-  to decline your request, should you fail to sufficiently identify yourself.
-</p>
-<h2 id="data-protection">3. Data Protection</h2>
-<p>
-  Stacktape uses high standards of security to protect its Services and the data of its Users. All data bound to
-  <a href="/">stacktape.com</a> is encrypted via SSL/TSL when transmitted to your browser. Any database data is also
-  encrypted.
-</p>
-<p>
-  All transactions are fully processed through <a href="https://stripe.com/">Stripe</a>. Stacktape does not collect or
-  store any of your billing data. For more information about how Stripe collects, stores, processes or otherwise handles
-  your data look into <a href="https://stripe.com/privacy">Stripe's privacy policy</a> or other documentation.
-</p>
-<h2 id="cookies">4. Cookies</h2>
-<p>Stacktape does not use any cookies on its own in any way.</p>
-<p>
-  However third-party providers, used by Stacktape to provide some of its Services or parts of their Services, may use
-  cookies. Stacktape bears no responsibility for third-party providers doing so.
-</p>
-<p>
-  For better information, please read the <a href="#third-party-disclosure">Third-Party Disclosure</a>
-  <!-- -->section, which contains a list of third-party providers, links to their websites and legal documents.
-</p>
-<h2 id="third-party-disclosure">5. Third-Party Disclosure</h2>
-<p>Stacktape uses third-party providers to provide some of its Services or parts of their Services. These include:</p>
-<ul>
-  <li><a href="https://slack.com/">Slack</a> - See legal documents <a href="https://slack.com/legal">here</a>.</li>
-  <li>
-    <a href="https://stripe.com/">Stripe</a> - See legal documents<!-- -->
-    <a href="https://stripe.com/privacy">here</a>.
-  </li>
-  <li>
-    <a href="https://splitbee.io/">Splitbee</a> - See legal documents<!-- -->
-    <a href="https://splitbee.io/privacy">here</a>.
-  </li>
-  <li>
-    <a href="https://clarity.microsoft.com/">Microsoft Clarity</a> - See legal documents<!-- -->
-    <a href="https://privacy.microsoft.com/en-us/privacystatement">here</a>.
-  </li>
+  <li>the pages you open, the page you came from and campaign parameters in the link;</li>
+  <li>some actions, such as copying the install command;</li>
+  <li>your browser, device type, screen size and language;</li>
+  <li>an approximate location (country and city), which our analytics provider derives from your IP address;</li>
+  <li>a random visitor ID, kept in a cookie (see <a href="#cookies">Cookies</a>).</li>
 </ul>
 <p>
-  Data collection and usage for third-party service providers are specified below and / or in their respective
-  documentation or privacy policies. In case of any discrepancies between specifications found in Stacktape's Privacy
-  Policy and the privacy policies of the above mentioned third-party service providers, the more recent is the valid
-  document.
+  We record these visits under the random ID, without your name or email. If you later sign up for the Console in the
+  same browser, we link the earlier visits to your account, so that we can see which pages lead people to sign up.
+</p>
+<p>We do not record your screen, your mouse movements or what you type.</p>
+
+<h2 id="cli">3. The CLI</h2>
+<p>
+  <strong>Without an account</strong>, the CLI sends usage data after each command, under a random installation ID and
+  without your name or email:
+</p>
+<ul>
+  <li>the command, how long it took, whether it worked, and the error code and category if it failed;</li>
+  <li>the types and number of resources in your configuration, and how a <code>stacktape init</code> session went;</li>
+  <li>
+    the CLI version, operating system, time zone, and whether it runs in a terminal, in CI or from a coding agent;
+  </li>
+  <li>a random installation ID.</li>
+</ul>
+<p>
+  It never sends names or IDs of projects, stacks, resources or AWS accounts, file paths, configuration contents or
+  error messages. Our analytics provider adds an approximate location derived from the IP address. The
+  <a href="https://docs.stacktape.com/getting-started/open-source-cli#telemetry">documentation</a> has the full list of
+  fields.
 </p>
 <p>
-  <strong>Splitbee</strong><br />For full specifications, look at
-  <a href="https://splitbee.io/privacy">Splitbee privacy policy</a> and<!-- -->
-  <a href="https://splitbee.io/docs">Splitbee documentation</a>.
+  The CLI tells you about this before it sends anything. To turn it off, set <code>STP_DISABLE_TELEMETRY=1</code> or
+  <code>DO_NOT_TRACK=1</code>. It is always off in CI.
 </p>
-<p>Data collected and stored according to Splitbee's privacy policy:</p>
-<ul>
-  <li><strong>Unique ID</strong> - Random generated ID. Is not tracked across domains</li>
-  <li><strong>Country</strong> - Country of the user</li>
-  <li><strong>Page Views</strong> - Automatically tracking all page views a user did</li>
-  <li><strong>Referrer</strong> - Stored referring page, if available</li>
-  <li><strong>User Agent</strong> - Parsed User Agent to get information about the browser &amp; operating system</li>
-  <li><strong>Usage Duration</strong> - Time spent on a page</li>
-</ul>
-<p>Splitbee claim to not store the IP address of a user.</p>
 <p>
-  <strong>Microsoft Clarity</strong><br />For full specifications, look at<!-- -->
-  <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsof privacy statement</a> and<!-- -->
-  <a href="https://docs.microsoft.com/en-us/clarity/">Microsoft Clarity documentation</a>.
+  <strong>When you are signed in</strong>, the CLI also sends the names of the options you used (not their values),
+  redacted error messages and crash reports, linked to your Stacktape user and organization. What an installation sent
+  before you signed in is then linked to your user as well. The same two settings turn this off.
 </p>
-<p>Cookies set by Microsoft Clarity according to their documentation:</p>
+<p>The CLI also checks for a newer version and for short notices from us. These requests carry no identifier.</p>
+
+<h2 id="console-account">4. Your Console account</h2>
+<p>When you create an account or are invited to an organization, we store:</p>
 <ul>
+  <li>your name and email address, and your picture if your sign-in provider gives us one;</li>
   <li>
-    <strong>_clck</strong> (String) - Persists the Clarity User ID and preferences, unique to that site, on the browser.
-    This ensures that behavior in subsequent visits to the same site will be attributed to the same user ID.
+    sign-in data: a hash of your password, or the tokens Google or GitHub give us when you sign in with them; your
+    two-factor and passkey settings;
   </li>
+  <li>your sessions, with the IP address and browser they came from;</li>
   <li>
-    <strong>_clsk</strong> (String) - Connects multiple page views by a user into a single Clarity session recording.
+    what you tell us when signing up, such as company size and how you heard about us, and the campaign you came from;
   </li>
-  <li><strong>CLID</strong> (String) - Identifies the first-time Clarity saw this user on any site using Clarity.</li>
-  <li>
-    <strong>ANONCHK</strong> (Flag) - Indicates whether MUID is transferred to ANID, a cookie used for advertising.
-    Clarity doesn't use ANID and so this is always set to 0.
-  </li>
-  <li><strong>MR</strong> (Flag) - Indicates whether to refresh MUID.</li>
-  <li>
-    <strong>MUID</strong> (GUID) - Identifies unique web browsers visiting Microsoft sites. These cookies are used for
-    advertising, site analytics, and other operational purposes.
-  </li>
-  <li><strong>SM</strong> (Character Flags) - Used in synchronizing the MUID across Microsoft domains.</li>
+  <li>your organizations, roles and API keys;</li>
+  <li>how you use the Console: pages opened, product actions and errors. We do not record your screen.</li>
 </ul>
-<p>Microsoft Clarity claims that the cookies used are non-personally identifiable.</p>
-<p>Data collected by Microsoft Clarity according to their documentation:</p>
+<p>
+  <strong>Billing.</strong> Payments are handled by Paddle, which is the seller of record and has its own privacy
+  policy. We receive your billing email, name or company name, currency and invoices. We never see your card number.
+</p>
+<p>
+  <strong>Support.</strong> When you write to us by email or Slack, or book a call, we keep the conversation and what
+  you send us.
+</p>
+
+<h2 id="console-data">5. What the Console stores about your organization</h2>
+<p>To do its job, the Console stores, for the AWS accounts you connect:</p>
 <ul>
   <li>
-    <strong>Envelope</strong> (JSON field e)
-    <ul>
-      <li><strong>Description:</strong> Contains metadata information about the payload and page</li>
-      <li>
-        <strong>Fields:</strong> [Version, Payload Sequence, Start Time, Duration, ProjectId, UserId, SessionId,
-        PageNumber, Upload Type, IsLastpayload]
-      </li>
-    </ul>
+    <strong>Connections:</strong> AWS account IDs and regions. We do not store AWS keys; the Console uses the role you
+    created, with short-lived credentials.
   </li>
   <li>
-    <strong>Analytics</strong> (JSON field a)
-    <ul>
-      <li>
-        <strong>Description:</strong>
-        <ul>
-          <li>
-            Contains information about user interactions on the site. Used for analytics and playback of interactions.
-            Clarity collects the following type of events.
-          </li>
-          <li>
-            <strong>Interaction events</strong>: click, scroll, mouse move, window resize, selection, input, and so on.
-          </li>
-          <li><strong>Diagnostic events</strong>: script and image errors, logs, performance events, and so on.</li>
-          <li>
-            <strong>Page events</strong>: document sizes, page visibility, page unload, metrics, and dimensions about
-            the page.
-          </li>
-          <li><strong>Custom events</strong>: Custom variables/events set by the website based on some event.</li>
-        </ul>
-      </li>
-      <li>
-        <strong>Fields:</strong> [Time, EventType (Variable number of fields that contain information about the event
-        based on the event type.)]
-      </li>
-    </ul>
+    <strong>Deploy history:</strong> who ran which command on which stack, when, with what result, the AWS access key ID
+    used, and the Git repository, branch, commit and commit message.
   </li>
   <li>
-    <strong>Playback</strong> (JSON field p)
-    <ul>
-      <li>
-        <strong>Description:</strong>
-        <ul>
-          <li>
-            Contains information about the DOM and mutation events. Used for session playback. Data includes information
-            about each DOM node such as:
-            <ul>
-              <li><strong>Positional information</strong>: parent, position, previous node, and so on.</li>
-              <li><strong>Layout details</strong>: Attributes, height, and width of the node used for display.</li>
-              <li>
-                <strong>Content</strong>: Content within the node. For privacy-sensitive fields, this will be masked
-                content not the actual text.
-              </li>
-            </ul>
-          </li>
-        </ul>
-      </li>
-      <li>
-        <strong>Fields:</strong> [Time, EventType, ID, ParentId, Previous Node Id, Html Tag, Position among sibling
-        nodes, Selector, Hash, Attributes, Value, Width, and Height]
-      </li>
-    </ul>
+    <strong>Errors and incidents:</strong> error messages, stack traces and one log line per sample, alarm events and
+    uptime check results. Known shapes of secrets, emails and IP addresses are masked before they are stored.
+  </li>
+  <li><strong>Costs:</strong> the AWS Cost and Usage Reports of connected accounts, and what we compute from them.</li>
+  <li><strong>Security findings:</strong> results of checks on your stacks and their dependencies.</li>
+  <li><strong>Audit log:</strong> who did what in your organization.</li>
+  <li>
+    <strong>Integrations you connect:</strong> tokens for Git providers and Slack, and your AI provider keys, kept in a
+    secrets store. For 30 days we also keep the Git events we receive, which include commit messages and author names
+    and emails.
+  </li>
+</ul>
+<p>What stays in your AWS account:</p>
+<ul>
+  <li>
+    <strong>Your source code.</strong> Builds run in your AWS account. One exception: when an AI fix cannot be opened as
+    a pull request, the Console keeps its diff until it can.
+  </li>
+  <li>
+    <strong>Your full logs, metrics and configuration files.</strong> The Console reads them from your AWS account when
+    you open them. It keeps only the short excerpts stored with the errors it tracks.
+  </li>
+  <li>
+    <strong>The values of your secrets.</strong> The Console reads and writes them in your AWS account when you open
+    them. One exception: alert settings made before Stacktape 4 can still contain the tokens and webhook addresses
+    entered at that time. We are removing them.
+  </li>
+  <li><strong>The data in your databases, buckets and other resources.</strong></li>
+</ul>
+<p>
+  <strong>AI features</strong> run with the model provider you connect, on your own key. When you use them, a bounded
+  and masked description of the incident is sent to that provider. That description and the model's answer are stored
+  with the incident. We do not use your data to train AI models.
+</p>
+
+<h2 id="customer-data">6. Personal data of your own users</h2>
+<p>
+  Error messages, log lines and Git details that reach the Console can contain personal data of your users or staff. For
+  that data your organization is the controller and we only process it on its behalf, as our
+  <a href="/terms-of-use#personal-data">terms of use</a> describe. If you are such a person and want to use your rights,
+  please contact the organization that runs the application; we will help it answer.
+</p>
+
+<h2 id="why">7. Why we use the data</h2>
+<ul>
+  <li>
+    <strong>To provide the Service</strong> you signed up for: accounts, deploys, the Console's features, billing and
+    support. Legal basis: our contract with you.
+  </li>
+  <li>
+    <strong>To keep it secure</strong> and to find and fix failures. Legal basis: our legitimate interest in a safe,
+    working product.
+  </li>
+  <li>
+    <strong>To understand and improve Stacktape:</strong> which pages and commands are used, where people get stuck, and
+    which visits lead to sign-ups. Legal basis: our legitimate interest in improving the product.
+  </li>
+  <li>
+    <strong>To send you service messages</strong> about your account, such as sign-in codes, invoices and alerts you set
+    up. Legal basis: our contract with you.
+  </li>
+  <li>
+    <strong>To email you about getting started and product news</strong> after you sign up. Legal basis: our legitimate
+    interest in telling the people who use our product about it. You can opt out in every such email, or by writing to
+    us, and we then stop.
+  </li>
+  <li><strong>To meet legal duties</strong>, such as keeping accounting records. Legal basis: legal obligation.</li>
+</ul>
+<p>We do not make decisions about you by automated means that have legal or similar effects.</p>
+
+<h2 id="who-receives-data">8. Who receives data</h2>
+<p>We share personal data only with the companies that help us run Stacktape:</p>
+<ul>
+  <li><strong>Amazon Web Services</strong> (Ireland): hosting of the Console and its database, and sending email.</li>
+  <li>
+    <strong>PostHog</strong> (EU cloud, Germany): product analytics and error reports for the website, docs, CLI and
+    Console.
+  </li>
+  <li><strong>Paddle</strong> (United Kingdom): checkout, payments and invoices, as the seller of record.</li>
+  <li>
+    <strong>Slack</strong> (United States): our team's workspace receives notices about sign-ups, payments and failed
+    deploys (name, email, organization and the error), so that we can help quickly. Support conversations in Slack are
+    stored there too.
+  </li>
+  <li><strong>Google and GitHub</strong> (United States): when you choose to sign in with them.</li>
+  <li><strong>Algolia</strong> (United States and EU): the search box in the documentation.</li>
+  <li><strong>Cal.com</strong> (United States): when you book a call with us.</li>
+</ul>
+<p>
+  Of these, only AWS and Slack handle the data your applications send to the Console (see
+  <a href="#customer-data">section 6</a>): AWS stores it, and our Slack workspace receives the error description of a
+  failed deploy. They are our sub-processors for that data.
+</p>
+<p>
+  Integrations you connect yourself, such as GitHub, GitLab, Bitbucket, your Slack workspace or an AI model provider,
+  receive the data needed for what you set up, under your own agreement with them.
+</p>
+<p>
+  We also disclose data when the law requires it, and to a buyer or successor if our business is sold or merged. We do
+  not sell personal data.
+</p>
+
+<h2 id="where">9. Where the data is</h2>
+<p>
+  The Console and its database run in AWS in Ireland (eu-west-1). Analytics data is stored in the EU. Some of the
+  companies above are outside the European Economic Area. When data goes to them, it is protected by an adequacy
+  decision of the European Commission (such as for the United Kingdom, or the EU–US Data Privacy Framework) or by the
+  Commission's standard contractual clauses. Write to us if you want to know which safeguard applies to a recipient, or
+  to get a copy of it.
+</p>
+
+<h2 id="how-long">10. How long we keep it</h2>
+<ul>
+  <li><strong>Account and organization data:</strong> while your account or organization exists.</li>
+  <li><strong>Sign-ups never confirmed by email:</strong> 7 days.</li>
+  <li><strong>Audit log:</strong> 400 days.</li>
+  <li><strong>Git events:</strong> 30 days.</li>
+  <li><strong>Uptime check results:</strong> 90 days.</li>
+  <li><strong>Our own server logs:</strong> 90 days.</li>
+  <li>
+    <strong>Deploy history, errors, incidents, cost reports and security findings:</strong> until you ask us to delete
+    them. Deleting an organization in the Console removes its members, keys and access at once; ask us if you also want
+    its history erased.
+  </li>
+  <li><strong>Invoices and accounting records:</strong> 10 years, as Slovak law requires.</li>
+  <li>
+    <strong>Usage data from the website, docs and CLI:</strong> until it is no longer useful for the purposes above.
   </li>
 </ul>
 <p>
-  For more technical details, Microsoft Clarity has provided an<!-- -->
-  <a href="https://github.com/microsoft/clarity">open-source project on GitHub</a>.
+  When you ask us to delete your account or your organization's data, we do it within 30 days, except for what the law
+  requires us to keep.
+</p>
+
+<h2 id="cookies">11. Cookies</h2>
+<ul>
+  <li>
+    <strong>Analytics:</strong> the website, the docs and the Console keep the random visitor ID described above in a
+    cookie and in your browser's local storage, on <code>stacktape.com</code> and its subdomains. It is set by us,
+    through PostHog, and is not used for advertising or shared with ad networks.
+  </li>
+  <li><strong>Sign-in:</strong> the Console sets cookies that keep you signed in. It cannot work without them.</li>
+  <li>
+    <strong>Others:</strong> Paddle's checkout and Cal.com's booking form can set their own cookies when you use them.
+  </li>
+</ul>
+<p>
+  You can block or delete cookies in your browser. The website and the docs work the same without the analytics cookie.
+</p>
+
+<h2 id="your-rights">12. Your rights</h2>
+<p>Under the GDPR you can:</p>
+<ul>
+  <li>ask for a copy of the personal data we hold about you;</li>
+  <li>have it corrected or deleted;</li>
+  <li>
+    ask us to restrict how we use it, or object to a use we base on legitimate interest, including marketing emails;
+  </li>
+  <li>receive the data you gave us in a portable format.</li>
+</ul>
+<p>
+  Write to <a href="mailto:support@stacktape.com">support@stacktape.com</a>. We answer within one month and may ask you
+  to confirm who you are. Deleting an account is not yet possible from the Console, so please use the same address.
 </p>
 <p>
-  Stacktape bears no responsibility on how third-party providers collect, use, store, otherwise manipulate and / or
-  protect any of your data. This is done all accordingly to the respective policies, terms or other legal documents of
-  the third-party providers. By using any of our Services that include third-party providers, you agree with these
-  circumstances.
+  If you think we handle your data wrongly, you can complain to the Office for Personal Data Protection of the Slovak
+  Republic (<a href="https://dataprotection.gov.sk">dataprotection.gov.sk</a>) or to the authority in your own country.
 </p>
+
+<h2 id="security">13. Security</h2>
 <p>
-  Other than the above mentioned third-party service providers, Stacktape does not provide any data to any other
-  third-parties.
+  Data is encrypted when it travels over the internet and when it is stored. Access to production systems is limited to
+  the few people at Stacktape who need it. No system is perfectly secure; if a breach affects your data, we will tell
+  you as the law requires.
 </p>
+<p>Stacktape is not meant for children, and we do not knowingly collect data from anyone under 16.</p>
+
+<h2 id="changes">14. Changes to this policy</h2>
 <p>
-  Stacktape reserves the right to provide any information to respective entities and institutions if required to do so
-  by law or any kind of law enforcement.
+  When we change this policy, we publish the new version here with its date. If a change is significant, we also email
+  the people who have an account.
 </p>
-<h2 id="contacting-stacktape">6. Contacting Stacktape</h2>
-<!-- contact-details -->
-<p>
-  By contacting Stacktape, you give Stacktape a worldwide, non-exclusive perpetual right to any ideas, information,
-  designs, materials, solutions etc. contained in any form of communication or arising from it.
-</p>
-<p>
-  You also agree not to pass any commercially or otherwise sensitive data and information to Stacktape. In case of
-  violation, Stacktape bears no liability.
-</p>
-<h2 id="about-this-privacy-policy">7. About this Privacy Policy</h2>
-<p>
-  Stacktape has the right to unilaterally modify this policy and/ or any additional policies that apply to our Services.
-  Stacktape may do so at any given time in any way. Changes to these and / or other policies will not apply
-  retroactively.
-</p>
-<p>
-  Stacktape will notify registered Users and Users subscribed to our newsletter at least seven days prior to new
-  policies coming into effect.
-</p>
-<p>
-  In some cases, changes that are addressing pressing matters or are bound by legal reasons will be put into effect
-  immediately. Stacktape will notify registered Users and Users subscribed to our newsletter about such changes.
-</p>
-<p>
-  If you ever find yourself not agreeing to any modifications of this and / or other policies, you are advised to
-  discontinue the use of our Services.
-</p>
-<p>
-  If you do not comply with this policy, other policies and / or their future modifications, you agree to Stacktape
-  having the right to take action at any given time. If we do not exercise this right immediately, it does not mean we
-  are giving up any right to do so in the future.
-</p>
-<p>
-  If any part of this policy, other policies and / or their future modifications are rendered invalid or void, the rest
-  remains effective.
-</p>
-<p>The section titles of this policy are for convenience only and bear no legal or contractual effect.</p>

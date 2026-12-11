@@ -27,8 +27,8 @@ const MODELS_BY_PROVIDER: Readonly<Record<string, readonly SelectableModel[]>> =
   ],
   // From `codex debug models`.
   codex: [
-    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'More careful and slower' },
-    { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'Fastest and cheapest' }
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'Standard Codex model' },
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'Faster and cheaper than Sol' }
   ]
 };
 

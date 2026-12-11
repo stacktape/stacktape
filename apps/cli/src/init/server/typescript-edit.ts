@@ -297,25 +297,37 @@ export const writeIntoTypescript = (
   config: TypescriptConfigSource,
   resource: string,
   writes: readonly SettingWrite[]
+): string | undefined => writeBelow(config, (current) => resourceNode(current, resource), ['properties'], writes);
+
+/** The same for `stackConfig`, by paths from the configuration's top. */
+export const writeStackSettingIntoTypescript = (
+  config: TypescriptConfigSource,
+  writes: readonly SettingWrite[]
+): string | undefined => writeBelow(config, (current) => current.root, [], writes);
+
+type Start = (config: TypescriptConfigSource) => ObjectLiteral | NewCall | undefined;
+
+/** The writes made at `base` below the node `start` finds, again after each one: a write moves what follows it. */
+const writeBelow = (
+  config: TypescriptConfigSource,
+  start: Start,
+  base: readonly string[],
+  writes: readonly SettingWrite[]
 ): string | undefined => {
   let current = config;
   for (const write of writes) {
-    const node = resourceNode(current, resource);
+    const node = start(current);
     if (node === undefined) return undefined;
-    let source = writeAt(current, node, ['properties', ...write.path], write.value);
+    let source = writeAt(current, node, [...base, ...write.path], write.value);
     if (source === undefined) return undefined;
     current = parse(config.ts, source);
     if (write.value !== undefined) continue;
     // A removal that empties an object removes the object too, as the same write does in YAML.
     for (let depth = write.path.length - 1; depth > 0; depth -= 1) {
-      const parent = valueAt(current, resource, write.path.slice(0, depth));
+      const path = [...base, ...write.path.slice(0, depth)];
+      const parent = valueAt(current, start(current), path);
       if (parent === undefined || !config.ts.isObjectLiteralExpression(parent) || parent.properties.length > 0) break;
-      source = writeAt(
-        current,
-        resourceNode(current, resource)!,
-        ['properties', ...write.path.slice(0, depth)],
-        undefined
-      );
+      source = writeAt(current, start(current)!, path, undefined);
       if (source === undefined) break;
       current = parse(config.ts, source);
     }
@@ -323,10 +335,14 @@ export const writeIntoTypescript = (
   return current.source;
 };
 
-const valueAt = (config: TypescriptConfigSource, resource: string, path: readonly string[]): Expression | undefined => {
-  let node = resourceNode(config, resource);
+const valueAt = (
+  config: TypescriptConfigSource,
+  start: ObjectLiteral | NewCall | undefined,
+  path: readonly string[]
+): Expression | undefined => {
+  let node = start;
   let value: Expression | undefined = node;
-  for (const key of ['properties', ...path]) {
+  for (const key of path) {
     if (node === undefined) return undefined;
     const found = step(config, node, key);
     if (found.kind !== 'value') return undefined;

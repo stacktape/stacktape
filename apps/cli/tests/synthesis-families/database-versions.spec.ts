@@ -123,6 +123,72 @@ describe('database versions', () => {
   });
 });
 
+describe('Aurora Serverless v2', () => {
+  const serverless = (version: string, properties: Record<string, unknown> = {}) => ({
+    type: 'relational-database',
+    properties: {
+      credentials: { masterUserPassword: 'not-a-real-password' },
+      engine: { type: 'aurora-postgresql-serverless-v2', properties: { version } },
+      ...properties
+    }
+  });
+
+  test('PostgreSQL 18 deploys, scaling down to 0', async () => {
+    const template = await synthesize({ db: serverless('18') });
+    expect(template.Resources[cfLogicalNames.auroraDbCluster('db')]!.Properties).toMatchObject({
+      EngineVersion: '18',
+      ServerlessV2ScalingConfiguration: { MinCapacity: 0 }
+    });
+    expect(template.Resources[cfLogicalNames.auroraDbClusterParameterGroup('db')]!.Properties!.Family).toBe(
+      'aurora-postgresql18'
+    );
+  });
+
+  test('the disk space alarm is refused before the deploy, because Aurora has no fixed disk', async () => {
+    const alarms = [{ trigger: { type: 'database-free-storage', properties: { thresholdMB: 2048 } } }];
+    await expect(synthesize({ db: serverless('18', { alarms }) })).rejects.toThrow(
+      /database-free-storage cannot be used with .*db.*aurora/
+    );
+  });
+});
+
+describe('PostgreSQL connection logging', () => {
+  const logConnections = async (type: string, version: string, configured?: boolean) => {
+    const base = database(type, version);
+    const template = await synthesize({
+      db: {
+        ...base,
+        properties: {
+          ...base.properties,
+          ...(configured === undefined ? {} : { logging: { engineSpecificOptions: { log_connections: configured } } })
+        }
+      }
+    });
+    const groups = Object.values(template.Resources).filter(({ Type }) =>
+      ['AWS::RDS::DBParameterGroup', 'AWS::RDS::DBClusterParameterGroup'].includes(Type)
+    );
+    // Aurora has a group for the cluster and one for its instances; both must say the same.
+    const values = [...new Set(groups.map(({ Properties }) => Properties!.Parameters.log_connections))];
+    expect(values).toHaveLength(1);
+    return values[0];
+  };
+
+  // Version 18 refuses the `0` and `1` that earlier versions take.
+  test.each([
+    ['aurora-postgresql', '17', undefined, '0'],
+    ['aurora-postgresql', '17', true, '1'],
+    ['aurora-postgresql', '18', undefined, undefined],
+    ['aurora-postgresql', '18.4', true, 'all'],
+    ['aurora-postgresql', '18', false, undefined],
+    ['postgres', '17', undefined, '0'],
+    ['postgres', '18', undefined, 'all'],
+    ['postgres', '18', true, 'all'],
+    ['postgres', '18', false, undefined]
+  ])('%s %s with log_connections %p sends %p', async (type, version, configured, sent) => {
+    expect(await logConnections(type, version, configured)).toBe(sent);
+  });
+});
+
 describe('Oracle license model', () => {
   // RDS sells Enterprise Edition only as bring-your-own-license; asking for license-included fails the deploy in AWS.
   test('Enterprise Edition brings its own license, Standard Edition 2 includes it', async () => {

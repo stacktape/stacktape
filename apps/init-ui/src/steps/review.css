@@ -1000,6 +1000,14 @@
     cursor: help;
   }
 
+  .rv-total-asleep {
+    color: var(--w-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
   .rv-total-warn {
     color: var(--w-warn);
   }
