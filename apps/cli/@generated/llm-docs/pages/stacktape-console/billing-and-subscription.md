@@ -4,7 +4,7 @@ The Stacktape CLI is open source and free, and it works without a Stacktape acco
 
 ## What this part of the Console does
 
-The billing and subscription area covers two Console pages. The **Subscription Plans** page is where you choose or change your plan. The **Billing** page shows billing details, an invoices list, and a Paddle checkout container. Users with the VIEWER role are redirected away from both pages. On the Subscription Plans page, the **Upgrade now** and **Downgrade to FREE** buttons appear only when the current user has the `org:manage-billing` permission. Payment management controls on the Billing page appear only when you have the `org:manage-billing` permission.
+The billing and subscription area covers two Console pages. The **Subscription Plans** page is where you choose or change your plan. The **Billing** page shows billing details, an invoices list, and a Paddle checkout container. Users with the VIEWER role are redirected away from both pages. On the Subscription Plans page, the **Upgrade now** and **Downgrade to Free** buttons appear only when the current user has the `org:manage-billing` permission. Payment management controls on the Billing page appear only when you have the `org:manage-billing` permission.
 
 ## Subscription plans
 
@@ -124,7 +124,9 @@ Payment management controls appear only when you have the `org:manage-billing` p
 
 ### Downgrading to the Free plan
 
-Open the Subscription Plans page. Under the Free plan card, click **Downgrade to FREE**. The button calls the Console's cancellation flow and refreshes your organization data on success. The Free plan card lists unlimited team members and up to $200 a month of managed AWS spend. If this month's managed spend is already above $200, the [Free plan cost limit](#free-plan-cost-limit) applies right after the downgrade.
+Open the Subscription Plans page. Under the Free plan card, click **Downgrade to Free**. Your organization stays on Flexible until the end of the month (UTC), then moves to Free. Until then, the page shows the date and an **Undo downgrade** button.
+
+After a downgrade, your last month on Flexible is still charged on the 7th of the next month. If you downgrade on 15 December, your organization moves to Free on 1 January, and Stacktape charges December's fee on 7 January. From 1 January, the [Free plan cost limit](#free-plan-cost-limit) applies.
 
 ### Viewing current plan status
 
@@ -135,7 +137,7 @@ The Subscription Plans page shows which plan is currently active. The Free and F
 Billing access is gated in two ways:
 
 - **VIEWER redirect** — Users with the VIEWER role are redirected away from both the Billing and Subscription Plans pages.
-- **`org:manage-billing`** — The **Upgrade now** and **Downgrade to FREE** buttons on the Subscription Plans page appear only when the current user has this permission. Payment management controls on the Billing page appear only when you have this permission. Users without this permission can still view billing and subscription pages (except Viewers).
+- **`org:manage-billing`** — The **Upgrade now** and **Downgrade to Free** buttons on the Subscription Plans page appear only when the current user has this permission. Payment management controls on the Billing page appear only when you have this permission. Users without this permission can still view billing and subscription pages (except Viewers).
 
 For details on permissions and how to change a user's role, see [team and access control](/stacktape-console/team-and-access-control).
 
@@ -185,7 +187,7 @@ The first time, deploys keep working for 7 days, and Owners and Admins are told 
 
 ### Can I downgrade from Flexible to Free?
 
-Yes. Open the Subscription Plans page and click **Downgrade to FREE** under the Free plan card. This calls the Console's cancellation flow and refreshes your organization data on success. You need the `org:manage-billing` permission to see the button.
+Yes. Open the Subscription Plans page and click **Downgrade to Free** under the Free plan card. Your organization moves to Free at the end of the month (UTC), and Stacktape charges that month's fee on the 7th of the next one. See [Downgrading to the Free plan](#downgrading-to-the-free-plan). You need the `org:manage-billing` permission.
 
 ### How do I get Enterprise pricing?
 
