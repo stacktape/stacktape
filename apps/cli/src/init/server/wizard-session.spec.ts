@@ -177,8 +177,8 @@ describe('startWizardSession', () => {
         label: 'Claude Code',
         description: 'Reads your project locally.',
         models: [
-          { id: 'default', label: 'Your default', description: '' },
-          { id: 'opus', label: 'Opus', description: '' }
+          { id: 'claude-opus-5-5', label: 'Opus 5.5', description: '' },
+          { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: '' }
         ]
       }
     ];
@@ -228,7 +228,7 @@ describe('startWizardSession', () => {
         return resultFor(factsWith({}));
       });
 
-      const response = await post(opened, { agentId: 'claude-code', modelId: 'opus' });
+      const response = await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5' });
       expect(response.status).toBe(200);
       // The request does not wait for the run — a real one takes tens of seconds and reports over
       // the event stream. It answers with wherever the session has got to, which for a mission this
@@ -251,7 +251,7 @@ describe('startWizardSession', () => {
         )
       ]);
 
-      expect(chosen).toEqual([{ agentId: 'claude-code', modelId: 'opus' }]);
+      expect(chosen).toEqual([{ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' }]);
       expect(finished.phase).toBe('reviewing');
       expect(finished.timeline).toHaveLength(1);
     });
@@ -259,7 +259,7 @@ describe('startWizardSession', () => {
     it('refuses an agent or model it never offered', async () => {
       const opened = await openSession(async () => resultFor(factsWith({})));
 
-      expect((await post(opened, { agentId: 'something-else', modelId: 'default' })).status).toBe(400);
+      expect((await post(opened, { agentId: 'something-else', modelId: 'claude-opus-5-5' })).status).toBe(400);
       expect((await post(opened, { agentId: 'claude-code', modelId: 'gpt-9' })).status).toBe(400);
     });
 
@@ -278,7 +278,9 @@ describe('startWizardSession', () => {
       const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
       const { csrfToken } = (await handshake.json()) as { csrfToken: string };
 
-      expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'default' })).status).toBe(400);
+      expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'gpt-6.2-sol' })).status).toBe(
+        400
+      );
     });
 
     it('analyzes a project again when asked to, and keeps the proposal when that fails', async () => {
@@ -308,26 +310,26 @@ describe('startWizardSession', () => {
       };
       const resourcesOf = (state: Seen) => Object.keys(state.composition?.resources ?? {}).join(' ');
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const first = await settled();
       expect(resourcesOf(first)).toContain('web');
       expect(Number.isNaN(Date.parse(first.analysisStartedAt ?? ''))).toBe(false);
 
       // A second click that does not ask for another analysis starts none.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus' });
-      expect(runs).toEqual(['default']);
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5' });
+      expect(runs).toEqual(['claude-opus-5-5']);
 
       // One that fails leaves the proposal where it was.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       const failed = await settled();
       expect(failed.error).toContain('crashed');
       expect(resourcesOf(failed)).toBe(resourcesOf(first));
 
       // One that succeeds replaces it, and tells only its own progress.
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       const second = await settled();
       expect(second.phase).toBe('reviewing');
-      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file opus.ts']);
+      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file claude-sonnet-5-5.ts']);
       expect(resourcesOf(second)).not.toBe(resourcesOf(first));
     });
 
@@ -377,7 +379,7 @@ describe('startWizardSession', () => {
           headers: { Origin: opened.origin, Cookie: opened.cookie, 'x-csrf-token': opened.csrfToken }
         });
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       runs[0]!.report('read_file a.ts');
       runs[0]!.draft('web');
       expect(Object.keys((await seen()).draft?.resources ?? {}).join(' ')).toContain('web');
@@ -393,10 +395,10 @@ describe('startWizardSession', () => {
       expect(await seen()).toMatchObject({ phase: 'ready', timeline: [] });
 
       // A second click changes nothing; asking for another one drops the one that runs.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(runs).toHaveLength(2);
-      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-sonnet-5-5', again: true });
       expect(runs[1]!.signal.aborted).toBe(true);
       runs[1]!.finish('dropped');
       runs[2]!.finish('kept');
@@ -404,7 +406,7 @@ describe('startWizardSession', () => {
       expect(Object.keys(reviewed.composition?.resources ?? {}).join(' ')).toContain('kept');
 
       // Stopping another analysis of a project that has a proposal keeps that proposal.
-      await post(opened, { agentId: 'claude-code', modelId: 'default', again: true });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5', again: true });
       expect((await seen()).phase).toBe('analysing');
       const kept = (await (await stop()).json()) as Seen;
       expect(kept.phase).toBe('reviewing');
@@ -430,11 +432,11 @@ describe('startWizardSession', () => {
         return 'timed-out';
       };
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(await phaseAfter((phase) => phase === 'failed')).toBe('failed');
 
       // The retry must clear the failure, or the page stays on `failed` forever with a run inside.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       expect(await phaseAfter((phase) => phase === 'reviewing')).toBe('reviewing');
       expect(attempts).toBe(2);
     });
@@ -448,8 +450,8 @@ describe('startWizardSession', () => {
       });
 
       await Promise.all([
-        post(opened, { agentId: 'claude-code', modelId: 'default' }),
-        post(opened, { agentId: 'claude-code', modelId: 'default' })
+        post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' }),
+        post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' })
       ]);
 
       expect(runs).toBe(1);
@@ -474,11 +476,11 @@ describe('startWizardSession', () => {
         throw new Error('timed out');
       };
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const empty = await stateAfter((state) => state.phase === 'reviewing');
       expect(Object.keys(empty.composition?.resources ?? {})).toHaveLength(0);
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       const found = await stateAfter(
         (state) => state.phase === 'reviewing' && Object.keys(state.composition?.resources ?? {}).length > 0
       );
@@ -486,7 +488,7 @@ describe('startWizardSession', () => {
       expect(Object.keys(found.composition?.resources ?? {})).toContain('api');
 
       // A composition with resources still starts only once, however often the button is pressed.
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await new Promise((settle) => setTimeout(settle, 60));
       expect(runs).toBe(2);
     });
@@ -545,7 +547,7 @@ describe('startWizardSession', () => {
       };
       const connect = () => fetch(`${origin}/api/coding-agent-setup`, { method: 'POST', headers });
 
-      await post(where, { agentId: 'claude-code', modelId: 'default' });
+      await post(where, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await waitFor(() => current().phase === 'reviewing');
       // Nothing is deployed yet: no offer, and a direct request changes nothing.
       expect(current().codingAgentSetup).toBeUndefined();
@@ -585,7 +587,15 @@ describe('startWizardSession', () => {
       let attempts = 0;
       session = await startWizardSession({
         projectName: 'demo',
-        agents: [...agents, { ...agents[0], id: 'codex', label: 'Codex' }],
+        agents: [
+          ...agents,
+          {
+            ...agents[0],
+            id: 'codex',
+            label: 'Codex',
+            models: [{ id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: '' }]
+          }
+        ],
         start: async () => {
           attempts += 1;
           if (attempts === 1) throw new Error('The analysis failed.');
@@ -632,9 +642,9 @@ describe('startWizardSession', () => {
         }
       };
 
-      await post(where, { agentId: 'claude-code', modelId: 'default' });
+      await post(where, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await waitFor(() => current().phase === 'failed');
-      await post(where, { agentId: 'codex', modelId: 'default' });
+      await post(where, { agentId: 'codex', modelId: 'gpt-6.2-sol' });
       await waitFor(() => current().phase === 'reviewing');
       await fetch(`${origin}/api/write`, { method: 'POST', headers, body: JSON.stringify({ format: 'yaml' }) });
       const deploy = () =>
@@ -1392,7 +1402,7 @@ describe('startWizardSession', () => {
         throw new Error('claude exited with 1');
       });
 
-      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       await new Promise((settle) => setTimeout(settle, 50));
 
       const state = (await (
@@ -2562,5 +2572,102 @@ describe('what the page sets besides choices', () => {
     // Only a service that has a migration can be answered this way.
     const ignored = await post('/api/answer', { id: 'migration-timing:nobody', value: 'deploy-hook' });
     expect(ignored.state.facts!.decisions.some((decision) => decision.id === 'migration-timing:nobody')).toBe(false);
+  });
+
+  describe('"Sleep when unused"', () => {
+    const asleep = (savesMonthly: number) => ({ resourceFlat: { api: 0 }, savesMonthly, databases: 1 });
+    const sleepOf = (state: PageState) => state.facts!.decisions.find(({ id }) => id === 'stage-sleep');
+    const started = async (sleep: ReturnType<typeof asleep> | undefined) => {
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: factsFor(),
+        estimateCost: async () => ({ flatMonthly: 30, ...(sleep === undefined ? {} : { sleep }) }) as never
+      });
+      const page = await connect();
+      const until = async (met: (state: PageState) => unknown): Promise<PageState> => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const state = (await page.get('/api/state')) as PageState;
+          if (met(state)) return state;
+          await Bun.sleep(20);
+        }
+        throw new Error('The state never got there.');
+      };
+      const priced = await until((state) => (state.composition as { price?: object } | undefined)?.price !== undefined);
+      return { ...page, until, priced };
+    };
+    const choose = async (page: Awaited<ReturnType<typeof started>>, value: string) =>
+      (await page.post('/api/answer', { id: 'stage-sleep', value })).state;
+
+    it('is offered, off, where sleeping saves real money, and nowhere else', async () => {
+      const offered = await started(asleep(40));
+      expect(sleepOf(offered.priced)).toMatchObject({
+        kind: 'stage-sleep',
+        chosen: 'off',
+        alternatives: ['off', 'on'],
+        parameters: { databases: 1 }
+      });
+      expect(offered.priced.composition!.configText!.yaml).not.toContain('sleep');
+      for (const sleep of [undefined, asleep(9.99)]) {
+        await session!.close();
+        expect(sleepOf((await started(sleep)).priced)).toBeUndefined();
+      }
+    });
+
+    it('writes the sleep into both files and takes it out again', async () => {
+      const page = await started(asleep(40));
+      const generated = page.priced.composition!.configText!.yaml;
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.composition!.configText!.yaml).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');
+      const typescript = await page.until(
+        (state) => (state.composition!.configText as { typescript?: string }).typescript?.includes('sleep') === true
+      );
+      expect((typescript.composition!.configText as { typescript?: string }).typescript).toMatch(
+        /stackConfig: \{\s*sleep: \{\s*whenIdle: true,?\s*\},?\s*\}/
+      );
+      expect((await choose(page, 'sometimes')).composition!.configText!.yaml).toContain('whenIdle');
+      const off = await choose(page, 'off');
+      expect(sleepOf(off)).toMatchObject({ chosen: 'off' });
+      expect(off.composition!.configText!.yaml).toBe(generated);
+    });
+
+    it('is changed in place in a file edited by hand', async () => {
+      const page = await started(asleep(40));
+      const edited = `# my notes\n${page.priced.composition!.configText!.yaml}`;
+      await page.post('/api/config-text', { yaml: edited });
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.configEdit!.yaml).toBe(
+        edited.replace('resources:\n', 'stackConfig:\n  sleep:\n    whenIdle: true\nresources:\n')
+      );
+      expect((await choose(page, 'off')).configEdit!.yaml).toBe(edited);
+
+      // A static site added to the file stays up while the containers sleep.
+      expect(sleepOf(on)).toMatchObject({ parameters: { databases: 1, hasSeparateSite: false } });
+      const site = 'resources:\n  site:\n    type: hosting-bucket\n    properties:\n      uploadDirectoryPath: dist\n';
+      const withSite = await page.post('/api/config-text', { yaml: edited.replace('resources:\n', site) });
+      expect(sleepOf(withSite.state)).toMatchObject({ parameters: { hasSeparateSite: true } });
+
+      // Awake hours are their own choice, which neither Off nor On says.
+      const own = edited.replace(
+        'resources:\n',
+        'stackConfig:\n  sleep:\n    awakeHours: { timezone: UTC, days: [monday], from: "08:00", to: "18:00" }\nresources:\n'
+      );
+      expect(sleepOf((await page.post('/api/config-text', { yaml: own })).state)).toBeUndefined();
+      expect((await choose(page, 'on')).configEdit!.yaml).toBe(own);
+    });
+
+    it('is changed in place in TypeScript edited by hand', async () => {
+      const page = await started(asleep(40));
+      const { typescript } = (
+        await page.until((state) => (state.composition!.configText as { typescript?: string }).typescript)
+      ).composition!.configText as { typescript?: string };
+      const edited = `// my notes\n${typescript}`;
+      await page.post('/api/config-text', { typescript: edited });
+      const on = await choose(page, 'on');
+      expect(sleepOf(on)).toMatchObject({ chosen: 'on' });
+      expect(on.configEdit!.yaml).toContain('whenIdle: true');
+      expect((await choose(page, 'off')).configEdit!.typescript).toBe(edited);
+    });
   });
 });

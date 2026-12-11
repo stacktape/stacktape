@@ -15,7 +15,7 @@ const labels = (page: Page) => page.locator('#config-file .ws-editor-label');
 const editorStatus = (page: Page) => page.locator('#config-file .ws-editor-status');
 
 const continueToDeploy = async (page: Page) => {
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /deploy/i })).toBeVisible();
 };
 
@@ -139,7 +139,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   // The session survives a reload on its cookie; the one-time token is long gone from the address bar.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Continue to deploy' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeVisible();
   await continueToDeploy(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
   await waitForTarget(page);
@@ -397,7 +397,7 @@ test('a file with a problem cannot be deployed: the panel names the line, and fi
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
-  const continueButton = page.getByRole('button', { name: 'Continue to deploy' });
+  const continueButton = page.getByRole('button', { name: 'Save and continue' });
   await expect(continueButton).toBeEnabled();
 
   const editor = page.locator('#config-file .monaco-editor').first();
@@ -498,7 +498,7 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await page.keyboard.type('deletionProtection: false,');
   await expect(editorStatus(page)).toContainText('Discard edits');
   await expect(page.getByText('Saves stacktape.ts')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to deploy' })).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeEnabled({ timeout: 10_000 });
   await continueToDeploy(page);
   await expect(page.getByText('stacktape.ts', { exact: true }).first()).toBeVisible();
 });
@@ -521,21 +521,20 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   );
   await page.keyboard.press('Escape');
 
-  // Two agents: the recommended one with its own model first; another agent, or none, is one pick away.
+  // Two agents: the recommended one, on the first model of its list, first; another agent, or none, is one pick away.
   const wizard = await startWizard({ project: 'saas-starter', agents: ['claude-code', 'codex'] });
   await page.goto(wizard.url);
   await expect(analyzer).toContainText('Claude Code');
-  await expect(page.locator('.w-model-select')).toContainText('Your default');
+  await expect(page.locator('.w-model-select')).toContainText('Opus 5.5');
   await pickAnalyzer(/^Codex/);
-  // Codex reads its model from its own settings, so there is no model to pick.
-  await expect(page.locator('.w-model-select [role="combobox"], .w-model-select input').first()).toBeDisabled();
+  await expect(page.locator('.w-model-select')).toContainText('GPT-6.2 Sol');
   await expect(page.getByText('Codex helps if needed.')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.getByRole('heading', { name: / on AWS$|^Writing/ })).toBeVisible({ timeout: 15_000 });
   const choice = await page.evaluate(
-    async () => ((await (await fetch('/api/state')).json()) as { choice?: { agentId: string } }).choice
+    async () => ((await (await fetch('/api/state')).json()) as { choice?: { agentId: string; modelId: string } }).choice
   );
-  expect(choice?.agentId).toBe('codex');
+  expect(choice).toEqual({ agentId: 'codex', modelId: 'gpt-6.2-sol' });
 });
 
 test('the analysis draws the project as a file tree, then ties each resource to the line that called for it, once', async ({
@@ -991,6 +990,27 @@ test('an empty folder offers app folders below it and starter projects; a failed
   await expect(page.getByRole('button', { name: 'Analyze without AI' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Try Claude Code again' })).toBeEnabled();
   await expect(page.getByText(/exit code/i)).toHaveCount(0);
+
+  // A plan without the model: the page says so, and trying again is with another one.
+  const refusing = await startWizard({
+    project: 'saas-starter',
+    scan: 'fail',
+    scanError:
+      "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it."
+  });
+  await page.goto(refusing.url);
+  await page.getByRole('button', { name: 'Analyze my project' }).click();
+  await expect(page.getByRole('heading', { name: "Claude Code couldn't use Opus 5.5" })).toBeVisible({
+    timeout: 15_000
+  });
+  const model = page.locator('.w-model-select');
+  await expect(model).toContainText('Sonnet 5.5');
+  await model.click();
+  await page.getByRole('option', { name: /^Haiku 5\.5/ }).click();
+  await page.getByRole('button', { name: 'Try Claude Code again' }).click();
+  await expect(page.getByRole('heading', { name: "Claude Code couldn't use Haiku 5.5" })).toBeVisible({
+    timeout: 15_000
+  });
 });
 
 test('signed out, it deploys without an account, then offers the Console and connects from the card', async ({
@@ -1061,4 +1081,58 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
   await offer.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByText(/Run .*stacktape connect.* later to connect this AWS account/)).toBeVisible();
+});
+
+test('a stage can sleep when unused: off at first, priced beside the awake cost, never for production', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'full-stack-fastapi', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  const choice = page.getByRole('tablist', { name: 'Sleep when unused' });
+  const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
+  await expect(choice.locator('[aria-selected="true"]')).toHaveText('Off');
+  await expect(choice.getByRole('tab', { name: /^On/ })).toContainText(/\$\d+\/mo asleep/);
+  expect(await configYaml(page)).not.toContain('sleep');
+  await expect(cost).not.toContainText('asleep');
+  const awake = /\$\d+/.exec(await cost.innerText())![0];
+  await page.getByRole('button', { name: 'About Sleep when unused' }).hover();
+  // This app's site is static and stays up, so what sleeps is the API behind it.
+  const whatSleeps =
+    "On non-production stages, your containers and database go to sleep after 30 minutes without API requests. The site keeps loading. The next API request starts waking them, and API calls fail for about 5–6 minutes until they're ready. AWS still charges for things like database storage, load balancers, and resources that stay running.";
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
+  await page.mouse.move(0, 0);
+
+  await choice.getByRole('tab', { name: /^On/ }).click();
+  await expect(cost).toContainText(/\$\d+\/month asleep/);
+  await expect(cost).toContainText(awake);
+  expect(await configYaml(page)).toContain('stackConfig:\n  sleep:\n    whenIdle: true\n');
+
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  const summary = page.getByRole('region', { name: 'Deploy summary' });
+  const totals = summary.locator('dl');
+  await expect(totals).toContainText(/Sleep when unused\$\d+\/month asleep/);
+  const stage = page.getByRole('textbox', { name: 'Stage' });
+  await stage.fill('production');
+  await expect(totals).toContainText('Sleep when unusedOff for this stage');
+  await expect(totals).toContainText(awake);
+  await stage.fill('dev');
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  const live = page.getByRole('region', { name: 'Live' });
+  await expect(live).toContainText('Sleep when unusedAfter 30 minutes');
+  await live.getByRole('button', { name: 'About sleep' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
+});
+
+test('an app whose only server is a function is not offered sleep', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await expect(page.getByRole('region', { name: 'Estimated monthly cost' })).toContainText(/\$\d+/);
+  await expect(page.getByText('Sleep when unused')).toHaveCount(0);
 });

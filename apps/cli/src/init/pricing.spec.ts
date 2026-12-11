@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { getRegionalPrice } from '@stacktape/pricing/catalog';
 import stripAnsi from 'strip-ansi';
 import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
 import { summarizeEstimate } from '@stacktape/pricing/summary';
 import { getResourceCostLabel, getStackCostLabel } from '../commands/init/utils/output-formatting';
+import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { stringify } from 'yaml';
 import { estimateConfigYaml, estimateMonthlyCost, formatMonthlyDelta } from './pricing';
 
 const priced = (estimate: StackPricingEstimate) => async () => ({
@@ -96,5 +99,68 @@ describe('init shows the same four-part estimate as deploy (review P1-7)', () =>
       'Same price',
       '+$121/mo'
     ]);
+  });
+});
+
+describe('what the stage would cost if it slept', () => {
+  const REGION = 'eu-west-1';
+  const packaging = { type: 'stacktape-image-buildpack', properties: { entryfilePath: 'src/index.ts' } };
+  const api = { type: 'web-service', properties: { packaging, resources: { cpu: 0.25, memory: 512 } } };
+  const worker = { ...api, type: 'worker-service' };
+  const fn = { type: 'function', properties: { packaging: { ...packaging, type: 'stacktape-lambda-buildpack' } } };
+  const db = {
+    type: 'relational-database',
+    properties: {
+      engine: { type: 'postgres', properties: { primaryInstance: { instanceSize: 'db.t4g.micro' }, version: '17' } }
+    }
+  };
+  const aurora = {
+    type: 'relational-database',
+    properties: {
+      engine: {
+        type: 'aurora-postgresql-serverless-v2',
+        properties: { minCapacity: 0, maxCapacity: 2, version: '17.4' }
+      }
+    }
+  };
+  const estimate = (resources: Record<string, object>, stackConfig?: object, region = REGION) =>
+    estimateMonthlyCost(stringify({ ...(stackConfig ? { stackConfig } : {}), resources }), region);
+
+  test('its containers and database instance stop billing, at AWS’s hourly prices; storage goes on', async () => {
+    const { products } = (await loadPriceSnapshot()).snapshot;
+    const rate = (product: string) => getRegionalPrice(products, product, REGION)!.pricePerUnit;
+    const monthly = (product: string) => 720 * rate(product);
+    // Half a gigabyte, a quarter of a vCPU, a public address, and its name in service discovery.
+    const task =
+      0.25 * monthly('ECS-cpu-AMD64-Linux') +
+      0.5 * monthly('ECS-memory-AMD64-Linux') +
+      monthly('EC2-public-ip') +
+      rate('CloudMap-registered-resource');
+    const instance = monthly('RDS-instance-db.t4g.micro-postgres');
+
+    const price = (await estimate({ api, db }))!;
+    expect(price.sleep!.savesMonthly).toBeCloseTo(task + instance, 6);
+    expect(price.sleep!.databases).toBe(1);
+    expect(price.resourceFlat!.api! - price.sleep!.resourceFlat.api!).toBeCloseTo(task, 6);
+    expect(price.resourceFlat!.db! - price.sleep!.resourceFlat.db!).toBeCloseTo(instance, 6);
+    expect(price.sleep!.resourceFlat.db!).toBeGreaterThan(0);
+    // The same two prices whether or not the file has it on.
+    const on = (await estimate({ api, db }, { sleep: { whenIdle: true } }))!;
+    expect(on.sleep).toEqual(price.sleep!);
+    expect(on.flatMonthly).toBe(price.flatMonthly);
+  });
+
+  test('a database that already pauses by itself is not one it stops', async () => {
+    const price = (await estimate({ api, db: aurora }))!;
+    expect(price.sleep!.databases).toBe(0);
+    expect(price.sleep!.resourceFlat.db).toBe(price.resourceFlat!.db!);
+  });
+
+  test('nothing without a container a visit can wake, with another sleep, or where sleep does not work', async () => {
+    expect((await estimate({ fn, db }))!.sleep).toBeUndefined();
+    expect((await estimate({ worker, db }))!.sleep).toBeUndefined();
+    const awakeHours = { timezone: 'UTC', days: ['monday'], from: '08:00', to: '18:00' };
+    expect((await estimate({ api, db }, { sleep: { awakeHours } }))!.sleep).toBeUndefined();
+    expect((await estimate({ api, db }, undefined, 'me-south-1'))?.sleep).toBeUndefined();
   });
 });

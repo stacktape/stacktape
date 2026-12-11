@@ -72,7 +72,7 @@ describe('real-AWS init canary guardrails', () => {
     expect(() =>
       resolveInitCanaryOptions({
         platform: 'linux',
-        env: { ...guardedEnvironment, STP_INIT_CANARY_MODEL_ID: 'opus' }
+        env: { ...guardedEnvironment, STP_INIT_CANARY_MODEL_ID: 'claude-sonnet-5-5' }
       })
     ).toThrow('must be default in files-only mode');
     expect(
@@ -81,10 +81,10 @@ describe('real-AWS init canary guardrails', () => {
         env: {
           ...guardedEnvironment,
           STP_INIT_CANARY_CODING_AGENT: 'claude-code',
-          STP_INIT_CANARY_MODEL_ID: 'opus'
+          STP_INIT_CANARY_MODEL_ID: 'claude-sonnet-5-5'
         }
       })
-    ).toMatchObject({ codingAgent: 'claude-code', modelId: 'opus' });
+    ).toMatchObject({ codingAgent: 'claude-code', modelId: 'claude-sonnet-5-5' });
   });
 
   test('forces only the canary child into browser presentation', () => {

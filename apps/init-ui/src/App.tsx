@@ -16,6 +16,7 @@ import { leftBehind } from './steps/run/aftermath';
 import { DeployFailedStep } from './steps/run/DeployFailedStep';
 import { RunStep } from './steps/RunStep';
 import { useNow } from './steps/run/use-now';
+import { defaultModel } from './steps/start/analyzer';
 import { StartStep } from './steps/StartStep';
 import { Workspace } from './workspace/Workspace';
 
@@ -268,8 +269,8 @@ export function App() {
       {screen === 'analyze-failed' && (
         <AnalyzeFailedStep
           busy={busy}
-          onRetry={() => startAnalysis(state.choice?.agentId ?? 'none', state.choice?.modelId ?? 'default')}
-          onWithAgent={(agentId) => startAnalysis(agentId, 'default', 'start-agent')}
+          onRetry={(modelId) => startAnalysis(state.choice?.agentId ?? 'none', modelId)}
+          onWithAgent={(agentId) => startAnalysis(agentId, defaultModel(state.agents ?? [], agentId), 'start-agent')}
           onWithoutAi={() => startAnalysis('none', 'default', 'start-plain')}
           state={state}
         />
@@ -277,7 +278,7 @@ export function App() {
       {screen === 'empty' && (
         <EmptyStep
           busy={busy}
-          onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')}
+          onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, defaultModel(state.agents ?? [], agentId))}
           onOpenFolder={(folder) =>
             void run(`open:${folder}`, () => session.openFolder(folder), "Couldn't open that folder. Try again.")
           }

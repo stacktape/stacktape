@@ -14,7 +14,7 @@ export const toReview = async (page: Page) => {
 };
 
 export const continueToDeploy = async (page: Page) => {
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await page.locator('.w-deploy').waitFor({ timeout: 15_000 });
 };
 

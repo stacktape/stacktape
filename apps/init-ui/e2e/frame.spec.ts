@@ -26,7 +26,7 @@ test('Back, Forward, reload and the header all move between the steps', async ({
   await expect(page).toHaveURL(/\/#analyze$/);
   await toReview(page);
   await expect(page).toHaveTitle('Review · saas-starter');
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   await expect(page).toHaveURL(/#deploy$/);
 
@@ -71,7 +71,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
   const wizard = await startWizard({ project: 'go-clean-template', account: 'signed-out', deploy: 'held' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.locator('#deploy-aws')).toHaveClass(/\bis-ready\b/, { timeout: 10_000 });
   for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
     // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
@@ -86,7 +86,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
 
   await page.goBack();
   await expect(reviewHeading(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to deploy' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to deploy' }).click();
   await expect(page).toHaveURL(/#run$/);
 });
@@ -95,7 +95,7 @@ test('once the CLI stops, the page freezes and says what is true for its step', 
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   await wizard.stop();
 
@@ -124,7 +124,7 @@ test('a step that fails to draw leaves the header, so another step can be opened
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   // A state the page cannot draw: the summary lists the resources by their type.
   const session = await page.evaluate(
@@ -190,7 +190,7 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  const next = page.getByRole('button', { name: 'Continue to deploy' });
+  const next = page.getByRole('button', { name: 'Save and continue' });
 
   await page.route('**/api/write', (route) => route.fulfill({ status: 400, json: {} }));
   await next.click();
