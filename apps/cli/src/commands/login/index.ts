@@ -33,7 +33,7 @@ export const commandLogin = async () => {
     globalStateManager.setCurrentUserAndOrgData(userData);
 
     const organizationName = userData.organization.name.endsWith('-personal-org')
-      ? 'Default organization'
+      ? 'Personal organization'
       : userData.organization.name;
 
     spinner.success({ text: 'Authenticated' });
