@@ -11,7 +11,7 @@ import { INCIDENT } from './data';
  * the rollback's question follow.
  */
 const { release, rollback, signals } = INCIDENT;
-const summary = `A message from ${INCIDENT.sender} in the Slack channel ${INCIDENT.channel}: an open incident on ${INCIDENT.stack}. Its signals: ${signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}. ${rollback.asks} ${rollback.version}? ${rollback.by}. Buttons: ${rollback.confirm}, ${rollback.cancel}.`;
+const summary = `Message from ${INCIDENT.sender} in Slack channel ${INCIDENT.channel}: open incident on ${INCIDENT.stack}. Signals:${signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}. ${rollback.asks} ${rollback.version}? ${rollback.by}. Buttons: ${rollback.confirm}, ${rollback.cancel}.`;
 ---
 
 <Card point="p3" title={INCIDENT.title} line={INCIDENT.line} motion={2800}>

@@ -19,7 +19,7 @@ const groups = IMPORT.groups.map(({ key, entries }) => ({
     return becomes ? [{ lines: entry.lines, becomes, at: at++ }] : [];
   })
 }));
-const summary = `${IMPORT.files[0]} becomes: ${groups
+const summary = `${IMPORT.files[0]} maps to ${groups
   .flatMap(({ entries }) => entries.map(({ becomes }) => `${becomes.name}, ${becomes.title} on ${becomes.aws}`))
   .join('; ')}.`;
 ---

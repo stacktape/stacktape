@@ -14,7 +14,7 @@ const { uptime, test } = CHECKS;
 const { page } = test;
 const MARKS = { passed: 'M3 8.5l3.2 3.2L13 4.8', failed: 'M4 4l8 8M12 4l-8 8' };
 const failedAt = test.steps.length - 1;
-const summary = `Two monitors at the same minute. ${uptime.target}: ${uptime.status}, ${uptime.fact.toLowerCase()}. ${test.name}, ${test.kind}: ${test.verdict.toLowerCase()} at the step ${test.steps[failedAt]}. Its browser shows the checkout with the message ${page.banner}.`;
+const summary = `At the same minute, ${uptime.target} returns ${uptime.status}, ${uptime.fact.toLowerCase()}. ${test.name}, ${test.kind}, ${test.verdict.toLowerCase()} at ${test.steps[failedAt]}. The browser shows: ${page.banner}.`;
 ---
 
 <Card point="p4" title={CHECKS.title} line={CHECKS.line} motion={3200}>

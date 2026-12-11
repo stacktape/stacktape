@@ -19,7 +19,7 @@ const ceiling = Math.max(...charts.flatMap(({ rows }) => rows.map((row) => row.s
 /** How long one measured second takes while the card plays, in seconds. */
 const PACE = 0.034;
 const summaryOf = ({ name, what, note, rows }: (typeof charts)[number]) =>
-  `${name}: ${what}. Seconds until the changed code is live: ${rows
+  `${name}, ${what}. Seconds until new code is live: ${rows
     .map((row) => `${row.name}${row.own && note ? ` ${note}` : ''} ${seconds(row.seconds)}`)
     .join(', ')}.`;
 ---

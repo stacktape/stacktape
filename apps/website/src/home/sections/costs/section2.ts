@@ -45,7 +45,7 @@ export const SAVINGS = {
       monthly: '23.76'
     }
   ],
-  link: 'Open Costs in Console'
+  link: 'Open Savings'
 } as const;
 
 /**
@@ -81,7 +81,7 @@ export const SLEEP = {
   asleep: 'Asleep',
   visit: 'Woke on a visit',
   share: `${Math.round(((WEEK_HOURS - AWAKE_HOURS) / WEEK_HOURS) * 100)}% of the week`,
-  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} from Monday to Friday and for three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours. Production never sleeps.`
+  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} Monday to Friday, plus three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours. Production never sleeps.`
 };
 
 /**
@@ -108,13 +108,13 @@ export const CHEAP = {
     },
     {
       part: 'Outbound internet, 2 zones',
-      usual: { name: 'NAT Gateways, 2 zones', price: '~$64/mo' },
+      usual: { name: 'NAT gateways, 2 zones', price: '~$64/mo' },
       ours: { name: '2 small EC2 instances', price: '~$14/mo', how: 'one line' }
     },
     {
-      part: 'Network for 6 test stages',
-      usual: { name: '6 VPCs, 6 NAT Gateways', price: '~$32/mo each' },
-      ours: { name: '1 shared VPC and NAT', price: '~$7.70/mo in total', how: 'default' }
+      part: 'Network for 6 non-production stages',
+      usual: { name: '6 VPCs, 6 NAT gateways', price: '~$32/mo each' },
+      ours: { name: '1 shared VPC and NAT', price: '~$7.70/mo total', how: 'default' }
     },
     {
       part: 'Service with 2 vCPU, 4 GB',
@@ -189,5 +189,5 @@ export const RUNAWAY = {
   queue: { name: 'emailQueue', kept: 120, says: 'messages kept' },
   trigger: 'Trigger paused',
   fn: { name: 'sendEmail', says: 'Not invoked' },
-  ends: 'Resumes by itself within 24 hours.'
+  ends: 'The pause ends by itself within 24 hours.'
 } as const;

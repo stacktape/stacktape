@@ -99,7 +99,7 @@ export const GIT_PUSH = {
  * - asleep: the database is stopped and keeps its storage, the cache keeps running.
  *
  * The cost is the Console's projection: each estimate divided by 730 hours, times the hours awake and asleep. It is
- * not a reconciled bill, so the comment calls it a projection.
+ * not a reconciled bill, so the comment calls it an estimate.
  */
 const HOURS_PER_MONTH = 730;
 const DB_STORAGE = 2.3;
@@ -123,7 +123,7 @@ export const PREVIEWS = {
   deployed: { does: 'deployed to', when: 'Mon', url: 'pr-142.acme-shop.com' },
   slept: { says: `Asleep ${LIFETIME - AWAKE_HOURS} of ${LIFETIME} hours`, hours: LIFETIME, awake: AWAKE },
   merged: { who: 'maria', does: 'merged the pull request', when: 'Wed' },
-  receipt: { label: 'What this preview cost', kind: 'projection', amount: `about $${PROJECTED.toFixed(2)}` }
+  receipt: { label: 'Estimated preview cost', amount: `about $${PROJECTED.toFixed(2)}` }
 };
 
 /**
@@ -140,7 +140,7 @@ export const MIGRATION = {
     command: 'npx prisma migrate deploy',
     error: ['Error: P3018', 'A migration failed to apply.'],
     exit: 'exit code 1',
-    after: 'Rollout stopped. v000042 gets no traffic.'
+    after: 'Deploy stopped. v000042 gets no traffic.'
   },
   serving: { version: 'v000041', state: 'Live', fact: 'Serves 100% of requests' }
 } as const;
@@ -168,15 +168,14 @@ export const ROLLBACK = {
 /**
  * The same change of size on one timeline, done two ways. The pauses are the measured ranges the docs publish for RDS
  * (PostgreSQL and MySQL, small databases without load); the picture draws each at the middle of its range, on a
- * timeline of five minutes. Only Stacktape's range is written; the plain resize's break is drawn to scale and called
- * minutes. The whole resize takes 20 to 40 minutes in the background, which the picture does not show and the words
- * do not deny.
+ * timeline of five minutes. The whole resize takes 20 to 40 minutes in the background, which the picture does not show
+ * and the words do not deny.
  */
 const TIMELINE_SECONDS = 300;
-const resizeWay = (name: string, says: string, pause: [number, number], startsAt: number, range?: string) => ({
+const resizeWay = (name: string, says: string, pause: [number, number], startsAt: number) => ({
   name,
   says,
-  range: range ?? `${pause[0]}–${pause[1]} s`,
+  range: `${pause[0]}–${pause[1]} s`,
   from: startsAt / TIMELINE_SECONDS,
   to: (startsAt + (pause[0] + pause[1]) / 2) / TIMELINE_SECONDS
 });
@@ -187,5 +186,5 @@ export const RESIZE = {
   database: 'mainDb',
   sizes: { from: 'db.t4g.medium', to: 'db.t4g.small' },
   ours: resizeWay('With Stacktape', 'Writes pause', [13, 16], 140),
-  plain: resizeWay('Plain resize', 'No connections for', [113, 152], 90, 'minutes')
+  plain: resizeWay('Plain resize', 'No connections for', [113, 152], 90)
 };

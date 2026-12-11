@@ -46,7 +46,7 @@ export const FIX = {
   incident: { title: `${ERROR.type}: ${ERROR.message}`, action: 'Fix with AI' },
   run: {
     agent: 'Claude Code',
-    where: 'on your AWS runner',
+    where: 'in your AWS account',
     steps: [
       { does: 'Checks out the live commit', detail: RELEASE.commit },
       { does: 'Reads logs and metrics', detail: '' },
@@ -59,7 +59,7 @@ export const FIX = {
     state: 'Draft',
     repository: 'acme/shop',
     number: 418,
-    title: 'Charge guest orders that have no customer record',
+    title: 'Handle guest orders without a customer record',
     file: ERROR.file,
     diff: [
       { sign: ' ', text: 'export async function charge(order: Order) {' },
@@ -195,7 +195,7 @@ export const INSPECT = {
   query: {
     command: 'stacktape query sql mainDb',
     sql: '"select * from orders limit 3"',
-    reached: 'Read-only, over SSM',
+    reached: '3 row(s) returned:',
     columns: ['id', 'status', 'total'],
     rows: [
       ['1042', 'failed', '48.00'],

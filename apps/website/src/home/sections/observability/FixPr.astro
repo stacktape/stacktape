@@ -15,7 +15,7 @@ import { FIX } from './data';
  */
 const { incident, run, pullRequest } = FIX;
 const SIGNS = { ' ': '', '-': '−', '+': '+' };
-const summary = `Incident: ${incident.title}. Someone clicks ${incident.action}. ${run.agent} ${run.where}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()}${detail ? ` (${detail})` : ''}`).join(', ')}. A draft pull request opens, number ${pullRequest.number} in ${pullRequest.repository}: ${pullRequest.title}. It changes ${pullRequest.file}.`;
+const summary = `Incident: ${incident.title}. You click ${incident.action}. ${run.agent} runs ${run.where}:${run.steps.map(({ does, detail }) => `${does.toLowerCase()}${detail ? ` (${detail})` : ''}`).join(', ')}. It opens draft PR #${pullRequest.number} in ${pullRequest.repository}: ${pullRequest.title}. It changes ${pullRequest.file}.`;
 ---
 
 <Card point="p1" title={FIX.title} line={FIX.line} wide motion={3800} fade="bottom">

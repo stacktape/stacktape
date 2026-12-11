@@ -99,13 +99,13 @@ export const PROPOSAL = {
  */
 export const SET_UP = [
   { decision: 'VPC across 3 availability zones', count: 22 },
-  { decision: 'HTTPS gateway and CDN in front', count: 17 },
-  { decision: 'Own IAM role per service', count: 11 },
+  { decision: 'HTTPS gateway, routing, and CDN', count: 17 },
+  { decision: 'Separate IAM role per service', count: 11 },
   { decision: 'Rolling deploys and autoscaling', count: 9 },
-  { decision: 'Logs and alarms from day one', count: 12 }
+  { decision: 'Service logs and alarms', count: 12 }
 ] as const;
 
-export const SET_UP_REST = { what: 'Config and helper resources', count: 5 };
+export const SET_UP_REST = { what: 'Other AWS resources', count: 5 };
 
 export const SET_UP_TOTAL = SET_UP.reduce((sum, { count }) => sum + count, SET_UP_REST.count);
 
@@ -173,25 +173,8 @@ export const IMPORT = {
 } as const;
 
 /**
- * The wizard's optional check "Try it on this machine first": after one click it builds and starts each service in
- * Docker, and a start that fails holds the deploy. Here `api` passes both steps and `worker` builds but does not start.
- */
-export const DOCKER_CHECK = {
-  title: 'Verified in Docker before touching AWS',
-  line: 'One click in the wizard builds and starts your services in Docker. A failed start holds the deploy.',
-  name: 'Try it on this machine first',
-  steps: ['Build', 'Start'],
-  services: [
-    { name: 'api', passed: 2, result: 'Passed', error: '' },
-    { name: 'worker', passed: 1, result: 'Failed', error: "Cannot find module './dist/index.js'" }
-  ],
-  deploy: 'Deploy to AWS',
-  held: 'Held until worker starts'
-} as const;
-
-/**
  * One run of a durable workflow that follows up on an order: two steps that finished, a wait in progress, and a step
- * that has not started. Waiting costs nothing, which is the card's one teal thing.
+ * that has not started. Waiting costs no compute, which is the card's one teal thing.
  */
 export const WORKFLOW = {
   title: 'Durable workflows, zero idle compute',
@@ -201,7 +184,7 @@ export const WORKFLOW = {
   steps: [
     { name: 'charge-card', state: 'done', note: '0.8 s' },
     { name: 'send-receipt', state: 'done', note: '0.3 s' },
-    { name: 'wait 3 days', state: 'waiting', note: '$0 while it waits' },
+    { name: 'wait 3 days', state: 'waiting', note: 'Waiting · $0 compute' },
     { name: 'ask-for-review', state: 'next', note: 'Not started' }
   ]
 } as const;
