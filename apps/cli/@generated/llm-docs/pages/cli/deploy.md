@@ -247,14 +247,14 @@ stages. It covers these errors:
 
 ## Free plan cost limit
 
-Deploys pause when a Free organization’s managed AWS costs for the current calendar month (UTC) are above $200
+Deploys pause when a Free organization’s managed AWS spend for the current calendar month (UTC) is above $200
 and its grace period no longer applies. The one-time grace lasts up to seven days and applies only in the UTC month it starts. The CLI stops before changing your stack and prints a
 `Free Plan Limit Reached` error with this month’s costs, the limit and the link to upgrade.
 
 ```text
 [x] Free Plan Limit Reached
 
-Deploys are paused. This organization is on the Free plan, and the AWS costs Stacktape manages for it are
+Deploys are paused. This organization is on the Free plan, and its managed AWS spend is
 $242.17 in October 2026 (UTC), above the plan's limit of $200 a month.
 ```
 

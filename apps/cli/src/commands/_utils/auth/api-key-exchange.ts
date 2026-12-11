@@ -22,8 +22,8 @@ export type ApiKeyExchange =
     }
   | { status: 'failed'; error: string };
 
-/** The generated personal organization reads as "Default organization", as in the Console. */
-export const organizationLabel = (name: string) => (name.endsWith('-personal-org') ? 'Default organization' : name);
+/** The generated personal organization reads as "Personal organization", as in the Console. */
+export const organizationLabel = (name: string) => (name.endsWith('-personal-org') ? 'Personal organization' : name);
 
 /** Organizations with their IDs, for a message that asks which one to name. IDs are safe to show. */
 export const describeOrganizations = (organizations: Array<{ id: string; name: string }>) =>
