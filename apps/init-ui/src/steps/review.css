@@ -176,7 +176,8 @@
     box-sizing: border-box;
   }
 
-  .rv-place-name {
+  .rv-place-name,
+  .rv-setting-name {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -555,16 +556,6 @@
     flex: 1 1 100px;
     gap: 1px;
     min-width: 0;
-  }
-
-  .rv-setting-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
   }
 
   /* AWS's name for the setting, in the text font: monospace would promise a key of the file. */
