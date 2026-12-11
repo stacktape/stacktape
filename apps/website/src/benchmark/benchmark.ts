@@ -113,7 +113,7 @@ const builds = (pick: (build: (typeof data.containers)[number]) => { amount: num
 /** The Express API as a container, built four ways. The three times share one scale. */
 export const CONTAINER_CHARTS = [
   chart(
-    'Image, compressed',
+    'Compressed image size',
     builds((build) => ({ amount: build.imageCompressedBytes })),
     size
   ),
@@ -171,7 +171,7 @@ export const METHOD = {
   measuredOn,
   facts: [
     { name: 'Measured', value: measuredOn },
-    { name: 'Times', value: `Median of ${data.samples} runs on one machine` },
+    { name: 'Times', value: `Median of ${data.samples} runs (1 for containers)` },
     { name: 'Machine', value: data.machine },
     { name: 'Stacktape', value: data.stacktapeVersion, detail: `commit ${data.stacktapeCommit.slice(0, 8)}` },
     {

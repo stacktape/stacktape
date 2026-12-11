@@ -19,7 +19,7 @@ export async function copyCommand(command: string, text: Element | null | undefi
     }
     return {
       state: 'failed',
-      message: 'Clipboard unavailable. The command is selected: press Ctrl+C or Cmd+C.',
+      message: 'Could not copy automatically. The command is selected, so press Ctrl+C or Cmd+C.',
       duration: 5000
     } as const;
   }

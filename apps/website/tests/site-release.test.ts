@@ -114,6 +114,7 @@ test('every link to the Console says which part of the website it stands in', ()
   const home = readFileSync(join(directory, 'index.html'), 'utf8');
   assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_hero/);
   assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_closing/);
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=header/);
 });
 
 test('the home page is indexable and has the places the header and footer link to', () => {
@@ -121,7 +122,7 @@ test('the home page is indexable and has the places the header and footer link t
   assert.match(html, /<link rel="canonical" href="https:\/\/stacktape\.com\/">/);
   assert.doesNotMatch(html, /<meta name="robots"/);
   const inPage = [...html.matchAll(/href="\/?#([a-z-]+)"/g)].map(([, id]) => id);
-  assert.ok(inPage.includes('install') && inPage.includes('infrastructure'), inPage.join(', '));
+  assert.ok(inPage.includes('infrastructure'), inPage.join(', '));
   for (const id of inPage) assert.match(html, new RegExp(` id="${id}"`), id);
 });
 

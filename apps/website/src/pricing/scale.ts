@@ -25,7 +25,7 @@ const short = (amount: number) => (amount < 1_000 ? dollars(amount) : `$${amount
  * for assistive technology.
  */
 export const CELLS = [
-  { rate: 'Free', bound: `≤ ${short(FREE_LIMIT)}`, label: `Up to ${dollars(FREE_LIMIT)}: the Free plan, no fee` },
+  { rate: 'Free', bound: `≤ ${short(FREE_LIMIT)}`, label: `Up to ${dollars(FREE_LIMIT)}: Free plan, no fee` },
   ...FLEXIBLE_BANDS.map((band, index) => ({
     rate: `${band.rate}%`,
     bound: Number.isFinite(band.upTo) ? `≤ ${short(band.upTo)}` : `> ${short(FLEXIBLE_BANDS[index - 1]!.upTo)}`,

@@ -8,7 +8,7 @@ export const legacyPosts = [
     title: 'Improving ECS deployment',
     date: '2024-02-21',
     author: 'simon',
-    note: 'The screenshots show the 2024 CLI. Stacktape still reports stopped ECS tasks and their logs during full stack deployments.',
+    note: 'The screenshots show the 2024 CLI. During a full deploy, Stacktape still reports stopped ECS tasks and their logs.',
     body: ecs
   },
   {
@@ -16,7 +16,7 @@ export const legacyPosts = [
     title: 'Why I Do Not Use AWS Load Balancer for My ECS Containers',
     date: '2024-08-01',
     author: 'simon',
-    note: 'Prices are from 2024. In Stacktape v4, HTTP API Gateway is still the default for web services. Configure internalHealthCheck to enable application health checks.',
+    note: 'Prices are from 2024. In Stacktape v4, HTTP API Gateway is still the default for web services. Set internalHealthCheck to turn on app health checks.',
     body: loadBalancer
   }
 ] as const;

@@ -12,7 +12,7 @@ import { ERRORS } from './data';
  */
 const { issue, lines } = ERRORS;
 const events = `--er-events: ${issue.events}`;
-const summary = `${ERRORS.source} of ${ERRORS.service}: request lines, and among them, again and again, ${issue.type}: ${issue.message} at ${issue.bundled}. They become one issue with ${issue.events} ${issue.counted}, at ${issue.source}.`;
+const summary = `${ERRORS.source} for ${ERRORS.service} show repeated ${issue.type}: ${issue.message} lines at ${issue.bundled}. Stacktape groups them into one issue with ${issue.events} ${issue.counted} at ${issue.source}.`;
 ---
 
 <Card point="p2" title={ERRORS.title} line={ERRORS.line} motion={2800}>

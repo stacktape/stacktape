@@ -11,8 +11,10 @@ import { SAVINGS } from './section2';
  *
  * As a standard card (a narrow window) the workspace's channel list goes and each amount stands under its finding.
  */
-const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS.channel}: ${SAVINGS.heading}. ${SAVINGS.findings
-  .map(({ title, stage, monthly }) => `${title}, ${stage}: about $${monthly} a month`)
+/** A slash after a placeholder in the template below would end this frontmatter for Astro's parser. */
+const PER_MONTH = '/month';
+const summary = `Slack message from ${SAVINGS.sender} in #${SAVINGS.channel}: ${SAVINGS.heading}. ${SAVINGS.findings
+  .map(({ title, stage, monthly }) => `${title}, ${stage}: estimated $${monthly}${PER_MONTH}`)
   .join('. ')}.`;
 ---
 
@@ -50,7 +52,7 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
                 <p class="sv__title">{finding.title}</p>
                 <p class="sv__stage">{finding.stage}</p>
                 <p class="sv__amount">
-                  about <b>${finding.monthly}</b> a month
+                  Estimated <b>${finding.monthly}</b>/month
                 </p>
               </li>
             ))

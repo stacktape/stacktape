@@ -1,7 +1,7 @@
 ---
 /**
- * A page's head in the home sections' style: a Montserrat headline with one word on teal tape, and an opener under it
- * with a soft half and a bright half. What stands beside the head on a wide screen is the slot.
+ * A page's head in the home sections' style: a Montserrat headline with one word on teal tape, and an optional opener
+ * under it with a soft half and a bright half. What stands beside the head on a wide screen is the slot.
  */
 import Label from '../home/sections/infrastructure/Label.astro';
 
@@ -11,8 +11,8 @@ type Props = {
   taped: string;
   after?: string;
   /** The opener's soft half, then its bright half. */
-  frame: string;
-  claim: string;
+  frame?: string;
+  claim?: string;
   /** What stands beside the head is as tall as the head or taller: the two are centred on each other. */
   centred?: boolean;
 };
@@ -27,7 +27,7 @@ const { before, taped, after, frame, claim, centred = false } = Astro.props;
       <Label tone="teal" tilt={-1.5} class="page-head__taped">{taped}</Label>
       {after}
     </h1>
-    <p class="page-head__opener">{frame} <span>{claim}</span></p>
+    {frame && <p class="page-head__opener">{frame} <span>{claim}</span></p>}
   </div>
   {Astro.slots.has('default') && <div class="page-head__aside"><slot /></div>}
 </header>

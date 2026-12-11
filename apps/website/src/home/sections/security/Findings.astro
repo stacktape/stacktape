@@ -13,7 +13,7 @@ import { FINDINGS } from './security';
 const { secret, exposed } = FINDINGS;
 /** The rest of the secret's value, covered. */
 const COVER = '•'.repeat(10);
-const summary = `${secret.severity}, ${secret.where}: ${secret.title}. ${secret.variable} is set in plain text; the fix is ${secret.fix}. ${exposed.severity}, ${exposed.where}: ${exposed.title}. ${exposed.reach}.`;
+const summary = `${secret.severity}, ${secret.where}: ${secret.title}. ${secret.variable} is set in plain text. The fix is ${secret.fix}. ${exposed.severity}, ${exposed.where}: ${exposed.title}. ${exposed.reach}.`;
 ---
 
 <Card point="p3" title={FINDINGS.title} line={FINDINGS.line} motion={2400} fade="bottom">

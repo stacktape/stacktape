@@ -38,13 +38,13 @@ import { WayTabs } from './WayTabs';
         </p>
         <p class="lb__open">
           <span class="lb__fact">Open source</span>
-          <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+          <span class="home-wide">The CLI is MIT-licensed. Everything runs in your own AWS account.</span>
           <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
         </p>
       </div>
       <section class="lb__card" id="install" aria-labelledby="lb-start">
-        <h2 id="lb-start" class="sr-only">Get started</h2>
-        <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
+        <h2 id="lb-start" class="sr-only">Start with Stacktape</h2>
+        <!-- Without scripting the setup wizard's pane shows and the "Sign up" tab is a plain link to the Console. -->
         <div class="lb__head">
           <WayTabs client:load />
         </div>
@@ -57,8 +57,8 @@ import { WayTabs } from './WayTabs';
             aria-labelledby="lb-ways-tab-local"
           >
             <p class="lb__text">
-              Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing
-              deploys yet.
+              This opens the setup wizard. It reads your repo and proposes an AWS setup with a monthly cost estimate.
+              Nothing deploys yet.
             </p>
             <div class="lb__command">
               <div class="home-wide">
@@ -101,7 +101,10 @@ import { WayTabs } from './WayTabs';
             aria-labelledby="lb-ways-tab-web"
             inert
           >
-            <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
+            <p class="lb__text">
+              The Console walks you through connecting AWS and deploying. It's free up to $200/month in managed AWS
+              spend.
+            </p>
             <a class="lb__signup" href={getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_hero' })}>Sign up</a>
           </div>
         </div>
@@ -111,7 +114,6 @@ import { WayTabs } from './WayTabs';
 </section>
 
 <script>
-  import './get-started';
   import { trackCopiedCode } from '../../../analytics';
   import { AGENT_SETUP_PROMPT } from './agent-prompt';
 
@@ -126,7 +128,8 @@ import { WayTabs } from './WayTabs';
       );
       if (copied) trackCopiedCode({ code: AGENT_SETUP_PROMPT, element: button, method: 'agent_prompt' });
       button.dataset.state = copied ? 'copied' : 'failed';
-      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      if (status)
+        status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Could not copy setup prompt to clipboard';
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         delete button.dataset.state;
@@ -157,7 +160,7 @@ import { WayTabs } from './WayTabs';
     font-family: var(--lb-font);
   }
 
-  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Get started". */
+  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Sign up". */
   .lb__frame {
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--lb-gutter));
@@ -293,8 +296,7 @@ import { WayTabs } from './WayTabs';
   }
 
   /*
-   * The start card: a dark panel a step above the page, lit along its upper edge. It is the header's "Get started"
-   * target.
+   * The start card: a dark panel a step above the page, lit along its upper edge.
    */
   .lb__card {
     --lb-pad: clamp(1.5rem, 2.5cqi, 2.25rem);

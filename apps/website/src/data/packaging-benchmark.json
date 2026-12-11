@@ -14,8 +14,8 @@
   "applications": [
     {
       "id": "expressjs-api-postgres",
-      "name": "Express API with PostgreSQL",
-      "description": "The REST API most Stacktape users start with: Express 5 with Prisma ORM over PostgreSQL, GET /posts and POST /posts, in one Lambda function behind an HTTP API, with the database next to it. Prisma brings a real dependency tree: a generated client and a native query engine that has to reach Lambda for the right Linux.",
+      "name": "Express API with Prisma and PostgreSQL",
+      "description": "An Express 5 API with Prisma ORM on PostgreSQL in one Lambda function. Packaging Prisma drives the gap in upload sizes.",
       "tools": [
         {
           "tool": "stacktape",
@@ -36,14 +36,14 @@
           "coldMs": null,
           "oneEditMs": null,
           "firstDeployBytes": null,
-          "notMeasured": "The framework's build reinstalls the dependencies in .serverless/build and runs the project's postinstall: prisma generate there, where no schema exists (serverless#13149). Removing the hook and generating the client another way is the workaround."
+          "notMeasured": "Its build reinstalls dependencies in another folder and runs prisma generate there, where no Prisma schema exists (known issue serverless#13149)."
         }
       ]
     },
     {
       "id": "hono-api",
       "name": "Hono API",
-      "description": "A small REST API written with Hono, one Lambda function behind an HTTP API: a greeting at /, a list of posts at GET /posts, and POST /posts. Its only dependency is hono, which makes it the smallest application here and the closest to what a first Lambda API looks like.",
+      "description": "This app runs one Lambda function behind an HTTP API. Its only dependency is hono.",
       "tools": [
         {
           "tool": "stacktape",
@@ -70,8 +70,8 @@
     },
     {
       "id": "lambda-api-dynamo-db",
-      "name": "Lambda API with DynamoDB",
-      "description": "A Hono REST API in one Lambda function that stores posts in a DynamoDB table through the AWS SDK v3 document client. The SDK is imported by the application, so this fixture shows whether each tool leaves the SDK to the Lambda runtime or bundles it.",
+      "name": "Hono API with DynamoDB",
+      "description": "A Hono API on one Lambda function that imports the AWS SDK for DynamoDB. It tests how each tool handles bundling the AWS SDK.",
       "tools": [
         {
           "tool": "stacktape",
@@ -99,7 +99,7 @@
     {
       "id": "event-driven-pipeline",
       "name": "Event-driven pipeline",
-      "description": "An order pipeline of three Lambda functions: POST /orders puts an order on an SQS FIFO queue with a dead-letter queue, a consumer processes it one message at a time and publishes an OrderProcessed event to an EventBridge bus, and a third function is triggered by that event. Each function imports a different AWS SDK client or none.",
+      "description": "Three Lambda functions connected by an SQS queue and an EventBridge bus. Each function imports a different AWS SDK client or none at all.",
       "tools": [
         {
           "tool": "stacktape",
@@ -127,7 +127,7 @@
     {
       "id": "multi-step-workflow",
       "name": "Multi-step workflow",
-      "description": "A Step Functions state machine that validates input, processes it with retries and generates a report, each step a Lambda function, plus a Hono API function that starts executions and reports their status. Four functions, one of them with dependencies.",
+      "description": "A Step Functions state machine with three Lambda functions, plus a Hono API function to start it. Each tool has to package all four functions.",
       "tools": [
         {
           "tool": "stacktape",
@@ -155,7 +155,7 @@
     {
       "id": "monorepo-typescript-pnpm",
       "name": "pnpm monorepo",
-      "description": "A pnpm workspace with three packages: a Lambda function, an Express server and a shared utils package both import. The Lambda function sits behind an HTTP API and imports from the sibling workspace package, which every tool has to resolve through pnpm's symlinked node_modules.",
+      "description": "A pnpm workspace where a Lambda function imports from a sibling package. Each tool has to resolve code across pnpm's symlinked `node_modules`.",
       "tools": [
         {
           "tool": "stacktape",
@@ -183,7 +183,7 @@
     {
       "id": "lambda-web-scraper-puppeteer",
       "name": "Web scraper with Puppeteer",
-      "description": "A Lambda function behind an HTTP API that opens a page in headless Chromium through puppeteer-core and returns every link on it. Chromium comes from @sparticuz/chromium, a brotli-compressed browser build for Lambda, so the deployment package is well over 50 MB and holds native files no bundler can inline.",
+      "description": "A Lambda function that runs headless Chromium with `puppeteer-core` and `@sparticuz/chromium`. The bundle is over 50 MB with native files no bundler can inline, and Stacktape needed one extra setting.",
       "tools": [
         {
           "tool": "stacktape",
@@ -211,7 +211,7 @@
     {
       "id": "fullstack-nextjs-drizzle",
       "name": "Next.js with Drizzle and PostgreSQL",
-      "description": "A server-rendered Next.js 15 application (App Router, a server action) that lists and creates posts in PostgreSQL through Drizzle ORM. Every tool builds it with next build and deploys it the OpenNext way: a server function, static assets, an image optimizer and a CDN in front.",
+      "description": "A server-rendered Next.js 15 app backed by PostgreSQL. Only Stacktape packaged it because CDK's `next build` failed and Serverless Framework doesn't support Next.js.",
       "tools": [
         {
           "tool": "stacktape",
@@ -225,14 +225,14 @@
           "coldMs": null,
           "oneEditMs": null,
           "firstDeployBytes": null,
-          "notMeasured": "cdk-nextjs-standalone 4.3.3 passes environment to next build as unresolved CDK tokens; the application parses the database URL when the page module loads, so next build fails with Invalid URL (postgresql://${Token[TOKEN.127]}:...)."
+          "notMeasured": "The usual construct (cdk-nextjs-standalone 4.3.3) passes placeholders instead of the database address, so next build fails."
         },
         {
           "tool": "serverless",
           "coldMs": null,
           "oneEditMs": null,
           "firstDeployBytes": null,
-          "notMeasured": "Not part of this comparison."
+          "notMeasured": "Not tested because it has no Next.js support."
         }
       ]
     }
@@ -249,7 +249,7 @@
       "pushAfterDependencyChangeBytes": 8674627
     },
     {
-      "build": "Typical Dockerfile (Node.js guide)",
+      "build": "Dockerfile (Node.js guide)",
       "runtimeBase": "Debian GNU/Linux 12 (bookworm)",
       "imageCompressedBytes": 618577385,
       "coldBuildMs": 21389,
@@ -259,7 +259,7 @@
       "pushAfterDependencyChangeBytes": 208810522
     },
     {
-      "build": "nixpacks (previous Stacktape integration)",
+      "build": "nixpacks (previous Stacktape builder)",
       "runtimeBase": "Ubuntu 24.04.2 LTS",
       "imageCompressedBytes": 642358206,
       "coldBuildMs": 63306,
@@ -269,7 +269,7 @@
       "pushAfterDependencyChangeBytes": 371734128
     },
     {
-      "build": "Paketo buildpacks (previous Stacktape integration)",
+      "build": "Paketo buildpacks (previous Stacktape builder)",
       "runtimeBase": "Paketo Buildpacks Base Jammy",
       "imageCompressedBytes": 248137324,
       "coldBuildMs": 94946,
@@ -280,7 +280,7 @@
     }
   ],
   "appendix": {
-    "description": "One generated API with 1 to 50 functions, the same minification and source-map settings in every tool, cold. Stacktape re-measured on the date above; AWS CDK and Serverless Framework from 26 September 2026.",
+    "description": "Each tool packages the same generated API cold at 1 to 50 functions, using matching minification and source maps. Stacktape ran on 27 September 2026, and AWS CDK and Serverless Framework ran on 26 September.",
     "rows": [
       {
         "functions": 1,
@@ -314,5 +314,5 @@
       }
     ]
   },
-  "sstCaveat": "SST has no packaging command. It builds function bundles only while previewing or deploying a stage that already exists, so its numbers come from `sst diff` against a deployed stage: a rebuild plus a Pulumi preview against AWS. They are not comparable with the other tools and are published only in the repository."
+  "sstCaveat": "SST only builds while previewing or deploying an existing stage, so its times include talking to AWS. Because they aren't comparable with the other tools, SST's numbers are in the repository instead."
 }

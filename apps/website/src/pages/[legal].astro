@@ -17,6 +17,6 @@ export const getStaticPaths = () => [
 const { title, body } = Astro.props;
 ---
 
-<PlainPage title={title} description={`Stacktape ${title.toLowerCase()}.`}>
+<PlainPage title={title} description={`The Stacktape ${title.toLowerCase()}.`}>
   <Fragment set:html={body} />
 </PlainPage>

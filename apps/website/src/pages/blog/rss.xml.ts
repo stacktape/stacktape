@@ -6,7 +6,8 @@ import { authorName, getListedPosts } from '../../blog/posts.ts';
 export const GET: APIRoute = async ({ site }) =>
   rss({
     title: 'Stacktape blog',
-    description: 'Writing from the Stacktape team about deploying and running applications on AWS.',
+    description:
+      'Posts about new Stacktape versions and deploying and running apps on AWS, written by the people who build Stacktape.',
     site: site ?? 'https://stacktape.com',
     items: (await getListedPosts()).map((post) => ({
       title: post.title,

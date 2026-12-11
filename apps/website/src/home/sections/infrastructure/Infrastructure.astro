@@ -2,7 +2,6 @@
 import '../scale.css';
 import '../section.css';
 import Rail from '../rail/Rail.astro';
-import DockerCheck from './DockerCheck.astro';
 import Extend from './Extend.astro';
 import HeavyLifting from './HeavyLifting.astro';
 import Import from './Import.astro';
@@ -15,10 +14,9 @@ import { HEADLINE, OPENER } from './section1';
  * The home page's first section, in the label hero's language (`heroes/label/Hero.astro`): a quiet dark page and dark
  * surfaces. Its sizes come from the sections' shared scale (`../scale.css`). Every word and number is in `section1.ts`.
  *
- * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * The head, then the section's five points as a rail of cards (`../rail/`): a card is a picture over a title and one
  * line. Each picture is a different familiar thing: the stack the wizard proposes with its prices, a checked list, a
- * config file over the template it changes, a deployment file beside what it becomes, a check that holds a deploy, and
- * the steps of a workflow run.
+ * config file over the template it changes, a deployment file beside what it becomes, and the steps of a workflow run.
  *
  * The section is calm on purpose. Teal tape is used once, on the headline's first word. Inside the cards teal marks
  * only the one thing a card is about.
@@ -40,7 +38,6 @@ import { HEADLINE, OPENER } from './section1';
     <HeavyLifting />
     <Extend />
     <Import />
-    <DockerCheck />
     <Workflow />
   </Rail>
 </section>
