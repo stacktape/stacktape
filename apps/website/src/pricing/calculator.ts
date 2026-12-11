@@ -27,7 +27,7 @@ const mount = (root: HTMLElement) => {
     range.setAttribute('aria-valuetext', `${words.spend} a month`);
     if (from !== field) field.value = dollars(spend).slice(1);
     if (status)
-      status.textContent = `${words.plan} plan, ${words.rate}: Stacktape fee ${words.fee}, total with AWS ${words.total}`;
+      status.textContent = `${words.plan} plan at ${words.rate}: Stacktape fee ${words.fee}, total with AWS ${words.total}`;
   };
 
   const typed = () => Math.min(MAX_SPEND, Number.parseFloat(field.value.replace(/[^\d.]/g, '')) || 0);

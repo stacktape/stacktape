@@ -14,11 +14,11 @@ const BOOK_A_CALL = 'https://cal.com/stacktape/30min';
 export const HEAD = {
   title: { plain: 'Priced by AWS spend,', taped: 'never per seat' },
   lead: {
-    frame: `The CLI is free. The Console is free up to ${dollars(FREE_LIMIT)} a month of managed AWS spend.`,
-    claim: 'Above that, Flexible costs 19–29% of it.'
+    frame: `The CLI is free, and the Console is free up to ${dollars(FREE_LIMIT)}/month of managed AWS spend.`,
+    claim: 'Above that, Flexible costs 19–29%.'
   },
   console:
-    'The Console adds deploy history, costs, alerts, error tracking, uptime checks, Git deployments and access control. Connect existing stacks with `stacktape connect` without redeploying.'
+    'The Console adds Git deployments, deploy history, costs, alerts, error tracking, uptime checks and team access. Run `stacktape connect` to bring in existing stacks without redeploying.'
 } as const;
 
 export type Plan = {
@@ -31,17 +31,17 @@ export type Plan = {
   action: { label: string; href: string; primary?: boolean };
 };
 
-/** The four ways to use Stacktape, cheapest first. The Enterprise card's wording is fixed. */
+/** The four ways to use Stacktape, cheapest first. */
 export const PLANS: Plan[] = [
   {
     kind: 'CLI',
     name: 'Open source',
     price: '$0',
-    note: 'MIT license. No account.',
+    note: 'The CLI is MIT-licensed and needs no account.',
     lines: [
       'Deploy, update, roll back and delete stacks',
-      'Dev mode, logs and secrets',
-      'In your own AWS account, with just your AWS credentials'
+      'Dev mode, logs, metrics and secrets',
+      'Runs in your own AWS account with your AWS credentials'
     ],
     action: { label: 'Use the CLI without an account', href: OPEN_SOURCE_CLI }
   },
@@ -49,11 +49,11 @@ export const PLANS: Plan[] = [
     kind: 'Console',
     name: 'Free',
     price: '$0',
-    note: `While managed AWS spend is up to ${dollars(FREE_LIMIT)} a month`,
+    note: `Up to ${dollars(FREE_LIMIT)}/month of managed AWS spend`,
     lines: [
       'Every Console feature except single sign-on and SCIM',
       'Unlimited team members, deployments and stacks',
-      'No credit card'
+      'No credit card, never expires'
     ],
     action: { label: 'Create a free account', href: signUp('pricing_plans'), primary: true }
   },
@@ -61,11 +61,11 @@ export const PLANS: Plan[] = [
     kind: 'Console',
     name: 'Flexible',
     price: '19–29%',
-    note: `Of managed AWS spend, so ${dollars(billFor(1_000).fee)} on ${dollars(1_000)} a month. No spend limit.`,
+    note: `Of managed AWS spend, so ${dollars(billFor(1_000).fee)} on ${dollars(1_000)}/month, with no cap.`,
     lines: [
       'Everything in Free',
       'Single sign-on (SAML or OIDC) and SCIM provisioning',
-      'A shared Slack channel with the founders',
+      'Shared Slack channel with the engineers who build Stacktape',
       'Your feature requests come first'
     ],
     action: { label: 'See rates', href: '#flexible' }
@@ -74,10 +74,10 @@ export const PLANS: Plan[] = [
     kind: 'Console',
     name: 'Enterprise',
     price: 'Custom',
-    note: 'For data residency',
+    note: 'For teams that need data residency',
     lines: [
       'Everything in Flexible',
-      'A single-tenant Console in your AWS account and region',
+      'Single-tenant Console in your AWS account and region',
       'Up to 24×7 premium support'
     ],
     action: { label: 'Book a call', href: BOOK_A_CALL }
@@ -86,19 +86,19 @@ export const PLANS: Plan[] = [
 
 /** The calculator: what Flexible costs at a month's managed AWS spend. */
 export const CALCULATOR = {
-  title: { before: 'What', taped: 'Flexible', after: 'costs' },
+  title: { before: 'Calculate your', taped: 'Stacktape fee' },
   opener: {
-    frame: "One rate for the whole month's managed AWS spend.",
-    claim: 'No seat, deployment or request fees.'
+    frame: 'Flexible applies one rate to your full managed AWS spend each month.',
+    claim: 'We never charge per seat, per deploy, or per request.'
   },
-  spendLabel: 'Managed AWS spend a month',
+  spendLabel: 'Monthly managed AWS spend',
   /** The spend the page shows before anyone moves the slider, and without JavaScript. One of the examples. */
   startSpend: 3_000,
   bandsLabel: 'Rate by monthly managed AWS spend',
   examplesLabel: 'Examples',
   examples: [500, 1_000, 3_000, 8_000, 15_000, 40_000],
   bill: {
-    period: 'one month',
+    period: 'Per month',
     spend: 'Managed AWS spend',
     rate: 'Rate',
     freeRate: `up to ${dollars(FREE_LIMIT)} a month`,
@@ -113,50 +113,54 @@ export const CALCULATOR = {
  * deploys run in that moment; `days` draws the grace period as its seven days.
  */
 export const LIMIT = {
-  title: { before: 'Over the Free limit, running infrastructure', taped: 'stays up' },
+  title: { before: 'Over the Free limit, your stacks', taped: 'keep running' },
   opener: {
-    frame: `The first time a Free organization passes ${dollars(FREE_LIMIT)} in a month, it has a 7-day grace period.`,
-    claim: 'You can still delete or roll back stacks and use the rest of the Console.'
+    frame: `Stacktape never charges or upgrades you automatically when you pass ${dollars(FREE_LIMIT)}.`,
+    claim: 'Even during a pause, you can still roll back or delete stacks and use the Console.'
   },
-  lanes: { deploys: 'New deploys', paused: 'Paused', infrastructure: 'Running infrastructure stays up' },
+  lanes: { deploys: 'New deploys', paused: 'Paused', infrastructure: 'Your stacks keep running' },
   moments: [
     {
-      title: `${dollars(FREE_LIMIT)} passed`,
-      line: 'Stacktape notifies Owners and Admins by email and in the Console.',
+      title: `Over ${dollars(FREE_LIMIT)}`,
+      line: 'Stacktape emails Owners and Admins and shows a banner in the Console.',
       deploys: true,
       days: 0
     },
-    { title: '7 days of grace', line: 'Deploys keep working.', deploys: true, days: 7 },
+    {
+      title: '7 days of grace',
+      line: 'Deploys keep working for 7 days the first time your organization passes the Free limit.',
+      deploys: true,
+      days: 7
+    },
     {
       title: 'Deploys pause',
-      line: 'After those seven days, new deploys and new `stacktape dev` sessions pause, including deploys from the CLI.',
+      line: "New Git, Console and signed-in CLI deploys pause, and `stacktape dev` won't start. In-progress deploys finish.",
       deploys: false,
       days: 0
     },
     {
       title: 'Deploys resume',
-      line: 'When you upgrade or the next calendar month starts.',
+      line: 'Upgrade to Flexible to deploy right away, or wait until the 1st of next month.',
       deploys: true,
       days: 0
     }
   ],
-  later: 'In later months, the pause starts as soon as the organization passes the limit.'
+  later: 'In later months, deploys pause as soon as your organization passes the Free limit.'
 } as const;
 
 /** What the fee and the Free limit are counted from. The account's rows are an example, without amounts. */
 export const MANAGED = {
   title: { before: 'What counts as', taped: 'managed AWS spend' },
   opener: {
-    frame:
-      'The AWS costs of the resources in Stacktape-managed stacks, summed over the AWS accounts connected to your organization.',
+    frame: 'Stacktape adds up what AWS charges for Stacktape-managed stacks across your connected AWS accounts.',
     claim: "Other resources in those accounts don't count."
   },
   links: {
-    before: 'Plans are chosen and changed in the',
+    before: 'Owners and Admins choose or change plans in the',
     console: { label: 'Console', href: getConsoleUrl({ source: 'website', placement: 'pricing_managed_spend' }) },
     between: 'See the',
     docs: { label: 'billing documentation', href: `${DOCS}/stacktape-console/billing-and-subscription` },
-    after: 'for the details.'
+    after: 'for details.'
   },
   account: {
     name: 'AWS account',
@@ -184,13 +188,13 @@ export const MANAGED = {
  */
 export const CLOSING = {
   title: { before: 'Start with the CLI or', taped: 'a free account' },
-  line: `The CLI needs no account. The Console is free up to ${dollars(FREE_LIMIT)} a month of managed AWS spend.`,
+  line: `The CLI needs no account, and the Console is free up to ${dollars(FREE_LIMIT)}/month of managed AWS spend.`,
   card: {
     plan: 'Free',
     kind: 'Console',
     price: '$0',
     action: { label: 'Create a free account', href: signUp('pricing_closing') },
-    note: 'No credit card required.'
+    note: "You don't need a credit card to sign up."
   },
   others: {
     before: 'Or',
