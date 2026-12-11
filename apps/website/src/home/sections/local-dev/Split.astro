@@ -17,7 +17,7 @@ import Part from './Part.astro';
  */
 const { local, aws } = SPLIT;
 const names = (parts: readonly { name: string }[]) => parts.map(({ name }) => name).join(', ');
-const summary = `On your laptop, ${SPLIT.command} runs ${names(local)}. In your AWS account: ${names(aws.parts)}. The two are connected in both directions.`;
+const summary = `On your machine, ${SPLIT.command} runs ${names(local)}. Your AWS account runs ${names(aws.parts)}, connected to your machine in both directions.`;
 ---
 
 <Card point="p1" title={SPLIT.title} line={SPLIT.line} wide motion={2600} fade="bottom">

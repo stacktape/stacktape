@@ -13,8 +13,8 @@
 export const HEADLINE = { before: 'Local dev that', taped: 'mirrors AWS' };
 
 export const OPENER = {
-  frame: 'Deploying to AWS just to test one edit slows you and your coding agent down.',
-  claim: 'Run your services and databases locally, wired to real AWS, for pennies.'
+  frame: 'Deploying to AWS to test one change slows you and your coding agent down.',
+  claim: 'Run containers and databases locally for $0 on AWS, connected to your real AWS services.'
 };
 
 const REGION = 'us-east-1';
@@ -24,8 +24,8 @@ const REGION = 'us-east-1';
  * the icon) and how dev mode runs it.
  */
 export const SPLIT = {
-  title: 'Same config, laptop to AWS',
-  line: '`stacktape dev` uses your production config. Containers, frontends and databases run locally. The rest is in AWS.',
+  title: 'Same config locally and on AWS',
+  line: '`stacktape dev` runs containers, frontends, and databases locally, connected to AWS queues, buckets, and functions.',
   command: 'stacktape dev --stage dev',
   local: [
     { name: 'web', type: 'hosting-bucket', runs: 'Vite dev server' },
@@ -50,8 +50,8 @@ export const SPLIT = {
  * picture shows none. The tables are in the order a database lists them.
  */
 export const REBUILD = {
-  title: 'Rebuild locally, reset in milliseconds',
-  line: 'Watch mode rebuilds only the service you edited. A database reset takes milliseconds and keeps your migrations.',
+  title: 'Rebuild only what you changed',
+  line: 'With `--watch`, saving rebuilds one service, and agents can reset local tables in milliseconds.',
   watch: {
     command: 'stacktape dev --watch',
     saved: 'orders.ts saved',
@@ -64,7 +64,7 @@ export const REBUILD = {
   /** `mainDb` before and after a reset: every row goes, the tables and the migration history stay. */
   reset: {
     database: 'mainDb',
-    label: 'reset',
+    label: 'reset by agent',
     took: 'in milliseconds',
     kept: 'Kept',
     tables: [
@@ -77,23 +77,23 @@ export const REBUILD = {
 
 /** The dev box's two states with the docs' own prices, and what runs on the laptops instead of in AWS. */
 export const DEV_BOX = {
-  title: 'About a cent an hour',
-  line: 'Local containers and databases cost $0 on AWS. The shared dev box stops itself after 30 idle minutes.',
+  title: 'Shared dev box for about $0.01/hour',
+  line: 'The dev box stops after 30 idle minutes and costs about $0.75/month while stopped.',
   name: 'dev box',
   shared: 'Shared by the team',
-  running: { state: 'Running', about: 'about', price: '$0.01', per: 'an hour' },
+  running: { state: 'Running', about: 'about', price: '$0.01', per: '/hour' },
   idle: { label: 'Idle', minutes: 30, unit: 'min' },
-  stopped: { state: 'Stopped', about: 'about', price: '$0.75', per: 'a month' },
-  local: { where: 'On your laptop', parts: ['api', 'worker', 'mainDb', 'cache'], price: '$0', per: 'on AWS' }
+  stopped: { state: 'Stopped', about: 'about', price: '$0.75', per: '/month' },
+  local: { where: 'On your machine', parts: ['api', 'worker', 'mainDb', 'cache'], price: '$0', per: 'on AWS' }
 } as const;
 
 /** A webhook reaches the local `api` through one address. The address is a Lambda function URL in the dev stack. */
 export const PUBLIC_URL = {
   title: 'Fixed HTTPS URLs for webhooks',
-  line: '`--public` gives a local service a fixed HTTPS URL, so webhooks and deployed Lambdas reach `localhost`.',
+  line: "`--public` routes webhooks through your AWS account to `localhost`, so you don't need ngrok.",
   sender: 'Stripe',
   what: 'Webhook',
-  fixed: 'Never changes',
+  fixed: 'Same every session',
   url: { scheme: 'https://', host: `k3vq…2mfa.lambda-url.${REGION}.on.aws` },
   target: { name: 'api', address: 'localhost:3000' },
   request: { line: 'POST /webhooks/stripe', status: '200' }
@@ -104,8 +104,8 @@ export const PUBLIC_URL = {
  * `--remote-resources` is the deployed one of the dev stack, not another stage's.
  */
 export const REMOTE = {
-  title: 'Mix local and cloud databases',
-  line: 'Databases run in Docker by default. Pass `--remote-resources` to use the deployed one in AWS instead.',
+  title: 'Mix local and AWS databases',
+  line: 'Keep databases in Docker locally, or pass `--remote-resources` to use one from your dev stack.',
   command: 'stacktape dev',
   flag: '--remote-resources mainDb',
   places: ['In Docker', 'In AWS'],
@@ -121,7 +121,7 @@ export const REMOTE = {
  */
 export const TUNNEL = {
   title: 'Tunnel into private databases',
-  line: '`stacktape bastion tunnel` forwards a private database or Redis to `127.0.0.1` over SSM, without SSH keys.',
+  line: '`stacktape bastion tunnel` forwards databases to `127.0.0.1` through your bastion without SSH keys or a VPN.',
   command: 'stacktape bastion tunnel mainDb',
   resource: 'mainDb',
   local: { host: '127.0.0.1', port: '5433' },

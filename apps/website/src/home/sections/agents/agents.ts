@@ -11,8 +11,8 @@
 export const HEADLINE = { before: 'Built for', taped: 'coding agents' };
 
 export const OPENER = {
-  frame: "Most cloud MCP servers dump dozens of tools and raw logs into your agent's context.",
-  claim: 'Your agent gets six typed tools, offline docs, and safe local testing.'
+  frame: "Long tool lists and raw terminal output fill a coding agent's context quickly.",
+  claim: "Stacktape's local MCP server has six tools, short JSON replies, and dev mode testing."
 };
 
 const PROJECT = 'acme-shop';
@@ -24,8 +24,8 @@ const PREFIX = 'stacktape_';
  * of the server's `stacktape.mcp.tool-result.v1` envelope.
  */
 export const TOOLS = {
-  title: 'Six tools, zero context bloat',
-  line: 'Each call returns compact typed JSON, capped at 30,000 characters, instead of raw terminal output.',
+  title: 'Six tools that return short JSON',
+  line: 'Every call returns JSON capped at 30,000 characters instead of raw terminal output.',
   server: 'stacktape',
   kind: 'MCP server',
   count: '6 tools',
@@ -35,7 +35,7 @@ export const TOOLS = {
     { name: 'docs', does: 'searches offline docs' },
     { name: 'cli', does: 'plans and runs commands' },
     { name: 'dev', does: 'runs and tests dev mode' },
-    { name: 'incident', does: 'reads incident context' },
+    { name: 'incident', does: 'reads incident details' },
     { name: 'sign_in', does: 'signs in via your browser' }
   ],
   /** The tool the call on the right goes to. */
@@ -47,13 +47,13 @@ export const TOOLS = {
     { key: 'message', value: '"Rebuilt api."' },
     { key: 'data', value: '{ … }' }
   ],
-  cap: '30,000 characters at most'
+  cap: 'Capped at 30,000 characters'
 } as const;
 
 /** One run of an agent in dev mode, step by step: what the agent does itself, and each call it makes with its result. */
 export const LOOP = {
   title: 'Agents test their own changes',
-  line: 'Your agent starts dev mode, rebuilds what it changed and tests it against local databases.',
+  line: 'Your agent starts dev mode, rebuilds a service, and queries local databases to test changes.',
   who: 'Coding agent',
   tool: `${PREFIX}dev`,
   steps: [
@@ -62,7 +62,7 @@ export const LOOP = {
     { by: 'agent', text: 'Fixes the error' },
     { by: 'tool', action: 'rebuild', target: 'api', result: 'Rebuilt api.' },
     { by: 'tool', action: 'reset_db', target: 'mainDb', result: 'Reset mainDb.' },
-    { by: 'agent', text: 'Runs its test' },
+    { by: 'agent', text: 'Runs the test' },
     { by: 'tool', action: 'query', target: 'mainDb', result: '1 row in orders' }
   ]
 } as const;
@@ -74,7 +74,7 @@ export const LOOP = {
  */
 export const GATES = {
   title: 'Deletes need a human',
-  line: 'Secrets come back as `<<OMITTED>>`. Deleting a stack or secret waits for you to confirm.',
+  line: 'Deleting a stack or secret opens a confirmation prompt only you can approve.',
   tool: `${PREFIX}cli`,
   command: 'delete',
   waits: 'Waits for you',
@@ -92,15 +92,15 @@ export const GATES = {
  * the CLI (`packages/config/src/relational-databases.ts`, `DatabaseAccessibility.accessibilityMode`).
  */
 export const DOCS = {
-  title: 'Offline docs pinned to CLI',
-  line: 'Your agent searches offline docs and the exact config schema instead of guessing old syntax.',
+  title: 'Offline docs for your CLI version',
+  line: 'Your agent searches the bundled docs and config reference instead of guessing old syntax.',
   tool: `${PREFIX}docs`,
   call: { action: 'get', resourceType: 'relational-database', propertyName: 'accessibilityMode' },
   result: {
-    comment: 'Who can connect to this database',
+    comment: 'Who can connect to your database',
     values: ['internet', 'vpc', 'scoping-workloads-in-vpc', 'whitelisted-ips-only']
   },
-  version: 'Same version as your CLI',
+  version: 'Matches your CLI version',
   fact: '0 network calls'
 } as const;
 
@@ -109,8 +109,8 @@ export const DOCS = {
  * has marks for (`../../heroes/label/agent-marks.ts`); `mark` is the name of the mark there.
  */
 export const ADD = {
-  title: 'One command wires seven agents',
-  line: '`stacktape mcp add` finds the coding agents on your machine, connects each one and checks the connection.',
+  title: 'One command connects seven agents',
+  line: '`stacktape mcp add` detects installed agents, asks which ones to connect, and runs a connection test.',
   command: 'stacktape mcp add',
   connected: 'Connected',
   agents: [
@@ -127,8 +127,8 @@ export const ADD = {
  * worktree's session is refused (`DEV_SESSION_ID_REQUIRED`) unless it names that session's ID.
  */
 export const WORKTREES = {
-  title: 'Safe across parallel worktrees',
-  line: 'Each dev session belongs to its worktree. An agent in another worktree cannot reset or rebuild it by accident.',
+  title: 'Parallel worktrees stay isolated',
+  line: "An agent can't rebuild another worktree's session or reset its database without the session ID.",
   sessions: [
     { branch: 'feat/billing', port: ':7331', calls: ['rebuild api', 'reset_db mainDb'] },
     { branch: 'feat/search', port: ':7332', calls: ['rebuild web', 'query mainDb'] }
