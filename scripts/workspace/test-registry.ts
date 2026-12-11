@@ -3419,7 +3419,6 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/deployments/operation-description.test.ts',
       'apps/console/api/src/deployments/operation-labels.test.ts',
       'apps/console/api/src/deployments/failure-explanations.test.ts',
-      'apps/console/api/src/deployments/live-release.test.ts',
       'apps/console/api/src/integrations/git/bitbucket-forge-events.test.ts',
       'apps/console/api/src/integrations/git/gitlab-events.test.ts',
       'apps/console/api/src/integrations/git/gitlab-webhooks.test.ts',
@@ -6520,7 +6519,6 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/deployments/operation-labels.ts',
       'apps/console/api/src/deployments/activity-search.ts',
       'apps/console/api/src/deployments/failure-explanations.ts',
-      'apps/console/api/src/deployments/live-release.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/cloudformation-resources.ts'
     ],
     tests: [
@@ -6531,7 +6529,6 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/deployments/operation-description.test.ts',
       'apps/console/api/src/deployments/operation-labels.test.ts',
       'apps/console/api/src/deployments/failure-explanations.test.ts',
-      'apps/console/api/src/deployments/live-release.test.ts',
       'apps/console/ui/e2e/isolated-deployment.test.ts',
       'apps/console/ui/e2e/isolated-first-deploy.test.ts',
       'apps/console/ui/e2e/isolated-phone-new-project.test.ts',
