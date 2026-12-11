@@ -1,4 +1,4 @@
-import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
+import { hasSeparateSite, STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
@@ -147,7 +147,11 @@ export function LivePanel({
                 After {idleMinutes} minutes
                 <InfoTip about="sleep" placement="bottom">
                   {sleepCopy.detail(
-                    { minutes: idleMinutes, databases: state.composition?.price?.sleep?.databases },
+                    {
+                      minutes: idleMinutes,
+                      databases: state.composition?.price?.sleep?.databases,
+                      hasSeparateSite: hasSeparateSite(resources)
+                    },
                     'on'
                   )}
                 </InfoTip>

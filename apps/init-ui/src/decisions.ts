@@ -314,7 +314,11 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
       const databases = typeof parameters.databases === 'number' ? parameters.databases : 0;
       const stops = `containers${databases === 0 ? '' : databases === 1 ? ' and database' : ' and databases'}`;
       const minutes = typeof parameters.minutes === 'number' ? parameters.minutes : 30;
-      return `After ${minutes} minutes without visitors the stage stops its ${stops}. The next visit wakes it, which takes a few minutes.`;
+      // How long a wake takes, as measured on AWS (the sleeping stages page of the docs).
+      const wake = databases === 0 ? '2 minutes' : '5–6 minutes';
+      return parameters.hasSeparateSite === true
+        ? `On non-production stages, ${minutes} minutes without API requests puts your ${stops} to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about ${wake} later. You still pay for storage.`
+        : `On non-production stages, ${minutes} minutes without requests puts your ${stops} to sleep. The next request wakes them in about ${wake}. You still pay for storage.`;
     },
     option: (value) => (value === 'on' ? 'On' : 'Off')
   },

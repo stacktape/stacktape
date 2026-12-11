@@ -1098,9 +1098,10 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await expect(cost).not.toContainText('asleep');
   const awake = /\$\d+/.exec(await cost.innerText())![0];
   await page.getByRole('button', { name: 'About Sleep when unused' }).hover();
-  await expect(page.locator('.stp-ui-tooltip')).toHaveText(
-    'After 30 minutes without visitors the stage stops its containers and database. The next visit wakes it, which takes a few minutes.'
-  );
+  // This app's site is static and stays up, so what sleeps is the API behind it.
+  const whatSleeps =
+    "On non-production stages, 30 minutes without API requests puts your containers and database to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about 5–6 minutes later. You still pay for storage.";
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
   await page.mouse.move(0, 0);
 
   await choice.getByRole('tab', { name: /^On/ }).click();
@@ -1122,7 +1123,10 @@ test('a stage can sleep when unused: off at first, priced beside the awake cost,
   await fillSecrets(page);
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('region', { name: 'Live' })).toContainText('Sleep when unusedAfter 30 minutes');
+  const live = page.getByRole('region', { name: 'Live' });
+  await expect(live).toContainText('Sleep when unusedAfter 30 minutes');
+  await live.getByRole('button', { name: 'About sleep' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(whatSleeps);
 });
 
 test('an app whose only server is a function is not offered sleep', async ({ page, startWizard }) => {

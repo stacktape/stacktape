@@ -133,11 +133,17 @@ describe('"Sleep when unused"', () => {
     expect(copy.label({})).toBe('Sleep when unused');
     expect([copy.option('off', {}), copy.option('on', {})]).toEqual(['Off', 'On']);
     expect(copy.detail({ databases: 1 }, 'off')).toBe(
-      'After 30 minutes without visitors the stage stops its containers and database. The next visit wakes it, which takes a few minutes.'
+      'On non-production stages, 30 minutes without requests puts your containers and database to sleep. The next request wakes them in about 5–6 minutes. You still pay for storage.'
     );
-    expect(copy.detail({ databases: 0 }, 'off')).toContain('stops its containers. The');
-    expect(copy.detail({ databases: 2, minutes: 45 }, 'on')).toBe(
-      'After 45 minutes without visitors the stage stops its containers and databases. The next visit wakes it, which takes a few minutes.'
+    expect(copy.detail({ databases: 0, minutes: 45 }, 'on')).toBe(
+      'On non-production stages, 45 minutes without requests puts your containers to sleep. The next request wakes them in about 2 minutes. You still pay for storage.'
+    );
+    expect(copy.detail({ databases: 2 }, 'off')).toContain('puts your containers and databases to sleep');
+  });
+
+  it('says what a visitor sees when the site is not among what sleeps', () => {
+    expect(DECISION_COPY[STAGE_SLEEP_DECISION]!.detail({ databases: 1, hasSeparateSite: true }, 'on')).toBe(
+      "On non-production stages, 30 minutes without API requests puts your containers and database to sleep. The site still loads. The next API request starts waking them, but API calls fail until they're ready, about 5–6 minutes later. You still pay for storage."
     );
   });
 });

@@ -34,6 +34,7 @@ import {
 } from '@stacktape/config-inference/compose/resource-settings';
 import type { InfrastructureMode } from '@stacktape/config-inference/compose/modes';
 import {
+  hasSeparateSite,
   SLEEP_WHEN_UNUSED,
   STAGE_SLEEP_DECISION,
   STAGE_SLEEP_OPTIONS,
@@ -950,11 +951,14 @@ export const startWizardSession = async ({
     };
   };
 
-  /** What the file under review says about sleep: the edited text's when there is one. */
-  const sleepChoice = (): StageSleepChoice | undefined => {
+  /** The configuration under review: the edited text's when there is one. */
+  const configInReview = () => {
     const edited = configEdit === undefined ? undefined : workingText();
-    return stageSleepChoiceIn(edited === undefined ? composition?.config : configOfText(edited));
+    return edited === undefined ? composition?.config : configOfText(edited);
   };
+
+  /** What the file under review says about sleep. */
+  const sleepChoice = (): StageSleepChoice | undefined => stageSleepChoiceIn(configInReview());
 
   /**
    * "Sleep when unused" among the decisions: offered where it would save as much as a deploy thinks worth a tip, and
@@ -970,7 +974,10 @@ export const startWizardSession = async ({
         kind: STAGE_SLEEP_DECISION,
         chosen,
         alternatives: [...STAGE_SLEEP_OPTIONS],
-        parameters: { databases: sleepPrice?.databases ?? 0 },
+        parameters: {
+          databases: sleepPrice?.databases ?? 0,
+          hasSeparateSite: hasSeparateSite(configInReview()?.resources)
+        },
         evidence: [],
         notable: false
       }

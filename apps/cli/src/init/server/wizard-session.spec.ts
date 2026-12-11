@@ -2642,6 +2642,12 @@ describe('what the page sets besides choices', () => {
       );
       expect((await choose(page, 'off')).configEdit!.yaml).toBe(edited);
 
+      // A static site added to the file stays up while the containers sleep.
+      expect(sleepOf(on)).toMatchObject({ parameters: { databases: 1, hasSeparateSite: false } });
+      const site = 'resources:\n  site:\n    type: hosting-bucket\n    properties:\n      uploadDirectoryPath: dist\n';
+      const withSite = await page.post('/api/config-text', { yaml: edited.replace('resources:\n', site) });
+      expect(sleepOf(withSite.state)).toMatchObject({ parameters: { hasSeparateSite: true } });
+
       // Awake hours are their own choice, which neither Off nor On says.
       const own = edited.replace(
         'resources:\n',

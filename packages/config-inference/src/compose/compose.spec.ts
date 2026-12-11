@@ -8,7 +8,7 @@ import {
 import type { ServiceFactInput } from '../facts/service';
 import { classifyService } from './classify';
 import { composeConfig } from './compose';
-import { stageSleepChoiceIn } from './stage-sleep';
+import { hasSeparateSite, stageSleepChoiceIn } from './stage-sleep';
 
 const service = (overrides: Partial<ServiceFactInput> = {}): ServiceFactInput => ({
   name: 'web',
@@ -1832,6 +1832,15 @@ describe('"Sleep when unused"', () => {
       'stackConfig'
     );
     expect(composed({ 'stage-sleep': 'on' }, { framework: 'nextjs' })).not.toHaveProperty('stackConfig');
+  });
+
+  it('knows a site that loads while the containers sleep', () => {
+    expect(
+      [{ type: 'hosting-bucket' }, { type: 'nextjs-web' }, { type: 'web-service' }, null].map((resource) =>
+        hasSeparateSite({ resource })
+      )
+    ).toEqual([true, true, false, false]);
+    expect(hasSeparateSite(undefined)).toBe(false);
   });
 
   it('reads a file as off, on, or neither', () => {

@@ -24,3 +24,13 @@ export const stageSleepChoiceIn = (config: unknown): StageSleepChoice | undefine
   if (typeof sleep !== 'object' || (sleep as { whenIdle?: unknown }).whenIdle !== true) return undefined;
   return Object.keys(sleep).length === 1 ? 'on' : undefined;
 };
+
+/**
+ * Whether a site outside the containers answers visitors. It loads while the stage sleeps, so a visitor meets its API
+ * calls failing instead of the page a sleeping stage shows.
+ */
+export const hasSeparateSite = (resources: unknown): boolean =>
+  Object.values((resources ?? {}) as Record<string, { type?: unknown } | null>).some((resource) => {
+    const type = resource?.type;
+    return typeof type === 'string' && (type === 'hosting-bucket' || type.endsWith('-web'));
+  });
