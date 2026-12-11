@@ -829,12 +829,12 @@ export function Workspace({
               <Tabs
                 appearance="underline"
                 ariaLabel="Review views"
-                className="rv-tabs"
+                className={picked === undefined ? 'rv-tabs' : 'rv-tabs rv-tabs--resource'}
                 onValueChange={setTab}
                 tabs={[
                   {
                     value: 'settings' as const,
-                    label: 'Settings',
+                    label: picked === undefined ? 'Overview' : 'Settings',
                     panelId: 'review-panel',
                     ...(review.notable > 0 && picked === undefined
                       ? {

@@ -165,7 +165,9 @@ const NodeNameTag = ({ node }: { node: IsoNode }) => {
   return (
     <text
       x={tip.x}
-      y={tip.y + 2 + 12 * scale}
+      // Under a selected node's ring, whose front corner reaches past the tip: a name with a host's line under it is
+      // read while its node is selected.
+      y={tip.y + (isNote ? 7 : 2) + 12 * scale}
       textAnchor="middle"
       stroke="rgba(9, 11, 17, 0.85)"
       strokeWidth={3}
@@ -701,6 +703,11 @@ export type DiagramViewProps = {
    * what it shows.
    */
   minLabelSize?: number | undefined;
+  /**
+   * The largest a resource's name is drawn, in screen pixels, when a small picture is enlarged to fill its frame
+   * (`maxFitScale`): the shapes grow and the text stays the size of the page's. Needs `minLabelSize`.
+   */
+  maxLabelSize?: number | undefined;
   /**
    * The host's own words for a declared resource's hover card, by its name, in place of the diagram's. Return
    * `undefined` to keep the diagram's own card for that resource.

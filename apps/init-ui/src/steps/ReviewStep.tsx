@@ -10,8 +10,7 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { BiChevronLeft, BiErrorCircle } from 'react-icons/bi';
-import { AnimatedPrice } from '../components/AnimatedPrice';
+import { BiChevronDown, BiChevronLeft, BiErrorCircle } from 'react-icons/bi';
 import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
@@ -31,6 +30,7 @@ import {
 } from './review-model';
 import {
   AppCost,
+  AppParts,
   OverviewSection,
   PlainSettingRow,
   ResourceCost,
@@ -53,7 +53,7 @@ export type ReviewTab = 'settings' | 'cost' | 'file' | 'template';
  * largest text on the page.
  */
 const MAX_FIT_SCALE = 1.4;
-const MAX_FIT_SCALE_LARGE = 1.9;
+const MAX_FIT_SCALE_LARGE = 1.7;
 const LARGE_SCREEN = '(min-width: 1900px) and (min-height: 1000px)';
 
 const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
@@ -423,6 +423,7 @@ export function ReviewDiagram({
             layerChoices={[]}
             layout="shown-layers"
             maxFitScale={isLarge ? MAX_FIT_SCALE_LARGE : MAX_FIT_SCALE}
+            maxLabelSize={16}
             minLabelSize={12}
             onHoverResource={(name) => review.setHovered(name ?? undefined)}
             onSelectResource={selectFromPicture}
@@ -457,11 +458,11 @@ export function ReviewDiagram({
 }
 
 /**
- * The line at the top of the panel: what everything under it is about, and what that costs a month. The whole app, or
- * the resource picked on the picture with the way back to the app before it.
+ * The line at the top of the panel: what everything under it is about. The whole app, or the resource picked on the
+ * picture, with its price and, before it, the way back to the app.
  */
 export function ReviewScope({ review }: { review: Review }) {
-  const { estimate, hasNoPrice, onSelect, picked, price, state } = review;
+  const { hasNoPrice, onSelect, picked, price, state } = review;
   const service = picked === undefined ? undefined : awsServiceOf(picked.resource);
   // Opened from the picture, the keyboard is at the way back.
   const back = useRef<HTMLButtonElement>(null);
@@ -491,22 +492,12 @@ export function ReviewScope({ review }: { review: Review }) {
         )}
         <h2>{picked?.title ?? state.projectName}</h2>
       </div>
-      <p className="rv-scope-price">
-        {picked !== undefined ? (
-          isKnownResourceType(picked.resource.type) && (
-            <ResourcePrice hasNoPrice={hasNoPrice} name={picked.name} price={price} />
-          )
-        ) : estimate !== undefined ? (
-          <span className="rv-price">
-            <AnimatedPrice text={`${estimate.totalText}/month`} />
-            {estimate.usage && <span className="rv-price-usage">+ usage</span>}
-          </span>
-        ) : hasNoPrice ? (
-          <span className="rv-price rv-price--muted">Estimate unavailable</span>
-        ) : (
-          <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--price" />
-        )}
-      </p>
+      {/* A resource's price, next to its name. The app's total is in the bar, next to the button. */}
+      {picked !== undefined && isKnownResourceType(picked.resource.type) && (
+        <p className="rv-scope-price">
+          <ResourcePrice hasNoPrice={hasNoPrice} name={picked.name} price={price} />
+        </p>
+      )}
       {picked !== undefined && (
         <p className="rv-scope-sub">
           <code>{picked.name}</code>
@@ -526,10 +517,8 @@ export function ReviewBody({ review, tab }: { review: Review; tab: 'settings' | 
     external,
     filename,
     hasNoPrice,
-    hovered,
     lockedReason,
     marked,
-    onSelect,
     pending,
     picked,
     price,
@@ -540,6 +529,21 @@ export function ReviewBody({ review, tab }: { review: Review; tab: 'settings' | 
   const shown = `${picked?.name ?? ''} ${tab}`;
   useEffect(() => {
     if (body.current !== null) body.current.scrollTop = 0;
+  }, [shown]);
+  // Whether something is left to scroll to, which the panel's lower edge then shows.
+  const [hasMore, setHasMore] = useState(false);
+  useEffect(() => {
+    const element = body.current;
+    if (element === null) return;
+    const measure = () => setHasMore(element.scrollHeight - element.clientHeight - element.scrollTop > 16);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
   }, [shown]);
   return (
     <div className="rv-body" id="review-panel" ref={body} role="tabpanel">
@@ -556,18 +560,15 @@ export function ReviewBody({ review, tab }: { review: Review; tab: 'settings' | 
             <AppCost
               entries={entries}
               estimate={estimate}
-              external={external}
               hasNoPrice={hasNoPrice}
-              hovered={hovered}
               notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
-              onSelect={onSelect}
               price={price}
             />
           ) : (
             <ResourceCost entry={picked} hasNoPrice={hasNoPrice} price={price} />
           )
         ) : picked === undefined ? (
-          <ProjectSettings review={review} />
+          <Overview review={review} />
         ) : (
           <ResourceSettings
             filename={filename}
@@ -592,6 +593,9 @@ export function ReviewBody({ review, tab }: { review: Review; tab: 'settings' | 
             settings={picked.settings}
           />
         )}
+      </div>
+      <div aria-hidden className="rv-scroll-edge" data-shown={hasMore ? 'true' : undefined}>
+        <BiChevronDown size={18} />
       </div>
     </div>
   );
@@ -659,10 +663,10 @@ function Choice({
 }
 
 /**
- * The project's own settings: where it runs, and what the analysis decided for this app (the database's address, the
- * migrations, how a service is built).
+ * The whole app at a glance: what gets created and what each part costs, where it runs, and what the analysis decided
+ * for it (the database's address, the migrations, how a service is built).
  */
-function ProjectSettings({ review }: { review: Review }) {
+function Overview({ review }: { review: Review }) {
   const { busy, lockedReason, looked, onDecision, onLooked, onRegion, state } = review;
   // "Reachable from", the one decision every app with a database has.
   const accessRow = review.isDatabaseReachable ? review.accessRow : null;
@@ -687,62 +691,73 @@ function ProjectSettings({ review }: { review: Review }) {
     existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
   );
   return (
-    <>
-      <section aria-label="Project" className="rv-group">
-        <PlainSettingRow
-          about="This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file."
-          label="Region"
-        >
-          <RegionPicker
-            hideLabel
-            isDisabled={lockedReason !== undefined}
-            onChange={onRegion}
-            // A hand-edited file says its own region; the select shows what the file says.
-            value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-            width={260}
-          />
-        </PlainSettingRow>
-        {existing.length > 0 && (
+    <div className="rv-columns">
+      <AppParts
+        entries={review.entries}
+        estimate={review.estimate}
+        external={review.external}
+        hasNoPrice={review.hasNoPrice}
+        hovered={review.hovered}
+        onSelect={review.onSelect}
+        price={review.price}
+      />
+      <div>
+        <section aria-label="Project" className="rv-group rv-region">
           <PlainSettingRow
-            about={`Stacktape deploys a separate copy on AWS. It won't change anything managed by ${tools}.`}
-            label={`Config for ${tools}`}
+            about="This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file."
+            label="Region"
           >
-            <span className="rv-plain-value">Untouched</span>
+            <RegionPicker
+              hideLabel
+              isDisabled={lockedReason !== undefined}
+              onChange={onRegion}
+              // A hand-edited file says its own region; the select shows what the file says.
+              value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+              width={260}
+            />
           </PlainSettingRow>
-        )}
-      </section>
-      {(decisions.length > 0 || accessRow !== null) && (
-        <OverviewSection count={decisions.length + (accessRow === null ? 0 : 1)} title="Choices for this app">
-          {accessRow}
-          {decisions.map((decision) => {
-            const copy = DECISION_COPY[decision.kind]!;
-            const label = copy.label(decision.parameters);
-            return (
-              <PlainSettingRow
-                about={copy.detail(decision.parameters, decision.chosen)}
-                flag={decision.notable && !looked.has(decision.id) ? 'Check' : undefined}
-                key={decision.id}
-                label={label}
-                onUse={decision.notable ? () => onLooked(decision.id) : undefined}
-                // Every choice has its name on a line of its own and its control under it, at the same edge.
-                wide
-              >
-                <Choice
-                  disabled={decisionsOff}
+          {existing.length > 0 && (
+            <PlainSettingRow
+              about={`Stacktape deploys a separate copy on AWS. It won't change anything managed by ${tools}.`}
+              label={`Config for ${tools}`}
+            >
+              <span className="rv-plain-value">Untouched</span>
+            </PlainSettingRow>
+          )}
+        </section>
+        {(decisions.length > 0 || accessRow !== null) && (
+          <OverviewSection count={decisions.length + (accessRow === null ? 0 : 1)} title="Choices for this app">
+            {accessRow}
+            {decisions.map((decision) => {
+              const copy = DECISION_COPY[decision.kind]!;
+              const label = copy.label(decision.parameters);
+              return (
+                <PlainSettingRow
+                  about={copy.detail(decision.parameters, decision.chosen)}
+                  flag={decision.notable && !looked.has(decision.id) ? 'Check' : undefined}
+                  key={decision.id}
                   label={label}
-                  onChange={(next) => onDecision(decision.id, next)}
-                  options={decision.alternatives.map((value) => ({
-                    value,
-                    label: copy.option(value, decision.parameters),
-                    help: copy.consequence?.(value, decision.parameters)
-                  }))}
-                  value={decision.chosen}
-                />
-              </PlainSettingRow>
-            );
-          })}
-        </OverviewSection>
-      )}
-    </>
+                  onUse={decision.notable ? () => onLooked(decision.id) : undefined}
+                  // Every choice has its name on a line of its own and its control under it, at the same edge.
+                  wide
+                >
+                  <Choice
+                    disabled={decisionsOff}
+                    label={label}
+                    onChange={(next) => onDecision(decision.id, next)}
+                    options={decision.alternatives.map((value) => ({
+                      value,
+                      label: copy.option(value, decision.parameters),
+                      help: copy.consequence?.(value, decision.parameters)
+                    }))}
+                    value={decision.chosen}
+                  />
+                </PlainSettingRow>
+              );
+            })}
+          </OverviewSection>
+        )}
+      </div>
+    </div>
   );
 }

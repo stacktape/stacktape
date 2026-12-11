@@ -1880,6 +1880,11 @@
       display: block;
     }
 
+    /* Over the page, with the other lines; under it, at the button it is about. */
+    .ws-save-note:has(+ .ws-left) {
+      text-align: left;
+    }
+
     /* The tree starts where the scan's did. */
     .ws-phone-finding {
       margin-top: -7px;

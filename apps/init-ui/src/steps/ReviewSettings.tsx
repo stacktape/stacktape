@@ -33,7 +33,7 @@ import {
   usageRate,
   type Estimate
 } from './review-costs';
-import { isKnownResourceType, PUBLIC_DATABASE_ABOUT, resourceFacts } from './review-model';
+import { isKnownResourceType } from './review-model';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 type Resource = { type: string; properties: Record<string, unknown> };
@@ -375,12 +375,15 @@ export function SettingRow({
 export function ResourcePrice({
   price,
   name,
-  hasNoPrice = false
+  hasNoPrice = false,
+  amountOnly = false
 }: {
   price: Price | undefined;
   name: string;
   /** There is no estimate and none is coming: nothing shows, rather than a bar that never fills. */
   hasNoPrice?: boolean;
+  /** In a column of amounts, which "+ usage" after some of them would push out of line. */
+  amountOnly?: boolean;
 }) {
   const own = resourcePrice(price, name);
   if (price === undefined) return hasNoPrice ? null : <span aria-hidden className="rv-skeleton rv-skeleton--price" />;
@@ -389,7 +392,7 @@ export function ResourcePrice({
   return (
     <span className="rv-price">
       <AnimatedPrice text={own.text.replace('/mo', ' /mo')} />
-      {own.usage && <span className="rv-price-usage">+ usage</span>}
+      {own.usage && !amountOnly && <span className="rv-price-usage">+ usage</span>}
     </span>
   );
 }
@@ -611,18 +614,17 @@ export type ExternalEntry = { name: string; label: string; variables: string[]; 
 // ── The money ───────────────────────────────────────────────────────────────────────────────────
 
 /**
- * What the whole app costs a month, as a bill: a line per resource, what the price also holds (the stored secrets),
- * what the app needs that this deploy does not create, and the total they add up to. Then what traffic would add.
+ * What gets created and what each part costs a month, dearest first: a plain line per resource, then the stored
+ * secrets, the parts resources share, and what the app needs that this deploy does not create.
  *
- * A resource's line shows its own bill, on this tab.
+ * A resource's line puts that resource in the panel, as its node in the picture does.
  */
-export function AppCost({
+export function AppParts({
   entries,
   external,
   estimate,
   price,
   hasNoPrice,
-  notIncluded,
   hovered,
   onSelect
 }: {
@@ -631,147 +633,175 @@ export function AppCost({
   estimate: Estimate | undefined;
   price: Price | undefined;
   hasNoPrice: boolean;
-  /** What the app needs that is bought elsewhere: "RabbitMQ and NATS". */
-  notIncluded: string | undefined;
   /** The resource the pointer is on in the picture: its line lights up with it. */
   hovered: string | undefined;
   onSelect: (name: string) => void;
 }) {
-  const unpriced = estimate?.unpriced ?? [];
+  const amountOf = (entry: ResourceEntry) => resourcePrice(price, entry.name)?.amount ?? 0;
+  const dearestFirst = entries.toSorted((left, right) => amountOf(right) - amountOf(left));
   return (
-    <div className="rv-columns">
-      <section aria-label="Estimated monthly cost" className="rv-group rv-costs">
-        <h3 className="rv-group-title">Estimated monthly cost</h3>
-        <ul className="rv-bill">
-          {entries.map((entry) => {
-            const isKnown = isKnownResourceType(entry.resource.type);
-            const facts = resourceFacts(entry.resource, entry.settings);
-            return (
-              <li key={entry.name}>
-                <button
-                  className="rv-bill-line"
-                  data-hovered={entry.name === hovered ? 'true' : undefined}
-                  onClick={() => onSelect(entry.name)}
-                  type="button"
-                >
-                  <span className="rv-bill-name">
-                    <strong>{entry.title}</strong>
-                    <small>
-                      {facts.endsWith(' · public') ? (
-                        <>
-                          {facts.slice(0, -'public'.length)}
-                          <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
-                            <span className="rv-bill-public">public</span>
-                          </Tooltip>
-                        </>
-                      ) : (
-                        facts
-                      )}
-                    </small>
-                  </span>
-                  {isKnown ? (
-                    <ResourcePrice hasNoPrice={hasNoPrice} name={entry.name} price={price} />
-                  ) : (
-                    <span className="rv-price rv-price--muted">Unknown</span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-          {estimate?.secrets !== undefined && (
-            <li>
-              <div className="rv-bill-line">
-                <span className="rv-bill-name">
-                  <strong>
-                    {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
-                    <InfoTip about="secrets">
-                      Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
-                      {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only
-                      for values you need to supply.
-                    </InfoTip>
-                  </strong>
-                  <small>AWS Secrets Manager</small>
-                </span>
-                <span className="rv-price">
-                  <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
-                </span>
-              </div>
-            </li>
-          )}
-          {(estimate?.shared ?? []).map((part) => (
-            <li key={part.key}>
-              <div className="rv-bill-line">
-                <span className="rv-bill-name">
-                  <strong>
-                    {part.label}
-                    <InfoTip about={part.label.toLowerCase()}>{part.about}</InfoTip>
-                  </strong>
-                  <small>{part.detail}</small>
-                </span>
-                <span className="rv-price">
-                  <AnimatedPrice text={part.text.replace('/mo', ' /mo')} />
-                </span>
-              </div>
-            </li>
-          ))}
-          {external.map((entry) => (
-            <li key={entry.name}>
-              <div className="rv-bill-line">
-                <span className="rv-bill-name">
-                  <strong>
-                    {entry.label}
-                    {entry.about !== undefined && <InfoTip about={entry.label}>{entry.about}</InfoTip>}
-                  </strong>
-                  <small>
-                    Not created by Stacktape
-                    {entry.variables.map((variable) => (
-                      <code key={variable}> · {variable}</code>
-                    ))}
-                  </small>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <div className="rv-bill-total">
-          <strong>Total</strong>
-          {estimate !== undefined ? (
+    <section aria-label="Estimated monthly cost" className="rv-group rv-parts">
+      <ul>
+        {dearestFirst.map((entry) => (
+          <li key={entry.name}>
+            <button
+              className="rv-part"
+              data-hovered={entry.name === hovered ? 'true' : undefined}
+              onClick={() => onSelect(entry.name)}
+              type="button"
+            >
+              <span className="rv-part-name">
+                {entry.title}
+                {/* Two of a kind ("Function") are told apart by their names in the file. */}
+                {entries.some((other) => other !== entry && other.title === entry.title) && <code>{entry.name}</code>}
+              </span>
+              {isKnownResourceType(entry.resource.type) ? (
+                <ResourcePrice amountOnly hasNoPrice={hasNoPrice} name={entry.name} price={price} />
+              ) : (
+                <span className="rv-price rv-price--muted">Unknown</span>
+              )}
+            </button>
+          </li>
+        ))}
+        {estimate?.secrets !== undefined && (
+          <li className="rv-part">
+            <span className="rv-part-name">
+              {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
+              <InfoTip about="secrets">
+                Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
+                {SECRET_MONTHLY.toFixed(2)}/month each), including generated passwords. The Deploy step asks only for
+                values you need to supply.
+              </InfoTip>
+            </span>
             <span className="rv-price">
-              <AnimatedPrice text={`${estimate.totalText} /mo`} />
-              {estimate.usage && (
-                <Tooltip
-                  content="AWS bills requests, data sent to visitors, and growing storage separately based on usage."
-                  maxWidth={280}
-                  placement="bottom"
-                >
-                  <span className="rv-usage-tag">+ usage</span>
-                </Tooltip>
+              <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
+            </span>
+          </li>
+        )}
+        {(estimate?.shared ?? []).map((part) => (
+          <li className="rv-part" key={part.key}>
+            <span className="rv-part-name">
+              {part.label}
+              <InfoTip about={part.label.toLowerCase()}>{part.about}</InfoTip>
+            </span>
+            <span className="rv-price">
+              <AnimatedPrice text={part.text.replace('/mo', ' /mo')} />
+            </span>
+          </li>
+        ))}
+        {external.map((entry) => (
+          <li className="rv-part" key={entry.name}>
+            <span className="rv-part-name">
+              {entry.label}
+              {(entry.about !== undefined || entry.variables.length > 0) && (
+                <InfoTip about={entry.label}>
+                  {entry.about}{' '}
+                  {entry.variables.map((variable, index) => (
+                    <span key={variable}>
+                      {index > 0 && ', '}
+                      <code>{variable}</code>
+                    </span>
+                  ))}
+                </InfoTip>
               )}
             </span>
-          ) : hasNoPrice ? (
-            <span className="rv-price rv-price--muted">Estimate unavailable</span>
-          ) : (
-            <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--price" />
-          )}
-        </div>
-        {estimate !== undefined && (
-          <p className="rv-costs-note">
-            {unpriced.length > 0 ? (
-              <span className="rv-costs-warn">
-                Excludes{' '}
-                {unpriced.map((name) => (
-                  <code key={name}>{name}</code>
-                ))}{' '}
-                (no estimate).{' '}
+            <span className="rv-price rv-price--muted">Not created by Stacktape</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The whole app's cost beyond its parts and their total, which the overview and the bar show: what traffic would add,
+ * and what the estimate leaves out. An app with nothing billed per request has its total here.
+ */
+export function AppCost({
+  entries,
+  estimate,
+  price,
+  hasNoPrice,
+  notIncluded
+}: {
+  entries: readonly ResourceEntry[];
+  estimate: Estimate | undefined;
+  price: Price | undefined;
+  hasNoPrice: boolean;
+  /** What the app needs that is bought elsewhere: "RabbitMQ and NATS". */
+  notIncluded: string | undefined;
+}) {
+  const unpriced = estimate?.unpriced ?? [];
+  const examples = trafficExamples(
+    price,
+    entries.map((entry) => {
+      const memory = entry.settings.find((setting) => setting.id === 'memory')?.value;
+      return { name: entry.name, ...(typeof memory === 'number' ? { memoryMb: memory } : {}) };
+    }),
+    { fixed: estimate?.total }
+  );
+  return (
+    <section aria-label="Estimated monthly cost" className="rv-group rv-costs">
+      {examples !== undefined ? (
+        <>
+          <h3 className="rv-group-title">
+            With traffic
+            <InfoTip about="traffic estimates" placement="bottom-start">
+              These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
+              visitors separately.
+            </InfoTip>
+          </h3>
+          <dl className="rv-breakdown">
+            {examples.map((example) => (
+              <div key={example.requests}>
+                <dt>{requestCount(example.requests)} requests/month</dt>
+                <dd>~{money(example.total)}/mo</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : (
+        <>
+          <h3 className="rv-group-title">Estimated monthly cost</h3>
+          <div className="rv-bill-total">
+            <strong>Total</strong>
+            {estimate !== undefined ? (
+              <span className="rv-price">
+                <AnimatedPrice text={`${estimate.totalText} /mo`} />
+                {estimate.usage && (
+                  <Tooltip
+                    content="AWS bills requests, data sent to visitors, and growing storage separately based on usage."
+                    maxWidth={280}
+                    placement="bottom"
+                  >
+                    <span className="rv-usage-tag">+ usage</span>
+                  </Tooltip>
+                )}
               </span>
-            ) : null}
-            AWS list prices in {estimate.region}
-            {notIncluded !== undefined && <> · {notIncluded} not included</>}
-          </p>
-        )}
-      </section>
-      <TrafficExamples entries={entries} fixed={estimate?.total} price={price} />
-    </div>
+            ) : hasNoPrice ? (
+              <span className="rv-price rv-price--muted">Estimate unavailable</span>
+            ) : (
+              <span aria-label="Estimating cost" className="rv-skeleton rv-skeleton--price" />
+            )}
+          </div>
+        </>
+      )}
+      {estimate !== undefined && (
+        <p className="rv-costs-note">
+          {unpriced.length > 0 ? (
+            <span className="rv-costs-warn">
+              Excludes{' '}
+              {unpriced.map((name) => (
+                <code key={name}>{name}</code>
+              ))}{' '}
+              (no estimate).{' '}
+            </span>
+          ) : null}
+          AWS list prices in {estimate.region}
+          {notIncluded !== undefined && <> · {notIncluded} not included</>}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -811,50 +841,6 @@ export function ResourceCost({
         </div>
       )}
       {price !== undefined && <p className="rv-costs-note">AWS list prices in {price.region}</p>}
-    </section>
-  );
-}
-
-/**
- * "+ usage" in numbers: the month's total at a hundred thousand, a million and ten million requests, for a stack with
- * anything billed per request.
- */
-function TrafficExamples({
-  entries,
-  price,
-  fixed
-}: {
-  entries: readonly ResourceEntry[];
-  price: Price | undefined;
-  /** The total the card states. */
-  fixed: number | undefined;
-}) {
-  const examples = trafficExamples(
-    price,
-    entries.map((entry) => {
-      const memory = entry.settings.find((setting) => setting.id === 'memory')?.value;
-      return { name: entry.name, ...(typeof memory === 'number' ? { memoryMb: memory } : {}) };
-    }),
-    { fixed }
-  );
-  if (examples === undefined) return null;
-  return (
-    <section aria-label="With traffic" className="rv-group rv-costs">
-      <h3 className="rv-group-title">
-        With traffic
-        <InfoTip about="traffic estimates" placement="bottom-start">
-          These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
-          visitors separately.
-        </InfoTip>
-      </h3>
-      <dl className="rv-breakdown">
-        {examples.map((example) => (
-          <div key={example.requests}>
-            <dt>{requestCount(example.requests)} requests/month</dt>
-            <dd>~{money(example.total)}/mo</dd>
-          </div>
-        ))}
-      </dl>
     </section>
   );
 }

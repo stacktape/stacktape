@@ -99,7 +99,7 @@
 
   /* The file cannot be read: the page shows the last one that could, dimmed, with one line saying so. */
   .rv-diagram[data-outdated] .rv-diagram-canvas,
-  .ws-editor[data-outdated] .rv-scope-price {
+  .ws-editor[data-outdated] :is(.rv-scope-price, .rv-parts) {
     opacity: 0.62;
     transition: opacity 200ms var(--w-ease);
   }
@@ -235,7 +235,7 @@
 
   .rv-back:focus-visible,
   .rv-more:focus-visible,
-  .rv-bill-line:focus-visible {
+  .rv-part:focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: -2px;
   }
@@ -249,7 +249,7 @@
   }
 
   .rv-tabs .stp-ui-tabs__list {
-    gap: 24px;
+    gap: 30px;
     border-bottom: 0;
   }
 
@@ -259,6 +259,24 @@
 
   .rv-tabs .stp-ui-tab--active {
     color: var(--w-text-strong);
+  }
+
+  .rv-tabs .stp-ui-tab {
+    flex: none;
+  }
+
+  /* "Settings" is this much shorter than "Overview": the tabs after it keep their place when a resource is picked. */
+  .rv-tabs--resource .stp-ui-tab:first-child {
+    margin-right: 0.57em;
+  }
+
+  /* A tab's mark stands between it and the next one, so a tab never moves when a mark comes or goes. */
+  .rv-tabs :is(.rv-tab-count, .ws-editor-edited-dot) {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 4px);
+    margin: 0;
+    transform: translateY(-50%);
   }
 
   /* Choices the analysis marked as worth checking: how many are left. */
@@ -290,20 +308,31 @@
 
   .rv-page {
     flex: 1 0 auto;
+    padding-bottom: 16px;
     animation: ws-fade-in 160ms var(--w-ease) both;
   }
 
-  /* More below: the last lines fade at the panel's lower edge instead of being cut by it. */
-  .rv-body::after {
+  /* More below: the last lines fade out before the panel's lower edge, under an arrow, instead of being cut by it. */
+  .rv-scroll-edge {
     position: sticky;
     bottom: 0;
-    display: block;
+    display: flex;
     flex: none;
-    height: 24px;
-    margin-top: -24px;
-    background: linear-gradient(180deg, transparent, rgb(29, 35, 35));
-    content: '';
+    align-items: flex-end;
+    justify-content: center;
+    height: 52px;
+    margin-top: -52px;
+    padding-bottom: 3px;
+    box-sizing: border-box;
+    background: linear-gradient(180deg, transparent, rgb(29, 35, 35) 75%);
+    color: var(--w-muted);
+    opacity: 0;
     pointer-events: none;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .rv-scroll-edge[data-shown] {
+    opacity: 1;
   }
 
   .ws-file {
@@ -351,12 +380,17 @@
       align-items: start;
     }
 
+    /* The first line level with the region's. */
+    .rv-columns > .rv-parts {
+      padding-top: 18px;
+    }
+
     .rv-page:has(> .rv-columns:last-child) {
       background: linear-gradient(var(--w-line), var(--w-line)) center / 1px 100% no-repeat;
     }
 
     .rv-columns > .rv-group + .rv-group,
-    .rv-columns > div + div > .rv-group:first-child {
+    .rv-columns > * + div > .rv-group:first-child {
       border-top: 0;
     }
   }
@@ -411,76 +445,71 @@
     color: var(--w-faint);
   }
 
-  /* A line per thing that is paid for. A resource's opens its own bill. */
-  .rv-bill {
-    margin: 4px 0 0;
+  /* A line per thing that is paid for, as in a sum. A resource's puts it in the panel. */
+  .rv-parts {
+    padding-block: 12px;
+  }
+
+  .rv-parts ul {
+    margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .rv-bill li + li {
-    border-top: 1px dashed var(--w-line);
-  }
-
-  .rv-bill-line {
+  .rv-part {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
     width: calc(100% + 20px);
-    min-height: 54px;
+    min-height: 34px;
     margin: 0 -10px;
-    padding: 7px 10px;
+    padding: 4px 10px;
     box-sizing: border-box;
     border: 0;
     background: none;
-    color: inherit;
+    color: var(--w-text);
     font: inherit;
+    font-size: 14px;
+    line-height: 20px;
     text-align: left;
   }
 
-  button.rv-bill-line {
+  button.rv-part {
     cursor: pointer;
     transition: background-color 140ms var(--w-ease);
   }
 
-  button.rv-bill-line:hover,
-  .rv-bill-line[data-hovered] {
+  button.rv-part:hover,
+  .rv-part[data-hovered] {
     background: var(--w-hover);
   }
 
-  .rv-bill-name {
-    display: grid;
-    min-width: 0;
-  }
-
-  .rv-bill-name strong {
-    display: flex;
+  .rv-part-name {
+    display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
-  .rv-bill-name small {
+  .rv-part-name > code {
+    margin-left: 4px;
     color: var(--w-subtle);
-    font-size: 12.5px;
-    line-height: 18px;
-  }
-
-  .rv-bill-name code {
     font-family: var(--w-mono);
-    font-size: 0.92em;
+    font-size: 12px;
   }
 
-  /* The one fact on a line that is a decision the reader may want to change. */
-  .rv-bill-public {
-    color: var(--w-warn);
+  .rv-part .rv-price {
+    flex: none;
+    font-weight: 500;
   }
 
-  .rv-bill-line .rv-price,
+  .rv-part .rv-price small {
+    margin-left: 0;
+  }
+
   .rv-bill-total .rv-price {
     flex: none;
   }
@@ -996,7 +1025,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .rv-page,
-    .rv-bill-line,
+    .rv-part,
     .rv-more svg,
     .rv-setting[data-marked] {
       transition: none;
@@ -1013,6 +1042,18 @@
       height: clamp(240px, 38vh, 420px);
     }
 
+    /* More below: what the bar covers fades out over it. */
+    .ws-bar-slot .w-bar::before {
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      left: 0;
+      height: 32px;
+      background: linear-gradient(180deg, transparent, var(--w-page));
+      content: '';
+      pointer-events: none;
+    }
+
     /* The panel is as tall as what it shows; only the editor, which scrolls itself, needs a height. */
     .ws[data-phase='review'] .ws-editor {
       height: auto;
@@ -1024,8 +1065,8 @@
       overflow: visible;
     }
 
-    .rv-body::after {
-      content: none;
+    .rv-scroll-edge {
+      display: none;
     }
 
     .rv-page {
@@ -1052,12 +1093,43 @@
     }
 
     .rv-diagram {
-      height: clamp(220px, 32vh, 300px);
+      height: clamp(210px, 28.5vh, 280px);
+    }
+
+    .rv-scope {
+      height: 60px;
     }
 
     .rv-scope h2,
     .rv-scope-price .rv-price {
       font-size: 16px;
+    }
+
+    .rv-part {
+      min-height: 40px;
+    }
+
+    /* Between a phone's tabs there is room for a dot: the number is on the choices' own heading. */
+    .rv-tab-count {
+      min-width: 0;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--w-warn);
+      font-size: 0;
+    }
+
+    .rv-tabs :is(.rv-tab-count, .ws-editor-edited-dot) {
+      left: calc(100% + 3px);
+      width: 5px;
+      height: 5px;
+    }
+
+    /* The other corner the picture leaves empty: the upper one is too short for this line. */
+    .rv-diagram-hint--outdated {
+      top: auto;
+      right: 12px;
+      bottom: 12px;
+      left: auto;
     }
 
     .rv-back {
@@ -1081,7 +1153,7 @@
     }
 
     .rv-tabs .stp-ui-tabs__list {
-      gap: 11px;
+      gap: 10px;
       overflow-x: auto;
       scrollbar-width: none;
     }
@@ -1137,6 +1209,18 @@
 
     .rv-setting:has(.stp-ui-select) .rv-setting-reason {
       text-align: left;
+    }
+
+    /* The region's name is one short word: it and its select share a line. */
+    .rv-region > .rv-setting:first-child {
+      flex-flow: row nowrap;
+      align-items: center;
+    }
+
+    .rv-region > .rv-setting:first-child .rv-setting-control {
+      flex: 0 1 236px;
+      min-width: 0;
+      margin-left: auto;
     }
   }
 }

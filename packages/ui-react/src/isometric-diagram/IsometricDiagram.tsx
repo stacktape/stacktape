@@ -226,6 +226,7 @@ export function IsometricDiagram({
   resourceProgress,
   hint,
   minLabelSize,
+  maxLabelSize,
   resourceTooltip,
   onHoverResource,
   focusDimming,
@@ -265,11 +266,15 @@ export function IsometricDiagram({
       if (minLabelSize === undefined) return;
       setTextScale((current) => {
         // Names are drawn at BASE_NAME_PX × scale × fit on screen.
-        const wanted = Math.max(1, Math.min(MAX_TEXT_SCALE, minLabelSize / (BASE_NAME_PX * fit)));
+        const drawn = BASE_NAME_PX * fit;
+        const wanted =
+          maxLabelSize !== undefined && drawn > maxLabelSize
+            ? maxLabelSize / drawn
+            : Math.max(1, Math.min(MAX_TEXT_SCALE, minLabelSize / drawn));
         return Math.abs(wanted - current) < 0.04 ? current : Math.round(wanted * 100) / 100;
       });
     },
-    [minLabelSize]
+    [maxLabelSize, minLabelSize]
   );
   const scale = minLabelSize === undefined ? 1 : textScale;
 

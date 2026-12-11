@@ -56,7 +56,7 @@ export const toReview = async (page: Page) => {
     .catch(() => {});
   await page.locator('.rv-scope').waitFor({ timeout: 15_000 });
   await page
-    .locator('.rv-scope .rv-price')
+    .locator('.rv-parts .rv-price')
     .first()
     .waitFor({ timeout: 4000 })
     .catch(() => {});
@@ -77,7 +77,10 @@ export const showFile = async (page: Page) => {
 
 /** The picture is always on the page; beside it, this opens the settings again. */
 export const showPicture = async (page: Page) => {
-  await page.locator('.rv-tabs').getByRole('tab', { name: 'Settings' }).click();
+  await page
+    .locator('.rv-tabs')
+    .getByRole('tab', { name: /^(Overview|Settings)/ })
+    .click();
 };
 
 /** Answers a request the page makes with a failure, until undone. */
