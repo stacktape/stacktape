@@ -4950,6 +4950,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/stage-sleep.spec.ts',
       'apps/init-ui/src/steps/ReviewStep.spec.ts',
       'apps/init-ui/src/steps/review-costs.spec.ts',
+      'apps/init-ui/src/steps/AnalyzeFailedStep.spec.ts',
       'apps/cli/src/init/server/file-view.spec.ts',
       'apps/cli/src/init/server/repository-tree.spec.ts',
       'apps/cli/src/init/server/environment-values.spec.ts',

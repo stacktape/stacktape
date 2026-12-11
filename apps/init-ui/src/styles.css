@@ -2131,6 +2131,7 @@
 
   /* The ways on after a failed scan, the one that works now first. */
   .w-ways {
+    --stp-control-height: 40px;
     display: flex;
     flex-wrap: wrap;
     gap: 10px;

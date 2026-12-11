@@ -925,7 +925,7 @@ export function Workspace({
                   onClick={() => (draft.gate === 'checking' ? setContinuing(true) : onContinue())}
                   variant="primary"
                 >
-                  Continue to deploy
+                  Save and continue
                 </Button>
               )}
             </ActionBar>
