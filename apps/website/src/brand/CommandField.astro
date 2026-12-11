@@ -32,7 +32,7 @@ const bright = runner ? command.slice(runnerEnd + 1) : command;
       <span class="brand-command__prompt" aria-hidden="true">$</span>
       <span class="brand-command__text" data-cmd>{runner && <Fragment><span class="brand-command__word">{runner}</span>{' '}</Fragment>}<span class="brand-command__word--bright">{bright}</span></span>
     </code>
-    <Button aria-label={`Copy: ${command}`} className="brand-button brand-command__copy" variant={variant}>
+    <Button aria-label={`Copy ${command}`} className="brand-button brand-command__copy" variant={variant}>
       <span class="brand-command__icon" slot="icon" aria-hidden="true">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           {Object.entries(COPY_ICON).map(([state, path]) => <path data-icon={state} d={path} />)}
