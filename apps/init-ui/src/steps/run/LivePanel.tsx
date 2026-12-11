@@ -222,7 +222,7 @@ export function LivePanel({
             description={
               <>
                 <CodeNames names={leftOut.map(({ variable }) => variable)} />{' '}
-                {leftOut.length === 1 ? "isn't" : "aren't"} stored in AWS.
+                {leftOut.length === 1 ? "isn't" : "aren't"} saved in AWS.
               </>
             }
             icon={<BiKey size={17} />}
@@ -235,11 +235,11 @@ export function LivePanel({
                     .map(({ name }) => secretCommand(name, target.region, target.awsAccount, target.profile))
                     .join('\n')}
                   copyLabel="Copy command to store the secret"
-                  label="Store the value in AWS:"
+                  label="Save the value in AWS Secrets Manager (the command asks for it):"
                 />
                 <p>
-                  In <span className="w-code">{target.configPath}</span>, add this to your app's{' '}
-                  <span className="w-code">environment</span> and deploy again:
+                  Add this to your app's <span className="w-code">environment</span> in{' '}
+                  <span className="w-code">{target.configPath}</span>, then deploy again:
                 </p>
                 {leftOut.map(({ name, variable }) => (
                   <span className="w-code" key={name}>{`${variable}: $Secret('${name}')`}</span>
