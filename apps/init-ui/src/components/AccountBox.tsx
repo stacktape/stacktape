@@ -101,7 +101,7 @@ export function AccountBox({
   const isSwitchInTitle = place !== 'summary' && !isNarrow;
   const help = (
     <InfoTip about="the Stacktape account">
-      Free up to $200/month of Stacktape-managed AWS spend. You can add the account later, after the deploy.
+      Stacktape is free up to $200/month in managed AWS spend. You can sign up after you deploy.
     </InfoTip>
   );
   const optional = <span className="w-account-optional">Optional</span>;
@@ -175,8 +175,8 @@ export function AccountBox({
   );
 }
 
-const PITCH = "Without one, there's no Console for this app, and we can't see a failed deploy to help with it.";
-const FAILED_PITCH = "We can't tell whose deploy this was. With an account we can see what failed and help.";
+const PITCH = "Without one, your app won't appear in the Console and we can't link failed deploys to you.";
+const FAILED_PITCH = "Without an account, we can't tell this deploy was yours or look up its error code for you.";
 
 /**
  * A sign-up begun in the box, on the screens after it: while the app deploys, and once it is live. Only for the step

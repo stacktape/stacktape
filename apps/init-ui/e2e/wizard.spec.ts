@@ -1006,7 +1006,7 @@ test('signed out, it deploys without an account, then offers the Console and con
   await analyzeAndReview(page);
   await continueToDeploy(page);
   // An account is offered and nothing more: the deploy goes to the AWS account of this machine's profile.
-  await expect(accountBox(page)).toContainText("Without one, there's no Console for this app");
+  await expect(accountBox(page)).toContainText("Without one, your app won't appear in the Console");
   // A stage name is required; the button says what is missing instead of doing nothing.
   await waitForTarget(page);
   await page.getByRole('textbox', { name: 'Stage' }).fill('');
@@ -1176,7 +1176,7 @@ test('the sign-up box deploys without an account too, and is there again when th
   await waitForTarget(page);
   await fillSecrets(page);
   await accountBox(page).getByRole('button', { name: 'Deploy without an account' }).click();
-  await expect(accountBox(page)).toContainText("We can't tell whose deploy this was.", { timeout: 15_000 });
+  await expect(accountBox(page)).toContainText("we can't tell this deploy was yours", { timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
 });
 
