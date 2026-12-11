@@ -127,7 +127,7 @@ flow(
     });
     await shoot({
       title: 'Start with two agents, Codex chosen',
-      note: 'They chose Codex. It reads its model from its own settings, so there is no Model select.',
+      note: 'They chose Codex. The Model select follows it.',
       sizes: ['desktop', 'phone'],
       reach: () => pick(page, /^Codex/)
     });
@@ -414,6 +414,29 @@ const analysisStopped = async (page: Page) => {
   await analyzeButton(page).click();
   await page.getByRole('heading', { name: /couldn't finish the analysis/ }).waitFor({ timeout: 15_000 });
 };
+
+flow(
+  'The plan does not include the model',
+  {
+    project: 'saas-starter',
+    account: 'signed-out',
+    agents: ['claude-code'],
+    scan: 'fail',
+    scanError:
+      "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it."
+  },
+  async ({ page, start, shoot }) => {
+    await start();
+    await shoot({
+      title: 'Analysis failed, the model was refused',
+      note: 'They left the model on Opus 5.5 and pressed “Analyze my project”; their Claude plan does not include it.',
+      reach: async () => {
+        await analyzeButton(page).click();
+        await page.getByRole('heading', { name: /couldn't use Opus 5\.5/ }).waitFor({ timeout: 15_000 });
+      }
+    });
+  }
+);
 
 flow(
   'The agent crashed',
