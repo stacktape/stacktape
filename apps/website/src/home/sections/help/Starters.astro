@@ -11,7 +11,7 @@ import { STARTERS } from './help';
  * one by one.
  */
 const [picked, ...others] = STARTERS.projects;
-const summary = `Starter projects: ${STARTERS.projects.join(', ')} and more. ${picked} is picked: ${STARTERS.picked} holds ${STARTERS.files.map(({ name, note }) => (note ? `${name} (${note.toLowerCase()})` : name)).join(', ')}.`;
+const summary = `Starter projects: ${STARTERS.projects.join(', ')} and more. ${picked} is selected: ${STARTERS.picked} holds ${STARTERS.files.map(({ name, note }) => (note ? `${name} (${note.toLowerCase()})` : name)).join(', ')}.`;
 ---
 
 <Card point="a1" title={STARTERS.title} line={STARTERS.line} motion={2000}>

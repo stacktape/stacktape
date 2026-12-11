@@ -65,23 +65,23 @@ export const QUESTIONS: { title: string; list: Question[] } = {
     },
     {
       q: 'Do we need to know AWS?',
-      a: 'No. You only need an AWS account. `npx stacktape init` proposes the setup and explains each choice.'
+      a: "No. `npx stacktape init` reads your repo, proposes an AWS setup with reasons and a monthly cost estimate, and lets you change any part. You don't need an AWS account until you deploy."
     },
     {
       q: 'What can we deploy?',
-      a: 'Containers, Lambda functions, Next.js, Astro, Nuxt, Remix, SvelteKit, Postgres, MySQL, Redis, DynamoDB, queues, cron jobs, storage and CDN. Around 50 resource types are built in, plus any AWS service through CloudFormation or CDK.'
+      a: 'Stacktape supports 52 resource types, including containers, Lambda functions, Next.js, Astro, Nuxt, Remix, SvelteKit, Postgres, MySQL, Redis, DynamoDB, queues, cron jobs, buckets and CDN. Add any other AWS service through CloudFormation or AWS CDK.'
     },
     {
       q: 'How does it compare to Heroku, Render or Vercel?',
-      a: 'Your app runs in your own AWS account at AWS prices, and AWS credits apply. You get push-to-deploy, PR previews and any AWS service.'
+      a: 'Your app runs in your AWS account at AWS prices, so credits apply and any AWS service works. The Console adds Git deploys and previews. Our fee comes on top of your AWS bill.'
     },
     {
       q: 'How does it compare to Terraform, CDK or SST?',
-      a: 'They give you building blocks to maintain. Stacktape proposes your stack from code. The Console adds Git deploys, monitoring, security, incident alerts and cost tracking.'
+      a: 'They give you building blocks to maintain. Stacktape proposes your stack from code in one file and deploys it. The Console adds Git deploys, logs, metrics, error tracking, alerts, security scans and cost tracking.'
     },
     {
       q: 'When is Stacktape the wrong choice?',
-      a: "When you need more than AWS: Stacktape does not deploy to other clouds or your own servers. When a platform team wants to run Kubernetes or its own Terraform. And when one small app on a PaaS is all you need and you don't want an AWS account."
+      a: "Stacktape only deploys to AWS, not other clouds or your own servers. It's not for platform teams that want Kubernetes or Terraform. Stay on a PaaS if you don't want an AWS account."
     },
     {
       q: 'What data leaves our AWS account?',
@@ -91,16 +91,16 @@ export const QUESTIONS: { title: string; list: Question[] } = {
 };
 
 /**
- * The hero's call to action again: the setup wizard's command and the way to sign up on the web. The line and the
- * note are the hero's own words.
+ * The hero's call to action again: the setup wizard's command and the way to sign up on the web. The note is the
+ * hero's own.
  */
 export const CLOSING = {
-  headline: { plain: 'See what Stacktape builds', taped: 'for your app' },
-  line: 'The setup wizard reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.',
-  commandLabel: 'Run in your project',
+  headline: { plain: 'See your AWS setup', taped: 'before you deploy' },
+  line: 'The setup wizard reads your repo and proposes a diagram with an estimated monthly cost. Nothing deploys yet.',
+  commandLabel: 'Open the setup wizard locally',
   note: 'No sign-up or AWS keys required.',
   web: {
-    before: 'Or start on the web',
+    before: 'Or use the Console',
     label: 'Sign up',
     href: getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_closing' })
   }

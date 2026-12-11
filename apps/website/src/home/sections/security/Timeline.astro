@@ -11,7 +11,7 @@ import { TIMELINE } from './security';
  * pass from left to right: the deploy runs on, the checks come one by one, and the alert arrives.
  */
 const { days, deploy, checks, advisory, alert } = TIMELINE;
-const summary = `${deploy.label} of ${deploy.resource} on ${days[0]}, never deployed again. ${TIMELINE.checkLabel}: ${checks.map(({ day, says }) => `${days[day]} ${says}`).join(', ')}. ${advisory.label} ${advisory.does} on ${days[advisory.day]}. ${alert.sender}: ${alert.count} in ${alert.where}.`;
+const summary = `${deploy.label} of ${deploy.resource} on ${days[0]}, not deployed again. ${TIMELINE.checkLabel}: ${checks.map(({ day, says }) => `${days[day]} ${says}`).join(', ')}. ${advisory.label} ${advisory.does} on ${days[advisory.day]}. ${alert.sender}: ${alert.count} in ${alert.where}.`;
 ---
 
 <Card point="p2" title={TIMELINE.title} line={TIMELINE.line} motion={3200}>

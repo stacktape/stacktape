@@ -1,5 +1,5 @@
 /**
- * Every word and sample value of the home page's security section, "Security without a security team".
+ * Every word and sample value of the home page's security section, "Harder to hack without a security team".
  *
  * The sample is the production stage of acme-shop. The texts a product prints are the product's own:
  *
@@ -10,11 +10,11 @@
  * - the key form's fields and choices are the Console's "New organization key" dialog.
  */
 
-export const HEADLINE = { plain: 'Security without a', taped: 'security team' };
+export const HEADLINE = { taped: 'Harder to hack', plain: 'without a security team' };
 
 export const OPENER = {
-  frame: 'Most breaches start small: a public database, a leaked key, an outdated package.',
-  claim: 'Stacktape checks your cloud and your code on every deploy.'
+  frame: "Breaches happen every week, and small teams don't have anyone doing security work.",
+  claim: 'Stacktape scans your stacks and packages on every deploy, then re-scans packages nightly.'
 };
 
 const PROJECT = 'acme-shop';
@@ -32,18 +32,18 @@ const SHOWN_GUARDRAILS = [GUARDRAIL, 'Region restriction', 'Protect databases fr
  */
 export const GUARDRAILS = {
   title: 'Guardrails block unsafe deploys',
-  line: `${GUARDRAIL_COUNT} organization rules stop a public database or an unapproved region before anything changes in AWS.`,
+  line: `${GUARDRAIL_COUNT} opt-in guardrails stop public databases or unapproved regions before anything changes in AWS.`,
   guardrail: GUARDRAIL,
   rules: {
     label: 'Guardrails',
     scope: 'Whole organization',
     names: SHOWN_GUARDRAILS,
-    more: `${GUARDRAIL_COUNT - SHOWN_GUARDRAILS.length} more rules`
+    more: `${GUARDRAIL_COUNT - SHOWN_GUARDRAILS.length} more guardrails`
   },
   terminal: {
     command: 'stacktape deploy',
     flags: `--stage ${STAGE}`,
-    error: 'Guardrail Error',
+    error: 'GUARDRAIL Error',
     before: 'Blocked by the organization guardrail',
     /** What the CLI names is between backticks. */
     message: 'Database `mainDb` uses accessibility mode `internet`.',
@@ -57,18 +57,18 @@ export const GUARDRAILS = {
  * how far into its day the advisory is published.
  */
 export const TIMELINE = {
-  title: 'New CVEs in old deploys',
-  line: 'Every deploy saves its package list. Stacktape re-checks it against OSV.dev every night.',
+  title: 'Catch vulnerabilities without redeploying',
+  line: "Stacktape saves each deploy's package list and scans it against OSV.dev every night.",
   days: ['Mon', 'Tue', 'Wed', 'Thu'],
   deploy: { label: 'Deploy', resource: 'api' },
-  checkLabel: 'Nightly check',
+  checkLabel: 'Nightly scan',
   checks: [
     { day: 1, found: false, says: 'clean' },
     { day: 2, found: false, says: 'clean' },
     { day: 3, found: true, says: 'found' }
   ],
-  advisory: { day: 2, at: 0.3, label: 'New CVE', does: 'published' },
-  alert: { sender: 'Stacktape', count: '1 critical new vulnerability', where: `${PROJECT} / ${STAGE}` }
+  advisory: { day: 2, at: 0.3, label: 'New advisory', does: 'published' },
+  alert: { sender: 'Stacktape', count: 'New vulnerability: 1 critical', where: `${PROJECT} / ${STAGE}` }
 } as const;
 
 /**
@@ -76,7 +76,7 @@ export const TIMELINE = {
  * value is covered because it never leaves the repository. The second is a bucket anyone on the internet can read.
  */
 export const FINDINGS = {
-  title: 'Catch leaked secrets and exposure',
+  title: 'Flag plain-text secrets and exposure',
   line: 'Every deploy runs 11 checks, flags plain-text secrets and lists what the internet can reach.',
   secret: {
     severity: 'Critical',
@@ -100,14 +100,14 @@ export const FINDINGS = {
  * them, the Console keeps a record, and it acts in the account through one IAM role.
  */
 export const TRUST = {
-  title: 'Inspectable AWS role, scoped team',
-  line: 'Delete one CloudFormation stack to revoke access. Require two-factor sign-in. SSO is on Flexible.',
+  title: 'Revoke AWS access any time',
+  line: "Delete one CloudFormation stack to remove Stacktape's IAM role while your stacks keep running.",
   member: { name: 'Alice', role: 'Developer', fact: 'Chosen projects only' },
-  console: { name: 'Stacktape Console', fact: 'Audit log, 400 days' },
+  console: { name: 'Stacktape Console', fact: '400-day audit log' },
   step: 'assumes',
   account: {
     label: 'Your AWS account',
-    role: { name: 'IAM role', note: 'One role, created by a stack you can read' },
+    role: { name: 'IAM role', note: 'Created by a stack you can read and delete' },
     kept: { name: 'Secrets Manager', fact: 'Secrets stay here' }
   }
 } as const;
@@ -119,8 +119,8 @@ export const TRUST = {
  * defaults.
  */
 export const LOCKS = {
-  title: 'Deletion locks on production',
-  line: 'Lock production stacks and databases in AWS. Even the AWS console refuses to delete them.',
+  title: 'Lock production against deletion',
+  line: 'Enable locks in config so AWS refuses deletes from coding agents and the AWS console.',
   where: 'AWS console',
   ask: { before: 'Delete', stack: STACK, after: '?' },
   actions: { cancel: 'Cancel', confirm: 'Delete stack' },
@@ -136,8 +136,8 @@ export const LOCKS = {
  * project and one AWS account, which ends after one of the form's four periods.
  */
 export const KEYS = {
-  title: 'Scoped, expiring keys for CI',
-  line: 'Limit an organization key to chosen projects and AWS accounts, and give it an expiry.',
+  title: 'Scoped API keys that expire',
+  line: 'Limit API keys to chosen projects and AWS accounts, and revoke one if it leaks.',
   form: 'New organization key',
   fields: [
     { label: 'Name', value: 'github-actions', kind: 'text' },

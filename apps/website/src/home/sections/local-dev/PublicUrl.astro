@@ -11,7 +11,7 @@ import { PUBLIC_URL } from './local-dev';
  * While the card plays, a request leaves the address, travels down the line and is answered on the laptop.
  */
 const { url, target, request } = PUBLIC_URL;
-const summary = `${PUBLIC_URL.sender}, ${PUBLIC_URL.what.toLowerCase()}: ${url.scheme}${url.host}. ${PUBLIC_URL.fixed}. Its requests reach ${target.name} at ${target.address} on your laptop: ${request.line}, ${request.status}.`;
+const summary = `${PUBLIC_URL.sender}, ${PUBLIC_URL.what.toLowerCase()}: ${url.scheme}${url.host}. ${PUBLIC_URL.fixed}. Requests reach ${target.name} at ${target.address} on your machine: ${request.line}, ${request.status}.`;
 ---
 
 <Card point="p4" title={PUBLIC_URL.title} line={PUBLIC_URL.line} motion={2400}>

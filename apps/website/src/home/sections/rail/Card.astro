@@ -38,6 +38,6 @@ const { point, title, line, wide = false, motion, fade = 'none' } = Astro.props;
   <div class="rail-card__stage" data-fade={fade}><slot /></div>
   <div class="rail-card__words">
     <h3 class="rail-card__title">{title}</h3>
-    <p class="rail-card__line">{codeParts(line).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
+    <p class="rail-card__line">{codeParts(line).map(({ part, code }) => (code ? <code>{part.split(' ').map((word, at) => <>{at > 0 && ' '}<span>{word}</span></>)}</code> : part))}</p>
   </div>
 </article>

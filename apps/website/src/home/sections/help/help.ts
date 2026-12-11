@@ -10,8 +10,8 @@
 export const HEADLINE = { plain: 'Support that answers', taped: 'in minutes' };
 
 export const OPENER = {
-  frame: 'Skip the ticket queue and the support bot.',
-  claim: 'Ask in a shared Slack channel. The engineers who built Stacktape answer in 12 minutes on average.'
+  frame: "When something breaks on AWS, a ticket queue and a support bot don't help.",
+  claim: 'Ask in a shared Slack channel. The engineers who build Stacktape reply in 12 minutes on average.'
 };
 
 /** The plans the shared channel and the request priority come with, said on the bar of each of the two pictures. */
@@ -26,7 +26,7 @@ const CHANNEL = 'acme-stacktape';
  */
 export const THREAD = {
   title: 'Engineers in your Slack',
-  line: 'Ask AWS networking, sizing or deploy questions in a channel shared with your team.',
+  line: 'Ask about AWS networking, sizing, or deploy issues in a Slack channel shared with your team.',
   workspace: 'Acme',
   channels: ['general', 'deploys', 'aws-costs', 'incidents', CHANNEL],
   channel: CHANNEL,
@@ -38,7 +38,7 @@ export const THREAD = {
     initial: 'A',
     role: 'Stacktape engineer',
     time: '09:23',
-    text: 'Two retries of the failed `sync-orders` job reached `jobQueue`. With `whenIdle`, a queue message wakes the stage. If retries can wait until the morning, remove it:',
+    text: 'Failed `sync-orders` retries hit `jobQueue` twice. With `whenIdle` enabled, queue messages wake the stage. If those retries can wait until morning, remove it:',
     diff: [{ text: 'sleep:' }, { sign: '-', text: '  whenIdle: true' }]
   }
 } as const;
@@ -50,7 +50,7 @@ export const THREAD = {
  */
 export const REQUESTS = {
   title: 'Your feature requests come first',
-  line: 'Need an AWS option not supported yet? Customer requests go to the front of the roadmap.',
+  line: 'We put customer requests for missing AWS options at the front of the roadmap.',
   label: 'Roadmap',
   plans: PLANS,
   request: { title: 'Node.js 26 for functions', from: `Asked in #${CHANNEL}`, state: 'Shipped' },
@@ -63,8 +63,8 @@ export const REQUESTS = {
  * wrong on it, a hint with the fix, and the lines of the file around it. `frame` is those lines, the wrong one marked.
  */
 export const ERRORS = {
-  title: 'Errors that print the fix',
-  line: 'Errors say what failed and where, with a hint on how to fix it.',
+  title: 'Errors that point to the fix',
+  line: 'The CLI prints the file, resource, and line, with a hint when it knows the fix.',
   command: 'stacktape deploy',
   label: 'Config Validation Error',
   file: 'stacktape.yml',
@@ -85,7 +85,7 @@ export const ERRORS = {
  */
 export const STARTERS = {
   title: '60+ working starter projects',
-  line: 'Complete apps with code and config. Start from one with `stacktape init --starter-id`.',
+  line: 'Run `stacktape init --starter-id <id>` to set up a complete app with its Stacktape config.',
   picked: 'nextjs-serverless',
   projects: ['Next.js', 'Hono API', 'FastAPI + Postgres', 'SvelteKit', 'Django + Postgres'],
   files: [
