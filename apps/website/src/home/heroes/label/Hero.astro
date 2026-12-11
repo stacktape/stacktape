@@ -114,7 +114,6 @@ import { WayTabs } from './WayTabs';
 </section>
 
 <script>
-  import './get-started';
   import { trackCopiedCode } from '../../../analytics';
   import { AGENT_SETUP_PROMPT } from './agent-prompt';
 
@@ -161,7 +160,7 @@ import { WayTabs } from './WayTabs';
     font-family: var(--lb-font);
   }
 
-  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Get started". */
+  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Sign up". */
   .lb__frame {
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--lb-gutter));
@@ -297,8 +296,7 @@ import { WayTabs } from './WayTabs';
   }
 
   /*
-   * The start card: a dark panel a step above the page, lit along its upper edge. It is the header's "Get started"
-   * target.
+   * The start card: a dark panel a step above the page, lit along its upper edge.
    */
   .lb__card {
     --lb-pad: clamp(1.5rem, 2.5cqi, 2.25rem);
