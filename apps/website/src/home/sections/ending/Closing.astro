@@ -1,9 +1,8 @@
 ---
 import { ctaPlacement } from '@stacktape/analytics/marketing';
 import { CommandBox } from '../../../brand/CommandBox';
-import CommandField from '../../../brand/CommandField.astro';
-import { COMMANDS } from '../../../brand/install-commands';
 import '../../start-command.css';
+import PhoneStart from '../../heroes/label/PhoneStart.astro';
 import Label from '../infrastructure/Label.astro';
 import { CLOSING } from './ending';
 
@@ -11,9 +10,10 @@ import { CLOSING } from './ending';
  * The hero's call to action again, in the hero's arrangement: words on the left, the command on a dark card on the
  * right, its right edge under the hero card's. The headline carries the ending's one piece of teal tape, and the teal
  * Copy button is the one bright control. Signing up on the web is a grey button under the words, apart from the card,
- * whose last line says that the command needs no sign-up.
+ * whose last line says that the command needs no sign-up. A phone cannot run the command: its card holds only "Sign
+ * up".
  */
-const { headline, line, commandLabel, note, web } = CLOSING;
+const { headline, line, commandLabel, note, web, phone } = CLOSING;
 ---
 
 <section class="end__part end-cl home-command" {...ctaPlacement('home_closing')} id="closing" aria-labelledby="end-cl-title">
@@ -24,25 +24,24 @@ const { headline, line, commandLabel, note, web } = CLOSING;
           {headline.plain}
           <Label tone="teal" tilt={-1.4} class="end-cl__claim">{headline.taped}</Label>
         </h2>
-        <p class="end-cl__line">{line}</p>
+        <p class="end-cl__line">
+          <span class="end-wide">{line}</span>
+          <span class="end-phone">{phone.line}</span>
+        </p>
       </div>
       <div class="end-cl__card">
-        <div class="end-cl__command">
-          <div class="end-wide">
-            <CommandBox client:media="(width > 40rem)" label={commandLabel} preselect={false} />
-          </div>
-          <div class="end-phone">
-            <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
-          </div>
+        <PhoneStart class="end-phone" note={phone.note} placement="home_closing" />
+        <div class="end-cl__command end-wide">
+          <CommandBox client:media="(width > 40rem)" label={commandLabel} preselect={false} />
         </div>
-        <p class="end-cl__note">
+        <p class="end-cl__note end-wide">
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
             <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"></path>
           </svg>
           {note}
         </p>
       </div>
-      <p class="end-cl__web">
+      <p class="end-cl__web end-wide">
         <span>{web.before}</span>
         <a href={web.href}>{web.label}</a>
       </p>
@@ -190,14 +189,12 @@ const { headline, line, commandLabel, note, web } = CLOSING;
     }
   }
 
-  /* A phone: the short command with Copy, and the two lines of the foot one under the other. */
+  /* A phone: the card holds only "Sign up". */
   @media (max-width: 40rem) {
     .end-cl__card {
-      --end-pad: 1rem;
-      --end-control: 2.75rem;
-    }
-
-    .end-cl__card {
+      --phone-start-pad: 1.125rem;
+      --phone-start-line: var(--end-line);
+      --phone-start-soft: var(--end-soft);
       margin-block-start: 1.5rem;
     }
   }
