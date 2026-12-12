@@ -103,5 +103,10 @@ export const CLOSING = {
     before: 'Or use the Console',
     label: 'Sign up',
     href: getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_closing' })
+  },
+  /** A phone cannot run the command, so there the closing offers only "Sign up". */
+  phone: {
+    line: 'Sign up to get a coding agent prompt, or use the setup wizard on your machine. Nothing deploys until you approve.',
+    note: 'The Free plan needs no credit card.'
   }
 } as const;
