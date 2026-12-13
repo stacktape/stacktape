@@ -482,13 +482,13 @@ flow('failing', { ...NEW_CUSTOMER, deploy: 'fail' }, async (context) => {
     viewportOnly: true,
     reach: async () => {
       await page.getByRole('button', { name: /^Edit stacktape\.yml/ }).click();
-      await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
+      await page.getByRole('button', { name: 'Save and continue' }).waitFor();
       await page.waitForTimeout(1200);
     }
   });
   await shoot({
     title: 'Deploy step after a failed deploy',
-    note: 'After the failed deploy they looked at the file and pressed Continue to deploy.',
+    note: 'After the failed deploy they looked at the file and pressed Save and continue.',
     reach: async () => {
       await continueToDeploy(page);
       await targetChecked(page);

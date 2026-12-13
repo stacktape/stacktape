@@ -331,6 +331,21 @@ const getEngineVersionForDb = ({
   return versionJson.rds[engineType]?.[0];
 };
 
+/**
+ * Until version 17 `log_connections` is on or off. Version 18 takes the stages of a connection to log instead, refuses
+ * `0` and `1`, and logs none when the parameter is left out.
+ */
+const getLogConnectionsParameter = ({
+  resource
+}: {
+  resource: StpRelationalDatabase;
+}): { log_connections?: string } => {
+  const configured = (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_connections;
+  if (!resource.engine.properties?.version?.startsWith('18')) return { log_connections: configured ? '1' : '0' };
+  // RDS databases on version 18 have always been deployed with connection logging on unless the config says otherwise.
+  return (configured ?? resource.engine.type === 'postgres') ? { log_connections: 'all' } : {};
+};
+
 const getLoggingParameters = ({
   resource,
   addAuroraClusterParams
@@ -343,14 +358,8 @@ const getLoggingParameters = ({
   // normalizing engine type means that serverless is removed from aurora serverless engines
   const normalizedEngineType = normalizeEngineType(resource.engine.type);
   if (normalizedEngineType === 'aurora-postgresql' || normalizedEngineType === 'postgres') {
-    const useNewLogging = resource.engine.type === 'postgres' && resource.engine.properties?.version?.startsWith('18');
     return {
-      // @todo Postgres 18 requires different value for log_connections parameter, not 1 and 0, but anything from: receipt, authentication, authorization, setup_durations, all
-      log_connections: useNewLogging
-        ? ((resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_connections ?? 'all')
-        : (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_connections
-          ? '1'
-          : '0',
+      ...getLogConnectionsParameter({ resource }),
       log_disconnections: (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_disconnections
         ? '1'
         : '0',

@@ -10,7 +10,7 @@ import { REQUESTS } from './help';
  * moves to its front, and ships.
  */
 const { request, planned } = REQUESTS;
-const summary = `${REQUESTS.label} (${REQUESTS.plans} plans). First: ${request.title}, ${request.from.toLowerCase()}, ${request.state.toLowerCase()}. Then ${planned.length} pieces of planned work.`;
+const summary = `${REQUESTS.label} (${REQUESTS.plans} plans). First: ${request.title}, ${request.from.toLowerCase()}, ${request.state.toLowerCase()}. Then ${planned.length} planned items.`;
 ---
 
 <Card point="p2" title={REQUESTS.title} line={REQUESTS.line} motion={2800} fade="bottom">

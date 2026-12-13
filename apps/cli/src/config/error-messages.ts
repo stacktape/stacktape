@@ -660,7 +660,7 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
       new Date(Date.UTC(year, monthIndex, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
     return {
       type: 'FREE_PLAN_LIMIT',
-      message: `Deploys are paused. This organization is on the Free plan, and the AWS costs Stacktape manages for it are ${bold(usd(freePlanLimit.monthToDateCostsUsd))} in ${monthName(month - 1)} ${year} (UTC), above the plan's limit of $${freePlanLimit.limitUsd} a month.`,
+      message: `Deploys are paused. This organization is on the Free plan, and its managed AWS spend is ${bold(usd(freePlanLimit.monthToDateCostsUsd))} in ${monthName(month - 1)} ${year} (UTC), above the plan's limit of $${freePlanLimit.limitUsd} a month.`,
       hint: [
         `To deploy again right away, an Owner or Admin of the organization can upgrade to the Flexible plan: ${colorize('cyan', plainFallbackLink(freePlanLimit.upgradeUrl))}`,
         'Your running infrastructure is not affected. Deleting and rolling back stages still work.',

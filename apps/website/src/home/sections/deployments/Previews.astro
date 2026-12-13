@@ -8,12 +8,12 @@ import { PREVIEWS } from './deployments';
  * joins the events, as in a pull request, and only that comment carries the sender's picture.
  *
  * The hours the preview was awake are the picture's teal, on a track of its whole life, as in the costs section's
- * week. The amount is the brightest thing. It is the Console's projection, and the comment calls it one.
+ * week. The amount is the brightest thing. It is the Console's projection, and the comment calls it an estimate.
  *
  * While the card plays, the conversation happens: the events arrive in order and the awake hours fill in.
  */
 const { pullRequest, author, stage, deployed, slept, merged, receipt } = PREVIEWS;
-const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${author} ${deployed.does} ${stage}, at ${deployed.url}. ${slept.says}. ${merged.who} ${merged.does}. ${author} comments: ${receipt.label} (${receipt.kind}), ${receipt.amount}.`;
+const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${author} ${deployed.does} ${stage}, at ${deployed.url}. ${slept.says}. ${merged.who} ${merged.does}. ${author} comments: ${receipt.label}, ${receipt.amount}.`;
 ---
 
 <Card point="p3" title={PREVIEWS.title} line={PREVIEWS.line} motion={3000}>
@@ -67,7 +67,7 @@ const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}
       <li class="pv__event pv__event--receipt" style="--pv-at: 3">
         <img class="pv__node" src="/brand/logo-icon.svg" alt="" width="20" height="20" loading="lazy" />
         <p class="pv__receipt rail-sheet">
-          <span>{receipt.label} <small>({receipt.kind})</small></span>
+          <span>{receipt.label}</span>
           <b>{receipt.amount}</b>
         </p>
       </li>
@@ -205,11 +205,6 @@ const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}
 
   .pv__event .pv__receipt span {
     color: var(--home-soft);
-  }
-
-  .pv__receipt small {
-    color: var(--home-quiet);
-    font-size: 1em;
   }
 
   .pv__event .pv__receipt b {

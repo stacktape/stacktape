@@ -6,12 +6,12 @@ import Tape from '../brand/Tape.astro';
 import PlainPage from '../components/PlainPage.astro';
 ---
 
-<PlainPage noindex title="Page not found" description="This page does not exist.">
+<PlainPage noindex title="Page not found" description="This page doesn't exist.">
   <Tape slot="eyebrow" tone="gray">404</Tape>
   <div slot="intro" class="recovery" {...ctaPlacement('not_found')}>
-    <ButtonLink href="/" variant="primary" className="brand-button">Back to the homepage</ButtonLink>
+    <ButtonLink href="/" variant="primary" className="brand-button">Go to the home page</ButtonLink>
     <span>
-      or go to the <a href="https://docs.stacktape.com">Docs</a> or the <a href={getConsoleUrl({ source: 'website', placement: 'not_found' })}>Console</a>
+      or open the <a href="https://docs.stacktape.com">docs</a> or the <a href={getConsoleUrl({ source: 'website', placement: 'not_found' })}>Console</a>
     </span>
   </div>
 </PlainPage>

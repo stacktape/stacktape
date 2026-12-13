@@ -30,6 +30,7 @@ export function Section({
   summary,
   aside,
   className,
+  missing,
   isOpen,
   onToggle,
   children
@@ -44,6 +45,8 @@ export function Section({
   /** A control at the right of the title, in a part that has no "Change". */
   aside?: ReactNode;
   className?: string;
+  /** What is missing, beside the title of an open part. */
+  missing?: string | undefined;
   isOpen: boolean;
   /** Absent: the part cannot be closed or opened from here. */
   onToggle?: (() => void) | undefined;
@@ -56,7 +59,10 @@ export function Section({
     >
       <div className="w-check-head">
         <StatusIcon status={ICON[state]} />
-        <h2 className="w-check-title">{title}</h2>
+        <h2 className="w-check-title">
+          {title}
+          {isOpen && missing !== undefined && <span className="w-check-missing">{missing}</span>}
+        </h2>
         {onToggle === undefined ? (
           aside !== undefined && aside !== false && <span className="w-check-aside">{aside}</span>
         ) : (

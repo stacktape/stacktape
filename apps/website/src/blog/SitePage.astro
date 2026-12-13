@@ -12,7 +12,7 @@ import '../home/sections/section.css';
 import BaseLayout from '../layouts/BaseLayout.astro';
 
 type Props = {
-  /** The page's name: "— Stacktape" is added. */
+  /** The page's name: " | Stacktape" is added. */
   title: string;
   description: string;
   noindex?: boolean;
@@ -24,7 +24,7 @@ type Props = {
 const { title, description, noindex = false, image, imageAlt } = Astro.props;
 ---
 
-<BaseLayout title={`${title} — Stacktape`} {description} {noindex} htmlClass="brand site-page">
+<BaseLayout title={`${title} | Stacktape`} {description} {noindex} htmlClass="brand site-page">
   <BrandHead slot="head" {image} {imageAlt} />
   <slot name="head" slot="head" />
   <SiteHeader />

@@ -149,7 +149,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
         className="brand-tabs brand-command__tabs"
         onValueChange={switchTo}
         size="small"
-        // The operating systems form an unnamed group after a divider: their installers need no Node.js.
+        // The operating systems form an unnamed group after a divider: their installers need no Node.js or uv.
         tabs={COMMANDS.map((tab) => ({
           value: tab.id,
           label: tab.label,
@@ -168,7 +168,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
       >
         <CommandWords command={command} powershell={entry.id === 'windows'} />
         <Button
-          aria-label={`Copy: ${command}`}
+          aria-label={`Copy ${command}`}
           className="brand-button brand-command__copy"
           icon={
             <span className="brand-command__icon" data-copy-state={state}>

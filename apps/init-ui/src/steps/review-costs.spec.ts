@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../session';
 import {
+  billOrder,
   breakdownAmounts,
   costLineLabel,
   costLinesOf,
@@ -14,6 +15,7 @@ import {
   requestCount,
   resourcePrice,
   secretNamesIn,
+  secretsDetail,
   trafficExamples,
   usageRate
 } from './review-costs';
@@ -186,6 +188,12 @@ describe('the estimate every screen states', () => {
     expect(shared.unpriced).toEqual([]);
   });
 
+  it('says which of the secrets nobody is asked for', () => {
+    expect(secretsDetail({ count: 2, generated: 0 })).toBe('AWS Secrets Manager');
+    expect(secretsDetail({ count: 3, generated: 1 })).toBe('Includes database password');
+    expect(secretsDetail({ count: 1, generated: 1 })).toBe('Database password');
+  });
+
   it('counts every stored secret once, at what Secrets Manager charges', () => {
     const yaml = [
       "STRIPE: $Secret('stripe_key')",
@@ -196,7 +204,7 @@ describe('the estimate every screen states', () => {
     expect(secretNamesIn(yaml)).toEqual(['stripe_key', 'smtp.password']);
     expect(secretNamesIn(undefined)).toEqual([]);
     const estimate = estimateOf(state({}, yaml))!;
-    expect(estimate.secrets).toEqual({ count: 2, monthly: 0.8, text: '$0.80/mo' });
+    expect(estimate.secrets).toEqual({ count: 2, generated: 0, monthly: 0.8, text: '$0.80/mo' });
     expect(estimate.total).toBeCloseTo(33.8, 5);
     expect(estimate.totalText).toBe('$34');
     // From a dollar up the secrets' row is in whole dollars, and the total is the rows as they are shown: $33 + $2.
@@ -260,5 +268,64 @@ describe('what a resource is, for people who know AWS', () => {
         { id: 'minInstances', control: 'choice', value: 2, options: [] }
       ])
     ).toBe('0.5 vCPU · 1 GB · ×2');
+  });
+});
+
+const costs = (amounts: Record<string, number>) => (name: string) => amounts[name];
+
+describe('billOrder', () => {
+  it('lists the dearest first, and what has no price last', () => {
+    expect(billOrder(['app', 'custom', 'cache', 'database'], costs({ app: 0, cache: 10, database: 31 }), [])).toEqual({
+      order: ['database', 'cache', 'app', 'custom'],
+      priced: ['database', 'cache', 'app']
+    });
+  });
+
+  it('keeps every line where it is when a price changes', () => {
+    const { order } = billOrder(['app', 'cache', 'database'], costs({ app: 0, cache: 200, database: 31 }), [
+      'database',
+      'cache',
+      'app'
+    ]);
+    expect(order).toEqual(['database', 'cache', 'app']);
+  });
+
+  it('puts a new resource before the first that costs less, and drops one that is gone', () => {
+    const { order } = billOrder(['app', 'bastion', 'database'], costs({ app: 0, bastion: 13, database: 31 }), [
+      'database',
+      'cache',
+      'app'
+    ]);
+    expect(order).toEqual(['database', 'bastion', 'app']);
+  });
+
+  it('orders by price once there are prices', () => {
+    const before = billOrder(['app', 'database'], costs({}), []);
+    expect(before.order).toEqual(['app', 'database']);
+    expect(billOrder(['app', 'database'], costs({ app: 0, database: 31 }), before.priced).order).toEqual([
+      'database',
+      'app'
+    ]);
+  });
+});
+
+describe('the price of a stage that sleeps', () => {
+  const stateWith = (sleep: Price['sleep']) =>
+    ({
+      composition: {
+        configText: { yaml: "value: $Secret('stripe.key')" },
+        resources: { mainDatabase: {}, app: {} },
+        price: { ...price, resourceFlat: { mainDatabase: 32.5, app: 21.57 }, ...(sleep === undefined ? {} : { sleep }) }
+      }
+    }) as unknown as WizardState;
+
+  it('is the rows with what stops taken off, beside the awake total it does not change', () => {
+    const asleep = estimateOf(
+      stateWith({ resourceFlat: { mainDatabase: 6.55, app: 0 }, savesMonthly: 47, databases: 1 })
+    )!;
+    const awake = estimateOf(stateWith(undefined))!;
+    expect(awake.asleepText).toBeUndefined();
+    // $33 + $22 + $0.40 awake; $7 + $0.40 asleep.
+    expect([awake.totalText, asleep.totalText, asleep.asleepText]).toEqual(['$55', '$55', '$7']);
   });
 });

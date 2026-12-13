@@ -16,9 +16,12 @@
  */
 
 import type { StacktapeConfig } from '@stacktape/config';
+import { SLEEP_WHEN_UNUSED, stageSleepChoiceIn } from '@stacktape/config-inference/compose/stage-sleep';
+import { planSleepOfConfig, stoppedMonthlyUsdOf, stoppingKeysOf } from '@stacktape/cost/sleep-plan';
 import type { PriceSummary } from '@stacktape/pricing/summary';
 import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from '@domain-services/stacktape-features/names';
 import { parseYaml } from '@utils/yaml';
 
 /**
@@ -55,6 +58,20 @@ export type PriceEstimate = {
    * the whole stack's, keyed by resource, setting and the option's value as text.
    */
   settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
+  /**
+   * The configuration as a stage that sleeps when unused, whether or not it does. Absent when a visit could not wake
+   * it, or when it has another `sleep` of its own.
+   */
+  sleep?: StageSleepPrice;
+};
+
+export type StageSleepPrice = {
+  /** Each resource's fixed monthly amount if the stage slept all month: what keeps billing. */
+  resourceFlat: Record<string, number>;
+  /** What that month costs less than one the stage is awake for. */
+  savesMonthly: number;
+  /** How many databases stop with the containers. */
+  databases: number;
 };
 
 /** One product of a resource's price: "RDS-instance-db.t4g.micro-postgres" at $11.68 a month. */
@@ -178,6 +195,9 @@ export const estimateMonthlyCost = async (
           ]
     );
   }
+  const sleep = REGIONS_WITHOUT_DURABLE_FUNCTIONS.includes(region)
+    ? undefined
+    : stageSleepPrice({ config: parseYaml(configYaml), estimate: products, resourceFlat });
   return {
     monthly: monthlyCostLabel(summary),
     byResource: resourceCostLabels(summary),
@@ -186,7 +206,40 @@ export const estimateMonthlyCost = async (
     ...(Object.keys(resourceUpTo).length ? { resourceUpTo } : {}),
     lines,
     flatMonthly: summary.fixed.monthlyUsd,
-    ...(unpricedFixed.length ? { unpricedFixed } : {})
+    ...(unpricedFixed.length ? { unpricedFixed } : {}),
+    ...(sleep === undefined ? {} : { sleep })
+  };
+};
+
+/**
+ * What the configuration would cost asleep, with the plan and the prices a deploy uses. Containers, databases and the
+ * rest stop together, so it is one price for the whole stage. A visit wakes only a web service the sleep stopped: a
+ * request to a function never reaches the waker, and what that function connects to keeps running.
+ */
+const stageSleepPrice = ({
+  config,
+  estimate,
+  resourceFlat
+}: {
+  config: StacktapeConfig;
+  estimate: ConfigPriceEstimate['estimate'];
+  resourceFlat: Record<string, number>;
+}): StageSleepPrice | undefined => {
+  if (stageSleepChoiceIn(config) === undefined) return undefined;
+  const plan = planSleepOfConfig({ ...config, stackConfig: { ...config.stackConfig, sleep: SLEEP_WHEN_UNUSED } });
+  if (plan === undefined || !plan.services.some((name) => config.resources[name]?.type === 'web-service')) {
+    return undefined;
+  }
+  const stopping = stoppingKeysOf(plan);
+  return {
+    resourceFlat: Object.fromEntries(
+      Object.entries(resourceFlat).map(([name, monthly]) => [
+        name,
+        stopping.has(name) ? Math.max(0, monthly - stoppedMonthlyUsdOf({ estimate, stopping: [name] })) : monthly
+      ])
+    ),
+    savesMonthly: stoppedMonthlyUsdOf({ estimate, stopping }),
+    databases: plan.databases.length
   };
 };
 

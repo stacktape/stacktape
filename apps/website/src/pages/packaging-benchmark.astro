@@ -13,29 +13,29 @@ import { codeParts } from '../home/code-text';
 /** How the numbers were taken: the rule every configuration follows, then the three measurements of every chart. */
 const HOW = [
   {
-    title: 'Nothing tuned',
-    line: "Each application is written for each tool the way that tool's users write it: its documented defaults and bundler, and the plugin its users use where one is needed."
+    title: 'Documented defaults',
+    line: "Each app follows the tool's documented defaults and normal usage. Stacktape's Puppeteer app needed one extra setting so the packaged function doesn't fail."
   },
   {
     title: 'Cold package',
-    line: "The tool's build output and caches in the project are deleted before each run."
+    line: "Each run deletes the tool's build output and project caches before packaging."
   },
   {
     title: 'After a one-line change',
-    line: "One line of a handler is changed before each run, with the tool's caches in place."
+    line: "One line of code changes before each run, and the tool's caches stay in place."
   },
   {
     title: 'First-deploy upload',
-    line: 'The packages a first deployment uploads, zipped the same way for every tool.'
+    line: 'The size covers everything a first deploy uploads, zipped the same way for every tool.'
   }
 ];
 
 /** What the charts do not say. */
 const LEFT_OUT = [
-  { title: 'SST is not compared here', line: METHOD.sstCaveat },
+  { title: "Why SST isn't included", line: METHOD.sstCaveat },
   {
     title: 'Nothing is deployed',
-    line: 'The benchmark does not measure cold starts, run time or deployment time, and it does not deploy the packages, so it says nothing about whether each one works in Lambda.'
+    line: "This benchmark measures packaging time and upload size only. It doesn't deploy to AWS, so it doesn't verify the packages run in Lambda or test deploy time, cold starts, or run time."
   }
 ];
 ---
@@ -43,15 +43,15 @@ const LEFT_OUT = [
 <SitePage
   noindex
   title="Packaging benchmark"
-  description="How long Stacktape, AWS CDK and Serverless Framework take to package eight real applications for AWS Lambda, and how much a first deployment uploads."
+  description="Packaging times and upload sizes for Stacktape, AWS CDK, and Serverless Framework across eight starter AWS Lambda apps."
 >
   <div class="bpk site-frame">
     <PageHead
       centred
       taped="Packaging"
       after="benchmark"
-      frame={`Stacktape, AWS CDK and Serverless Framework packaged eight of Stacktape's starter applications for AWS Lambda on ${METHOD.measuredOn}.`}
-      claim="How long each took, and how much a first deployment uploads."
+      frame={`On ${METHOD.measuredOn}, Stacktape compared itself with AWS CDK (7 results) and Serverless Framework (6) on eight of its starter apps.`}
+      claim="The charts measure packaging time and first-deploy upload size."
     >
       <div class="bpk-method">
         <dl>
@@ -68,8 +68,8 @@ const LEFT_OUT = [
           }
         </dl>
         <p class="bpk-method__source">
-          The configurations, every sample and the commands to run it again are in the{' '}
-          <a class="page-link" href={METHOD.source}>packaging-benchmark repository</a>, which Stacktape maintains.
+          Stacktape maintains the{' '}
+          <a class="page-link" href={METHOD.source}>packaging-benchmark repository</a>. It has every config, sample app, and command to run the tests yourself.
         </p>
       </div>
     </PageHead>
@@ -100,13 +100,13 @@ const LEFT_OUT = [
       }
       <Result
         title="Containers"
-        line="The Express API as a long-running service, built four ways. One sample per cell. The dependency change moves `express` from 5.2.1 to 5.2.0. A push is what a registry that already holds the previous image receives."
+        line="This test builds the Express API as a container four ways, with one run each. Dependency rebuilds change `express` from 5.2.1 to 5.2.0, and pushed size is what a registry holding the previous image receives."
         columns={2}
       >
         {CONTAINER_CHARTS.map((chart) => <Chart {chart} stacked />)}
       </Result>
       <Result
-        title="Appendix: an API growing one function per route"
+        title="Scaling from 1 to 50 functions"
         line={GROWTH.description}
         columns={GROWTH.charts.length}
       >
@@ -115,7 +115,7 @@ const LEFT_OUT = [
     </div>
 
     <section class="bpk-points bpk-out" aria-labelledby="bpk-out-title">
-      <h2 id="bpk-out-title" class="bpk__label">What is not in these results</h2>
+      <h2 id="bpk-out-title" class="bpk__label">What's not in these results</h2>
       <ul>
         {
           LEFT_OUT.map(({ title, line }) => (

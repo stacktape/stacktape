@@ -115,6 +115,13 @@ const summary = `The Slack channel ${THREAD.channel}, shared with Stacktape (${T
     font-weight: 600;
   }
 
+  /* Where the bar has no room for the plans beside the channel's name, they stand under it. */
+  .th .rail-sheet__bar {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 0.3125rem;
+  }
+
   /* A message: the sender's initial, then the name and time over what was said. */
   .th__message {
     display: grid;
@@ -269,13 +276,6 @@ const summary = `The Slack channel ${THREAD.channel}, shared with Stacktape (${T
 
     .th__message {
       padding-inline: 0.75rem;
-    }
-  }
-
-  /* A phone: the channel's name alone on its bar. The plans stand on the roadmap's bar, in the next card. */
-  @container rail-stage (max-width: 19rem) {
-    .th__plans {
-      display: none;
     }
   }
 

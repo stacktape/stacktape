@@ -11,9 +11,9 @@ import { REBUILD } from './local-dev';
  */
 const { watch, reset } = REBUILD;
 const count = (rows: number) => rows.toLocaleString('en-US');
-const summary = `${watch.command}, ${watch.saved}: ${watch.services
+const summary = `${watch.command} after ${watch.saved}: ${watch.services
   .map(({ name, state }) => `${name} ${state.toLowerCase()}`)
-  .join(', ')}. ${reset.database} ${reset.label}, ${reset.took}: ${reset.tables
+  .join(', ')}. ${reset.database} ${reset.label} ${reset.took}: ${reset.tables
   .map(({ name, rows, kept }) => `${name} ${kept ? `keeps its ${rows} rows` : `goes from ${count(rows)} rows to 0`}`)
   .join(', ')}.`;
 ---

@@ -13,7 +13,7 @@ import { SPOT } from './section2';
 const summary = SPOT.stages
   .map(
     ({ name, onDemand, spot, note }) =>
-      `${name}: ${onDemand ? `${onDemand} task on-demand and ${spot} on Spot` : `${spot} tasks on Spot`}. ${note}`
+      `${name}: ${onDemand ? `${onDemand} container on-demand, ${spot} on Spot` : `${spot} containers on Spot`}. ${note}`
   )
   .join('. ');
 ---

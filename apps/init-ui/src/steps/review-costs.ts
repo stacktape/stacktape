@@ -5,6 +5,7 @@
  */
 
 import type { ResourceSetting, SettingValue } from '@stacktape/config-inference/compose/resource-settings';
+import { generatedSecrets } from '@stacktape/config-inference/compose/required-secrets';
 import { workingYamlOf } from '../config-resources';
 import type { CostLine, WizardState } from '../session';
 
@@ -267,6 +268,13 @@ export const secretNamesIn = (configText: string | undefined): string[] => [
   ...new Set([...(configText ?? '').matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]!))
 ];
 
+/** Under "3 secrets", on Review and Deploy: the ones nobody is asked for. */
+export const secretsDetail = ({ count, generated }: { count: number; generated: number }): string => {
+  if (generated === 0) return 'AWS Secrets Manager';
+  if (generated === 1) return count === 1 ? 'Database password' : 'Includes database password';
+  return count === generated ? 'Database passwords' : `Includes ${generated} database passwords`;
+};
+
 export type Estimate = {
   /** The fixed monthly amount: the resources' amounts as their rows show them, plus the secrets. */
   total: number;
@@ -274,10 +282,12 @@ export type Estimate = {
   totalText: string;
   /** Something is billed by use on top. */
   usage: boolean;
+  /** "$3": the same total for a month the stage sleeps through. Absent when it could not sleep. */
+  asleepText?: string;
   /** Resources the file declares that have no price: the total is then a lower bound. */
   unpriced: string[];
-  /** The stored secrets and what they cost together, when the file reads any. */
-  secrets?: { count: number; monthly: number; text: string };
+  /** The stored secrets and what they cost together, when the file reads any; `generated`: the database passwords. */
+  secrets?: { count: number; generated: number; monthly: number; text: string };
   /** What the total holds that is no resource of the file: parts the whole stack shares. A row each. */
   shared: Array<{ key: string; label: string; detail: string; about: string; text: string }>;
   region: string;
@@ -318,16 +328,24 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
     );
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
-  const count = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml).length;
+  const secretNames = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml);
+  const count = secretNames.length;
+  const passwords = generatedSecrets(state.composition?.resources ?? {});
+  const generated = secretNames.filter((name) => passwords.includes(name.split('.')[0]!)).length;
   const secretsMonthly = count * SECRET_MONTHLY;
   // The secrets' row shows its amount rounded like any other row: the total is made of what the rows show.
   const total = resources + shownAmount(secretsMonthly);
+  const asleep = price.sleep && monthlyTotal({ ...price, resourceFlat: price.sleep.resourceFlat });
+  const from = unpriced.length > 0 ? 'From ' : '';
   return {
     total,
-    totalText: `${unpriced.length > 0 ? 'From ' : ''}${money(total)}`,
+    totalText: `${from}${money(total)}`,
+    ...(asleep === undefined ? {} : { asleepText: `${from}${money(asleep + shownAmount(secretsMonthly))}` }),
     usage: names.some((name) => billedByUse(price, name)),
     unpriced,
-    ...(count === 0 ? {} : { secrets: { count, monthly: secretsMonthly, text: `${money(secretsMonthly)}/mo` } }),
+    ...(count === 0
+      ? {}
+      : { secrets: { count, generated, monthly: secretsMonthly, text: `${money(secretsMonthly)}/mo` } }),
     shared: Object.entries(price.resourceFlat ?? {}).flatMap(([key, amount]) => {
       const part = SHARED_PARTS[key];
       return part === undefined || names.includes(key) || amount === 0
@@ -336,4 +354,27 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
     }),
     region: price.region
   };
+};
+
+// ── The order of the bill ───────────────────────────────────────────────────────────────────────
+
+/**
+ * The resources of the bill in order: dearest first as they were when first priced, and from then on each where it
+ * is, so changing a setting never moves the line being changed. A resource added later goes before the first one that
+ * costs less. Resources without a price come last, in the order given.
+ */
+export const billOrder = (
+  names: readonly string[],
+  priceOf: (name: string) => number | undefined,
+  /** The order last returned for resources that had a price. */
+  previous: readonly string[]
+): { order: string[]; priced: string[] } => {
+  const priced = previous.filter((name) => names.includes(name));
+  for (const name of names) {
+    const cost = priceOf(name);
+    if (cost === undefined || priced.includes(name)) continue;
+    const before = priced.findIndex((other) => (priceOf(other) ?? 0) < cost);
+    priced.splice(before === -1 ? priced.length : before, 0, name);
+  }
+  return { order: [...priced, ...names.filter((name) => !priced.includes(name))], priced };
 };

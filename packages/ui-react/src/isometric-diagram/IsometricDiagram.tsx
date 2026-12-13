@@ -218,10 +218,12 @@ export function IsometricDiagram({
   onSelectResource,
   selectedResource,
   resourceProgress,
+  selectionMark,
   hint,
   minLabelSize,
   resourceTooltip,
   onHoverResource,
+  hoveredResource,
   focusDimming,
   framePadding,
   maxFitScale,
@@ -397,11 +399,13 @@ export function IsometricDiagram({
       onSelectResource={onSelectResource}
       selectedResource={selectedResource}
       resourceProgress={resourceProgress}
+      selectionMark={selectionMark}
       hint={hint}
       labelScale={scale}
       onFitScale={minLabelSize === undefined ? undefined : onFitScale}
       resourceTooltip={resourceTooltip}
       onHoverResource={onHoverResource}
+      hoveredResource={hoveredResource}
       focusDimming={focusDimming}
       framePadding={framePadding}
       maxFitScale={maxFitScale}

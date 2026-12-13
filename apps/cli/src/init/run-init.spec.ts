@@ -153,7 +153,7 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       const started = await fetch(`${origin}/api/start`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
+        body: JSON.stringify({ agentId: 'claude-code', modelId: 'claude-opus-5-5' })
       });
       expect(started.status).toBe(200);
       let seen: WizardState = (await started.json()) as WizardState;

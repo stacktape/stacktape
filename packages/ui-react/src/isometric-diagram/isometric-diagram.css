@@ -60,6 +60,12 @@
       filter 600ms var(--stp-motion-easing);
   }
 
+  /* Not found yet (a host that adds its resources one at a time): its place is kept, and it fades in. */
+  .stp-diagram__canvas [data-progress='hidden'] {
+    opacity: 0;
+    visibility: hidden;
+  }
+
   .stp-diagram__node[data-progress='pending'] {
     filter: grayscale(1) brightness(0.85);
     opacity: 0.5;

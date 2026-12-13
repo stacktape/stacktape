@@ -29,13 +29,13 @@ import { HEADLINE, OPENER } from './security';
   <div class="sec__frame">
     <header class="sec__head">
       <h2 id="sec-title" class="sec__title">
-        {HEADLINE.plain}
         <Label tone="teal" tilt={-1.5} class="sec__claim">{HEADLINE.taped}</Label>
+        {HEADLINE.plain}
       </h2>
       <p class="sec__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
   </div>
-  <Rail label={`${HEADLINE.plain} ${HEADLINE.taped}`}>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`}>
     <Guardrail />
     <Timeline />
     <Findings />
@@ -58,7 +58,7 @@ import { HEADLINE, OPENER } from './security';
     margin-inline: auto;
   }
 
-  /* The logo's white words, with the claim's last two on the section's one piece of teal tape. */
+  /* The logo's white words, with the claim's first three on the section's one piece of teal tape. */
   .sec__title {
     color: var(--brand-text);
     font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
@@ -66,7 +66,7 @@ import { HEADLINE, OPENER } from './security';
   }
 
   .sec :global(.sec__claim) {
-    margin-inline: 0.14em 0;
+    margin-inline: -0.06em 0.14em;
     padding: 0.05em 0.3em 0.12em;
     font-weight: 800;
     line-height: 1.15;

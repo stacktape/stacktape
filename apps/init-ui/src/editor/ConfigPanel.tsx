@@ -1,9 +1,8 @@
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle, BiLayer } from 'react-icons/bi';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle } from 'react-icons/bi';
 import type { Session } from '../session';
-import { FileIcon } from '../workspace/FileIcon';
 import type { ResourceStory } from '../workspace/resource-story';
 import { resourceBlocks } from './config-blocks';
 import { CloudFormationView, TemplateGroupSelect, type TemplateStatus, useCloudFormation } from './CloudFormationView';
@@ -15,11 +14,8 @@ const ConfigFileEditor = lazy(() => import('./ConfigFileEditor'));
 const ConfigDiff = lazy(() => import('./ConfigDiff'));
 
 type Phase = 'scan' | 'reveal' | 'review';
-/** What the panel shows: the file, or the CloudFormation template it compiles to. */
-export type ConfigView = 'file' | 'template';
-
-/** A file name longer than this leaves a narrow panel's head no room for the rest (`stacktape.generated.yml`). */
-const LONG_FILENAME = 16;
+/** What is beside the bill: the picture (the page draws it over this panel), the file, or the template it compiles to. */
+export type ConfigView = 'diagram' | 'file' | 'template';
 
 const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: 'TypeScript' };
 
@@ -27,7 +23,6 @@ const FORMAT_NAMES: Record<ConfigFormat, string> = { yaml: 'YAML', typescript: '
 const formatTabs = (shown: ConfigFormat, canConvert: boolean): Array<Tab<ConfigFormat>> =>
   (['yaml', 'typescript'] as const).map((value) => {
     const tab: Tab<ConfigFormat> = { value, label: FORMAT_NAMES[value] };
-    if (value === 'typescript') tab.compactLabel = 'TS';
     if (value !== shown && !canConvert) {
       tab.disabled = true;
       tab.title = 'Fix errors before switching';
@@ -49,13 +44,14 @@ export function EditedDot({ isBroken }: { isBroken: boolean }) {
 }
 
 /**
- * The configuration panel of Analyze and Review: the file, its CloudFormation template, and a status line.
+ * The configuration panel of Analyze and Review: the picture of the setup (which the page draws over the panel, under
+ * its head), the file, its CloudFormation template, and a status line.
  *
- * While the analysis runs the file is written into it and nothing can be changed. On Review it is the file in the
- * format picked here (YAML or TypeScript), editable with that language's own help, each resource's key line ending in
- * a faint name and price; and, in a second tab, the template it compiles to, one resource's part at a time if picked
- * in the head. The status line under it says whether the file is valid, how to reach suggestions and docs, and whether
- * the text is the user's own; the panel has no instructions above the code.
+ * While the analysis runs there is only the picture. On Review the file is in the format picked here (YAML or
+ * TypeScript), editable with that language's own help, each resource's key line ending in a faint name and price; and,
+ * in a third tab, the template it compiles to, one resource's part at a time if picked in the head. The status line
+ * under it says whether the file is valid, how to reach suggestions and docs, and whether the text is the user's own;
+ * the panel has no instructions above the code.
  */
 export function ConfigPanel({
   phase,
@@ -71,10 +67,7 @@ export function ConfigPanel({
   isDeployed,
   isTouch,
   stories,
-  selected,
-  writingHead,
-  bodyOverlay,
-  onEditorReady
+  selected
 }: {
   phase: Phase;
   session: Session;
@@ -96,11 +89,6 @@ export function ConfigPanel({
   stories: Readonly<Record<string, ResourceStory>>;
   /** The resource picked on the diagram. */
   selected: string | undefined;
-  /** The head's right side while the file is written (the estimate so far). */
-  writingHead?: ReactNode;
-  /** Drawn over the editor while the analysis runs (the rows waiting for findings). */
-  bodyOverlay?: ReactNode;
-  onEditorReady: (handle: ConfigEditorHandle) => void;
 }) {
   const isReview = phase === 'review';
   /** The edit next to the generated file, instead of the editor. */
@@ -134,13 +122,6 @@ export function ConfigPanel({
   }, [isReview, blocks, stories]);
   const highlight = selected === undefined ? undefined : blocks[selected];
 
-  const ready = useCallback(
-    (next: ConfigEditorHandle) => {
-      setHandle(next);
-      onEditorReady(next);
-    },
-    [onEditorReady]
-  );
   // A format switch brings a new editor and its own problems.
   useEffect(() => {
     setInEditor([]);
@@ -196,9 +177,8 @@ export function ConfigPanel({
         labels={labels}
         language={language}
         onChange={draft.change}
-        // While the file is being written, half of it is in the editor: what is wrong with that half says nothing.
         {...(isReview ? { onProblems: setInEditor } : {})}
-        onReady={ready}
+        onReady={setHandle}
         problems={draft.problems}
         readOnly={!isReview || isLocked}
         readOnlyMessage={
@@ -209,71 +189,62 @@ export function ConfigPanel({
             : 'You can edit the file once it finishes generating.'
         }
         resourceNames={keyLines}
-        // The reveal lines a block up with its code, which can need the last lines higher than the bottom.
-        scrollBeyondLastLine={phase === 'reveal'}
         value={isReview ? (text ?? '') : undefined}
       />
     );
 
   return (
     <>
-      <header
-        className="ws-editor-head"
-        data-long={isReview && !hasOuterTabs && filename.length > LONG_FILENAME ? 'true' : undefined}
-      >
-        {!isReview ? (
-          <span className="ws-editor-file">
-            <FileIcon path={filename} />
-            {filename}
-          </span>
-        ) : hasOuterTabs ? null : (
+      {!hasOuterTabs && (
+        <header className="ws-editor-head">
           <Tabs
             appearance="underline"
-            ariaLabel="Configuration view"
+            ariaLabel="Review views"
             className="ws-editor-tabs"
             onValueChange={onViewChange}
             tabs={[
-              {
-                value: 'file' as const,
-                label: filename,
-                icon: <FileIcon path={filename} />,
-                ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
-              },
-              {
-                value: 'template' as const,
-                label: 'CloudFormation',
-                icon: <BiLayer size={15} />,
-                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
-              }
+              { value: 'diagram' as const, label: 'Diagram' },
+              // There is no file to open while the analysis runs.
+              ...(isReview
+                ? [
+                    {
+                      value: 'file' as const,
+                      label: filename,
+                      ...(draft.isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+                    },
+                    {
+                      value: 'template' as const,
+                      label: 'CloudFormation',
+                      title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
+                    }
+                  ]
+                : [])
             ]}
-            value={view}
+            value={isReview ? view : 'diagram'}
             width="fit"
           />
-        )}
-        {!isReview ? (
-          <span className="ws-editor-head-end">{writingHead}</span>
-        ) : (
-          <span className="ws-editor-head-end" data-fills={hasOuterTabs ? 'true' : undefined}>
-            {showsTemplate ? (
-              <TemplateGroupSelect cf={cf} opensTowards={hasOuterTabs ? 'right' : 'left'} stories={stories} />
-            ) : (
-              <Tabs
-                appearance="segmented"
-                ariaLabel="File format"
-                className="ws-editor-format"
-                onValueChange={changeFormat}
-                size="small"
-                tabs={formatTabs(language, !draft.isEdited || draft.gate === 'open')}
-                value={language}
-                width="fit"
-              />
-            )}
-            <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
-          </span>
-        )}
-      </header>
-      <div className="ws-editor-body">
-        {bodyOverlay}
+        </header>
+      )}
+      {isReview && view !== 'diagram' && (
+        <div className="ws-editor-tools">
+          {showsTemplate ? (
+            <TemplateGroupSelect cf={cf} stories={stories} />
+          ) : (
+            <Tabs
+              appearance="segmented"
+              ariaLabel="File format"
+              className="ws-editor-format"
+              onValueChange={changeFormat}
+              size="small"
+              tabs={formatTabs(language, !draft.isEdited || draft.gate === 'open')}
+              value={language}
+              width="fit"
+            />
+          )}
+          <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
+        </div>
+      )}
+      <div className="ws-editor-body" inert={!isReview || view === 'diagram'}>
         <div className="ws-editor-pane" hidden={showsTemplate || comparing}>
           <Suspense fallback={<EditorLoading />}>{fileEditor}</Suspense>
         </div>

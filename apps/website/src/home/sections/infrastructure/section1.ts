@@ -83,9 +83,8 @@ export const RESOURCES = [
 ] as const;
 
 export const PROPOSAL = {
-  title: 'Proposed by the setup wizard',
-  /** Backticks mark code. */
-  line: 'Run `stacktape init` locally to see your AWS stack, monthly cost, and why each part is there.',
+  title: 'See your AWS setup before deploying',
+  line: 'The setup wizard reads your repo locally and shows which line of code needs each resource.',
   project: 'acme-shop',
   /** The sum of the monthly prices above, at AWS list prices in this region. */
   monthly: RESOURCES.reduce((sum, { monthly }) => sum + monthly, 0),
@@ -99,19 +98,19 @@ export const PROPOSAL = {
  */
 export const SET_UP = [
   { decision: 'VPC across 3 availability zones', count: 22 },
-  { decision: 'HTTPS gateway and CDN in front', count: 17 },
-  { decision: 'Own IAM role per service', count: 11 },
+  { decision: 'HTTPS gateway, routing, and CDN', count: 17 },
+  { decision: 'Separate IAM role per service', count: 11 },
   { decision: 'Rolling deploys and autoscaling', count: 9 },
-  { decision: 'Logs and alarms from day one', count: 12 }
+  { decision: 'Service logs and alarms', count: 12 }
 ] as const;
 
-export const SET_UP_REST = { what: 'Config and helper resources', count: 5 };
+export const SET_UP_REST = { what: 'Other AWS resources', count: 5 };
 
 export const SET_UP_TOTAL = SET_UP.reduce((sum, { count }) => sum + count, SET_UP_REST.count);
 
 export const HEAVY_LIFTING = {
   title: 'The AWS heavy lifting, done right',
-  line: `You name ${RESOURCES.length} app resources, and Stacktape wires ${SET_UP_TOTAL} more like a senior AWS engineer.`,
+  line: `You name ${RESOURCES.length} resources and Stacktape creates ${SET_UP_TOTAL} more, including VPC, security groups, and IAM.`,
   named: { count: RESOURCES.length, what: 'you name' },
   setUp: { count: SET_UP_TOTAL, what: 'set up for you' }
 };
@@ -129,7 +128,7 @@ export const HEAVY_LIFTING = {
  */
 export const EXTEND = {
   title: 'Override or extend anything',
-  line: 'Everything Stacktape creates is plain CloudFormation. Change any property, or add resources of your own.',
+  line: 'Stacktape generates plain CloudFormation, so you can change any property or add any AWS resource.',
   file: 'stacktape.ts',
   edits: [
     {
@@ -155,9 +154,8 @@ export const EXTEND = {
  * wizard reads the file; it does not connect to Render, Fly.io or a running Compose project, and moves no data.
  */
 export const IMPORT = {
-  title: 'Import Render, Fly, or Compose',
-  /** Backticks mark code. */
-  line: '`stacktape init` turns your `render.yaml`, `fly.toml` or Compose file into AWS.',
+  title: 'Import Render, Fly.io, or Compose configs',
+  line: 'The setup wizard also reads Heroku, Dockerfiles, and Terraform to propose a separate AWS setup.',
   files: ['render.yaml', 'fly.toml', 'docker-compose.yml'],
   groups: [
     {
@@ -173,35 +171,18 @@ export const IMPORT = {
 } as const;
 
 /**
- * The wizard's optional check "Try it on this machine first": after one click it builds and starts each service in
- * Docker, and a start that fails holds the deploy. Here `api` passes both steps and `worker` builds but does not start.
- */
-export const DOCKER_CHECK = {
-  title: 'Verified in Docker before touching AWS',
-  line: 'One click in the wizard builds and starts your services in Docker. A failed start holds the deploy.',
-  name: 'Try it on this machine first',
-  steps: ['Build', 'Start'],
-  services: [
-    { name: 'api', passed: 2, result: 'Passed', error: '' },
-    { name: 'worker', passed: 1, result: 'Failed', error: "Cannot find module './dist/index.js'" }
-  ],
-  deploy: 'Deploy to AWS',
-  held: 'Held until worker starts'
-} as const;
-
-/**
  * One run of a durable workflow that follows up on an order: two steps that finished, a wait in progress, and a step
- * that has not started. Waiting costs nothing, which is the card's one teal thing.
+ * that has not started. Waiting costs no compute, which is the card's one teal thing.
  */
 export const WORKFLOW = {
-  title: 'Durable workflows, zero idle compute',
-  line: 'Multi-step jobs, long waits and human approvals in TypeScript, on AWS Lambda.',
+  title: 'Durable workflows, no idle compute',
+  line: 'TypeScript or Python jobs on AWS Lambda pause up to 366 days and resume after crashes.',
   name: 'orderFollowUp',
   run: 'Run for order 1042',
   steps: [
     { name: 'charge-card', state: 'done', note: '0.8 s' },
     { name: 'send-receipt', state: 'done', note: '0.3 s' },
-    { name: 'wait 3 days', state: 'waiting', note: '$0 while it waits' },
+    { name: 'wait 3 days', state: 'waiting', note: 'Waiting · $0 compute' },
     { name: 'ask-for-review', state: 'next', note: 'Not started' }
   ]
 } as const;

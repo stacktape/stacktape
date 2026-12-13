@@ -8,7 +8,8 @@ import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
-import { estimateOf, resourcePrice } from '../steps/review-costs';
+import { fileSleepOf, sleepOffReason } from '../stage-sleep';
+import { billOrder, estimateOf, resourcePrice, secretsDetail } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
 import { storiesOf } from '../workspace/resource-story';
 import { InfoTip } from './InfoTip';
@@ -54,7 +55,12 @@ export function DeploySummary({
 }) {
   const identity = state.awsIdentity?.available === true ? state.awsIdentity : undefined;
   const price = state.composition?.price;
-  const parts = resourceOrder(resources);
+  // In the order of Review's bill: dearest first.
+  const parts = billOrder(
+    resourceOrder(resources).map(([name]) => name),
+    (name) => price?.resourceFlat?.[name],
+    []
+  ).order.map((name) => [name, resources[name]!] as const);
   const estimate = estimateOf(
     state,
     parts.map(([name]) => name)
@@ -64,6 +70,9 @@ export function DeploySummary({
   const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
   const isProduction = isProductionStageName(stage);
   const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
+  const sleep = fileSleepOf(state);
+  // An empty field is a stage still to be named, not one that counts as production.
+  const sleepOff = sleep === undefined || stage === '' ? undefined : sleepOffReason(sleep, stage);
   // A deploy to an AWS account that is not connected is not in the Console.
   const organization =
     state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.deploysThroughConsole !== false
@@ -132,8 +141,10 @@ export function DeploySummary({
           <li>
             <BiKey aria-hidden className="w-summary-key" size={18} />
             <span className="w-summary-part">
-              <span className="w-summary-part-name">Secrets</span>
-              <span className="w-summary-part-kind">AWS Secrets Manager</span>
+              <span className="w-summary-part-name">
+                {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
+              </span>
+              <span className="w-summary-part-kind">{secretsDetail(estimate.secrets)}</span>
             </span>
             <span className="w-summary-part-price">{estimate.secrets.text}</span>
           </li>
@@ -173,6 +184,29 @@ export function DeploySummary({
             )}
           </dd>
         </div>
+        {sleep !== undefined && (sleepOff !== undefined || estimate?.asleepText !== undefined) && (
+          <div>
+            <dt>{sleep.idleMinutes === undefined ? 'Sleep' : 'Sleep when unused'}</dt>
+            {sleepOff === undefined ? (
+              <dd>{estimate?.asleepText}/month asleep</dd>
+            ) : (
+              <dd>
+                Off for this stage
+                <InfoTip about="sleep" placement="bottom-end">
+                  Stage <code className="w-code">{stage}</code> counts as production because {sleepOff.because}.
+                  Stacktape never puts production stages to sleep.
+                  {sleepOff.canBeOverridden && (
+                    <>
+                      {' '}
+                      If this isn't a production stage, set{' '}
+                      <span className="w-code">stackConfig.stageType: non-production</span> in your config.
+                    </>
+                  )}
+                </InfoTip>
+              </dd>
+            )}
+          </div>
+        )}
         <div>
           <dt>Usually takes</dt>
           <dd>{duration}</dd>

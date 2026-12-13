@@ -11,7 +11,7 @@ import { DEV_BOX } from './local-dev';
  * While the card plays, the idle minutes pass one by one, and then the box stops.
  */
 const { running, idle, stopped, local } = DEV_BOX;
-const summary = `${DEV_BOX.name}, ${DEV_BOX.shared.toLowerCase()}. ${running.state}: ${running.about} ${running.price} ${running.per}. After ${idle.minutes} idle minutes it stops itself. ${stopped.state}: ${stopped.about} ${stopped.price} ${stopped.per}. ${local.where}: ${local.parts.join(', ')}, ${local.price} ${local.per}.`;
+const summary = `${DEV_BOX.name}, ${DEV_BOX.shared.toLowerCase()}. ${running.state}: ${running.about} ${running.price}${running.per}. It stops itself after ${idle.minutes} idle minutes. ${stopped.state}: ${stopped.about} ${stopped.price}${stopped.per}. ${local.where}: ${local.parts.join(', ')}, ${local.price} ${local.per}.`;
 ---
 
 <Card point="p3" title={DEV_BOX.title} line={DEV_BOX.line} motion={3000}>
@@ -31,7 +31,7 @@ const summary = `${DEV_BOX.name}, ${DEV_BOX.shared.toLowerCase()}. ${running.sta
               <i class="bx__lamp" />
               <span>{state.state}</span>
               <span class="bx__price">
-                {state.about} <b>{state.price}</b> {state.per}
+                {state.about} <b>{state.price}</b>{state.per}
               </span>
             </p>
             {at === 0 ? (
@@ -96,7 +96,7 @@ const summary = `${DEV_BOX.name}, ${DEV_BOX.shared.toLowerCase()}. ${running.sta
   }
 
   .bx__price b {
-    margin-inline: 0.15em;
+    margin-inline: 0.15em 0.05em;
     color: var(--brand-teal);
     font: 700 1.25rem / 1 var(--brand-font-heading);
     letter-spacing: -0.03em;

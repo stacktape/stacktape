@@ -7,7 +7,6 @@ export type AnalyzerChoice = {
   agents: WizardAgentOption[];
   agentId: string;
   agent: WizardAgentOption | undefined;
-  /** `default` is the model set in the agent itself. */
   modelId: string;
   /** A coding agent analyzes the code. Otherwise Stacktape does, from manifests and config files only. */
   usesAi: boolean;
@@ -21,24 +20,28 @@ const isInstalled = (agent: WizardAgentOption) => agent.installed !== false;
 export const defaultAnalyzer = (agents: readonly WizardAgentOption[]): string =>
   (agents.find((agent) => agent.recommended === true && isInstalled(agent)) ?? agents.find(isInstalled))?.id ?? 'none';
 
+/** The model an agent starts on: the first of its list. */
+export const defaultModel = (agents: readonly WizardAgentOption[], agentId: string): string =>
+  agents.find((agent) => agent.id === agentId)?.models[0]?.id ?? '';
+
 export const useAnalyzerChoice = (
   agents: WizardAgentOption[],
   /** What the last analysis used, when the project is analyzed again. */
   last?: { agentId: string; modelId: string }
 ): AnalyzerChoice => {
   const [agentId, setAgentId] = useState<string>(() => last?.agentId ?? defaultAnalyzer(agents));
-  const [modelId, setModelId] = useState<string>(last?.modelId ?? 'default');
+  const [modelId, setModelId] = useState<string>(last?.modelId ?? defaultModel(agents, agentId));
   const agent = agents.find((option) => option.id === agentId);
   const models = agent?.models ?? [];
   return {
     agents,
     agentId,
     agent,
-    modelId: models.some((model) => model.id === modelId) ? modelId : 'default',
+    modelId: models.some((model) => model.id === modelId) ? modelId : defaultModel(agents, agentId),
     usesAi: agent !== undefined && agent.id !== 'none',
     chooseAgent: (id) => {
       setAgentId(id);
-      setModelId('default');
+      setModelId(defaultModel(agents, id));
     },
     chooseModel: setModelId
   };
@@ -48,6 +51,43 @@ const picked = (selected: unknown): string | undefined =>
   selected !== null && typeof selected === 'object' && !Array.isArray(selected)
     ? (selected as SelectOption<string>).value
     : undefined;
+
+/** The agent's models, switched off when there is only one. */
+export function ModelSelect({
+  models,
+  modelId,
+  isDisabled,
+  onChoose
+}: {
+  models: WizardAgentOption['models'];
+  modelId: string;
+  isDisabled: boolean;
+  onChoose: (id: string) => void;
+}) {
+  const options: Array<SelectOption<string>> = models.map((model) => ({
+    value: model.id,
+    label: model.label,
+    description: model.description
+  }));
+  return (
+    <Select
+      className="w-model-select"
+      disabled={isDisabled || options.length <= 1}
+      hideLabel
+      inlineLabel="Model"
+      label="Model"
+      name="model"
+      onChange={(selected) => {
+        const id = picked(selected);
+        if (id !== undefined) onChoose(id);
+      }}
+      options={options}
+      reserveMessageSpace={false}
+      searchable={false}
+      value={options.find((option) => option.value === modelId) ?? null}
+    />
+  );
+}
 
 /**
  * How the project is analyzed: every analyzer the CLI offers in one select (the agents on this machine, Stacktape
@@ -61,11 +101,6 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
     label: agent.label,
     description: agent.description,
     ...(isInstalled(agent) ? {} : { isDisabled: true })
-  }));
-  const models: Array<SelectOption<string>> = (choice.agent?.models ?? []).map((model) => ({
-    value: model.id,
-    label: model.label,
-    description: model.description
   }));
   return (
     <>
@@ -86,21 +121,11 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
         value={analyzers.find((option) => option.value === choice.agentId) ?? null}
       />
       {choice.agents.some((agent) => agent.models.length > 1) && (
-        <Select
-          className="w-model-select"
-          disabled={isDisabled || models.length <= 1}
-          hideLabel
-          inlineLabel="Model"
-          label="Model"
-          name="model"
-          onChange={(selected) => {
-            const id = picked(selected);
-            if (id !== undefined) choice.chooseModel(id);
-          }}
-          options={models}
-          reserveMessageSpace={false}
-          searchable={false}
-          value={models.find((option) => option.value === choice.modelId) ?? null}
+        <ModelSelect
+          isDisabled={isDisabled}
+          modelId={choice.modelId}
+          models={choice.agent?.models ?? []}
+          onChoose={choice.chooseModel}
         />
       )}
     </>

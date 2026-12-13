@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { requiredSecrets, requiredSecretVariables } from './required-secrets';
+import { generatedSecrets, requiredSecrets, requiredSecretVariables } from './required-secrets';
 
 describe('requiredSecrets', () => {
   it('lists secrets the user must create and skips database passwords the deploy generates', () => {
@@ -31,6 +31,7 @@ describe('requiredSecrets', () => {
       }
     };
     expect(requiredSecrets(resources)).toEqual(['payments', 'rmq_url']);
+    expect(generatedSecrets(resources)).toEqual(['shop-mainDatabase', 'shop-cache']);
     // Named as the app reads them, once each, and never the generated password.
     expect(requiredSecretVariables(resources)).toEqual(['RMQ_URL', 'STRIPE']);
   });

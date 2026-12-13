@@ -31,6 +31,8 @@ export const commandOrgDelete = async () => {
     );
   }
 
+  tuiManager.info('Stacktape still charges every unpaid Flexible month on the 7th of the next month.');
+
   // Only --yes confirms. Agent mode selects output and interaction; it does not approve the deletion.
   if (!args.autoConfirmOperation) {
     if (!canAskForConfirmation()) {

@@ -1,10 +1,10 @@
 ---
 import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { CommandBox } from '../../../brand/CommandBox';
-import CommandField from '../../../brand/CommandField.astro';
-import { COMMANDS } from '../../../brand/install-commands';
 import '../../start-command.css';
 import { AGENT_MARKS } from './agent-marks';
+import { PHONE_START } from './phone-start';
+import PhoneStart from './PhoneStart.astro';
 import { WayTabs } from './WayTabs';
 
 /*
@@ -38,17 +38,24 @@ import { WayTabs } from './WayTabs';
         </p>
         <p class="lb__open">
           <span class="lb__fact">Open source</span>
-          <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+          <span class="home-wide">The CLI is MIT-licensed. Everything runs in your own AWS account.</span>
           <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
         </p>
       </div>
       <section class="lb__card" id="install" aria-labelledby="lb-start">
-        <h2 id="lb-start" class="sr-only">Get started</h2>
-        <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
-        <div class="lb__head">
-          <WayTabs client:load />
+        <h2 id="lb-start" class="sr-only">Start with Stacktape</h2>
+        <!-- A phone cannot run the command: its card shows only the way to sign up. -->
+        <PhoneStart
+          class="lb__phone home-phone"
+          line={PHONE_START.line}
+          note={PHONE_START.note}
+          placement="home_hero"
+        />
+        <!-- Without scripting the setup wizard's pane shows and the "Sign up" tab is a plain link to the Console. -->
+        <div class="lb__head home-wide">
+          <WayTabs client:media="(width > 40rem)" />
         </div>
-        <div class="lb__panels">
+        <div class="lb__panels home-wide">
           <div
             class="lb__panel"
             id="lb-way-local"
@@ -57,16 +64,11 @@ import { WayTabs } from './WayTabs';
             aria-labelledby="lb-ways-tab-local"
           >
             <p class="lb__text">
-              Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing
-              deploys yet.
+              This opens the setup wizard. It reads your repo and proposes an AWS setup with a monthly cost estimate.
+              Nothing deploys yet.
             </p>
             <div class="lb__command">
-              <div class="home-wide">
-                <CommandBox client:media="(width > 40rem)" preselect={false} />
-              </div>
-              <div class="home-phone" data-phone-install>
-                <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
-              </div>
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
             </div>
             <p class="lb__agent">
               <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
@@ -101,7 +103,10 @@ import { WayTabs } from './WayTabs';
             aria-labelledby="lb-ways-tab-web"
             inert
           >
-            <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
+            <p class="lb__text">
+              The Console walks you through connecting AWS and deploying. It's free up to $200/month in managed AWS
+              spend.
+            </p>
             <a class="lb__signup" href={getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_hero' })}>Sign up</a>
           </div>
         </div>
@@ -111,9 +116,19 @@ import { WayTabs } from './WayTabs';
 </section>
 
 <script>
-  import './get-started';
   import { trackCopiedCode } from '../../../analytics';
   import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // On a phone the header shows its "Sign up" only while the card's own is out of view, so the screen has one.
+  const cardSignUp = document.querySelector('.lb__phone .phone-start__button');
+  const header = document.querySelector('.brand-header');
+  if (cardSignUp && header) {
+    const headerHeight = 56;
+    new IntersectionObserver(
+      ([entry]) => header.toggleAttribute('data-start-out', !entry?.isIntersecting),
+      { rootMargin: `-${headerHeight}px 0px 0px` }
+    ).observe(cardSignUp);
+  }
 
   // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
   for (const button of document.querySelectorAll<HTMLElement>('.lb [data-agent-prompt]')) {
@@ -126,7 +141,8 @@ import { WayTabs } from './WayTabs';
       );
       if (copied) trackCopiedCode({ code: AGENT_SETUP_PROMPT, element: button, method: 'agent_prompt' });
       button.dataset.state = copied ? 'copied' : 'failed';
-      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      if (status)
+        status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Could not copy setup prompt to clipboard';
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         delete button.dataset.state;
@@ -157,7 +173,7 @@ import { WayTabs } from './WayTabs';
     font-family: var(--lb-font);
   }
 
-  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Get started". */
+  /* The hero stands in the site's frame: the headline under the logo, the card's right edge under "Sign up". */
   .lb__frame {
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--lb-gutter));
@@ -293,8 +309,7 @@ import { WayTabs } from './WayTabs';
   }
 
   /*
-   * The start card: a dark panel a step above the page, lit along its upper edge. It is the header's "Get started"
-   * target.
+   * The start card: a dark panel a step above the page, lit along its upper edge.
    */
   .lb__card {
     --lb-pad: clamp(1.5rem, 2.5cqi, 2.25rem);
@@ -544,7 +559,7 @@ import { WayTabs } from './WayTabs';
     }
   }
 
-  /* A phone: the card spans the screen's frame and the command is on the first screen. */
+  /* A phone: the card spans the screen's frame and holds only the way to sign up. */
   @media (max-width: 40rem) {
     .lb__frame {
       padding-block: var(--brand-space-5) var(--brand-space-7);
@@ -586,55 +601,15 @@ import { WayTabs } from './WayTabs';
     }
 
     .lb__card {
-      --lb-pad: 1rem;
-      --lb-control: 2.75rem;
+      --phone-start-pad: 1.125rem;
+      --phone-start-line: var(--lb-line);
+      --phone-start-soft: var(--lb-soft);
     }
-
-    .lb :global(.brand-command) {
-      gap: 0;
-    }
-
-    .lb__head {
-      padding-block: 0.625rem;
-    }
-
-    .lb__panels {
-      padding-block-start: 0.75rem;
-    }
-
-    .lb__text {
-      font-size: 0.875rem;
-      line-height: 1.5;
-    }
-
-    .lb__command {
-      margin-block-start: 0.75rem;
-    }
-
-    .lb__agent {
-      font-size: 0.78rem;
-    }
-
-    .lb__note {
-      margin-block-start: 0.5rem;
-      padding-block: 0.75rem 0.8125rem;
-      font-size: 0.8125rem;
-    }
-
-    .lb__panel[data-panel='web'] {
-      row-gap: 1rem;
-      padding-block-end: 1rem;
-    }
-
-    .lb__signup {
-      font-size: 0.9375rem;
-    }
-
   }
 
-  /* 320px: Copy without its icon, so the whole command shows. */
-  @media (max-width: 22rem) {
-    .lb :global(.brand-command__icon) {
+  /* The header's "Sign up" waits while the card's is in view. Without scripting it always shows. */
+  @media (max-width: 40rem) and (scripting: enabled) {
+    :global(.brand-header:not([data-start-out]) .brand-button) {
       display: none;
     }
   }

@@ -11,7 +11,7 @@ import { ROLLBACK } from './deployments';
  * on top, and the release in between is marked as rolled back.
  */
 const { stage, command, releases } = ROLLBACK;
-const summary = `Releases of ${stage}, newest first: ${releases
+const summary = `Versions of ${stage}, newest first: ${releases
   .map(({ version, what, state }) => `${version}, ${what}${state ? ` (${state.toLowerCase()})` : ''}`)
   .join('; ')}.`;
 ---

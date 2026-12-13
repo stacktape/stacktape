@@ -5,7 +5,7 @@ import { test } from './fixtures';
 
 const toReview = async (page: Page) => {
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
 };
 
@@ -26,7 +26,7 @@ test('Back, Forward, reload and the header all move between the steps', async ({
   await expect(page).toHaveURL(/\/#analyze$/);
   await toReview(page);
   await expect(page).toHaveTitle('Review · saas-starter');
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   await expect(page).toHaveURL(/#deploy$/);
 
@@ -62,7 +62,7 @@ test('the project is analyzed again another way, and the new proposal takes the 
   await page.locator('.w-analyzer-select').click();
   await page.getByRole('option', { name: /without AI/ }).click();
   await page.getByRole('button', { name: 'Analyze again' }).click();
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Analyzed without AI')).toBeVisible();
 });
@@ -71,7 +71,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
   const wizard = await startWizard({ project: 'go-clean-template', account: 'signed-out', deploy: 'held' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.locator('#deploy-aws')).toHaveClass(/\bis-ready\b/, { timeout: 10_000 });
   for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
     // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
@@ -86,7 +86,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
 
   await page.goBack();
   await expect(reviewHeading(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to deploy' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to deploy' }).click();
   await expect(page).toHaveURL(/#run$/);
 });
@@ -95,7 +95,7 @@ test('once the CLI stops, the page freezes and says what is true for its step', 
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   await wizard.stop();
 
@@ -124,7 +124,7 @@ test('a step that fails to draw leaves the header, so another step can be opened
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  await page.getByRole('button', { name: 'Continue to deploy' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(deployHeading(page)).toBeVisible();
   // A state the page cannot draw: the summary lists the resources by their type.
   const session = await page.evaluate(
@@ -161,7 +161,7 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
   await expect(page.locator('.ws-status')).toContainText('Stacktape is scanning without AI');
   await expect(withoutAi).toHaveCount(0);
   wizard.release('scan');
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Analyzed without AI')).toBeVisible();
 });
@@ -190,7 +190,7 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
   await toReview(page);
-  const next = page.getByRole('button', { name: 'Continue to deploy' });
+  const next = page.getByRole('button', { name: 'Save and continue' });
 
   await page.route('**/api/write', (route) => route.fulfill({ status: 400, json: {} }));
   await next.click();
@@ -204,7 +204,9 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toHaveCount(0);
 
-  const marks = await page.locator('main .w-info').all();
+  // The total's is among them, over the bar.
+  await page.locator('.w-bar-opener > button').click();
+  const marks = await page.locator('main .w-info:visible').all();
   expect(marks.length).toBeGreaterThan(3);
   const bubble = page.locator('.stp-ui-tooltip');
   /* oxlint-disable no-await-in-loop -- one help bubble at a time */

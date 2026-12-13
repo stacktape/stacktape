@@ -26,7 +26,7 @@ const sums = RESOURCES.map((_, index) => RESOURCES.slice(0, index + 1).reduce((s
   <div class="pp rail-sheet" role="img" aria-label={summary}>
     <p class="rail-sheet__bar">
       <span><b class="rail-mono">stacktape init</b> · {PROPOSAL.project}</span>
-      <span class="pp__prices">AWS list prices, {PROPOSAL.region}</span>
+      <span class="pp__prices">AWS list prices in {PROPOSAL.region}</span>
     </p>
     <div class="pp__bill" style={sums.map((sum, index) => `--pp-sum-${index}: ${sum}`).join('; ')}>
       <p class="pp__total">
@@ -43,7 +43,7 @@ const sums = RESOURCES.map((_, index) => RESOURCES.slice(0, index + 1).reduce((s
                 <strong>{row.title}</strong>
                 <small class="rail-mono">{row.where}</small>
               </span>
-              <span class="pp__cost">{row.monthly ? <b>${row.monthly}</b> : 'usage only'}</span>
+              <span class="pp__cost">{row.monthly ? <b>${row.monthly}</b> : 'Pay per use'}</span>
             </li>
           ))
         }

@@ -13,7 +13,7 @@ const { spans, total, unit } = TRACES;
 const [request] = spans;
 /** How long the whole request takes while the card plays, in seconds. */
 const PLAYS_FOR = 1.9;
-const summary = `${TRACES.kind} of ${request.does}, ${total} ${unit}: ${spans
+const summary = `${TRACES.kind} for ${request.does}, ${total} ${unit}: ${spans
   .slice(1)
   .map(({ service, does, from, to }) => `${service} ${does} ${to - from} ${unit}`)
   .join(', ')}.`;

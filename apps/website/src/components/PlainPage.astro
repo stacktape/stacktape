@@ -21,7 +21,7 @@ const { title, description, noindex = false } = Astro.props;
 const beside = Astro.slots.has('default');
 ---
 
-<BaseLayout title={`${title} — Stacktape`} {description} {noindex} htmlClass="brand">
+<BaseLayout title={`${title} | Stacktape`} {description} {noindex} htmlClass="brand">
   <BrandHead slot="head" />
   <slot name="head" slot="head" />
   <div class="page">

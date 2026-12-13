@@ -21,10 +21,10 @@ const STAGE = 'production';
  * the machine. The domain is the team's own: a default `*.stacktape-app.com` domain needs the Console.
  */
 export const RUNS = {
-  title: 'Keeps running without us',
-  line: 'Plain CloudFormation in your AWS account. Disconnect the Console and the MIT CLI keeps deploying.',
+  title: 'Your app keeps running without us',
+  line: 'Traffic hits AWS directly, and the open-source CLI keeps deploying your CloudFormation stacks.',
   console: { name: 'Stacktape Console', state: 'Disconnected', was: 'Connected' },
-  cli: { name: 'Stacktape CLI', license: 'MIT', note: 'Deploys with your AWS keys' },
+  cli: { name: 'Stacktape CLI', license: 'MIT', note: 'Deploys with AWS credentials' },
   account: {
     name: 'Your AWS account',
     state: 'Still serving',
@@ -52,7 +52,7 @@ const dollars = (amount: number) => `$${amount.toLocaleString('en-US')}`;
 
 export const BILL = {
   title: 'AWS bills you, credits apply',
-  line: 'AWS bills you directly, so startup credits apply. Seats are always unlimited.',
+  line: "Stacktape doesn't resell AWS, and our separate bill never charges per seat.",
   month: 'November',
   to: 'Acme, Inc.',
   invoices: [
@@ -85,12 +85,12 @@ export const BILL = {
  * deployed changes. `key` marks the command the point is about.
  */
 export const PATH = {
-  title: 'Add Console with zero redeploy',
-  line: 'Start with the CLI alone, connect the Console later, and log out anytime.',
+  title: 'Add the Console without redeploying',
+  line: '`stacktape connect` brings running stacks into the Console untouched, and you can log out anytime.',
   stops: [
-    { command: 'stacktape deploy', fact: 'No account', key: false },
+    { command: 'stacktape deploy', fact: 'No Stacktape account', key: false },
     { command: 'stacktape connect', fact: 'Nothing redeployed or renamed', key: true },
-    { command: 'stacktape logout', fact: 'App stays untouched', key: false }
+    { command: 'stacktape logout', fact: 'Nothing changes in AWS', key: false }
   ]
 } as const;
 
@@ -100,8 +100,8 @@ export const PATH = {
  * the CLI does not call the Stacktape API.
  */
 export const PIPELINE = {
-  title: 'Run CI pipelines with AWS OIDC',
-  line: 'Deploy from GitHub Actions with AWS OIDC and the MIT CLI alone. No Stacktape API key.',
+  title: 'Deploy from CI with AWS OIDC',
+  line: 'Run `npx stacktape deploy` from GitHub Actions or GitLab CI without a Stacktape API key.',
   file: 'deploy.yml',
   trigger: 'push to main',
   steps: [
@@ -118,14 +118,14 @@ export const PIPELINE = {
  * findings go, with known-shape sensitive data masked first.
  */
 export const BOUNDARY = {
-  title: 'Clear on what leaves AWS',
-  line: 'Data, logs and secrets stay in your AWS account. Error events and check results go to the Console.',
-  stays: { label: 'Stays in your AWS account', items: ['App data', 'Logs', 'Secrets', 'Package lists'] },
+  title: 'Your app data stays in AWS',
+  line: 'Secrets and full logs stay too, while the Console stores errors, findings, deploy history and costs.',
+  stays: { label: 'Stays in your AWS account', items: ['App data', 'Full logs', 'Secrets', 'Build artifacts'] },
   goes: {
     label: 'Goes to the Console',
     items: [
-      { name: 'Error events', note: 'Secrets masked' },
-      { name: 'Check results', note: null },
+      { name: 'Errors', note: 'Secrets masked' },
+      { name: 'Uptime check results', note: null },
       { name: 'Security findings', note: null }
     ]
   }

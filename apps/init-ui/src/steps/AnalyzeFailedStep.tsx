@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import { cli } from '../deploy-commands';
 import type { WizardState } from '../session';
+import { ModelSelect } from './start/analyzer';
 
 /**
  * "Claude Code exited with 1: Credit balance is too low." → who stopped, what it said, and its exit code.
@@ -20,6 +21,15 @@ export const analysisError = (error: string): { said: string; exitCode?: string 
   return { said, ...(exitCode === undefined ? {} : { exitCode }) };
 };
 
+/**
+ * Whether the agent stopped because it could not use the model: the plan does not include it, or the installed
+ * version does not know it. From what Claude Code and Codex print.
+ */
+export const isModelRefused = (error: string): boolean =>
+  /selected model|not available with the Claude|restricts model selection|\bmodel\b.{0,60}(?:not supported|not available|does not exist|requires a newer version)/i.test(
+    error
+  );
+
 /** Where an agent's credit is topped up: the account behind it, not the tool's name. */
 const CREDIT_ACCOUNT: Readonly<Record<string, string>> = {
   'claude-code': 'Claude account',
@@ -31,7 +41,8 @@ const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 /**
  * The analysis stopped. It leads with the reason in plain words, then the way on that works right now: without AI when
- * the agent cannot run (no credit), again when it may have been a one-off. The raw output is one click away.
+ * the agent cannot run (no credit), again when it may have been a one-off. Trying again can be with another model,
+ * and starts on one when the model was the problem. The raw output is one click away.
  */
 export function AnalyzeFailedStep({
   state,
@@ -42,7 +53,7 @@ export function AnalyzeFailedStep({
 }: {
   state: WizardState;
   busy: string | undefined;
-  onRetry: () => void;
+  onRetry: (modelId: string) => void;
   onWithoutAi: () => void;
   onWithAgent: (agentId: string) => void;
 }) {
@@ -51,17 +62,25 @@ export function AnalyzeFailedStep({
   const raw = state.error ?? '';
   const { said, exitCode } = analysisError(raw);
   const outOfCredit = usesAi && /credit|quota|billing|usage limit|rate limit/i.test(raw);
+  const models = usesAi ? agent.models : [];
+  const usedModel = models.findIndex((model) => model.id === state.choice?.modelId);
+  const modelRefused = usesAi && models[usedModel] !== undefined && !outOfCredit && isModelRefused(raw);
+  const [modelId, setModelId] = useState(
+    modelRefused ? models[(usedModel + 1) % models.length]!.id : (state.choice?.modelId ?? 'default')
+  );
   // Only what the agent itself printed is quoted; that it took too long is a fact about it.
-  const quoted = usesAi && exitCode !== undefined;
+  const quoted = usesAi && (exitCode !== undefined || modelRefused);
   const firstLine = said.split('\n')[0]!;
   // The whole output is worth a look only when it says more than the line above it.
   const saysMore = said !== firstLine || exitCode !== undefined;
   const [showDetails, setShowDetails] = useState(false);
   const title = outOfCredit
     ? `${agent.label} may have hit a limit`
-    : usesAi
-      ? `${agent.label} couldn't finish the analysis`
-      : "Couldn't finish the analysis";
+    : modelRefused
+      ? `${agent.label} couldn't use ${models[usedModel]!.label}`
+      : usesAi
+        ? `${agent.label} couldn't finish the analysis`
+        : "Couldn't finish the analysis";
 
   // After a failed scan without AI, the agent on this machine is the other way on.
   const otherAgent = usesAi
@@ -93,13 +112,16 @@ export function AnalyzeFailedStep({
       </Button>
     )
   );
+  const model = models.length > 1 && (
+    <ModelSelect isDisabled={busy !== undefined} key="model" modelId={modelId} models={models} onChoose={setModelId} />
+  );
   const retry = (
     <Button
       className="w-big"
       disabled={busy !== undefined}
       isLoading={busy === 'start'}
       key="retry"
-      onClick={onRetry}
+      onClick={() => onRetry(modelId)}
       variant={outOfCredit ? 'secondary' : 'primary'}
     >
       {usesAi ? `Try ${agent.label} again` : 'Try again'}
@@ -133,7 +155,7 @@ export function AnalyzeFailedStep({
         <p className="w-lede w-lede-next">Nothing was written to your project or created on AWS.</p>
       </header>
 
-      <div className="w-ways">{outOfCredit ? [other, retry] : [retry, other]}</div>
+      <div className="w-ways">{outOfCredit ? [other, model, retry] : [model, retry, other]}</div>
       {first !== undefined && <p className="w-ways-note">{first}</p>}
 
       {raw !== '' && saysMore && (

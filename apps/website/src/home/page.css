@@ -26,21 +26,4 @@
   .home-page .home-wide {
     display: none !important;
   }
-
-  .home-page .brand-command .brand-button.brand-command__copy {
-    --stp-control-height: var(--brand-control-height);
-    --stp-button-padding-x: var(--brand-space-3);
-  }
-
-  .home-page .brand-command__field {
-    padding-inline-start: var(--brand-space-3);
-    gap: var(--brand-space-2);
-  }
-}
-
-@media (max-width: 22rem) {
-  .home-page .brand-command__words {
-    gap: 0.5ch;
-    font-size: var(--home-caption);
-  }
 }

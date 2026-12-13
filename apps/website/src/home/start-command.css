@@ -18,7 +18,8 @@
   --stp-tabs-gap: 0px;
   --stp-tabs-shadow: none;
   --stp-tab-height: 1.625rem;
-  --stp-tab-padding-x: clamp(0.3125rem, 2.2cqi, 0.7rem);
+  /* Seven ways stay on one row in the narrowest card beside the headline (about 340px). */
+  --stp-tab-padding-x: clamp(0.25rem, 7cqi - 1.25rem, 0.7rem);
   --stp-tab-font-size: 0.8125rem;
   --stp-tab-font-weight: 500;
   --stp-tab-text: var(--home-command-quiet);

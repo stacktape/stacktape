@@ -11,7 +11,7 @@ import { PIPELINE } from './ownership';
  * line.
  */
 const { steps, secret } = PIPELINE;
-const summary = `${PIPELINE.file}, on ${PIPELINE.trigger}: ${steps.map(({ name, log, flags }) => (log ? `${name} (${[log, flags].filter(Boolean).join(' ')})` : name)).join(', ')}. ${secret.name}: ${secret.state.toLowerCase()}.`;
+const summary = `Workflow ${PIPELINE.file}, on ${PIPELINE.trigger}: ${steps.map(({ name, log, flags }) => (log ? `${name} (${[log, flags].filter(Boolean).join(' ')})` : name)).join(', ')}. ${secret.name}: ${secret.state.toLowerCase()}.`;
 ---
 
 <Card point="a4" title={PIPELINE.title} line={PIPELINE.line} motion={3000} fade="bottom">

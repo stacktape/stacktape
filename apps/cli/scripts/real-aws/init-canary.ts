@@ -56,6 +56,7 @@ import {
   resolveCanaryOptions,
   type CanaryOptions
 } from './packaging-canary';
+import { modelsFor } from '../../src/init/agent/models';
 
 const FIXTURE = 'STP_INIT_CANARY_FIXTURE';
 const CODING_AGENT = 'STP_INIT_CANARY_CODING_AGENT';
@@ -173,7 +174,7 @@ export const resolveInitCanaryOptions = ({
     codingAgent === 'none' || codingAgent === 'claude-code' || codingAgent === 'codex',
     `${CODING_AGENT} must be none, claude-code, or codex.`
   );
-  const modelId = env[MODEL_ID]?.trim() || 'default';
+  const modelId = env[MODEL_ID]?.trim() || modelsFor(codingAgent)[0]?.id || 'default';
   assert(/^[a-zA-Z0-9._-]{1,64}$/.test(modelId), `${MODEL_ID} contains an invalid model id.`);
   assert(codingAgent !== 'none' || modelId === 'default', `${MODEL_ID} must be default in files-only mode.`);
 

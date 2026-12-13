@@ -65,11 +65,11 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
   await toReview(page);
   const write = await holdRequest(page, 'write');
   await shoot({
-    title: 'Continue to deploy pressed',
-    note: 'On Review they pressed Continue to deploy. stacktape.yml is being saved into their project (usually well under a second).',
+    title: 'Save and continue pressed',
+    note: 'On Review they pressed Save and continue. stacktape.yml is being saved into their project (usually well under a second).',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: 'Continue to deploy' }).click();
+      await page.getByRole('button', { name: 'Save and continue' }).click();
       await page.waitForTimeout(400);
     }
   });
@@ -930,7 +930,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
         .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })
         .click();
-      await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
+      await page.getByRole('button', { name: 'Save and continue' }).waitFor();
     }
   });
   await shoot({
@@ -952,7 +952,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
         .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })
         .click();
-      await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
+      await page.getByRole('button', { name: 'Save and continue' }).waitFor();
       release();
       await page.waitForTimeout(600);
       await continueToDeploy(page);
@@ -978,10 +978,10 @@ flow('requests that fail', NEW_CUSTOMER, async (context) => {
   const write = await breakRequest(page, 'write');
   await shoot({
     title: 'File could not be saved',
-    note: 'They pressed Continue to deploy, but stacktape.yml could not be saved.',
+    note: 'They pressed Save and continue, but stacktape.yml could not be saved.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: 'Continue to deploy' }).click();
+      await page.getByRole('button', { name: 'Save and continue' }).click();
       await page.getByText("Couldn't save the file").first().waitFor();
     }
   });

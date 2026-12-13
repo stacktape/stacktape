@@ -64,7 +64,7 @@ const usageNote = (state: WizardState): string =>
 /**
  * The first screen: the four steps from here to a running app as a track across the page (on a phone, down it), then
  * how the project is analyzed and the button that starts it. The analyzer starts on the CLI's recommendation: the best
- * coding agent on this machine with its own model, or Stacktape without AI when there is none.
+ * coding agent on this machine with the first model of its list, or Stacktape without AI when there is none.
  */
 export function StartStep({
   state,

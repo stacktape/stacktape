@@ -313,6 +313,11 @@
   font: 0.875em var(--home-mono);
 }
 
+/* A command breaks between its words, never inside a flag. */
+.rail-card__line code span {
+  white-space: nowrap;
+}
+
 /*
  * Parts a picture can use. The rules for a paragraph, a list or a heading name `.rail` as well, because the sections'
  * reset of those elements is stronger than one class.
