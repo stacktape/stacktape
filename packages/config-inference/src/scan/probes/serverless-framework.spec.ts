@@ -45,6 +45,7 @@ describe('the serverless framework probe', () => {
         '    handler: src/handlers/create.main',
         '    events:',
         '      - httpApi: POST /orders',
+        '# additional configuration\n'.repeat(410),
         '  nightlyReport:',
         '    handler: src/handlers/report.main',
         '    events:',

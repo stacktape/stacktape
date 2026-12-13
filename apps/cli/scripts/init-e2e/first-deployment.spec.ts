@@ -59,8 +59,7 @@ const toolResults = (log: readonly AgentLogEntry[]) =>
 
 /**
  * An Express API whose settings come from a config module that destructures `process.env`. The scan finds the
- * service and its entrypoint but not the port or the payments token, so the agent is asked; only the agent can
- * say that the token is a third-party secret.
+ * service, its entrypoint and the payments token. The agent resolves the indirect port.
  */
 const ordersApi = (id: string) => ({
   'package.json': `${JSON.stringify(
@@ -199,7 +198,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       for (const [name, resource] of Object.entries(written.resources)) {
         expect(init.output).toContain(`${name}  ${formatResourceType(resource.type, resource)}`);
       }
-      // The agent's classification reached the file as a secret reference, never as a value.
+      // The token reached the file as a secret reference, never as a value.
       expect(configText).toMatch(/name: PAYMENTS_API_TOKEN\n\s+value: \$Secret\('payments_api_token'\)/);
       // The price shown was computed on this machine: the written file was never uploaded to price it.
       expect(init.api.pricedConfigs).toEqual([]);
@@ -695,8 +694,8 @@ describe('stacktape init in the terminal: existing repository to a running artif
       const scanned = await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8');
       expect(validateConfigYaml(scanned).errors).toEqual([]);
       expect(scanned).toMatch(new RegExp(`^  orders${sandbox.id}:$`, 'im'));
-      // Only the agent could classify the token, so the scan-only file honestly lacks it.
-      expect(scanned).not.toContain('PAYMENTS_API_TOKEN');
+      expect(scanned).toMatch(/name: PAYMENTS_API_TOKEN\n\s+value: \$Secret\('payments_api_token'\)/);
+      expect(scanned).not.toContain('port: 8080');
     },
     6 * 60_000
   );

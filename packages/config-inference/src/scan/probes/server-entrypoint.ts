@@ -16,7 +16,7 @@ const javaServiceExposesHttp = async (root: string, context: ProbeContext): Prom
     const path = root === '.' ? name : posix.join(root, name);
     if (!context.files.includes(path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- there is at most one build manifest in ordinary modules.
-    const raw = await readText(context, path);
+    const raw = await readText(context, path, { fullFile: true });
     if (raw !== undefined && /spring-boot-starter-(?:web|webflux)|quarkus-(?:rest|resteasy|vertx-http)/i.test(raw)) {
       return true;
     }
@@ -175,10 +175,9 @@ const aliasedServerCall = (
   const constructors = new Set<string>();
   const factories = new Set<string>();
   for (const { specifier, named, modules } of importsOf(keep)) {
-    const sources: Reexport[] =
-      SERVER_EXPORTS[specifier] === undefined
-        ? (reexports.get(resolveRelative(path, specifier, files) ?? '') ?? [])
-        : [{ module: specifier, names: 'all' }];
+    const sources: Reexport[] = !Object.hasOwn(SERVER_EXPORTS, specifier)
+      ? (reexports.get(resolveRelative(path, specifier, files) ?? '') ?? [])
+      : [{ module: specifier, names: 'all' }];
     for (const source of sources) {
       const library = SERVER_EXPORTS[source.module]!;
       const original = (name: string) => (source.names === 'all' ? name : source.names.get(name));
@@ -220,6 +219,8 @@ const websocketIn = (
   }
   if (!/\.(?:[cm]?js|tsx?)$/.test(path)) return undefined;
   if (BUN_WEBSOCKET_SERVER.test(code)) return BUN_WEBSOCKET_SERVER;
+  // Only re-exports can hide the library name from the file constructing the server.
+  if (reexports.size === 0 && !JS_WEBSOCKET_SERVERS.some(({ module }) => raw.includes(module))) return undefined;
   const keep = maskFile(path, raw, 'keep');
   return (
     JS_WEBSOCKET_SERVERS.find(({ module, server }) => importsModule(keep, module) && server.test(code))?.server ??
@@ -240,7 +241,7 @@ const workerProcessType = (path: string): string => {
 const detectionFor = (path: string, raw: string, code: string): Detection | undefined => {
   if (/\.(?:[cm]?js|tsx?)$/.test(path)) {
     const queueWorker =
-      /from\s+["'](?:bullmq|bull|bee-queue)["']/.test(maskFile(path, raw, 'keep')) && /new\s+Worker\s*\(/.test(code);
+      /new\s+Worker\s*\(/.test(code) && /from\s+["'](?:bullmq|bull|bee-queue)["']/.test(maskFile(path, raw, 'keep'));
     if (queueWorker) {
       return {
         entrypoint: path,
@@ -479,7 +480,7 @@ const springBootPort = async (
     const path = posix.join(root === '.' ? '' : root, 'src/main/resources', name);
     if (!context.files.includes(path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- at most three small files per Spring module.
-    const raw = await readText(context, path);
+    const raw = await readText(context, path, { fullFile: true });
     if (raw === undefined) continue;
     const declared = name.endsWith('.properties')
       ? /^\s*server\.port\s*[=:]\s*(\S+)/m.exec(raw)
@@ -536,13 +537,14 @@ export const serverEntrypointProbe: Probe = {
     const sources: Array<{ path: string; raw: string; code: string }> = [];
     for (const path of candidates) {
       // oxlint-disable-next-line no-await-in-loop -- policy-controlled reads, one at a time.
-      const raw = await readText(context, path);
+      const raw = await readText(context, path, { fullFile: true });
       if (raw !== undefined) sources.push({ path, raw, code: maskFile(path, raw, 'blank') });
     }
     const files = new Set(context.files);
     const reexports = new Map(
       sources.flatMap(({ path, raw }) => {
         if (!/\.(?:[cm]?js|tsx?)$/.test(path)) return [];
+        if (!raw.includes('export') || !Object.keys(SERVER_EXPORTS).some((module) => raw.includes(module))) return [];
         const found = reexportsOf(maskFile(path, raw, 'keep'));
         return found.length === 0 ? [] : [[path, found] as const];
       })
@@ -561,6 +563,7 @@ export const serverEntrypointProbe: Probe = {
      * belongs to no deployed process.
      */
     const reachableWebsocket = (entry: string) => {
+      if (websocketOf.size === 0) return undefined;
       const seen = new Set([entry]);
       const queue = [entry];
       while (queue.length > 0) {

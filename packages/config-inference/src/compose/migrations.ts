@@ -33,7 +33,7 @@ import type { DependencyFact } from '../facts/dependency';
 import type { MigrationFact } from '../facts/project-facts';
 import type { ServiceFact } from '../facts/service';
 import type { Assumption } from './assumptions';
-import { generatedDatabasePasswordSecretReference, wiringFor } from './env-wiring';
+import { dependencyEnvironmentValue } from './env-wiring';
 
 const DATABASE_KINDS: ReadonlySet<DependencyFact['kind']> = new Set(['postgres', 'mysql', 'mssql', 'mongodb']);
 
@@ -315,19 +315,8 @@ export const composeMigrationHooks = ({
       if (variable.role !== 'infra-dependency' || variable.dependencyName === undefined) continue;
       const composed = composedDependencies.get(variable.dependencyName);
       if (composed === undefined || !DATABASE_KINDS.has(composed.kind)) continue;
-      const wiring = wiringFor(composed.kind, variable.name);
-      if (wiring.kind === 'param') {
-        environment.push({
-          name: variable.name,
-          value: `$ResourceParam('${composed.resourceName}', '${wiring.param}')`
-        });
-      } else if (wiring.kind === 'password-secret') {
-        // This must be byte-for-byte the same reference used by the database credentials.
-        environment.push({
-          name: variable.name,
-          value: generatedDatabasePasswordSecretReference(projectName, composed.resourceName)
-        });
-      }
+      const value = dependencyEnvironmentValue(variable.name, composed, projectName);
+      if (value !== undefined) environment.push({ name: variable.name, value });
     }
 
     const preferred = migrations.length === 1 ? 'migrateDatabase' : `migrate${pascalCase(migration.serviceName)}`;

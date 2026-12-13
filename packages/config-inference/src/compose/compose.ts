@@ -33,7 +33,13 @@ import type { Uncertainty } from '../facts/uncertainty';
 import { resolveAssumptions, type Assumption } from './assumptions';
 import { classifyService, type ServiceResourceType } from './classify';
 import { resolveEngineVersion, type EngineVersionCatalogue } from './engine-versions';
-import { generatedDatabasePasswordSecretReference, secretNameFor, wiringFor } from './env-wiring';
+import {
+  dependencyEnvironmentValue,
+  GENERATED_DATABASE_USERNAME,
+  generatedDatabasePasswordSecretReference,
+  secretNameFor,
+  wiringFor
+} from './env-wiring';
 import { NO_SCHEDULE } from '../facts/apply-answer';
 import { composeLocalScripts } from './local-scripts';
 import { composeMigrationHooks, type ComposedReleaseCommand } from './migrations';
@@ -567,18 +573,8 @@ const environmentFor = (
       if (variable.name.startsWith('STP_')) continue;
       // `connectTo` grants the access, but it injects `STP_*`-prefixed values — the application
       // reads the name it was written with, so that name gets the parameter explicitly.
-      const wiring = wiringFor(composed.kind, variable.name);
-      if (wiring.kind === 'param') {
-        variables.push({
-          name: variable.name,
-          value: `$ResourceParam('${composed.resourceName}', '${wiring.param}')`
-        });
-      } else if (wiring.kind === 'password-secret') {
-        variables.push({
-          name: variable.name,
-          value: secretReference(projectName, composed.resourceName)
-        });
-      }
+      const value = dependencyEnvironmentValue(variable.name, composed, projectName);
+      if (value !== undefined) variables.push({ name: variable.name, value });
       continue;
     }
     if (variable.role === 'third-party-secret') {
@@ -757,7 +753,7 @@ const composeDependency = (
         type: 'relational-database',
         properties: {
           credentials: {
-            masterUserName: 'stacktape',
+            masterUserName: GENERATED_DATABASE_USERNAME,
             masterUserPassword: secretReference(projectName, dependency.name)
           },
           engine: {

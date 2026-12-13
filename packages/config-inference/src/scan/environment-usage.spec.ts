@@ -16,6 +16,7 @@ import { environmentProbe } from './probes/environment';
 import { languageManifestProbe } from './probes/language-manifests';
 import { lambdaSourceProbe } from './probes/lambda-source';
 import { manifestProbe } from './probes/manifest';
+import { paasManifestsProbe } from './probes/paas-manifests';
 import { messagingCallsProbe } from './probes/messaging-calls';
 import { serverEntrypointProbe } from './probes/server-entrypoint';
 
@@ -46,6 +47,99 @@ const typedHandler = (event: string, body: string) =>
   );
 
 describe('environment-usage enrichment', () => {
+  it('checks config before the source limit and connects a variable the manifest only names', async () => {
+    root = await makeRepo({
+      'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node server.js' } }),
+      'app.json': JSON.stringify({ name: 'api', env: { S3_BUCKET: { required: false } } }),
+      '.env.production.sample': 'S3_BUCKET=sample',
+      ...Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`app/page${i}.js`, 'export default 0;'])),
+      'config/settings.js': 'export const bucket = process.env.S3_BUCKET;'
+    });
+    const { facts } = await assembleCandidateFacts({ root, probes: [paasManifestsProbe, ...PROBES] });
+    expect(facts.dependencies).toMatchObject([{ kind: 'object-storage', consumedBy: ['api'] }]);
+    expect(facts.services[0]?.environmentVariables).toMatchObject([
+      { name: 'S3_BUCKET', dependencyName: 'storageBucket' }
+    ]);
+  });
+
+  it('recognizes JS bindings, aliases and defaults without matching examples, assignments or partial names', async () => {
+    root = await makeRepo({
+      'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node server.js' } }),
+      'server.js': [
+        '// process.env.COMMENT_TOKEN',
+        'const example = "process.env.EXAMPLE_TOKEN";',
+        'process.env.WRITTEN_TOKEN = createToken();',
+        'const {',
+        '  API_TOKEN: token,',
+        '  LOG_LEVEL = "info", SIGNING_KEY = requireEnv(), PORT',
+        '} = process.env;',
+        'const flag = import.meta.env["FEATURE_FLAG"];',
+        'const key = Bun.env?.[ "APP_KEY" ];',
+        'const value = process.env.MixedCase;',
+        'const db = process.env.DB;',
+        'const endpoint = `https://host/${process.env.TENANT_ID}`;'
+      ].join('\n')
+    });
+    const { facts } = await assembleCandidateFacts({ root, probes: PROBES });
+    const variables = facts.services[0]!.environmentVariables;
+    expect(variables.map((v) => v.name).toSorted()).toEqual([
+      'API_TOKEN',
+      'APP_KEY',
+      'DB',
+      'FEATURE_FLAG',
+      'LOG_LEVEL',
+      'SIGNING_KEY',
+      'TENANT_ID'
+    ]);
+    expect(variables.find((v) => v.name === 'API_TOKEN')).toMatchObject({
+      role: 'third-party-secret',
+      required: true,
+      evidence: [{ line: 5, quote: 'API_TOKEN' }]
+    });
+    expect(variables.find((v) => v.name === 'LOG_LEVEL')?.required).toBe(false);
+    expect(variables.find((v) => v.name === 'SIGNING_KEY')?.required).toBe(true);
+    expect(variables.find((v) => v.name === 'FEATURE_FLAG')?.role).toBe('build-time');
+  });
+
+  it('respects optional schema fields without hiding a required read of the same key', async () => {
+    root = await makeRepo({
+      'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node server.js' } }),
+      'env.ts': [
+        'const schema = z.object({',
+        '  SLACK_TOKEN: z.string().optional(),',
+        '  EMAIL_KEY: z.string().optional(),',
+        '  API_SECRET: z.string(),',
+        '});',
+        'const runtimeEnv = {',
+        '  SLACK_TOKEN: process.env.BOT_TOKEN,',
+        '  EMAIL_KEY: process.env.EMAIL_KEY,',
+        '  API_SECRET: process.env.API_SECRET,',
+        '};'
+      ].join('\n'),
+      'server.js': 'send(process.env.EMAIL_KEY);'
+    });
+    const { facts } = await assembleCandidateFacts({ root, probes: PROBES });
+    expect(Object.fromEntries(facts.services[0]!.environmentVariables.map((v) => [v.name, v.required]))).toEqual({
+      BOT_TOKEN: false,
+      EMAIL_KEY: true,
+      API_SECRET: true
+    });
+  });
+
+  it('distinguishes defaults from commas outside a Python or Deno lookup', async () => {
+    root = await makeRepo({
+      'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node server.js' } }),
+      'server.js': 'send(Deno.env.get("APP_TOKEN") ?? "dev", true);',
+      'settings.py': 'connect(os.getenv("DATABASE_URL"), timeout=3)\nlevel = os.getenv("LOG_LEVEL", "info")'
+    });
+    const { facts } = await assembleCandidateFacts({ root, probes: PROBES });
+    expect(Object.fromEntries(facts.services[0]!.environmentVariables.map((v) => [v.name, v.required]))).toEqual({
+      APP_TOKEN: false,
+      DATABASE_URL: true,
+      LOG_LEVEL: false
+    });
+  });
+
   it('turns source-level reads into classified, cited variable needs', async () => {
     root = await makeRepo({
       'package.json': JSON.stringify({
@@ -319,7 +413,7 @@ describe('environment-usage enrichment', () => {
       'web/src/routes/+page.svelte': [
         '<script>',
         "  import { env } from '$env/dynamic/public';",
-        "  import { PUBLIC_SITE_NAME } from '$env/static/public';",
+        "  import { PUBLIC_SITE_NAME, PUBLIC_TITLE as title } from '$env/static/public';",
         '  const api = env.PUBLIC_API_URL;',
         '</script>',
         '<h1>{PUBLIC_SITE_NAME}</h1>',
@@ -333,7 +427,8 @@ describe('environment-usage enrichment', () => {
 
     expect(facts.services[0]?.environmentVariables.map((variable) => [variable.name, variable.role])).toEqual([
       ['PUBLIC_API_URL', 'build-time'],
-      ['PUBLIC_SITE_NAME', 'build-time']
+      ['PUBLIC_SITE_NAME', 'build-time'],
+      ['PUBLIC_TITLE', 'build-time']
     ]);
   });
 

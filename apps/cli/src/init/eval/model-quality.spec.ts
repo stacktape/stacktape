@@ -61,7 +61,10 @@ test('the model rubric rejects a completed session without facts rather than cre
     stage: 'verification',
     detail: 'Agent did not complete with accepted facts.'
   });
-  expect(score.failures.some((failure) => failure.detail.includes('PAYMENTS_API_TOKEN'))).toBe(true);
+  // The scan now finds the destructured token. Only the agent resolves the indirect port.
+  expect(score.failures.filter((failure) => failure.stage === 'composition')).toEqual([
+    { stage: 'composition', detail: 'Expected "billing" to route to port 8080.' }
+  ]);
 });
 
 test('the model rubric rejects claims the verifier drops even when the composed config is correct', async () => {

@@ -83,15 +83,33 @@ describe('grep', () => {
     expect(result.matches[0]).toEqual({ file: 'src/index.ts', line: 3, quote: 'app.listen(4000);' });
   });
 
+  it('keeps the matched expression in a citation even on a long line', async () => {
+    const path = 'src/long.js';
+    await writeFile(join(root, path), 'x'.repeat(500) + '; app.listen(4321);');
+    const result = await tools.get('grep')!.execute({ pattern: 'listen' }, { ...context, files: [path] });
+    expect(result).toMatchObject({
+      matches: [{ file: path, line: 1, quote: expect.stringContaining('app.listen(4321)') }]
+    });
+  });
+
   it('never searches inside an environment file', async () => {
     // A regex is a perfectly good way to ask for a secret; this is the door it would come through.
-    const result = await run('grep', { pattern: 'hunter2' });
+    const result = await run('grep', { pattern: 'DATABASE_PASSWORD' });
 
     expect(result.matches).toEqual([]);
   });
 
   it('reports an invalid expression instead of throwing', async () => {
     expect((await run('grep', { pattern: '([' })).error).toContain('Invalid regular expression');
+  });
+});
+
+describe('glob', () => {
+  it('matches recursive patterns in the root and in nested packages', async () => {
+    expect((await run('glob', { pattern: '**/package.json' })).matches).toEqual([
+      'apps/web/package.json',
+      'package.json'
+    ]);
   });
 });
 

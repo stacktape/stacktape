@@ -33,10 +33,11 @@ import type { Citation } from '../facts/citation';
 import { posix } from 'node:path';
 import type { SourceRead } from './read-source';
 import { agreedItemKey, emptyItemKeyObservations, observeItemKeys } from './dynamodb-keys';
-import { AMBIGUOUS_DATABASE_NAMES, ENV_NAME_TO_KIND } from './probes/environment';
+import { AMBIGUOUS_DATABASE_NAMES, DATABASE_SETTING, ENV_NAME_TO_KIND } from './probes/environment';
 import { publishedDetailTypes } from './probes/lambda-source';
 import { isPlatformEnvironmentVariable } from './platform-environment';
 import { sliceBalancedBraces } from './balanced-slice';
+import { maskFile } from './lexical';
 import { outsidePackageNamespace } from './service-root';
 
 /** Whole-repo and per-service ceilings, so one pathological repository cannot stall the scan. */
@@ -46,7 +47,7 @@ const MAX_VARIABLES_PER_SERVICE = 32;
 const MAX_EVIDENCE_PER_VARIABLE = 2;
 
 /** A name has to look like configuration. Two characters catches `DB`; one catches noise. */
-const NAME = '([A-Z][A-Z0-9_]{2,})';
+const NAME = '([A-Z][A-Z0-9_]+)(?![\\w$])';
 
 type ReadPattern = {
   pattern: RegExp;
@@ -57,11 +58,19 @@ type ReadPattern = {
 };
 
 const JS_PATTERNS: readonly ReadPattern[] = [
-  { pattern: new RegExp(`process\\.env\\.${NAME}`, 'g'), fallback: 'js-or' },
-  { pattern: new RegExp(`process\\.env\\[['"\`]${NAME}['"\`]\\]`, 'g'), fallback: 'js-or' },
-  { pattern: new RegExp(`import\\.meta\\.env\\.${NAME}`, 'g'), buildTime: true },
-  { pattern: new RegExp(`Bun\\.env\\.${NAME}`, 'g'), fallback: 'js-or' },
-  { pattern: new RegExp(`Deno\\.env\\.get\\(\\s*['"\`]${NAME}['"\`]`, 'g'), fallback: 'js-or' }
+  ...['(?:process|Bun)', 'import\\.meta'].flatMap((owner) => {
+    const prefix = `\\b${owner}\\.env`;
+    const buildTime = owner === 'import\\.meta';
+    return [
+      { pattern: new RegExp(`${prefix}\\??\\.${NAME}`, 'g'), buildTime, fallback: 'js-or' as const },
+      {
+        pattern: new RegExp(`${prefix}(?:\\?\\.)?\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, 'g'),
+        buildTime,
+        fallback: 'js-or' as const
+      }
+    ];
+  }),
+  { pattern: new RegExp(`\\bDeno\\.env\\.get\\(\\s*['"\`]${NAME}['"\`]\\s*\\)`, 'g'), fallback: 'js-or' }
 ];
 
 const PATTERNS_BY_EXTENSION: ReadonlyArray<{ extensions: RegExp; patterns: readonly ReadPattern[] }> = [
@@ -76,18 +85,11 @@ const PATTERNS_BY_EXTENSION: ReadonlyArray<{ extensions: RegExp; patterns: reado
     ]
   },
   {
-    extensions: /\.rb$/,
+    // Rails also embeds Ruby in database.yml and cable.yml.
+    extensions: /\.(?:rb|ya?ml)$/,
     patterns: [
       { pattern: new RegExp(`ENV\\[\\s*['"]${NAME}['"]\\s*\\]`, 'g'), fallback: 'ruby-or' },
       { pattern: new RegExp(`ENV\\.fetch\\(\\s*['"]${NAME}['"]`, 'g'), fallback: 'ruby-fetch' }
-    ]
-  },
-  {
-    // Rails configuration commonly embeds Ruby in database.yml/cable.yml rather than a .rb file.
-    extensions: /\.ya?ml$/,
-    patterns: [
-      { pattern: new RegExp(`ENV\\[\\s*['"]${NAME}['"]\\s*\\]`, 'g') },
-      { pattern: new RegExp(`ENV\\.fetch\\(\\s*['"]${NAME}['"]`, 'g'), fallback: 'call-argument' }
     ]
   },
   { extensions: /\.go$/, patterns: [{ pattern: new RegExp(`os\\.(?:Getenv|LookupEnv)\\(\\s*"${NAME}"`, 'g') }] },
@@ -114,7 +116,7 @@ const PATTERNS_BY_EXTENSION: ReadonlyArray<{ extensions: RegExp; patterns: reado
 const BUILD_TIME_PREFIX = /^(?:NEXT_PUBLIC_|VITE_|REACT_APP_|GATSBY_|NUXT_PUBLIC_|PUBLIC_|EXPO_PUBLIC_|VUE_APP_)/;
 
 const SECRET_NAME =
-  /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|CLIENT_ID|CLIENT_SECRET|AUTH|CREDENTIAL|SIGNING|DSN|LICENSE_KEY|_KEY$/;
+  /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|CLIENT_ID|CLIENT_SECRET|AUTH|CREDENTIAL|SIGNING|DSN|LICENSE_KEY|_KEY$|_SALT$/;
 
 /** Directories whose env reads describe tooling or test rigs, not the deployed process. */
 const EXCLUDED_PATH = new RegExp(
@@ -276,6 +278,13 @@ const isRequestedOverHttp = (before: string, after: string): boolean =>
   /^\s*\+\s*['"`]\//.test(after) ||
   (/(?:\$|f['"].*)\{\s*$/.test(before) && /^\s*\}\//.test(after));
 
+const usableJsDefault = (fallback: string, throwing: ReadonlySet<string>): boolean => {
+  // `?? throwMissing('API_TOKEN')`, `|| required('API_TOKEN')`, `?? (() => { throw ... })()`: no default at all.
+  if (/^throw\b|^\(\s*\(\s*\)\s*=>\s*\{\s*throw\b/.test(fallback)) return false;
+  const called = /^(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(fallback)?.[1];
+  return called === undefined || !(throwing.has(called) || THROWING_HELPER.test(called));
+};
+
 const hasFallback = (
   line: string,
   matchEnd: number,
@@ -286,10 +295,7 @@ const hasFallback = (
   if (kind === 'js-or') {
     const fallback = /^\s*(?:\|\||\?\?)\s*(.*)$/.exec(rest)?.[1];
     if (fallback === undefined) return false;
-    // `?? throwMissing('API_TOKEN')`, `|| required('API_TOKEN')`, `?? (() => { throw ... })()`: no default at all.
-    if (/^throw\b|^\(\s*\(\s*\)\s*=>\s*\{\s*throw\b/.test(fallback)) return false;
-    const called = /^(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(fallback)?.[1];
-    return called === undefined || !(throwing.has(called) || THROWING_HELPER.test(called));
+    return usableJsDefault(fallback, throwing);
   }
   // `ENV['BUNDLE_GEMFILE'] ||= File.expand_path(...)`, `ENV['PORT'] || 3000`. A fallback that raises is no default:
   // `ENV['API_KEY'] || raise('API_KEY missing')` fails at startup without the variable.
@@ -299,7 +305,7 @@ const hasFallback = (
   if (kind === 'ruby-fetch') {
     return new RegExp(String.raw`^\s*(?:,|\)\s*(?:\{|\bdo\b)\s*(?:\|[^|]*\|\s*)?)\s*${RUBY_VALUE}`).test(rest);
   }
-  if (kind === 'call-argument') return /^\s*['"`)\]]*\s*,/.test(rest);
+  if (kind === 'call-argument') return /^\s*,/.test(rest);
   return false;
 };
 
@@ -311,21 +317,7 @@ const hasFallback = (
 const SVELTEKIT_DYNAMIC_ENV = /import\s*\{[^}]*\benv\b[^}]*\}\s*from\s*['"]\$env\/dynamic\/(?:public|private)['"]/;
 const SVELTEKIT_STATIC_ENV = /import\s*\{([^}]*)\}\s*from\s*['"]\$env\/static\/(?:public|private)['"]/g;
 
-const svelteKitPatterns = (contents: string): ReadPattern[] => {
-  const patterns: ReadPattern[] = [];
-  if (SVELTEKIT_DYNAMIC_ENV.test(contents)) patterns.push({ pattern: new RegExp(`\\benv\\.${NAME}`, 'g') });
-  const staticNames = [...contents.matchAll(SVELTEKIT_STATIC_ENV)].flatMap((match) =>
-    match[1]!
-      .split(',')
-      .map((specifier) => specifier.trim().split(/\s+as\s+/)[0]!)
-      .filter((name) => /^[A-Z][A-Z0-9_]{2,}$/.test(name))
-  );
-  // The import statement is the read: the build inlines the value wherever the name is used.
-  if (staticNames.length > 0) {
-    patterns.push({ pattern: new RegExp(`import\\s*\\{[^}]*\\b(${staticNames.join('|')})\\b`, 'g') });
-  }
-  return patterns;
-};
+const JS_ENV_BINDINGS = /\b(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*(process|Bun|import\.meta)\.env\b(?!\s*[.[?])/g;
 
 /**
  * Go functions that read the variable their first parameter names: `func env(name, fallback string) string { if v :=
@@ -378,37 +370,84 @@ const collectFromFile = (
 ): void => {
   const group = PATTERNS_BY_EXTENSION.find((entry) => entry.extensions.test(path));
   if (group === undefined) return;
-  const patterns =
-    group.patterns === JS_PATTERNS
-      ? [...JS_PATTERNS, ...svelteKitPatterns(contents)]
-      : path.endsWith('.go')
-        ? [...group.patterns, ...extraPatterns]
-        : group.patterns;
+  const js = group.patterns === JS_PATTERNS;
+  if (js && !contents.includes('env')) return;
+  const patterns = path.endsWith('.go') ? [...group.patterns, ...extraPatterns] : [...group.patterns];
+  const record = (name: string, line: number, quote: string, buildTime: boolean, optional: boolean, http = false) => {
+    if (isPlatformEnvironmentVariable(name)) return;
+    const entry = occurrences.get(name) ?? {
+      citations: [],
+      buildTimeRead: false,
+      requestedOverHttp: false,
+      alwaysHasFallback: true
+    };
+    if (entry.citations.length < MAX_EVIDENCE_PER_VARIABLE) entry.citations.push({ file: path, line, quote });
+    entry.buildTimeRead ||= buildTime;
+    entry.requestedOverHttp ||= http;
+    entry.alwaysHasFallback &&= optional;
+    occurrences.set(name, entry);
+  };
+
+  // Match quoted keys against the original text, but require the lookup itself to start in code.
+  // Keep Python f-string expressions visible, e.g. f"{os.environ['API_URL']}/orders".
+  const code = maskFile(path, contents, path.endsWith('.py') ? 'keep' : 'blank');
+  // Laravel lists adapters side by side, including those the app never selects.
+  const adapterConfig = /(?:^|\/)config\/(?:services|mail|broadcasting|filesystems|cache|database)\.php$/.test(path);
+  // Rails initializers read optional integrations with ENV[key]. ENV.fetch(key) requires the key.
+  const initializer = /(?:^|\/)config\/initializers\/.*\.rb$/.test(path);
+  // Only treat an indented block as opt-in when its feature flag explicitly enables it.
+  let enabledBlockIndent: number | undefined;
+  // A typed env module often maps every optional integration to process.env without a fallback.
+  const optionalFields = new Set<string>();
+  if (js) {
+    for (const match of code.matchAll(/^\s*([A-Z][A-Z0-9_]+)\s*:\s*z\.[^;\n:]*?\.(?:optional|nullish|default)\(/gm)) {
+      optionalFields.add(match[1]!);
+    }
+    if (SVELTEKIT_DYNAMIC_ENV.test(contents)) patterns.push({ pattern: new RegExp(`\\benv\\.${NAME}`, 'g') });
+    // The local alias and fallback can contain unrelated text. Cite only the property being read.
+    for (const match of [...code.matchAll(JS_ENV_BINDINGS), ...contents.matchAll(SVELTEKIT_STATIC_ENV)]) {
+      if (code[match.index] === ' ') continue;
+      const body = match[1]!;
+      const start = match.index + match[0].indexOf('{') + 1;
+      for (const item of body.matchAll(/(?:^|,)\s*([A-Z][A-Z0-9_]+)\b(?:\s*:\s*[\w$]+)?\s*(=)?/g)) {
+        const name = item[1]!;
+        const offset = start + item.index + item[0].indexOf(name);
+        const line = contents.slice(0, offset).split('\n').length;
+        const hasDefault =
+          item[2] !== undefined && usableJsDefault(body.slice(item.index + item[0].length).trimStart(), throwing);
+        record(name, line, name, match[2] === 'import.meta', hasDefault);
+      }
+    }
+  }
 
   const lines = contents.split(/\r?\n/);
+  const masked = code.split('\n');
   for (const [index, line] of lines.entries()) {
+    if (initializer && line.trim()) {
+      const indent = line.search(/\S/);
+      if (enabledBlockIndent !== undefined && indent <= enabledBlockIndent) enabledBlockIndent = undefined;
+      if (/^\s*if ENV\[['"][A-Z0-9_]+_ENABLED['"]\]\s*==\s*['"]true['"]/.test(line)) enabledBlockIndent = indent;
+    }
     for (const { pattern, buildTime, fallback } of patterns) {
-      pattern.lastIndex = 0;
       for (const match of line.matchAll(pattern)) {
-        const name = match[1];
-        if (name === undefined || isPlatformEnvironmentVariable(name)) continue;
-
-        const entry = occurrences.get(name) ?? {
-          citations: [],
-          buildTimeRead: false,
-          requestedOverHttp: false,
-          alwaysHasFallback: true
-        };
-        if (entry.citations.length < MAX_EVIDENCE_PER_VARIABLE) {
-          entry.citations.push({ file: path, line: index + 1, quote: match[0] });
-        }
-        entry.buildTimeRead = entry.buildTimeRead || buildTime === true;
-        entry.requestedOverHttp =
-          entry.requestedOverHttp ||
-          isRequestedOverHttp(line.slice(0, match.index ?? 0), line.slice((match.index ?? 0) + match[0].length));
-        entry.alwaysHasFallback =
-          entry.alwaysHasFallback && hasFallback(line, (match.index ?? 0) + match[0].length, fallback, throwing);
-        occurrences.set(name, entry);
+        if (masked[index]?.[match.index] === ' ') continue;
+        const end = match.index + match[0].length;
+        if (js && /^\s*=(?!=|>)/.test(line.slice(end))) continue;
+        const field = optionalFields.size
+          ? /^\s*([A-Z][A-Z0-9_]+)\s*:\s*$/.exec(line.slice(0, match.index))?.[1]
+          : undefined;
+        record(
+          match[1]!,
+          index + 1,
+          match[0],
+          buildTime === true,
+          enabledBlockIndent !== undefined ||
+            (adapterConfig && match[0].startsWith('env(')) ||
+            (initializer && match[0].startsWith('ENV[') && !/^\s*\|\|/.test(line.slice(end))) ||
+            (field !== undefined && optionalFields.has(field)) ||
+            hasFallback(line, end, fallback, throwing),
+          isRequestedOverHttp(line.slice(0, match.index), line.slice(end))
+        );
       }
     }
   }
@@ -443,7 +482,7 @@ const resolveDependency = (
   // `DATABASE_URL` names no engine, but when the repository holds exactly one database the other
   // probes already settled which one it means — the same reconciliation the assembler applies to
   // the engine question itself.
-  if (AMBIGUOUS_DATABASE_NAMES.test(name)) {
+  if (AMBIGUOUS_DATABASE_NAMES.test(name) || DATABASE_SETTING.test(name)) {
     const databases = dependencies.filter((dependency) => DATABASE_KINDS.has(dependency.kind));
     return databases.length === 1 ? databases[0] : undefined;
   }
@@ -508,8 +547,14 @@ export const enrichEnvironmentUsage = async ({
   const pathsDeepestFirst = [...byPath.keys()].toSorted((a, b) => b.length - a.length);
 
   const filesByPath = new Map<string, string[]>();
+  // Large apps can have hundreds of components before config/ in alphabetical order.
+  const settings = /(?:^|\/)(?:(?:config|settings|env|database|server|main)\.|config\/initializers\/)/i;
+  const candidates =
+    files.length > MAX_FILES_PER_SERVICE
+      ? [...files.filter((file) => settings.test(file)), ...files.filter((file) => !settings.test(file))]
+      : files;
   let totalAssigned = 0;
-  for (const file of files) {
+  for (const file of candidates) {
     if (totalAssigned >= MAX_FILES_SCANNED) break;
     if (EXCLUDED_PATH.test(outsidePackageNamespace(file)) || EXCLUDED_FILE.test(file)) continue;
     if (!PATTERNS_BY_EXTENSION.some((entry) => entry.extensions.test(file))) continue;
@@ -631,14 +676,27 @@ export const enrichEnvironmentUsage = async ({
         });
       }
       const uses = classified
-        .toSorted((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name))
+        .toSorted(
+          (a, b) =>
+            ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+            (a.role === 'third-party-secret' ? Number(b.required) - Number(a.required) : 0) ||
+            a.name.localeCompare(b.name)
+        )
         .slice(0, MAX_VARIABLES_PER_SERVICE);
 
-      const existing = new Set((service.environmentVariables ?? []).map((variable) => variable.name));
-      service.environmentVariables = [
-        ...(service.environmentVariables ?? []),
-        ...uses.filter((use) => !existing.has(use.name))
-      ];
+      // A PaaS manifest can list a variable without supplying a value. Keep explicit bindings,
+      // but let a proven resource read fill that empty slot.
+      const variables = new Map((service.environmentVariables ?? []).map((variable) => [variable.name, variable]));
+      for (const use of uses) {
+        const existing = variables.get(use.name);
+        if (
+          !existing ||
+          (existing.role === 'runtime-config' && !existing.hasDeclaredValue && use.role === 'infra-dependency')
+        ) {
+          variables.set(use.name, use);
+        }
+      }
+      service.environmentVariables = [...variables.values()];
 
       // A service whose own source reads the variable is a proven consumer — sharper than the
       // colocation guess the assembler otherwise falls back to, and append-only so it can only

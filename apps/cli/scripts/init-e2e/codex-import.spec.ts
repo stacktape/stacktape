@@ -141,8 +141,8 @@ test('Codex repairs refused facts and completes init with only cited contributio
   };
   expect(parsed.resources.billing?.type).toBe('web-service');
   expect(parsed.resources.billing?.properties.port).toBe(8080);
-  expect(init.output).toContain('read_file');
-  expect(init.output).toContain('submit_facts');
+  expect(init.output).toContain('Reading src/config.js');
+  expect(init.output).toContain('Reading .env (names only)');
   // Priced on this machine; the config never leaves it.
   expect(init.api.pricedConfigs).toEqual([]);
   expect(init.api.unexpectedRequests).toEqual([]);
@@ -219,7 +219,9 @@ test.each(failures)(
     const config = await readFile(configPath(sandbox), 'utf8');
     expect(validateConfigYaml(config).errors).toEqual([]);
     expect(config).toContain('web-service');
-    expect(config).not.toContain('PAYMENTS_API_TOKEN');
+    expect(config).toContain("$Secret('payments_api_token')");
+    expect(config).not.toContain('codex-import-secret-canary');
+    expect(config).not.toContain('port: 8080');
     expect(init.api.unexpectedRequests).toEqual([]);
     const invocation = init.agentLog.find(
       (entry): entry is Extract<AgentLogEntry, { type: 'invocation' }> => entry.type === 'invocation'
@@ -237,7 +239,7 @@ test.each(['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const)(
     const interrupted = await interruptSourceInitDuringAnalysis({ sandbox, provider: 'codex', signal });
     expect(interrupted.exit, interrupted.output).toBeDefined();
     expect(interrupted.survivors).toEqual([]);
-    expect(interrupted.output).toContain(`Received ${signal}`);
+    expect(interrupted.output).toContain('Stopped.');
     expect(existsSync(configPath(sandbox))).toBe(false);
     expect(existsSync(join(sandbox.project, 'stacktape.generated.yml'))).toBe(false);
     const invocation = (await sandbox.readAgentLog()).find(

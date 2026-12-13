@@ -22,6 +22,7 @@ export type EnvironmentWiring =
   | { kind: 'param'; param: string }
   /** The generated database password secret — the same one the database resource itself uses. */
   | { kind: 'password-secret' }
+  | { kind: 'database-username' }
   /** Recognized, and deliberately left unwired: the platform default is the honest answer. */
   | { kind: 'none' };
 
@@ -78,12 +79,12 @@ export const wiringFor = (kind: DependencyKind, variableName: string): Environme
   if (/(?:CLIENT|CLUSTER|DRIVER|PREFIX|SUFFIX|RETRY|FAILED_DRIVER)$/.test(name)) return { kind: 'none' };
   if (/(?:^|_)CONNECTION$/.test(name)) return { kind: 'none' };
 
-  if (/PASSWORD|PASSWD/.test(name)) {
+  if (/PASSWORD|PASSWD|_PASS$/.test(name)) {
     // Only RDS databases get a generated password secret; everything else has no password of ours
     // to hand out, and a wrong guess here would put a connection string where a password belongs.
     return RDS_KINDS.has(kind) ? { kind: 'password-secret' } : { kind: 'none' };
   }
-  if (/USER(NAME)?$/.test(name)) return { kind: 'none' };
+  if (/USER(NAME)?$/.test(name)) return RDS_KINDS.has(kind) ? { kind: 'database-username' } : { kind: 'none' };
   if (/JDBC/.test(name))
     return RDS_KINDS.has(kind) ? { kind: 'param', param: 'jdbcConnectionString' } : { kind: 'none' };
   if (/(URL|URI|DSN|CONNECTION_?STRING)$/.test(name)) {
@@ -150,3 +151,24 @@ export const generatedDatabasePasswordSecretReference = (
   projectName: string | undefined,
   resourceName: string
 ): string => `$Secret('${projectName === undefined ? resourceName : `${projectName}-${resourceName}`}.password')`;
+
+export const GENERATED_DATABASE_USERNAME = 'stacktape';
+
+/** Use the same credentials and resource parameters for services, migrations and local scripts. */
+export const dependencyEnvironmentValue = (
+  variable: string,
+  resource: { kind: DependencyKind; resourceName: string },
+  projectName: string | undefined
+): string | undefined => {
+  const wiring = wiringFor(resource.kind, variable);
+  switch (wiring.kind) {
+    case 'param':
+      return `$ResourceParam('${resource.resourceName}', '${wiring.param}')`;
+    case 'password-secret':
+      return generatedDatabasePasswordSecretReference(projectName, resource.resourceName);
+    case 'database-username':
+      return GENERATED_DATABASE_USERNAME;
+    case 'none':
+      return undefined;
+  }
+};
