@@ -30,36 +30,22 @@ stack, the command that removes it.
 
 ## What happens, in order
 
-The wizard has four steps:
-
-1. **Start.** The wizard opens with nothing read yet. It shows which directory it will read and which
-   agents it found, and waits. Reading starts when you click **Analyze my project** — never before.
-2. **Analyze.** A deterministic pass first reads the manifests that state the deployment most clearly:
-   Docker Compose, Dockerfiles and Procfiles; Render, Fly.io and Heroku app manifests; and literal
-   declarations in Serverless Framework, SAM, SST, CDK and Terraform. It also notices when one of
-   those tools already deploys the project. If that answers everything, the agent is not called.
-   Otherwise the agent opens files and you watch it happen: every file it reads appears as it reads it.
-   Only the *names* of your environment variables are ever kept or shown.
-3. **Review.** Every resource, with the reason it exists, the line of your code behind it, and what it
-   costs — a real monthly estimate per resource and in total, priced on your machine from the AWS list
-   prices bundled with the CLI, which are as old as your CLI version. Anything the code could not settle
-   was decided for you, listed under "Decided for you", and can be changed with one click — the
-   configuration is rebuilt from your choice, and the price updates with it. Nothing blocks. You choose
-   YAML or TypeScript, and the file is written.
-4. **Deploy.** No Stacktape account is needed: without one, the wizard deploys with your local AWS
-   credentials. The first click is read-only:
-   a short-lived CLI process resolves the same AWS credentials or connected AWS account that deploy will use,
-   then shows the exact account, region and stack name. You separately confirm creating a new stack or
-   updating a specific existing Stacktape stack. Foreign, mismatched and unsafe stacks are blocked. The
-   deploy child checks that target again before it creates secrets or changes AWS, then reports progress,
-   warnings and typed HTTPS URLs. This step is optional and clearly marked as the one that costs money.
-   If you are signed in and your Stacktape organization has multiple connected AWS accounts and no saved default, start with
-   `stacktape init --aws-account <account-name>`. That account selection is carried through the target check,
-   deploy, and typed URL lookup.
-   If the deploy fails for a reason that could be our reading of your code — a wrong start
-   command, a missing build step — the agent re-reads the project against the actual error, the
-   configuration is rebuilt, and the deploy runs again. At most twice, and never for problems with the
-   AWS account itself.
+1. **Analyze.** Check the folder and the detected tools. The CLI can already look for an existing
+   config and nearby apps. Click **Analyze my project** to scan the app. Stacktape reads manifests such as
+   Docker Compose, Dockerfiles and Procfiles, Render, Fly.io and Heroku app manifests, and supported declarations in
+   Serverless Framework, SAM, SST, CDK and Terraform. If the scan answers everything, the coding agent is skipped.
+2. **Review.** Compare the diagram, editable config and monthly estimate. Changing settings such as the region
+   or database size updates the proposal. Fix any errors before saving. Choose YAML or TypeScript and click
+   **Save and continue** to write the file. You can stop here.
+3. **Deploy.** The wizard automatically checks the AWS account, region and stack and blocks unsafe targets.
+   Without a Stacktape account, it uses your [local credentials](/getting-started/aws-credentials). To select an
+   account connected to your organization, start with `stacktape init --aws-account <account-name>`.
+   Review the target and any secrets or migration prompts before clicking **Deploy to dev** or **Update dev**.
+   That click can save secrets and start a billable deployment. The CLI rechecks the approved target before
+   making changes. The wizard shows progress and warnings. For some failures it can ask the agent to repair
+   the proposal and retry up to twice.
+4. **Live.** Open the available resource URLs and check the cost estimate, duration and commands to redeploy
+   or [delete the test stage](/getting-started/quickstart#delete-the-test-stage).
 
 ## Who reads your code
 
@@ -110,9 +96,8 @@ stacktape init --headless
 
 ### `--no-browser`
 
-Starts the wizard and prints its address without opening anything. Use it when the browser you want is not
-this machine's default, or over SSH: init then also prints the command that forwards the wizard's port to
-your own computer.
+In browser mode, prints the local wizard address without opening the browser. In CI and on Linux without a
+display, `init` runs in the terminal even with this flag.
 
 ```bash
 stacktape init --no-browser
@@ -220,17 +205,14 @@ Besides the agent, init makes these network requests:
 
 Stacktape does receive anonymous outcome statistics — which frameworks were detected, whether the
 deploy succeeded, how long the analysis took — so we can see where generation fails and fix it. Set
-`STP_DISABLE_TELEMETRY=1` to turn that off. [What the CLI sends](/getting-started/deploy-your-first-stage#what-does-the-cli-send-to-stacktape)
+`STP_DISABLE_TELEMETRY=1` to turn that off. [What the CLI sends](/cli/open-source-cli#telemetry)
 lists everything else.
 
 ### What about my .env files?
 
-Only the *names* are kept. `DATABASE_URL` tells the analysis that a database exists — and its value is
-looked at once, in memory on your machine, for two things and two things only: whether the scheme says
-`postgres://` or `mysql://`, and whether the host belongs to a provider like Supabase, so we do not
-propose replacing a database that is already live. Both reduce to a single word before anything is
-stored. The value itself is never written to the facts, never quoted in a citation, never logged and
-never shown — every citation from an environment file stops at the `=`.
+Analysis keeps environment variable names. To identify an existing database, it can inspect the scheme and
+host of a connection string locally. Citations stop at the `=`. On **Deploy**, the secrets form can read
+matching values from the local `.env` file. Review them before deploying to AWS Secrets Manager.
 
 ### Do I need an AWS account before running init?
 
@@ -242,7 +224,7 @@ deploy command will use and shows the exact account, region and stack target for
 
 No. Analyzing your project, pricing it and writing the file happen on your machine.
 The deploy uses your local AWS credentials. After a successful deploy, the wizard offers the
-Stacktape Console (free up to $200 a month of AWS spend) for deploy history, costs, alerts and team
+Stacktape Console (free up to $200 a month of managed AWS spend) for deploy history, costs, alerts and team
 access. You can connect it there or later with `stacktape connect`, or skip it. If this machine is
 already signed in, the wizard deploys through your Stacktape organization and links to the stage in
 the Console.
@@ -279,11 +261,10 @@ If you chose "Stacktape, without AI", nothing is ever handed to an agent — the
 
 ### Does init deploy anything?
 
-Only after two explicit actions on the last step: a read-only target check, then confirmation to create
-the absent stack or update the exact existing StackId that was shown. The deploy child repeats that check
-and stops if the account, region, name, ownership, status or StackId changed. Everything before the final
-confirmation is a file on your disk or a read-only AWS check.
+Deployment is optional. The wizard checks the target automatically. The first click on an enabled
+**Deploy to dev** or **Update dev** can change AWS. Check the account, region and stack first.
+The CLI stops if the approved target changed. Terminal-only setup and starter downloads do not deploy.
 
 ### Will init overwrite files in my project?
 
-Init preserves canonical config files but can replace a previous `stacktape.generated.yml` or `.ts` and update the `stacktape` dependency in `package.json`; see [existing and generated configuration files](#existing-and-generated-configuration-files). The `--initialize-project-to` flag empties the target directory before placing a starter project there.
+Init preserves canonical config files but can replace a previous `stacktape.generated.yml` or `.ts` and update the `stacktape` dependency in `package.json`; see [existing and generated configuration files](#existing-and-generated-configuration-files). For a starter, confirming **Delete all files and continue?** empties the target directory, including hidden files.

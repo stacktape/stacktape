@@ -71,6 +71,10 @@ test('the v3 to v4 page map names real pages on both sides', () => {
   assert.equal(v4EquivalentOf('/compute-resources/functions/'), '/resources/compute/lambda-function/');
   assert.equal(v4EquivalentOf('/user-guides/migrating-from-heroku'), undefined);
   assert.equal(v3EquivalentOf('/resources/compute/lambda-function/'), '/v3/compute-resources/functions/');
+  assert.equal(v3EquivalentOf('/getting-started/quickstart/'), '/v3/getting-started/quick-start/');
+  assert.equal(v4EquivalentOf('/getting-started/deployment'), '/getting-started/quickstart/');
+  assert.equal(v4EquivalentOf('/getting-started/development-mode'), '/getting-started/develop-and-redeploy/');
+  assert.equal(v4EquivalentOf('/user-guides/configure-aws-profile'), '/getting-started/aws-credentials/');
   assert.equal(v3EquivalentOf('/'), '/v3/');
   assert.equal(v3EquivalentOf('/observability/tracing/'), undefined);
 });

@@ -2,7 +2,7 @@
  * Every word and number of the home page's ownership section, "Your AWS account, no lock-in".
  *
  * The sample is the production stage of acme-shop. What each picture says comes from the documentation page
- * "Use the CLI Without an Account" (`apps/docs/content/getting-started/open-source-cli.mdx`), from the pricing page
+ * "Use the CLI Without an Account" (`apps/docs/content/cli/open-source-cli.mdx`), from the pricing page
  * and from the documentation's "What leaves your AWS account" sections.
  */
 

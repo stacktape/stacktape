@@ -5,7 +5,7 @@
 
 export const V3_BASE = '/v3';
 export const V3_RELEASE = '3.7.1';
-export const UPGRADE_GUIDE_URL = '/getting-started/upgrading-from-v3/';
+export const UPGRADE_GUIDE_URL = '/deployment-and-lifecycle/upgrading-from-v3/';
 
 /** `/compute-resources/functions` → `/v3/compute-resources/functions/`. */
 export const v3Url = (v3Path: string) => (v3Path === '/' ? `${V3_BASE}/` : `${V3_BASE}${v3Path.replace(/\/$/, '')}/`);
@@ -79,9 +79,10 @@ export const V3_TO_V4: Record<string, string> = {
   '/extending/aws-cdk-constructs': '/resources/advanced/aws-cdk-constructs/',
   '/extending/aws-cloudformation-resources': '/resources/advanced/raw-cloudformation-resources/',
   '/extending/custom-resources': '/resources/advanced/custom-resources/',
+  '/getting-started/quick-start': '/getting-started/quickstart/',
   '/getting-started/configuration': '/getting-started/configure-your-stack/',
-  '/getting-started/deployment': '/getting-started/deploy-your-first-stage/',
-  '/getting-started/development-mode': '/getting-started/use-the-dev-mode/',
+  '/getting-started/deployment': '/getting-started/quickstart/',
+  '/getting-started/development-mode': '/getting-started/develop-and-redeploy/',
   '/other-resources/application-load-balancers': '/resources/networking/application-load-balancer/',
   '/other-resources/buckets': '/resources/storage/s3-bucket/',
   '/other-resources/cdns': '/resources/networking/cdn/',
@@ -99,6 +100,7 @@ export const V3_TO_V4: Record<string, string> = {
   '/security-resources/secrets': '/configuration/secrets/',
   '/security-resources/user-auth-pools': '/resources/security/user-auth-pool/',
   '/security-resources/web-app-firewalls': '/resources/security/web-application-firewall/',
+  '/user-guides/configure-aws-profile': '/getting-started/aws-credentials/',
   '/user-guides/connect-aws-account': '/stacktape-console/connecting-your-aws-account/',
   '/user-guides/development-mode': '/local-development/dev-mode-overview/',
   '/user-guides/vpcs': '/configuration/connecting-resources/',
@@ -134,18 +136,16 @@ export const V3_ARCHIVE_REDIRECTS: Record<string, string> = {
   '/cli/commands/': '/v3/cli/commands/',
   '/cli/commands/codebuild-deploy/': '/v3/cli/commands/codebuild-deploy/',
   '/cli/using-cli/': '/v3/cli/using-cli/',
-  '/user-guides/configure-aws-profile/': '/v3/user-guides/configure-aws-profile/',
   '/user-guides/enabling-budgeting/': '/v3/user-guides/enabling-budgeting/',
   '/user-guides/installing-and-versioning/': '/v3/user-guides/installing-and-versioning/',
   '/user-guides/migrating-from-heroku/': '/v3/user-guides/migrating-from-heroku/',
   '/user-guides/mongo-db-atlas-credentials/': '/v3/user-guides/mongo-db-atlas-credentials/',
-  '/getting-started/quick-start/': '/v3/getting-started/quick-start/',
   // Printed by the 3.7.1 CLI (error hints, pricing info, help) but never v3 pages.
   '/compute-resources/lambda-functions/': '/v3/compute-resources/functions/',
   '/3rd-party-resources/upstash-redis/': '/v3/3rd-party-resources/upstash-redises/',
   '/bastion-servers/': '/v3/security-resources/bastions/',
   '/resources/bastion-servers/': '/v3/security-resources/bastions/',
-  '/getting-started/setup-stacktape/': '/v3/getting-started/quick-start/',
+  '/getting-started/setup-stacktape/': '/getting-started/quickstart/',
   '/cli/commands/dev-stop/': '/cli/dev-stop/',
   '/cli/commands/cf-rollback/': '/cli/cf-rollback/',
   '/cli/commands/debug-logs/': '/v3/cli/commands/logs/',

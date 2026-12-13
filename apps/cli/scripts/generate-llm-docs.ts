@@ -856,7 +856,8 @@ const cleanMdxForLlms = async (body: string): Promise<string> => {
     fencedCodeBlocks.push(block);
     return token;
   });
-  let result = transformComponents(protectedBody);
+  // Standalone MDX comments are author notes, including instructions for illustrations.
+  let result = transformComponents(protectedBody.replace(/^[ \t]*\{\/\*[\s\S]*?\*\/\}[ \t]*$/gm, ''));
 
   result = result
     .replace(/<\/?(?:Divider|PreviousNext|NegativeMargin)[^>]*>/g, '')
@@ -864,7 +865,7 @@ const cleanMdxForLlms = async (body: string): Promise<string> => {
     .replace(/<LandingCover\s*\/>/g, '')
     .replace(
       /<StarterProjectGallery\s*\/>/g,
-      '\n\nBrowse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `stacktape init --starter-id <starter-id>`.\n\n'
+      '\n\nBrowse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `npx stacktape init --starter-id <starter-id>`.\n\n'
     )
     .replace(
       /<OpenSourceBanner\s*\/>/g,
@@ -1083,8 +1084,9 @@ const writeLlmsFiles = async (pages: LlmDocPage[], outputDirectory: string) => {
   const docsPages = pages.filter((page) => page.docKind === 'docs-page');
   const configReferencePages = pages.filter((page) => page.docKind === 'config-reference');
   const curatedPages = [
+    ['/getting-started/quickstart', 'Review the proposed AWS setup, deploy a test stage and delete it.'],
+    ['/getting-started/aws-credentials', 'Choose the AWS profile and verify the target account.'],
     ['/getting-started/configure-your-stack', 'Define your first Stacktape project and resources.'],
-    ['/getting-started/deploy-your-first-stage', 'Deploy a stage to your own AWS account.'],
     ['/configuration/resources', 'Understand resource syntax and the available resource catalog.'],
     ['/configuration/connecting-resources', 'Wire resources together with IAM permissions and environment variables.'],
     ['/resources/compute/lambda-function', 'Configure and deploy AWS Lambda functions.'],

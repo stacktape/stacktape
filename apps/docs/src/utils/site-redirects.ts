@@ -2,6 +2,11 @@ import { V3_ARCHIVE_REDIRECTS, V3_REDIRECTS_TO_V4 } from './v3-archive-routes.ts
 
 /** Pages renamed or merged in v4. The old URLs are linked from older blog posts, issues and search results. */
 export const V4_RENAMED_PAGES: Record<string, string> = {
+  '/getting-started/deploy-your-first-stage/': '/getting-started/quickstart/',
+  '/getting-started/use-the-dev-mode/': '/getting-started/develop-and-redeploy/',
+  '/getting-started/using-console-ui/': '/stacktape-console/console-overview/',
+  '/getting-started/open-source-cli/': '/cli/open-source-cli/',
+  '/getting-started/upgrading-from-v3/': '/deployment-and-lifecycle/upgrading-from-v3/',
   '/packaging/containers/nixpacks/': '/packaging/containers/buildpack/',
   '/packaging/containers/external-buildpack/': '/packaging/containers/buildpack/',
   '/packaging/containers/custom-dockerfile/': '/packaging/containers/dockerfile/',

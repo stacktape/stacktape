@@ -1,137 +1,100 @@
-# CI/CD
+# Deploy from Git and CI
 
-Stacktape offers two paths to automated deployments: **GitOps via the Stacktape Console** (recommended) and **custom CI pipelines** using the CLI. GitOps gives you push-to-deploy and PR preview environments for GitHub, GitLab and Bitbucket repositories without writing a pipeline file. Custom CI gives full control when you already have an established workflow.
+Connect your repository in the Console for push-to-deploy and pull request previews without workflow files. If you already have CI or want to deploy without a Stacktape account, [run the CLI in your pipeline](#option-2-your-own-ci-pipeline).
 
+## Option 1: Git deployments in the Stacktape Console
 
-> **Info:** Already have CI/CD running? Skip ahead to [Going to production](/getting-started/going-to-production).
+Git deployments watch GitHub (via the Stacktape GitHub App), GitLab (`gitlab.com` groups), or Bitbucket Cloud and run deploys on an EC2 runner inside your own AWS account.
 
+You need a Stacktape organization with your AWS account connected (`npx stacktape connect`). The Console is free up to $200 a month of managed AWS spend.
 
-## GitOps via the Stacktape Console
+After a signed-in deploy of a new stage in an interactive terminal, the CLI can offer to set up deploys from your current branch. You can also configure rules at any time in the Console under project settings → **Configure Git deployments**. Each rule uses one of two triggers:
 
-GitOps is the recommended path for most teams. You connect your repository once, then Stacktape manages the deployment trigger — every push to the configured branch deploys automatically.
+- **Push to branch** deploys a fixed stage (such as `staging` or `production`) on every push to an exact branch name.
+- **Pull request opened** deploys a `pr-<number>` stage (for example, stage `pr-42` creates stack `my-app-pr-42`) for each pull request into the target branch, redeploys on new commits, and comments on the PR with the result. Pull requests from forks are never deployed.
 
-### CLI prompt after first deploy
+Multiple pushes to the same stage queue and run one after another, never concurrently.
 
-When the CLI is signed in to the Console, after a successful deploy that creates a new stack, it asks whether to deploy automatically on pushes to your current branch (only in an interactive terminal). If you accept, it opens the browser to connect GitHub, GitLab or Bitbucket when needed, and creates a Git deployment for the stage you just deployed. If you skip the prompt, you can set up Git deployments at any time in the Stacktape Console.
+AWS bills the runner and the preview stages separately.
 
-### What you can configure
+- The first rule prepares a runner for that project, account and region. Even when stopped, the runner's default disks (50 GiB root and 50 GiB cache) cost about $8.80/month in `eu-west-1` until the runner is removed. A GitHub Actions runner can share those disks.
+- Preview resources incur charges until deleted. Turn on **Delete the preview when the pull request closes** on your preview rule so merged and closed PRs clean up automatically. If your config sets database deletion protection, disable it for preview stages (or use `deletionProtection: 'production'`).
 
-In the Console, these rules are called **Git deployments**. Each one maps a Git event to a deployment. You set:
+See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for provider setup and runner details.
 
-- **Deployment trigger** — **Push to branch**, or **Pull request opened** into a branch
-- **Branch** — the branch that is pushed to, or that pull requests merge into
-- **Stage** — the stage to deploy, such as `production` or `staging`; pull request previews always use `pr-<number>`
-- **AWS account and region** — where the stage deploys
-- **Config path** — the Stacktape config file in the repository
-- **Delete the preview when the pull request closes** — for previews, starts deleting the preview stack when the pull request closes
+## Option 2: Your own CI pipeline
 
-You can create several Git deployments per project — for example, one that deploys `main` to `production` and another that creates preview environments for every pull request.
+This workflow deploys production on pushes to `main`. Set up an IAM role that trusts GitHub's OIDC provider for this repository and branch. Add its ARN as the `AWS_DEPLOY_ROLE_ARN` repository secret under **Settings → Secrets and variables → Actions**. Save the workflow as `.github/workflows/deploy.yml`.
 
-### PR preview environments
-
-When you configure a pull request trigger, Stacktape creates a separate stage named `pr-<number>` for each pull request (merge request on GitLab). For PR 42 in project `shop`, stage `pr-42` deploys as CloudFormation stack `shop-pr-42`. The stage deploys when the pull request is opened and redeploys on every new commit pushed to it. When the pull request is merged or closed, Stacktape starts deleting the preview stack if you turned on deletion; otherwise it keeps running and costing money until you delete it. Stacktape comments on the pull request with each result. Pull requests from forks are not deployed. Previews give reviewers a live URL to test against without touching your production or staging stage.
-
-If the preview uses a database with deletion protection, [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close) before cleanup.
-
-If several pushes arrive close together, deployments of the same stage run one after another, never at the same time.
-
-### Connecting your repository
-
-Git deployments work with GitHub (through the Stacktape GitHub App), GitLab (gitlab.com groups) and Bitbucket Cloud (through the Stacktape app for Bitbucket). An organization owner or admin connects the provider under **Git connections** in the Console's profile menu. Then link the project to its repository. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for the steps for each provider.
-
-## Custom CI/CD integration
-
-If you prefer managing your own pipeline — or need pre-deploy steps like tests and lint — use the Stacktape CLI directly. Any CI system that can run shell commands works: GitHub Actions, GitLab CI, CircleCI, and others.
-
-### Credentials
-
-The pipeline needs one of these:
-
-| Credentials | When to use |
-|----------|---------|
-| AWS credentials only | Without a Stacktape account. Set AWS credentials in the job, for example with an IAM role your CI provider assumes through OIDC. The CLI deploys to the AWS account they belong to. See [CI/CD without an account](/getting-started/open-source-cli#cicd-without-an-account). |
-| `STACKTAPE_API_KEY` | With the Console, so deploys are recorded and Console features work. For team CI, create an organization key under [API keys](/stacktape-console/api-keys). The CLI deploys into the AWS account you connected to your Stacktape organization. |
-
-Store credentials in your CI provider's secret store and expose them to the CLI as environment variables. The examples below use an API key.
-
-### GitHub Actions example
-
-Create `.github/workflows/deploy.yml` in your repository:
+Check the target before pushing. The `--yes` flag approves prompts, including updates that can delete stateful resources. Without it, an operation that needs confirmation fails with `CONFIRMATION_REQUIRED` in CI.
 
 ```yaml
 name: Deploy
+
 on:
   push:
     branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
-          node-version: '20'
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-1
+
+      - run: npm ci
+
       - name: Deploy to production
-        env:
-          STACKTAPE_API_KEY: ${{ secrets.STACKTAPE_API_KEY }}
-        run: |
-          npx stacktape deploy --project my-project --stage production --region us-east-1 --yes
+        run: npx stacktape deploy --project my-app --stage production --region eu-west-1 --yes
 ```
 
-Replace `my-project` with your Stacktape project name. Store `STACKTAPE_API_KEY` in your repository's secrets settings. The `--yes` flag skips the interactive confirmation prompt that would block CI.
+The example assumes an npm project with a committed lockfile and `stacktape` installed as a dev dependency. Substitute your project's install step if it uses another package manager. The wizard can also generate a workflow pinned to your CLI version.
 
-### GitLab CI example
-
-Add to `.gitlab-ci.yml`:
-
-```yaml
-deploy:
-  image: node:20
-  stage: deploy
-  only:
-    - main
-  script:
-    - npx stacktape deploy --project my-project --stage production --region us-east-1 --yes
-  variables:
-    STACKTAPE_API_KEY: $STACKTAPE_API_KEY
-```
+- To roll back a failed CloudFormation update, add `--auto-rollback`. On a failed first deploy this deletes the stack.
+- To record the deploy in the Console, add [`STACKTAPE_API_KEY`](/stacktape-console/api-keys) to the deploy step's `env`. Otherwise the job uses AWS credentials alone.
 
 ### PR previews in custom CI
 
-Use dynamic stage names based on the PR number to create isolated preview environments.
-
-Deploy when the PR opens or updates:
+For trusted branches in your own repository, set `PR_NUMBER` from the pull request event. Pass `--preview` on every preview deploy.
 
 ```bash
-npx stacktape deploy --project my-project --stage "pr-${PR_NUMBER}" --region us-east-1 --yes
+npx stacktape deploy --project my-app --stage "pr-${PR_NUMBER}" --region eu-west-1 --preview --yes
 ```
 
-Clean up when the PR closes:
+For non-production stages, `--preview` enables idle sleep and Spot instances for container services wherever your config leaves them unset. The stage name alone doesn’t enable these defaults. Delete that same stage when the pull request closes.
 
 ```bash
-npx stacktape delete --project my-project --stage "pr-${PR_NUMBER}" --region us-east-1 --yes
+npx stacktape delete --project my-app --stage "pr-${PR_NUMBER}" --region eu-west-1 --yes
 ```
 
-For more detail on custom pipelines, see [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
+See [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) for GitLab CI, Bitbucket Pipelines, and CircleCI examples, and [CI/CD without an account](/cli/open-source-cli#cicd-without-an-account) for account-free CI details.
 
-## Which path to choose
-
-Use this comparison to decide between Console-managed GitOps and a self-managed CI pipeline.
+## How to choose
 
 
 ## Feature Comparison
 
-| Feature | GitOps (Console) | Custom CI/CD |
+| Feature | Console Git deployments | Custom CI/CD |
 | --- | --- | --- |
-| Setup effort | Minutes, no files | Write workflow file |
-| Pipeline maintenance | Stacktape manages the deploy trigger | You own it |
-| PR previews | Built-in with auto-delete | Manual setup with dynamic stage names |
-| Custom steps (tests, lint, gates) | Not supported | Full control |
-| Repository source | Connected git repository | Any CI system |
+| Setup | Connect Git provider in Console; no workflow files | Add a workflow file in your repository |
+| Pre-deploy tests and approvals | Not inside the deploy rule (use branch protection) | Full control in the same pipeline |
+| PR previews | Built-in with PR comments and optional auto-delete | Deploy and delete dynamic pr-* stages yourself |
+| Stacktape account required | Yes (free up to $200/month of managed AWS spend) | No (optional STACKTAPE_API_KEY for Console features) |
+| Where builds run | EC2 runner in your AWS account | Your CI provider's runners |
 
 
-**Recommendation:** Start with GitOps. It takes minutes to set up and handles PR previews automatically. If you need custom test steps, approval gates, or multi-stage pipelines that run before or after the deploy, switch to custom CI or combine both — use GitOps for staging and custom CI for branches that need extra validation before deploying to production.
+You can combine both options, for example Git deployments for previews and custom CI with an approval step for production.
 
-## Next step
-
-Your deployments are now automated. The final step covers production hardening — alarms, budgets, custom domains, and guardrails.
+For multi-branch patterns and runner sizing, see the [CI/CD & GitOps overview](/ci-cd-and-gitops/overview) and [Stacks per Git branch](/ci-cd-and-gitops/stacks-per-git-branch-pattern).

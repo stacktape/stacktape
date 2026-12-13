@@ -2,7 +2,7 @@
 
 `stacktape connect` connects the AWS account of your current AWS credentials to your Stacktape organization, so the stacks you deployed with the CLI appear in the [Stacktape Console](/stacktape-console/console-overview). It never redeploys, renames or replaces anything.
 
-Use it when you deployed [without an account](/getting-started/open-source-cli) and want what the Console adds: deploy history, costs, alerts, error tracking and access control. The Console is free while your organization's managed AWS spend is up to $200 a month.
+Use it when you deployed [without an account](/cli/open-source-cli) and want what the Console adds: deploy history, costs, alerts, error tracking and access control. The Console is free while your organization's managed AWS spend is up to $200 a month.
 
 ## Usage
 

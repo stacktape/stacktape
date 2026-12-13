@@ -10,9 +10,9 @@ Each connected account appears in a table showing its name, AWS account ID, conn
 
 Connecting your account is free. You only pay for the AWS resources that Stacktape deploys into your account. For a detailed breakdown of what permissions the cross-account role includes, see [AWS permissions](/stacktape-console/aws-permissions).
 
-If you already deploy with the CLI without an account, you can connect from the terminal instead: [`stacktape connect`](/getting-started/open-source-cli#connect-the-console-later) signs you in, connects the AWS account of your current AWS credentials, and opens the Console. The Stacktape stacks already in that account appear as projects and stages, without a redeploy.
+If you already deploy with the CLI without an account, you can connect from the terminal instead: [`stacktape connect`](/cli/open-source-cli#connect-the-console-later) signs you in, connects the AWS account of your current AWS credentials, and prints a link to your projects in the Console. The Stacktape stacks already in that account appear as projects and stages, without a redeploy.
 
-The Console needs a connected account; the open-source CLI does not. Without a Stacktape account, the CLI deploys with your own AWS credentials. See [Use the CLI without an account](/getting-started/open-source-cli).
+The Console needs a connected account; the open-source CLI does not. Without a Stacktape account, the CLI deploys with your own AWS credentials. See [Use the CLI without an account](/cli/open-source-cli).
 
 ## Walkthrough
 
@@ -98,7 +98,7 @@ This action requires the `org:manage-aws-accounts` permission. Ask your organiza
 - [AWS permissions](/stacktape-console/aws-permissions) — details on what the cross-account role can do
 - [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages) — how connected accounts relate to your project structure
 - [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) — auto-deploy to connected accounts on push
-- [Deploy your first stage](/getting-started/deploy-your-first-stage) — uses a connected account to run your first deployment
+- [Quickstart](/getting-started/quickstart) walks you through deploying and deleting a test stage.
 
 ## FAQ
 

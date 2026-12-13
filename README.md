@@ -353,7 +353,7 @@ export default defineConfig(() => {
 
 The CLI works without a Stacktape account. Deploying, updating, rolling back and deleting stacks, dev mode, logs and
 secrets use the standard AWS credential chain and go directly to AWS. The CLI sends anonymous usage telemetry, which you
-can turn off. See [Use the CLI without an account](https://docs.stacktape.com/getting-started/open-source-cli).
+can turn off. See [Use the CLI without an account](https://docs.stacktape.com/cli/open-source-cli).
 
 The Console adds what a team shares: deploy history, costs, alerts, error tracking, Git deployments and access control.
 It is free up to $200 a month of managed AWS spend. `stacktape connect` adds your existing stacks to it without a
@@ -411,7 +411,7 @@ Console (the private `apps/console` submodule and the hosted service) is proprie
 
 **Ready to simplify your AWS deployments?**
 
-[Get Started](https://docs.stacktape.com/getting-started/basics) •
+[Get Started](https://docs.stacktape.com/getting-started/quickstart) •
 [Join Slack](https://join.slack.com/t/stacktape-community/shared_invite/zt-16st4nmgl-B8adf0YnZWSMEbuz9Ih6vg) •
 [Examples](https://docs.stacktape.com/starter-projects/)
 

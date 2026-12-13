@@ -3,7 +3,7 @@
 Stacktape gives you the speed of a PaaS with the control and cost structure of raw AWS. Define your infrastructure in TypeScript, deploy it with one command, and run it in the AWS account you control. The CLI is open source and needs no Stacktape account. Your infrastructure and application data stay in your AWS account; if you add the Stacktape Console, operational data such as error events, check results and security findings goes to it.
 
 
-- [Get started](/getting-started/configure-your-stack/)
+- [Get started](/getting-started/quickstart/)
 - [Star on GitHub](https://github.com/stacktape/stacktape)
 - [Browse examples](/getting-started/starter-projects/)
 
@@ -182,7 +182,7 @@ stacktape init
 
 
     Pick a stage and a region — Stacktape builds, packages and provisions everything into your account with your
-    local AWS credentials. No Stacktape account is needed; see [Use the CLI without an account](/getting-started/open-source-cli).
+    local AWS credentials. No Stacktape account is needed; see [Use the CLI without an account](/cli/open-source-cli).
 
 
 Example (npm):
@@ -440,5 +440,5 @@ See current pricing at https://stacktape.com/pricing.
 
 From scratch to production-grade AWS infra in a day — no DevOps knowledge required.
 
-- [Get started](/getting-started/configure-your-stack/)
+- [Get started](/getting-started/quickstart/)
 - [Browse examples](/getting-started/starter-projects/)

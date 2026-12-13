@@ -11,7 +11,7 @@ seoDescription: 'Deploy production-grade serverless and container apps to your o
   subtitle="Stacktape gives you the speed of a PaaS with the control and cost structure of raw AWS. Define your infrastructure in TypeScript, deploy it with one command, and run it in the AWS account you control. The CLI is open source and needs no Stacktape account. Your infrastructure and application data stay in your AWS account; if you add the Stacktape Console, operational data such as error events, check results and security findings goes to it."
 >
   <ButtonRow>
-    <CTAButton href="/getting-started/configure-your-stack/" variant="primary" icon="arrow">Get started</CTAButton>
+    <CTAButton href="/getting-started/quickstart/" variant="primary" icon="arrow">Get started</CTAButton>
     <CTAButton href="https://github.com/stacktape/stacktape" variant="secondary">Star on GitHub</CTAButton>
     <CTAButton href="/getting-started/starter-projects/" variant="ghost">Browse examples</CTAButton>
   </ButtonRow>
@@ -114,7 +114,7 @@ Run `stacktape deploy` and you get a live API Gateway endpoint with your custom 
   </Step>
   <Step title="Deploy to AWS">
     Pick a stage and a region — Stacktape builds, packages and provisions everything into your account with your
-    local AWS credentials. No Stacktape account is needed; see [Use the CLI without an account](/getting-started/open-source-cli).
+    local AWS credentials. No Stacktape account is needed; see [Use the CLI without an account](/cli/open-source-cli).
     <CodeBlock tabs={[
       { label: 'npm', lang: 'bash', code: `npx stacktape deploy --stage dev --region us-east-1 --project {your-project-name}` },
       { label: 'Standalone', lang: 'bash', code: `stacktape deploy --stage dev --region us-east-1 --project {your-project-name}` }
@@ -342,6 +342,6 @@ The CLI is open source (MIT) and works without an account. Add the hosted Consol
   title="Ready to simplify your AWS deployments?"
   subtitle="From scratch to production-grade AWS infra in a day — no DevOps knowledge required."
 >
-  <CTAButton href="/getting-started/configure-your-stack/" variant="primary" icon="arrow">Get started</CTAButton>
+  <CTAButton href="/getting-started/quickstart/" variant="primary" icon="arrow">Get started</CTAButton>
   <CTAButton href="/getting-started/starter-projects/" variant="ghost">Browse examples</CTAButton>
 </CTASection>

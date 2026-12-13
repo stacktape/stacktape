@@ -18,7 +18,7 @@ From the Console you can:
 - Connect [AWS accounts](/stacktape-console/connecting-your-aws-account) and [custom domains](/resources/networking/custom-domains)
 - Manage [members](/stacktape-console/team-and-access-control) with role-based access control, connect your identity provider for [single sign-on](/stacktape-console/single-sign-on), and review the [audit log](/stacktape-console/audit-log)
 
-The Console complements the [Stacktape CLI](/cli/deploy), which is open source and also works without the Console; see [Use the CLI without an account](/getting-started/open-source-cli) for what needs the Console and why. If you already deployed without an account, `stacktape connect` adds your existing stacks to the Console without a redeploy. The Console is free while your organization's managed AWS spend is up to $200 a month; see [Billing and subscription](/stacktape-console/billing-and-subscription). You deploy with [`stacktape deploy`](/cli/deploy), and [Git provider connections](/ci-cd-and-gitops/gitops-with-console) can deploy automatically from your repositories. Alarms, uptime checks and synthetic tests are defined in the Stacktape configuration and go live when the stack is deployed. The Activity page lists recorded CLI operations: deploys, deletes, scripts, bucket syncs and other commands.
+The Console complements the [Stacktape CLI](/cli/deploy), which is open source and also works without the Console; see [Use the CLI without an account](/cli/open-source-cli) for what needs the Console and why. If you already deployed without an account, `stacktape connect` adds your existing stacks to the Console without a redeploy. The Console is free while your organization's managed AWS spend is up to $200 a month; see [Billing and subscription](/stacktape-console/billing-and-subscription). You deploy with [`stacktape deploy`](/cli/deploy), and [Git provider connections](/ci-cd-and-gitops/gitops-with-console) can deploy automatically from your repositories. Alarms, uptime checks and synthetic tests are defined in the Stacktape configuration and go live when the stack is deployed. The Activity page lists recorded CLI operations: deploys, deletes, scripts, bucket syncs and other commands.
 
 ## Console navigation
 
@@ -63,6 +63,8 @@ For each recorded operation, the CLI sends the command, the project, stage, regi
 
 Open **Secrets** in the Configuration group to manage sensitive values stored in AWS Secrets Manager. Secrets created here can be referenced in your Stacktape configuration. The page requires the `secrets:view` permission. See [Secrets](/configuration/secrets).
 
+Choose an AWS account and AWS region before listing, creating, updating, or deleting secrets. Use `$Secret('stripe-key-production')` in your config to reference a secret by name. From the CLI, use [`stacktape secret set`](/cli/secret-set), [`stacktape secret get`](/cli/secret-get), and [`stacktape secret delete`](/cli/secret-delete).
+
 ### Managing SSM parameters
 
 Open **Parameters** in the Configuration group to manage values stored in AWS Systems Manager Parameter Store. Use parameters for non-sensitive configuration your workloads need at runtime, such as feature flags or endpoint URLs. Click **New parameter** to add one. The page requires the `ssm-params:view` permission.
@@ -73,13 +75,21 @@ Alarms are defined in the Stacktape configuration, in the `alarms` list of a res
 
 Alarm rules created in the Console earlier are legacy. They are listed under **Legacy alarm rules** on the Alarms page and keep applying to matching deployments until the stack's configuration defines its alarms. Run `stacktape alarm export` to move them into your configuration.
 
+An alarm sends to its configured `notificationChannels` (such as Slack, email, or a webhook) and, with history enabled, opens an [incident](/observability/incidents) that [notification rules](/observability/notifications) can route to Console [alert channels](/observability/alert-channels). To check alarm state from the terminal, run [`stacktape alarm list`](/cli/alarms).
+
 ### Tracking runtime errors
 
-The **Error tracking** page in the Observability group is an error inbox for your deployed workloads. Stacktape reads runtime errors from your logs and groups repeated occurrences into one entry per distinct error and resource. Error tracking is on for every stage by default; a stack turns it off or limits it to some stages with `deploymentConfig.errorTracking`. The page requires the `issues:view` permission. See [Error tracking](/observability/error-tracking).
+The **Error tracking** page in the Observability group is an error inbox for your deployed workloads. Stacktape reads runtime errors from your logs and groups repeated occurrences into one entry per distinct error and resource. Error tracking is on by default for signed-in deploys. A stack turns it off or limits it to some stages with `deploymentConfig.errorTracking`. The page requires the `issues:view` permission. See [Error tracking](/observability/error-tracking).
+
+Filter issues by status (All, Open, Resolved, Ignored), project, stage, or search text, or triage them from the CLI with [`stacktape error list`](/cli/errors-list) and [`stacktape error resolve`](/cli/errors-resolve). Without the Console, error tracking defaults to off and enabling it in config stops the deploy with `CONFIG_NEEDS_CONSOLE`. Detection uses log patterns. For client-side errors, instrument the client separately.
 
 ### Inviting members
 
 Open **Members** in the Organization group and click **Invite member**. Each member has a role that determines what they can view and change. The page requires the `members:view` permission. See [Team and access control](/stacktape-console/team-and-access-control).
+
+### Reviewing AWS costs
+
+Open **AWS spend** in the Costs group to view month-to-date costs per stack, with project, stage, and AWS region on each row. Select an AWS account and a month, then open a stack row for a breakdown. Reports are generated daily from AWS Cost and Usage Reports and can take up to 24 hours to appear. See [Cost dashboards](/managing-costs/dashboards) and [Budgets](/managing-costs/budgets).
 
 ### Setting budgets
 
@@ -88,6 +98,18 @@ Open **Budgets** in the Costs group and click **New budget**. Each budget monito
 ### Configuring alert channels and notification rules
 
 Channels are the destinations where alerts are delivered, such as a Slack channel, an email address or a webhook. Open **Channels** in the Alerting group and click **New alert channel**. The new channel's page opens; click **New rule** there to choose which events (for example a failed deployment, an opened incident or a changed secret) it receives. Adding rules requires the `org:manage-notifications` permission. **Sent alerts** lists every alert that was sent and its delivery status per channel.
+
+## Console and CLI quick reference
+
+| Feature | Where in Console | CLI equivalent | Setup required |
+|---|---|---|---|
+| Deployments | Activity (or Projects → project) | [`stacktape stack history`](/cli/info-operations) | None — recorded on signed-in deploys |
+| Logs | Observability → Logs | [`stacktape logs`](/cli/logs) | None |
+| Metrics | Observability → Metrics | [`stacktape metrics`](/cli/metrics) | None |
+| Alarms | Alerting → Alarms | [`stacktape alarm list`](/cli/alarms) | `alarms` on resources in config |
+| Error tracking | Observability → Error tracking | [`stacktape error list`](/cli/errors-list) | None — on by default for signed-in deploys |
+| Costs | Costs → AWS spend | [`stacktape cost`](/cli/cost) (AWS-backed estimate) | Connected AWS account; CUR reports arrive daily |
+| Secrets | Configuration → Secrets | [`stacktape secret set`](/cli/secret-set) | Connected AWS account + AWS region |
 
 ## Permission-gated navigation
 

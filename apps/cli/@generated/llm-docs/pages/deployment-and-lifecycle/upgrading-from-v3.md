@@ -1,10 +1,6 @@
 # Upgrading from v3
 
-Stacktape v4 makes deliberate breaking changes. A v3 configuration usually needs a few renames before v4 accepts it, some CLI flags and commands are gone, the first v4 deployment of a stack changes more than an ordinary deployment, and the Stacktape Console changes for everyone at the same time.
-
-This guide is for upgrading a project from v3.7 to v4. Start with [Before you upgrade](#before-you-upgrade), follow [the upgrade, step by step](#the-upgrade-step-by-step), and read the other sections when that procedure points you to them. Most projects need only the packaging renames and a slower first deployment.
-
-Your deployed stacks keep running while you upgrade: nothing in AWS changes until you deploy a stack with v4.
+Your v3 stacks keep running while you prepare for v4. Pin the v3 CLI on developer machines and in CI first. Then [update your config and commands](#the-upgrade-step-by-step) one project at a time. Plan for a [longer first deploy](#what-the-first-v4-deployment-changes) of each stage. The Console updates for everyone at once.
 
 ## Before you upgrade
 

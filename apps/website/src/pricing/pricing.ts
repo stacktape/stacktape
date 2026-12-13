@@ -8,7 +8,7 @@ import { billFor, dollars, FREE_LIMIT } from './fee';
 
 const DOCS = 'https://docs.stacktape.com';
 const signUp = (placement: MarketingPlacement) => getConsoleUrl({ path: '/sign-up', source: 'website', placement });
-const OPEN_SOURCE_CLI = `${DOCS}/getting-started/open-source-cli`;
+const OPEN_SOURCE_CLI = `${DOCS}/cli/open-source-cli`;
 const BOOK_A_CALL = 'https://cal.com/stacktape/30min';
 
 export const HEAD = {

@@ -161,7 +161,7 @@ The `priority` values determine evaluation order. Requests to `/users/123` match
 
 When `listeners` is omitted, an Application Load Balancer creates two default listeners: HTTPS on port 443 and HTTP on port 80 (redirecting to HTTPS). Custom listeners let you change ports, add IP restrictions, or define redirect behavior for unmatched requests.
 
-When you provide custom listener objects, each requires an explicit `protocol` (`HTTP` or `HTTPS`) and `port`. Any HTTPS listener requires a TLS certificate. Stacktape uses the listener's `customCertificateArns` when you set them. Otherwise, with `customDomains`, it uses each domain's `customCertificateArn` or the certificate [`stacktape domain add`](/cli/domain-add) issued. With neither, the listener gets the certificate of the `*.stacktape-app.com` default domain, which needs the [Stacktape Console](/getting-started/open-source-cli) connected.
+When you provide custom listener objects, each requires an explicit `protocol` (`HTTP` or `HTTPS`) and `port`. Any HTTPS listener requires a TLS certificate. Stacktape uses the listener's `customCertificateArns` when you set them. Otherwise, with `customDomains`, it uses each domain's `customCertificateArn` or the certificate [`stacktape domain add`](/cli/domain-add) issued. With neither, the listener gets the certificate of the `*.stacktape-app.com` default domain, which needs the [Stacktape Console](/cli/open-source-cli) connected.
 
 **When to configure custom listeners:** You need a non-standard port, want to restrict access by IP address, or need a custom redirect for unmatched requests.
 

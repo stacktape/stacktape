@@ -1,20 +1,12 @@
 # Secrets
 
-Stacktape secrets are sensitive values — API keys, database passwords, tokens — stored in AWS Secrets Manager and
-referenced in your `stacktape.ts` using the `$Secret()` [directive](/configuration/directives). When you use
-`$Secret()`, your Stacktape config contains only the directive reference, so you do not need to commit the actual
-secret value.
-At deploy time, Stacktape resolves each reference into a CloudFormation dynamic reference that AWS resolves when
-creating or updating resources.
+Store sensitive values such as API keys, tokens, and database passwords in AWS Secrets Manager and reference them in `stacktape.ts` with the `$Secret()` [directive](/configuration/directives). Your config holds only the reference, never the value. At deploy time, Stacktape turns `$Secret()` into a CloudFormation dynamic reference (or a Secrets Manager ARN in container `secrets`), pinned to the secret's current version.
 
 ## Why use secrets
 
-Hard-coding credentials in configuration files is a security risk. Even private repositories can leak through CI logs,
-screenshots, or developer machines. The `$Secret()` directive references values stored in AWS Secrets Manager — an
-encrypted, audited, access-controlled store. At deploy time, Stacktape resolves each `$Secret()` into a CloudFormation
-dynamic reference; in [dev mode](/local-development/dev-mode-overview), it calls AWS Secrets Manager directly.
+AWS Secrets Manager encrypts secrets with KMS in your AWS account. IAM controls who can read them. Using `$Secret()` keeps the value out of your config and CloudFormation template. Avoid printing it in CI, where command output can end up in build logs.
 
-Common values that belong in secrets:
+Values that belong in secrets:
 
 - Database passwords
 - Third-party API keys (Stripe, Twilio, SendGrid)
@@ -24,21 +16,18 @@ Common values that belong in secrets:
 
 ## When NOT to use secrets
 
-Not everything needs to be a secret. Keep non-sensitive configuration directly in your `stacktape.ts` or use
-[variables](/configuration/variables-and-reuse):
+Keep non-sensitive configuration directly in `stacktape.ts` or in [variables](/configuration/variables-and-reuse):
 
 - Public API URLs or endpoint addresses
 - Feature flags and numeric thresholds
 - Region names, stage identifiers, or app names
-- Any value you would be comfortable seeing in a git log
+- Any value you would be fine seeing in a git log
 
-AWS Secrets Manager has a per-secret monthly storage cost and per-API-call charges — avoid using it for non-sensitive
-values where a hard-coded config value would work without added cost or complexity.
+AWS Secrets Manager charges a monthly fee per secret plus per-API-call fees. Avoid storing non-sensitive values there when plain config works.
 
 ## Creating secrets
 
-You can create secrets from the Stacktape Console or the CLI. The Console Secrets page works per AWS account and
-AWS region — the list request passes the selected region to AWS Secrets Manager.
+Create secrets with the CLI or the Stacktape Console. Secrets belong to a single AWS account and region.
 
 ### Using the CLI
 
@@ -65,12 +54,9 @@ See the [`secret set` CLI reference](/cli/secret-set) for supported options.
 
 ### Using the Stacktape Console
 
-The Secrets page in the [Stacktape Console](/stacktape-console/console-overview) lets you create, view, edit, and
-delete secrets. Select an AWS account and region, then click **Create new secret** to open the creation modal.
-
-The page lists secrets with their name, last accessed date, created date, updated date, and description. Sorting is
-available on all columns, and pagination handles large secret lists. Each secret row provides actions to view its value,
-edit it, or delete it.
+Open **Secrets** in the [Stacktape Console](/stacktape-console/console-overview), pick an AWS account and region, and
+click **Create new secret**. You can sort the table by name, last access, creation date, last update, or description.
+For long lists, use the page controls. Each row has actions to view, edit, or delete the secret.
 
 
 > Screenshot: Stacktape Console Secrets page showing a table of secrets with name, date columns, description, and action icons for view, edit, and delete Caption: Manage secrets per AWS account and region in the Stacktape Console.
@@ -78,15 +64,13 @@ edit it, or delete it.
 
 ## Referencing secrets with $Secret()
 
-The `$Secret()` [directive](/configuration/directives) references a secret by name. During deployment, Stacktape
-fetches the secret from AWS Secrets Manager, records its current version ID, and inserts a CloudFormation dynamic
-reference (`{{resolve:secretsmanager:...}}`) into the template. The actual secret value never appears in the
-CloudFormation template — AWS resolves it at resource creation time.
+Reference a secret by name with `$Secret('secret-name')`, or extract a top-level key from a JSON secret with
+`$Secret('secret-name', 'key')`.
 
 ### Basic usage
 
-Import `$Secret` from `stacktape` and use it as a value in your config. This example injects a Discord bot token into
-a [worker service](/resources/compute/worker-service) as an environment variable:
+Import `$Secret` from `stacktape` and pass it where your config expects a secret. This example injects a Discord bot
+token into a [worker service](/resources/compute/worker-service):
 
 
 Example (TypeScript):
@@ -112,10 +96,10 @@ export default defineConfig(() => {
 ```
 
 
-Your application code reads the value from the environment variable — `process.env.DISCORD_BOT_TOKEN`. If the secret
-named `discord-bot-token` does not exist yet, `stacktape deploy` and `stacktape dev` ask for its value in the terminal
-and create it. In CI, create the secret before deploying with [`stacktape secret set`](/cli/secret-set). If it is
-missing, the deployment fails and names it. The identity that deploys also needs permission to read the secret.
+Your application reads the value from `process.env.DISCORD_BOT_TOKEN`. If `discord-bot-token` does not exist yet,
+`stacktape deploy` and `stacktape dev` ask for its value in the terminal and create it. In CI, create the secret first
+with [`stacktape secret set`](/cli/secret-set); otherwise the deployment fails and names the missing secret. The
+deploying AWS identity needs permission to read the secret.
 
 The worker gets the token through `secrets`, not `environment`, so the value stays out of the task definition. See
 [native secret injection](#native-secret-injection-for-containers).
@@ -182,10 +166,7 @@ CI and agent mode, it generates it without asking.
 The `api` service reads the database URL from `STP_MAIN_DATABASE_CONNECTION_STRING`. The URL includes the password;
 see [who can read a secret](#who-can-read-a-secret).
 
-
-> **Warning:** Reading a key requires the secret value to be a JSON object. If it is not, or the key is missing, the deployment
-fails with an error naming the secret and the key.
-
+If the value isn't a JSON object or the key is missing, the deployment fails with an error naming the secret and key.
 
 ### Native secret injection for containers
 
@@ -258,32 +239,25 @@ value before registering the task definition. Use `secrets` to keep the value ou
 Describe APIs.
 
 
-`$Secret()` resolves to a CloudFormation dynamic reference at deploy time. It is commonly used in workload
-environment variables and database credential fields — config properties that accept runtime
-[directives](/configuration/directives).
-
 ## How $Secret() resolution works
 
-The `$Secret()` directive resolves differently at deploy time and when the CLI reads values locally.
+**At deploy time**, Stacktape reads the secret from AWS Secrets Manager, records its current version ID as a
+CloudFormation stack output, and writes a dynamic reference
+(`{{resolve:secretsmanager:secretName:SecretString:jsonKey::versionId}}`) into the template. CloudFormation resolves the
+value when creating or updating resources, so the value never appears in the template. Container `secrets` are the
+exception: the template stores the secret's ARN and version ID, and ECS or AWS Batch fetch the value when the container
+starts.
 
-**At deploy time**, Stacktape fetches the secret from AWS Secrets Manager, records the current version ID as a
-CloudFormation stack output, and inserts a dynamic reference (`{{resolve:secretsmanager:secretName:SecretString:jsonKey::versionId}}`)
-into the template. AWS CloudFormation resolves the actual value when creating or updating the resource. The secret
-value never appears in the CloudFormation template itself — only the reference string does. Container `secrets` are
-the exception: the template gets the secret's ARN and version ID, and ECS or AWS Batch fetch the value when the
-container starts.
+**During local resolution**, including [dev mode](/local-development/dev-mode-overview) (`stacktape dev`) and scripts,
+`$Secret()` reads the current value (`AWSCURRENT`) from AWS Secrets Manager, just as `$SsmParam()` reads the current
+parameter value. The next local run picks up changes to both whole secrets and JSON keys, even if the deployed stack
+still pins an older version.
 
-**During local resolution**, including [dev mode](/local-development/dev-mode-overview) (`stacktape dev`) and
-scripts, `$Secret()` reads the current value from AWS Secrets Manager (`AWSCURRENT`), just as `$SsmParam()` reads the
-current parameter value. Updating a secret takes effect the next time the CLI resolves it locally, even if the stack
-was deployed with an older version. This applies to both whole secrets and JSON keys.
+Commands that connect to deployed databases, such as `stacktape query sql` and `stacktape query redis`, use the secret
+version embedded in the deployed connection string so their credentials match the database.
 
-Commands that connect to deployed databases, such as `stacktape query sql` and `stacktape query redis`, use the secret version embedded in
-the deployed connection string so their credentials match the database.
-
-**Version pinning**: Each deployment pins to the secret version that was current at deploy time. If someone updates
-the secret value between deployments, deployed workloads continue using the pinned version until the next redeployment.
-This means updating a secret requires a redeploy to take effect in deployed workloads.
+**Version pinning**: Every deployment pins to the secret version current at deploy time. Updating a secret in AWS
+Secrets Manager does not change running workloads until you redeploy the stack.
 
 ## Who can read a secret
 
@@ -308,41 +282,29 @@ value, your browser reads it from AWS with short-lived credentials.
 
 ## Retrieving and managing secrets
 
-Stacktape provides CLI commands and Console actions for reading, updating, and deleting secrets in AWS Secrets Manager.
-The Secrets page in the Console lists AWS Secrets Manager secrets in the selected AWS account and region.
-
 ### View a secret value
 
 [`stacktape secret get --show-secrets`](/cli/secret-get) prints a secret's current value. Without `--show-secrets`, it
-prints the secret's name, ARN and creation date only. See the [`secret get` CLI reference](/cli/secret-get) for supported
-options.
+prints the secret's name, ARN, and creation date only (`value` is `<<OMITTED>>`).
 
 In the Stacktape Console, click the **view** action (eye icon) next to a secret to reveal its value.
 
 ### Update a secret
 
-Run [`stacktape secret set`](/cli/secret-set) with the same name. It asks for the new value and confirms before it
-overwrites the secret. Then redeploy every stage that reads it:
+Run [`stacktape secret set`](/cli/secret-set) with the same name. It asks for the new value and confirms before
+overwriting. Because `$Secret()` pins to the version current at deploy time, redeploy every stage that reads the secret
+for running workloads to pick up the new value:
 
 ```bash cli-check=defaults:region
 stacktape secret set production-stripe-key
 stacktape deploy --stage production
 ```
 
-In the Console, click the **edit** action next to a secret to open the update modal.
-
-
-> **Info:** After updating a secret, redeploy the stack for workloads to pick up the new value. The `$Secret()` directive pins to
-a specific secret version at deploy time, so running workloads continue using the version from the last deployment
-until you redeploy.
-
+In the Console, click the **edit** action next to a secret to update it.
 
 ### Delete a secret
 
-The CLI provides [`stacktape secret delete`](/cli/secret-delete) for removing secrets. See the
-[`secret delete` CLI reference](/cli/secret-delete) for supported options.
-
-In the Console, click the **delete** action next to a secret.
+Run [`stacktape secret delete`](/cli/secret-delete), or click the **delete** action next to a secret in the Console.
 
 
 > **Warning:** Do not delete secrets that are referenced by active stacks. Deleting schedules the secret for deletion, and AWS keeps
@@ -353,10 +315,11 @@ redeploy before deleting the secret, or delete the stack first.
 
 ## Secrets vs $SsmParam()
 
-Stacktape provides `$Secret()` for AWS Secrets Manager and `$SsmParam()` for AWS Systems Manager Parameter Store. Use
-this comparison when deciding where to keep sensitive or externally managed configuration values. `$SsmParam()` uses
-CloudFormation `ssm-secure` dynamic references for SecureString parameters, or `ssm` references for standard String
-parameters. Both are [directives](/configuration/directives).
+`$Secret()` reads from AWS Secrets Manager and `$SsmParam()` reads from AWS Systems Manager Parameter Store.
+Outside container `secrets`, `$SsmParam()` emits CloudFormation `ssm-secure` references for `SecureString` parameters
+and `ssm` references for standard `String` parameters. In [container `secrets`](#native-secret-injection-for-containers),
+it requires a `SecureString` and passes the parameter ARN. Both `$Secret()` and `$SsmParam()` are runtime
+[directives](/configuration/directives).
 
 
 ## Feature Comparison
@@ -370,18 +333,17 @@ parameters. Both are [directives](/configuration/directives).
 | Version pinning | Pins to VersionId | Pins to Version number |
 
 
-Use `$Secret()` when you need Secrets Manager features such as managed rotation, then redeploy after each rotation. Use a SecureString `$SsmParam()` for
-credentials that do not rotate and where Parameter Store's lower storage cost is preferable. Standard String
-parameters remain useful for non-secret configuration shared across stacks.
+Use `$Secret()` when you want JSON key extraction, auto-generated database passwords, or AWS Secrets Manager rotation
+(redeploy after each rotation). Use a `SecureString` `$SsmParam()` for static secrets when you prefer Parameter Store's
+lower storage cost. Use standard `String` parameters for non-sensitive values shared across stacks.
 
 ## FAQ
 
 ### Can I share secrets across stages?
 
-Yes. Secrets in AWS Secrets Manager are independent of Stacktape stacks. If you create a secret called `stripe-key` in
-`eu-west-1`, every stack deployed to that region can reference it with `$Secret('stripe-key')`. Use naming conventions
-like `production-stripe-key` and `staging-stripe-key` if you need stage-specific values. Use the stage in the secret
-name. For production, this reads `production-stripe-key`:
+Yes. Secrets in AWS Secrets Manager are independent of Stacktape stacks. Stacks in the same AWS account and region can
+share `$Secret('stripe-key')` if their deploying identities can read it. Include the stage in the secret name when
+stages need separate values. For `production`, this reads `production-stripe-key`:
 
 
 Example (TypeScript):
@@ -413,18 +375,16 @@ passwords are generated there too.
 
 ### Where can I use $Secret() in my config?
 
-`$Secret()` resolves to a CloudFormation dynamic reference at deploy time, so it works in any config property that
-accepts runtime directives. It is most commonly used in workload environment variables and database credential
-fields, across [Lambda functions](/resources/compute/lambda-function),
-[web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service),
-[batch jobs](/resources/compute/batch-job), and
-[multi-container workloads](/resources/compute/multi-container-workload). Lambda functions have no `secrets` field,
-so a function stores the resolved value in its configuration. See [who can read a secret](#who-can-read-a-secret).
+`$Secret()` works in any config property that accepts runtime directives, most commonly workload `secrets` or
+`environment` variables and database credentials across [Lambda functions](/resources/compute/lambda-function),
+[web services](/resources/compute/web-service), [private services](/resources/compute/private-service),
+[worker services](/resources/compute/worker-service), [batch jobs](/resources/compute/batch-job), and
+[multi-container workloads](/resources/compute/multi-container-workload). Lambda functions have no `secrets` field, so a
+function stores the resolved value in its configuration. See [who can read a secret](#who-can-read-a-secret).
 
 ### How much does AWS Secrets Manager cost?
 
-AWS Secrets Manager charges a per-secret monthly storage fee and a per-API-call fee. A typical Stacktape project with
-a handful of secrets incurs minimal cost. See the
+AWS Secrets Manager charges a monthly storage fee per secret and a fee per API call. See the
 [AWS Secrets Manager pricing page](https://aws.amazon.com/secrets-manager/pricing/) for current rates.
 
 ### Why do my workloads still use the old secret value after I updated it?
@@ -434,6 +394,6 @@ does not affect running workloads on its own. Redeploy the stack to pin to and r
 
 ### Can I rotate secrets automatically?
 
-AWS Secrets Manager supports automatic rotation via Lambda functions, but Stacktape does not configure rotation
-automatically. You can set up rotation directly in the AWS Console. After rotation, redeploy your stack so workloads
-pick up the new secret version — `$Secret()` pins to the version from the last deployment.
+AWS Secrets Manager supports automatic rotation via Lambda functions, but Stacktape does not configure rotation for you.
+Set up rotation in the AWS Console, then redeploy your stack after each rotation so workloads move to the new pinned
+version.

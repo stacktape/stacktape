@@ -1,23 +1,22 @@
-# Starter Projects
+# Starter projects
 
-Starter projects are complete, production-ready stacks you can deploy in minutes. Each one ships with
-application code, a `stacktape.yml` config and all the infrastructure it needs — pick the one closest to
-what you're building, deploy it to your own AWS account, and start iterating.
+Starter projects are working applications with source code and a Stacktape configuration (TypeScript or YAML) ready to deploy to your AWS account.
 
-There are two ways to use a starter:
+Choose a new or empty destination folder. Confirming **Delete all files and continue?** removes everything in a non-empty folder, including hidden files.
 
-- **Deploy in Console** — open the project in the [Stacktape Console](https://console.stacktape.com) and
-  deploy it to your AWS account with a guided flow.
-- **Scaffold locally with the CLI** — bootstrap the project into your working directory and deploy it
-  yourself:
+Run the interactive picker to choose a project and keep its TypeScript or YAML config.
 
 ```bash
-stacktape init --starter-id <starter-id>
+npx stacktape init --starter-project
 ```
 
+Or download the Hono API directly into a new `hello-hono` folder with a TypeScript config.
 
-> **Info:** The `<starter-id>` matches the project's GitHub repository slug shown on each card (for example
-`hono-api` or `nextjs-saas`).
+```bash
+npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
+```
+
+The CLI prints the project folder, any required secret commands and commands to run dev mode or deploy. Install the project's dependencies first. The download creates no AWS resources. Both dev mode and deployment can incur AWS charges.
 
 
-Browse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `stacktape init --starter-id <starter-id>`.
+Browse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `npx stacktape init --starter-id <starter-id>`.

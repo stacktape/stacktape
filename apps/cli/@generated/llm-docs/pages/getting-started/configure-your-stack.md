@@ -1,25 +1,24 @@
-# Configure Your Stack
+# Configure your stack
 
-A `stacktape.ts` file defines your AWS infrastructure — APIs, functions, databases, containers — using typed TypeScript classes. Stacktape reads this file when you deploy, run dev mode, or manage resources, and creates the corresponding AWS resources in your account. Create one from scratch, bootstrap from a starter, or let `stacktape init` analyze your repository.
+When you save a proposal, `npx stacktape init` writes `stacktape.yml` or `stacktape.ts` in the app folder. Commit it alongside your application code so infrastructure changes are reviewed in the same pull requests. Both formats support the same AWS resources. Use TypeScript when you want editor autocompletion, type checking, or per-stage branching.
 
+## What `init` wrote
 
-> **Info:** Already have a `stacktape.ts`? Skip to [using dev mode](/getting-started/use-the-dev-mode) or [deploying your first stage](/getting-started/deploy-your-first-stage).
+The browser wizard starts on YAML in the Review step. Switch the format toggle there to save `stacktape.ts` instead, or pass `--config-format typescript` when running `--headless` or starting from a starter.
 
+If your folder already has a config file, `init` leaves it untouched and writes `stacktape.generated.yml` or `stacktape.generated.ts`. To deploy or validate that generated file, pass `--config stacktape.generated.ts` (use the actual filename). A later run can replace the generated copy.
 
-> **Tip:** **Recommended starting path:** Run `stacktape init` in your repository. It reads the code and proposes the infrastructure. For a new project, run `stacktape init --starter-project`. Either way, understanding the config format below will help you customize what you get.
+Running `npx stacktape init` in an empty directory does not start a starter project automatically. To scaffold an example in a new folder, run `npx stacktape init --starter-project` or pick one from [Starter projects](/getting-started/starter-projects).
 
-
-## Install the package
+When you save a TypeScript config, `init` can add or update the `stacktape` dependency in `package.json`. Run the install command it prints. If you are writing `stacktape.ts` from scratch, install it for typed resource classes and editor hover docs:
 
 ```bash
-npm install stacktape --save-dev
+npm install --save-dev stacktape
 ```
 
-Install the `stacktape` package for typed resource classes and directives such as [`$Secret`](/configuration/directives) and [`$ResourceParam`](/configuration/directives). You get full IDE autocompletion and type checking as you write your config.
+## Reading and editing `stacktape.ts`
 
-## Your first stacktape.ts
-
-Create a `stacktape.ts` file in your project root. This example deploys a [Lambda function](/resources/compute/lambda-function) behind an [HTTP API Gateway](/resources/networking/http-api-gateway) — a common starting point for REST APIs:
+This example runs a Node.js server from `./src/server.ts` on port 3000. The `api` service can reach a private PostgreSQL database because it lists the database in `connectTo`. In production, the service runs at least two containers and the database uses multiple availability zones.
 
 
 Example (TypeScript):
@@ -27,146 +26,80 @@ Example (TypeScript):
 ```typescript
 import {
   defineConfig,
-  HttpApiGateway,
-  LambdaFunction,
-  HttpApiIntegration,
-  JsBundleLambdaPackaging
-} from 'stacktape';
-export default defineConfig(() => {
-  const api = new HttpApiGateway({});
-
-  const myFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/handler.ts'
-    }),
-    memory: 512,
-    timeout: 30,
-    events: [
-      new HttpApiIntegration({
-        httpApiGatewayName: 'api',
-        method: 'GET',
-        path: '/hello'
-      })
-    ]
-  });
-
-  return {
-    resources: { api, myFunction }
-  };
-});
-```
-
-
-Here's what each piece does:
-
-- **`defineConfig`** wraps your config in a function Stacktape calls at command time. It provides a context object with deployment details — stage, region, project name — you can use for [dynamic configuration](#adapt-config-per-stage).
-- **Resource classes** like `LambdaFunction` and `HttpApiGateway` define Stacktape resources. Stacktape creates and manages the corresponding AWS infrastructure. Each class accepts a typed configuration object with autocompletion in VS Code, WebStorm, and other TypeScript-capable editors.
-- **`JsBundleLambdaPackaging`** tells Stacktape to bundle the Lambda from a JavaScript or TypeScript entry file. See [JS Bundle for Lambda](/packaging/function/js-bundle) for details.
-- **`HttpApiIntegration`** routes HTTP requests through the API Gateway to the function. The `httpApiGatewayName` value (`'api'`) points the function at the `api` gateway created above.
-- **The returned `resources` object** is required. The object keys name the resources that [`connectTo`](/configuration/connecting-resources) uses to wire up access between resources and that [`$ResourceParam()`](/configuration/directives) uses to reference outputs from other resources.
-
-The handler at `./src/handler.ts` is standard application code:
-
-```typescript
-export default async () => {
-  return {
-    statusCode: 200,
-    body: JSON.stringify({ message: 'Hello from Stacktape!' })
-  };
-};
-```
-
-## Adapt config per stage
-
-The `defineConfig` callback receives a context object you can use to vary infrastructure per [stage](/configuration/stages-and-environments). Since the config is TypeScript, conditionals, loops, shared modules, and any npm package work naturally. This example adds a [relational database](/resources/databases/relational-database) and connects it to a Lambda function, using the `stage` parameter to vary the database instance size between production and development:
-
-
-Example (TypeScript):
-
-```typescript
-import {
-  defineConfig,
-  HttpApiGateway,
-  LambdaFunction,
+  WebService,
   RelationalDatabase,
   RdsEnginePostgres,
-  HttpApiIntegration,
-  JsBundleLambdaPackaging
+  $Secret,
+  JsBundleImagePackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => {
   const isProduction = stage === 'production';
 
   const database = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('db-password-' + stage)
     },
+    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro'
+        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProduction
       }
     })
   });
 
-  const api = new HttpApiGateway({});
-
-  const apiHandler = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/handler.ts'
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({
+      entryfilePath: './src/server.ts'
     }),
-    memory: isProduction ? 1024 : 512,
-    timeout: 30,
-    connectTo: [database],
-    events: [
-      new HttpApiIntegration({
-        httpApiGatewayName: 'api',
-        method: '*',
-        path: '/*'
-      })
-    ]
+    resources: {
+      cpu: isProduction ? 0.5 : 0.25,
+      memory: isProduction ? 1024 : 512
+    },
+    scaling: {
+      minInstances: isProduction ? 2 : 1,
+      maxInstances: isProduction ? 6 : 1
+    },
+    connectTo: [database]
   });
 
   return {
-    resources: { api, database, apiHandler }
+    resources: { database, api }
   };
 });
 ```
 
 
-In this example, `connectTo: ['database']` grants `apiHandler` network access to the resource named `database` and injects connection details as environment variables — Stacktape injects names like `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST`. See [connecting resources](/configuration/connecting-resources) for the variables injected per resource type.
+- **`defineConfig({ projectName, region }, callback)`** sets the default project name and AWS region as plain strings. With both declared here, commands inside the repository only need `--stage` (for example `npx stacktape deploy --stage dev`), and passing `--project` or `--region` on the command line still overrides them.
+- **`({ stage })`** passes the deploy-time stage name into plain TypeScript. Standard conditionals, helper functions, and separate imported modules all work.
+- **`connectTo: [database]`** gives `api` network access to `database` and injects connection variables such as `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST` into the container.
+- **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time so credentials stay out of Git.
+- **`resources: { database, api }`** names the two resources. Use those names with [`npx stacktape logs`](/cli/logs) or [`$ResourceParam()`](/configuration/directives).
 
-The `stage` parameter lets you write standard TypeScript conditionals to vary any property per stage. Use the [`$Secret`](/configuration/directives) directive for credentials like `masterUserPassword` to keep secrets out of your config file.
-
-### Context properties
-
-The context object passed to the `defineConfig` callback includes:
-
-| Property      | Type                                             | Description                                                |
-| ------------- | ------------------------------------------------ | ---------------------------------------------------------- |
-| `stage`       | `string`                                         | Current stage name (e.g., `dev`, `production`)             |
-| `region`      | `string`                                         | AWS region (e.g., `us-east-1`, `eu-west-1`)                |
-| `projectName` | `string`                                         | Project name, always set when the config declares it ([project settings](/configuration/configuration-files#project-name-and-region)) |
-| `command`     | `string`                                         | CLI command being run (`deploy`, `delete`, `dev`, etc.)     |
-| `cliArgs`     | `Readonly<Record<string, unknown>>`              | Options of the current command, such as `stage` or `configPath` |
-
-The [defineConfig callback](/configuration/configuration-files#the-defineconfig-callback) reference lists every context property and explains how command-line options and your own values reach the config.
-
-## Quick-start with stacktape init
-
-[`stacktape init`](/cli/init) reads an existing repository and writes a config for it, after you review the
-proposed infrastructure in its wizard. In an empty directory, it starts a new project from a starter template:
+At deploy time, Stacktape compiles these two declarations into a standard CloudFormation stack with the ECS Fargate service, HTTP API Gateway, RDS instance, VPC networking, IAM roles, and CloudWatch log groups. With AWS credentials configured, inspect the template without deploying anything.
 
 ```bash
-npx stacktape@latest init
+npx stacktape synth --stage dev --region eu-west-1 --profile my-dev-account
 ```
 
-This is the fastest path from zero to a working project. Keep the config it writes in version control, so
-infrastructure changes are reviewed with code changes.
+If you need an AWS setting Stacktape does not expose directly, use `overrides`, `transforms`, raw `cloudformationResources`, or AWS CDK constructs. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
 
-## Beyond resources
+## Where Stacktape finds your config
 
-The `resources` section is the only required part of a Stacktape config, but several optional sections are available as your project grows: [hooks](/configuration/hooks-and-scripts) for running scripts automatically before or after deploy, delete, dev, or bucket sync operations; [scripts](/configuration/hooks-and-scripts) for runnable tasks like database migrations (three types: `local-script`, `local-script-with-bastion-tunneling`, and `bastion-script`); [variables](/configuration/variables-and-reuse) for reusable values; [directives](/configuration/directives) for custom deploy-time logic; and [deployment settings](/deployment-and-lifecycle/deploying-stacks) for rollback behavior and termination protection. See [configuration files](/configuration/configuration-files) for the complete reference.
+Stacktape auto-detects `stacktape.ts`, `stacktape.yml`, `stacktape.yaml`, or `stacktape.js` in the current directory (or in `--cwd`). JSON configs are not auto-detected; pass `--config stacktape.json` explicitly.
 
-## Next step
+If a directory contains more than one auto-detected config file (for example an old `stacktape.yml` next to a new `stacktape.ts`), Stacktape stops with `CONFIG_FILE_AMBIGUOUS` instead of guessing. Pass `--config` to select the file you want to deploy.
 
-You have a config that defines what to deploy. Next, use dev mode to iterate locally — edit your code and see changes without waiting for full deployments.
+```bash
+npx stacktape deploy --stage dev --region eu-west-1 --profile my-dev-account --config ./infra/stacktape.ts
+```
+
+## Go deeper
+
+- [Configuration files](/configuration/configuration-files) covers the full `defineConfig` context (`stage`, `region`, `projectName`, `command`, `cliArgs`, `awsProfile`, `user`), multi-file configs, and how YAML maps to TypeScript.
+- [Resources](/configuration/resources) lists all supported compute, database, networking, messaging, storage, and AI resource types.
+- [Connecting resources](/configuration/connecting-resources) lists the IAM permissions and `STP_*` environment variables injected by `connectTo`.
+- [Secrets](/configuration/secrets) explains how to store and rotate values in AWS Secrets Manager.
+- [Stages and environments](/configuration/stages-and-environments) covers stage naming, conditional resources, and cross-stack outputs.
+- [Hooks and scripts](/configuration/hooks-and-scripts) covers database migrations and deploy lifecycle scripts.

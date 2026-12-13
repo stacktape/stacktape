@@ -385,7 +385,7 @@ const DEFAULT_PLANS: Plan[] = [
       'Runs on your own AWS credentials',
       'MIT-licensed'
     ],
-    cta: { label: 'Get started', href: '/getting-started/open-source-cli' }
+    cta: { label: 'Get started', href: '/cli/open-source-cli' }
   },
   {
     name: 'Stacktape Console',

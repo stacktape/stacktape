@@ -351,7 +351,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### Where did `pythonVersion` and the other version options go?
 
-The function's `runtime` decides the language version. Set `runtime: 'python3.12'`, `runtime: 'java21'` or `runtime: 'dotnet8'` on the function. See [Upgrading from v3](/getting-started/upgrading-from-v3).
+The function's `runtime` decides the language version. Set `runtime: 'python3.12'`, `runtime: 'java21'` or `runtime: 'dotnet8'` on the function. See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3).
 
 ### Can I build a PHP Lambda function?
 

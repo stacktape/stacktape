@@ -31,7 +31,7 @@ You can combine both: GitOps for staging and PR previews, custom CI for producti
 
 ### Without a Stacktape account
 
-The open-source CLI deploys with the AWS credentials the job has. Set them before running Stacktape, for example with `aws-actions/configure-aws-credentials` and an IAM role that trusts GitHub's OIDC provider, and don't set `STACKTAPE_API_KEY`. Deploys go to the AWS account the credentials belong to. Console features such as deploy history and alert channels are not available in this mode. See [CI/CD without an account](/getting-started/open-source-cli#cicd-without-an-account) for an example workflow.
+The open-source CLI deploys with the AWS credentials the job has. Set them before running Stacktape, for example with `aws-actions/configure-aws-credentials` and an IAM role that trusts GitHub's OIDC provider, and don't set `STACKTAPE_API_KEY`. Deploys go to the AWS account the credentials belong to. Console features such as deploy history and alert channels are not available in this mode. See [CI/CD without an account](/cli/open-source-cli#cicd-without-an-account) for an example workflow.
 
 ### With the Console
 

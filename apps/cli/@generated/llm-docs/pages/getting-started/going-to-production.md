@@ -1,203 +1,73 @@
-# Going to Production
+# Going to production
 
-Your stack is deployed and CI/CD pushes changes automatically. Before real users hit it, harden the deployment with alarms, budgets, custom domains, gradual rollouts, and policy guardrails. Each topic below covers what to configure, why it matters, and links to its dedicated deep-dive.
+Use these checks before sending traffic to your production stack. Run the commands with credentials for the production account.
 
+## 1. Separate production stage or AWS account
 
-> **Info:** Already hardened? Skip ahead to [Resources](/configuration/resources) to configure individual resource types, [Observability](/observability/overview) for monitoring, or [Managing Costs](/managing-costs/overview) for spend control.
+Use `--stage production`. If you use another name such as `main`, set `stackConfig: { stageType: 'production' }`. When the stack needs a VPC, production gets its own by default. To isolate IAM permissions and billing, deploy to a separate AWS account.
 
+Before updating an existing stack, review [the change set](/deployment-and-lifecycle/previewing-changes). The CLI can create missing secrets and parameters while preparing it.
 
-## Alarms
-
-Stacktape alarms monitor CloudWatch metrics and notify your team when thresholds are breached. Define alarms on individual resources in your stack config and deploy to apply them. The [Stacktape Console](/getting-started/using-console-ui) shows deployed alarm state and history.
-
-Alarm triggers cover the most critical failure modes: Lambda error rate and duration, database CPU/memory/storage/connections/latency, HTTP API Gateway error rate and latency, Application Load Balancer error rate and unhealthy targets, and SQS received-message count and not-empty alarms. Each alarm supports configurable evaluation windows — period length, how many periods to evaluate, and how many must breach before firing.
-
-Without `notificationChannels`, alarms change state in CloudWatch but nobody gets paged. Always route alarms to at least one notification channel. Stacktape supports five channel types: Slack, Microsoft Teams, Discord, email, and custom webhooks.
-
-
-Example (TypeScript):
-
-```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/api.ts'
-    }),
-    memory: 1024,
-    timeout: 30,
-    alarms: [
-      {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: { thresholdPercent: 5 }
-        },
-        evaluation: {
-          period: 60,
-          evaluationPeriods: 3,
-          breachedPeriods: 2
-        },
-        notificationChannels: [
-          {
-            type: 'email',
-            properties: {
-              sender: 'alerts@example.com',
-              recipient: 'oncall@example.com'
-            }
-          }
-        ]
-      }
-    ]
-  });
-
-  return { resources: { api } };
-});
+```bash
+npx stacktape diff --project my-app --stage production --region eu-west-1
 ```
 
+Check that [the stage](/configuration/stages-and-environments#production-and-non-production-stages) is in the intended account and `diff` shows no unintended replacements, especially for databases.
 
-This alarm fires when more than 5% of invocations fail in at least 2 out of 3 consecutive 60-second windows — filtering out isolated spikes while catching sustained problems. The `evaluation` block controls this: `period` sets each window to 60 seconds, `evaluationPeriods: 3` looks at the last three windows, and `breachedPeriods: 2` requires at least two to breach before firing. The email notification target ensures your on-call team is alerted immediately.
+## 2. Lock databases to your VPC
 
-For production, most teams use Slack (`type: 'slack'` with `conversationId` and `accessToken`) or a custom webhook. See [Alarms](/observability/alarms) for all trigger types, notification channel configuration, and migration of legacy Console rules.
+For a standard RDS instance, the default `accessibilityMode` is `internet`. Set it to `vpc` to restrict access to the VPC, or `scoping-workloads-in-vpc` to limit access to workloads that use `connectTo`. For private access from your machine, see [bastion tunnels](/cli/bastion-tunnel) and [SQL queries through a bastion](/cli/query-sql).
 
-## Budgets
+Check that public access is off in RDS and review the findings from `npx stacktape validate --stage production --region eu-west-1`. A successful validation can still include a `HIGH` finding.
 
-Budgets catch surprise AWS bills. In the [Stacktape Console](/getting-started/using-console-ui), a budget sets a monthly spending limit for one connected AWS account and alerts your [alert channels](/observability/alert-channels) when the account's spend crosses percentages of it (80% and 100% by default). Forecast alerts, on by default, also warn you when AWS forecasts that the month's spend will cross a percentage.
+## 3. Turn on deletion protection and backups
 
-A budget watches the whole AWS account. It cannot filter by project or stage. If you want separate limits for production and development, run them in separate AWS accounts. See [Budgets](/managing-costs/budgets) for setup details.
+In your TypeScript config, set `deploymentConfig.terminationProtection` to `stage === 'production'` if you use that stage name. On the [database](/resources/databases/relational-database), set `deletionProtection: 'production'` and choose `automatedBackupRetentionDays` (1 day by default, up to 35).
 
+Check termination protection in CloudFormation and deletion protection and backup retention in RDS. [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-protection) explains how the two locks work.
 
-> **Tip:** Create a budget for every AWS account that runs production stages. Even a generous limit catches mistakes such as a runaway Lambda loop or an oversized database instance before they become expensive. Set the limit to your expected monthly bill and keep the default 80% and 100% alerts.
+## 4. Keep credentials in Secrets Manager
 
+Reference passwords, API keys, and signing tokens with `$Secret(...)` using stage-specific names (such as `db-password-production`), never plaintext in `stacktape.ts`. Stacktape can generate missing database passwords on first deploy. Create application secrets in the target account and region beforehand.
 
-## Custom domains
-
-Stacktape [web services](/resources/compute/web-service) support custom domains through the `customDomains` property. After you set up the domain and its certificate, Stacktape creates the DNS record in Route 53. The example below shows the most common case — a web service API. Other public resources are covered in the [Custom domains](/resources/networking/custom-domains) guide.
-
-
-Example (TypeScript):
-
-```typescript
-import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({
-      entryfilePath: './src/server.ts'
-    }),
-    resources: { cpu: 0.25, memory: 512 },
-    environment: { NODE_ENV: 'production' },
-    customDomains: [{ domainName: 'api.example.com' }]
-  });
-
-  return { resources: { api } };
-});
+```bash
+npx stacktape secret set stripe-key-production --region eu-west-1
 ```
 
+Check that secret values are absent from Git and the template produced by `npx stacktape synth --stage production --region eu-west-1`. See [Secrets](/configuration/secrets).
 
-For managed DNS, run [`stacktape domain add`](/cli/domain-add) even if the Route 53 hosted zone already exists. Wait for the certificate to show **Issued** in ACM before deploying. A CloudFront distribution needs its viewer certificate in `us-east-1`. See [Custom domains](/resources/networking/custom-domains) for full setup details including domains registered with external providers.
+## 5. Attach custom domains and TLS
 
-Custom domains add no Stacktape cost, but Route53 hosted-zone and DNS-query charges apply in AWS. For production, custom domains are worth the cost — they give users a branded URL instead of an auto-generated AWS hostname, and TLS certificates are provisioned and renewed automatically.
+Run [domain setup](/cli/domain-add) for your root domain. Follow the DNS instructions to set up the Route 53 hosted zone and request ACM certificates (including `us-east-1` for CloudFront).
 
-## Gradual deployments
-
-Instead of switching all traffic to a new version instantly, gradual deployments shift traffic incrementally — catching regressions before they affect all users. Stacktape supports canary and linear strategies for [Lambda functions](/resources/compute/lambda-function) and [web services](/resources/compute/web-service) (and other container workloads — see [Gradual deployments](/deployment-and-lifecycle/gradual-deployments) for the full list).
-
-**Lambda functions** support nine deployment strategies. Canary strategies (`Canary10Percent5Minutes`, `Canary10Percent10Minutes`, `Canary10Percent15Minutes`, `Canary10Percent30Minutes`) send 10% of traffic to the new version first, then shift the rest after the specified wait period. Linear strategies (`Linear10PercentEvery1Minute`, `Linear10PercentEvery2Minutes`, `Linear10PercentEvery3Minutes`, `Linear10PercentEvery10Minutes`) shift 10% of traffic at regular intervals until complete. `AllAtOnce` provides an instant switch with no gradual rollout.
-
-Lambda deployments also support optional `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` hooks — references to Lambda functions in your config that run smoke tests before traffic begins shifting and validation after all traffic has moved. If the `beforeAllowTrafficFunction` hook signals failure, the deployment rolls back.
-
-**Web services** and other container workloads expose gradual deployments through the `deployment` property, which requires `application-load-balancer` load balancing. Container workloads support five strategies: `Canary10Percent5Minutes`, `Canary10Percent15Minutes`, `Linear10PercentEvery1Minutes`, `Linear10PercentEvery3Minutes`, and `AllAtOnce`. Container deployments also support `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` hooks. See [Gradual deployments](/deployment-and-lifecycle/gradual-deployments) for rollback behavior and hook configuration.
-
-### Lambda function example
-
-
-Example (TypeScript):
-
-```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/api.ts'
-    }),
-    deployment: {
-      strategy: 'Canary10Percent5Minutes'
-    }
-  });
-
-  return { resources: { api } };
-});
+```bash
+npx stacktape domain add --region eu-west-1
 ```
 
+Wait until ACM shows **Issued**, then add `customDomains: [{ domainName: 'api.example.com' }]` to your web service, API gateway, or CDN. Route 53 adds AWS hosted-zone and DNS-query charges.
 
-`Canary10Percent5Minutes` sends 10% of traffic to the new version for 5 minutes before shifting the rest. This is a good starting point for most production APIs — it validates with real traffic on a small slice before committing. If your service handles high traffic and you want more gradual rollout, consider `Linear10PercentEvery3Minutes` for a 30-minute complete rollout.
+Deploy and check that `https://api.example.com` serves your app with a valid TLS certificate. See [Custom domains](/resources/networking/custom-domains).
 
-### Web service example
+## 6. Configure alarms with a notification channel
 
+Add [`alarms` to your resources](/observability/alarms#defining-alarms-on-resources). Set `notificationChannels` to choose who gets a message. Inline channels (`slack`, `ms-teams`, `discord`, `email`, `webhook`) work from your AWS account. The `console-channel` and `slack-app` targets require the Console. Console notification rules can also route incident alerts.
 
-Example (TypeScript):
+Run `npx stacktape alarm list --project my-app --stage production --region eu-west-1` and test that a notification reaches the intended channel.
 
-```typescript
-import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({
-      entryfilePath: './src/server.ts'
-    }),
-    resources: { cpu: 0.5, memory: 1024 },
-    loadBalancing: { type: 'application-load-balancer' },
-    deployment: {
-      strategy: 'Canary10Percent5Minutes'
-    }
-  });
+## 7. Set an account budget
 
-  return { resources: { api } };
-});
-```
+Under **Costs → Budgets** in the Console, create a monthly [budget](/managing-costs/budgets) for the whole production account. By default it alerts at 80% and 100% of actual and forecast spend. Check the [alert channel](/observability/alert-channels) on the budget. Workloads keep running after an alert.
 
+Without the Console, set up a budget in AWS Billing and Cost Management.
 
-Container gradual deployments require `loadBalancing` set to `application-load-balancer` — the default `http-api-gateway` does not support traffic shifting. The ALB adds a flat base cost (~$18/month), but enables gradual rollouts, WebSocket support, and top-level firewalls. See [Gradual deployments](/deployment-and-lifecycle/gradual-deployments) for strategy comparisons.
+## 8. Enable gradual deployments
 
-## Multi-region deployments
+[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear deployments. For a web service, set `loadBalancing: { type: 'application-load-balancer' }`. The default HTTP API Gateway can't shift traffic. An Application Load Balancer costs roughly $18/month plus usage, depending on region. Without a Stacktape account, configure [your own domain](/resources/networking/custom-domains) for HTTPS.
 
-Deploy the same stack to multiple AWS regions for lower latency or regional compliance. Each region gets its own independent stage — deploy with `--region eu-west-1` and `--region us-east-1` as separate commands or CI pipelines. Stacktape does not automatically replicate data between regions; you handle cross-region data strategy (DynamoDB global tables, Aurora Global Database, or application-level replication).
+With `deployment: { strategy: 'Canary10Percent5Minutes' }`, check that 10% of traffic reaches the new version for five minutes before the rest switches over.
 
-Multi-region adds operational complexity and cost — you manage separate deployments, cross-region data consistency, and region-specific monitoring. Use it when you have users on multiple continents and latency matters, or when regulations require data residency in specific regions. For most apps, a single region with a [CDN](/resources/networking/cdn) provides good global performance at lower cost. See [Multi-region deployments](/deployment-and-lifecycle/multi-region-deployments) for patterns and tradeoffs.
+## 9. Turn on organization guardrails
 
-## Guardrails
+In the Console, choose [organization guardrails](/guardrails/overview) to keep SQL and OpenSearch private, require database deletion protection and stack termination protection, or restrict AWS regions.
 
-Guardrails define organization-wide policy rules that restrict what deployments can do — which stages and regions are allowed, what resource types and sizes are permitted, and which security settings are required. They prevent teams from deploying configurations that violate your standards.
-
-Available guardrail types cover four categories:
-
-| Category | Guardrail types |
-|----------|----------------|
-| **Deployment** | Stage restriction, region restriction, command restriction, resource type restriction, resource count limit |
-| **Security** | Require VPC-only databases, require WAF on application load balancers, require custom domains on web services and hosting buckets |
-| **Data protection** | Require deletion protection on relational databases, require dead-letter queues on SQS queues |
-| **Resource limits** | Function memory limit, function timeout limit, container CPU/memory limit, database engine restriction, database instance size restriction |
-
-Guardrails are most valuable once your team has more than one person deploying, or when you run both production and development stages and want to enforce stricter rules on production. For solo developers or early-stage projects, you can skip guardrails and revisit when your team or compliance requirements grow. See [Guardrails](/guardrails/overview) for configuration details and per-type documentation.
-
-## Verify before go-live
-
-Before sending real traffic, run through these concrete checks:
-
-1. **Confirm alarms notify correctly.** Trigger a test error in your function or service and verify the notification reaches your on-call channel. An alarm without `notificationChannels` fires silently in CloudWatch — check that every production alarm has at least one target configured. Use [`stacktape logs`](/cli/logs) to confirm CloudWatch is receiving log data.
-
-2. **Set a budget.** Open **Budgets** in the [Stacktape Console](/getting-started/using-console-ui) and create a budget for your production AWS account with a monthly limit matching your expected spend. Keep the default alerts at 80% and 100%, and keep forecast alerts on so you hear about spend trends before they reach the limit.
-
-3. **Verify your custom domain resolves.** Open your custom domain in a browser and confirm the TLS certificate is valid (lock icon, no warnings). If you registered the domain with [`stacktape domain add`](/cli/domain-add), the DNS records are managed automatically. If you manage DNS externally, verify the CNAME or alias record points to the correct AWS endpoint.
-
-4. **Test a gradual deployment.** Push a small change and monitor the deployment in the [Stacktape Console](/getting-started/using-console-ui). Confirm that traffic shifts gradually according to your chosen strategy. Use [`stacktape logs`](/cli/logs) to verify the new version is handling requests correctly.
-
-5. **Review guardrails.** Confirm deletion protection is required for production databases, VPC-only access is enforced where needed, and resource limits match your team's standards. See [Guardrails](/guardrails/overview) for the full list of policy rules.
-
-## What's next
-
-You've completed the Getting Started guide. Your stack is deployed, monitored, automated, and hardened. From here:
-
-- [Resources](/configuration/resources) — the full resource catalogue with configuration guides
-- [Observability](/observability/overview) — logs, metrics, alarms, and alerting in depth
-- [Managing Costs](/managing-costs/overview) — dashboards, budgets, and optimization
-- [Guardrails](/guardrails/overview) — deployment, security, and resource-limit policies
-- [Deploying & Lifecycle](/deployment-and-lifecycle/deploying-stacks) — deploys, previews, rollbacks, and multi-region patterns
+Check that a signed-in deployment with a test configuration that violates a rule fails validation before updating the stack.

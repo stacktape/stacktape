@@ -37,7 +37,7 @@ The MCP server exposes six focused tools that AI agents use to investigate incid
 
 When an MCP-compatible client starts the server, Stacktape registers the six tools and begins listening over stdio immediately, then initializes its bundled documentation index asynchronously. Incident context (`stacktape_incident`) comes from the same `incident show` and `incidents` commands you can run yourself. Infrastructure operations and diagnostics (`stacktape_cli`) execute Stacktape CLI commands with validation and safety gates. Documentation queries (`stacktape_docs`) search the local lexical index. Project scanning (`stacktape_project`) reads local config files and package scripts. Dev-mode follow-up operations like status checks, log reading, rebuilds, local database queries, resets and stop (`stacktape_dev`) communicate with the dev agent API started by [`stacktape dev`](/cli/dev).
 
-`stacktape mcp` itself does not require an API key. Operations that run Stacktape CLI commands requiring account access — such as deploy, delete, diagnostics, and starting dev mode — need AWS credentials on the machine. Console features also need a sign-in: the assistant can start one with `stacktape_sign_in`, which shows you a link to approve in your browser, or you can run [`stacktape login`](/cli/login) yourself. See [Use the CLI without an account](/getting-started/open-source-cli).
+`stacktape mcp` itself does not require an API key. Operations that run Stacktape CLI commands requiring account access — such as deploy, delete, diagnostics, and starting dev mode — need AWS credentials on the machine. Console features also need a sign-in: the assistant can start one with `stacktape_sign_in`, which shows you a link to approve in your browser, or you can run [`stacktape login`](/cli/login) yourself. See [Use the CLI without an account](/cli/open-source-cli).
 
 ## Client configuration
 
@@ -76,7 +76,7 @@ stacktape mcp --debug
 
 ### Do I need an API key to use the MCP server?
 
-The `stacktape mcp` command itself does not require an API key, so docs search and project inspection work with no credentials. Operations that run CLI commands requiring account access — such as deploy, delete, diagnostics, and starting dev mode — need AWS credentials on the machine. Console features also need a sign-in: the assistant can start one with `stacktape_sign_in`, which shows you a link to approve in your browser, or you can run [`stacktape login`](/cli/login) yourself. See [Use the CLI without an account](/getting-started/open-source-cli).
+The `stacktape mcp` command itself does not require an API key, so docs search and project inspection work with no credentials. Operations that run CLI commands requiring account access — such as deploy, delete, diagnostics, and starting dev mode — need AWS credentials on the machine. Console features also need a sign-in: the assistant can start one with `stacktape_sign_in`, which shows you a link to approve in your browser, or you can run [`stacktape login`](/cli/login) yourself. See [Use the CLI without an account](/cli/open-source-cli).
 
 ### Can the MCP server modify my infrastructure?
 

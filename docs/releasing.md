@@ -366,8 +366,8 @@ Publish to the preview first and check it:
 
 - an old URL answers 301: `curl -sI <site>/compute-resources/functions` points to `/resources/compute/lambda-function/`;
   `/cli/commands/debug-logs` points to `/v3/cli/commands/logs/`;
-- `/getting-started/upgrading-from-v3/`, `/v3/` and `/v3/compute-resources/functions/` return 200, and the v3 page is
-  `noindex`;
+- `/deployment-and-lifecycle/upgrading-from-v3/`, `/v3/` and `/v3/compute-resources/functions/` return 200, and the v3
+  page is `noindex`;
 - an unknown path returns 404 with the site's error page;
 - `/llms.txt`, `/llms-full.txt` and `/llms-api-reference.txt` are byte-identical to `apps/cli/@generated/llm-docs/`.
 
