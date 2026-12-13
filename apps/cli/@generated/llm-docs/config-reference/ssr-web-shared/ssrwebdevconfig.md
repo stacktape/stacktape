@@ -8,7 +8,7 @@ Dev server configuration shared by all SSR web resources
 type SsrWebDevConfig = {
   /** Override the default dev server command (e.g., `npm run dev`). */
   command?: string;
-  /** Working directory for the dev command, relative to project root. */
+  /** Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`. */
   workingDirectory?: string;
 };
 ```
@@ -54,35 +54,4 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Working directory for the dev command, relative to project root.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  webApp:
-    type: nuxt-web
-    properties:
-      appDirectory: packages/web
-      dev:
-        command: npm run dev
-        workingDirectory: packages/web
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { NuxtWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const webApp = new NuxtWeb({
-    appDirectory: 'packages/web',
-    dev: {
-      command: 'npm run dev',
-      workingDirectory: 'packages/web'
-    }
-  });
-
-  return { resources: { webApp } };
-});
-```
+Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`.

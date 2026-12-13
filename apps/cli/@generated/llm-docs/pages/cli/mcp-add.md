@@ -70,6 +70,6 @@ With `--yes` or `--agent`, `mcp add` sets up every installed agent. When it find
 
 ## Related commands
 
-- [`mcp remove`](/cli/mcp-remove) — Removes what `mcp add` set up.
-- [`mcp`](/cli/mcp) — The MCP server process that the agents start.
-- [`login`](/cli/login) — Signs in to Stacktape, which tools that deploy or read deployed stacks need.
+- [`mcp remove`](/cli/mcp-remove): remove the user-level entries that `mcp add` created.
+- [`mcp`](/cli/mcp): the stdio MCP server process that coding agents start.
+- [`login`](/cli/login): sign in to the Console for Console-backed MCP tools (incidents, error tracking, connected AWS accounts).

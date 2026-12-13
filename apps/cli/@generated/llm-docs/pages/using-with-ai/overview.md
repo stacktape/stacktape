@@ -1,10 +1,10 @@
 # Using Stacktape with AI
 
 
-> **Warning:** Preview — in active development. The Stacktape MCP server is under active development. Available tools, safety behavior, and integration details may change between releases.
+> **Warning:** The Stacktape MCP server is in preview. Available tools, safety gates, and integration details may change between releases.
 
 
-Stacktape includes built-in support for AI coding assistants through an MCP server for deploying, inspecting, and debugging stacks from your editor; an agent mode that exposes an HTTP API for iterative local development; and an [`mcp add`](/cli/mcp-add) command for registering the MCP server with supported editors. AI coding assistants can also use Stacktape docs and project context to help draft or edit `stacktape.ts` configuration files.
+Stacktape integrates with AI coding assistants through a local MCP server and a dev-mode HTTP API (agent mode). Run [`stacktape mcp add`](/cli/mcp-add) to connect your assistant so it can search Stacktape docs, inspect your project, control local dev mode, investigate incidents, and run CLI commands behind safety gates.
 
 ## Start here
 
@@ -14,11 +14,11 @@ For most users, the shortest path is:
 stacktape mcp add
 ```
 
-It connects the coding agents installed on your machine (Claude Code, Codex, Cursor, VS Code, Copilot CLI, Windsurf and OpenCode) to Stacktape: it adds the Stacktape MCP server to each one you pick, then checks that the server starts. Start a new session in your agent and ask it to “use Stacktape to show what this project deploys.” The agent gets six tools: `stacktape_incident`, `stacktape_docs`, `stacktape_project`, `stacktape_cli`, `stacktape_dev` and `stacktape_sign_in`. See [MCP server setup](/using-with-ai/mcp-server-setup) for what it changes, manual setup and troubleshooting.
+It connects the coding agents installed on your machine (Claude Code, Codex, Cursor, VS Code, Copilot CLI, Windsurf and OpenCode) by adding the Stacktape MCP server to each one you pick, then checks that the server starts. Open a new session in your agent and ask it to "use Stacktape to show what this project deploys." The agent gets six tools: `stacktape_incident`, `stacktape_docs`, `stacktape_project`, `stacktape_cli`, `stacktape_dev` and `stacktape_sign_in`. See [MCP server setup](/using-with-ai/mcp-server-setup) for what it changes, manual setup and troubleshooting.
 
 ## The AI-assisted development workflow
 
-An AI coding assistant working with Stacktape follows a build-test-deploy loop. The assistant writes your infrastructure config, starts a local dev environment, implements application code, reads logs to fix errors, and deploys when everything works. What makes this effective is the **feedback loop** — the AI observes what's happening and iterates until the stack works correctly.
+With Stacktape connected, an assistant can write `stacktape.ts`, start local dev mode, implement application code, read logs and local databases to fix errors, and deploy once everything works.
 
 
 ## Flow
@@ -29,11 +29,11 @@ An AI coding assistant working with Stacktape follows a build-test-deploy loop. 
 5. **Deploy**: AI deploys the working stack to AWS via the MCP server
 
 
-The assistant writes or edits the config in step 1 using Stacktape docs for reference. Agent mode powers steps 2–4. The MCP server orchestrates step 5 and provides documentation context throughout.
+The assistant looks up config syntax with `stacktape_docs` and edits the files in your project. It uses agent mode directly or through `stacktape_dev` to start the session and test changes. Once you approve the deploy, it runs `stacktape_cli`.
 
 ## MCP server
 
-The Stacktape MCP server gives AI coding assistants direct access to Stacktape operations through the [Model Context Protocol](https://modelcontextprotocol.io). Instead of asking the assistant to run raw shell commands itself, the MCP server plans and runs Stacktape CLI operations through structured tools with validation, safety gates, and credential handling. The server runs locally via stdio transport and reuses your existing Stacktape CLI authentication.
+The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Instead of running raw shell commands, your assistant calls structured tools with argument validation, safety gates, and secret masking.
 
 The server exposes six tools:
 
@@ -52,15 +52,15 @@ An assistant investigating an incident starts with `stacktape_incident`, which r
 
 This is the local path: your assistant on your machine. For a hosted run instead, the Console can start a coding agent (Claude Code, Codex, Grok or OpenCode) on the project's runner to investigate an incident or propose a fix as a draft pull request, funded by your organization's API key with the agent's provider or your own subscription. See [AI assessment, investigation and fixes](/observability/incident-ai).
 
-Changes follow a plan-then-execute pattern. Before a mutating command, the assistant calls `stacktape_cli` with `action=plan`, which scans your project, resolves config files, validates arguments, and returns a run payload. It then calls `action=run` with that payload, adding `confirm: true` only after receiving explicit user approval in the same conversation. Destructive commands go further — the assistant cannot supply confirmation on its own; the MCP server requires direct user confirmation through the client's confirmation form before execution. This flow prevents the assistant from running changes with wrong arguments or against the wrong stage.
+The server instructs the assistant to call `stacktape_cli` with `action=plan` before a mutating command. The plan scans your project, resolves config files, validates arguments and previews the command. Review the target stage and arguments. The assistant should pass `confirm: true` to `action=run` only after you approve in the same conversation. Destructive commands also require you to confirm the exact operation through your client’s confirmation form.
 
-The `stacktape_docs` tool gives the assistant access to the full Stacktape documentation index. When you ask "how do I add a DynamoDB table?" or "what's the syntax for connecting resources?", the assistant searches the docs and returns grounded answers with code examples — rather than guessing from training data.
+The `stacktape_docs` tool searches the docs and code examples bundled with your installed CLI. It works offline.
 
-The `stacktape_dev` tool controls dev mode lifecycle without requiring an interactive terminal. The assistant can start agent mode, read logs, trigger workload rebuilds, and stop the session — all through structured JSON rather than terminal output parsing.
+The `stacktape_dev` tool controls dev mode over structured JSON without an interactive terminal. The assistant can start and stop agent mode, check status, read logs, rebuild workloads, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS calls.
 
 ### Safety model
 
-The MCP server categorizes every CLI command by safety level and enforces appropriate gates:
+The MCP server classifies every CLI command by safety level and enforces these gates:
 
 | Safety level | Behavior | Examples |
 |---|---|---|
@@ -69,17 +69,17 @@ The MCP server categorizes every CLI command by safety level and enforces approp
 | `local` | Runs without confirmation | `synth`, `validate`, `package` |
 | `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add`, `workflow start` |
 | `destructive` | Requires direct user confirmation for the exact command and target | `delete`, `secret delete` |
-| `interactive` | Rejected — must use user's terminal or `stacktape_dev` | `dev`, `init` |
+| `interactive` | Rejected (run in your terminal, or use `stacktape_dev` for dev mode) | `dev`, `init` |
 
-Read-only commands run without confirmation. Diagnostic database commands also run without confirmation, because the server accepts only read operations for them and refuses anything else. Mutating commands require the user to explicitly approve execution in the current conversation. Destructive commands go further: the assistant cannot supply confirmation on its own. Instead, the MCP server presents a confirmation dialog directly to the user, and the operation proceeds only if the user confirms the exact command and target. If the MCP client does not support confirmation forms, destructive commands are refused entirely and the user is told to run them in their own terminal.
+Diagnostic database commands run without confirmation because the server accepts only read operations for them and refuses writes. For destructive commands, if your MCP client does not support confirmation forms, the server refuses execution and tells the assistant to ask you to run the command in your own terminal.
 
-Interactive commands like [`stacktape dev`](/cli/dev) and [`stacktape init`](/cli/init) require a terminal UI and are rejected by `stacktape_cli`. Dev mode lifecycle is handled through the dedicated `stacktape_dev` tool instead.
+`stacktape_cli` classifies [`stacktape dev`](/cli/dev) and [`stacktape init`](/cli/init) as interactive and rejects them. Use `stacktape_dev` for dev mode and run `stacktape init` in your terminal.
 
 ### Credential handling
 
-The MCP server rejects raw Stacktape credential arguments passed through the AI assistant, masks sensitive output (secrets, passwords, API keys, connection strings) before returning results, and instructs assistants not to read credential files or ask for API keys in chat. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, the server directs the user to run [`stacktape login`](/cli/login) in their own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat or MCP arguments.
+The MCP server rejects raw Stacktape credential arguments passed through the assistant, masks recognized secret fields and credential patterns before returning results, and instructs assistants not to read credential files or ask for API keys in chat. It reuses your local Stacktape CLI authentication state. If a command fails because your Console sign-in is missing or no longer valid, the assistant can start a browser sign-in with `stacktape_sign_in`, or you can run [`stacktape login`](/cli/login) in your own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation.
 
-For full setup instructions, see the [MCP server setup guide](/using-with-ai/mcp-server-setup).
+For full setup instructions, see [MCP server setup](/using-with-ai/mcp-server-setup).
 
 ### Testing durable workflows
 
@@ -94,42 +94,41 @@ An assistant can test a [durable workflow](/resources/compute/durable-workflow) 
 
 ## Agent mode
 
-Agent mode is a variant of Stacktape's [dev mode](/local-development/dev-mode-overview) designed for programmatic control by AI coding assistants. It starts a long-lived local process via `stacktape dev --agent` and exposes an HTTP API on a configurable loopback port (default 7331). Every request must carry the session token stored in `~/.stacktape/dev-agent-tokens/{port}.token`. While standard dev mode uses an interactive terminal UI, agent mode returns structured JSON responses. When the MCP `stacktape_dev` tool plans agent mode, it defaults the stage to `dev` and can infer `configPath` from the project scan, but the final start arguments must include `stage`, `region`, and `configPath`.
+Agent mode runs [dev mode](/local-development/dev-mode-overview) as a background process (`stacktape dev --agent`) with a local HTTP API on `127.0.0.1` (the first free port starting from `7331`, or the port you pass with `--agent-port`). Every request must send the session token stored by default in `~/.stacktape/dev-agent-tokens/{port}.token`. When the MCP `stacktape_dev` tool plans agent mode, it defaults `stage` to `dev` and infers `configPath` from the project scan when possible. A complete plan resolves `stage`, `region`, and `configPath`.
 
-Agent mode controls Stacktape dev mode through HTTP endpoints for status, logs, rebuilds, stop, and local database inspection. It provides structured JSON endpoints for:
+The HTTP API returns structured JSON for:
 
-- **Status checks** — workload health, ports, and readiness phase (`starting`, `ready`, `rebuilding`, `stopping`, `stopped`)
-- **Log reading** — HTTP `GET /logs` returns the local JSONL file path. Read the file for raw HTTP integration; MCP `stacktape_dev` with `action: "logs"` reads it and provides cursor pagination and filters
-- **Workload rebuilds** — trigger rebuilds of specific workloads or all workloads after code changes
-- **Database queries** — execute SQL, Redis commands, and DynamoDB operations against locally emulated PostgreSQL, MySQL, Redis, and DynamoDB databases
+- **Status checks:** workload health, ports, URLs, and readiness phase (`starting`, `ready`, `rebuilding`, `stopping`, `stopped`)
+- **Log reading:** `GET /logs` returns the local JSONL log file path for direct reading; MCP `stacktape_dev` with `action: "logs"` reads that file with cursor pagination and filters
+- **Workload rebuilds:** rebuild one workload or use `/rebuild/all` to rebuild the group. Running frontend dev servers reload changes themselves and stay up during `/rebuild/all`.
+- **Databases:** inspect local PostgreSQL, MySQL/MariaDB, Redis, DynamoDB, and OpenSearch instances and run seed scripts. You can reset local data while keeping schemas, except for OpenSearch. DynamoDB tables deployed by the dev stack also support read-only queries.
+- **Testing and AWS reads:** inspect masked workload environments, invoke dev Lambda functions with test events, and run reviewed read-only AWS SDK operations
 
-The `stacktape_dev` MCP tool controls the session lifecycle: plan, start, status, logs, rebuild a specific workload, rebuild all workloads, and stop. Agent mode also exposes HTTP endpoints for querying local PostgreSQL, MySQL, Redis, and DynamoDB databases — see [Agent mode in dev](/using-with-ai/agent-mode-in-dev) for the endpoint reference. For querying deployed (remote) databases in production or staging stacks, use [`stacktape query sql`](/cli/query-sql), [`stacktape query redis`](/cli/query-redis), [`stacktape query dynamodb`](/cli/query-dynamodb), or [`stacktape query opensearch`](/cli/query-opensearch) through the MCP server's `stacktape_cli` tool.
+Through MCP, `stacktape_dev` wraps these endpoints so the assistant never handles the token file directly. Its `query` action supports PostgreSQL, MySQL/MariaDB, Redis, and DynamoDB; `tables` also lists OpenSearch indices. For querying deployed (remote) databases in staging or production stacks, use [`stacktape query sql`](/cli/query-sql), [`stacktape query redis`](/cli/query-redis), [`stacktape query dynamodb`](/cli/query-dynamodb), or [`stacktape query opensearch`](/cli/query-opensearch) through `stacktape_cli`.
 
 ## When to use agent mode
 
-Use agent mode when an AI assistant needs to iterate on your application — writing code, testing it, reading errors, and fixing issues in a loop. The HTTP endpoints for logs, status, and database queries let the assistant self-correct without human intervention.
+Use agent mode when an AI assistant or script needs to iterate on your application: writing code, triggering rebuilds, reading logs, and querying local databases in a loop.
 
 ## When NOT to use agent mode
 
-If you're developing interactively (not through an AI assistant), standard [dev mode](/local-development/dev-mode-overview) with its terminal UI is a better fit. Dev mode provides the same local development capabilities with a human-friendly interface.
+If you are developing interactively yourself, standard [dev mode](/local-development/dev-mode-overview) with its terminal UI is simpler to read and control.
 
-For the full HTTP API reference and usage, see [Agent mode in dev](/using-with-ai/agent-mode-in-dev).
+For the full HTTP API reference, see [Agent mode in dev](/using-with-ai/agent-mode-in-dev).
 
 ## AI config generation
 
-An AI coding assistant can use Stacktape documentation and project context to help draft or edit a `stacktape.ts` configuration file based on your requirements. The [`stacktape init`](/cli/init) command is an interactive setup command that must be run in the user's own terminal — it is classified as `interactive` and rejected by the MCP server's `stacktape_cli` tool.
-
-To generate a config from an existing codebase, run [`stacktape init`](/cli/init) in the repository: it reads the code, proposes the infrastructure and writes the config after you review it.
+An AI coding assistant can use `stacktape_docs` and `stacktape_project` to draft or edit `stacktape.ts` for your codebase. To generate an initial configuration interactively from an existing repository, run [`stacktape init`](/cli/init) in your own terminal: it reads your code, proposes the infrastructure, and writes the config after you review it. `init` is classified as `interactive` and rejected by `stacktape_cli`.
 
 ## Coding assistant setup
 
-The [`stacktape mcp add`](/cli/mcp-add) command connects your coding agents to Stacktape in one step. See the [MCP server setup guide](/using-with-ai/mcp-server-setup) for each agent and for manual setup.
+Run [`stacktape mcp add`](/cli/mcp-add) to register the MCP server with your coding agents. See [MCP server setup](/using-with-ai/mcp-server-setup) for per-agent details and manual setup.
 
 ```bash
 stacktape mcp add
 ```
 
-The [`stacktape mcp`](/cli/mcp) command starts a local stdio MCP server. Clients that support launching local stdio MCP servers can connect to it.
+The [`stacktape mcp`](/cli/mcp) command starts the local stdio MCP server directly for any client that supports local stdio servers.
 
 ## Choosing the right approach
 
@@ -140,12 +139,12 @@ The [`stacktape mcp`](/cli/mcp) command starts a local stdio MCP server. Clients
 | --- | --- | --- | --- | --- |
 | What it does | Structured Stacktape operations from your editor | HTTP API for iterative local development | Generate stacktape.ts from your codebase | Register MCP server in your editor |
 | When to use | Ongoing development with AI | AI-driven build-test-fix loops | Starting a new Stacktape project | One-time setup per editor |
-| Can deploy to AWS | yes | no | no | no |
-| Reads logs | Deployed stacks | Local dev | no | no |
-| Queries databases | Deployed databases | Local databases | no | no |
+| Can deploy to AWS | yes | Dev stack and functions | no | no |
+| Reads logs | Deployed stacks and local dev | Local dev | no | no |
+| Queries databases | Deployed and local databases | Local databases (plus deployed DynamoDB reads) | no | no |
 
 
-**For most teams**, run `stacktape mcp add` once to set up your editor, then use the MCP server for day-to-day work. The MCP server handles documentation lookup, CLI execution, and dev mode control through a single integration. Agent mode is useful when the AI assistant needs to run a sustained development loop — starting dev mode, writing code, reading logs, and iterating until the application works.
+For most teams, run `stacktape mcp add` once to connect your editor, then use the MCP server for day-to-day work. It covers docs lookup, CLI commands, incidents, and dev mode control in one integration. Reach for agent mode's HTTP API directly when you are wiring up custom scripts or a client that does not speak MCP.
 
 ## FAQ
 
@@ -155,11 +154,11 @@ Stacktape works with any MCP-compatible coding assistant. [`stacktape mcp add`](
 
 ### Can an AI assistant deploy to production through the MCP server?
 
-Yes, with safety gates — though the MCP server is still in preview and under active development. Mutating commands that change AWS resources require explicit user approval (`confirm: true`) and run through `stacktape_cli` only after planning. Destructive operations like [`stacktape delete`](/cli/delete) go further: they require direct user confirmation for the exact command and target that the AI assistant cannot supply on its own, and if the client doesn't support confirmation forms they are refused entirely. The output of secret commands such as `secret get` and known credential patterns, such as API keys and connection strings with passwords, are masked in MCP responses; other data an assistant reads, such as log lines, comes back as it is.
+Yes. The MCP server is still in preview. For a deploy, the assistant should show you the plan and ask for approval. `stacktape_cli` checks for `confirm: true` on the run call. For destructive commands such as [`stacktape delete`](/cli/delete), the server also requires your direct confirmation of the exact command and target. It refuses to run them if your client does not support confirmation forms. MCP masks secret command values and known credential patterns, but log lines and query results can still contain sensitive data.
 
 ### How does agent mode differ from standard dev mode?
 
-Standard [dev mode](/local-development/dev-mode-overview) runs an interactive terminal UI designed for human developers. Agent mode starts a long-lived local process (`stacktape dev --agent`) with an HTTP API designed for programmatic access by AI assistants. Both modes run workloads locally and support rebuilds after code changes. Agent mode adds structured JSON endpoints for status, logs, rebuilds, and database queries that AI assistants can consume without parsing terminal output. See [Agent mode in dev](/using-with-ai/agent-mode-in-dev) for the full API reference.
+Standard [dev mode](/local-development/dev-mode-overview) runs an interactive terminal UI. Agent mode starts a background process (`stacktape dev --agent`) with a local HTTP API for programmatic control. Both run containers locally and Lambda functions in AWS. Use `--watch` for automatic rebuilds when source files change. Agent mode adds JSON endpoints for status, logs, rebuilds, environments, database queries, resets, function invocations, and read-only AWS calls. See [Agent mode in dev](/using-with-ai/agent-mode-in-dev) for the full reference.
 
 ### Does the MCP server require separate authentication?
 
@@ -167,8 +166,8 @@ No. The MCP server reuses the Stacktape CLI authentication state. If a command n
 
 ### What databases can AI assistants query through agent mode?
 
-Agent mode exposes HTTP endpoints for querying locally emulated PostgreSQL, MySQL, Redis, and DynamoDB databases. See the [agent mode guide](/using-with-ai/agent-mode-in-dev) for the endpoint reference. For querying deployed (remote) databases, use [`stacktape query sql`](/cli/query-sql), [`stacktape query redis`](/cli/query-redis), [`stacktape query dynamodb`](/cli/query-dynamodb), or [`stacktape query opensearch`](/cli/query-opensearch) through the MCP server's `stacktape_cli` tool.
+Agent mode's HTTP API supports locally emulated PostgreSQL, MySQL/MariaDB, Redis, DynamoDB, and OpenSearch instances, plus read-only queries against DynamoDB tables deployed by the dev stack. Through MCP, `stacktape_dev`'s `query` action supports PostgreSQL, MySQL/MariaDB, Redis, and DynamoDB, and `tables` also lists OpenSearch indices. See [Agent mode in dev](/using-with-ai/agent-mode-in-dev) for the endpoint reference. For deployed (remote) databases, use [`stacktape query sql`](/cli/query-sql), [`stacktape query redis`](/cli/query-redis), [`stacktape query dynamodb`](/cli/query-dynamodb), or [`stacktape query opensearch`](/cli/query-opensearch) through `stacktape_cli`.
 
 ### MCP server vs running Stacktape CLI in a terminal — what's the difference?
 
-The MCP server adds structured safety gates, argument validation, project scanning, sensitive-value masking, and documentation context on top of the same CLI operations. When an AI assistant uses the MCP server, it gets validated argument schemas, automatic config file discovery, safety-appropriate confirmation flows, and masked output — none of which are available when the assistant runs raw shell commands. The MCP server also prevents the assistant from running interactive commands or accepting raw credential arguments.
+Through MCP, an assistant can discover project settings and command arguments, search bundled docs, and preview commands before running them. `stacktape_cli` rejects interactive commands and raw Stacktape credential arguments. It also masks known credential patterns and requires a confirmation form for destructive commands. A shell command bypasses those MCP checks and follows the CLI's own prompts and validation.

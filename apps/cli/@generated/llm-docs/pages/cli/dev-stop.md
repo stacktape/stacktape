@@ -1,6 +1,6 @@
 # dev stop
 
-The `dev stop` command gracefully stops a running dev agent that was started with [`stacktape dev --agent`](/cli/dev). Dev agents expose a local HTTP status endpoint, and `dev stop` uses the selected port to stop the matching agent. It can also clean up orphaned Docker containers left behind by crashed dev sessions.
+Gracefully stops a running dev agent started with [`stacktape dev --agent`](/cli/dev) over its local HTTP control endpoint, and can remove orphaned Docker containers left behind by crashed dev sessions.
 
 ## Usage
 
@@ -15,8 +15,6 @@ When several stages of the project run, `dev stop` stops none of them and fails 
 The agent accepts only requests that carry its session token. `dev stop` reads it from `~/.stacktape/dev-agent-tokens/{port}.token`, so `--agent-port` works from any directory.
 
 ## Important flags
-
-The `dev stop` command accepts flags that control which agent to stop and whether to clean up leftover containers.
 
 ### --stage and --cwd
 
@@ -36,7 +34,7 @@ stacktape dev stop --agent-port 7332
 
 ### --cleanup-containers
 
-A dev session removes its database containers when it stops; their data stays in `.stacktape/dev-data/{stage}/`. A session that crashed or was killed leaves its containers behind. The `--cleanup-containers` flag removes the containers that dev sessions of this project directory left behind: stopped ones, and running ones whose session has ended. With `--stage`, it removes only that stage's. Containers of other projects and Git worktrees stay; add `--all` to remove those of every project on the machine. The result lists the removed containers in `removedContainers`. After cleanup, the command checks for running agents via lock files — if none are found, it exits; if agents are found, normal agent-stop behavior continues (stopping the project's agent, or failing with the list when several stages run).
+A dev session removes its database containers when it stops; their data stays in `.stacktape/dev-data/{stage}/`. A session that crashed or was killed leaves its containers behind. The `--cleanup-containers` flag removes the containers that dev sessions of this project directory left behind: stopped ones, and running ones whose session has ended. With `--stage`, it removes only that stage's. Containers of other projects and Git worktrees stay; add `--all` to remove those of every project on the machine. The result lists the removed containers in `removedContainers`. After cleanup, if neither `--agent-port` nor `--stage` was passed, the command checks lock files for running agents: if none are found, it exits; otherwise normal agent-stop behavior continues (stopping the project's agent, or failing with the list when several stages run).
 
 ```bash
 stacktape dev stop --cleanup-containers
@@ -51,7 +49,7 @@ stacktape dev stop --cleanup-containers --agent-port 7332
 
 ## Flags reference
 
-All flags accepted by `stacktape dev stop`. None are required — the command discovers and stops agents automatically when possible.
+None of the flags are required: the command discovers and stops agents automatically when possible.
 
 
 ## CLI Options: `stacktape dev stop`
@@ -73,5 +71,5 @@ All flags accepted by `stacktape dev stop`. None are required — the command di
 
 ## Related commands
 
-- [`dev`](/cli/dev) — Start a dev agent for local development and debugging.
-- [`deploy`](/cli/deploy) — Deploy your stack to AWS when you're done iterating locally.
+- [`dev`](/cli/dev): start a dev agent for local development and debugging.
+- [`deploy`](/cli/deploy): deploy your stack to AWS.

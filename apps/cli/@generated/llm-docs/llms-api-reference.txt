@@ -10574,7 +10574,7 @@ created, so use this for new resources or stages. */
   logClass?: "infrequent-access" | "standard";
   /** Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint). */
   logForwarding?: BastionLoggingLogForwarding;
-  /** Days to keep logs in CloudWatch before automatic deletion. */
+  /** Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default. */
   retentionDays?: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90;
 };
 
@@ -10732,7 +10732,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `number: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90`
 
-Days to keep logs in CloudWatch before automatic deletion.
+Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default.
 
 ### Example 1 (yaml)
 
@@ -13646,7 +13646,7 @@ Resource type: `bucket`
 type BucketCorsRule = {
   /** Allowed request headers. */
   allowedHeaders?: Array<string>;
-  /** Allowed HTTP methods. */
+  /** S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`. */
   allowedMethods?: Array<"*" | "DELETE" | "GET" | "HEAD" | "PATCH" | "POST" | "PUT">;
   /** Allowed origins (e.g., `https://example.com`). Use `*` for any. */
   allowedOrigins?: Array<string>;
@@ -13710,7 +13710,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `Array<string: "*" | "DELETE" | "GET" | "HEAD" | "PATCH" | "POST" | "PUT">`
 
-Allowed HTTP methods.
+S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`.
 
 ### Example 1 (yaml)
 
@@ -20759,8 +20759,7 @@ alarms from the Stacktape Console. */
   database?: ConvexDatabaseConfig;
   /** Prevent accidental deletion of the database and the five storage buckets. */
   deletionProtection?: boolean;
-  /** Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-filesystem storage. */
+  /** `stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources. */
   dev?: DevModeConfig;
   /** Global alarm names to exclude from this deployment. */
   disabledGlobalAlarms?: Array<string>;
@@ -21165,40 +21164,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `DevModeConfig`
 
-Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-filesystem storage.
-
-Set `remote: true` to point `stacktape dev` at the deployed AWS backend instead. Local mode
-is recommended because Convex's save-push-reload loop is noticeably faster over loopback than
-across the WAN, and avoids 24/7 Fargate + RDS cost per developer.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      dev:
-        remote: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    dev: {
-      remote: true
-    }
-  });
-  return { resources: { backend } };
-});
-```
+`stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources.
 
 ## Property: `disabledGlobalAlarms`
 
@@ -21601,7 +21567,7 @@ type CustomResourceDefinitionProps = {
   memory?: number;
   /** Lambda runtime. Auto-detected from file extension if not specified. */
   runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
-  /** Max execution time in seconds. Max: 900. */
+  /** Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation. */
   timeout?: number;
 };
 
@@ -22031,9 +21997,9 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `3`
 
-Max execution time in seconds. Max: 900.
+Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation.
 
 ### Example 1 (yaml)
 
@@ -28046,7 +28012,7 @@ import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, Environme
 type DeploymentScriptProps = {
   /** How the script code is packaged. Use `js-bundle` for auto-bundling. */
   packaging: DeploymentScriptPackaging;
-  /** When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues). */
+  /** Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`). */
   trigger: "after:deploy" | "before:delete";
   /** Give this resource access to other resources in your stack. */
   connectTo?: Array<string>;
@@ -28064,7 +28030,7 @@ type DeploymentScriptProps = {
   runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
   /** Ephemeral `/tmp` storage in MB (512–10,240). */
   storage?: number;
-  /** Max execution time in seconds. Max: 900 (15 minutes). */
+  /** Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation. */
   timeout?: number;
 };
 
@@ -28123,7 +28089,10 @@ export default defineConfig(() => {
 - Required: yes
 - Type: `string: "after:deploy" | "before:delete"`
 
-When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues).
+Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`).
+
+An unhandled error fails the CloudFormation operation. A failed update rolls back only if rollback is enabled.
+A failed cleanup can leave the stack in `DELETE_FAILED` after unrelated resources have been deleted.
 
 ### Example 1 (yaml)
 
@@ -28593,9 +28562,9 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `3`
 
-Max execution time in seconds. Max: 900 (15 minutes).
+Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation.
 
 ### Example 1 (yaml)
 
@@ -28609,7 +28578,7 @@ resources:
         type: js-bundle
         properties:
           entryfilePath: ./scripts/seed.ts
-      timeout: 900
+      timeout: 600
       memory: 1024
 ```
 
@@ -28622,7 +28591,7 @@ export default defineConfig(() => {
   const longSeed = new DeploymentScript({
     trigger: 'after:deploy',
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    timeout: 900,
+    timeout: 600,
     memory: 1024
   });
 
@@ -30913,7 +30882,7 @@ type EdgeLambdaFunctionProps = {
   memory?: number;
   /** Lambda runtime. Auto-detected from file extension. Edge functions support Node.js and Python only. */
   runtime?: "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9";
-  /** Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s. */
+  /** Timeout in seconds, up to 30 for both viewer and origin events. */
   timeout?: number;
 };
 
@@ -31295,7 +31264,7 @@ export default defineConfig(() => {
 - Type: `number`
 - Default: `3`
 
-Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s.
+Timeout in seconds, up to 30 for both viewer and origin events.
 
 ### Example 1 (yaml)
 
@@ -32137,7 +32106,7 @@ Route: `/config-reference/events`
 
 ```typescript
 type AlarmIntegrationProps = {
-  /** The name of the alarm (defined in the `alarms` section) that will trigger the function. */
+  /** The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`. */
   alarmName: string;
 };
 ```
@@ -32147,7 +32116,11 @@ type AlarmIntegrationProps = {
 - Required: yes
 - Type: `string`
 
-The name of the alarm (defined in the `alarms` section) that will trigger the function.
+The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`.
+
+Include the child resource for nested alarms, for example `api.loadBalancer.alarms.0`.
+For an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,
+use `workflowName.alarms.built-in.triggerType`.
 
 ---
 
@@ -34374,7 +34347,7 @@ Route: `/config-reference/events`
 
 ```typescript
 type DestinationOnFailure = {
-  /** The ARN of the SNS topic or SQS queue for failed batches. */
+  /** The ARN of the SNS topic or SQS queue that receives failure metadata. */
   arn: string;
   /** The type of the destination. */
   type: "sns" | "sqs";
@@ -34386,7 +34359,7 @@ type DestinationOnFailure = {
 - Required: yes
 - Type: `string`
 
-The ARN of the SNS topic or SQS queue for failed batches.
+The ARN of the SNS topic or SQS queue that receives failure metadata.
 
 ## Property: `type`
 
@@ -34442,11 +34415,11 @@ type DynamoDbIntegrationProps = {
   maxBatchWindowSeconds?: number;
   /** The number of times to retry a failed batch of records. */
   maximumRetryAttempts?: number;
-  /** A destination (SQS queue or SNS topic) for batches that fail after all retry attempts. */
+  /** SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire. */
   onFailure?: DestinationOnFailure;
   /** The number of batches to process concurrently from the same shard. */
   parallelizationFactor?: number;
-  /** Lets the function report which records of a batch failed, so only those are retried. */
+  /** Retry from the lowest sequence number the function reports as failed. */
   reportBatchItemFailures?: boolean;
   /** The position in the stream from which to start reading records. */
   startingPosition?: string;
@@ -34468,7 +34441,7 @@ The ARN of the DynamoDB table stream.
 
 The maximum number of records to process in a single batch.
 
-Maximum is 1,000.
+The maximum is 10,000. If you explicitly set a size above 10, set `maxBatchWindowSeconds` to at least 1.
 
 ## Property: `bisectBatchOnFunctionError`
 
@@ -34495,14 +34468,14 @@ Maximum is 300 seconds.
 
 The number of times to retry a failed batch of records.
 
-**Important:** If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.
+If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.
 
 ## Property: `onFailure`
 
 - Required: no
 - Type: `DestinationOnFailure`
 
-A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.
+SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.
 
 ## Property: `parallelizationFactor`
 
@@ -34517,12 +34490,12 @@ The number of batches to process concurrently from the same shard.
 - Type: `boolean`
 - Default: `false`
 
-Lets the function report which records of a batch failed, so only those are retried.
+Retry from the lowest sequence number the function reports as failed.
 
 Without it, a batch succeeds or fails as a whole. With it, the function returns
-`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence number of the first record it could not process,
-and Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns
-nothing is treated as having processed every record. Batch jobs ignore it.
+`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence numbers of failed records.
+Lambda retries every record from the lowest reported sequence number onward, including later successes.
+Returning nothing marks the batch as successful. Throwing an error fails the whole batch.
 
 ## Property: `startingPosition`
 
@@ -35326,11 +35299,11 @@ type KinesisIntegrationProps = {
   maxBatchWindowSeconds?: number;
   /** The number of times to retry a failed batch of records. */
   maximumRetryAttempts?: number;
-  /** A destination (SQS queue or SNS topic) for batches that fail after all retry attempts. */
+  /** SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire. */
   onFailure?: DestinationOnFailure;
   /** The number of batches to process concurrently from the same shard. */
   parallelizationFactor?: number;
-  /** Lets the function report which records of a batch failed, so only those are retried. */
+  /** Retry from the lowest sequence number the function reports as failed. */
   reportBatchItemFailures?: boolean;
   /** The position in the stream from which to start reading records. */
   startingPosition?: "LATEST" | "TRIM_HORIZON";
@@ -35354,11 +35327,11 @@ This cannot be used with `consumerArn`.
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `100`
 
 The maximum number of records to process in a single batch.
 
-Maximum is 10,000.
+The maximum is 10,000. If you explicitly set a size above 10, set `maxBatchWindowSeconds` to at least 1.
 
 ## Property: `bisectBatchOnFunctionError`
 
@@ -35403,14 +35376,14 @@ Maximum is 300 seconds.
 
 The number of times to retry a failed batch of records.
 
-**Important:** If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.
+If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.
 
 ## Property: `onFailure`
 
 - Required: no
 - Type: `DestinationOnFailure`
 
-A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.
+SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.
 
 ## Property: `parallelizationFactor`
 
@@ -35425,12 +35398,12 @@ The number of batches to process concurrently from the same shard.
 - Type: `boolean`
 - Default: `false`
 
-Lets the function report which records of a batch failed, so only those are retried.
+Retry from the lowest sequence number the function reports as failed.
 
 Without it, a batch succeeds or fails as a whole. With it, the function returns
-`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence number of the first record it could not process,
-and Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns
-nothing is treated as having processed every record. Batch jobs ignore it.
+`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence numbers of failed records.
+Lambda retries every record from the lowest reported sequence number onward, including later successes.
+Returning nothing marks the batch as successful. Throwing an error fails the whole batch.
 
 ## Property: `startingPosition`
 
@@ -36259,7 +36232,7 @@ type SqsIntegrationProps = {
 
 The maximum number of records to process in a single batch.
 
-Maximum is 10,000.
+The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set `maxBatchWindowSeconds` to at least 1.
 
 ## Property: `maxBatchWindowSeconds`
 
@@ -36279,7 +36252,8 @@ The most function instances this queue may run at the same time.
 
 Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a
 database or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is
-reached. Between 2 and 1000. Batch jobs ignore it.
+reached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.
+Jobs can keep running after those invocations finish.
 
 ## Property: `reportBatchItemFailures`
 
@@ -36292,7 +36266,8 @@ Lets the function report which records of a batch failed, so only those are retr
 Without it, a batch succeeds or fails as a whole. With it, the function returns
 `{ batchItemFailures: [{ itemIdentifier }] }` with the IDs of the messages it could not process, and only those
 return to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated
-as having processed every message. Batch jobs ignore it.
+as having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.
+A later job failure cannot return individual messages to the queue.
 
 ## Property: `sqsQueueArn`
 
@@ -40989,7 +40964,7 @@ Route: `/config-reference/helpers`
 import type { NamedScriptLifecycleHook } from 'stacktape';
 
 type Hooks = {
-  /** Scripts to run after syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead. */
   afterBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after deleting the stack. */
   afterDelete?: Array<NamedScriptLifecycleHook>;
@@ -40997,7 +40972,7 @@ type Hooks = {
   afterDeploy?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after dev mode exits. */
   afterDev?: Array<NamedScriptLifecycleHook>;
-  /** Scripts to run before syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead. */
   beforeBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run before deleting the stack. Common use: export data, clean up external resources. */
   beforeDelete?: Array<NamedScriptLifecycleHook>;
@@ -41013,44 +40988,7 @@ type Hooks = {
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run after syncing bucket contents.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  invalidateCache:
-    type: local-script
-    properties:
-      executeCommand: node ./scripts/purge-cdn.js
-hooks:
-  afterBucketSync:
-    - scriptName: invalidateCache
-resources:
-  assets:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./public
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const invalidateCache = new LocalScript({ executeCommand: 'node ./scripts/purge-cdn.js' });
-  const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-
-  return {
-    scripts: { invalidateCache },
-    hooks: {
-      afterBucketSync: [{ scriptName: 'invalidateCache' }]
-    },
-    resources: { assets }
-  };
-});
-```
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead.
 
 ## Property: `afterDelete`
 
@@ -41215,44 +41153,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run before syncing bucket contents.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  optimizeAssets:
-    type: local-script
-    properties:
-      executeCommand: node ./scripts/optimize-images.js
-hooks:
-  beforeBucketSync:
-    - scriptName: optimizeAssets
-resources:
-  assets:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./public
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const optimizeAssets = new LocalScript({ executeCommand: 'node ./scripts/optimize-images.js' });
-  const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-
-  return {
-    scripts: { optimizeAssets },
-    hooks: {
-      beforeBucketSync: [{ scriptName: 'optimizeAssets' }]
-    },
-    resources: { assets }
-  };
-});
-```
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead.
 
 ## Property: `beforeDelete`
 
@@ -54708,7 +54609,7 @@ type NextjsWebProps = {
   releaseCommand?: NextjsWebReleaseCommand;
   /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */
   serverLambda?: NextjsServerLambdaProperties;
-  /** Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default). */
+  /** Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB. */
   streamingEnabled?: boolean;
   /** Run SSR at CloudFront edge locations for lower latency worldwide. */
   useEdgeLambda?: boolean;
@@ -55215,7 +55116,7 @@ export default defineConfig(() => {
 - Type: `boolean`
 - Default: `false`
 
-Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default).
+Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB.
 
 Not compatible with `useEdgeLambda: true`.
 
@@ -56736,13 +56637,13 @@ type OpenSearchDomainProps = {
   accessibility?: OpenSearchAccessibility;
   /** Instance types, counts, and cluster topology (data nodes, master nodes, warm storage). */
   clusterConfig?: OpenSearchClusterConfig;
-  /** Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically. */
+  /** Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs. */
   logging?: OpenSearchLogConfiguration;
   /** EBS volume size, IOPS, and throughput per data node. Only for EBS-backed instance types. */
   storage?: OpenSearchStorage;
-  /** Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito. */
+  /** Name of a `user-auth-pool` for OpenSearch Dashboards. */
   userPool?: string;
-  /** OpenSearch engine version. Pin this to avoid surprises when the default changes. */
+  /** Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version. */
   version?: "1.0" | "1.1" | "1.2" | "1.3" | "2.11" | "2.13" | "2.15" | "2.17" | "2.3" | "2.5" | "2.7" | "2.9";
 };
 ```
@@ -56867,7 +56768,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `OpenSearchLogConfiguration`
 
-Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically.
+Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs.
 
 ### Example 1 (yaml)
 
@@ -56975,7 +56876,10 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito.
+Name of a `user-auth-pool` for OpenSearch Dashboards.
+
+To enable sign-in, override `CognitoOptions` with an identity pool ID and an IAM role ARN.
+Stacktape omits the identity pool and supplies a policy ARN for the role.
 
 ### Example 1 (yaml)
 
@@ -57023,7 +56927,7 @@ export default defineConfig(() => {
 - Type: `string: "1.0" | "1.1" | "1.2" | "1.3" | "2.11" | "2.13" | "2.15" | "2.17" | "2.3" | "2.5" | "2.7" | "2.9"`
 - Default: `2.17`
 
-OpenSearch engine version. Pin this to avoid surprises when the default changes.
+Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version.
 
 ### Example 1 (yaml)
 
@@ -61500,15 +61404,13 @@ type DatabaseAccessibility = {
 
 Controls who can connect to your database.
 
-**`internet`** (default): Anyone with the credentials can connect. Simplest setup, great for development.
-The database is still protected by username/password.
-**`vpc`**: Only your app's resources (and anything in the same VPC) can connect.
-You can also whitelist specific IPs (e.g., your office) using `whitelistedIps`.
-**`scoping-workloads-in-vpc`**: Most restrictive. Only resources that explicitly list this
-database in their `connectTo` can reach it. Best for production.
-**`whitelisted-ips-only`**: Only the IP addresses you list in `whitelistedIps` can connect.
+**`internet`** (default) allows connections from any IPv4 address.
+**`vpc`** allows traffic from the VPC.
+**`scoping-workloads-in-vpc`** allows traffic from workloads that list the database in `connectTo`.
+**`whitelisted-ips-only`** allows traffic only from addresses in `whitelistedIps`.
 
-Aurora Serverless engines only support `vpc` or `scoping-workloads-in-vpc`.
+`whitelistedIps` adds access in every mode. Direct internet access also requires a public IP.
+The `require-vpc-databases` guardrail requires `vpc` or `scoping-workloads-in-vpc`, including for Aurora Serverless v2.
 
 ### Example 1 (yaml)
 
@@ -67005,7 +66907,7 @@ type SqsQueueProps = {
   fifoHighThroughput?: boolean;
   /** Seconds the queue waits for messages before returning an empty response. Range: 0–20. */
   longPollingSeconds?: number;
-  /** Maximum message size in bytes. Range: 1,024 (1 KB) to 262,144 (256 KB). */
+  /** Maximum message size in bytes, from 1,024 (1 KiB) to 1,048,576 (1 MiB). */
   maxMessageSizeBytes?: number;
   /** How long unprocessed messages stay in the queue before being deleted. Range: 60s to 1,209,600s (14 days). */
   messageRetentionPeriodSeconds?: number;
@@ -67513,11 +67415,11 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `number`
-- Default: `262144`
+- Default: `1048576`
 
-Maximum message size in bytes. Range: 1,024 (1 KB) to 262,144 (256 KB).
+Maximum message size in bytes, from 1,024 (1 KiB) to 1,048,576 (1 MiB).
 
-Messages larger than this limit are rejected. For payloads over 256 KB, store the data in S3 and send the reference.
+Messages larger than this limit are rejected. For larger payloads, store the data in S3 and send the reference.
 
 ### Example 1 (yaml)
 
@@ -68287,7 +68189,7 @@ Dev server configuration shared by all SSR web resources
 type SsrWebDevConfig = {
   /** Override the default dev server command (e.g., `npm run dev`). */
   command?: string;
-  /** Working directory for the dev command, relative to project root. */
+  /** Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`. */
   workingDirectory?: string;
 };
 ```
@@ -68333,38 +68235,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Working directory for the dev command, relative to project root.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  webApp:
-    type: nuxt-web
-    properties:
-      appDirectory: packages/web
-      dev:
-        command: npm run dev
-        workingDirectory: packages/web
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { NuxtWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const webApp = new NuxtWeb({
-    appDirectory: 'packages/web',
-    dev: {
-      command: 'npm run dev',
-      workingDirectory: 'packages/web'
-    }
-  });
-
-  return { resources: { webApp } };
-});
-```
+Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`.
 
 ---
 
@@ -72135,7 +72006,7 @@ export default defineConfig(() => {
 Source: `packages/config/src/upstash-redis.ts`
 Route: `/config-reference/upstash-redis`
 
-Serverless Redis by Upstash — pay-per-request with no idle costs.
+Serverless Redis by Upstash. On paid plans, stored data can incur charges even when the database is idle.
 
 Resource type: `upstash-redis`
 
@@ -73871,11 +73742,8 @@ export default defineConfig(() => {
 
 Provider type
 
-The kind of external identity provider you want to integrate:
-
-`Facebook`, `Google`, `LoginWithAmazon`, `SignInWithApple`: social identity providers.
-`OIDC`: a generic OpenID Connect provider.
-`SAML`: a SAML 2.0 identity provider (often used for enterprise SSO).
+Stacktape supports `Facebook`, `Google`, `LoginWithAmazon` and `OIDC`.
+The schema accepts `SAML` and `SignInWithApple`, but synthesis fails for both.
 
 ### Example 1 (yaml)
 
@@ -75111,7 +74979,7 @@ type UserAuthPoolProps = {
   allowEmailAsUserName?: boolean;
   /** Restrict account creation to administrators */
   allowOnlyAdminsToCreateAccount?: boolean;
-  /** Force external identity providers */
+  /** Show only external identity providers on the Cognito Hosted UI. */
   allowOnlyExternalIdentityProviders?: boolean;
   /** Allow phone numbers as usernames */
   allowPhoneNumberAsUserName?: boolean;
@@ -75127,7 +74995,7 @@ type UserAuthPoolProps = {
   customDomain?: UserPoolCustomDomainConfiguration;
   /** Email delivery settings */
   emailConfiguration?: EmailConfiguration;
-  /** Enable the Cognito Hosted UI */
+  /** Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting. */
   enableHostedUi?: boolean;
   /** Generate a client secret */
   generateClientSecret?: boolean;
@@ -75301,12 +75169,10 @@ export default defineConfig(() => {
 - Type: `boolean`
 - Default: `false`
 
-Force external identity providers
+Show only external identity providers on the Cognito Hosted UI.
 
-If `true`, users can't sign in with a username/password against the Cognito user directory at all.
-Instead, they must always use one of the configured external identity providers (Google, SAML, etc.).
-
-Internally this removes `COGNITO` from `SupportedIdentityProviders` on the user pool client.
+This removes `COGNITO` from the app client's `SupportedIdentityProviders`.
+Local users can still sign in through the Cognito API using the enabled authentication flows.
 
 ### Example 1 (yaml)
 
@@ -75656,50 +75522,8 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
 
-Enable the Cognito Hosted UI
-
-Turns on Cognito's Hosted UI – a pre-built, hosted login and registration page – so you don't have to build your own auth screens.
-This is useful when you want to get started quickly or keep authentication logic outside of your main app.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  userPool:
-    type: user-auth-pool
-    properties:
-      enableHostedUi: true
-      hostedUiDomainPrefix: my-company-auth
-      callbackURLs:
-        - https://app.example.com/callback
-      logoutURLs:
-        - https://app.example.com/logout
-      allowedOAuthFlows:
-        - code
-      allowedOAuthScopes:
-        - openid
-        - email
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UserAuthPool, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const userPool = new UserAuthPool({
-    enableHostedUi: true,
-    hostedUiDomainPrefix: 'my-company-auth',
-    callbackURLs: ['https://app.example.com/callback'],
-    logoutURLs: ['https://app.example.com/logout'],
-    allowedOAuthFlows: ['code'],
-    allowedOAuthScopes: ['openid', 'email']
-  });
-  return { resources: { userPool } };
-});
-```
+Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting.
 
 ## Property: `generateClientSecret`
 
@@ -75932,7 +75756,7 @@ export default defineConfig(() => {
 
 External identity providers
 
-Allows users to sign in with third‑party identity providers like Google, Facebook, Login with Amazon, OIDC, SAML, or Sign in with Apple.
+Use Google, Facebook, Login with Amazon or OIDC. Synthesis fails for `SAML` and `SignInWithApple`.
 Each entry configures one external provider (client ID/secret, attribute mapping, requested scopes, and advanced provider‑specific options).
 
 Under the hood Stacktape creates separate `AWS::Cognito::UserPoolIdentityProvider` resources and registers them
@@ -76394,10 +76218,9 @@ export default defineConfig(() => {
 
 Associate a WAF
 
-Links the user pool to a `web-app-firewall` resource, so requests to the Hosted UI and token endpoints are inspected
-by AWS WAF rules you configure in Stacktape.
-
-Stacktape does this by creating a `WebACLAssociation` between the user pool and the referenced firewall.
+Use a regional firewall and override the association’s `ResourceArn` with the pool ARN.
+Stacktape supplies the pool ID, which AWS WAF rejects. See the
+[user pool example](https://docs.stacktape.com/resources/security/user-auth-pool/#firewall).
 
 ### Example 1 (yaml)
 
@@ -76456,7 +76279,8 @@ export default defineConfig(() => {
 
 Verification message text
 
-Lets you customize the exact email and SMS texts that Cognito sends when asking users to verify their email / phone.
+Customize the email and SMS messages Cognito sends for verification. Stacktape requires
+`emailConfiguration.sesAddressArn` even if you customize only the SMS message.
 For example, you can change subjects, body text, or the message that contains the `{}` verification code.
 
 ### Example 1 (yaml)
@@ -78384,7 +78208,7 @@ type CustomRuleGroupProps = {
   priority: number;
   /** Disable CloudWatch metrics for this rule. */
   disableMetrics?: boolean;
-  /** `None` = apply normally, `Count` = log matches without blocking (dry-run mode). */
+  /** Set this explicitly for a custom rule group. Use `None` to apply the rules or `Count` to count matches without blocking. */
   overrideAction?: "Count" | "None";
   /** Save samples of requests matching this rule for inspection in the WAF console. */
   sampledRequestsEnabled?: boolean;
@@ -78627,7 +78451,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string: "Count" | "None"`
 
-`None` = apply normally, `Count` = log matches without blocking (dry-run mode).
+Set this explicitly for a custom rule group. Use `None` to apply the rules or `Count` to count matches without blocking.
 
 ### Example 1 (yaml)
 
@@ -78780,7 +78604,7 @@ Resource type: `web-app-firewall`
 
 ```typescript
 type ForwardedIPConfig = {
-  /** What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip. */
+  /** How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule. */
   fallbackBehavior: "MATCH" | "NO_MATCH";
   /** HTTP header containing the client IP (e.g., `X-Forwarded-For`). */
   headerName: string;
@@ -78792,7 +78616,7 @@ type ForwardedIPConfig = {
 - Required: yes
 - Type: `string: "MATCH" | "NO_MATCH"`
 
-What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip.
+How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule.
 
 ### Example 1 (yaml)
 
@@ -79491,14 +79315,14 @@ Resource type: `web-app-firewall`
 import type { ForwardedIPConfig } from 'stacktape';
 
 type RateBasedStatementProps = {
-  /** Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`. */
+  /** Request limit per IP over five minutes, from 10 to 2,000,000,000. */
   limit: number;
   name: string;
   /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */
   priority: number;
-  /** What to do when the rate limit is exceeded. */
+  /** Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules. */
   action?: "Allow" | "Block" | "Captcha" | "Challenge" | "Count";
-  /** `IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy). */
+  /** Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header. */
   aggregateBasedOn?: "FORWARDED_IP" | "IP";
   /** Disable CloudWatch metrics for this rule. */
   disableMetrics?: boolean;
@@ -79514,7 +79338,7 @@ type RateBasedStatementProps = {
 - Required: yes
 - Type: `number`
 
-Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`.
+Request limit per IP over five minutes, from 10 to 2,000,000,000.
 
 ### Example 1 (yaml)
 
@@ -79677,7 +79501,7 @@ export default defineConfig(() => {
 - Type: `string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`
 - Default: `Block`
 
-What to do when the rate limit is exceeded.
+Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules.
 
 `Block`: Return 403 (most common for rate limiting).
 `Count`: Log only, don't block (useful for testing thresholds).
@@ -79755,7 +79579,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string: "FORWARDED_IP" | "IP"`
 
-`IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy).
+Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header.
 
 ### Example 1 (yaml)
 
@@ -80153,13 +79977,13 @@ Resource type: `web-app-firewall`
 import type { CustomResponseBodies, CustomRuleGroup, ManagedRuleGroup, RateBasedStatement } from 'stacktape';
 
 type WebAppFirewallProps = {
-  /** `cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways. */
+  /** Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment. */
   scope: "cdn" | "regional";
   /** Seconds a solved CAPTCHA stays valid before requiring re-verification. */
   captchaImmunityTime?: number;
   /** Seconds a solved challenge stays valid before requiring re-verification. */
   challengeImmunityTime?: number;
-  /** Custom response bodies for `Block` actions. Map of key → content type + body. */
+  /** Stacktape ignores custom response bodies when creating or updating the web ACL. */
   customResponseBodies?: CustomResponseBodies;
   /** What happens when no rule matches a request. */
   defaultAction?: "Allow" | "Block";
@@ -80169,7 +79993,7 @@ type WebAppFirewallProps = {
   rules?: Array<WebAppFirewallRules>;
   /** Save samples of matched requests for inspection in the AWS WAF console. */
   sampledRequestsEnabled?: boolean;
-  /** Domains accepted in WAF tokens. Enables token sharing across multiple protected websites. */
+  /** Stacktape ignores token domains when creating or updating the web ACL. */
   tokenDomains?: Array<string>;
 };
 
@@ -80185,7 +80009,7 @@ type WebAppFirewallRules =
 - Required: yes
 - Type: `string: "cdn" | "regional"`
 
-`cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways.
+Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment.
 
 ### Example 1 (yaml)
 
@@ -80409,82 +80233,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `CustomResponseBodies`
 
-Custom response bodies for `Block` actions. Map of key → content type + body.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiFirewall:
-    type: web-app-firewall
-    properties:
-      scope: regional
-      defaultAction: Block
-      customResponseBodies:
-        accessDenied:
-          contentType: application/json
-          content: '{"error":"Access denied by web application firewall"}'
-      rules:
-        - type: managed-rule-group
-          properties:
-            name: AWSManagedRulesCommonRuleSet
-            vendorName: AWS
-            priority: 0
-  apiService:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/index.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      loadBalancing:
-        type: application-load-balancer
-      useFirewall: apiFirewall
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebAppFirewall, WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiFirewall = new WebAppFirewall({
-    scope: 'regional',
-    defaultAction: 'Block',
-    customResponseBodies: {
-      accessDenied: {
-        contentType: 'application/json',
-        content: '{"error":"Access denied by web application firewall"}'
-      }
-    },
-    rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 0
-        }
-      }
-    ]
-  });
-
-  const apiService = new WebService({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: 'src/index.ts' }
-    },
-    resources: { cpu: 0.25, memory: 512 },
-    loadBalancing: { type: 'application-load-balancer' },
-    useFirewall: 'apiFirewall'
-  });
-
-  return { resources: { apiFirewall, apiService } };
-});
-```
+Stacktape ignores custom response bodies when creating or updating the web ACL.
 
 ## Property: `defaultAction`
 
@@ -80744,7 +80493,7 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
+- Default: `true`
 
 Save samples of matched requests for inspection in the AWS WAF console.
 
@@ -80818,61 +80567,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `Array<string>`
 
-Domains accepted in WAF tokens. Enables token sharing across multiple protected websites.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  edgeFirewall:
-    type: web-app-firewall
-    properties:
-      scope: cdn
-      tokenDomains:
-        - app.example.com
-        - admin.example.com
-      rules:
-        - type: managed-rule-group
-          properties:
-            name: AWSManagedRulesCommonRuleSet
-            vendorName: AWS
-            priority: 0
-  web:
-    type: nextjs-web
-    properties:
-      appDirectory: ./
-      useFirewall: edgeFirewall
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebAppFirewall, NextjsWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const edgeFirewall = new WebAppFirewall({
-    scope: 'cdn',
-    tokenDomains: ['app.example.com', 'admin.example.com'],
-    rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 0
-        }
-      }
-    ]
-  });
-
-  const web = new NextjsWeb({
-    appDirectory: './',
-    useFirewall: 'edgeFirewall'
-  });
-
-  return { resources: { edgeFirewall, web } };
-});
-```
+Stacktape ignores token domains when creating or updating the web ACL.
 
 ---
 

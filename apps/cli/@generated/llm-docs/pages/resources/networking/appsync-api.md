@@ -63,9 +63,9 @@ CloudWatch Logs Infrequent Access is supported when logs are not forwarded. Log 
 
 ## Custom domains
 
-Use `customDomain` when clients need a stable branded GraphQL endpoint. Stacktape uses its existing global certificate flow; AppSync custom-domain certificates must be in `us-east-1`, even when the API runs elsewhere. DNS records are created automatically unless explicitly disabled.
+Use `customDomain` when clients need a stable branded GraphQL endpoint. AppSync custom-domain certificates must be in `us-east-1`, even when the API runs in another region. By default, Stacktape creates the Route 53 DNS record and uses the `us-east-1` ACM certificate requested with [`stacktape domain add`](/cli/domain-add). For DNS managed outside Route 53, set both `disableDnsRecordCreation: true` and a `us-east-1` `customCertificateArn` (see [Custom domains](/resources/networking/custom-domains#external-dns)).
 
-The resource exposes `url`, `realtimeUrl`, `apiId`, and `arn`. API-key authentication additionally exposes the sensitive `apiKey` value.
+The resource exposes `url`, `realtimeUrl`, `apiId`, and `arn` (plus `customDomainUrl` when `customDomain` is set, and the sensitive `apiKey` value when using `api-key` authentication).
 
 ## API reference
 

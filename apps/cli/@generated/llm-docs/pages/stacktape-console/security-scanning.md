@@ -1,6 +1,6 @@
 # Security scanning
 
-Every deploy checks the stack for risky settings and records which packages it uses. The **Security** section of the
+By default, deploys to connected AWS accounts check the stack for risky settings and record which packages it uses. The **Security** section of the
 Stacktape Console then shows, for each deployed stack, what should change, which packages have known vulnerabilities
 and what the internet can reach.
 
@@ -8,7 +8,7 @@ Scanning only reports. It never stops a deploy, even for a critical finding. To 
 [guardrails](/guardrails/overview). An owner or admin can turn on a finding's matching guardrail from the finding's
 page (see [Blocking deploys with a guardrail](#blocking-deploys-with-a-guardrail)).
 
-Scanning is on by default. It adds no AWS resources to your stack.
+Scanning adds no AWS resources to your stack.
 
 ## What is checked
 

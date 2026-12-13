@@ -1,6 +1,6 @@
 # project create
 
-The `project create` command creates a new project in the current Stacktape organization. Use it before deploying stages under a new project name, or in automation when you need to create the project non-interactively. You must be logged in with a valid API key before running this command.
+Creates a new project in the active Stacktape Console organization and prints its project name and ID. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
 
 ## Usage
 
@@ -52,6 +52,6 @@ stacktape project create payments-service --region eu-west-1 --agent
 
 ## Related commands
 
-- [`project list`](/cli/project-list) — List all projects in your organization with their stages and costs.
-- [`org create`](/cli/org-create) — Create a new organization (projects live inside organizations).
-- [`deploy`](/cli/deploy) — Deploy a stage to a project.
+- [`project list`](/cli/project-list): list all projects in your organization with their stages and costs.
+- [`org create`](/cli/org-create): create a new organization (projects live inside organizations).
+- [`deploy`](/cli/deploy): deploy a stage to a project.

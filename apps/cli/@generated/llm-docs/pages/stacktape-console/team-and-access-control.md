@@ -1,19 +1,18 @@
 # Team and Access Control
 
 The **Members** page in the Organization group of the Stacktape Console controls who can use your organization and
-what they reach. Invite people, choose their role, projects and AWS accounts, require two-factor sign-in, and see what
+what they reach. Invite people, choose their role, projects and AWS accounts, and see what
 stops working before you remove someone. Keys for CI are on the [API keys](/stacktape-console/api-keys) page.
 
 ## Overview
 
-The page has up to three parts:
-
-- **Two-factor sign-in** (Owners and Admins): whether members who sign in with a password must also use an
-  authenticator app.
 - **People**: everyone who has joined, with their role, what a Developer or Viewer reaches, two-factor status, when
   they were last active and when they joined. Search by name or email, filter by role, or show only members without
   two-factor or inactive for 30 days or more.
-- **Invitations**: invitations that have not been accepted yet, who sent them, and when they expire.
+- **Invitations** appears when there are pending or expired invitations. It shows who sent them and when they expire.
+
+Organization-wide sign-in rules (requiring two-factor sign-in and single sign-on) live on **Organization settings**,
+opened from the organization menu at the top.
 
 Click a member's name to open their page. Owners and Admins can open anyone's page; Developers and Viewers can open
 their own.

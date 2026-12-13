@@ -1,21 +1,18 @@
 # Custom Artifact
 
-Custom artifact packaging lets you bring a pre-built Lambda deployment package to Stacktape. Point `packagePath` at a zip file, a directory, or a non-zip file — Stacktape automatically zips directories and non-zip files, then deploys the result. This packaging mode applies only to [Lambda function](/resources/compute/lambda-function) resources.
+Custom artifact packaging deploys a pre-built Lambda package instead of building from source. Point `packagePath` at a `.zip` file, a directory, or a single non-zip file (Stacktape zips directories and non-zip files automatically before upload). Use it with [Lambda functions](/resources/compute/lambda-function) or [durable workflows](/resources/compute/durable-workflow).
 
 ## When to use
 
-Choose custom artifact packaging when:
+Choose `custom-artifact` when:
 
-- Your CI/CD pipeline already produces a deployment zip and you want Stacktape to deploy it without re-bundling.
-- You need full control over what goes into the package — native binaries, pre-compiled assets, vendored dependencies.
-- You're migrating an existing Lambda project to Stacktape and want to keep your existing build step unchanged.
-- You have a custom build process and need full control over what gets packaged.
+- Your CI/CD pipeline already produces a deployment zip and you want Stacktape to deploy it unchanged.
+- Your build produces native binaries, pre-compiled assets, or vendored dependencies with custom tooling.
+- You are migrating an existing Lambda project and want to keep its current build script.
 
 ## When NOT to use
 
-Skip custom artifact packaging if you don't have a custom build step. For JavaScript and TypeScript, [`js-bundle`](/packaging/function/js-bundle) bundles the code into a single file with source maps from an entry file path. For Python, Java, Go, Ruby, .NET and Rust, [`buildpack`](/packaging/function/buildpack) installs dependencies and compiles the code for you.
-
-Use `js-bundle` or `buildpack` if you want Stacktape to manage the build. Use custom artifact if you manage the build yourself.
+Skip `custom-artifact` if you want Stacktape to build from source. Use [`js-bundle`](/packaging/function/js-bundle) for JavaScript and TypeScript, or [`buildpack`](/packaging/function/buildpack) for Python, Java, Go, Ruby, .NET, and Rust.
 
 ## Basic example
 
@@ -44,31 +41,25 @@ export default defineConfig(() => {
 
 ## Configuration
 
-`CustomArtifactLambdaPackaging` exposes two required properties: `packagePath` and `handler`. All other Lambda runtime settings (`memory`, `timeout`, environment variables, etc.) are configured on the [Lambda function](/resources/compute/lambda-function) resource itself, not on the packaging.
+`CustomArtifactLambdaPackaging` takes two required properties: `packagePath` and `handler`. Set `runtime` (along with `memory`, `timeout`, and environment variables) on the [`LambdaFunction`](/resources/compute/lambda-function) resource itself.
 
 ### packagePath
 
-The `packagePath` property is required alongside `handler` and the Lambda resource's `runtime`. It specifies the path to your pre-built deployment package.
-
-Stacktape accepts three input shapes:
+`packagePath` points to your pre-built artifact, relative to your Stacktape config file:
 
 | Input type | Behavior |
 |------------|----------|
-| A `.zip` file | Deployed directly |
-| A directory | Automatically zipped before deployment |
-| A non-zip file | Automatically zipped before deployment |
-
-You don't need to zip your output manually if your build produces a directory. Point `packagePath` at the directory and Stacktape handles the zipping.
+| A `.zip` file | Uploaded and deployed as-is |
+| A directory | Zipped automatically before deployment |
+| A single non-zip file | Zipped automatically before deployment |
 
 ### handler
 
-The `handler` property tells Lambda which function to invoke when the Lambda is triggered. The syntax is `filepath:functionName`.
+`handler` tells Lambda which function to invoke. For most runtimes, use `filepath:functionName`, pointing to the file inside the artifact: `index.js:default` invokes `default` from `index.js`, and `handlers/process.js:main` invokes `main` from `handlers/process.js` (Stacktape drops the file extension to produce Lambda's `handlers/process.main` format).
 
-For example, `index.js:default` invokes the `default` export from `index.js` at the artifact root, and `handlers/process.js:main` invokes `main` from `handlers/process.js`. Stacktape turns the path into Lambda's handler format by dropping the file extension: `handlers/process.main`.
+For Java and .NET runtimes (`runtime` starting with `java` or `dotnet`), pass Lambda's native `::` format directly: `com.example.Handler::handleRequest` for Java, or `Assembly::Namespace.Class::Method` for .NET.
 
-Java and .NET artifacts use Lambda's own handler format, which Stacktape passes through as written: `com.example.Handler::handleRequest` for Java, `Assembly::Namespace.Class::Method` for .NET.
-
-Set `handler` here and `runtime` on the Lambda resource: Stacktape does not infer them from the artifact.
+Set both `handler` on packaging and `runtime` on the Lambda resource; Stacktape does not infer them from the artifact.
 
 
 Example (TypeScript):
@@ -93,15 +84,11 @@ export default defineConfig(() => {
 ```
 
 
-In this example, `packagePath` points to a directory. Stacktape zips it automatically, and Lambda invokes the `main` export from `process.js` at the root of the resulting package. The `memory` and `timeout` properties are [Lambda function](/resources/compute/lambda-function) settings, not part of the packaging configuration.
+Stacktape zips the contents of `./build/output`. Lambda invokes `main` from `process.js` at the root of that directory.
 
 ## Using with a custom build step
 
-Custom artifact packaging works well with an external build step in your CI pipeline or local workflow. Run your build tool to produce the artifact, then point `packagePath` at the output.
-
-Make sure the build runs before `stacktape deploy` so that `packagePath` contains the artifact you intend to release.
-
-A typical CI workflow:
+Run your build step before `stacktape deploy` so `packagePath` holds the latest artifact:
 
 ```bash
 npm run build
@@ -111,11 +98,9 @@ npm run build
 stacktape deploy --stage production --region eu-west-1
 ```
 
-The build step is entirely decoupled from Stacktape — Stacktape reads the artifact at `packagePath` at deploy time.
-
 ## Directory packaging example
 
-Custom artifact packaging accepts directories as input. When your build produces a directory, point `packagePath` at the directory root:
+When your build outputs a directory, point `packagePath` at the directory root:
 
 
 Example (TypeScript):
@@ -140,7 +125,7 @@ export default defineConfig(() => {
 ```
 
 
-Stacktape zips the directory before deployment. Make sure the file referenced by `handler` is located at the expected path inside the package — in this case, `app.py` must be at the root of the `./lambda-build` directory. As with the previous example, `memory` and `timeout` are [Lambda function](/resources/compute/lambda-function) settings configured alongside packaging.
+Make sure the file named in `handler` sits at that path inside the directory (here, `app.py` must be at the root of `./lambda-build`).
 
 ## Comparison with other Lambda packaging types
 
@@ -153,27 +138,23 @@ Stacktape zips the directory before deployment. Make sure the file referenced by
 | **Shared code between functions** | Your responsibility | Moved into a shared Lambda layer automatically | Not shared |
 | **Best for** | Custom build processes, pre-built CI artifacts | Node.js functions | Other languages with standard dependency files |
 
-
-> **Info:** All three packaging types produce a Lambda deployment package. The difference is who builds the artifact: you or Stacktape.
-
-
 ## FAQ
 
 ### When should I use custom artifact instead of `js-bundle` or `buildpack`?
 
-Use custom artifact packaging when your project has a custom build process that Stacktape can't replicate, or when your CI pipeline already produces a tested zip and you want Stacktape to deploy it directly. For standard TypeScript or Python code, [`js-bundle`](/packaging/function/js-bundle) and [`buildpack`](/packaging/function/buildpack) are simpler.
+Use `custom-artifact` when your CI pipeline already produces a tested artifact or your build uses tools Stacktape does not run. For standard JavaScript/TypeScript or Python/Java/Go/Ruby/.NET/Rust functions, [`js-bundle`](/packaging/function/js-bundle) and [`buildpack`](/packaging/function/buildpack) require less setup.
 
 ### Do I have to zip my artifact myself?
 
-No. `packagePath` accepts a `.zip` file, a directory, or any single non-zip file (for example, a compiled Go binary). A `.zip` is deployed as-is; a directory or non-zip file is zipped automatically before deployment — convenient when your build tool outputs a folder or a single binary rather than a ready-made zip.
+No. A `.zip` file is uploaded as-is, and a directory or single non-zip file (such as a compiled binary) is zipped automatically before upload.
 
 ### What value do I set for the handler property?
 
-The `handler` property uses `filepath:functionName` syntax and points at the file *inside the deployment package*, not your source. For a TypeScript Lambda compiled to JavaScript, reference the output `.js`, not the source `.ts` — if your build emits `dist/index.js` with an exported `handler`, set `handler: 'index.js:handler'` and point `packagePath` at `dist`.
+Set `handler` to `filepath:functionName` using the file path *inside the packaged artifact*, not your source tree. If your build compiles TypeScript into `dist/index.js` exporting `handler`, set `packagePath: './dist'` and `handler: 'index.js:handler'`. For Java and .NET runtimes, use Lambda's `::` format directly.
 
 ### Why does my custom artifact deploy but fail at runtime?
 
-The most common cause is a `handler` path that doesn't match the file structure inside your zip. Unzip the artifact locally and confirm the handler file exists at the path Lambda will see — a mismatch typically surfaces as a module-not-found or handler-not-found error at invocation time. Use [`stacktape logs`](/cli/logs) to view the error.
+Usually `handler` does not match the path inside the zip, causing a module-not-found or handler-not-found error at invocation time. Inspect the zip contents to verify the file path, and check [`stacktape logs`](/cli/logs) for the exact runtime error.
 
 
 ### Definition: `CustomArtifactLambdaPackagingProps`

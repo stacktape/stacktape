@@ -3801,8 +3801,8 @@
       {
         "name": "alarmName",
         "required": true,
-        "shortDescription": "<p> The name of the alarm (defined in the <code>alarms</code> section) that will trigger the function.</p>",
-        "longDescription": "",
+        "shortDescription": "<p> The alarm path in this stack. Use <code>api.alarms.0</code> for the first inline alarm on <code>api</code>.</p>",
+        "longDescription": "<p>Include the child resource for nested alarms, for example <code>api.loadBalancer.alarms.0</code>.\nFor an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,\nuse <code>workflowName.alarms.built-in.triggerType</code>.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -3815,7 +3815,7 @@
       "requiredCount": 1,
       "optionalCount": 0
     },
-    "typeDeclaration": "// [!code focus-start]\ntype AlarmIntegrationProps = {\n  /** The name of the alarm (defined in the `alarms` section) that will trigger the function. */\n  alarmName: string;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype AlarmIntegrationProps = {\n  /** The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`. */\n  alarmName: string;\n};\n// [!code focus-end]"
   },
   "AndIntrinsic": {
     "definitionName": "AndIntrinsic",
@@ -7933,7 +7933,7 @@
       {
         "name": "retentionDays",
         "required": false,
-        "shortDescription": "<p> Days to keep logs in CloudWatch before automatic deletion.</p>",
+        "shortDescription": "<p> Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -7976,7 +7976,7 @@
       "requiredCount": 0,
       "optionalCount": 4
     },
-    "typeDeclaration": "import type { DatadogLogForwarding, HighlightLogForwarding, HttpEndpointLogForwarding } from 'stacktape';\n\n// [!code focus-start]\ntype BastionLogging = {\n  /** Disable this log type. Stops sending to CloudWatch. */\n  disabled?: boolean;\n  /** Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect only occasionally.\n\n`infrequent-access` still supports Logs Insights, but it does not support live tail, metric or subscription\nfilters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is\ncreated, so use this for new resources or stages. */\n  logClass?: \"infrequent-access\" | \"standard\";\n  /** Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint). */\n  logForwarding?: BastionLoggingLogForwarding;\n  /** Days to keep logs in CloudWatch before automatic deletion. */\n  retentionDays?: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90;\n};\n\n/** Union choices used by the properties above. */\ntype BastionLoggingLogForwarding =\n  | HttpEndpointLogForwarding\n  | HighlightLogForwarding\n  | DatadogLogForwarding;\n// [!code focus-end]"
+    "typeDeclaration": "import type { DatadogLogForwarding, HighlightLogForwarding, HttpEndpointLogForwarding } from 'stacktape';\n\n// [!code focus-start]\ntype BastionLogging = {\n  /** Disable this log type. Stops sending to CloudWatch. */\n  disabled?: boolean;\n  /** Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect only occasionally.\n\n`infrequent-access` still supports Logs Insights, but it does not support live tail, metric or subscription\nfilters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is\ncreated, so use this for new resources or stages. */\n  logClass?: \"infrequent-access\" | \"standard\";\n  /** Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint). */\n  logForwarding?: BastionLoggingLogForwarding;\n  /** Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default. */\n  retentionDays?: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90;\n};\n\n/** Union choices used by the properties above. */\ntype BastionLoggingLogForwarding =\n  | HttpEndpointLogForwarding\n  | HighlightLogForwarding\n  | DatadogLogForwarding;\n// [!code focus-end]"
   },
   "BastionLoggingConfig": {
     "definitionName": "BastionLoggingConfig",
@@ -9930,7 +9930,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "10",
                     "typeInfo": {
                       "kind": "primitive",
@@ -9955,7 +9955,7 @@
                     "name": "reportBatchItemFailures",
                     "required": false,
                     "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.\nA later job failure cannot return individual messages to the queue.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -9968,7 +9968,7 @@
                     "name": "maximumConcurrency",
                     "required": false,
                     "shortDescription": "<p> The most function instances this queue may run at the same time.</p>",
-                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.\nJobs can keep running after those invocations finish.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -10047,8 +10047,8 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
-                    "defaultValue": "10",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
+                    "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -10077,7 +10077,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -10088,7 +10088,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -10122,8 +10122,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -10167,7 +10167,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 1,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
@@ -10193,7 +10193,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -10204,7 +10204,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -10238,8 +10238,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -11613,7 +11613,7 @@
       {
         "name": "allowedMethods",
         "required": false,
-        "shortDescription": "<p> Allowed HTTP methods.</p>",
+        "shortDescription": "<p> S3 accepts <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>DELETE</code> and <code>HEAD</code>. It rejects <code>PATCH</code> and <code>*</code>.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "array",
@@ -11721,7 +11721,7 @@
       "requiredCount": 0,
       "optionalCount": 5
     },
-    "typeDeclaration": "// [!code focus-start]\ntype BucketCorsRule = {\n  /** Allowed request headers. */\n  allowedHeaders?: Array<string>;\n  /** Allowed HTTP methods. */\n  allowedMethods?: Array<\"*\" | \"DELETE\" | \"GET\" | \"HEAD\" | \"PATCH\" | \"POST\" | \"PUT\">;\n  /** Allowed origins (e.g., `https://example.com`). Use `*` for any. */\n  allowedOrigins?: Array<string>;\n  /** Response headers accessible to browser JavaScript. */\n  exposedResponseHeaders?: Array<string>;\n  /** How long (seconds) browsers can cache preflight responses. */\n  maxAge?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype BucketCorsRule = {\n  /** Allowed request headers. */\n  allowedHeaders?: Array<string>;\n  /** S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`. */\n  allowedMethods?: Array<\"*\" | \"DELETE\" | \"GET\" | \"HEAD\" | \"PATCH\" | \"POST\" | \"PUT\">;\n  /** Allowed origins (e.g., `https://example.com`). Use `*` for any. */\n  allowedOrigins?: Array<string>;\n  /** Response headers accessible to browser JavaScript. */\n  exposedResponseHeaders?: Array<string>;\n  /** How long (seconds) browsers can cache preflight responses. */\n  maxAge?: number;\n};\n// [!code focus-end]"
   },
   "BucketPolicyIamRoleStatement": {
     "definitionName": "BucketPolicyIamRoleStatement",
@@ -22762,22 +22762,12 @@
       {
         "name": "dev",
         "required": false,
-        "shortDescription": "<p> Dev mode: runs the convex-backend locally in Docker by default with SQLite + local\nfilesystem storage.</p>",
-        "longDescription": "<p>Set <code>remote: true</code> to point <code>stacktape dev</code> at the deployed AWS backend instead. Local mode\nis recommended because Convex&#39;s save-push-reload loop is noticeably faster over loopback than\nacross the WAN, and avoids 24/7 Fargate + RDS cost per developer.</p>",
+        "shortDescription": "<p> <code>stacktape dev</code> ignores <code>dev.remote</code> on the Convex resource. The dev stack can still create AWS resources.</p>",
+        "longDescription": "",
         "typeInfo": {
           "kind": "reference",
           "typeName": "DevModeConfig"
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  backend:\n    type: convex\n    properties:\n      appDirectory: ./convex\n      # [!code focus-start]\n      dev:\n        remote: true\n      # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { Convex, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const backend = new Convex({\n    appDirectory: './convex',\n    // [!code focus-start]\n    dev: {\n      remote: true\n    }\n    // [!code focus-end]\n  });\n  return { resources: { backend } };\n});"
-          }
-        ]
+        }
       },
       {
         "name": "disabledGlobalAlarms",
@@ -22849,7 +22839,7 @@
       "requiredCount": 1,
       "optionalCount": 10
     },
-    "typeDeclaration": "import type { ApplicationLoadBalancerAlarm, ConvexBackendConfig, ConvexCustomDomains, ConvexDashboardConfig, ConvexDatabaseConfig, ConvexFunctionsDeploymentConfig, ConvexStorageConfig, DevModeConfig, RelationalDatabaseAlarm } from 'stacktape';\n\n// [!code focus-start]\ntype ConvexProps = {\n  /** Path to the `convex/` directory in your project. */\n  appDirectory: string;\n  /** Alarms for this Convex deployment (backend container, ALB, database). Merged with global\nalarms from the Stacktape Console. */\n  alarms?: Array<ConvexAlarms>;\n  /** Configuration for the Convex backend container (the Rust server process). */\n  backend?: ConvexBackendConfig;\n  /** Custom domains for the Convex backend. */\n  customDomains?: ConvexCustomDomains;\n  /** Configuration for the Convex admin dashboard. */\n  dashboard?: ConvexDashboardConfig;\n  /** Override the PostgreSQL database that backs the Convex deployment. */\n  database?: ConvexDatabaseConfig;\n  /** Prevent accidental deletion of the database and the five storage buckets. */\n  deletionProtection?: boolean;\n  /** Dev mode: runs the convex-backend locally in Docker by default with SQLite + local\nfilesystem storage. */\n  dev?: DevModeConfig;\n  /** Global alarm names to exclude from this deployment. */\n  disabledGlobalAlarms?: Array<string>;\n  /** How Stacktape deploys Convex functions after infrastructure is ready. */\n  functionsDeployment?: ConvexFunctionsDeploymentConfig;\n  /** Shared configuration applied to all five Convex S3 buckets (`modules`, `files`, `search`,\n`exports`, `snapshot_imports`). */\n  storage?: ConvexStorageConfig;\n};\n\n/** Union choices used by the properties above. */\ntype ConvexAlarms =\n  | ApplicationLoadBalancerAlarm\n  | RelationalDatabaseAlarm;\n// [!code focus-end]"
+    "typeDeclaration": "import type { ApplicationLoadBalancerAlarm, ConvexBackendConfig, ConvexCustomDomains, ConvexDashboardConfig, ConvexDatabaseConfig, ConvexFunctionsDeploymentConfig, ConvexStorageConfig, DevModeConfig, RelationalDatabaseAlarm } from 'stacktape';\n\n// [!code focus-start]\ntype ConvexProps = {\n  /** Path to the `convex/` directory in your project. */\n  appDirectory: string;\n  /** Alarms for this Convex deployment (backend container, ALB, database). Merged with global\nalarms from the Stacktape Console. */\n  alarms?: Array<ConvexAlarms>;\n  /** Configuration for the Convex backend container (the Rust server process). */\n  backend?: ConvexBackendConfig;\n  /** Custom domains for the Convex backend. */\n  customDomains?: ConvexCustomDomains;\n  /** Configuration for the Convex admin dashboard. */\n  dashboard?: ConvexDashboardConfig;\n  /** Override the PostgreSQL database that backs the Convex deployment. */\n  database?: ConvexDatabaseConfig;\n  /** Prevent accidental deletion of the database and the five storage buckets. */\n  deletionProtection?: boolean;\n  /** `stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources. */\n  dev?: DevModeConfig;\n  /** Global alarm names to exclude from this deployment. */\n  disabledGlobalAlarms?: Array<string>;\n  /** How Stacktape deploys Convex functions after infrastructure is ready. */\n  functionsDeployment?: ConvexFunctionsDeploymentConfig;\n  /** Shared configuration applied to all five Convex S3 buckets (`modules`, `files`, `search`,\n`exports`, `snapshot_imports`). */\n  storage?: ConvexStorageConfig;\n};\n\n/** Union choices used by the properties above. */\ntype ConvexAlarms =\n  | ApplicationLoadBalancerAlarm\n  | RelationalDatabaseAlarm;\n// [!code focus-end]"
   },
   "ConvexStorageConfig": {
     "definitionName": "ConvexStorageConfig",
@@ -24369,9 +24359,9 @@
       {
         "name": "timeout",
         "required": false,
-        "shortDescription": "<p> Max execution time in seconds. Max: 900.</p>",
+        "shortDescription": "<p> Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation.</p>",
         "longDescription": "",
-        "defaultValue": "10",
+        "defaultValue": "3",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -24394,7 +24384,7 @@
       "requiredCount": 1,
       "optionalCount": 6
     },
-    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, EnvironmentVar, JsBundleLambdaPackaging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype CustomResourceDefinitionProps = {\n  /** How the Lambda function code is packaged and deployed. */\n  packaging: CustomResourceDefinitionPackaging;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Environment variables injected into the Lambda function. Use `$ResourceParam()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Lambda runtime. Auto-detected from file extension if not specified. */\n  runtime?: \"dotnet10\" | \"dotnet6\" | \"dotnet7\" | \"dotnet8\" | \"java11\" | \"java17\" | \"java21\" | \"java25\" | \"java8\" | \"java8.al2\" | \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\" | \"provided.al2\" | \"provided.al2023\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\" | \"ruby3.3\" | \"ruby3.4\" | \"ruby4.0\";\n  /** Max execution time in seconds. Max: 900. */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype CustomResourceDefinitionPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
+    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, EnvironmentVar, JsBundleLambdaPackaging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype CustomResourceDefinitionProps = {\n  /** How the Lambda function code is packaged and deployed. */\n  packaging: CustomResourceDefinitionPackaging;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Environment variables injected into the Lambda function. Use `$ResourceParam()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Lambda runtime. Auto-detected from file extension if not specified. */\n  runtime?: \"dotnet10\" | \"dotnet6\" | \"dotnet7\" | \"dotnet8\" | \"java11\" | \"java17\" | \"java21\" | \"java25\" | \"java8\" | \"java8.al2\" | \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\" | \"provided.al2\" | \"provided.al2023\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\" | \"ruby3.3\" | \"ruby3.4\" | \"ruby4.0\";\n  /** Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation. */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype CustomResourceDefinitionPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
   },
   "CustomResourceInstance": {
     "definitionName": "CustomResourceInstance",
@@ -24592,7 +24582,7 @@
       {
         "name": "overrideAction",
         "required": false,
-        "shortDescription": "<p> <code>None</code> = apply normally, <code>Count</code> = log matches without blocking (dry-run mode).</p>",
+        "shortDescription": "<p> Set this explicitly for a custom rule group. Use <code>None</code> to apply the rules or <code>Count</code> to count matches without blocking.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -24643,7 +24633,7 @@
       "requiredCount": 3,
       "optionalCount": 3
     },
-    "typeDeclaration": "// [!code focus-start]\ntype CustomRuleGroupProps = {\n  /** ARN of the custom WAF rule group. */\n  arn: string;\n  name: string;\n  /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */\n  priority: number;\n  /** Disable CloudWatch metrics for this rule. */\n  disableMetrics?: boolean;\n  /** `None` = apply normally, `Count` = log matches without blocking (dry-run mode). */\n  overrideAction?: \"Count\" | \"None\";\n  /** Save samples of requests matching this rule for inspection in the WAF console. */\n  sampledRequestsEnabled?: boolean;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype CustomRuleGroupProps = {\n  /** ARN of the custom WAF rule group. */\n  arn: string;\n  name: string;\n  /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */\n  priority: number;\n  /** Disable CloudWatch metrics for this rule. */\n  disableMetrics?: boolean;\n  /** Set this explicitly for a custom rule group. Use `None` to apply the rules or `Count` to count matches without blocking. */\n  overrideAction?: \"Count\" | \"None\";\n  /** Save samples of requests matching this rule for inspection in the WAF console. */\n  sampledRequestsEnabled?: boolean;\n};\n// [!code focus-end]"
   },
   "DatabaseAccessibility": {
     "definitionName": "DatabaseAccessibility",
@@ -24652,7 +24642,7 @@
         "name": "accessibilityMode",
         "required": true,
         "shortDescription": "<p> Controls who can connect to your database.</p>",
-        "longDescription": "<ul>\n<li><strong><code>internet</code></strong> (default): Anyone with the credentials can connect. Simplest setup, great for development.\nThe database is still protected by username/password.</li>\n<li><strong><code>vpc</code></strong>: Only your app&#39;s resources (and anything in the same VPC) can connect.\nYou can also whitelist specific IPs (e.g., your office) using <code>whitelistedIps</code>.</li>\n<li><strong><code>scoping-workloads-in-vpc</code></strong>: Most restrictive. Only resources that explicitly list this\ndatabase in their <code>connectTo</code> can reach it. Best for production.</li>\n<li><strong><code>whitelisted-ips-only</code></strong>: Only the IP addresses you list in <code>whitelistedIps</code> can connect.</li>\n</ul>\n<blockquote>\n<p>Aurora Serverless engines only support <code>vpc</code> or <code>scoping-workloads-in-vpc</code>.</p>\n</blockquote>",
+        "longDescription": "<ul>\n<li><strong><code>internet</code></strong> (default) allows connections from any IPv4 address.</li>\n<li><strong><code>vpc</code></strong> allows traffic from the VPC.</li>\n<li><strong><code>scoping-workloads-in-vpc</code></strong> allows traffic from workloads that list the database in <code>connectTo</code>.</li>\n<li><strong><code>whitelisted-ips-only</code></strong> allows traffic only from addresses in <code>whitelistedIps</code>.</li>\n</ul>\n<p><code>whitelistedIps</code> adds access in every mode. Direct internet access also requires a public IP.\nThe <code>require-vpc-databases</code> guardrail requires <code>vpc</code> or <code>scoping-workloads-in-vpc</code>, including for Aurora Serverless v2.</p>",
         "defaultValue": "internet",
         "typeInfo": {
           "kind": "primitive",
@@ -25740,8 +25730,8 @@
       {
         "name": "trigger",
         "required": true,
-        "shortDescription": "<p> When to run: <code>after:deploy</code> (fails → rollback) or <code>before:delete</code> (fails → deletion continues).</p>",
-        "longDescription": "",
+        "shortDescription": "<p> Run on resource creation or update (<code>after:deploy</code>) or during stack deletion (<code>before:delete</code>).</p>",
+        "longDescription": "<p>An unhandled error fails the CloudFormation operation. A failed update rolls back only if rollback is enabled.\nA failed cleanup can leave the stack in <code>DELETE_FAILED</code> after unrelated resources have been deleted.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -25974,9 +25964,9 @@
       {
         "name": "timeout",
         "required": false,
-        "shortDescription": "<p> Max execution time in seconds. Max: 900 (15 minutes).</p>",
+        "shortDescription": "<p> Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape&#39;s service Lambda has time to report the result to CloudFormation.</p>",
         "longDescription": "",
-        "defaultValue": "10",
+        "defaultValue": "3",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -25986,11 +25976,11 @@
         "examples": [
           {
             "lang": "yaml",
-            "code": "resources:\n  longSeed:\n    type: deployment-script\n    properties:\n      trigger: after:deploy\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./scripts/seed.ts\n      # [!code focus-start]\n      timeout: 900\n      # [!code focus-end]\n      memory: 1024"
+            "code": "resources:\n  longSeed:\n    type: deployment-script\n    properties:\n      trigger: after:deploy\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./scripts/seed.ts\n      # [!code focus-start]\n      timeout: 600\n      # [!code focus-end]\n      memory: 1024"
           },
           {
             "lang": "typescript",
-            "code": "import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const longSeed = new DeploymentScript({\n    trigger: 'after:deploy',\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),\n    // [!code focus-start]\n    timeout: 900,\n    // [!code focus-end]\n    memory: 1024\n  });\n\n  return { resources: { longSeed } };\n});"
+            "code": "import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const longSeed = new DeploymentScript({\n    trigger: 'after:deploy',\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),\n    // [!code focus-start]\n    timeout: 600,\n    // [!code focus-end]\n    memory: 1024\n  });\n\n  return { resources: { longSeed } };\n});"
           }
         ]
       }
@@ -25999,7 +25989,7 @@
       "requiredCount": 2,
       "optionalCount": 9
     },
-    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, EnvironmentVar, JsBundleLambdaPackaging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype DeploymentScriptProps = {\n  /** How the script code is packaged. Use `js-bundle` for auto-bundling. */\n  packaging: DeploymentScriptPackaging;\n  /** When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues). */\n  trigger: \"after:deploy\" | \"before:delete\";\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Environment variables injected at runtime. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Structured data passed to the handler function as the event payload. Not for secrets — use `environment`. */\n  parameters?: unknown;\n  /** Lambda runtime. Auto-detected from file extension if not specified. */\n  runtime?: \"dotnet10\" | \"dotnet6\" | \"dotnet7\" | \"dotnet8\" | \"java11\" | \"java17\" | \"java21\" | \"java25\" | \"java8\" | \"java8.al2\" | \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\" | \"provided.al2\" | \"provided.al2023\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\" | \"ruby3.3\" | \"ruby3.4\" | \"ruby4.0\";\n  /** Ephemeral `/tmp` storage in MB (512–10,240). */\n  storage?: number;\n  /** Max execution time in seconds. Max: 900 (15 minutes). */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype DeploymentScriptPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
+    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, EnvironmentVar, JsBundleLambdaPackaging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype DeploymentScriptProps = {\n  /** How the script code is packaged. Use `js-bundle` for auto-bundling. */\n  packaging: DeploymentScriptPackaging;\n  /** Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`). */\n  trigger: \"after:deploy\" | \"before:delete\";\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Environment variables injected at runtime. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Structured data passed to the handler function as the event payload. Not for secrets — use `environment`. */\n  parameters?: unknown;\n  /** Lambda runtime. Auto-detected from file extension if not specified. */\n  runtime?: \"dotnet10\" | \"dotnet6\" | \"dotnet7\" | \"dotnet8\" | \"java11\" | \"java17\" | \"java21\" | \"java25\" | \"java8\" | \"java8.al2\" | \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\" | \"provided.al2\" | \"provided.al2023\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\" | \"ruby3.3\" | \"ruby3.4\" | \"ruby4.0\";\n  /** Ephemeral `/tmp` storage in MB (512–10,240). */\n  storage?: number;\n  /** Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation. */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype DeploymentScriptPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
   },
   "DestinationOnFailure": {
     "definitionName": "DestinationOnFailure",
@@ -26007,7 +25997,7 @@
       {
         "name": "arn",
         "required": true,
-        "shortDescription": "<p> The ARN of the SNS topic or SQS queue for failed batches.</p>",
+        "shortDescription": "<p> The ARN of the SNS topic or SQS queue that receives failure metadata.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -26037,7 +26027,7 @@
       "requiredCount": 2,
       "optionalCount": 0
     },
-    "typeDeclaration": "// [!code focus-start]\ntype DestinationOnFailure = {\n  /** The ARN of the SNS topic or SQS queue for failed batches. */\n  arn: string;\n  /** The type of the destination. */\n  type: \"sns\" | \"sqs\";\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype DestinationOnFailure = {\n  /** The ARN of the SNS topic or SQS queue that receives failure metadata. */\n  arn: string;\n  /** The type of the destination. */\n  type: \"sns\" | \"sqs\";\n};\n// [!code focus-end]"
   },
   "DevModeConfig": {
     "definitionName": "DevModeConfig",
@@ -28339,7 +28329,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "10",
                     "typeInfo": {
                       "kind": "primitive",
@@ -28364,7 +28354,7 @@
                     "name": "reportBatchItemFailures",
                     "required": false,
                     "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.\nA later job failure cannot return individual messages to the queue.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -28377,7 +28367,7 @@
                     "name": "maximumConcurrency",
                     "required": false,
                     "shortDescription": "<p> The most function instances this queue may run at the same time.</p>",
-                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.\nJobs can keep running after those invocations finish.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -28456,8 +28446,8 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
-                    "defaultValue": "10",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
+                    "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -28486,7 +28476,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -28497,7 +28487,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -28531,8 +28521,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -28576,7 +28566,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 1,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
@@ -28602,7 +28592,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -28613,7 +28603,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -28647,8 +28637,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -28809,8 +28799,8 @@
                   {
                     "name": "alarmName",
                     "required": true,
-                    "shortDescription": "<p> The name of the alarm (defined in the <code>alarms</code> section) that will trigger the function.</p>",
-                    "longDescription": "",
+                    "shortDescription": "<p> The alarm path in this stack. Use <code>api.alarms.0</code> for the first inline alarm on <code>api</code>.</p>",
+                    "longDescription": "<p>Include the child resource for nested alarms, for example <code>api.loadBalancer.alarms.0</code>.\nFor an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,\nuse <code>workflowName.alarms.built-in.triggerType</code>.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -29555,7 +29545,7 @@
         "name": "batchSize",
         "required": false,
         "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-        "longDescription": "<p>Maximum is 1,000.</p>",
+        "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
         "defaultValue": "100",
         "typeInfo": {
           "kind": "primitive",
@@ -29592,7 +29582,7 @@
         "name": "maximumRetryAttempts",
         "required": false,
         "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-        "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+        "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -29603,7 +29593,7 @@
       {
         "name": "onFailure",
         "required": false,
-        "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+        "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
@@ -29625,8 +29615,8 @@
       {
         "name": "reportBatchItemFailures",
         "required": false,
-        "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+        "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "primitive",
@@ -29653,7 +29643,7 @@
       "requiredCount": 1,
       "optionalCount": 8
     },
-    "typeDeclaration": "import type { DestinationOnFailure } from 'stacktape';\n\n// [!code focus-start]\ntype DynamoDbIntegrationProps = {\n  /** The ARN of the DynamoDB table stream. */\n  streamArn: string;\n  /** The maximum number of records to process in a single batch. */\n  batchSize?: number;\n  /** Splits a failed batch in two before retrying. */\n  bisectBatchOnFunctionError?: boolean;\n  /** The maximum time (in seconds) to wait before invoking the function with a batch of records. */\n  maxBatchWindowSeconds?: number;\n  /** The number of times to retry a failed batch of records. */\n  maximumRetryAttempts?: number;\n  /** A destination (SQS queue or SNS topic) for batches that fail after all retry attempts. */\n  onFailure?: DestinationOnFailure;\n  /** The number of batches to process concurrently from the same shard. */\n  parallelizationFactor?: number;\n  /** Lets the function report which records of a batch failed, so only those are retried. */\n  reportBatchItemFailures?: boolean;\n  /** The position in the stream from which to start reading records. */\n  startingPosition?: string;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { DestinationOnFailure } from 'stacktape';\n\n// [!code focus-start]\ntype DynamoDbIntegrationProps = {\n  /** The ARN of the DynamoDB table stream. */\n  streamArn: string;\n  /** The maximum number of records to process in a single batch. */\n  batchSize?: number;\n  /** Splits a failed batch in two before retrying. */\n  bisectBatchOnFunctionError?: boolean;\n  /** The maximum time (in seconds) to wait before invoking the function with a batch of records. */\n  maxBatchWindowSeconds?: number;\n  /** The number of times to retry a failed batch of records. */\n  maximumRetryAttempts?: number;\n  /** SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire. */\n  onFailure?: DestinationOnFailure;\n  /** The number of batches to process concurrently from the same shard. */\n  parallelizationFactor?: number;\n  /** Retry from the lowest sequence number the function reports as failed. */\n  reportBatchItemFailures?: boolean;\n  /** The position in the stream from which to start reading records. */\n  startingPosition?: string;\n};\n// [!code focus-end]"
   },
   "DynamoDbProvisionedThroughput": {
     "definitionName": "DynamoDbProvisionedThroughput",
@@ -31152,7 +31142,7 @@
       {
         "name": "timeout",
         "required": false,
-        "shortDescription": "<p> Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s.</p>",
+        "shortDescription": "<p> Timeout in seconds, up to 30 for both viewer and origin events.</p>",
         "longDescription": "",
         "defaultValue": "3",
         "typeInfo": {
@@ -31177,7 +31167,7 @@
       "requiredCount": 1,
       "optionalCount": 6
     },
-    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, JsBundleLambdaPackaging, LambdaFunctionLogging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype EdgeLambdaFunctionProps = {\n  /** How the function code is packaged and deployed. */\n  packaging: EdgeLambdaFunctionPackaging;\n  /** Grant access to other resources in your stack (IAM permissions only — no env vars or VPC access). */\n  connectTo?: Array<string>;\n  /** Custom IAM policy statements for fine-grained AWS permissions beyond what `connectTo` provides. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Logging config. Logs are sent to CloudWatch **in the region where the function executed** (not your stack region). */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB. Max depends on event type: viewer events = 128 MB, origin events = 10,240 MB. */\n  memory?: number;\n  /** Lambda runtime. Auto-detected from file extension. Edge functions support Node.js and Python only. */\n  runtime?: \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\";\n  /** Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s. */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype EdgeLambdaFunctionPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
+    "typeDeclaration": "import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, JsBundleLambdaPackaging, LambdaFunctionLogging, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype EdgeLambdaFunctionProps = {\n  /** How the function code is packaged and deployed. */\n  packaging: EdgeLambdaFunctionPackaging;\n  /** Grant access to other resources in your stack (IAM permissions only — no env vars or VPC access). */\n  connectTo?: Array<string>;\n  /** Custom IAM policy statements for fine-grained AWS permissions beyond what `connectTo` provides. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Logging config. Logs are sent to CloudWatch **in the region where the function executed** (not your stack region). */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB. Max depends on event type: viewer events = 128 MB, origin events = 10,240 MB. */\n  memory?: number;\n  /** Lambda runtime. Auto-detected from file extension. Edge functions support Node.js and Python only. */\n  runtime?: \"nodejs18.x\" | \"nodejs20.x\" | \"nodejs22.x\" | \"nodejs24.x\" | \"python3.10\" | \"python3.11\" | \"python3.12\" | \"python3.13\" | \"python3.14\" | \"python3.8\" | \"python3.9\";\n  /** Timeout in seconds, up to 30 for both viewer and origin events. */\n  timeout?: number;\n};\n\n/** Union choices used by the properties above. */\ntype EdgeLambdaFunctionPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n// [!code focus-end]"
   },
   "EfsFilesystem": {
     "definitionName": "EfsFilesystem",
@@ -32599,7 +32589,7 @@
       {
         "name": "fallbackBehavior",
         "required": true,
-        "shortDescription": "<p> What to do when the header is missing. <code>MATCH</code> = apply rule action, <code>NO_MATCH</code> = skip.</p>",
+        "shortDescription": "<p> How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -32649,7 +32639,7 @@
       "requiredCount": 2,
       "optionalCount": 0
     },
-    "typeDeclaration": "// [!code focus-start]\ntype ForwardedIPConfig = {\n  /** What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip. */\n  fallbackBehavior: \"MATCH\" | \"NO_MATCH\";\n  /** HTTP header containing the client IP (e.g., `X-Forwarded-For`). */\n  headerName: string;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype ForwardedIPConfig = {\n  /** How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule. */\n  fallbackBehavior: \"MATCH\" | \"NO_MATCH\";\n  /** HTTP header containing the client IP (e.g., `X-Forwarded-For`). */\n  headerName: string;\n};\n// [!code focus-end]"
   },
   "HighlightLogForwarding": {
     "definitionName": "HighlightLogForwarding",
@@ -32732,7 +32722,7 @@
       {
         "name": "afterBucketSync",
         "required": false,
-        "shortDescription": "<p> Scripts to run after syncing bucket contents.</p>",
+        "shortDescription": "<p> <code>stacktape bucket sync</code> ignores this hook. Run <code>stacktape script run</code> after syncing instead.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "array",
@@ -32740,17 +32730,7 @@
             "kind": "reference",
             "typeName": "NamedScriptLifecycleHook"
           }
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "scripts:\n  invalidateCache:\n    type: local-script\n    properties:\n      executeCommand: node ./scripts/purge-cdn.js\nhooks:\n  # [!code focus-start]\n  afterBucketSync:\n    - scriptName: invalidateCache\n  # [!code focus-end]\nresources:\n  assets:\n    type: hosting-bucket\n    properties:\n      uploadDirectoryPath: ./public"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { HostingBucket, LocalScript, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const invalidateCache = new LocalScript({ executeCommand: 'node ./scripts/purge-cdn.js' });\n  const assets = new HostingBucket({ uploadDirectoryPath: './public' });\n\n  return {\n    scripts: { invalidateCache },\n    // [!code focus-start]\n    hooks: {\n      afterBucketSync: [{ scriptName: 'invalidateCache' }]\n    },\n    // [!code focus-end]\n    resources: { assets }\n  };\n});"
-          }
-        ]
+        }
       },
       {
         "name": "afterDelete",
@@ -32824,7 +32804,7 @@
       {
         "name": "beforeBucketSync",
         "required": false,
-        "shortDescription": "<p> Scripts to run before syncing bucket contents.</p>",
+        "shortDescription": "<p> <code>stacktape bucket sync</code> ignores this hook. Run <code>stacktape script run</code> before syncing instead.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "array",
@@ -32832,17 +32812,7 @@
             "kind": "reference",
             "typeName": "NamedScriptLifecycleHook"
           }
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "scripts:\n  optimizeAssets:\n    type: local-script\n    properties:\n      executeCommand: node ./scripts/optimize-images.js\nhooks:\n  # [!code focus-start]\n  beforeBucketSync:\n    - scriptName: optimizeAssets\n  # [!code focus-end]\nresources:\n  assets:\n    type: hosting-bucket\n    properties:\n      uploadDirectoryPath: ./public"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { HostingBucket, LocalScript, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const optimizeAssets = new LocalScript({ executeCommand: 'node ./scripts/optimize-images.js' });\n  const assets = new HostingBucket({ uploadDirectoryPath: './public' });\n\n  return {\n    scripts: { optimizeAssets },\n    // [!code focus-start]\n    hooks: {\n      beforeBucketSync: [{ scriptName: 'optimizeAssets' }]\n    },\n    // [!code focus-end]\n    resources: { assets }\n  };\n});"
-          }
-        ]
+        }
       },
       {
         "name": "beforeDelete",
@@ -32918,7 +32888,7 @@
       "requiredCount": 0,
       "optionalCount": 8
     },
-    "typeDeclaration": "import type { NamedScriptLifecycleHook } from 'stacktape';\n\n// [!code focus-start]\ntype Hooks = {\n  /** Scripts to run after syncing bucket contents. */\n  afterBucketSync?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after deleting the stack. */\n  afterDelete?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after deploying. Common use: run database migrations, seed data. */\n  afterDeploy?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after dev mode exits. */\n  afterDev?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before syncing bucket contents. */\n  beforeBucketSync?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before deleting the stack. Common use: export data, clean up external resources. */\n  beforeDelete?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before deploying. Common use: build frontend, lint code. */\n  beforeDeploy?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before starting dev mode. */\n  beforeDev?: Array<NamedScriptLifecycleHook>;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { NamedScriptLifecycleHook } from 'stacktape';\n\n// [!code focus-start]\ntype Hooks = {\n  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead. */\n  afterBucketSync?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after deleting the stack. */\n  afterDelete?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after deploying. Common use: run database migrations, seed data. */\n  afterDeploy?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run after dev mode exits. */\n  afterDev?: Array<NamedScriptLifecycleHook>;\n  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead. */\n  beforeBucketSync?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before deleting the stack. Common use: export data, clean up external resources. */\n  beforeDelete?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before deploying. Common use: build frontend, lint code. */\n  beforeDeploy?: Array<NamedScriptLifecycleHook>;\n  /** Scripts to run before starting dev mode. */\n  beforeDev?: Array<NamedScriptLifecycleHook>;\n};\n// [!code focus-end]"
   },
   "HostingBucket": {
     "definitionName": "HostingBucket",
@@ -35306,7 +35276,7 @@
         "name": "type",
         "required": true,
         "shortDescription": "<p> Provider type</p>",
-        "longDescription": "<p>The kind of external identity provider you want to integrate:</p>\n<ul>\n<li><code>Facebook</code>, <code>Google</code>, <code>LoginWithAmazon</code>, <code>SignInWithApple</code>: social identity providers.</li>\n<li><code>OIDC</code>: a generic OpenID Connect provider.</li>\n<li><code>SAML</code>: a SAML 2.0 identity provider (often used for enterprise SSO).</li>\n</ul>",
+        "longDescription": "<p>Stacktape supports <code>Facebook</code>, <code>Google</code>, <code>LoginWithAmazon</code> and <code>OIDC</code>.\nThe schema accepts <code>SAML</code> and <code>SignInWithApple</code>, but synthesis fails for both.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -37491,8 +37461,8 @@
         "name": "batchSize",
         "required": false,
         "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-        "longDescription": "<p>Maximum is 10,000.</p>",
-        "defaultValue": "10",
+        "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
+        "defaultValue": "100",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -37552,7 +37522,7 @@
         "name": "maximumRetryAttempts",
         "required": false,
         "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-        "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+        "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -37563,7 +37533,7 @@
       {
         "name": "onFailure",
         "required": false,
-        "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+        "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
@@ -37585,8 +37555,8 @@
       {
         "name": "reportBatchItemFailures",
         "required": false,
-        "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+        "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "primitive",
@@ -37629,7 +37599,7 @@
       "requiredCount": 0,
       "optionalCount": 12
     },
-    "typeDeclaration": "import type { DestinationOnFailure } from 'stacktape';\n\n// [!code focus-start]\ntype KinesisIntegrationProps = {\n  /** Automatically creates a dedicated stream consumer for this integration. */\n  autoCreateConsumer?: boolean;\n  /** The maximum number of records to process in a single batch. */\n  batchSize?: number;\n  /** Splits a failed batch in two before retrying. */\n  bisectBatchOnFunctionError?: boolean;\n  /** The ARN of a specific stream consumer to use. */\n  consumerArn?: string;\n  /** The name of a Kinesis stream defined in your stack's resources. */\n  kinesisStreamName?: string;\n  /** The maximum time (in seconds) to wait before invoking the function with a batch of records. */\n  maxBatchWindowSeconds?: number;\n  /** The number of times to retry a failed batch of records. */\n  maximumRetryAttempts?: number;\n  /** A destination (SQS queue or SNS topic) for batches that fail after all retry attempts. */\n  onFailure?: DestinationOnFailure;\n  /** The number of batches to process concurrently from the same shard. */\n  parallelizationFactor?: number;\n  /** Lets the function report which records of a batch failed, so only those are retried. */\n  reportBatchItemFailures?: boolean;\n  /** The position in the stream from which to start reading records. */\n  startingPosition?: \"LATEST\" | \"TRIM_HORIZON\";\n  /** The ARN of an existing Kinesis stream to consume records from. */\n  streamArn?: string;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { DestinationOnFailure } from 'stacktape';\n\n// [!code focus-start]\ntype KinesisIntegrationProps = {\n  /** Automatically creates a dedicated stream consumer for this integration. */\n  autoCreateConsumer?: boolean;\n  /** The maximum number of records to process in a single batch. */\n  batchSize?: number;\n  /** Splits a failed batch in two before retrying. */\n  bisectBatchOnFunctionError?: boolean;\n  /** The ARN of a specific stream consumer to use. */\n  consumerArn?: string;\n  /** The name of a Kinesis stream defined in your stack's resources. */\n  kinesisStreamName?: string;\n  /** The maximum time (in seconds) to wait before invoking the function with a batch of records. */\n  maxBatchWindowSeconds?: number;\n  /** The number of times to retry a failed batch of records. */\n  maximumRetryAttempts?: number;\n  /** SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire. */\n  onFailure?: DestinationOnFailure;\n  /** The number of batches to process concurrently from the same shard. */\n  parallelizationFactor?: number;\n  /** Retry from the lowest sequence number the function reports as failed. */\n  reportBatchItemFailures?: boolean;\n  /** The position in the stream from which to start reading records. */\n  startingPosition?: \"LATEST\" | \"TRIM_HORIZON\";\n  /** The ARN of an existing Kinesis stream to consume records from. */\n  streamArn?: string;\n};\n// [!code focus-end]"
   },
   "KinesisStream": {
     "definitionName": "KinesisStream",
@@ -40481,7 +40451,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "10",
                     "typeInfo": {
                       "kind": "primitive",
@@ -40506,7 +40476,7 @@
                     "name": "reportBatchItemFailures",
                     "required": false,
                     "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.\nA later job failure cannot return individual messages to the queue.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -40519,7 +40489,7 @@
                     "name": "maximumConcurrency",
                     "required": false,
                     "shortDescription": "<p> The most function instances this queue may run at the same time.</p>",
-                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. Batch jobs ignore it.</p>",
+                    "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.\nJobs can keep running after those invocations finish.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -40598,8 +40568,8 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 10,000.</p>",
-                    "defaultValue": "10",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
+                    "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -40628,7 +40598,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -40639,7 +40609,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -40673,8 +40643,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -40718,7 +40688,7 @@
                     "name": "batchSize",
                     "required": false,
                     "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-                    "longDescription": "<p>Maximum is 1,000.</p>",
+                    "longDescription": "<p>The maximum is 10,000. If you explicitly set a size above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
                     "defaultValue": "100",
                     "typeInfo": {
                       "kind": "primitive",
@@ -40744,7 +40714,7 @@
                     "name": "maximumRetryAttempts",
                     "required": false,
                     "shortDescription": "<p> The number of times to retry a failed batch of records.</p>",
-                    "longDescription": "<blockquote>\n<p><strong>Important:</strong> If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.</p>\n</blockquote>",
+                    "longDescription": "<p>If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -40755,7 +40725,7 @@
                   {
                     "name": "onFailure",
                     "required": false,
-                    "shortDescription": "<p> A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.</p>",
+                    "shortDescription": "<p> SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "reference",
@@ -40789,8 +40759,8 @@
                   {
                     "name": "reportBatchItemFailures",
                     "required": false,
-                    "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence number of the first record it could not process,\nand Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns\nnothing is treated as having processed every record. Batch jobs ignore it.</p>",
+                    "shortDescription": "<p> Retry from the lowest sequence number the function reports as failed.</p>",
+                    "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the sequence numbers of failed records.\nLambda retries every record from the lowest reported sequence number onward, including later successes.\nReturning nothing marks the batch as successful. Throwing an error fails the whole batch.</p>",
                     "defaultValue": "false",
                     "typeInfo": {
                       "kind": "primitive",
@@ -40951,8 +40921,8 @@
                   {
                     "name": "alarmName",
                     "required": true,
-                    "shortDescription": "<p> The name of the alarm (defined in the <code>alarms</code> section) that will trigger the function.</p>",
-                    "longDescription": "",
+                    "shortDescription": "<p> The alarm path in this stack. Use <code>api.alarms.0</code> for the first inline alarm on <code>api</code>.</p>",
+                    "longDescription": "<p>Include the child resource for nested alarms, for example <code>api.loadBalancer.alarms.0</code>.\nFor an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,\nuse <code>workflowName.alarms.built-in.triggerType</code>.</p>",
                     "typeInfo": {
                       "kind": "primitive",
                       "types": [
@@ -46028,7 +45998,7 @@
       {
         "name": "streamingEnabled",
         "required": false,
-        "shortDescription": "<p> Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default).</p>",
+        "shortDescription": "<p> Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB.</p>",
         "longDescription": "<p>Not compatible with <code>useEdgeLambda: true</code>.</p>",
         "defaultValue": "false",
         "typeInfo": {
@@ -46121,7 +46091,7 @@
       "requiredCount": 1,
       "optionalCount": 14
     },
-    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, NextjsServerLambdaProperties, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype NextjsWebProps = {\n  /** Directory containing your `next.config.js`. For monorepos, point to the Next.js workspace. */\n  appDirectory: string;\n  /** Override the default `next build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `next dev`. */\n  dev?: unknown;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: NextjsWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: NextjsServerLambdaProperties;\n  /** Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default). */\n  streamingEnabled?: boolean;\n  /** Run SSR at CloudFront edge locations for lower latency worldwide. */\n  useEdgeLambda?: boolean;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n  /** Number of Lambda instances to keep warm (pre-initialized) to reduce cold starts. */\n  warmServerInstances?: number;\n};\n\n/** Union choices used by the properties above. */\ntype NextjsWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, NextjsServerLambdaProperties, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype NextjsWebProps = {\n  /** Directory containing your `next.config.js`. For monorepos, point to the Next.js workspace. */\n  appDirectory: string;\n  /** Override the default `next build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `next dev`. */\n  dev?: unknown;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: NextjsWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: NextjsServerLambdaProperties;\n  /** Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB. */\n  streamingEnabled?: boolean;\n  /** Run SSR at CloudFront edge locations for lower latency worldwide. */\n  useEdgeLambda?: boolean;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n  /** Number of Lambda instances to keep warm (pre-initialized) to reduce cold starts. */\n  warmServerInstances?: number;\n};\n\n/** Union choices used by the properties above. */\ntype NextjsWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
   },
   "NonCurrentVersionClassTransition": {
     "definitionName": "NonCurrentVersionClassTransition",
@@ -47027,7 +46997,7 @@
       {
         "name": "logging",
         "required": false,
-        "shortDescription": "<p> Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically.</p>",
+        "shortDescription": "<p> Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
@@ -47067,8 +47037,8 @@
       {
         "name": "userPool",
         "required": false,
-        "shortDescription": "<p> Name of a <code>user-pool</code> resource in your config. Enables login to OpenSearch Dashboards via Cognito.</p>",
-        "longDescription": "",
+        "shortDescription": "<p> Name of a <code>user-auth-pool</code> for OpenSearch Dashboards.</p>",
+        "longDescription": "<p>To enable sign-in, override <code>CognitoOptions</code> with an identity pool ID and an IAM role ARN.\nStacktape omits the identity pool and supplies a policy ARN for the role.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -47089,7 +47059,7 @@
       {
         "name": "version",
         "required": false,
-        "shortDescription": "<p> OpenSearch engine version. Pin this to avoid surprises when the default changes.</p>",
+        "shortDescription": "<p> Version for EBS compatibility checks. Stacktape omits <code>EngineVersion</code> from the domain, so this setting does not pin the deployed version.</p>",
         "longDescription": "",
         "defaultValue": "2.17",
         "typeInfo": {
@@ -47128,7 +47098,7 @@
       "requiredCount": 0,
       "optionalCount": 6
     },
-    "typeDeclaration": "import type { OpenSearchAccessibility, OpenSearchClusterConfig, OpenSearchLogConfiguration, OpenSearchStorage } from 'stacktape';\n\n// [!code focus-start]\ntype OpenSearchDomainProps = {\n  /** Network access mode: public internet (default), VPC-only, or VPC with security-group scoping. */\n  accessibility?: OpenSearchAccessibility;\n  /** Instance types, counts, and cluster topology (data nodes, master nodes, warm storage). */\n  clusterConfig?: OpenSearchClusterConfig;\n  /** Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically. */\n  logging?: OpenSearchLogConfiguration;\n  /** EBS volume size, IOPS, and throughput per data node. Only for EBS-backed instance types. */\n  storage?: OpenSearchStorage;\n  /** Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito. */\n  userPool?: string;\n  /** OpenSearch engine version. Pin this to avoid surprises when the default changes. */\n  version?: \"1.0\" | \"1.1\" | \"1.2\" | \"1.3\" | \"2.11\" | \"2.13\" | \"2.15\" | \"2.17\" | \"2.3\" | \"2.5\" | \"2.7\" | \"2.9\";\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { OpenSearchAccessibility, OpenSearchClusterConfig, OpenSearchLogConfiguration, OpenSearchStorage } from 'stacktape';\n\n// [!code focus-start]\ntype OpenSearchDomainProps = {\n  /** Network access mode: public internet (default), VPC-only, or VPC with security-group scoping. */\n  accessibility?: OpenSearchAccessibility;\n  /** Instance types, counts, and cluster topology (data nodes, master nodes, warm storage). */\n  clusterConfig?: OpenSearchClusterConfig;\n  /** Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs. */\n  logging?: OpenSearchLogConfiguration;\n  /** EBS volume size, IOPS, and throughput per data node. Only for EBS-backed instance types. */\n  storage?: OpenSearchStorage;\n  /** Name of a `user-auth-pool` for OpenSearch Dashboards. */\n  userPool?: string;\n  /** Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version. */\n  version?: \"1.0\" | \"1.1\" | \"1.2\" | \"1.3\" | \"2.11\" | \"2.13\" | \"2.15\" | \"2.17\" | \"2.3\" | \"2.5\" | \"2.7\" | \"2.9\";\n};\n// [!code focus-end]"
   },
   "OpenSearchLogConfiguration": {
     "definitionName": "OpenSearchLogConfiguration",
@@ -50108,7 +50078,7 @@
       {
         "name": "limit",
         "required": true,
-        "shortDescription": "<p> Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the <code>action</code>.</p>",
+        "shortDescription": "<p> Request limit per IP over five minutes, from 10 to 2,000,000,000.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -50164,7 +50134,7 @@
       {
         "name": "action",
         "required": false,
-        "shortDescription": "<p> What to do when the rate limit is exceeded.</p>",
+        "shortDescription": "<p> Action when the rate limit is exceeded. AWS WAF rejects <code>Allow</code> for rate-based rules.</p>",
         "longDescription": "<ul>\n<li><code>Block</code>: Return 403 (most common for rate limiting).</li>\n<li><code>Count</code>: Log only, don&#39;t block (useful for testing thresholds).</li>\n<li><code>Captcha</code>/<code>Challenge</code>: Verify the client is human.</li>\n</ul>",
         "defaultValue": "Block",
         "typeInfo": {
@@ -50194,7 +50164,7 @@
       {
         "name": "aggregateBasedOn",
         "required": false,
-        "shortDescription": "<p> <code>IP</code> = direct client IP, <code>FORWARDED_IP</code> = IP from a header (e.g., <code>X-Forwarded-For</code> behind a proxy).</p>",
+        "shortDescription": "<p> Set this explicitly. AWS WAF requires <code>IP</code> for the direct client address or <code>FORWARDED_IP</code> for the first address in a header.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -50288,7 +50258,7 @@
       "requiredCount": 3,
       "optionalCount": 5
     },
-    "typeDeclaration": "import type { ForwardedIPConfig } from 'stacktape';\n\n// [!code focus-start]\ntype RateBasedStatementProps = {\n  /** Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`. */\n  limit: number;\n  name: string;\n  /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */\n  priority: number;\n  /** What to do when the rate limit is exceeded. */\n  action?: \"Allow\" | \"Block\" | \"Captcha\" | \"Challenge\" | \"Count\";\n  /** `IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy). */\n  aggregateBasedOn?: \"FORWARDED_IP\" | \"IP\";\n  /** Disable CloudWatch metrics for this rule. */\n  disableMetrics?: boolean;\n  /** Header and fallback settings when using `FORWARDED_IP` aggregation. */\n  forwardedIPConfig?: ForwardedIPConfig;\n  /** Save samples of requests matching this rule for inspection in the WAF console. */\n  sampledRequestsEnabled?: boolean;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { ForwardedIPConfig } from 'stacktape';\n\n// [!code focus-start]\ntype RateBasedStatementProps = {\n  /** Request limit per IP over five minutes, from 10 to 2,000,000,000. */\n  limit: number;\n  name: string;\n  /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */\n  priority: number;\n  /** Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules. */\n  action?: \"Allow\" | \"Block\" | \"Captcha\" | \"Challenge\" | \"Count\";\n  /** Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header. */\n  aggregateBasedOn?: \"FORWARDED_IP\" | \"IP\";\n  /** Disable CloudWatch metrics for this rule. */\n  disableMetrics?: boolean;\n  /** Header and fallback settings when using `FORWARDED_IP` aggregation. */\n  forwardedIPConfig?: ForwardedIPConfig;\n  /** Save samples of requests matching this rule for inspection in the WAF console. */\n  sampledRequestsEnabled?: boolean;\n};\n// [!code focus-end]"
   },
   "RdsEngine": {
     "definitionName": "RdsEngine",
@@ -57674,7 +57644,7 @@
         "name": "batchSize",
         "required": false,
         "shortDescription": "<p> The maximum number of records to process in a single batch.</p>",
-        "longDescription": "<p>Maximum is 10,000.</p>",
+        "longDescription": "<p>The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set <code>maxBatchWindowSeconds</code> to at least 1.</p>",
         "defaultValue": "10",
         "typeInfo": {
           "kind": "primitive",
@@ -57699,7 +57669,7 @@
         "name": "maximumConcurrency",
         "required": false,
         "shortDescription": "<p> The most function instances this queue may run at the same time.</p>",
-        "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. Batch jobs ignore it.</p>",
+        "longDescription": "<p>Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a\ndatabase or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is\nreached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.\nJobs can keep running after those invocations finish.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -57711,7 +57681,7 @@
         "name": "reportBatchItemFailures",
         "required": false,
         "shortDescription": "<p> Lets the function report which records of a batch failed, so only those are retried.</p>",
-        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. Batch jobs ignore it.</p>",
+        "longDescription": "<p>Without it, a batch succeeds or fails as a whole. With it, the function returns\n<code>{ batchItemFailures: [{ itemIdentifier }] }</code> with the IDs of the messages it could not process, and only those\nreturn to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated\nas having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.\nA later job failure cannot return individual messages to the queue.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "primitive",
@@ -58703,9 +58673,9 @@
       {
         "name": "maxMessageSizeBytes",
         "required": false,
-        "shortDescription": "<p> Maximum message size in bytes. Range: 1,024 (1 KB) to 262,144 (256 KB).</p>",
-        "longDescription": "<p>Messages larger than this limit are rejected. For payloads over 256 KB, store the data in S3 and send the reference.</p>",
-        "defaultValue": "262144",
+        "shortDescription": "<p> Maximum message size in bytes, from 1,024 (1 KiB) to 1,048,576 (1 MiB).</p>",
+        "longDescription": "<p>Messages larger than this limit are rejected. For larger payloads, store the data in S3 and send the reference.</p>",
+        "defaultValue": "1048576",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -58817,7 +58787,7 @@
       "requiredCount": 0,
       "optionalCount": 13
     },
-    "typeDeclaration": "import type { SqsQueueAlarm, SqsQueueEventBusIntegration, SqsQueuePolicyStatement, SqsQueueRedrivePolicy } from 'stacktape';\n\n// [!code focus-start]\ntype SqsQueueProps = {\n  /** Additional alarms associated with this resource. */\n  alarms?: Array<SqsQueueAlarm>;\n  /** Automatically deduplicates messages based on their content (SHA-256 hash of the body). */\n  contentBasedDeduplication?: boolean;\n  /** Delay (in seconds) before new messages become visible to consumers. Range: 0–900. */\n  delayMessagesSecond?: number;\n  /** Disables globally configured alarms for this resource. */\n  disabledGlobalAlarms?: Array<string>;\n  /** A list of event sources that trigger message delivery to this queue. */\n  events?: Array<SqsQueueEventBusIntegration>;\n  /** Creates a FIFO queue that guarantees message order and exactly-once delivery. */\n  fifoEnabled?: boolean;\n  /** Enables high-throughput mode for FIFO queues (up to ~70,000 msg/s per queue). */\n  fifoHighThroughput?: boolean;\n  /** Seconds the queue waits for messages before returning an empty response. Range: 0–20. */\n  longPollingSeconds?: number;\n  /** Maximum message size in bytes. Range: 1,024 (1 KB) to 262,144 (256 KB). */\n  maxMessageSizeBytes?: number;\n  /** How long unprocessed messages stay in the queue before being deleted. Range: 60s to 1,209,600s (14 days). */\n  messageRetentionPeriodSeconds?: number;\n  /** Custom access-control statements added to the queue's resource policy. */\n  policyStatements?: Array<SqsQueuePolicyStatement>;\n  /** Moves messages that fail processing too many times to a dead-letter queue for inspection. */\n  redrivePolicy?: SqsQueueRedrivePolicy;\n  /** How long (seconds) a message is hidden from other consumers after being received. Range: 0–43,200 (12 hours). */\n  visibilityTimeoutSeconds?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { SqsQueueAlarm, SqsQueueEventBusIntegration, SqsQueuePolicyStatement, SqsQueueRedrivePolicy } from 'stacktape';\n\n// [!code focus-start]\ntype SqsQueueProps = {\n  /** Additional alarms associated with this resource. */\n  alarms?: Array<SqsQueueAlarm>;\n  /** Automatically deduplicates messages based on their content (SHA-256 hash of the body). */\n  contentBasedDeduplication?: boolean;\n  /** Delay (in seconds) before new messages become visible to consumers. Range: 0–900. */\n  delayMessagesSecond?: number;\n  /** Disables globally configured alarms for this resource. */\n  disabledGlobalAlarms?: Array<string>;\n  /** A list of event sources that trigger message delivery to this queue. */\n  events?: Array<SqsQueueEventBusIntegration>;\n  /** Creates a FIFO queue that guarantees message order and exactly-once delivery. */\n  fifoEnabled?: boolean;\n  /** Enables high-throughput mode for FIFO queues (up to ~70,000 msg/s per queue). */\n  fifoHighThroughput?: boolean;\n  /** Seconds the queue waits for messages before returning an empty response. Range: 0–20. */\n  longPollingSeconds?: number;\n  /** Maximum message size in bytes, from 1,024 (1 KiB) to 1,048,576 (1 MiB). */\n  maxMessageSizeBytes?: number;\n  /** How long unprocessed messages stay in the queue before being deleted. Range: 60s to 1,209,600s (14 days). */\n  messageRetentionPeriodSeconds?: number;\n  /** Custom access-control statements added to the queue's resource policy. */\n  policyStatements?: Array<SqsQueuePolicyStatement>;\n  /** Moves messages that fail processing too many times to a dead-letter queue for inspection. */\n  redrivePolicy?: SqsQueueRedrivePolicy;\n  /** How long (seconds) a message is hidden from other consumers after being received. Range: 0–43,200 (12 hours). */\n  visibilityTimeoutSeconds?: number;\n};\n// [!code focus-end]"
   },
   "SqsQueueReceivedMessagesCountTrigger": {
     "definitionName": "SqsQueueReceivedMessagesCountTrigger",
@@ -59159,31 +59129,21 @@
       {
         "name": "workingDirectory",
         "required": false,
-        "shortDescription": "<p> Working directory for the dev command, relative to project root.</p>",
+        "shortDescription": "<p> Stacktape runs the SSR dev command in <code>appDirectory</code> and ignores <code>dev.workingDirectory</code>.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
           "types": [
             "string"
           ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: packages/web\n      dev:\n        command: npm run dev\n        # [!code focus-start]\n        workingDirectory: packages/web\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: 'packages/web',\n    dev: {\n      command: 'npm run dev',\n      // [!code focus-start]\n      workingDirectory: 'packages/web'\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
-          }
-        ]
+        }
       }
     ],
     "stats": {
       "requiredCount": 0,
       "optionalCount": 2
     },
-    "typeDeclaration": "// [!code focus-start]\ntype SsrWebDevConfig = {\n  /** Override the default dev server command (e.g., `npm run dev`). */\n  command?: string;\n  /** Working directory for the dev command, relative to project root. */\n  workingDirectory?: string;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype SsrWebDevConfig = {\n  /** Override the default dev server command (e.g., `npm run dev`). */\n  command?: string;\n  /** Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`. */\n  workingDirectory?: string;\n};\n// [!code focus-end]"
   },
   "SsrWebPathCachingOverride": {
     "definitionName": "SsrWebPathCachingOverride",
@@ -63160,7 +63120,7 @@
   },
   "UpstashRedis": {
     "definitionName": "UpstashRedis",
-    "shortDescription": "<p> Serverless Redis by Upstash — pay-per-request with no idle costs.</p>",
+    "shortDescription": "<p> Serverless Redis by Upstash. On paid plans, stored data can incur charges even when the database is idle.</p>",
     "properties": [
       {
         "name": "overrides",
@@ -63829,8 +63789,8 @@
       {
         "name": "allowOnlyExternalIdentityProviders",
         "required": false,
-        "shortDescription": "<p> Force external identity providers</p>",
-        "longDescription": "<p>If <code>true</code>, users can&#39;t sign in with a username/password against the Cognito user directory at all.\nInstead, they must always use one of the configured external identity providers (Google, SAML, etc.).</p>\n<p>Internally this removes <code>COGNITO</code> from <code>SupportedIdentityProviders</code> on the user pool client.</p>",
+        "shortDescription": "<p> Show only external identity providers on the Cognito Hosted UI.</p>",
+        "longDescription": "<p>This removes <code>COGNITO</code> from the app client&#39;s <code>SupportedIdentityProviders</code>.\nLocal users can still sign in through the Cognito API using the enabled authentication flows.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "primitive",
@@ -64018,25 +63978,14 @@
       {
         "name": "enableHostedUi",
         "required": false,
-        "shortDescription": "<p> Enable the Cognito Hosted UI</p>",
-        "longDescription": "<p>Turns on Cognito&#39;s Hosted UI – a pre-built, hosted login and registration page – so you don&#39;t have to build your own auth screens.\nThis is useful when you want to get started quickly or keep authentication logic outside of your main app.</p>",
-        "defaultValue": "false",
+        "shortDescription": "<p> Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting.</p>",
+        "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
           "types": [
             "boolean"
           ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  userPool:\n    type: user-auth-pool\n    properties:\n      # [!code focus-start]\n      enableHostedUi: true\n      # [!code focus-end]\n      hostedUiDomainPrefix: my-company-auth\n      callbackURLs:\n        - https://app.example.com/callback\n      logoutURLs:\n        - https://app.example.com/logout\n      allowedOAuthFlows:\n        - code\n      allowedOAuthScopes:\n        - openid\n        - email"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { UserAuthPool, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const userPool = new UserAuthPool({\n    // [!code focus-start]\n    enableHostedUi: true,\n    // [!code focus-end]\n    hostedUiDomainPrefix: 'my-company-auth',\n    callbackURLs: ['https://app.example.com/callback'],\n    logoutURLs: ['https://app.example.com/logout'],\n    allowedOAuthFlows: ['code'],\n    allowedOAuthScopes: ['openid', 'email']\n  });\n  return { resources: { userPool } };\n});"
-          }
-        ]
+        }
       },
       {
         "name": "generateClientSecret",
@@ -64152,7 +64101,7 @@
         "name": "identityProviders",
         "required": false,
         "shortDescription": "<p> External identity providers</p>",
-        "longDescription": "<p>Allows users to sign in with third‑party identity providers like Google, Facebook, Login with Amazon, OIDC, SAML, or Sign in with Apple.\nEach entry configures one external provider (client ID/secret, attribute mapping, requested scopes, and advanced provider‑specific options).</p>\n<p>Under the hood Stacktape creates separate <code>AWS::Cognito::UserPoolIdentityProvider</code> resources and registers them\nin the user pool client&#39;s <code>SupportedIdentityProviders</code>.</p>",
+        "longDescription": "<p>Use Google, Facebook, Login with Amazon or OIDC. Synthesis fails for <code>SAML</code> and <code>SignInWithApple</code>.\nEach entry configures one external provider (client ID/secret, attribute mapping, requested scopes, and advanced provider‑specific options).</p>\n<p>Under the hood Stacktape creates separate <code>AWS::Cognito::UserPoolIdentityProvider</code> resources and registers them\nin the user pool client&#39;s <code>SupportedIdentityProviders</code>.</p>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
@@ -64388,7 +64337,7 @@
         "name": "useFirewall",
         "required": false,
         "shortDescription": "<p> Associate a WAF</p>",
-        "longDescription": "<p>Links the user pool to a <code>web-app-firewall</code> resource, so requests to the Hosted UI and token endpoints are inspected\nby AWS WAF rules you configure in Stacktape.</p>\n<p>Stacktape does this by creating a <code>WebACLAssociation</code> between the user pool and the referenced firewall.</p>",
+        "longDescription": "<p>Use a regional firewall and override the association’s <code>ResourceArn</code> with the pool ARN.\nStacktape supplies the pool ID, which AWS WAF rejects. See the\n<a href=\"https://docs.stacktape.com/resources/security/user-auth-pool/#firewall\">user pool example</a>.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -64410,7 +64359,7 @@
         "name": "userVerificationMessageConfig",
         "required": false,
         "shortDescription": "<p> Verification message text</p>",
-        "longDescription": "<p>Lets you customize the exact email and SMS texts that Cognito sends when asking users to verify their email / phone.\nFor example, you can change subjects, body text, or the message that contains the <code>{}</code> verification code.</p>",
+        "longDescription": "<p>Customize the email and SMS messages Cognito sends for verification. Stacktape requires\n<code>emailConfiguration.sesAddressArn</code> even if you customize only the SMS message.\nFor example, you can change subjects, body text, or the message that contains the <code>{}</code> verification code.</p>",
         "typeInfo": {
           "kind": "reference",
           "typeName": "UserVerificationMessageConfig"
@@ -64474,7 +64423,7 @@
       "requiredCount": 0,
       "optionalCount": 32
     },
-    "typeDeclaration": "import type { AttributeSchema, EmailConfiguration, IdentityProvider, InviteMessageConfig, MfaConfiguration, PasswordPolicy, UserPoolCustomDomainConfiguration, UserPoolHooks, UserVerificationMessageConfig } from 'stacktape';\n\n// [!code focus-start]\ntype UserAuthPoolProps = {\n  /** Access token lifetime */\n  accessTokenValiditySeconds?: number;\n  /** Allow email addresses as usernames */\n  allowEmailAsUserName?: boolean;\n  /** Restrict account creation to administrators */\n  allowOnlyAdminsToCreateAccount?: boolean;\n  /** Force external identity providers */\n  allowOnlyExternalIdentityProviders?: boolean;\n  /** Allow phone numbers as usernames */\n  allowPhoneNumberAsUserName?: boolean;\n  /** The sign-in flows the app client accepts */\n  allowedAuthFlows?: Array<\"ALLOW_ADMIN_USER_PASSWORD_AUTH\" | \"ALLOW_CUSTOM_AUTH\" | \"ALLOW_REFRESH_TOKEN_AUTH\" | \"ALLOW_USER_AUTH\" | \"ALLOW_USER_PASSWORD_AUTH\" | \"ALLOW_USER_SRP_AUTH\">;\n  /** OAuth flows */\n  allowedOAuthFlows?: Array<\"client_credentials\" | \"code\" | \"implicit\">;\n  /** OAuth scopes */\n  allowedOAuthScopes?: Array<string>;\n  /** OAuth callback URLs */\n  callbackURLs?: Array<string>;\n  /** Custom Domain */\n  customDomain?: UserPoolCustomDomainConfiguration;\n  /** Email delivery settings */\n  emailConfiguration?: EmailConfiguration;\n  /** Enable the Cognito Hosted UI */\n  enableHostedUi?: boolean;\n  /** Generate a client secret */\n  generateClientSecret?: boolean;\n  /** Lambda triggers for the user pool */\n  hooks?: UserPoolHooks;\n  /** Custom CSS for the Hosted UI */\n  hostedUiCSS?: string;\n  /** Hosted UI domain prefix */\n  hostedUiDomainPrefix?: string;\n  /** ID token lifetime */\n  idTokenValiditySeconds?: number;\n  /** External identity providers */\n  identityProviders?: Array<IdentityProvider>;\n  /** Invite message overrides */\n  inviteMessageConfig?: InviteMessageConfig;\n  /** OAuth logout URLs */\n  logoutURLs?: Array<string>;\n  /** Multi-factor authentication */\n  mfaConfiguration?: MfaConfiguration;\n  /** Password strength rules */\n  passwordPolicy?: PasswordPolicy;\n  /** The user attributes the app client may read */\n  readAttributes?: Array<string>;\n  /** Refresh token lifetime */\n  refreshTokenValidityDays?: number;\n  /** (Reserved) Require verified emails */\n  requireEmailVerification?: boolean;\n  /** (Reserved) Require verified phone numbers */\n  requirePhoneNumberVerification?: boolean;\n  /** Custom attributes schema */\n  schema?: Array<AttributeSchema>;\n  /** Expire unused admin-created accounts */\n  unusedAccountValidityDays?: number;\n  /** Associate a WAF */\n  useFirewall?: string;\n  /** Verification message text */\n  userVerificationMessageConfig?: UserVerificationMessageConfig;\n  /** Verification strategy */\n  userVerificationType?: \"email-code\" | \"email-link\" | \"none\" | \"sms\";\n  /** The user attributes the app client may change */\n  writeAttributes?: Array<string>;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { AttributeSchema, EmailConfiguration, IdentityProvider, InviteMessageConfig, MfaConfiguration, PasswordPolicy, UserPoolCustomDomainConfiguration, UserPoolHooks, UserVerificationMessageConfig } from 'stacktape';\n\n// [!code focus-start]\ntype UserAuthPoolProps = {\n  /** Access token lifetime */\n  accessTokenValiditySeconds?: number;\n  /** Allow email addresses as usernames */\n  allowEmailAsUserName?: boolean;\n  /** Restrict account creation to administrators */\n  allowOnlyAdminsToCreateAccount?: boolean;\n  /** Show only external identity providers on the Cognito Hosted UI. */\n  allowOnlyExternalIdentityProviders?: boolean;\n  /** Allow phone numbers as usernames */\n  allowPhoneNumberAsUserName?: boolean;\n  /** The sign-in flows the app client accepts */\n  allowedAuthFlows?: Array<\"ALLOW_ADMIN_USER_PASSWORD_AUTH\" | \"ALLOW_CUSTOM_AUTH\" | \"ALLOW_REFRESH_TOKEN_AUTH\" | \"ALLOW_USER_AUTH\" | \"ALLOW_USER_PASSWORD_AUTH\" | \"ALLOW_USER_SRP_AUTH\">;\n  /** OAuth flows */\n  allowedOAuthFlows?: Array<\"client_credentials\" | \"code\" | \"implicit\">;\n  /** OAuth scopes */\n  allowedOAuthScopes?: Array<string>;\n  /** OAuth callback URLs */\n  callbackURLs?: Array<string>;\n  /** Custom Domain */\n  customDomain?: UserPoolCustomDomainConfiguration;\n  /** Email delivery settings */\n  emailConfiguration?: EmailConfiguration;\n  /** Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting. */\n  enableHostedUi?: boolean;\n  /** Generate a client secret */\n  generateClientSecret?: boolean;\n  /** Lambda triggers for the user pool */\n  hooks?: UserPoolHooks;\n  /** Custom CSS for the Hosted UI */\n  hostedUiCSS?: string;\n  /** Hosted UI domain prefix */\n  hostedUiDomainPrefix?: string;\n  /** ID token lifetime */\n  idTokenValiditySeconds?: number;\n  /** External identity providers */\n  identityProviders?: Array<IdentityProvider>;\n  /** Invite message overrides */\n  inviteMessageConfig?: InviteMessageConfig;\n  /** OAuth logout URLs */\n  logoutURLs?: Array<string>;\n  /** Multi-factor authentication */\n  mfaConfiguration?: MfaConfiguration;\n  /** Password strength rules */\n  passwordPolicy?: PasswordPolicy;\n  /** The user attributes the app client may read */\n  readAttributes?: Array<string>;\n  /** Refresh token lifetime */\n  refreshTokenValidityDays?: number;\n  /** (Reserved) Require verified emails */\n  requireEmailVerification?: boolean;\n  /** (Reserved) Require verified phone numbers */\n  requirePhoneNumberVerification?: boolean;\n  /** Custom attributes schema */\n  schema?: Array<AttributeSchema>;\n  /** Expire unused admin-created accounts */\n  unusedAccountValidityDays?: number;\n  /** Associate a WAF */\n  useFirewall?: string;\n  /** Verification message text */\n  userVerificationMessageConfig?: UserVerificationMessageConfig;\n  /** Verification strategy */\n  userVerificationType?: \"email-code\" | \"email-link\" | \"none\" | \"sms\";\n  /** The user attributes the app client may change */\n  writeAttributes?: Array<string>;\n};\n// [!code focus-end]"
   },
   "UserPoolCustomDomainConfiguration": {
     "definitionName": "UserPoolCustomDomainConfiguration",
@@ -65563,7 +65512,7 @@
       {
         "name": "scope",
         "required": true,
-        "shortDescription": "<p> <code>cdn</code> for CloudFront-attached resources, <code>regional</code> for ALBs, User Pools, or direct API Gateways.</p>",
+        "shortDescription": "<p> Use <code>cdn</code> for CloudFront and <code>regional</code> for ALBs or user pools. A scope mismatch can fail during deployment.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -65635,22 +65584,12 @@
       {
         "name": "customResponseBodies",
         "required": false,
-        "shortDescription": "<p> Custom response bodies for <code>Block</code> actions. Map of key → content type + body.</p>",
+        "shortDescription": "<p> Stacktape ignores custom response bodies when creating or updating the web ACL.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
           "typeName": "CustomResponseBodies"
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  apiFirewall:\n    type: web-app-firewall\n    properties:\n      scope: regional\n      defaultAction: Block\n      # [!code focus-start]\n      customResponseBodies:\n        accessDenied:\n          contentType: application/json\n          content: '{\"error\":\"Access denied by web application firewall\"}'\n      # [!code focus-end]\n      rules:\n        - type: managed-rule-group\n          properties:\n            name: AWSManagedRulesCommonRuleSet\n            vendorName: AWS\n            priority: 0\n  apiService:\n    type: web-service\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/index.ts\n      resources:\n        cpu: 0.25\n        memory: 512\n      loadBalancing:\n        type: application-load-balancer\n      useFirewall: apiFirewall"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { WebAppFirewall, WebService, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiFirewall = new WebAppFirewall({\n    scope: 'regional',\n    defaultAction: 'Block',\n    // [!code focus-start]\n    customResponseBodies: {\n      accessDenied: {\n        contentType: 'application/json',\n        content: '{\"error\":\"Access denied by web application firewall\"}'\n      }\n    },\n    // [!code focus-end]\n    rules: [\n      {\n        type: 'managed-rule-group',\n        properties: {\n          name: 'AWSManagedRulesCommonRuleSet',\n          vendorName: 'AWS',\n          priority: 0\n        }\n      }\n    ]\n  });\n\n  const apiService = new WebService({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/index.ts' }\n    },\n    resources: { cpu: 0.25, memory: 512 },\n    loadBalancing: { type: 'application-load-balancer' },\n    useFirewall: 'apiFirewall'\n  });\n\n  return { resources: { apiFirewall, apiService } };\n});"
-          }
-        ]
+        }
       },
       {
         "name": "defaultAction",
@@ -65901,7 +65840,7 @@
                   {
                     "name": "overrideAction",
                     "required": false,
-                    "shortDescription": "<p> <code>None</code> = apply normally, <code>Count</code> = log matches without blocking (dry-run mode).</p>",
+                    "shortDescription": "<p> Set this explicitly for a custom rule group. Use <code>None</code> to apply the rules or <code>Count</code> to count matches without blocking.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "primitive",
@@ -66013,7 +65952,7 @@
                   {
                     "name": "limit",
                     "required": true,
-                    "shortDescription": "<p> Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the <code>action</code>.</p>",
+                    "shortDescription": "<p> Request limit per IP over five minutes, from 10 to 2,000,000,000.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "primitive",
@@ -66035,7 +65974,7 @@
                   {
                     "name": "aggregateBasedOn",
                     "required": false,
-                    "shortDescription": "<p> <code>IP</code> = direct client IP, <code>FORWARDED_IP</code> = IP from a header (e.g., <code>X-Forwarded-For</code> behind a proxy).</p>",
+                    "shortDescription": "<p> Set this explicitly. AWS WAF requires <code>IP</code> for the direct client address or <code>FORWARDED_IP</code> for the first address in a header.</p>",
                     "longDescription": "",
                     "typeInfo": {
                       "kind": "primitive",
@@ -66081,7 +66020,7 @@
                   {
                     "name": "action",
                     "required": false,
-                    "shortDescription": "<p> What to do when the rate limit is exceeded.</p>",
+                    "shortDescription": "<p> Action when the rate limit is exceeded. AWS WAF rejects <code>Allow</code> for rate-based rules.</p>",
                     "longDescription": "<ul>\n<li><code>Block</code>: Return 403 (most common for rate limiting).</li>\n<li><code>Count</code>: Log only, don&#39;t block (useful for testing thresholds).</li>\n<li><code>Captcha</code>/<code>Challenge</code>: Verify the client is human.</li>\n</ul>",
                     "defaultValue": "Block",
                     "typeInfo": {
@@ -66209,7 +66148,7 @@
         "required": false,
         "shortDescription": "<p> Save samples of matched requests for inspection in the AWS WAF console.</p>",
         "longDescription": "",
-        "defaultValue": "false",
+        "defaultValue": "true",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -66230,7 +66169,7 @@
       {
         "name": "tokenDomains",
         "required": false,
-        "shortDescription": "<p> Domains accepted in WAF tokens. Enables token sharing across multiple protected websites.</p>",
+        "shortDescription": "<p> Stacktape ignores token domains when creating or updating the web ACL.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "array",
@@ -66240,24 +66179,14 @@
               "string"
             ]
           }
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  edgeFirewall:\n    type: web-app-firewall\n    properties:\n      scope: cdn\n      # [!code focus-start]\n      tokenDomains:\n        - app.example.com\n        - admin.example.com\n      # [!code focus-end]\n      rules:\n        - type: managed-rule-group\n          properties:\n            name: AWSManagedRulesCommonRuleSet\n            vendorName: AWS\n            priority: 0\n  web:\n    type: nextjs-web\n    properties:\n      appDirectory: ./\n      useFirewall: edgeFirewall"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { WebAppFirewall, NextjsWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const edgeFirewall = new WebAppFirewall({\n    scope: 'cdn',\n    // [!code focus-start]\n    tokenDomains: ['app.example.com', 'admin.example.com'],\n    // [!code focus-end]\n    rules: [\n      {\n        type: 'managed-rule-group',\n        properties: {\n          name: 'AWSManagedRulesCommonRuleSet',\n          vendorName: 'AWS',\n          priority: 0\n        }\n      }\n    ]\n  });\n\n  const web = new NextjsWeb({\n    appDirectory: './',\n    useFirewall: 'edgeFirewall'\n  });\n\n  return { resources: { edgeFirewall, web } };\n});"
-          }
-        ]
+        }
       }
     ],
     "stats": {
       "requiredCount": 1,
       "optionalCount": 8
     },
-    "typeDeclaration": "import type { CustomResponseBodies, CustomRuleGroup, ManagedRuleGroup, RateBasedStatement } from 'stacktape';\n\n// [!code focus-start]\ntype WebAppFirewallProps = {\n  /** `cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways. */\n  scope: \"cdn\" | \"regional\";\n  /** Seconds a solved CAPTCHA stays valid before requiring re-verification. */\n  captchaImmunityTime?: number;\n  /** Seconds a solved challenge stays valid before requiring re-verification. */\n  challengeImmunityTime?: number;\n  /** Custom response bodies for `Block` actions. Map of key → content type + body. */\n  customResponseBodies?: CustomResponseBodies;\n  /** What happens when no rule matches a request. */\n  defaultAction?: \"Allow\" | \"Block\";\n  /** Disable CloudWatch metrics for the firewall. */\n  disableMetrics?: boolean;\n  /** Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-based rules. */\n  rules?: Array<WebAppFirewallRules>;\n  /** Save samples of matched requests for inspection in the AWS WAF console. */\n  sampledRequestsEnabled?: boolean;\n  /** Domains accepted in WAF tokens. Enables token sharing across multiple protected websites. */\n  tokenDomains?: Array<string>;\n};\n\n/** Union choices used by the properties above. */\ntype WebAppFirewallRules =\n  | ManagedRuleGroup\n  | CustomRuleGroup\n  | RateBasedStatement;\n// [!code focus-end]"
+    "typeDeclaration": "import type { CustomResponseBodies, CustomRuleGroup, ManagedRuleGroup, RateBasedStatement } from 'stacktape';\n\n// [!code focus-start]\ntype WebAppFirewallProps = {\n  /** Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment. */\n  scope: \"cdn\" | \"regional\";\n  /** Seconds a solved CAPTCHA stays valid before requiring re-verification. */\n  captchaImmunityTime?: number;\n  /** Seconds a solved challenge stays valid before requiring re-verification. */\n  challengeImmunityTime?: number;\n  /** Stacktape ignores custom response bodies when creating or updating the web ACL. */\n  customResponseBodies?: CustomResponseBodies;\n  /** What happens when no rule matches a request. */\n  defaultAction?: \"Allow\" | \"Block\";\n  /** Disable CloudWatch metrics for the firewall. */\n  disableMetrics?: boolean;\n  /** Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-based rules. */\n  rules?: Array<WebAppFirewallRules>;\n  /** Save samples of matched requests for inspection in the AWS WAF console. */\n  sampledRequestsEnabled?: boolean;\n  /** Stacktape ignores token domains when creating or updating the web ACL. */\n  tokenDomains?: Array<string>;\n};\n\n/** Union choices used by the properties above. */\ntype WebAppFirewallRules =\n  | ManagedRuleGroup\n  | CustomRuleGroup\n  | RateBasedStatement;\n// [!code focus-end]"
   },
   "WebService": {
     "definitionName": "WebService",

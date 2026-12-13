@@ -1,26 +1,26 @@
 # AgentCore Gateway
 
-A Stacktape AgentCore Gateway is a managed MCP tool gateway on AWS Bedrock AgentCore. It defines Lambda-backed tools behind a single endpoint, each referencing a Lambda function using either `function` (Stacktape resource name) or `lambdaArn` (full ARN). An [AgentCore runtime](/resources/ai/agentcore-runtime) can reference the gateway via its `useGateway` property. Every gateway chooses its authentication: a JWT authorizer, or explicitly none.
+AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore::Gateway`) on AWS Bedrock AgentCore. Each tool maps an input/output JSON schema to a [Lambda function](/resources/compute/lambda-function) (via `function` or `lambdaArn`), and Stacktape automatically grants the gateway's execution role `lambda:InvokeFunction` on each backing function. Attach the gateway to an [AgentCore runtime](/resources/ai/agentcore-runtime) with `useGateway`; Stacktape injects `STP_AGENTCORE_GATEWAY_URL` automatically.
+
+Every gateway must set `authorizer` explicitly: either JWT (`{ type: 'jwt', properties: ... }`) or unauthenticated (`{ type: 'none' }`).
 
 ## When to use
 
-Use an AgentCore Gateway when your AI agent needs to call external tools — database lookups, API calls, internal business logic — through a centralized, schema-defined interface. The gateway acts as a tool registry: each tool declares its input/output schema and maps to a [Lambda function](/resources/compute/lambda-function) that handles the execution.
+Use AgentCore Gateway when agents need a centralized, schema-defined MCP endpoint for calling tools:
 
-Common scenarios:
-
-- **Multi-tool agents** that need a single, discoverable endpoint for all their tools instead of hard-coding Lambda ARNs.
-- **Secure tool access** where you need JWT-based authorization so only authenticated agents or users can invoke tools.
-- **Team-maintained toolkits** where tools are defined centrally and shared across multiple agent runtimes.
+- **Multi-tool agents:** expose several Lambda-backed tools through one discoverable MCP endpoint instead of wiring each function separately.
+- **JWT-authenticated tool access:** enforce OIDC token checks before any tool Lambda is invoked.
+- **Shared team toolkits:** maintain one gateway and attach it to multiple agent runtimes.
 
 ## When NOT to use
 
-- **Direct Lambda invocation** — If your agent only calls one or two Lambda functions and doesn't need schema-based tool discovery, invoke them directly from your runtime code using the standard Stacktape [resource access model](/configuration/connecting-resources). The gateway adds a layer of indirection that's only worth it when you have multiple tools or need the MCP discovery protocol.
-- **Non-Lambda backends** — Gateway tools must be backed by Lambda functions. If your tool logic runs in a container service or external API, you'll need a Lambda wrapper or a different approach.
-- **General-purpose API gateway** — For HTTP APIs serving web or mobile clients, use an [HTTP API Gateway](/resources/networking/http-api-gateway) or [Application Load Balancer](/resources/networking/application-load-balancer) instead.
+- **One or two direct Lambda calls:** invoke the functions directly from your runtime with [`connectTo`](/configuration/connecting-resources) if you don't need MCP discovery or centralized auth.
+- **Non-Lambda backends:** gateway tools must target Lambda functions. Wrap container services or external APIs in a Lambda if you want to expose them through a gateway.
+- **General HTTP APIs:** use an [HTTP API Gateway](/resources/networking/http-api-gateway) or [Application Load Balancer](/resources/networking/application-load-balancer) for web or mobile clients.
 
 ## Basic example
 
-This example creates a gateway with one tool that looks up customer orders. The tool is backed by a Lambda function defined in the same stack.
+This example lets anyone who can reach the gateway call the order lookup function. Use test data or configure [JWT authorization](#jwt-authorization) before connecting it to real orders.
 
 
 Example (TypeScript):
@@ -73,13 +73,13 @@ export default defineConfig(() => {
 ```
 
 
-The `function` property references the Lambda function by its Stacktape resource name (the key used in the `resources` object).
+`function` references the Lambda by its key in `resources`, and Stacktape grants the gateway `lambda:InvokeFunction` on it automatically.
 
 ## Examples
 
 ### Multi-tool gateway with JWT authorization
 
-A realistic e-commerce agent gateway with two tools — order management and inventory checks — protected by a JWT authorizer. Each tool references a separate Lambda function.
+An e-commerce gateway with two Lambda-backed tools protected by a JWT authorizer:
 
 
 Example (TypeScript):
@@ -179,11 +179,11 @@ export default defineConfig(() => {
 ```
 
 
-A single tool can expose multiple operations via its `toolSchema` — for example, the `orders` tool above exposes both `getOrder` and `cancelOrder`, both backed by the same Lambda function.
+One tool entry can declare multiple operations in `toolSchema` (`getOrder` and `cancelOrder` above both route to `orderFn`).
 
 ### Full stack: gateway with AgentCore runtime
 
-A complete customer support agent setup with a gateway, backing Lambda functions, and an AgentCore runtime that references the gateway. `AgentCoreRuntimeProps` exposes a `useGateway?: string` property that accepts a gateway resource name. The gateway exposes `url` as a referenceable parameter — use `$ResourceParam('supportGateway', 'url')` in an `environment` entry to pass the endpoint to your runtime code.
+A customer support setup with two tool Lambdas, a gateway, and an [AgentCore runtime](/resources/ai/agentcore-runtime) attached via `useGateway`. Setting `useGateway: 'supportGateway'` automatically injects `STP_AGENTCORE_GATEWAY_URL`; this example also passes `GATEWAY_URL` explicitly via `$ResourceParam('supportGateway', 'url')`:
 
 
 Example (TypeScript):
@@ -278,37 +278,33 @@ export default defineConfig(() => {
 ```
 
 
-Inside the runtime container, read the `GATEWAY_URL` environment variable configured above to get the gateway endpoint. The `$ResourceParam('supportGateway', 'url')` directive resolves to the gateway's URL at deploy time.
-
 ## Tools
 
-Each tool in the gateway maps to a Lambda function and declares one or more operations via `toolSchema`. Each `AgentCoreGatewayTool` defines a `name`, optional `description`, a Lambda reference through `function` or `lambdaArn`, and a required `toolSchema` array describing available operations. A tool can reference a Lambda by Stacktape resource name with `function`, or by ARN with `lambdaArn`. The source exposes both as optional fields — use one clear target per tool.
+Each entry in `tools` creates an `AWS::BedrockAgentCore::GatewayTarget` pointing to a Lambda function, with one or more operations declared in `toolSchema`.
 
 ### Referencing Lambda functions
 
-There are two ways to point a tool at its backing Lambda — provide exactly one per tool:
+Provide either `function` or `lambdaArn` per tool:
 
-- **`function`** — Reference a Lambda function defined in the same Stacktape stack by its resource name (the key in the `resources` object).
-- **`lambdaArn`** — Provide the full ARN of any Lambda function. Use this for Lambda functions in other stacks or AWS accounts.
+- **`function`:** the key of a [Lambda function](/resources/compute/lambda-function) in the same Stacktape stack.
+- **`lambdaArn`:** the full ARN of an existing Lambda function in another stack or AWS account. (If it's in another AWS account, that Lambda's resource-based policy must also allow invocation from this gateway's role.)
 
 ### Tool schema
 
-Every tool has a `toolSchema` array. Each entry describes an operation:
+Each entry in `toolSchema` describes one operation:
 
 | Property | Required | Description |
 |---|---|---|
-| `name` | Yes | Operation name (e.g. `lookupOrder`, `createTicket`) |
-| `description` | No | Human-readable description of what the operation does |
-| `inputSchema` | Yes | JSON Schema object describing the expected input |
-| `outputSchema` | No | JSON Schema object describing the response shape |
+| `name` | Yes | Operation name (for example `lookupOrder`, `createTicket`) |
+| `description` | No | Description shown to the agent (defaults to `name` if omitted) |
+| `inputSchema` | Yes | JSON Schema object for the expected input |
+| `outputSchema` | No | JSON Schema object for the response shape |
 
-Stacktape types `inputSchema` and `outputSchema` as `any`, so the config layer does not constrain the schema object. Validate the final schema shape against AWS Bedrock AgentCore requirements. In practice, keeping schemas simple (`type`, `properties`, `required`, `items`, `description`) ensures broad compatibility.
+When compiling `inputSchema` and `outputSchema` into CloudFormation, Stacktape passes through only five JSON Schema keys: `type`, `properties`, `required`, `items`, and `description`. Any other JSON Schema keywords (such as `enum` or `minimum`) are stripped during synthesis.
 
 ## JWT authorization
 
-The gateway accepts a JWT authorizer configuration with an OIDC discovery URL and optional audience, client, and scope allow-lists. OIDC discovery URLs are the expected shape — verify provider-specific compatibility with AWS Bedrock AgentCore.
-
-The `authorizer` property is required, because a gateway exposes every tool it lists. Use `type: 'jwt'` to accept only callers with a valid token. Use `type: 'none'` only for a gateway whose tools are safe for anyone who can reach its endpoint; the other examples on this page use it to stay short.
+`authorizer` is required on every gateway because a gateway exposes all of its configured tools to callers. Use `type: 'jwt'` for authenticated access, or `type: 'none'` only when every tool on the gateway is safe for unauthenticated callers.
 
 
 Example (TypeScript):
@@ -338,15 +334,11 @@ export default defineConfig(() => {
 ```
 
 
-Under `properties`, the `discoveryUrl` is required — it must point to the `.well-known/openid-configuration` endpoint of your identity provider. `allowedAudience`, `allowedClients`, and `allowedScopes` configure optional allow-lists for the JWT authorizer.
-
-
-> **Tip:** If you're using a [Stacktape user auth pool](/resources/security/user-auth-pool) (Amazon Cognito), construct the discovery URL from your User Pool ID: `https://cognito-idp.{region}.amazonaws.com/{userPoolId}/.well-known/openid-configuration`.
-
+`discoveryUrl` must point to your identity provider's `.well-known/openid-configuration` document. For a [Stacktape user auth pool](/resources/security/user-auth-pool) (Amazon Cognito), use `https://cognito-idp.{region}.amazonaws.com/{userPoolId}/.well-known/openid-configuration`. `allowedAudience`, `allowedClients`, and `allowedScopes` are optional allow-lists.
 
 ## Connecting to an AgentCore runtime
 
-The gateway is designed to be consumed by an [AgentCore runtime](/resources/ai/agentcore-runtime). `AgentCoreRuntimeProps` exposes a `useGateway?: string` property that accepts the gateway's resource name. The gateway exposes `url` as a referenceable parameter — use `$ResourceParam('toolGateway', 'url')` in an `environment` entry to pass the endpoint to your runtime container.
+Set `useGateway` on an [AgentCore runtime](/resources/ai/agentcore-runtime) to the gateway's resource key. Stacktape injects `STP_AGENTCORE_GATEWAY_URL` into the runtime container automatically. Your agent code uses that URL to call the gateway, regardless of the runtime's own `protocol`. You can also bind a custom environment variable name with `$ResourceParam('toolGateway', 'url')`:
 
 
 Example (TypeScript):
@@ -381,21 +373,17 @@ export default defineConfig(() => {
 ```
 
 
-Inside the runtime container, read the `GATEWAY_URL` environment variable configured above to get the gateway endpoint. The `$ResourceParam('toolGateway', 'url')` directive resolves to the gateway's URL at deploy time.
-
 ## MCP protocol configuration
 
-AgentCore Gateway exposes MCP-related configuration through three optional properties. Unlike [AgentCore runtime](/resources/ai/agentcore-runtime), the gateway does not expose a configurable `protocol` property.
+AgentCore Gateway always uses `ProtocolType: 'MCP'` and exposes three optional MCP settings:
 
-- **`instructions`** — Natural-language instructions describing the gateway's purpose and how agents should use its tools. Useful when you want to guide agent behavior — for example, telling the agent to prefer one tool over another for certain query types.
-- **`supportedVersions`** — List of MCP protocol version strings the gateway accepts.
-- **`searchType`** — Controls how the gateway matches tool search queries from agents.
-
-Most deployments can leave these unset. The `instructions` property is the most commonly used of the three — it provides context to the agent at discovery time without modifying tool schemas.
+- **`instructions`:** guidance shown to agents at tool discovery time (for example, when to prefer one tool over another).
+- **`supportedVersions`:** list of MCP protocol version strings the gateway accepts.
+- **`searchType`:** set to `'SEMANTIC'` to enable semantic tool search.
 
 ## Debugging
 
-Set `exceptionLevel` to `'DEBUG'` to get detailed error information in gateway responses. This is useful during development. Consider disabling it for production stages if the additional error detail could expose internal implementation details.
+Set `exceptionLevel: 'DEBUG'` to return detailed error messages in gateway responses during development. Omit it in production to avoid leaking internal error details.
 
 
 Example (TypeScript):
@@ -419,7 +407,7 @@ export default defineConfig(() => {
 
 ## Overrides
 
-Like all Stacktape resources, the AgentCore Gateway supports [CloudFormation overrides](/configuration/overrides-and-escape-hatches) for advanced customization. Use [`stacktape status`](/cli/info-stack) to inspect stack details before writing overrides.
+Use [overrides](/configuration/overrides-and-escape-hatches) to modify properties on the generated `AWS::BedrockAgentCore::Gateway`, its `GatewayTarget` resources, or its IAM role. Run [`stacktape synth`](/cli/synth) to inspect generated logical IDs.
 
 ## API Reference
 
@@ -442,7 +430,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-The following parameters are available via the [`$ResourceParam` directive](/configuration/directives). For example, to reference the gateway URL in an environment variable: `$ResourceParam('toolGateway', 'url')`.
+Available via [`$ResourceParam()`](/configuration/directives):
 
 | Parameter | Usage |
 |---|---|
@@ -454,24 +442,24 @@ The following parameters are available via the [`$ResourceParam` directive](/con
 
 ### How does the gateway relate to the AgentCore runtime?
 
-The gateway defines tools; the [AgentCore runtime](/resources/ai/agentcore-runtime) references it. `AgentCoreRuntimeProps` exposes `useGateway?: string`, which accepts a gateway resource name — for example, `useGateway: 'myGateway'`. The gateway URL is available via `$ResourceParam('myGateway', 'url')` — pass it as an environment variable so your runtime code can reach the gateway endpoint.
+The gateway defines the MCP tools and their backing Lambdas; the [AgentCore runtime](/resources/ai/agentcore-runtime) calls them. Setting `useGateway: 'myGateway'` on the runtime automatically injects `STP_AGENTCORE_GATEWAY_URL` into the runtime container. You can also reference `$ResourceParam('myGateway', 'url')` in any environment variable.
 
 ### Which identity providers work with the JWT authorizer?
 
-Set `authorizer.properties.discoveryUrl` to any provider that exposes a `.well-known/openid-configuration` endpoint, and optionally restrict accepted tokens by audience, client, and scope. OIDC discovery URLs are the expected shape — verify provider-specific compatibility with AWS Bedrock AgentCore.
+Any OIDC provider exposing a `.well-known/openid-configuration` discovery URL supported by AWS Bedrock AgentCore (such as Amazon Cognito or Auth0). You can further restrict tokens by `allowedAudience`, `allowedClients`, and `allowedScopes`.
 
 ### Can a single tool expose multiple operations?
 
-Yes. Each tool's `toolSchema` is an array of operation definitions, so a single tool maps one Lambda function to several operations. For example, an `orders` tool can expose both `getOrder` and `cancelOrder` from the same backing function — see the multi-tool example above.
+Yes. Each tool's `toolSchema` is an array of operation definitions, so one Lambda function can handle multiple operations (like `getOrder` and `cancelOrder` in the multi-tool example above).
 
 ### How do I reference a Lambda function in another stack or AWS account?
 
-Use the `lambdaArn` property instead of `function`. Provide the full ARN of the Lambda function (e.g., `arn:aws:lambda:us-east-1:123456789012:function:my-tool-handler`). If the Lambda is in a different AWS account, ensure its resource-based policy allows cross-account invocation.
+Use `lambdaArn` instead of `function` with the full Lambda ARN. Stacktape adds `lambda:InvokeFunction` to the gateway's role; for a cross-account Lambda, make sure the Lambda's resource-based policy also allows invocation from that role.
 
 ### When should I use a gateway versus direct Lambda invocation?
 
-Use a gateway when you have multiple tools, need schema-based tool discovery (the MCP protocol), or want a centralized authorization layer in front of your tools. For simpler setups with one or two Lambda functions, invoke them directly from your [AgentCore runtime](/resources/ai/agentcore-runtime) code using the standard resource access model — the gateway's indirection adds complexity that isn't justified for small tool sets.
+Use a gateway when you have several tools, want MCP schema-based tool discovery, or need centralized JWT authorization. If your agent only calls one or two Lambdas in the same stack, connect directly with `connectTo` instead.
 
 ### How much does an AgentCore Gateway cost?
 
-The gateway is a managed AWS Bedrock AgentCore resource. Check the AWS Bedrock AgentCore pricing page for current rates, as pricing may vary by region and usage tier. You will also pay standard Lambda invocation and compute costs for each backing function that tools invoke.
+See [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for gateway rates in your region. AWS also charges for each backing Lambda's invocations and execution time.

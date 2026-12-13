@@ -1,100 +1,76 @@
 # Cost Dashboards
 
-The Stacktape Console provides two cost views: a high-level overview with KPI cards and charts on the organization dashboard, and a detailed per-stack cost breakdown on the dedicated Costs per stack page. Both views use AWS cost report data, which is generated daily.
+Open **Projects** in the Stacktape Console to see this month's AWS spend. For a breakdown by account, project, and stage, open **Costs → AWS spend**. The Console uses daily AWS cost reports and groups charges by UTC calendar month.
 
+AWS bills your account directly. Stacktape bills its [subscription fee](/stacktape-console/billing-and-subscription) separately.
 
-> **Info:** AWS bills infrastructure costs directly to your AWS account. Stacktape's subscription fee is separate and does not appear in these dashboards. See [Billing and subscription](/stacktape-console/billing-and-subscription) for subscription details.
-
-
-This page covers **viewing** your AWS costs. For setting up spend alerts, see [Budgets](/managing-costs/budgets). For understanding which individual resources cost the most, see [Per-resource breakdown](/managing-costs/per-resource-breakdown). For reducing costs, see [Optimization tips](/managing-costs/optimization-tips).
+For spend alerts, see [Budgets](/managing-costs/budgets) and [Spend protection](/managing-costs/spend-protection). For resource-level charges inside a stage, see [Per-resource breakdown](/managing-costs/per-resource-breakdown). For lowering your bill, see [Optimization tips](/managing-costs/optimization-tips).
 
 ## Organization overview
 
-The organization overview dashboard includes cost-related KPI cards and charts alongside deployment and operational metrics. Cost data on the overview always reflects the **current calendar month** — the time range selector (7d, 14d, 30d, 90d, 6m, 1y) controls deployment statistics only, not cost views. The cost widgets give you a quick read on total spend, spend distribution, and budget status without navigating to the dedicated costs page.
+The amount above the project list links to **AWS spend**. Hover over the amount to see last month's total and any spend outside projects, when available. A new organization may see no amount until AWS reports spend.
 
-
-> Screenshot: Organization overview dashboard showing the AWS Costs KPI card with current-month total, month-over-month trend percentage, and a sparkline of recent monthly spend Caption: The AWS Costs KPI on the organization overview shows current-month spend with a trend indicator.
-
-
-### AWS Costs KPI
-
-The AWS Costs KPI card displays your total spend for the current month with a month-over-month trend indicator. The trend compares current spend against the previous month's total and displays one of these labels:
-
-| Trend label | Meaning |
-|---|---|
-| `+X%` or `-X%` | Percentage increase or decrease vs the previous month |
-| `Flat` | 0.1% change or less in either direction |
-| `New spend` | Spend this month with a previous-month total of zero |
-| `No spend` | Zero spend in both the current and previous month |
-
-A sparkline below the card shows a recent monthly cost trend, giving you a quick visual of whether spend is rising or falling. The subtitle reads "This month" and includes the trend label for context.
-
-### AWS Costs by Project
-
-A horizontal bar chart titled "AWS Costs by Project" displays up to 10 items sorted by current-month spend. If more than 10 items have costs, the remainder is grouped under "Other." Hover over any bar to see the exact amount and name. This chart helps you identify which applications drive the largest share of your bill at a glance.
-
-### AWS Costs by Resource
-
-A separate horizontal bar chart titled "AWS Costs by Resource" breaks down current-month spend by AWS resource type. This view is useful for identifying which resource types drive your bill, independent of which project uses them. If a particular resource type suddenly spikes, you know where to start investigating — even before checking which project is responsible.
+The project list shows this month's cost per project. If you have access to only some projects, the total covers those projects. Otherwise, charges outside projects can make the total higher than the sum of the rows.
 
 ### Budgets
 
-The **Budgets** row on the overview shows how many [budgets](/managing-costs/budgets) you have. When budgets are over their limit or forecast to go over it this month, the row turns red and counts those budgets instead. Snoozed budgets are not counted as over. Click the row to open the Budgets page.
+When a budget goes over its limit or is forecast to do so, a warning on **Projects** links to the budget. If several need attention, the link opens **Budgets**. Snoozed budgets don't trigger this warning.
 
 ## Costs per stack
 
-The dedicated Costs per stack page provides a month-by-month table of AWS spend attributed to each deployed stack. You select an active connected AWS account and a month, and the table shows every stack with its project name, stage, region, and total attributed cost for that period.
-
-
-> Screenshot: Costs per stack page showing a table with columns for project name, stage, region, and month-to-date costs, with AWS account and month filters at the top Caption: The Costs per stack page shows attributed AWS spend by project, stage, and region.
-
+Open **Costs → AWS spend** in the sidebar. This entry requires `org:view-billing`. To find a charge, expand the project and click a stage to open its [per-resource breakdown](/managing-costs/per-resource-breakdown). A project with only one stage shows that stage directly.
 
 ### Filters
 
-Two filters at the top of the page control the displayed data:
+- **Month** covers the current UTC month and the 23 months before it.
+- **AWS account** defaults to **All AWS accounts** when you can access several active [connected accounts](/stacktape-console/connecting-your-aws-account). Select one to isolate its charges.
+- **Project** narrows the totals, chart, and table to one project.
 
-- **AWS account** — select from your active [connected AWS accounts](/stacktape-console/connecting-your-aws-account). Switch between accounts to compare spend across different AWS environments.
-- **Time range** — select a month. The selector includes each month so far in the current year plus all 12 months of the previous year — between 13 and 24 selectable months depending on when in the year you view it.
+### Summary panel
+
+The summary shows the selected month's spend and, when available, the previous month's total. For the month in progress, the Console estimates the month-end total from spending so far. The percentage comparison uses that estimate. For a finished month, it uses actual spend.
+
+With more than one month of data, the chart shows up to 12 recent months, or six on narrow screens. Click a bar to open that month. If an account hasn't reported yet, the summary names it and leaves it out of the total.
+
+When the summary shows **managed AWS spend**, that's the amount used to calculate the Flexible plan fee or check the Free plan limit. It excludes charges outside projects and costs AWS can't tie to a resource. AWS credits reduce the bill but don't reduce managed spend. See [Billing and subscription](/stacktape-console/billing-and-subscription).
 
 ### Cost table
 
-The table shows one row per stack with the following columns:
+The table starts with the most expensive projects or stages. When stages span multiple accounts or regions, the account or region appears under the stage name.
 
 | Column | Description |
 |---|---|
-| Project name | The Stacktape project the stack belongs to |
-| Stage | The stage name (e.g., `production`, `staging`) |
-| Region | The AWS region the stack is deployed in |
-| Month-to-date costs | Total attributed spend for the selected month |
+| **Largest AWS charge** | The largest individual AWS resource charge in the row. Hover for the CloudFormation logical ID. |
+| **Share** | The row's percentage of spend before AWS credits. |
+| **Previous month** | The prior month's total when available. **All of** means you're comparing a full month with a partial one. |
+| **Selected month** | Spend for the selected month. **So far** means the month is still in progress. |
 
-The table sorts by cost descending by default and paginates at 10 rows per page. Clicking a row opens a per-resource cost breakdown for that stage — see [Per-resource breakdown](/managing-costs/per-resource-breakdown) for a walkthrough of that view and [Optimization tips](/managing-costs/optimization-tips) for guidance on acting on the findings.
+A stage that had costs last month but none reported this month, such as a deleted preview stage, appears as **Not reported**.
 
-
-> **Warning:** Cost reports are generated daily and may not be available immediately after a new deployment.
-
+In the full account view, expand **Outside projects** to see charges AWS didn't attribute to a Stacktape stage. **AWS credits** appear as a separate deduction when present.
 
 ## FAQ
 
 ### How often is cost data updated?
 
-Cost reports are generated daily and may not be available immediately after a new deployment. Reloading the page fetches the latest available report data.
+AWS generates cost reports daily, so a newly deployed stage takes about a day to appear. **AWS spend** shows when the report was last updated and warns if the current month's report is more than three days old.
 
 ### Does Stacktape add any markup to AWS costs?
 
-No. AWS infrastructure costs are billed directly to your AWS account, and the dashboards show those charges as-is. Stacktape's subscription fee is separate and does not appear in these dashboards. See [Billing and subscription](/stacktape-console/billing-and-subscription) for subscription details.
+No. AWS bills your AWS account directly. You can check the separate Stacktape fee on the [Billing page](/stacktape-console/billing-and-subscription).
 
 ### How is this different from the AWS Billing console?
 
-The AWS Billing console shows account-wide cost data. The Stacktape Console attributes costs to your specific projects, stages, and regions, so you can see per-stack spend directly without slicing through raw billing data.
+Stacktape groups AWS charges by the project, stage, and resource names you use in your config. The **Outside projects** row accounts for charges that don't belong to a stage.
 
 ### Can I set up alerts when costs exceed a threshold?
 
-Yes. A budget sets a monthly limit for one connected AWS account and alerts your channels when actual or forecasted spend crosses percentages of it. See [Budgets](/managing-costs/budgets) for setup details.
+Yes. Create a [budget](/managing-costs/budgets) for an AWS account or one deployed stage. To detect spikes on individual resources, use [spend protection](/managing-costs/spend-protection).
 
 ### How far back can I view cost history?
 
-The time range selector on the Costs per stack page includes each month so far in the current year plus all 12 months of the previous year. This gives you between 13 and 24 selectable months depending on when in the year you view it.
+The **Month** selector covers the last 24 UTC months: the current month and the 23 months before it.
 
 ### Can I compare costs across multiple AWS accounts?
 
-Yes. If you have multiple active [connected AWS accounts](/stacktape-console/connecting-your-aws-account), use the AWS account dropdown on the Costs per stack page to switch between them. Each account's cost data is displayed independently — select a different account to compare spend across environments.
+Yes. On **AWS spend**, switch between individual accounts or choose **All AWS accounts**. If the accounts report in different currencies, the Console lists the charges separately and can't show a combined total.

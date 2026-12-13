@@ -1,25 +1,23 @@
 # Alarms as Triggers
 
-A Stacktape `cloudwatch-alarm` event binds a [Lambda function](/resources/compute/lambda-function) to an alarm defined in the `alarms` section of your configuration. When the alarm transitions to `ALARM` state, the function is invoked. The `AlarmIntegrationProps` type configures only `alarmName` — no payload schema, batching, or retry options are exposed. Use alarm triggers to run custom remediation, incident escalation, or notification logic — going beyond the built-in Slack, Teams, email, Discord, and webhook [notification targets](/observability/alert-channels) that alarms support.
+A `cloudwatch-alarm` event triggers a [Lambda function](/resources/compute/lambda-function) or [durable workflow](/resources/compute/durable-workflow) whenever a Stacktape alarm enters the `ALARM` state. Use it when you need to run custom remediation, escalation, or notification code instead of sending a standard alert through [`notificationChannels`](/observability/alert-channels).
 
 ## When to use
 
-Alarm triggers are the right choice when you need to **execute code** in response to an operational threshold being crossed. [Notification targets](/observability/alert-channels) tell humans what happened; alarm triggers let you respond programmatically.
+Use an alarm trigger when crossing an operational threshold should run code rather than only notify a person:
 
-Concrete scenarios where alarm triggers add value:
-
-- **Automated remediation** — clear a cache, rotate credentials, or adjust configuration when CPU or error rates spike.
-- **Custom notification routing** — page an on-call system, file a Jira ticket, or post structured data to an internal API through channels Stacktape doesn't natively support.
-- **Correlation and aggregation** — combine alarm data with other signals (logs, metrics, external APIs) before deciding how to respond.
-- **Multi-step workflows** — kick off a [state machine](/resources/orchestration/state-machine) or chain of recovery actions from a single alarm event.
+- **Automated remediation:** clear a cache, rotate credentials, or adjust state when CPU or error rates spike.
+- **Custom escalation:** page an external on-call tool, open a Jira ticket, or call an internal API not covered by built-in channels.
+- **Signal correlation:** query logs, metrics, or external APIs before deciding whether to page someone.
+- **Multi-step recovery:** start a [state machine](/resources/orchestration/state-machine) or recovery sequence from one alarm.
 
 ## When NOT to use
 
-If you only need a human to see the alert, skip the Lambda function entirely. Use the built-in `notificationChannels` on the alarm itself — Stacktape supports [Slack, email, Discord, MS Teams, and webhooks](/observability/alert-channels) with no code required. Only add an alarm trigger when the response demands custom logic that a notification message cannot deliver. For most teams, notification targets cover the majority of alerting needs.
+If you only need a person to see the alert, configure `notificationChannels` on the alarm itself. Stacktape supports inline `slack`, `ms-teams`, `discord`, `email`, and `webhook` channels (delivered from your AWS account), plus `slack-app` and `console-channel` (delivered through the Stacktape Console) with no Lambda function required. See [Alert channels](/observability/alert-channels).
 
 ## Configuration
 
-Add a `cloudwatch-alarm` entry to your Lambda function's `events` array. A `cloudwatch-alarm` event binds the function to an alarm named by `alarmName` — the name of an alarm defined in the `alarms` section.
+In this example, `api.alarms.0` refers to the first alarm on `api`. When the error rate exceeds 5% and the alarm enters `ALARM`, Stacktape's EventBridge rule invokes `alarmHandler`.
 
 
 Example (TypeScript):
@@ -27,6 +25,13 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
 export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+    alarms: [
+      { trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } } }
+    ]
+  });
+
   const alarmHandler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/alarm-handler.ts'
@@ -35,14 +40,14 @@ export default defineConfig(() => {
       {
         type: 'cloudwatch-alarm',
         properties: {
-          alarmName: 'api-error-rate'
+          alarmName: 'api.alarms.0'
         }
       }
     ]
   });
 
   return {
-    resources: { alarmHandler }
+    resources: { api, alarmHandler }
   };
 });
 ```
@@ -50,13 +55,21 @@ export default defineConfig(() => {
 
 ### Alarm naming
 
-Set `alarmName` to the name of an alarm defined in the [`alarms` section](/observability/alarms). In the example above, `api-error-rate` corresponds to an alarm with `name: 'api-error-rate'` in that section.
+`alarmName` uses dot notation to reference an alarm attached to a resource in the same stack:
 
-For full details on defining alarms — including trigger types, evaluation windows, comparison operators, and notification targets — see [Alarms](/observability/alarms).
+- **Inline resource alarm:** `<resourceName>.alarms.<index>` (zero-based index in that resource's `alarms` array, such as `api.alarms.0`).
+- **Organization-wide Console alarm:** `<resourceName>.alarms.<globalAlarmName>`.
+- **Built-in durable workflow alarm:** `<workflowName>.alarms.built-in.<triggerType>` for `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs`. If you define the same trigger on the workflow, it replaces the built-in alarm. Use the inline alarm's index instead.
+
+For a web service, include the child resource in the path, for example `api.httpApiGateway.alarms.0` or `api.loadBalancer.alarms.0`. For Convex, use `database` or `loadBalancer` and count only alarms forwarded to that child.
+
+In `stacktape dev`, alarms are not deployed to the dev stack, so `cloudwatch-alarm` triggers are skipped automatically.
+
+For defining alarms, thresholds, evaluation windows, and notification channels, see [Alarms](/observability/alarms).
 
 ## Handling alarm events
 
-Underneath, the `cloudwatch-alarm` integration creates an EventBridge rule that matches AWS CloudWatch Alarm State Change events for the referenced alarm. The `AlarmIntegrationProps` type configures only `alarmName` and does not define a Stacktape-specific payload schema — the event your handler receives is the standard AWS CloudWatch Alarm State Change event delivered by EventBridge.
+Stacktape creates an EventBridge rule matching `CloudWatch Alarm State Change` events (`state.value: 'ALARM'`) for that alarm's ARN. Your handler receives the standard AWS EventBridge alarm state-change payload:
 
 ```typescript
 export const handler = async (event: any) => {
@@ -70,32 +83,29 @@ export const handler = async (event: any) => {
 };
 ```
 
-The field paths above (`detail.alarmName`, `detail.state.value`, `detail.state.reason`) follow the standard AWS CloudWatch Alarm State Change event structure. Consult the [AWS documentation](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html) for the full schema. Use defensive access (e.g., optional chaining) so your handler tolerates any future payload changes.
-
-
-> **Tip:** As a general Lambda best practice, design your handler to be idempotent if it has side effects. Avoid producing duplicate side effects (e.g., duplicate notifications or duplicate database inserts) in case the handler is invoked more than once for the same alarm state change.
-
+`detail.alarmName`, `detail.state.value`, and `detail.state.reason` follow the standard AWS CloudWatch Alarm State Change schema (see the [AWS documentation](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-eventbridge.html)). Make your handler idempotent if it has side effects, since EventBridge delivers events at least once.
 
 ## Supported alarm types
 
-The alarm referenced by `alarmName` can use any of the built-in alarm trigger types defined in the [`alarms` section](/observability/alarms). The table below lists all available types, grouped by resource.
+`alarmName` can reference any Stacktape alarm trigger type defined on a resource in the stack (including [web services](/resources/compute/web-service) and [Convex](/resources/compute/convex), which forward alarms to their underlying load balancer, API gateway, or database):
 
 | Resource | Alarm trigger types |
 |----------|-------------------|
 | [Lambda function](/resources/compute/lambda-function) | `lambda-error-rate`, `lambda-duration` |
+| [Durable workflow](/resources/compute/durable-workflow) | `durable-workflow-failed-runs`, `durable-workflow-timed-out-runs`, `lambda-error-rate`, `lambda-duration` |
 | [Relational database](/resources/databases/relational-database) | `database-read-latency`, `database-write-latency`, `database-cpu-utilization`, `database-free-storage`, `database-free-memory`, `database-connection-count` |
 | [HTTP API Gateway](/resources/networking/http-api-gateway) | `http-api-gateway-error-rate`, `http-api-gateway-latency` |
 | [Application Load Balancer](/resources/networking/application-load-balancer) | `application-load-balancer-error-rate`, `application-load-balancer-unhealthy-targets`, `application-load-balancer-custom` |
 | [SQS queue](/resources/messaging/sqs-queue) | `sqs-queue-received-messages-count`, `sqs-queue-not-empty` |
 
-Most trigger types compare a CloudWatch metric against a configured threshold. The exception is `sqs-queue-not-empty`, which is condition-based: it fires when visible, in-flight, received, or sent message counts indicate the queue is not empty. You can fine-tune sensitivity using the `evaluation` property on the alarm definition — controlling the evaluation period, the number of periods to consider, and how many must breach the threshold before the alarm fires. For configuration details, see [Alarms](/observability/alarms).
+`sqs-queue-not-empty` checks the sum of visible, in-flight, received, and sent message counts. The durable workflow run alarms count failed or timed-out runs. The handler runs when the alarm enters `ALARM`, so several failures can produce a single invocation. See [Alarms](/observability/alarms) for evaluation periods and options.
 
 ## Limitations
 
-- **Lambda function event only.** The `cloudwatch-alarm` event type is available as a [Lambda function](/resources/compute/lambda-function) event integration.
-- **`alarmName` is the only property.** `AlarmIntegrationProps` exposes only `alarmName` — a string naming an alarm defined in the `alarms` section.
-- **No payload customization.** The `input`, `inputPath`, and `inputTransformer` properties available on other integration types (such as `schedule` and `event-bus`) are not available on `AlarmIntegrationProps`.
-- **No batching or retry configuration.** Unlike stream and queue integrations (`sqs`, `kinesis-stream`, `dynamo-db-stream`), alarm triggers do not expose `batchSize`, `maxBatchWindowSeconds`, or retry properties in `AlarmIntegrationProps`.
+- **Supported targets:** `cloudwatch-alarm` events are supported on [Lambda functions](/resources/compute/lambda-function) and [durable workflows](/resources/compute/durable-workflow).
+- **`alarmName` only:** `AlarmIntegrationProps` exposes only `alarmName` (no `input`, `inputPath`, `inputTransformer`, batching, or retry properties).
+- **Same stack only:** `alarmName` must resolve to an alarm in the same stack. It does not accept external alarm ARNs.
+- **Fires on `ALARM` state only:** the generated EventBridge rule matches transitions to `ALARM` (not `OK` or `INSUFFICIENT_DATA`).
 
 
 ### Definition: `AlarmIntegrationProps`
@@ -111,20 +121,20 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### Can I trigger multiple Lambda functions from the same alarm?
 
-`AlarmIntegrationProps` exposes only `alarmName`, so for reliable fan-out — for example, one handler for remediation and another for custom notifications — publish alarm state changes to an [EventBridge event bus](/resources/messaging/event-bus) and subscribe each consumer with an [event bus trigger](/resources/triggers/event-bus-events). That gives each function its own independent subscription to the same alarm event.
+Yes. Add a `cloudwatch-alarm` event with the same `alarmName` to each Lambda function. Stacktape creates an independent EventBridge rule and invoke permission for each function.
 
 ### How is an alarm trigger different from notification targets?
 
-[Notification targets](/observability/alert-channels) send alarm notifications to Slack, MS Teams, email, Discord, or webhooks — no Lambda function required. An alarm trigger invokes a Lambda function when the alarm fires, giving you complete programmatic control: API calls, database writes, conditional logic, multi-step workflows. Use notification targets for human alerting; use alarm triggers when the response requires code.
+[`notificationChannels`](/observability/alert-channels) deliver alerts to Slack, MS Teams, Discord, email, webhooks, or Console channels with no code. An alarm trigger invokes your Lambda function when the alarm enters `ALARM` state so you can run custom remediation, API calls, or workflows.
 
 ### Can I customize the event payload sent to my function?
 
-Not currently. The `input`, `inputPath`, and `inputTransformer` options are not available on `cloudwatch-alarm` triggers. Your function receives the alarm event as delivered by AWS. If you need a transformed or filtered payload, parse and reshape it inside your handler code.
+No. `AlarmIntegrationProps` does not expose `input`, `inputPath`, or `inputTransformer`. Your handler receives the AWS EventBridge alarm state-change payload and can reshape it in code.
 
 ### What happens if my Lambda function fails when triggered by an alarm?
 
-`AlarmIntegrationProps` exposes no retry configuration, unlike stream and queue integrations — so design your handler to be idempotent when it has side effects (use upserts instead of inserts, or check-before-send for notifications). To investigate failures, view function invocation logs with [`stacktape logs`](/cli/logs).
+EventBridge retries failed deliveries. Once Lambda accepts the event, [Lambda handles retries](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html) if the handler throws. `AlarmIntegrationProps` has no retry or dead-letter settings. Inspect invocation errors with [`stacktape logs`](/cli/logs).
 
 ### Can I reference alarms from a different Stacktape stack or AWS account?
 
-No. `alarmName` must name an alarm defined in the same configuration's `alarms` section — `AlarmIntegrationProps` exposes no ARN, external-account, or external-stack field. To react to alarms from another stack or account, route them through an [EventBridge event bus](/resources/messaging/event-bus) and consume them with an [event bus trigger](/resources/triggers/event-bus-events).
+No. `alarmName` must match an alarm in the same stack. For another stack in the same account and region, use an [event bus trigger](/resources/triggers/event-bus-events) on the default bus. Match `source: ['aws.cloudwatch']`, `'detail-type': ['CloudWatch Alarm State Change']`, the alarm ARN in `resources`, and `detail: { state: { value: ['ALARM'] } }`. For another account, first forward the events to a bus your stack can read.

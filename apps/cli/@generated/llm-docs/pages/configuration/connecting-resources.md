@@ -1,14 +1,14 @@
 # Connecting Resources
 
-The `connectTo` property wires resources together inside a Stacktape stack. Adding a resource name to a workload's `connectTo` list automatically grants IAM permissions, injects `STP_*` environment variables with connection details, and — for databases and Redis caches — opens security group access. One line replaces manual IAM policies, networking rules, and environment configuration.
+Add a target to a workload's `connectTo` list to give it access. Depending on the target, Stacktape adds IAM permissions, injects connection details as `STP_*` environment variables, or opens network access.
 
 ## When to use
 
-Use `connectTo` whenever one resource needs to interact with another at runtime. A [Lambda function](/resources/compute/lambda-function) querying a database, a [web service](/resources/compute/web-service) publishing to a queue, a [deployment script](/resources/advanced/deployment-scripts) running migrations — all are `connectTo` use cases. It is the default mechanism for resource-to-resource access and should be your first choice over manual IAM and environment configuration.
+Use `connectTo` whenever one resource needs to call or read another at runtime: a [Lambda function](/resources/compute/lambda-function) querying a database, a [web service](/resources/compute/web-service) publishing to an SQS queue, or a [script](/configuration/hooks-and-scripts) running maintenance against a deployed bucket.
 
 ## When NOT to use
 
-Skip `connectTo` when you need permissions narrower than the defaults it grants. For example, `connectTo` gives a workload broad read/write/delete access to a [bucket](/resources/storage/s3-bucket) — if you only need read access, use `iamRoleStatements` with specific actions and set environment variables manually via [`$ResourceParam()`](/configuration/directives). You cannot selectively reduce the permissions `connectTo` grants for a given target; it is all-or-nothing per resource.
+Skip `connectTo` when you need narrower permissions than its defaults. For example, `connectTo` grants read, write, list, and delete access to a [bucket](/resources/storage/s3-bucket). If a workload only needs `s3:GetObject`, leave the bucket out of `connectTo`, grant `s3:GetObject` with `iamRoleStatements`, and pass the bucket name via [`$ResourceParam()`](/configuration/directives). `connectTo` permissions are all-or-nothing per target.
 
 ## Basic example
 
@@ -51,11 +51,11 @@ export default defineConfig(() => {
 ```
 
 
-The `connectTo: ['myDatabase', 'uploads']` line gives the Lambda function access to both the database and the bucket. Stacktape injects connection details as `STP_MY_DATABASE_*` and `STP_UPLOADS_*` environment variables, grants IAM permissions for the bucket, and opens security group access to the database.
+`connectTo: [myDatabase, uploads]` injects `STP_MY_DATABASE_*` and `STP_UPLOADS_*` environment variables and grants S3 IAM permissions for `uploads`. For a VPC-only database, also set `joinDefaultVpc: true` on the function.
 
 ## Complete Lambda and DynamoDB API example
 
-This minimal TypeScript config wires a Hono-style Lambda API to a DynamoDB table. The `connectTo: ['usersTable']` line grants the function DynamoDB read/write access and injects `STP_USERS_TABLE_NAME`, which your handler can use as the table name for AWS SDK calls.
+Here `connectTo: [usersTable]` grants DynamoDB read/write access and injects `STP_USERS_TABLE_NAME` for AWS SDK calls:
 
 
 Example (TypeScript):
@@ -111,13 +111,11 @@ export default defineConfig(() => {
 
 ## What connectTo does
 
-When you add a resource name to `connectTo`, Stacktape performs up to three actions depending on the target resource type:
+Depending on the target resource type, `connectTo` performs up to three actions:
 
-1. **Grants IAM permissions** — the consuming resource's execution role gets a policy allowing it to interact with the target (e.g., read/write objects for buckets, send/receive messages for queues). Network-bound resources like relational databases and Redis caches don't use IAM for data-plane access.
-
-2. **Opens security group access** — for [relational databases](/resources/databases/relational-database) and [Redis caches](/resources/databases/redis), Stacktape creates security group rules allowing the consuming resource to reach the target on the correct port. See the [Lambda function](/resources/compute/lambda-function) and [relational database](/resources/databases/relational-database) pages for VPC placement details.
-
-3. **Injects environment variables** — Stacktape injects connection parameters as `STP_[RESOURCE_NAME]_[PARAM]` environment variables into the consuming resource. The exact set of injected variables depends on the target resource type, documented in the tables below.
+1. **Grants IAM permissions:** Adds policy statements to the consumer's execution role for AWS API targets (S3, DynamoDB, SQS, SNS, Lambda, Durable Workflows, AgentCore, Kafka, and others).
+2. **Opens security group access:** For [relational databases](/resources/databases/relational-database), [Redis caches](/resources/databases/redis), and [OpenSearch domains](/resources/databases/opensearch) with `accessibilityMode: scoping-workloads-in-vpc`, Stacktape admits the connecting workload's security group. [Kafka clusters](/resources/messaging/kafka-cluster) also use `connectTo` for network access.
+3. **Injects environment variables:** Injects every referenceable parameter the target exposes as `STP_[RESOURCE_NAME]_[PARAM]` (except on [Edge Lambda functions](/resources/compute/edge-function), because AWS Lambda@Edge does not support environment variables). On workloads, explicit entries in `environment` override an injected variable of the same name. Scripts apply `connectTo` values last if the names collide.
 
 ## Environment variable naming
 
@@ -127,11 +125,11 @@ Stacktape converts the resource name and parameter name to `UPPER_SNAKE_CASE` wi
 STP_[RESOURCE_NAME]_[PARAMETER_NAME]
 ```
 
-A resource named `myDatabase` with parameter `connectionString` becomes `STP_MY_DATABASE_CONNECTION_STRING`. A resource named `uploads` with parameter `name` becomes `STP_UPLOADS_NAME`. CamelCase names are split at word boundaries: `jobQueue` → `JOB_QUEUE`, `usersTable` → `USERS_TABLE`.
+`myDatabase` + `connectionString` becomes `STP_MY_DATABASE_CONNECTION_STRING`. `uploads` + `name` becomes `STP_UPLOADS_NAME`. CamelCase splits at word boundaries (`jobQueue` → `JOB_QUEUE`, `usersTable` → `USERS_TABLE`).
 
 ## Injected variables
 
-The tables below document the environment variables injected by `connectTo` for each supported target resource type. Each table assumes an illustrative resource name shown in the heading — your actual variable names follow the `STP_[RESOURCE_NAME]_[PARAM]` pattern based on the name you give the resource in your config. Additional parameters beyond what is listed here may be accessible via [`$ResourceParam()`](/configuration/directives).
+`connectTo` injects every referenceable parameter the target resource exposes for your configuration. The tables below list the most common variables for each target type (using illustrative resource names). See [Referenceable parameters](/configuration/referenceable-parameters) for the full list per resource type.
 
 ### Relational database
 
@@ -140,14 +138,14 @@ Assuming a resource named `myDatabase`:
 | Parameter | Example env var | Description |
 |---|---|---|
 | `connectionString` | `STP_MY_DATABASE_CONNECTION_STRING` | Full connection string |
+| `jdbcConnectionString` | `STP_MY_DATABASE_JDBC_CONNECTION_STRING` | JDBC connection string |
 | `host` | `STP_MY_DATABASE_HOST` | Database hostname |
 | `port` | `STP_MY_DATABASE_PORT` | Database port |
+| `dbName` | `STP_MY_DATABASE_DB_NAME` | Database name (when configured) |
 | `readerConnectionString` | `STP_MY_DATABASE_READER_CONNECTION_STRING` | Reader endpoint connection string (Aurora only) |
 | `readerHost` | `STP_MY_DATABASE_READER_HOST` | Reader endpoint hostname (Aurora only) |
 
-
-> **Tip:** Use [`$Secret()`](/configuration/secrets) for the database password in your config to keep credentials out of source control. Additional database parameters like `dbName` and `masterUserName` are available via [`$ResourceParam()`](/configuration/directives).
-
+Use [`$Secret()`](/configuration/secrets) for `masterUserPassword` so database credentials stay out of Git. Aurora clusters expose `hosts`, `readerPort`, and `readerJdbcConnectionString`. RDS instances with read replicas expose `readReplicaHosts`, `readReplicaConnectionStrings`, and `readReplicaJdbcConnectionStrings`.
 
 ### Aurora DSQL
 
@@ -218,9 +216,7 @@ Assuming a resource named `uploads`:
 | `name` | `STP_UPLOADS_NAME` | Bucket name |
 | `arn` | `STP_UPLOADS_ARN` | Bucket ARN |
 
-
-> **Tip:** Additional bucket parameters are available via [`$ResourceParam()`](/configuration/directives). See the [referenceable parameters](/configuration/referenceable-parameters) page for the full list.
-
+A bucket with a CDN exposes `cdnDomain` and, when there are no custom domains, `cdnUrl`. See [referenceable parameters](/configuration/referenceable-parameters).
 
 ### Hosting bucket
 
@@ -292,7 +288,7 @@ Assuming a resource named `events`:
 |---|---|---|
 | `arn` | `STP_EVENTS_ARN` | Event bus ARN |
 
-The `archiveArn` parameter is also available via [`$ResourceParam()`](/configuration/directives) — see the [referenceable parameters](/configuration/referenceable-parameters) page for all event bus parameters.
+The `archiveArn` parameter is also exposed when archiving is configured; see [referenceable parameters](/configuration/referenceable-parameters).
 
 ### User auth pool
 
@@ -354,7 +350,7 @@ Assuming a resource named `redis`:
 
 ### Private service
 
-Assuming a resource named `backend`:
+A script that lists `backend` in `connectTo` receives the variable below. For a deployed workload, use `$ResourceParam('backend', 'address')` in `environment` instead. The CLI rejects `private-service` as a workload `connectTo` target. The address is `host:port` and the caller still needs network access.
 
 | Parameter | Example env var | Description |
 |---|---|---|
@@ -404,26 +400,22 @@ See [Kafka cluster](/resources/messaging/kafka-cluster).
 
 ### Additional connectTo targets
 
-The tables above cover resource types with documented `connectTo` environment variables. Beyond those, `connectTo` also accepts **IAM-permission-only targets** — resource types where `connectTo` adds the required IAM permissions to the consuming workload's execution role but does not have a documented set of injected environment variables. These include:
+`connectTo` also supports these IAM-scoped targets, injecting every referenceable parameter the target exposes:
 
-- [Multi-container workloads](/resources/compute/multi-container-workload)
-- [State machines](/resources/orchestration/state-machine)
-- [OpenSearch domains](/resources/databases/opensearch)
-- [Kinesis streams](/resources/messaging/kinesis-stream)
+| Target | Injected parameters |
+|---|---|
+| [Email sender](/resources/messaging/email-sender) | `identity`, `identityArn`, `region`, `configurationSetName` (when set), `feedbackTopicArn` (only when Stacktape manages the identity) |
+| [AppSync API](/resources/networking/appsync-api) | `apiId`, `arn`, `url`, `realtimeUrl`, `customDomainUrl` (with a custom domain), `apiKey` (when API-key auth is enabled) |
+| [OpenSearch domain](/resources/databases/opensearch) | `domainEndpoint`, `arn` |
+| [Kinesis stream](/resources/messaging/kinesis-stream) | `arn`, `name` |
+| [State machine](/resources/orchestration/state-machine) | `arn`, `name` |
+| [Multi-container workload](/resources/compute/multi-container-workload) | IAM access only (no top-level parameters) |
 
-For these targets, use [`$ResourceParam()`](/configuration/directives) to pass specific parameters as environment variables manually.
-
-In the type definitions, `connectTo` targets fall into three categories: **role-affecting** targets (including AWS API resources and AgentCore resources) that modify the consuming workload's IAM role, **security-group-affecting** targets (relational databases and Redis caches) that open network access, and **environment-only** targets such as EFS that expose identifiers without guessing additional configuration.
+A single target can grant several kinds of access. Kafka grants IAM permissions and opens network access. EFS and Upstash Redis only inject connection details.
 
 ### Script-only variables
 
-[Scripts](/configuration/hooks-and-scripts) have their own documented `connectTo` environment-variable set that differs from workload `connectTo`. In addition to the variables shared with workloads, script `connectTo` documents these script-specific parameters. Notably, a [web service](/resources/compute/web-service) target injects `STP_[RESOURCE_NAME]_URL` only for scripts — workload `connectTo` does not inject a URL for web services.
-
-| Resource type | Script-only parameters |
-|---|---|
-| [Relational database](/resources/databases/relational-database) | `JDBC_CONNECTION_STRING`. Aurora also adds `READER_JDBC_CONNECTION_STRING` |
-| [Web service](/resources/compute/web-service) | `URL` |
-| Upstash Kafka topic | `TOPIC_NAME`, `TOPIC_ID`, `USERNAME`, `PASSWORD`, `TCP_ENDPOINT`, `REST_URL` |
+[Scripts](/configuration/hooks-and-scripts) read connection details from the deployed stack without changing the script's IAM permissions. For example, a script can list a [web service](/resources/compute/web-service) in `connectTo`. It receives `STP_[RESOURCE_NAME]_URL` for an application load balancer or HTTP API, and `STP_[RESOURCE_NAME]_DOMAIN` for a network load balancer. A deployed workload can't target `web-service` with `connectTo`.
 
 ## Using injected variables in code
 
@@ -465,13 +457,11 @@ export const handler = async () => {
 };
 ```
 
-
-> **Tip:** IAM permissions from `connectTo` are applied to the resource's execution role automatically. AWS SDK calls work without explicit credentials — the SDK uses the role's temporary credentials from the environment.
-
+AWS SDK clients automatically use the execution role's temporary credentials from the environment, so no access keys are needed.
 
 ## Permissions granted
 
-Stacktape generates IAM policies at deploy time based on the target resource type. The access categories below reflect the documented behavior for each target:
+Stacktape generates IAM policies at deploy time based on the target resource type:
 
 | Target resource | Access granted |
 |---|---|
@@ -485,7 +475,7 @@ Stacktape generates IAM policies at deploy time based on the target resource typ
 | [Batch job](/resources/compute/batch-job) | Submit, list, and terminate jobs |
 | [Durable workflow](/resources/compute/durable-workflow) | Start runs, read, stop and resume them, and answer their callbacks |
 | [User auth pool](/resources/security/user-auth-pool) | Full Cognito User Pool control |
-| [MongoDB Atlas cluster](/resources/databases/mongodb-atlas) | Temporary credential-less access |
+| [MongoDB Atlas cluster](/resources/databases/mongodb-atlas) | An Atlas database user tied to the workload's IAM role, with `readWriteAnyDatabase` scoped to the connected clusters |
 | [Relational database](/resources/databases/relational-database) | Network access (security group rules, not IAM) |
 | [Aurora DSQL](/resources/databases/dsql) | Connect as the built-in `admin` role on the target cluster (`dsql:DbConnectAdmin`) |
 | [Redis cache](/resources/databases/redis) | Network access (security group rules, not IAM) |
@@ -496,19 +486,14 @@ Stacktape generates IAM policies at deploy time based on the target resource typ
 | [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter) | Use code-interpreter sessions |
 | [EFS filesystem](/resources/storage/efs-filesystem) | No access change from `connectTo`; use an explicit volume mount for IAM and network wiring |
 | [Email sender](/resources/messaging/email-sender) | `ses:SendEmail` and `ses:SendRawEmail`, scoped to the exact identity and configuration set |
+| [AppSync API](/resources/networking/appsync-api) | Call GraphQL operations on the API |
 | [Kafka cluster](/resources/messaging/kafka-cluster) | IAM cluster/topic/group access and port 9098 network access; no topic deletion or alteration |
 
-[Relational databases](/resources/databases/relational-database) and [Redis caches](/resources/databases/redis) are network-bound resources — data-plane access is controlled through VPC security groups rather than IAM policies. Stacktape opens the correct port between the consuming resource and the target automatically.
-
-[Multi-container workloads](/resources/compute/multi-container-workload), [state machines](/resources/orchestration/state-machine), [OpenSearch domains](/resources/databases/opensearch), [Kinesis streams](/resources/messaging/kinesis-stream), and [event buses](/resources/messaging/event-bus) are also valid `connectTo` targets that affect the consuming workload's IAM role. For the final deployed policy, inspect the generated CloudFormation template, for example with [`stacktape synth`](/cli/synth).
-
-
-> **Info:** The exact IAM policy statements generated at deploy time may include additional supporting actions (e.g., listing, describing). For the authoritative policy, inspect the generated CloudFormation template or the deployed stack's IAM roles in the AWS Console.
-
+[Multi-container workloads](/resources/compute/multi-container-workload), [state machines](/resources/orchestration/state-machine), [OpenSearch domains](/resources/databases/opensearch), and [Kinesis streams](/resources/messaging/kinesis-stream) also add scoped IAM statements to the consumer's role. Generated policies may include supporting describe/list actions; run [`stacktape synth`](/cli/synth) to inspect the exact policy document.
 
 ## Custom permissions with iamRoleStatements
 
-When you need access to an AWS service not covered by `connectTo`, or need different permissions than `connectTo` provides, use `iamRoleStatements`:
+When you need access to an AWS service not covered by `connectTo`, or narrower permissions than `connectTo` grants, use `iamRoleStatements`:
 
 
 Example (TypeScript):
@@ -525,7 +510,7 @@ export default defineConfig(() => {
     environment: { BUCKET_NAME: "$ResourceParam('uploads', 'name')" },
     iamRoleStatements: [
       {
-        Resource: ["$ResourceParam('uploads', 'bucketArn')/*"],
+        Resource: ["$CfFormat('{}/*', $ResourceParam('uploads', 'arn'))"],
         Action: ['s3:GetObject']
       }
     ]
@@ -538,13 +523,13 @@ export default defineConfig(() => {
 ```
 
 
-In this example, the reader function gets read-only access to the bucket via `iamRoleStatements` instead of the broad read/write/delete access that `connectTo` would grant. The `$ResourceParam('uploads', 'bucketArn')` directive resolves to the bucket's ARN at deploy time. The `/*` suffix targets objects inside the bucket — `s3:GetObject` acts on individual objects, so the IAM resource must be `arn:aws:s3:::bucket-name/*` rather than the bucket ARN alone. The bucket name is injected manually via `$ResourceParam()`. Always verify the exact parameter key for each resource type on the [referenceable parameters](/configuration/referenceable-parameters) page before using `$ResourceParam` in IAM resource ARNs — parameter keys vary by resource type and may differ from the `connectTo` environment variable names.
+Here `reader` gets read-only `s3:GetObject` access instead of the full read/write/delete access `connectTo` grants. `$CfFormat('{}/*', $ResourceParam('uploads', 'arn'))` appends `/*` at CloudFormation deploy time because `s3:GetObject` applies to objects inside the bucket (`arn:aws:s3:::bucket-name/*`), not the bucket ARN itself. Check [referenceable parameters](/configuration/referenceable-parameters) for exact parameter keys before using `$ResourceParam`.
 
-The `iamRoleStatements` property adds a separate IAM policy alongside any auto-generated policies. If you use both `connectTo` and `iamRoleStatements` targeting the same resource, both policies apply — `iamRoleStatements` does not override or narrow `connectTo` permissions.
+`iamRoleStatements` adds a separate IAM policy alongside any `connectTo` policies. Using both on the same target combines their permissions; `iamRoleStatements` does not narrow `connectTo`.
 
 ## Scripts with connectTo
 
-[Scripts](/configuration/hooks-and-scripts) support `connectTo` for running local commands that need access to deployed resources — database migrations, seed scripts, or health checks:
+[Scripts](/configuration/hooks-and-scripts) support `connectTo` for local commands that interact with deployed resources (migrations, seeding, checks):
 
 
 Example (TypeScript):
@@ -587,35 +572,34 @@ Run the script with [`stacktape script run`](/cli/script-run):
 stacktape script run migrate --stage production --region eu-west-1
 ```
 
-The `local-script-with-bastion-tunneling` type tunnels connections through a [bastion host](/resources/security/bastion-host), giving your local machine secure access to VPC-only databases. The injected environment variables are automatically adjusted to route through the tunnel. Use `local-script` for commands that can reach their targets from the machine running Stacktape; use `local-script-with-bastion-tunneling` when the target must be reached through a bastion tunnel. Three script types support `connectTo`: `local-script`, `local-script-with-bastion-tunneling`, and `bastion-script`. The example uses `executeCommand`; local scripts can also use `executeCommands`, `executeScript`, or `executeScripts`, while bastion scripts support `executeCommand` and `executeCommands`.
+Use `local-script` when your machine can reach the target directly. For a VPC-only database, `local-script-with-bastion-tunneling` rewrites the injected endpoints to use local ports forwarded through a [bastion host](/resources/security/bastion-host). A `bastion-script` runs on the bastion itself. Set `properties.bastionResource` to choose the bastion.
 
-For `local-script-with-bastion-tunneling`, `properties.bastionResource` names the [bastion host](/resources/security/bastion-host) resource used for the tunnel. For `bastion-script`, `properties.bastionResource` names the bastion server where the commands are executed. Script execution can also set `cwd` to control the working directory; local scripts can set `stdioMode` (`capture` by default, `inherit` for interactive prompts, `ignore` to discard output). See [hooks and scripts](/configuration/hooks-and-scripts) for details.
-
-Scripts can also define `properties.environment` for static values, secrets, custom directives, or `$ResourceParam()` values when a tool expects a specific variable name that differs from the `STP_*` convention. Use `connectTo` when the script needs connection variables for specific targets. Use `assumeRoleOfResource` when the script should run with the same IAM permissions as a deployed workload — such as a function, batch job, web service, private service, worker service, multi-container workload, or SSR frontend.
+Use `environment` for a tool that expects a different variable name and `assumeRoleOfResource` to run with a deployed workload's IAM permissions. See [hooks and scripts](/configuration/hooks-and-scripts) for execution options, `cwd`, and `stdioMode`.
 
 ## Resources that use connectTo
 
-The following list covers resources where the `connectTo` property is available — these are **consumers** that can connect to other resources. The supported **target** resources and what each target provides are documented in the [injected variables](#injected-variables) and [permissions granted](#permissions-granted) sections above.
+These **consumer** resources accept `connectTo`:
 
 - [Lambda function](/resources/compute/lambda-function)
+- [Durable workflow](/resources/compute/durable-workflow)
 - [Web service](/resources/compute/web-service)
 - [Private service](/resources/compute/private-service)
 - [Worker service](/resources/compute/worker-service)
 - [Multi-container workload](/resources/compute/multi-container-workload)
 - [Batch job](/resources/compute/batch-job)
 - [AgentCore Runtime](/resources/ai/agentcore-runtime)
-- SSR frontends — see each resource's page for `connectTo` on the server workload: [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix)
+- SSR frontends (applies to the server workload): [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix)
 - [Deployment scripts](/resources/advanced/deployment-scripts)
+- [Custom resource definitions](/resources/advanced/custom-resources)
+- [Edge Lambda functions](/resources/compute/edge-function) (IAM permissions only; Lambda@Edge does not support environment variables, VPC security groups, or MongoDB Atlas targets)
 - Scripts (`local-script`, `local-script-with-bastion-tunneling`, `bastion-script`)
-
-[Edge Lambda functions](/resources/compute/edge-function) are not listed as `connectTo` consumers in the type definitions. Check the [edge function page](/resources/compute/edge-function) for what access mechanisms are available and any limitations specific to CloudFront edge runtimes.
 
 ## VPC and networking
 
-When you connect to [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis), Stacktape creates security group rules that allow the consuming resource to reach the target on the correct port. Workloads that need to reach VPC-bound databases or Redis caches must be placed in the same VPC — see the [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), and [relational database](/resources/databases/relational-database) pages for VPC placement configuration.
+For [relational databases](/resources/databases/relational-database) and [Redis caches](/resources/databases/redis), `accessibilityMode: scoping-workloads-in-vpc` limits access to the workloads that list the target in `connectTo` and any other sources you explicitly allow. Workloads connecting to VPC-only databases or Redis must run in the same VPC; see [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), and [relational database](/resources/databases/relational-database) for VPC placement options.
 
 
-> **Warning:** Lambda functions placed in a VPC lose direct internet access. If your function needs to call external APIs while also connecting to a VPC database, set `stackConfig.nat` (see below) or use a database with internet-accessible settings for development stages.
+> **Warning:** Lambda functions placed in a VPC lose direct internet access. If your function needs to call external APIs while connecting to a VPC database, configure `stackConfig.nat` (below) or use an internet-accessible database for development stages.
 
 
 ### NAT: internet access from private subnets
@@ -699,24 +683,24 @@ If you would rather not grant them, set `stackConfig.vpc.shared: false`; the sta
 
 ### How does connectTo differ from manually setting environment variables?
 
-Manual `environment` entries can pass dynamic values with `$ResourceParam()`, but they do not grant IAM permissions or open security group rules. `connectTo` combines those access changes with the standard `STP_[RESOURCE_NAME]_[PARAM]` variables, so one line handles permissions, networking, and environment configuration together.
+Manual `environment` entries pass values (for example via `$ResourceParam()`), but do not add IAM policies or open security group rules. `connectTo` manages permissions, security groups, and `STP_*` variables together.
 
 ### What is the difference between IAM permissions and security groups?
 
-AWS IAM controls which API calls a resource can make (e.g., writing to S3, invoking a Lambda function). Security groups control network traffic between resources at the TCP level (e.g., allowing port 5432 connections to a database). Services like S3 and DynamoDB are accessed over the public AWS API, so they only need IAM. Databases and Redis caches run inside a VPC and need security group rules to allow network traffic. `connectTo` manages both layers depending on the target resource type.
+IAM controls which AWS API calls a role can make (such as `s3:GetObject` or `dynamodb:Query`). Security groups control TCP network traffic inside a VPC (such as allowing port 5432 to PostgreSQL). API services like S3 and DynamoDB need IAM; VPC databases and Redis need security groups; MSK Kafka needs both.
 
 ### Can I connect to resources in a different stack?
 
-Not directly through `connectTo` — it takes names of resources defined within the same Stacktape configuration. To access resources from another stack, set environment variables manually with the target's endpoint or ARN (for example via [`$ResourceParam()`](/configuration/directives)) and configure `iamRoleStatements` for the required IAM permissions.
+Not with `connectTo`, which only targets resources in the same Stacktape config. For cross-stack resources, read exported outputs with [`$StackOutput()` or `$CfStackOutput()`](/configuration/directives#stackoutput) into `environment` and add the required `iamRoleStatements`.
 
 ### What happens if I remove a resource from connectTo?
 
-After you remove a target from `connectTo` and redeploy, your application code should no longer rely on the automatically managed permissions, network access, or `STP_*` variables for that target. If the code still needs access, configure it explicitly with `environment` variables and `iamRoleStatements`. Removing a target from `connectTo` does not delete the target resource. It removes the consuming workload's automatically managed IAM permissions, injected variables, and any relevant network access rules.
+On the next deploy, Stacktape removes the permissions, security group rules and `STP_*` variables that depended only on that connection. The target stays deployed. Check for other settings that still grant access, such as a VPC-wide rule or explicit `iamRoleStatements`.
 
 ### Can I grant read-only (or otherwise narrower) access with connectTo?
 
-No — `connectTo` grants a fixed set of permissions per resource type and is all-or-nothing; for a [bucket](/resources/storage/s3-bucket) that means broad read/write/delete. To grant narrower permissions like read-only S3 access, skip `connectTo` for that target, set the connection variables manually via [`$ResourceParam()`](/configuration/directives), and add only the specific actions you need in `iamRoleStatements`. You can still use `connectTo` for other targets on the same resource — the two combine rather than override.
+No. `connectTo` grants a fixed policy per resource type. For narrower access (such as read-only S3), omit that target from `connectTo`, pass its parameters via `$ResourceParam()`, and grant only the needed actions in `iamRoleStatements`. You can still use `connectTo` for other targets on the same workload.
 
 ### Why can't my Lambda function reach the database I connected to?
 
-`connectTo` opens the security group rules between the consuming resource and a [relational database](/resources/databases/relational-database) or [Redis cache](/resources/databases/redis), but the consumer still has to sit in the same VPC to use them. A Lambda function that isn't placed in the VPC will have the `STP_*` variables and an open security group rule yet still fail to connect. See the [Lambda function](/resources/compute/lambda-function) and [relational database](/resources/databases/relational-database) pages for VPC placement. Note that putting a Lambda in a VPC removes its direct internet access — set `stackConfig.nat` if it also calls external APIs.
+For a VPC-only database or Redis cache, the Lambda function must also join the VPC (`joinDefaultVpc: true`). Putting a Lambda in a VPC removes direct internet access, so configure `stackConfig.nat` if the function also calls external APIs.

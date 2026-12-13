@@ -69,7 +69,7 @@ The `cpu` and `memory` values belong to the web service, not to packaging. See [
 
 1. Stacktape bundles the entry file and its imports into one file with source maps.
 2. Dependencies that cannot be bundled are installed in Docker. These are packages with native binaries and packages listed in `dependenciesToExcludeFromBundle`.
-3. The bundle and those dependencies are copied into an Alpine-based Node.js image.
+3. The bundle and those dependencies go into the runtime image, which defaults to Node.js on Alpine.
 4. The image is pushed to a managed ECR repository.
 
 The image holds the runtime and your code, with nothing else installed:
@@ -125,7 +125,7 @@ export default defineConfig(() => {
 
 ### Bun and Deno
 
-`runtime` selects the JavaScript runtime of the image: `node` (default), `bun` or `deno`. With `bun`, the bundle targets Bun and runs on the official `oven/bun:1` image with `bun index.js`. With `deno`, the bundle runs on the pinned `denoland/deno` 2.9 Debian image with `deno run --allow-all index.js`. Dependencies that cannot be bundled are installed with the runtime's own package manager (`bun add`, `deno add npm:`). `nodeVersion` has no effect on these runtimes. Lambda functions have no `runtime` option here; they run on the Node.js runtime.
+`runtime` selects the JavaScript runtime of the image: `node` (default), `bun` or `deno`. With `bun`, the bundle targets Bun, installs non-bundled dependencies on `oven/bun:1`, and runs on `oven/bun:1-slim` with `bun index.js`. With `deno`, the bundle runs on the pinned `denoland/deno:debian-2.9.7` image with `deno run --allow-all index.js`. Dependencies that cannot be bundled are installed with the runtime's own package manager (`bun add`, `deno add npm:`). The `nodeVersion` setting does not select the Bun or Deno image version. Lambda `js-bundle` packaging runs on Node.js and has no packaging-level `runtime` option.
 
 
 Example (TypeScript):
@@ -154,7 +154,7 @@ export default defineConfig(() => {
 
 ### TypeScript decorator metadata
 
-Set `emitTsDecoratorMetadata: true` if the project uses decorators with runtime metadata. NestJS, TypeORM and other frameworks that rely on `reflect-metadata` need it.
+Set `emitTsDecoratorMetadata: true` if the project uses decorators with runtime metadata, such as NestJS or TypeORM with `reflect-metadata`. Source maps are disabled when this option is enabled because the decorator transform and bundler cannot compose mappings accurately.
 
 ### TypeScript path aliases
 
@@ -178,7 +178,7 @@ The bundle is minified by default. Whitespace and syntax are shortened, but loca
 
 ### Using glibc instead of Alpine musl
 
-The image is based on Alpine Linux, which uses musl libc. Some native dependencies need glibc, for example `sharp`, `canvas`, `bcrypt` and `puppeteer`. Set `requiresGlibcBinaries: true` to use a glibc-based image. The image is larger, so enable it only when you see errors such as `Error loading shared library` or `GLIBC_X.XX not found`.
+The default Node.js image uses Alpine Linux and musl libc. Some native dependencies need glibc, for example `sharp`, `canvas`, `bcrypt` and `puppeteer`. Set `requiresGlibcBinaries: true` to use a glibc-based image. The image is larger, so enable it only when you see errors such as `Error loading shared library` or `GLIBC_X.XX not found`.
 
 
 Example (TypeScript):
@@ -234,8 +234,7 @@ export default defineConfig(() => {
 ```
 
 
-> **Info:** `apk add` works on the default Alpine image. With `requiresGlibcBinaries: true` the image is not Alpine, so use that image's package manager instead.
-
+`apk add` works on the default Alpine image. With `requiresGlibcBinaries: true` (or `runtime: 'bun'` / `'deno'`), the image is Debian-based, so use `apt-get` instead.
 
 ## File inclusion and exclusion
 

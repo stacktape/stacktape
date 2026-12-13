@@ -1,25 +1,23 @@
 # SQS Events
 
-An SQS event trigger invokes a [Lambda function](/resources/compute/lambda-function) whenever messages arrive in an [SQS queue](/resources/messaging/sqs-queue). Messages are delivered in batches — the function fires when the batch size is reached, a time window expires, or the 6 MB payload limit is hit. SQS triggers decouple producers from consumers and absorb traffic spikes between services.
+An SQS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when messages arrive in an [SQS queue](/resources/messaging/sqs-queue). Lambda polls the queue through an event-source mapping and delivers messages in batches whenever `batchSize` is reached, `maxBatchWindowSeconds` expires, or the 6 MB payload limit is hit.
 
 ## When to use
 
-SQS event triggers fit when you need reliable, at-least-once message processing between services:
-
-- **Work queues** — an API enqueues tasks (image processing, email sending, report generation) and a worker Lambda processes them at its own pace.
-- **Traffic smoothing** — a high-throughput producer writes messages faster than your downstream can handle. The queue buffers the backlog and delivers in controlled batches.
-- **Service decoupling** — services communicate through queues instead of direct calls, so a failure in one service does not cascade.
-- **Delayed processing** — SQS queues support configurable delivery delays, useful for retry backoff or scheduled follow-ups.
+- **Work queues**: an API enqueues background jobs (image processing, email sending, reports) and a worker Lambda processes them at its own pace.
+- **Traffic smoothing**: a bursty producer writes faster than a database or third-party API can accept. SQS buffers the backlog and `maximumConcurrency` caps parallel consumers.
+- **Service decoupling**: services pass messages through a queue instead of synchronous HTTP calls so downstream outages don't fail the caller.
+- **Delayed jobs**: SQS queues support delivery delays for retry backoff or scheduled follow-ups.
 
 ## When NOT to use
 
-- **Fan-out to multiple consumers** — a single SQS queue should have only one consumer. If multiple services need the same message, use an [SNS topic](/resources/triggers/sns-events) or [EventBridge event bus](/resources/triggers/event-bus-events) to fan out into separate queues.
-- **Ordered streaming with sub-second latency** — for per-shard ordering and continuous stream processing, use [Kinesis streams](/resources/triggers/kinesis-events).
-- **Request-response patterns** — SQS is asynchronous and fire-and-forget. If the caller needs a synchronous response, use an [HTTP trigger](/resources/triggers/http-triggers).
+- **Fan-out to multiple consumers**: consumers sharing one queue compete for messages. When multiple services need every message, publish to an [SNS topic](/resources/triggers/sns-events) or [EventBridge event bus](/resources/triggers/event-bus-events) and subscribe separate queues.
+- **High-throughput ordered streams**: for per-shard ordering and continuous stream processing, use [Kinesis streams](/resources/triggers/kinesis-events).
+- **Request-response calls**: SQS is asynchronous. If the caller waits for a response, use an [HTTP trigger](/resources/triggers/http-triggers).
 
 ## Basic example
 
-This configuration creates an SQS queue and a Lambda function that processes messages from it in batches of 5.
+This stack creates an SQS queue and a Lambda function that processes up to 5 messages per invocation:
 
 
 Example (TypeScript):
@@ -54,24 +52,24 @@ export default defineConfig(() => {
 ```
 
 
-The `sqsQueueName` value must match the key you use for the queue in the `resources` object — here, `orderQueue`. Use `sqsQueueName` when the SQS queue is defined in your stack's resources.
+`sqsQueueName` matches the resource key in `resources` (`orderQueue`). Stacktape creates the `AWS::Lambda::EventSourceMapping` and grants the function's IAM role `sqs:ReceiveMessage`, `sqs:ChangeMessageVisibility`, `sqs:GetQueueUrl`, `sqs:DeleteMessage`, and `sqs:GetQueueAttributes` on the queue.
 
-`batchSize` controls how many messages are delivered per invocation (default: 10, maximum: 10,000). With `batchSize: 5`, the function receives up to 5 messages at a time. For low-volume queues the default is fine; increase it for high-throughput scenarios to amortize invocation overhead.
+`batchSize` defaults to 10 messages per invocation.
 
 ## Batching and throughput
 
-SQS event triggers deliver messages in batches. Your Lambda function is invoked when any of these conditions is met first:
+Lambda invokes your function as soon as one of these conditions is met:
 
 - The batch reaches `batchSize` messages
-- The `maxBatchWindowSeconds` timer expires
-- The batch reaches the **6 MB** payload size limit
+- `maxBatchWindowSeconds` expires
+- The batch hits the **6 MB** payload limit
 
 | Property | Default | Maximum | Effect |
 |---|---|---|---|
-| `batchSize` | 10 | 10,000 | Maximum messages per invocation |
-| `maxBatchWindowSeconds` | *(immediate)* | 300 s | Wait time to accumulate a larger batch |
+| `batchSize` | 10 | 10,000 (standard), 10 (FIFO) | Maximum messages per invocation |
+| `maxBatchWindowSeconds` | *(immediate)* | 300 s (standard only) | Wait time to accumulate a larger batch |
 
-When `maxBatchWindowSeconds` is not set, the function is invoked as soon as messages are available. Setting it lets you accumulate larger batches before invoking, which reduces the total number of Lambda invocations. This is the primary lever for cost optimization on high-volume queues — fewer invocations means lower Lambda costs, at the expense of slightly higher message processing latency.
+On standard queues, set `maxBatchWindowSeconds` to at least 1 second for a `batchSize` over 10. A longer window lets Lambda gather fuller batches at the cost of extra latency. For FIFO queues, omit the window. See [Lambda's SQS mapping options](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-parameters.html).
 
 
 Example (TypeScript):
@@ -108,15 +106,11 @@ export default defineConfig(() => {
 ```
 
 
-This configuration waits up to 30 seconds to fill a batch of 100 messages before invoking the function. If 100 messages arrive in 5 seconds, the function fires immediately without waiting the remaining 25 seconds.
-
-
-> **Tip:** For high-throughput queues, increase `batchSize` and add a `maxBatchWindowSeconds` value to amortize Lambda invocation overhead across more messages. Larger batches reduce per-message cost at the expense of higher processing latency. Tune both values based on your throughput and latency requirements.
-
+Here Lambda waits up to 30 seconds to gather 100 messages. If 100 messages arrive in 5 seconds, it invokes immediately without waiting the remaining 25 seconds.
 
 ### Limiting concurrency
 
-Set `maximumConcurrency` (2 to 1000) to cap how many copies of the function the queue runs at once, for example to protect a database or a rate-limited API. Messages wait in the queue while the cap is reached. Without it, Lambda scales the function up to its own concurrency limit.
+Set `maximumConcurrency` (2 to 1000) to cap how many copies of the function the queue runs at once, for example to protect a database or a rate-limited API. Messages wait in the queue while the cap is reached. Without it, Lambda scales the function up to its own concurrency limit. For batch jobs, the cap applies to the Lambda function that starts jobs. It doesn't limit how many jobs can run at once.
 
 ```typescript
 new SqsIntegration({ sqsQueueName: 'orderQueue', maximumConcurrency: 5 })
@@ -124,7 +118,7 @@ new SqsIntegration({ sqsQueueName: 'orderQueue', maximumConcurrency: 5 })
 
 ## Using an external queue
 
-To consume messages from an existing SQS queue not managed by this stack — for example, a queue created by a different deployment tool — use `sqsQueueArn` instead of `sqsQueueName`.
+To consume from an SQS queue managed outside this stack, pass `sqsQueueArn` instead of `sqsQueueName`:
 
 
 Example (TypeScript):
@@ -157,25 +151,17 @@ export default defineConfig(() => {
 ```
 
 
-You must specify exactly one of `sqsQueueName` or `sqsQueueArn` — not both. Use `sqsQueueName` when the queue is defined in the same Stacktape configuration. Use `sqsQueueArn` when consuming from a queue managed outside your stack.
-
-
-> **Warning:** Use `sqsQueueArn` for an existing queue that is not managed by your stack. The source type definition only documents the ARN attachment — verify any required cross-account or resource-policy permissions for your specific AWS setup.
-
+Specify exactly one of `sqsQueueName` or `sqsQueueArn`. The queue and function must be in the [same AWS region](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Stacktape still adds the SQS read/delete permissions to your function's IAM role for `sqsQueueArn`, but for cross-account queues the queue's own resource policy must also allow your account to consume from it.
 
 ## Handling failures
 
-Unlike [Kinesis](/resources/triggers/kinesis-events) and [DynamoDB stream](/resources/triggers/dynamodb-streams) triggers — which expose `maximumRetryAttempts` and `onFailure` properties directly on the integration — `SqsIntegration` does not expose retry, `onFailure`, or dead-letter properties.
+Unlike [Kinesis](/resources/triggers/kinesis-events) and [DynamoDB stream](/resources/triggers/dynamodb-streams) triggers, `SqsIntegration` does not configure retry counts or dead-letter targets on the integration itself. Set `redrivePolicy` for dead-letter routing and `visibilityTimeoutSeconds` separately on the [SQS queue](/resources/messaging/sqs-queue).
 
-When your Lambda function throws an error while processing an SQS batch, AWS returns the entire batch of messages to the queue for reprocessing. The queue's visibility timeout controls how long messages stay hidden from consumers after delivery. AWS dead-letter behavior for SQS is configured on the queue through a redrive policy, not on the event source mapping. See the [SQS queue resource page](/resources/messaging/sqs-queue) for queue-level configuration options.
-
-
-> **Info:** Because the entire batch is retried on failure, make your handler idempotent — processing the same message twice should produce the same result. AWS SQS records include identifiers like `messageId` that you can use for deduplication if your processing semantics require it.
-
+By default, if your handler throws an error, AWS returns the entire batch to the queue once the visibility timeout expires, including messages that already succeeded. Make handlers idempotent (using `record.messageId` or an application key for deduplication), even if you enable partial batch failure reporting.
 
 ### Retrying only the failed messages
 
-Set `reportBatchItemFailures: true` when the handler reports which messages it could not process. The handler returns the IDs of those messages, and only they return to the queue; the rest of the batch is deleted.
+Set `reportBatchItemFailures: true` when the handler reports which messages it could not process. The handler returns the IDs of those messages, and only they return to the queue; the rest of the batch is deleted. For a batch job, Lambda reports success when it starts the job's state machine. A later job failure can't return individual messages to SQS.
 
 
 Example (TypeScript):
@@ -214,7 +200,7 @@ Turn it on only for handlers that return this shape. With the setting on, a hand
 
 ## Processing SQS messages
 
-Your Lambda handler receives the standard AWS Lambda SQS event — an object with a `Records` array. Each record contains the message `body` as a string, plus metadata like `messageId` and `attributes`.
+Your handler receives the AWS Lambda SQS event with a `Records` array. Each record has `body` as a string plus metadata such as `messageId` and `attributes`:
 
 ```typescript
 export default async (event: { Records: Array<{ messageId: string; body: string }> }) => {
@@ -226,7 +212,7 @@ export default async (event: { Records: Array<{ messageId: string; body: string 
 };
 ```
 
-If your producer sends JSON, parse `record.body` in the handler. If it sends plain text, use the string directly. The number of records in `event.Records` is up to `batchSize`, and a batch may contain fewer records when the batching window expires or the 6 MB payload limit is reached. For full details on the SQS event structure, see the [AWS Lambda with SQS documentation](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html).
+Parse `record.body` if the producer sends JSON, or read it directly for plain text. `event.Records.length` is at most `batchSize` and can be smaller when `maxBatchWindowSeconds` expires or the 6 MB limit hits first. See the [AWS Lambda with SQS documentation](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) for the full payload reference.
 
 ## API reference
 
@@ -249,28 +235,28 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### Can I attach multiple Lambda functions to the same SQS queue?
 
-No. Each standard SQS queue should have exactly one consumer. When a message is delivered to a consumer, it becomes invisible to other consumers for the duration of the visibility timeout. If multiple services need the same message, use an [SNS topic](/resources/triggers/sns-events) or [EventBridge event bus](/resources/triggers/event-bus-events) to fan out to separate queues — one per consumer.
+Yes, but the functions compete for messages. If every function needs a copy, publish to [SNS](/resources/triggers/sns-events) or [EventBridge](/resources/triggers/event-bus-events) and subscribe one queue per consumer.
 
 ### What happens when my Lambda function fails to process a message?
 
-By default, AWS returns the entire batch to the queue; with `reportBatchItemFailures`, only the messages your handler reports as failed. After the visibility timeout expires, the messages become available for redelivery. `SqsIntegration` does not expose retry or dead-letter properties. AWS dead-letter behavior is configured on the queue through a redrive policy, not on the event source mapping. See the [SQS queue resource page](/resources/messaging/sqs-queue) for queue-level configuration options. Because the whole batch is replayed, make your handler idempotent.
+If your handler throws, [the whole batch fails](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html). With `reportBatchItemFailures: true`, catch errors and return the failed message IDs to retry just those messages. Failed messages become visible again after the queue's visibility timeout. Configure max receive counts and a dead-letter queue on the [SQS queue](/resources/messaging/sqs-queue) resource.
 
 ### How do FIFO queues work with Lambda triggers?
 
-If the referenced queue is FIFO, `SqsIntegration` still references it through `sqsQueueName` or `sqsQueueArn` the same way as a standard queue. FIFO ordering and deduplication are SQS queue-level settings — the `SqsIntegration` configuration is identical for both queue types. Lambda handlers should still be idempotent because SQS event processing can redeliver messages. See the [SQS queue resource page](/resources/messaging/sqs-queue) for queue configuration.
+Attach them the same way with `sqsQueueName` or `sqsQueueArn`. Ordering and deduplication are configured on the [SQS queue](/resources/messaging/sqs-queue) itself.
 
 ### How much does SQS cost?
 
-AWS SQS uses a request-based pricing model, with standard queues priced lower than FIFO queues and rates varying by region. AWS includes a free tier for SQS. For current rates and free-tier details, see [AWS SQS pricing](https://aws.amazon.com/sqs/pricing/). For most Lambda-triggered workloads, SQS costs are negligible compared to Lambda execution costs.
+AWS bills SQS per million requests, with standard queues cheaper than FIFO queues and a free tier included. See [AWS SQS pricing](https://aws.amazon.com/sqs/pricing/) for current rates.
 
 ### When should I use SQS instead of SNS or EventBridge?
 
-Use SQS when you need a durable work queue with one consumer that processes messages at its own pace — order processing, background jobs, traffic buffering. Use [SNS](/resources/triggers/sns-events) when you need pub/sub fan-out: one message delivered to multiple subscribers at once. Use [EventBridge](/resources/triggers/event-bus-events) when you need content-based routing — filtering events by field values and routing them to different targets without code. A common pattern combines them — SNS or EventBridge fans out to multiple SQS queues, each with its own consumer Lambda.
+Use SQS for a durable work queue with one consumer. Use [SNS](/resources/triggers/sns-events) to fan out one message to multiple subscribers. Use [EventBridge](/resources/triggers/event-bus-events) for content-based routing on event fields. When you need both fan-out and durable queues, put SNS or EventBridge in front of separate SQS queues.
 
 ### What is the maximum message size for SQS?
 
-AWS SQS supports messages up to 256 KB. For larger payloads, store the data in an [S3 bucket](/resources/storage/s3-bucket) and send the S3 object key as the message body. Your consumer Lambda reads the full payload from S3 using that key. This pattern keeps queue throughput high while supporting arbitrarily large data.
+[SQS accepts up to 1 MiB](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html). A queue can set a lower limit with `maxMessageSizeBytes`. For larger payloads, write the object to an [S3 bucket](/resources/storage/s3-bucket) and send the bucket and object key in the SQS message.
 
 ### How do I tell whether my queue is falling behind?
 
-Watch the CloudWatch SQS metrics `ApproximateNumberOfMessagesVisible` (backlog depth) and `ApproximateAgeOfOldestMessage` (processing lag) — a growing backlog or rising age means your consumer can't keep up, so raise `batchSize` or increase Lambda concurrency. Configure [alarms](/observability/alarms) on these metrics to get alerted, and use [`stacktape logs`](/cli/logs) to inspect handler errors during message processing.
+Watch the CloudWatch metrics `ApproximateNumberOfMessagesVisible` (queue depth) and `ApproximateAgeOfOldestMessage` (lag). If either climbs steadily, raise `batchSize`, raise `maximumConcurrency`, or check handler errors with [`stacktape logs`](/cli/logs). Add [alarms](/observability/alarms) on those metrics to get alerted before the backlog grows.

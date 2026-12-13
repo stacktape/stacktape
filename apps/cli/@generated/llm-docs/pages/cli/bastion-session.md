@@ -1,6 +1,6 @@
 # bastion shell
 
-The `bastion shell` command starts an interactive shell on a deployed [bastion host](/resources/security/bastion-host). The session is established over SSM, so no SSH keys or open inbound ports are required.
+`stacktape bastion shell` opens an interactive shell on a deployed [bastion host](/resources/security/bastion-host) over AWS SSM Session Manager. No SSH keys or open inbound ports are required.
 
 ## Usage
 
@@ -8,21 +8,17 @@ The `bastion shell` command starts an interactive shell on a deployed [bastion h
 stacktape bastion shell --stage production --region eu-west-1
 ```
 
-Your stack must contain at least one `bastion` resource. The `--bastion-resource` flag is optional — use it when the deployed stack has multiple bastions and you need to choose which one to connect to.
+Your stack needs a running `bastion`. By default the CLI picks the first bastion in the deployed stack. Use `--bastion-resource` to choose another one.
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource myBastion
 ```
 
-The command does not modify your stack and does not require a Stacktape configuration file.
+You don't need a local Stacktape configuration file.
 
 ## How it works
 
-When you run `bastion shell`, Stacktape initializes stack services, resolves the bastion EC2 instance ID from the deployed stack overview, and starts an SSM shell session in the selected region. Your terminal becomes an interactive shell on the bastion host.
-
-
-> **Info:** The `bastion shell` command resolves the bastion EC2 instance ID from the deployed stack overview and starts an SSM shell session in the target region. If Stacktape cannot resolve the instance ID, verify that the target stack includes the selected bastion resource.
-
+Stacktape looks up the bastion's EC2 instance ID from the deployed stack and opens an SSM Session Manager shell in your terminal.
 
 ## CLI reference
 
@@ -48,15 +44,11 @@ When you run `bastion shell`, Stacktape initializes stack services, resolves the
 
 ### Connect to the only bastion in a stack
 
-When your stack has a single bastion resource, you can omit `--bastion-resource`.
-
 ```bash
 stacktape bastion shell --stage dev --region us-east-1
 ```
 
 ### Connect to a specific bastion by name
-
-When your configuration defines more than one bastion, specify which one to connect to.
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource vpnBastion
@@ -70,12 +62,11 @@ stacktape bastion shell --stage staging --region eu-central-1 --profile my-aws-p
 
 ## Troubleshooting
 
-The command requires a deployed `bastion` resource in the target stack. If Stacktape cannot resolve a bastion resource from the deployed stack, the command fails. Ensure you have deployed a stack that includes at least one bastion before running this command.
-
-When using `--bastion-resource`, the value must match the name of a bastion resource in your configuration. If the name does not match any bastion in the deployed stack, the command reports an error.
+- **Bastion not found:** confirm the target stack has a deployed `bastion` resource, and that `--bastion-resource` matches its exact name in your config.
+- **Bastion stopped by stage sleep:** the CLI offers to wake the stage in an interactive terminal. If you get `STAGE_ASLEEP`, run [`stage wake`](/cli/stage-wake) and retry.
 
 ## Related commands
 
-- [`bastion tunnel`](/cli/bastion-tunnel) — create a secure tunnel through a bastion to reach a private resource (database, Redis, OpenSearch) from your local machine.
-- [`query sql`](/cli/query-sql) — run read-only SQL queries against a deployed database. Supports `--bastion-resource` to tunnel through a bastion when the database is VPC-only.
-- [`query redis`](/cli/query-redis) — query a deployed Redis cache. Also supports `--bastion-resource` for VPC-only clusters.
+- [`bastion tunnel`](/cli/bastion-tunnel): forward local ports through a bastion to a private database, Redis cache, load balancer, or private service.
+- [`query sql`](/cli/query-sql): run read-only SQL queries against a deployed database (supports `--bastion-resource`).
+- [`query redis`](/cli/query-redis): query a deployed Redis cache (supports `--bastion-resource`).

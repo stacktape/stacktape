@@ -1,35 +1,33 @@
 # Debug Commands Reference
 
-Stacktape provides a suite of CLI commands for inspecting deployed stacks without leaving your terminal. This page documents `logs` and `metrics` in depth and covers the essentials of each remaining command with links to dedicated CLI reference pages. The `container exec` command runs a one-shot command inside a running container and returns its output, while `container shell` and `bastion shell` open interactive shell sessions — treat all three with appropriate care in production stages, since they let you run arbitrary commands against live infrastructure.
+Stacktape includes CLI commands for inspecting deployed stacks from your terminal. This page covers `logs` and `metrics` in detail and links to the dedicated CLI reference for each remaining debug command.
+
+`container exec`, `container shell`, and `bastion shell` run commands on live infrastructure and are not read-only; use them carefully in production stages.
 
 ## Command overview
 
 | Command | Purpose |
 |---------|---------|
-| [`logs`](/cli/logs) | Fetch CloudWatch log events |
+| [`logs`](/cli/logs) | Fetch or tail CloudWatch log events |
 | [`metrics`](/cli/metrics) | Fetch CloudWatch metric data |
-| [`alarm list`](/cli/alarms) | Inspect CloudWatch alarms |
-| [`query sql`](/cli/query-sql) | Query SQL databases |
-| [`query dynamodb`](/cli/query-dynamodb) | Query DynamoDB tables |
-| [`query redis`](/cli/query-redis) | Inspect Redis caches |
+| [`alarm list`](/cli/alarms) | Inspect CloudWatch alarm states |
+| [`query sql`](/cli/query-sql) | Run read-only SQL queries against a relational database |
+| [`query dynamodb`](/cli/query-dynamodb) | Inspect DynamoDB tables (read-only) |
+| [`query redis`](/cli/query-redis) | Inspect Redis keys and server info (read-only) |
 | [`query opensearch`](/cli/query-opensearch) | Query OpenSearch domains |
-| [`aws call`](/cli/aws-call) | Run AWS SDK calls |
-| [`container exec`](/cli/container-exec) | Execute a command in a container |
-| [`container shell`](/cli/container-session) | Interactive container shell |
-| [`bastion tunnel`](/cli/bastion-tunnel) | Port-forwarding through a bastion |
-| [`bastion shell`](/cli/bastion-session) | SSM shell on a bastion instance |
-
-
-> **Info:** This page covers `logs` and `metrics` in depth. For the other commands, use the linked CLI reference pages for their flags, operations, and requirements.
-
+| [`aws call`](/cli/aws-call) | Run reviewed read-only AWS SDK v3 calls using the stack's debug role |
+| [`container exec`](/cli/container-exec) | Execute a one-off command in a running container |
+| [`container shell`](/cli/container-session) | Open an interactive shell in a running container |
+| [`bastion tunnel`](/cli/bastion-tunnel) | Forward a local port through a bastion host |
+| [`bastion shell`](/cli/bastion-session) | Open an SSM shell on a bastion instance |
 
 ## Stack targeting
 
-Debug commands target a deployed stack through the usual Stacktape stack-selection flags (`--project`, `--stage`, `--region`). `logs` and `metrics` require `--resource-name` to pick a specific resource; other resource-specific commands document their own required targeting flags on their CLI reference pages. The exact targeting flags supported by each command — and any defaults applied when a flag is omitted — are documented on each command's [CLI reference page](/cli/logs).
+Debug commands target a deployed stack with `--project`, `--stage`, and `--region` (falling back to your config and saved defaults where supported). For `logs` and `metrics`, pass the resource name positionally or via `--resource-name`. `metrics` also takes the metric name as a second positional argument (or via `--metric`). See each command's CLI reference page (for example [`logs`](/cli/logs)) for its exact flags.
 
 ## Viewing logs
 
-The [`stacktape logs`](/cli/logs) command fetches CloudWatch log events for a deployed resource. It requires `--resource-name`, resolves that resource's log group through Stacktape's log-group helper, and retrieves events from CloudWatch Logs.
+[`stacktape logs`](/cli/logs) fetches CloudWatch Logs for a deployed resource. For Standard log groups in an interactive terminal, it prints recent events and follows new lines until you press `Ctrl+C`; pass `--follow=false` for a one-shot snapshot. Piped, redirected, CI, and agent runs return a snapshot unless you pass `--follow`.
 
 ### Basic usage
 
@@ -41,7 +39,7 @@ stacktape logs api --project my-project --stage prod --region eu-west-1
 
 ### Time range
 
-Use `--since` with relative notation (`1h`, `30m`, `1d`, `5s`) or an ISO timestamp. The default lookback window is 1 hour from the current time.
+Use `--since` with relative notation (`1h`, `30m`, `1d`, `5s`) or an ISO timestamp. The default lookback is 1 hour.
 
 Fetch the last 30 minutes:
 
@@ -49,7 +47,7 @@ Fetch the last 30 minutes:
 stacktape logs api --project my-project --stage prod --region eu-west-1 --since 30m
 ```
 
-For standard log fetching, Stacktape passes `startTime` to CloudWatch Logs. `--until` is used as the reference point when parsing relative `--since`; Logs Insights queries pass both `startTime` and `endTime`.
+`--until` sets the upper time bound for both one-shot log reads and `--query` Logs Insights queries, and anchors a relative `--since`. When following, it only bounds the initial batch.
 
 ### Filtering
 
@@ -67,9 +65,11 @@ Filter JSON structured logs by a field:
 stacktape logs api --project my-project --stage prod --region eu-west-1 --filter '{ $.level = "error" }'
 ```
 
+Infrequent Access log groups do not support `--filter` or live tail; `logs` falls back to a Logs Insights snapshot and rejects `--filter` with a hint to use `--query`.
+
 ### CloudWatch Logs Insights queries
 
-Use `--query` to run a full CloudWatch Logs Insights query against the resource's log group. Logs Insights supports aggregations, sorting, field extraction, and explicit time bounds via `--since` and `--until`.
+Use `--query` to run a CloudWatch Logs Insights query against the resource's log group, with aggregations, sorting, field extraction, and explicit bounds via `--since` and `--until`.
 
 ```bash
 stacktape logs api --project my-project --stage prod --region eu-west-1 --query "fields @timestamp, @message | filter @message like /ERROR/ | sort @timestamp desc | limit 20"
@@ -83,15 +83,14 @@ stacktape logs api --project my-project --stage prod --region eu-west-1 --query 
 
 ### Output format
 
-- `--raw` — outputs raw JSON instead of formatted terminal output
-- `--limit` — maximum number of events to return (default: `100`)
-- `--container` — for multi-container workloads, specify which container's logs to fetch
-
-Without `--raw`, Stacktape passes the limited events to the formatted log printer.
+- `--raw`: prints a standard snapshot as JSON. It can't be combined with `--follow` and has no effect on `--query`.
+- `--limit`: maximum events in a snapshot or the initial batch when following (default `100`). For `--query`, put the limit in the query.
+- `--container`: selects a specific container for multi-container workloads
+- `--follow` / `--follow=false`: turns live tailing on or off explicitly
 
 ### Agent mode
 
-When invoked by an AI coding assistant (detected automatically), `logs` returns structured JSON. Standard log fetching returns `{ logGroup, events }`:
+In agent mode, `logs` writes JSON Lines. Parse the `message` field of a `log` record as JSON to read the payload. A standard snapshot looks like this.
 
 ```json
 {
@@ -106,24 +105,24 @@ When invoked by an AI coding assistant (detected automatically), `logs` returns 
 }
 ```
 
-Logs Insights queries (when using `--query`) return `{ logGroup, query, results }` instead.
+Logs Insights queries (`--query`) return `{ logGroup, query, results }`.
 
-This makes debug commands work as data sources for coding agents through the [Stacktape MCP server](/using-with-ai/mcp-server-setup).
+Coding agents can call these debug commands through the [Stacktape MCP server](/using-with-ai/mcp-server-setup).
 
 ## Viewing metrics
 
-The [`stacktape metrics`](/cli/metrics) command fetches CloudWatch metric data for a specific resource and renders a chart in your terminal. It supports four resource types, each with a fixed set of available metrics.
+[`stacktape metrics`](/cli/metrics) fetches CloudWatch metric data for a deployed resource and draws a chart in your terminal (or returns JSON in agent mode).
 
 ### Supported resource types and metrics
 
 | Resource type | CloudWatch namespace | Available metrics |
 |--------------|---------------------|-------------------|
-| `function` (Lambda) | `AWS/Lambda` | `Invocations`, `Errors`, `Duration`, `Throttles`, `ConcurrentExecutions` |
-| `multi-container-workload` | `AWS/ECS` | `CPUUtilization`, `MemoryUtilization` |
+| `function` (and nested functions of composite web resources) | `AWS/Lambda` | `Invocations`, `Errors`, `Duration`, `Throttles`, `ConcurrentExecutions` |
+| `web-service`, `private-service`, `worker-service`, `multi-container-workload` | `AWS/ECS` | `CPUUtilization`, `MemoryUtilization` |
 | `relational-database` | `AWS/RDS` | `CPUUtilization`, `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency`, `WriteLatency` |
-| `http-api-gateway` | `AWS/ApiGateway` | `Count`, `4XXError`, `5XXError`, `Latency`, `IntegrationLatency` |
+| `http-api-gateway` | `AWS/ApiGateway` | `Count`, `4xx`, `5xx`, `Latency`, `IntegrationLatency` |
 
-The metrics command checks the resource's type from the deployed stack. If the type isn't in this table, the command returns an error listing the supported types.
+Naming a composite web resource (such as an SSR frontend `web`) charts its server Lambda function automatically; you can also target nested functions directly (for example, `web.serverFunction`). For unsupported resource types, the command returns an error listing the supported types.
 
 ### Basic usage
 
@@ -135,10 +134,10 @@ stacktape metrics api Invocations --project my-project --stage prod --region eu-
 
 ### Customizing the query
 
-- `--period` — aggregation interval in seconds (default: `300`, i.e. 5 minutes)
-- `--stat` — CloudWatch aggregation statistic (default: `Average`). Standard CloudWatch statistics include `Average`, `Sum`, `Minimum`, `Maximum`, and `SampleCount`.
-- `--since` — supports relative time (`1h`, `6h`, `1d`) or ISO timestamp (default: 1 hour ago)
-- `--until` — end of the time window (default: now)
+- `--period`: aggregation interval in seconds (default: `300`, 5 minutes)
+- `--stat`: CloudWatch statistic (default: `Average`; also `Sum`, `Minimum`, `Maximum`, `SampleCount`)
+- `--since`: relative time (`1h`, `6h`, `1d`) or ISO timestamp (default: 1 hour ago)
+- `--until`: end of the time window (default: now)
 
 View database CPU over the last 24 hours with 1-hour granularity:
 
@@ -148,82 +147,82 @@ stacktape metrics mainDb CPUUtilization --project my-project --stage prod --regi
 
 ### Terminal output
 
-In interactive mode, Stacktape renders the returned datapoints as a formatted metrics chart. In agent mode, the command returns structured JSON with timestamps and values for programmatic consumption.
+In interactive mode, `metrics` renders an ASCII chart of the datapoints. In agent mode, a `log` record's `message` contains JSON with `resource`, `metric`, `period`, `stat`, `unit`, and `datapoints`.
 
 ## Viewing alarms
 
-The [`stacktape alarm list`](/cli/alarms) command inspects CloudWatch alarm state for a deployed stack. See the [CLI reference](/cli/alarms) for the full flag list and behavior.
+[`stacktape alarm list`](/cli/alarms) lists CloudWatch alarm states (`OK`, `ALARM`, `INSUFFICIENT_DATA`) for a deployed stack. See the [CLI reference](/cli/alarms) for filtering flags.
 
 ## Querying SQL databases
 
-The [`stacktape query sql`](/cli/query-sql) command runs SQL queries against a deployed [relational database](/resources/databases/relational-database) from the CLI. See the [CLI reference](/cli/query-sql) for supported query behavior and flags.
+[`stacktape query sql`](/cli/query-sql) runs read-only SQL queries (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`) against a deployed [relational database](/resources/databases/relational-database), with optional `--bastion-resource` tunneling for VPC-only databases. See the [CLI reference](/cli/query-sql).
 
 ## Querying DynamoDB
 
-The [`stacktape query dynamodb`](/cli/query-dynamodb) command inspects [DynamoDB table](/resources/databases/dynamodb) contents and schema from the CLI. See the [CLI reference](/cli/query-dynamodb) for the full list of operations and flags.
+[`stacktape query dynamodb`](/cli/query-dynamodb) runs read-only operations (`scan`, `query`, `get`, `schema`, `sample`) against a [DynamoDB table](/resources/databases/dynamodb). See the [CLI reference](/cli/query-dynamodb).
 
 ## Querying Redis
 
-The [`stacktape query redis`](/cli/query-redis) command inspects keys and server info on a deployed [Redis cache](/resources/databases/redis). See the [CLI reference](/cli/query-redis) for the full list of operations and flags.
+[`stacktape query redis`](/cli/query-redis) runs read-only operations (`keys`, `get`, `ttl`, `info`, `type`) against a deployed [Redis cache](/resources/databases/redis). See the [CLI reference](/cli/query-redis).
 
 ## Querying OpenSearch
 
-The [`stacktape query opensearch`](/cli/query-opensearch) command queries deployed [OpenSearch domains](/resources/databases/opensearch) from the CLI. See the [CLI reference](/cli/query-opensearch) for the full list of operations and flags.
+[`stacktape query opensearch`](/cli/query-opensearch) queries a deployed [OpenSearch domain](/resources/databases/opensearch). See the [CLI reference](/cli/query-opensearch).
 
 ## Running AWS SDK commands
 
-The [`stacktape aws call`](/cli/aws-call) command runs AWS SDK v3 calls against your deployed stack as an escape hatch for resources without a dedicated debug command. See the [CLI reference](/cli/aws-call) for the full flag list and restrictions.
+[`stacktape aws call`](/cli/aws-call) executes reviewed read-only AWS SDK v3 operations against your stack using the stack's read-only debug role, for resources without a dedicated debug command. See the [CLI reference](/cli/aws-call) for the allowlist and restrictions.
 
 ## Executing commands in containers
 
-The [`stacktape container exec`](/cli/container-exec) command runs a one-shot command inside a running container and returns the output. See the [CLI reference](/cli/container-exec) for the full flag list.
+[`stacktape container exec`](/cli/container-exec) runs a single command inside a running container and returns its output as JSON. See [Debugging Containers](/local-development/debugging-containers) and the [CLI reference](/cli/container-exec).
 
 
-> **Warning:** `container exec` and `container shell` execute arbitrary commands inside live containers. These are NOT read-only operations — use caution in production stages.
+> **Warning:** `container exec` and `container shell` run arbitrary commands inside live containers. They are not read-only; use caution in production stages.
 
 
 ## Interactive container shell
 
-The [`stacktape container shell`](/cli/container-session) command opens an interactive shell session inside a running container. See the [CLI reference](/cli/container-session) for the full flag list.
+[`stacktape container shell`](/cli/container-session) opens an interactive shell inside a running container over ECS Exec. See [Debugging Containers](/local-development/debugging-containers) and the [CLI reference](/cli/container-session).
 
 ## Bastion tunneling
 
-The [`stacktape bastion tunnel`](/cli/bastion-tunnel) command opens a local port-forwarding tunnel through a [bastion host](/resources/security/bastion-host) to reach VPC-only resources. See the [CLI reference](/cli/bastion-tunnel) for the full flag list and target behavior.
+[`stacktape bastion tunnel`](/cli/bastion-tunnel) forwards a local port through a [bastion host](/resources/security/bastion-host) to reach VPC-only resources. See the [CLI reference](/cli/bastion-tunnel).
 
 ## Bastion shell session
 
-The [`stacktape bastion shell`](/cli/bastion-session) command opens an interactive SSM shell session on a [bastion host](/resources/security/bastion-host) EC2 instance. See the [CLI reference](/cli/bastion-session) for the full flag list.
+[`stacktape bastion shell`](/cli/bastion-session) opens an interactive SSM shell on a [bastion host](/resources/security/bastion-host) EC2 instance. See the [CLI reference](/cli/bastion-session).
 
 ## Credentials and permissions
 
-`logs` loads your configured AWS credentials to call CloudWatch Logs APIs. `metrics` initializes stack services for a deployed stack and queries CloudWatch metrics. Other debug and session commands have their own credential and IAM requirements documented on their dedicated CLI reference pages.
+Both commands use your AWS credentials to read CloudWatch. `logs` requires a local project config even when you pass `--project`. `metrics` can run without one. See each command's CLI reference for IAM requirements.
 
 ## FAQ
 
 ### How do I view real-time logs as they arrive?
 
-In a terminal, `stacktape logs` shows recent events and follows new lines by default. Use `--follow=false` for a snapshot. Piped, redirected and agent runs take snapshots unless `--follow` is requested. For the development workflow, see [dev mode](/local-development/dev-mode-overview).
+For Standard log groups, `stacktape logs` in a terminal shows recent events and follows new lines by default. Use `--follow=false` for a snapshot. Piped, redirected, and agent runs take snapshots unless `--follow` is requested. For active local development, see [dev mode](/local-development/dev-mode-overview).
 
 ### Can I use debug commands with dev mode stacks?
 
-`logs` and `metrics` require a deployed stack as their target. If you are running `stacktape dev`, these commands can target the deployed AWS stack that dev mode created — specify the same `--project`, `--stage`, and `--region`. Other debug commands have their own deployment requirements documented on their CLI reference pages.
+Yes, for resources deployed in the dev stack (such as Lambda functions): pass the dev stack's `--project`, `--stage`, and `--region`. Resources running locally in Docker (local containers and emulated databases) do not have AWS CloudWatch logs or ECS tasks.
 
 ### How do I debug a VPC-only database without a bastion?
 
-Options for debugging private resources depend on what you've deployed. The simplest path is to add a [bastion host](/resources/security/bastion-host) to your stack and use [`bastion tunnel`](/cli/bastion-tunnel) to forward a local port to the database. If you use container shell access for private-resource debugging, see the [`container shell`](/cli/container-session) and [`container exec`](/cli/container-exec) CLI reference pages for requirements.
+Add a [bastion host](/resources/security/bastion-host) to the stack and use [`query sql`](/cli/query-sql) with `--bastion-resource` for quick queries or [`bastion tunnel`](/cli/bastion-tunnel) for a persistent local port. If you already have a running container in the VPC with database tools installed, you can also connect through [`container shell`](/cli/container-session) or [`container exec`](/cli/container-exec).
 
 ### What's the difference between container exec and container shell?
 
-[`container exec`](/cli/container-exec) runs a single command and returns its output — it's non-interactive and suitable for scripting or AI agent use. [`container shell`](/cli/container-session) opens a persistent interactive shell. Use `container shell` for exploratory debugging; use `container exec` for automated checks.
+[`container exec`](/cli/container-exec) runs one command, prints JSON with `output` and the Session Manager plugin's `exitCode`, and exits, which fits scripts and coding agents. [`container shell`](/cli/container-session) opens an interactive terminal session for exploratory debugging.
 
 ### How do I know which metrics are available for my resource?
 
-The `metrics` command supports a fixed set of metrics per resource type (listed in the metrics table above). If the metric name doesn't match the resource type's allowed list, the command returns an error with the valid options. For metrics not in that list, use [`aws call`](/cli/aws-call) with the CloudWatch `GetMetricData` or `ListMetrics` commands.
+Check the metrics table above. Passing an unsupported metric name returns an error listing the valid metrics for that resource type. For metrics outside that list, run [`stacktape aws call`](/cli/aws-call) with CloudWatch `GetMetricData` or `ListMetrics`.
 
 ### How much do debug commands cost?
 
-Debug commands themselves are CLI operations with no direct charge. The underlying AWS API calls (such as CloudWatch GetLogEvents and GetMetricData) may incur standard AWS charges according to your account and region. CloudWatch Logs Insights queries (`--query` flag on `logs`) are charged by AWS based on the amount of data scanned.
+Stacktape adds no charge. Standard AWS charges apply to the underlying CloudWatch API calls, and CloudWatch Logs Insights queries (`--query`) are billed by AWS based on the volume of log data scanned.
 
 ### Can I pipe debug command output to other tools?
 
-Pass `--raw` to `logs` to get structured JSON output instead of formatted terminal text — this is suitable for piping to `jq` or saving to a file. Both `logs` and `metrics` return structured JSON in agent mode. In interactive mode, output is formatted for terminal viewing and isn't designed for piping.
+Pass `--raw` to `stacktape logs` for a single JSON object you can pipe into `jq` or redirect to a file. Piped `logs` without `--raw` outputs plain lines and takes a snapshot unless `--follow` is set. With `--agent`, both commands wrap their JSON payloads in JSON Lines records.

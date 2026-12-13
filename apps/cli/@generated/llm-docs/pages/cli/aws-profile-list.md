@@ -1,6 +1,6 @@
 # aws-profile list
 
-The `aws-profile list` command prints every AWS profile configured on your machine. It displays each profile's name, access key ID, and a masked secret access key in a table. Use it to verify which profiles are available before deploying or to audit stored credentials.
+`stacktape aws-profile list` prints a table of AWS profiles in `~/.aws/credentials` that have both `aws_access_key_id` and `aws_secret_access_key`. Profiles defined only in `~/.aws/config` (such as SSO or role-only profiles) are not included.
 
 ## Usage
 
@@ -8,9 +8,9 @@ The `aws-profile list` command prints every AWS profile configured on your machi
 stacktape aws-profile list
 ```
 
-The command has no required flags. The CLI prints a table with three columns: **Profile**, **AWS_ACCESS_KEY_ID**, and **AWS_SECRET_ACCESS_KEY**. The secret access key is masked: the first 36 characters are replaced with asterisks, showing only the last 4. The `--agent` result masks it the same way. Pass `--show-secrets` to print and return the whole key.
+The table shows **Profile**, **AWS_ACCESS_KEY_ID**, and **AWS_SECRET_ACCESS_KEY**. By default, the first 36 characters of the secret key are replaced with asterisks, leaving only the last 4 characters visible (in both terminal and `--agent` output). Pass `--show-secrets` to print the full secret key.
 
-If no profiles are configured, the command prints a warning and suggests creating one with [`aws-profile create`](/cli/aws-profile-create).
+If no access-key profiles exist in `~/.aws/credentials`, the command prints a warning and suggests [`aws-profile create`](/cli/aws-profile-create).
 
 ## Options reference
 
@@ -27,13 +27,13 @@ If no profiles are configured, the command prints a warning and suggests creatin
 
 ## Examples
 
-List all configured profiles.
+List all access-key profiles:
 
 ```bash
 stacktape aws-profile list
 ```
 
-List profiles with minimal log output.
+List profiles with errors-only logging:
 
 ```bash
 stacktape aws-profile list --log-level error
@@ -41,6 +41,6 @@ stacktape aws-profile list --log-level error
 
 ## Related commands
 
-- [`aws-profile create`](/cli/aws-profile-create) — create a new AWS profile on your system.
-- [`aws-profile update`](/cli/aws-profile-update) — update credentials for an existing profile.
-- [`aws-profile delete`](/cli/aws-profile-delete) — remove a profile from your system.
+- [`aws-profile create`](/cli/aws-profile-create): create a new AWS profile.
+- [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
+- [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.

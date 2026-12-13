@@ -20,11 +20,11 @@ type KinesisIntegrationProps = {
   maxBatchWindowSeconds?: number;
   /** The number of times to retry a failed batch of records. */
   maximumRetryAttempts?: number;
-  /** A destination (SQS queue or SNS topic) for batches that fail after all retry attempts. */
+  /** SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire. */
   onFailure?: DestinationOnFailure;
   /** The number of batches to process concurrently from the same shard. */
   parallelizationFactor?: number;
-  /** Lets the function report which records of a batch failed, so only those are retried. */
+  /** Retry from the lowest sequence number the function reports as failed. */
   reportBatchItemFailures?: boolean;
   /** The position in the stream from which to start reading records. */
   startingPosition?: "LATEST" | "TRIM_HORIZON";
@@ -48,11 +48,11 @@ This cannot be used with `consumerArn`.
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `100`
 
 The maximum number of records to process in a single batch.
 
-Maximum is 10,000.
+The maximum is 10,000. If you explicitly set a size above 10, set `maxBatchWindowSeconds` to at least 1.
 
 ## Property: `bisectBatchOnFunctionError`
 
@@ -97,14 +97,14 @@ Maximum is 300 seconds.
 
 The number of times to retry a failed batch of records.
 
-**Important:** If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.
+If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.
 
 ## Property: `onFailure`
 
 - Required: no
 - Type: `DestinationOnFailure`
 
-A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.
+SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.
 
 ## Property: `parallelizationFactor`
 
@@ -119,12 +119,12 @@ The number of batches to process concurrently from the same shard.
 - Type: `boolean`
 - Default: `false`
 
-Lets the function report which records of a batch failed, so only those are retried.
+Retry from the lowest sequence number the function reports as failed.
 
 Without it, a batch succeeds or fails as a whole. With it, the function returns
-`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence number of the first record it could not process,
-and Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns
-nothing is treated as having processed every record. Batch jobs ignore it.
+`{ batchItemFailures: [{ itemIdentifier }] }` with the sequence numbers of failed records.
+Lambda retries every record from the lowest reported sequence number onward, including later successes.
+Returning nothing marks the batch as successful. Throwing an error fails the whole batch.
 
 ## Property: `startingPosition`
 

@@ -1,6 +1,6 @@
 # UpstashRedis API Reference
 
-Serverless Redis by Upstash — pay-per-request with no idle costs.
+Serverless Redis by Upstash. On paid plans, stored data can incur charges even when the database is idle.
 
 Resource type: `upstash-redis`
 

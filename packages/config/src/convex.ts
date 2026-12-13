@@ -511,46 +511,7 @@ export interface ConvexProps {
    */
   storage?: ConvexStorageConfig;
   /**
-   * #### Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-   * filesystem storage.
-   *
-   * ---
-   *
-   * Set `remote: true` to point `stacktape dev` at the deployed AWS backend instead. Local mode
-   * is recommended because Convex's save-push-reload loop is noticeably faster over loopback than
-   * across the WAN, and avoids 24/7 Fargate + RDS cost per developer.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   backend:
-   *     type: convex
-   *     properties:
-   *       appDirectory: ./convex
-   *       # stp-focus
-   *       dev:
-   *         remote: true
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Convex, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const backend = new Convex({
-   *     appDirectory: './convex',
-   *     // stp-focus
-   *     dev: {
-   *       remote: true
-   *     }
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { backend } };
-   * });
-   * ```
+   * #### `stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources.
    */
   dev?: DevModeConfig;
   /**

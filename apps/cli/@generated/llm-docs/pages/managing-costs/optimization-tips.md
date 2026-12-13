@@ -1,30 +1,26 @@
 # Cost Optimization Tips
 
-AWS bills go directly to your AWS account — Stacktape's subscription fee is separate. Many deployed AWS resources can incur cost, and always-on resources compound over time. This page covers the highest-impact levers for reducing what you pay without sacrificing reliability.
-
-
-> **Info:** Use the [cost dashboards](/managing-costs/dashboards) and [per-resource breakdown](/managing-costs/per-resource-breakdown) in the Stacktape Console to identify where your spend is concentrated before optimizing. Set up [budget alerts](/managing-costs/budgets) so you catch cost spikes early.
-
+AWS bills your account directly; Stacktape's subscription fee is separate. Before changing config, check the [cost dashboards](/managing-costs/dashboards) and [per-resource breakdown](/managing-costs/per-resource-breakdown) to see which resources drive your bill, and set up [budget alerts](/managing-costs/budgets) so cost spikes surface early.
 
 ## Choose the right compute model
 
-The biggest cost lever is choosing the right compute model for your workload. [Lambda functions](/resources/compute/lambda-function), container services, and [batch jobs](/resources/compute/batch-job) have fundamentally different pricing structures — picking the wrong one can cost you 5–10x more than necessary.
+[Lambda functions](/resources/compute/lambda-function), container services, and [batch jobs](/resources/compute/batch-job) bill differently, and picking the wrong model for your traffic pattern can multiply your compute bill.
 
 ### Lambda functions: pay-per-invocation
 
-[Lambda functions](/resources/compute/lambda-function) cost nothing when idle — you pay only for the compute time consumed during each invocation. This makes them the cheapest option for low-traffic or bursty workloads. Beyond sustained high traffic, a container service running 24/7 is usually cheaper per-request because you avoid per-invocation overhead.
+With on-demand [Lambda functions](/resources/compute/lambda-function), you pay for invocations and execution time. You pay no compute charges between requests. For steady high traffic, compare that cost with an always-on container service.
 
-Provisioned concurrency can reduce cold starts, but it adds idle compute cost — each provisioned instance bills continuously. Use it only when latency requirements justify the tradeoff. For most internal or background endpoints, occasional cold starts are an acceptable tradeoff for zero idle cost.
+Provisioned concurrency reduces cold starts, but every provisioned instance bills continuously. Use it only on latency-sensitive endpoints where cold starts are unacceptable.
 
 ### Container services: always-on cost
 
-A Stacktape [web service](/resources/compute/web-service) is a container running 24/7 with a public HTTPS URL, so treat it as always-on compute that bills continuously. [Private services](/resources/compute/private-service) and [worker services](/resources/compute/worker-service) are also container-based resources — see their resource pages for runtime and scaling behavior. Before deploying a container service, confirm your workload genuinely needs an always-on process. If traffic is sporadic, a Lambda function with an [HTTP trigger](/resources/triggers/http-triggers) is usually cheaper.
+A [web service](/resources/compute/web-service) runs containers 24/7 behind a public HTTPS URL and bills continuously. [Private services](/resources/compute/private-service) and [worker services](/resources/compute/worker-service) also run always-on containers. If traffic is sporadic, a Lambda function with an [HTTP trigger](/resources/triggers/http-triggers) is usually cheaper.
 
-Right-size the `resources` block. For Fargate-backed container workloads, AWS pricing is tied to requested CPU and memory, so right-sizing is the first optimization. Start at the smallest combination that keeps your application responsive and scale up only when metrics show resource pressure.
+For Fargate containers, AWS bills for the CPU and memory you request. Start with the smallest `resources` combination that keeps the service responsive, and scale up only when metrics show pressure.
 
 ### Batch jobs: pay only for runtime
 
-[Batch jobs](/resources/compute/batch-job) run containerized tasks to completion — you pay only for the compute time used. Use batch jobs for data processing, ML training, image encoding, or any task that runs to completion rather than serving ongoing traffic. Set `timeout` on jobs with a known upper bound so an overrun attempt is killed; if `retryConfig` is set, Stacktape retries the job after failure, timeout, or Spot interruption.
+[Batch jobs](/resources/compute/batch-job) run containerized tasks to completion. Use them for data processing, ML training, video encoding, or other finite jobs. Set `timeout` to cap each attempt. Set `retryConfig.attempts` above `1` to retry after failure, timeout, or Spot interruption.
 
 
 ## Feature Comparison
@@ -37,25 +33,17 @@ Right-size the `resources` block. For Fargate-backed container workloads, AWS pr
 
 ## Stop non-production stages outside working hours
 
-A staging stage that runs around the clock runs most of its hours for nobody. [`sleep`](/managing-costs/sleeping-stages) stops a non-production stage's containers and databases outside the hours you set and starts them again in time. A sleeping stage still pays for its load balancers, NAT gateways and database storage.
+Use [`stackConfig.sleep`](/managing-costs/sleeping-stages) to stop eligible Fargate services and databases outside working hours in non-production stages. Load balancers, NAT gateways, and database storage keep billing while the stage sleeps.
 
 ## Use ARM/Graviton architecture
 
-AWS Graviton (`arm64`) instances are typically priced below comparable x86 (`x86_64`) instances across Lambda and Fargate. Where your application code supports it, choosing ARM reduces compute cost without changing behavior.
+Lambda and Fargate default to `x86_64`. AWS Graviton (`arm64`) compute costs roughly 20% less. Check that your runtime, native dependencies, prebuilt container images, and Lambda layers support `arm64`.
 
-ARM works with most application code without changes — Node.js, Python, Go, Java, and .NET all run natively on `arm64`. The main exception is native compiled binaries or Lambda layers built specifically for x86. Native binaries and prebuilt artifacts need to match the target architecture.
-
-Prefer ARM unless you have native binary compatibility constraints. See the [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), and [batch job](/resources/compute/batch-job) pages for how to configure architecture on each resource type.
-
-
-> **Tip:** Start every new project on ARM where supported. Only fall back to x86 if you hit a specific compatibility issue — that's rare for modern application stacks.
-
+Set `architecture: 'arm64'` on [Lambda functions](/resources/compute/lambda-function). For Fargate, set `resources.architecture` to `arm64` on a [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload). Stacktape ignores that setting with EC2 `instanceTypes`.
 
 ## Use spot instances for batch jobs
 
-Batch jobs support `useSpotInstances`, which uses discounted spare AWS capacity and can save up to 90%, but jobs can be interrupted. If a Spot interruption happens, your container gets a `SIGTERM` and 120 seconds to shut down gracefully.
-
-Spot instances are a good fit for jobs that can safely restart — data imports, image processing, ML training with checkpoints. Combine with `retryConfig` so interrupted jobs automatically retry, and set `timeout` so a stuck job doesn't bill indefinitely:
+Batch jobs support `useSpotInstances: true`, which uses spare AWS capacity at up to 90% off on-demand prices. AWS can reclaim a Spot instance with a `SIGTERM` and a 120-second shutdown window, so combine it with `retryConfig` and `timeout` for jobs that can safely restart:
 
 
 Example (TypeScript):
@@ -85,41 +73,33 @@ export default defineConfig(() => {
 ```
 
 
-`resources.cpu` sets the vCPU count and `resources.memory` sets memory in MB. The value `7680` MB is intentionally below 8 GB because AWS reserves memory for system processes — requesting exactly 8,192 MB may provision a larger instance than needed.
+`resources.cpu` sets vCPUs and `resources.memory` sets memory in MB. Requesting `7680` MB leaves room for system processes on an 8 GB instance. Requesting the full `8192` MB can require a larger instance.
 
-In this example, `attempts: 3` sets the maximum retry attempts before the job is marked failed; the default is `1`. `retryIntervalSeconds: 30` sets the initial wait between retries (default is `0`). `retryIntervalMultiplier: 2` creates exponential backoff — waits of 30s, 60s, 120s (default is `1` — constant interval). The `timeout: 3600` kills the job after 1 hour if it hasn't completed, preventing runaway costs.
+`attempts: 3` allows three attempts in total, including the first run. The default is one attempt. Stacktape multiplies `retryIntervalSeconds` (default `0`) by the failed attempt number and `retryIntervalMultiplier` (default `1`). This example waits 60 seconds before the second attempt and 120 seconds before the third. `timeout: 3600` limits each attempt to one hour.
 
-Do not use spot instances for jobs with non-idempotent side effects (sending emails, charging payments) or strict completion deadlines.
+Skip Spot for jobs with strict deadlines or side effects that can't safely repeat, such as charging a card.
+
+Fargate services with rolling updates also support [`resources.useSpotInstances`](/resources/compute/web-service#spot-instances). Set it to `true` on a non-production stage to run entirely on Spot. Use `{ onDemandInstances: 1 }` on any stage to keep one instance on normal capacity and run extra instances on Spot. If Spot capacity runs out, those extra instances don't fall back to on-demand capacity.
 
 ## Pick the right load balancing
 
-For [web services](/resources/compute/web-service), the load balancing type directly affects monthly cost. The `loadBalancing` property accepts three types:
+For [web services](/resources/compute/web-service), `loadBalancing` changes your fixed monthly cost:
 
-**`http-api-gateway` (default)** charges ~$1 per million requests with no base cost. At low traffic, this is the cheapest option. At high sustained traffic (above ~500k requests/day), the per-request charges add up and a flat-rate load balancer becomes more cost-effective.
-
-**`application-load-balancer`** has a flat base cost of ~$18/month plus usage-based charges. It becomes more cost-effective than API Gateway at higher traffic volumes. It's required for [gradual deployments](/deployment-and-lifecycle/gradual-deployments), top-level [firewalls](/resources/security/web-application-firewall), and WebSocket support.
-
-**`network-load-balancer`** is for non-HTTP traffic (TCP/TLS) like MQTT, game servers, or custom protocols — use it only when you need raw TCP. It does not support CDN, top-level firewall, or gradual deployments.
-
-
-> **Tip:** Most teams should start with the default `http-api-gateway`. Switch to `application-load-balancer` only when you need its specific features (gradual deployments, WebSockets, firewall) or when your request volume makes the flat monthly cost cheaper than per-request pricing.
-
+- **`http-api-gateway` (default)** costs about $1 per million requests with no monthly base fee. Start here for low to moderate traffic.
+- **`application-load-balancer`** costs about $18 per month plus usage. At higher volumes, compare that with your API Gateway request bill. Choose it for [gradual deployments](/deployment-and-lifecycle/gradual-deployments), a top-level [web application firewall](/resources/security/web-application-firewall), or WebSockets.
+- **`network-load-balancer`:** for raw TCP/TLS protocols (MQTT, game servers, custom protocols). Does not support CDN, top-level firewall, or gradual deployments.
 
 ## Right-size Lambda memory
 
-Lambda CPU scales proportionally with memory. More memory means more CPU, which often means faster execution and lower total cost — a function that takes 3 seconds at 256 MB might finish in 800 ms at 1,024 MB, costing less overall despite the higher per-millisecond rate.
+Lambda functions default to `memory: 1024` MB and `timeout: 20` seconds. More memory also gives the function more CPU. If you increase memory from 256 MB to 1,024 MB, a 3-second invocation needs to finish in under 750 ms to reduce its compute cost at the same rate per GB-second.
 
-Profile your functions with real-world payloads. Increase memory in steps (512 → 1,024 → 2,048) and compare total billed duration × memory. The sweet spot is where additional memory stops reducing execution time.
-
-Set `timeout` to the lowest value your function needs. Timeouts don't affect cost directly, but they limit how long a stuck invocation runs before being killed — preventing wasted spend from runaway functions.
+Test with realistic payloads across memory steps (512, 1,024, 2,048 MB) and compare `billed duration × memory`. Set `timeout` just above the maximum expected runtime so stuck invocations stop billing quickly.
 
 ## Right-size container resources
 
-For Fargate-backed container workloads, AWS pricing is tied to requested CPU and memory — over-provisioning wastes money every hour. Check CPU and memory utilization in the Stacktape Console [metrics view](/observability/metrics) or with [`stacktape metrics`](/cli/metrics) — if utilization is consistently below 30%, you're paying for capacity you don't use.
+Fargate bills continuously for requested CPU and memory. Check actual usage in the Console [metrics view](/observability/metrics) or with [`stacktape metrics`](/cli/metrics): if CPU and memory stay below 30%, downsize the task. Container services default to `minInstances: 1` and `maxInstances: 1` (with 80% CPU and memory auto-scaling targets when you raise `maxInstances`).
 
-Start at the smallest CPU/memory combination that keeps your application responsive and scale up only when metrics justify it. See the [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), and [worker service](/resources/compute/worker-service) pages for the supported CPU and memory values on each resource.
-
-For services with variable load, auto-scaling adds instances under pressure rather than over-provisioning a single large instance. See the [web service](/resources/compute/web-service) page for all scaling options — here's a typical setup:
+For variable traffic, keep a small baseline and scale horizontally instead of over-provisioning one large instance:
 
 
 Example (TypeScript):
@@ -149,49 +129,41 @@ export default defineConfig(() => {
 ```
 
 
-In this example, `cpu: 0.5` requests half a vCPU and `memory: 1024` requests 1,024 MB — the smallest values that keep this service responsive. `minInstances: 1` is the always-on floor (you always pay for at least one instance), while `maxInstances: 4` caps horizontal scale-out and acts as your cost ceiling. `keepAvgCpuUtilizationUnder: 70` tells the auto-scaler to add instances when average CPU exceeds 70% — adjust this threshold based on observed metrics. See the [web service](/resources/compute/web-service) page for all available scaling options and supported CPU/memory values.
+Each task requests half a vCPU and 1,024 MB of memory. The service scales between one and four tasks and targets 70% average CPU utilization. `maxInstances` limits the number of tasks the scaling policy requests. Other charges, such as data transfer, can still grow. See [Web service](/resources/compute/web-service) for valid CPU and memory combinations.
 
 ## Choose the right database engine
 
-[Relational databases](/resources/databases/relational-database) are often the largest line item in an AWS bill. The engine choice determines both the pricing model and how well it adapts to your traffic pattern.
+[Relational databases](/resources/databases/relational-database) are often the largest line item on an AWS bill.
 
 ### Aurora Serverless v2 for variable workloads
 
-Aurora Serverless v2 scales capacity automatically based on demand. You pay only for the capacity you consume at any moment. Set a low `minCapacity` for dev/staging environments to minimize idle cost, and cap `maxCapacity` to control the upper bound of your bill.
-
-Aurora Serverless v2 is the recommended engine for most new projects where traffic is variable or unpredictable. It handles traffic spikes automatically without manual instance resizing and avoids paying for idle capacity during off-hours.
+Aurora Serverless v2 scales capacity automatically. With the default `minCapacity: 0`, it can pause after about five idle minutes. Compute charges stop while paused, but storage still costs money and the next connection waits for the database to resume. Set `maxCapacity` to limit compute capacity during spikes.
 
 ### Standard RDS for predictable workloads
 
-Standard RDS uses fixed instance sizes with hourly billing. If your traffic is steady and predictable, a right-sized RDS instance can be cheaper than Aurora Serverless v2 because you avoid the per-ACU premium. Use burstable `t` family instances for databases with occasional spikes, and switch to memory-optimized `r` family only for steady, memory-intensive workloads.
+Standard RDS bills hourly for a fixed instance class. When traffic is steady and utilization stays high, a right-sized RDS instance is usually cheaper than Aurora Serverless v2 because it avoids the per-ACU premium. Use burstable `t` instances for moderate workloads with occasional spikes, and memory-optimized `r` instances only for steady, memory-heavy databases.
 
 ### Avoid over-provisioning high availability
 
-Enabling `multiAz` on a standard RDS instance creates a synchronous standby replica, which roughly doubles the instance cost. Skip it for development and staging stages. For production, enable it only when your uptime requirements justify the extra cost. Aurora clusters replicate across 3 AZs automatically, so multi-AZ resilience is built in without the explicit flag.
-
-
-> **Tip:** For dev/staging stages, use Aurora Serverless v2 with a low `minCapacity`. This gives you a real database that costs very little when idle. For production, evaluate whether your traffic is stable enough for standard RDS (cheaper per-hour when fully utilized) or variable enough to benefit from Aurora Serverless v2 (cheaper at low or fluctuating utilization).
-
+Enabling `multiAz` on standard RDS runs a synchronous standby replica and roughly doubles instance cost. Leave it off in development and staging; enable it in production only when uptime requirements justify the cost. Aurora clusters already replicate storage across three Availability Zones without `multiAz`.
 
 ## Use serverless databases where possible
 
-For key-value and document workloads, [DynamoDB](/resources/databases/dynamodb) in on-demand mode costs nothing at zero traffic. You pay per read and write operation with no idle cost. This makes it ideal for applications with unpredictable or spiky access patterns. Switch to provisioned throughput only when your traffic is steady and predictable enough to forecast capacity needs.
+[DynamoDB](/resources/databases/dynamodb) on-demand bills for reads and writes as they happen. Storage can still cost money at zero traffic. Consider provisioned throughput when demand is predictable.
 
-For Redis use cases that don't require sub-millisecond latency from a dedicated cluster, consider [Upstash Redis](/resources/databases/upstash-redis) — a serverless, pay-per-request Redis with no idle cost. [Redis caches](/resources/databases/redis) bill per-hour for always-on instances regardless of utilization, so they're only cost-effective when you need consistent low-latency access under sustained load.
+For caching, [Redis](/resources/databases/redis) supports `valkey-serverless`, which bills for storage and request processing with no nodes to size. Node-based Valkey and legacy Redis OSS clusters bill hourly even when idle. Stacktape refuses an in-place switch between node-based and serverless engines because it would replace the cache and lose its data. [Upstash Redis](/resources/databases/upstash-redis) also offers pay-per-request pricing.
 
 ## Add a CDN for cacheable traffic
 
-A [CDN](/resources/networking/cdn) (CloudFront) caches responses at edge locations for cacheable content and can reduce origin traffic. CloudFront pricing is per request and data transfer rather than a monthly base fee.
+A [CDN](/resources/networking/cdn) (CloudFront) caches responses at edge locations and reduces origin compute. CloudFront charges per request and data transfer, with no monthly base fee.
 
-Enable a CDN on your [web service](/resources/compute/web-service) when it returns cacheable content (static assets, public API responses, server-rendered pages). The `network-load-balancer` load balancing option is designed for non-HTTP TCP/TLS traffic and does not support CDN, top-level firewall, or gradual deployments — use `http-api-gateway` or `application-load-balancer` for HTTP workloads where CDN caching is part of the design. Skip the CDN for APIs where every response is unique and user-specific — caching won't help, and the extra hop adds slight latency.
-
-You can restrict the CDN price class to reduce per-request cost in premium regions. Lower price classes limit which edge regions serve your content, which reduces cost but increases latency for users outside the covered regions.
+Enable a CDN on a [web service](/resources/compute/web-service) (with `http-api-gateway` or `application-load-balancer`; `network-load-balancer` does not support CDN) when it serves cacheable static assets, public API responses, or server-rendered pages. Skip it for APIs where every response is user-specific and uncacheable. Lowering the CDN price class cuts per-request costs in expensive edge regions at the cost of higher latency for users there.
 
 ## Reduce log retention
 
-CloudWatch log storage accumulates cost over time. [Batch job](/resources/compute/batch-job) logs default to 90 days of retention. For other resources, check the logging section on that resource's page before changing retention. You can view logs with [`stacktape logs`](/cli/logs).
+For CloudWatch log groups Stacktape creates, the default retention is **90 days** for Lambda functions, container services, batch jobs, and relational databases, and **30 days** for HTTP API gateways and node-based Redis caches. View the logs with [`stacktape logs`](/cli/logs).
 
-For development and staging stages, 7–14 days of log retention is usually enough. For production, 30–60 days covers most debugging scenarios. For batch jobs, set `retentionDays` in the `logging` block — other resources may expose their own logging settings, so check each resource's page for details:
+Set `logging.retentionDays` to match how far back you need to investigate issues. This batch job keeps logs for 14 days.
 
 
 Example (TypeScript):
@@ -217,83 +189,78 @@ export default defineConfig(() => {
 ```
 
 
-If you need long-term log storage for compliance, consider [forwarding logs](/observability/log-forwarding) to a cheaper external service rather than keeping them in CloudWatch indefinitely.
+If you need long-term log retention for compliance, [forward logs](/observability/log-forwarding) to cheaper external storage instead of keeping them in CloudWatch.
 
 ## Delete unused stages
 
-Every deployed [stage](/configuration/stages-and-environments) consumes AWS resources. Old feature-branch stages, abandoned test stacks, and forgotten staging environments accumulate idle cost — especially for always-on resources like container services, databases, and Redis caches.
-
-Review your stacks regularly in the Stacktape Console or with [`stacktape stack list`](/cli/info-stacks). Delete any stage that's no longer needed:
+Every deployed [stage](/configuration/stages-and-environments) with always-on resources (containers, databases, node-based caches, load balancers) bills continuously, even at zero traffic. List deployed stacks in the Console or with [`stacktape stack list`](/cli/info-stacks), and delete old feature or test stages:
 
 ```bash
 stacktape delete --stage old-feature --region eu-west-1
 ```
 
-For PR-preview workflows, see the [stacks-per-git-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) and make cleanup part of the workflow so old stages are deleted after branches are merged.
+For PR-preview workflows, automate cleanup on branch merge as shown in [stacks-per-git-branch](/ci-cd-and-gitops/stacks-per-git-branch-pattern).
 
 ## Avoid unnecessary NAT Gateways
 
-A NAT Gateway is one of the most expensive networking components in AWS — it bills a flat hourly rate plus per-GB data processing fees. Avoid NAT Gateways unless you have a concrete networking requirement, such as static outbound IP allowlisting, private subnet egress for a workload that needs it, or internet access for Lambda functions inside the VPC. Most workloads don't need one. When you do need NAT, `stackConfig.nat: ec2` or `ha-ec2` runs small Stacktape-managed instances instead of gateways (about $7 instead of $32 per month per zone, no per-GB fee) at the cost of about a minute of failed outbound calls when an instance dies; see [VPC and networking](/configuration/connecting-resources#vpc-and-networking). Non-production stages with `nat: ec2` share one NAT instance by default, so five preview stages pay about $7.70 per month for NAT in total instead of five times that; see [shared network for non-production stages](/configuration/connecting-resources#shared-network-for-non-production-stages).
+A NAT gateway costs about $32 per month per Availability Zone plus data processing fees. Check whether private workloads need outbound internet access or a static outbound IP. If they do, [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) can use NAT instances without the gateway's per-GB fee.
 
-For details on VPC networking and private subnet configuration, see the [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), and [multi-container workload](/resources/compute/multi-container-workload) resource pages.
+- `ec2` runs one instance for about $7 per month. If it fails, outbound access can stop for about three minutes while AWS replaces it.
+- `ha-ec2` runs one instance per zone for about $7 per zone per month. Failover to another zone takes about a minute and resets open connections.
+
+Stages in the same [shared non-production network](/configuration/connecting-resources#shared-network-for-non-production-stages) use one NAT instance per account and region when they need NAT. Five preview stages in that network pay about $7.70 per month in total for NAT.
 
 ## Use dev mode during development
 
-Running [`stacktape dev`](/local-development/dev-mode-overview) lets you iterate locally without redeploying for every code change. Use it to shorten the feedback loop during development — see the [dev mode overview](/local-development/dev-mode-overview) for exact local/cloud runtime behavior.
-
-For databases that support running locally during development, see [local databases in dev mode](/local-development/local-databases) — running a local instance avoids the cost of a deployed database while you iterate.
+[`stacktape dev`](/local-development/dev-mode-overview) runs code changes locally without redeploying and runs supported [local databases](/local-development/local-databases) in Docker, avoiding AWS database charges while you iterate.
 
 ## Set up budget alerts
 
-AWS costs can spike unexpectedly — a misconfigured auto-scaling policy, a traffic surge, or a forgotten stack. [Budget alerts](/managing-costs/budgets) notify you when spending exceeds a threshold, giving you time to react before the bill grows.
-
-Create a budget for each AWS account you want to watch, with the monthly limit set to your expected bill. Keep the default alerts at 80% (early warning) and 100% (act now). A budget covers the whole account, so put stages with different spending expectations in separate AWS accounts if you need separate limits.
+Create a [budget](/managing-costs/budgets) for each AWS account with the monthly limit set to your expected bill. Keep the default alerts at 80% and 100%. For separate production and staging limits in one account, choose **One stage** for each budget. Pair budgets with [spend protection](/managing-costs/spend-protection) to detect spikes on individual resources.
 
 ## Cost optimization checklist
 
-Use this checklist when reviewing a stack's cost profile:
-
-- [ ] Use ARM/Graviton architecture where supported
-- [ ] Lambda memory is profiled and right-sized (not left at default)
-- [ ] Container CPU/memory matches actual utilization (check metrics)
-- [ ] Auto-scaling is configured for container services with variable traffic
-- [ ] Load balancing type matches traffic volume (API Gateway vs ALB)
-- [ ] Database engine matches workload pattern (serverless vs fixed instance)
-- [ ] Database `multiAz` is disabled for non-production stages
-- [ ] Log retention is reduced for development/staging stages
-- [ ] Unused stages are deleted
-- [ ] Budget alerts are configured
-- [ ] CDN is enabled for services with cacheable responses
-- [ ] Batch jobs use spot instances where safe
-- [ ] Batch jobs have `timeout` set to prevent runaway costs
-- [ ] No unnecessary NAT Gateways (private subnet with NAT disabled unless needed)
+- [ ] `arm64` architecture enabled on Lambda and Fargate services
+- [ ] Lambda memory profiled and right-sized (not left at the 1,024 MB default)
+- [ ] Container CPU and memory match observed metrics
+- [ ] Auto-scaling configured with `maxInstances` cap for variable traffic
+- [ ] Load balancing matches traffic volume (`http-api-gateway` vs `application-load-balancer`)
+- [ ] Database engine matches traffic (Aurora Serverless v2 vs fixed RDS)
+- [ ] Database `multiAz` disabled on non-production stages
+- [ ] `stackConfig.sleep` enabled on non-production stages
+- [ ] Log retention reduced for dev and staging stages
+- [ ] Unused stages deleted
+- [ ] Budget alerts and spend protection configured
+- [ ] CDN enabled for cacheable responses
+- [ ] Batch jobs use Spot instances where safe and set `timeout`
+- [ ] No unnecessary NAT Gateways (`nat: ec2` where NAT is needed)
 
 ## FAQ
 
 ### How do I see what each resource costs?
 
-The Stacktape Console provides [per-resource cost breakdowns](/managing-costs/per-resource-breakdown) that attribute AWS charges to individual resources, stages, and projects. You can also view overall AWS spend across your organization using the [cost dashboards](/managing-costs/dashboards). AWS bills your AWS account directly — these tools help you understand the bill, but they don't add charges.
+Open the [per-resource breakdown](/managing-costs/per-resource-breakdown) in the Stacktape Console to see daily AWS spend per resource in a stage, or check the [cost dashboards](/managing-costs/dashboards) for account and project totals.
 
 ### Does Stacktape add cost on top of AWS?
 
-Stacktape's subscription fee is separate from your AWS bill. AWS resources are billed directly by AWS to your connected AWS account. See [billing and subscription](/stacktape-console/billing-and-subscription) for plan details.
+No. AWS bills your AWS account directly; Stacktape's subscription fee is billed separately. See [Billing and subscription](/stacktape-console/billing-and-subscription).
 
 ### Can a Stacktape web service scale to zero?
 
-No. A [web service](/resources/compute/web-service) is a container running 24/7 with a public HTTPS URL, so treat it as always-on compute rather than a scale-to-zero endpoint. If your workload has periods of zero traffic, a [Lambda function](/resources/compute/lambda-function) is cheaper — it costs nothing when idle.
+No. `scaling.minInstances` must be at least `1`, so a [web service](/resources/compute/web-service) always bills while awake. In non-production stages, [`stackConfig.sleep`](/managing-costs/sleeping-stages) can stop Fargate services with rolling updates outside working hours or when idle. For production workloads with zero-traffic periods, use a [Lambda function](/resources/compute/lambda-function).
 
 ### When should I use Aurora Serverless v2 vs standard RDS?
 
-Use Aurora Serverless v2 when your database traffic is variable, unpredictable, or has significant idle periods — it scales capacity automatically and you pay only for what you use. Use standard RDS when traffic is steady and predictable — a fixed-size instance avoids the per-ACU premium. For dev/staging, Aurora Serverless v2 at a low `minCapacity` is almost always cheaper since it scales down when unused.
+Use Aurora Serverless v2 for variable traffic or stages with idle hours (its default `minCapacity: 0` pauses when unused). Use standard RDS for steady, high-utilization workloads where a fixed instance avoids the per-ACU premium.
 
 ### How do I reduce Lambda cold start costs without provisioned concurrency?
 
-Provisioned concurrency reduces cold starts but adds idle compute cost, since each provisioned instance bills continuously. To avoid that idle cost, right-size memory instead — more memory means more CPU, which speeds up initialization (see [Right-size Lambda memory](#right-size-lambda-memory)). For most internal or background endpoints, occasional cold starts are an acceptable tradeoff for zero idle cost.
+Right-size Lambda memory instead: more memory allocates more CPU, speeding up initialization without continuous idle charges (see [Right-size Lambda memory](#right-size-lambda-memory)).
 
 ### How does DynamoDB on-demand pricing compare to provisioned?
 
-DynamoDB on-demand mode charges per read and write operation with no idle cost. Provisioned mode lets you reserve a fixed throughput (reads/writes per second) at a lower per-unit price but bills continuously even at zero traffic. On-demand is cheaper for variable or low-traffic tables. Provisioned with auto-scaling is cheaper when you have sustained, predictable throughput and can accurately forecast capacity.
+On-demand capacity bills per read and write. Provisioned mode reserves throughput and bills for that capacity even at zero traffic. Compare the two for steady, predictable workloads. Both can incur storage charges.
 
 ### How do I prevent unexpected cost spikes?
 
-Set up [budget alerts](/managing-costs/budgets) with thresholds at 80% and 100% of your expected monthly spend. Cap auto-scaling with `maxInstances` on container services and `maxCapacity` on Aurora Serverless v2 databases. Set `timeout` on batch jobs so stuck jobs are killed. Review the [per-resource breakdown](/managing-costs/per-resource-breakdown) weekly to catch anomalies early. Delete old [stages](/configuration/stages-and-environments) you're no longer using.
+Set [budget alerts](/managing-costs/budgets) at 80% and 100%, turn on [spend protection](/managing-costs/spend-protection), cap scaling with `maxInstances` and `maxCapacity`, set `timeout` on batch jobs, review your [per-resource breakdown](/managing-costs/per-resource-breakdown), and delete unused [stages](/configuration/stages-and-environments).

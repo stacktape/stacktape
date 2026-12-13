@@ -1,31 +1,28 @@
 # CDN
 
-A Stacktape CDN attaches a CloudFront distribution to a parent resource — `bucket`, `http-api-gateway`, `application-load-balancer`, and `function` resources are supported. It caches content at edge locations worldwide so users hit the nearest server instead of your origin. Pay-per-use pricing: ~$0.01 per 10,000 requests plus data transfer, no monthly base cost. See [buckets](/resources/storage/s3-bucket), [HTTP API Gateways](/resources/networking/http-api-gateway), [Application Load Balancers](/resources/networking/application-load-balancer), and [Lambda functions](/resources/compute/lambda-function) for the parent resource pages.
+A Stacktape CDN attaches an AWS CloudFront distribution to a [bucket](/resources/storage/s3-bucket), [HTTP API Gateway](/resources/networking/http-api-gateway), [Application Load Balancer](/resources/networking/application-load-balancer), or [Lambda function](/resources/compute/lambda-function). CloudFront bills per request (~$0.01 per 10,000 requests) plus data transfer out, with no monthly base fee.
 
-A CDN attached to an Application Load Balancer needs its own `cdn.customDomains` when you deploy without the Console. Without them, the deploy stops with `CONFIG_NEEDS_CONSOLE`. Bucket, function and API Gateway CDNs can use the CloudFront URL.
+A CDN attached to an Application Load Balancer needs its own `cdn.customDomains` when you deploy without the Console; without them, the deploy stops with `CONFIG_NEEDS_CONSOLE`. Bucket, function, and API Gateway CDNs fall back to their CloudFront URL.
 
 ## When to use
 
-CDN is the right choice when your users are geographically distributed and you want lower latency, reduced origin load, or both. It also unlocks multi-origin routing, edge-level request manipulation, and WAF protection at the CloudFront layer.
+Add a CDN when users are geographically distributed and you want edge caching, lower latency, multi-origin routing, edge functions, or CloudFront WAF protection:
 
-Common patterns that fit well:
-
-- **Static sites and SPAs** — HTML, CSS, JS, and images served from a bucket. Bucket origins default to a 6-month cache time when no `Cache-Control` header is present, reducing origin traffic for cacheable assets. Stacktape automatically invalidates cached content on each deploy.
-- **Global APIs with cacheable responses** — product catalogs, config endpoints, public data. CDN caches GET responses at the edge so your API only handles cache misses. You control caching via `Cache-Control` headers from your origin or by setting `cachingOptions.defaultTTL`.
-- **Multi-origin architectures** — a single CDN domain routes `/api/*` to an API gateway and `/assets/*` to a bucket. Simplifies CORS and gives your frontend a single domain.
-- **Edge authentication and request manipulation** — use [edge functions](/resources/compute/edge-function) to verify JWTs, rewrite URLs, or run A/B tests before the request reaches your origin.
-- **WAF protection at the edge** — attach a [web application firewall](/resources/security/web-application-firewall) to the CDN for protection against common web exploits.
+- **Static sites and SPAs**: HTML, CSS, JS, and images from a bucket. Bucket origins default to a 6-month cache TTL when no `Cache-Control` or `Expires` header is set, and Stacktape invalidates cached files on each deploy.
+- **Cacheable API responses**: product catalogs, config endpoints, or public content where CloudFront serves cache hits from the edge.
+- **Multi-origin routing**: serve `/api/*` from an API Gateway and `/assets/*` from a bucket under one domain.
+- **Edge request hooks**: run [edge functions](/resources/compute/edge-function) to check JWTs, rewrite URLs, or inject headers before requests hit the origin.
+- **Edge WAF**: attach a `cdn`-scoped [web application firewall](/resources/security/web-application-firewall) in front of the distribution.
 
 ## When NOT to use
 
-- **Fully dynamic, user-specific APIs** — if every response is personalized and uncacheable, CDN adds CloudFront request charges and propagation complexity without caching benefit. The default direct endpoint is simpler.
-- **Development and staging stages** — CDN can add distribution propagation and cache invalidation time; custom domains also add certificate provisioning and DNS setup. For non-production stages, skip CDN and iterate faster.
-- **Low-traffic, single-region apps** — if your users are concentrated in one region and traffic is low, the latency improvement is negligible and CDN adds configuration complexity.
-- **Traffic that should not be cached or transformed at the edge** — for traffic patterns where CloudFront behavior adds no value, use the direct [Application Load Balancer](/resources/networking/application-load-balancer) or [API Gateway](/resources/networking/http-api-gateway) endpoint.
+- **Fully dynamic, user-specific APIs**: if every response is personalized and uncacheable, CloudFront adds request charges and propagation delay without caching benefit.
+- **Development and staging stages**: CloudFront distribution updates and cache invalidations slow down iteration compared to hitting the origin directly.
+- **Low-traffic, single-region apps**: when users are near your AWS region, the latency gain is negligible.
 
 ## Basic example
 
-CDN is not a standalone resource — it is a `cdn` property you add to a supported parent resource. Set `enabled: true` to attach a CloudFront distribution. The simplest configuration uses all defaults: all regions served (`PriceClass_All`), automatic cache invalidation on deploy, and automatic Gzip/Brotli compression.
+CDN is a `cdn` property on a supported parent resource, not a standalone resource. Setting `enabled: true` creates a CloudFront distribution with `PriceClass_All`, automatic Gzip and Brotli compression, and automatic cache invalidation on deploy.
 
 ### API-backed CDN
 
@@ -48,11 +45,11 @@ export default defineConfig(() => {
 ```
 
 
-With CDN enabled on an API gateway, requests go through CloudFront before reaching the origin. For API Gateway and ALB origins, responses are not cached by default unless your origin sends `Cache-Control` headers or you set a `defaultTTL`.
+With CDN enabled on an API Gateway, ALB, or Lambda function, `defaultTTL` is `0`: responses are cached only when your origin returns `Cache-Control` or `Expires` headers, or when you set `cachingOptions.defaultTTL`.
 
 ### Bucket-backed CDN
 
-The most common CDN use case is serving static content from a [bucket](/resources/storage/s3-bucket). Bucket origins default to a 6-month cache time when no `Cache-Control` header is present, and Stacktape automatically invalidates all cached content on each deploy.
+For [bucket](/resources/storage/s3-bucket) origins, `defaultTTL` is 6 months (15,768,000 seconds) when the object has no `Cache-Control` or `Expires` header, and Stacktape invalidates cached files on each deploy.
 
 
 Example (TypeScript):
@@ -74,17 +71,15 @@ export default defineConfig(() => {
 ```
 
 
-Setting `cloudfrontPriceClass` to `PriceClass_100` restricts edge locations to North America and Europe — the cheapest option. See [Price class](#price-class) for all three options.
+`PriceClass_100` limits edge locations to North America and Europe (lowest per-request cost). See [Price class](#price-class) for all three options.
 
-CDN exposes `cdnUrl` as a referenceable parameter; reference it with `$ResourceParam('staticAssets', 'cdnUrl')` using the parent resource name. You can also retrieve parameters after deploy with [`stacktape param get`](/cli/param-get). See [Referenceable parameters](#referenceable-parameters) for all available CDN parameters.
+Reference the CDN URL through the parent resource name with `$ResourceParam('staticAssets', 'cdnUrl')`, or read it after deploy with [`stacktape param get`](/cli/param-get). See [Referenceable parameters](#referenceable-parameters) for all CDN parameters.
 
 ## Examples
 
-These examples show common CDN patterns that combine multiple features. Each is a complete `defineConfig` you can copy as a starting point.
-
 ### Static site with custom domain
 
-A bucket-backed CDN with a custom domain for a production static site. This is the typical setup for SPAs and marketing sites: all content cached at the edge, automatic invalidation on deploy, and a branded URL.
+A bucket-backed CDN with a custom domain and `PriceClass_100` for a static site or SPA:
 
 
 Example (TypeScript):
@@ -110,11 +105,11 @@ export default defineConfig(() => {
 ```
 
 
-The `PriceClass_100` restricts edge locations to North America and Europe — the cheapest option. The custom domain requires a Route53 hosted zone in your AWS account; set one up with [`stacktape domain add`](/cli/domain-add). See [Price class](#price-class) for region coverage options and [Custom domains](#custom-domains) for DNS and certificate details.
+The custom domain needs an issued `us-east-1` certificate; set up a Route 53 hosted zone and certificates with [`stacktape domain add`](/cli/domain-add), or see [Custom domains](#custom-domains) for external DNS.
 
 ### Multi-origin API with WAF
 
-An API gateway CDN that routes `/assets/*` to a bucket and protects the entire distribution with a web application firewall. This pattern gives your frontend a single domain for both API calls and static assets, with edge-level security.
+An HTTP API Gateway CDN that serves `/assets/*` from a bucket and attaches a `cdn`-scoped firewall:
 
 
 Example (TypeScript):
@@ -152,16 +147,14 @@ export default defineConfig(() => {
 ```
 
 
-Requests to `/assets/*` are served from the bucket with a 24-hour cache TTL, while all other requests pass through to the API gateway uncached. The `useFirewall` property attaches the named `web-app-firewall` resource to protect the CDN distribution — see the [web application firewall](/resources/security/web-application-firewall) page for rule and inspection details. See [Route rewrites](#route-rewrites) for all origin types.
+Requests to `/assets/*` come from the bucket with a 24-hour default TTL. Other requests go to API Gateway with a default TTL of zero. See [Web application firewall](/resources/security/web-application-firewall) for WAF rules and [Route rewrites](#route-rewrites) for all origin types.
 
 ## Caching
 
-CDN caching controls how long CloudFront stores responses at edge locations before requesting fresh content from your origin. Proper caching reduces latency, lowers origin load, and saves on data transfer costs.
+Default caching depends on the origin type:
 
-The default caching behavior depends on the origin type:
-
-- **Bucket origins**: cached for 6 months when the origin has no `Cache-Control` header. Stacktape automatically invalidates all cached content on each deploy.
-- **API Gateway / ALB origins**: not cached by default. Responses are only cached if your origin sends `Cache-Control` headers or you set a `defaultTTL`.
+- **Bucket origins**: `defaultTTL` is 6 months (15,768,000 seconds) when the object has no `Cache-Control` or `Expires` header. `maxTTL` is 1 year and `minTTL` is `0`. Stacktape invalidates cached files on every deploy.
+- **API Gateway, ALB, Lambda function, and custom origins**: `defaultTTL` is `0` (not cached unless your origin sends `Cache-Control` or `Expires` headers, or you set `cachingOptions.defaultTTL`).
 
 
 Example (TypeScript):
@@ -188,15 +181,18 @@ export default defineConfig(() => {
 ```
 
 
-The `defaultTTL` (in seconds) is used when the origin response has no `Cache-Control` or `Expires` header — here, 300 seconds (5 minutes). The `maxTTL` caps how long CloudFront caches content even if the origin sends a higher `max-age`. The `minTTL` overrides the origin's `max-age` if the origin sets a lower value. Adding `OPTIONS` to `cacheMethods` is useful when your API serves CORS preflight requests.
+`defaultTTL` (seconds) applies when the origin sends no `Cache-Control` or `Expires` header. `maxTTL` caps caching even if the origin sends a higher `max-age`, and `minTTL` raises it if the origin sends a lower one. The default `cacheMethods` includes `GET`, `HEAD`, and `OPTIONS`, so preflight responses are eligible for caching.
 
-Automatic Gzip and Brotli compression is enabled by default, reducing transfer size and cost. Set `disableCompression: true` to turn it off — rarely needed unless your origin handles compression itself.
-
-If you have a pre-existing CloudFront cache policy, pass its ID via `cachePolicyId` instead of configuring TTL and cache key options manually.
+Gzip and Brotli compression are on by default; set `disableCompression: true` only if your origin compresses responses itself. To reuse an existing CloudFront cache policy instead of configuring TTL and cache key options, set `cachePolicyId`.
 
 ### Cache key
 
-The cache key determines what makes each cached response unique. By default, bucket origins use the URL path only, while API/ALB origins use the URL path plus query string. You can include specific headers, cookies, and query parameters in the cache key — different values produce different cached entries. Values included in the cache key are always forwarded to the origin.
+The cache key decides which requests share a cached response. With compression enabled (the default), CloudFront includes the normalized `Accept-Encoding` header when present. The rest of the key depends on the origin.
+
+- **Bucket origins** use the URL path and ignore cookies and query strings.
+- **Dynamic origins** (API Gateway, ALB, Lambda function, custom-origin) key on URL path, all query strings, and the `Authorization` header (no cookies).
+
+CloudFront forwards all headers, cookies, and query parameters in the cache key to the origin. Include values that affect the response. Adding values that differ on every request reduces cache hits.
 
 
 Example (TypeScript):
@@ -225,19 +221,13 @@ export default defineConfig(() => {
 ```
 
 
-In this example, only the `page` and `limit` query parameters and the `Accept-Language` header affect the cache key. No cookies are included. Requests with different values for these produce different cached responses.
+This example caches public responses by path, `page`, `limit`, and `Accept-Language`, with separate entries for supported encodings. It leaves out cookies and `Authorization`, so use it only for content that can be shared across users.
 
-For cookies, the options are `none` (no cookies), `all` (all cookies), `whitelist` (specific cookies), or `allExcept` (all except listed). For headers: `none` or `whitelist`. For query strings: `none`, `all`, or `whitelist`.
-
-
-> **Tip:** Keep the cache key as narrow as possible. Including all cookies or headers effectively disables caching for most APIs since every request has unique cookie values.
-
+Supported options: cookies accept `none`, `all`, `whitelist`, or `allExcept`; headers accept `none` or `whitelist`; query strings accept `none`, `all`, or `whitelist`.
 
 ## Route rewrites
 
-Route rewrites let a single CDN distribution serve requests from multiple backends. Each rewrite matches a URL path pattern and routes matching requests to a different origin. Unmatched requests go to the default origin (the parent resource the CDN is attached to). Rewrites are evaluated in order — the first match wins.
-
-Path patterns support wildcards — for example, `/api/*`, `*.jpg`, and `/docs/v2/*`.
+Route rewrites let one CDN distribution route different path patterns (wildcards such as `/api/*`, `*.jpg`, or `/docs/v2/*`) to different origins. Rewrites are evaluated in order and the first match wins; unmatched requests go to the parent resource.
 
 
 Example (TypeScript):
@@ -300,7 +290,12 @@ The top-level `defaultRoutePrefix` prepends a path prefix to all requests forwar
 
 ## Forwarding
 
-Forwarding options control which headers, cookies, and query parameters the CDN passes through to your origin. By default, all headers, cookies, and query parameters are forwarded. Restricting forwarding strips unnecessary data from reaching your backend. Cache hit rate is primarily controlled by `cachingOptions.cacheKeyParameters`; forwarded values only affect cache variants when they are also included in the cache key.
+Forwarding options control which headers, cookies, and query parameters CloudFront passes to your origin. Defaults depend on the origin type:
+
+- **Dynamic origins** (API Gateway, ALB, Lambda function, custom-origin): forwards all cookies, all query strings, and all headers except `Host`.
+- **Bucket origins**: the origin request policy forwards no cookies or query strings and selects only `if-match`, `if-none-match`, and `if-modified-since` from viewer headers.
+
+CloudFront also forwards values in the cache key, even if the origin request policy leaves them out.
 
 
 Example (TypeScript):
@@ -327,25 +322,21 @@ export default defineConfig(() => {
 ```
 
 
-This configuration strips all cookies, forwards only the `Accept` and `Accept-Language` headers, passes all query parameters, and injects a custom `X-Forwarded-By` header on every request sent to the origin. The `customRequestHeaders` property is useful for identifying CDN-routed traffic, injecting API keys, or passing custom identifiers.
+This configuration strips cookies, forwards `Accept`, `Accept-Language`, and all query parameters, and adds `X-Forwarded-By: cdn`. The default dynamic cache key still forwards `Authorization` and the normalized `Accept-Encoding` header when present.
 
 
-> **Warning:** The `Authorization` header requires special handling. To forward it, you must add it to `cachingOptions.cacheKeyParameters.headers` — forwarding options alone do not cover `Authorization`.
+> **Warning:** If your origin uses `Authorization` to control access, keep it in the cache key or disable caching. [Forwarding the header alone](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/add-origin-custom-headers.html) can let CloudFront serve one user's cached response to another user.
 
 
-For cookie forwarding, the supported modes are `none` (strip all cookies), `whitelist` (forward specific cookies), and `all` (forward all cookies). For query string forwarding: `all`, `none`, and `whitelist`. For header forwarding, several strategies are available: `none` (strip all), `whitelist` (specific headers), `allViewer` (all viewer headers), `allViewerAndWhitelistCloudFront` (viewer headers plus specific CloudFront headers like `CloudFront-Viewer-Country`), and `allExcept` (all viewer headers except listed ones). The CloudFront-specific headers are useful for geo-based routing or content localization. Keep forwarded values narrow — unnecessary cookies or query parameters add overhead, and if they are also part of the cache key, they reduce cache hit rates.
+Cookie forwarding supports `none`, `whitelist`, and `all`. Query string forwarding supports `all`, `none`, and `whitelist`. Header forwarding supports `none`, `whitelist`, `allViewer`, `allViewerAndWhitelistCloudFront` (viewer headers plus selected CloudFront headers such as `CloudFront-Viewer-Country`), and `allExcept`.
 
-By default, all HTTP methods are forwarded. Use `allowedMethods` to restrict which methods reach the origin — for example, `['GET', 'HEAD']` for read-only bucket content or `['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'POST', 'DELETE']` to explicitly allow all methods.
-
-If you have a pre-existing CloudFront origin request policy, pass its ID via `originRequestPolicyId` instead of configuring forwarding options manually.
+By default, bucket origins allow `GET`, `HEAD`, and `OPTIONS`. Other origins also allow `PUT`, `PATCH`, `POST`, and `DELETE`. Restrict them with `allowedMethods` (for example, `['GET', 'HEAD']` for read-only content). To reuse an existing CloudFront origin request policy, set `originRequestPolicyId`.
 
 ## Custom domains
 
-Stacktape can attach your own domain (e.g., `cdn.example.com`) to the CDN distribution. Stacktape can automatically create DNS records and use the certificate that [`stacktape domain add`](/cli/domain-add) requested. Set `disableDnsRecordCreation: true` if you manage DNS records yourself, or provide `customCertificateArn` to use your own ACM certificate. Your domain must have a [Route53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) in your AWS account — use [`stacktape domain add`](/cli/domain-add) to set one up.
+Attach your own domain (such as `app.example.com`) with `cdn.customDomains`. For Route 53 DNS, run [`stacktape domain add`](/cli/domain-add) before the first deploy, then run it again after your nameservers point to Route 53 and wait until the `us-east-1` certificate shows **Issued** in ACM. Without an issued certificate in `us-east-1`, the deploy stops with an error.
 
-Run `stacktape domain add` before the first deploy that uses the domain, and run it again after the nameservers point at Route 53 until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-**When to use a custom domain:** Production and customer-facing stages where a branded, stable URL matters (e.g., `api.yourproduct.com` or `app.yourproduct.com`). Custom domains also make it easier to switch infrastructure behind the scenes without breaking client integrations. **When the default CloudFront URL is fine:** Development stages, internal tools, and early validation where a generated `d1234.cloudfront.net` URL is acceptable. Custom domains add DNS propagation and certificate provisioning overhead that slows down initial deploys. For full domain management details, see [Custom domains](/resources/networking/custom-domains).
+Without `cdn.customDomains`, use the URL Stacktape prints after deployment. An ALB CDN requires `cdn.customDomains` when you deploy without the Console.
 
 
 Example (TypeScript):
@@ -367,19 +358,19 @@ export default defineConfig(() => {
 ```
 
 
-You can attach multiple domains to a single CDN distribution. Set `disableDnsRecordCreation: true` if you manage DNS records yourself — Stacktape will skip creating the DNS record. For specific certificate requirements, provide `customCertificateArn` with an ACM certificate ARN instead of relying on automatic certificate provisioning.
+Domains share a distribution when they have the same apex domain, certificate, and `disableDnsRecordCreation` setting. For DNS managed outside Route 53, set both `disableDnsRecordCreation: true` and `customCertificateArn` (pointing to an ACM certificate in `us-east-1`). Setting `disableDnsRecordCreation: true` alone only skips creating the Route 53 record; it still requires an issued certificate from Route 53 setup.
 
 
-> **Warning:** AWS CloudFront requires that viewer certificates are provisioned in ACM `us-east-1`, regardless of where your origin resources are deployed. If you provide a `customCertificateArn`, ensure the certificate is in `us-east-1`.
+> **Warning:** CloudFront requires viewer certificates to be in ACM `us-east-1`, regardless of your stack's deploy region. Any `customCertificateArn` you pass must be from `us-east-1`.
 
 
-After deployment, custom domain URLs are available via `$ResourceParam('myApi', 'cdnCustomDomainUrls')`. For full details on domain management, see [Custom domains](/resources/networking/custom-domains).
+Custom domain URLs are exposed as `$ResourceParam('myApi', 'cdnCustomDomainUrls')`. See [Custom domains](/resources/networking/custom-domains) for the full external DNS steps.
 
 ## Edge functions
 
-Edge functions run custom code at CloudFront hook points on CDN requests and responses. `onRequest` can return early before the origin is contacted; origin hooks run around cache misses and origin responses. They use [edge Lambda functions](/resources/compute/edge-function) defined as separate resources in your stack. The `edgeFunctions` property references these resources by name.
+Edge functions run [edge Lambda functions](/resources/compute/edge-function) at CloudFront hook points on requests and responses. Reference them by resource name in `edgeFunctions`.
 
-**When to use edge functions:** Lightweight auth checks (JWT verification, API key validation), URL rewrites, header injection, redirects, and A/B test routing that must happen before the request reaches your origin. **When to keep logic in the origin:** Normal business logic, database access, and code that changes frequently. Edge functions deploy to all CloudFront edge locations, which adds deployment time and makes debugging harder than origin-side code. Most CDN setups work well without edge functions — add them only when you need to act on the request before it reaches the origin or cache.
+Use edge functions for lightweight checks that must happen before hitting the origin (JWT verification, URL rewrites, security headers, A/B routing). Keep business logic and database calls in your origin, because edge functions replicate globally, deploy slower, and are harder to debug.
 
 Four hook points are available:
 
@@ -430,17 +421,17 @@ export default defineConfig(() => {
 ```
 
 
-The `onRequest` function runs before the cache lookup, so it can short-circuit requests (return 401 for unauthorized users) without ever reaching the origin or cache. The `onResponse` function runs before the response reaches the client — use it to modify response headers, add security headers, or set cookies.
+`onRequest` runs before the cache lookup, so it can return early (such as a `401`) without hitting the cache or origin. `onResponse` runs before returning to the client (useful for response headers or cookies).
 
 
-> **Warning:** Stacktape uses `onOriginRequest` internally for some CDN setups, including bucket and API Gateway origins. Overriding it may break default behavior. Only use `onOriginRequest` if you understand the implications for your specific parent resource type.
+> **Warning:** For bucket origins, a custom `onOriginRequest` replaces Stacktape's handler for URL normalization and single-page app rewrites. Your handler must implement any of that behavior you still need.
 
 
-Edge functions can also be configured per-route in `routeRewrites`, so different URL patterns can run different edge logic.
+You can also set `edgeFunctions` per entry in `routeRewrites`.
 
 ## Price class
 
-The `cloudfrontPriceClass` property controls which CloudFront edge regions serve your content. Fewer regions mean lower per-request costs but higher latency for users outside the covered areas.
+`cloudfrontPriceClass` controls which CloudFront edge regions serve your content and determines per-request and transfer rates:
 
 | Price class | Regions covered | Relative cost |
 |---|---|---|
@@ -448,7 +439,7 @@ The `cloudfrontPriceClass` property controls which CloudFront edge regions serve
 | `PriceClass_200` | + Asia, Middle East, Africa | Mid-range |
 | `PriceClass_All` (default) | All regions worldwide, including South America and Oceania | Highest |
 
-The CDN has no monthly base cost — the price class only affects per-request rates, which vary by region. If your users are primarily in the US and Europe, `PriceClass_100` is the cheapest option with no practical latency penalty for those regions.
+If your users are mainly in North America and Europe, start with `PriceClass_100` and move up only as traffic grows in other regions.
 
 
 Example (TypeScript):
@@ -470,12 +461,9 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** Start with `PriceClass_100` for development and early-stage products. Upgrade to `PriceClass_200` or `PriceClass_All` when your user base grows beyond North America and Europe.
-
-
 ## Firewall
 
-The `useFirewall` property references a [web application firewall](/resources/security/web-application-firewall) resource by name. When set, the named firewall is attached to the CDN distribution. See the [firewall page](/resources/security/web-application-firewall) for rule configuration and inspection behavior.
+Set `useFirewall` to the resource name of a `cdn`-scoped [web application firewall](/resources/security/web-application-firewall) to attach it to the CloudFront distribution. AWS WAF bills a monthly fee per web ACL and per rule plus per-request inspection charges, so skip it on dev stages and internal tools.
 
 
 Example (TypeScript):
@@ -501,13 +489,9 @@ export default defineConfig(() => {
 ```
 
 
-**When to enable:** Production APIs exposed to the public internet, especially those handling sensitive data or financial transactions. AWS WAF charges a monthly fee per web ACL and per rule, plus per-request inspection charges — budget for this in production.
-
-**When to skip:** Internal tools, development stages, or APIs already behind other security layers. The per-rule and per-request costs add up for low-risk workloads.
-
 ## Cache invalidation
 
-By default, Stacktape invalidates all cached CDN content on every deploy. This ensures users immediately see the latest version of your application after deployment. Set `disableInvalidationAfterDeploy: true` to skip automatic invalidation if you manage cache lifecycles yourself or use content-hashed filenames.
+By default, Stacktape invalidates all cached CDN paths on every deploy and CloudFront propagates the invalidation asynchronously. Set `disableInvalidationAfterDeploy: true` if your build uses content-hashed filenames and you want to skip invalidation between deploys.
 
 
 Example (TypeScript):
@@ -529,31 +513,26 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** Disabling automatic invalidation is usually a good fit when your deployment process uses content-hashed filenames and you intentionally keep old cached assets between deploys.
-
-
 ## Document defaults
 
-The `indexDocument` and `errorDocument` properties control which files are served for root requests and error responses. The `indexDocument` defaults to `/index.html` — requests to `/` serve this file. The `errorDocument` defaults to `/404.html` — requests for missing paths return this page. These defaults are most relevant for bucket-backed CDN distributions serving static sites and SPAs.
+For a bucket-backed distribution, `/` serves `index.html` by default. A 404 response uses `/404.html` unless you set `errorDocument` or enable `rewriteRoutesForSinglePageApp`, which uses `/index.html`. Other origins use `indexDocument` and `errorDocument` only when you set them explicitly.
 
 ## Referenceable parameters
 
-CDN parameters are accessed through the parent resource using `$ResourceParam()`. Since CDN is a sub-property (not a standalone resource), you reference CDN values using the parent resource name. For example, if your HTTP API Gateway is named `myApi`, use `$ResourceParam('myApi', 'cdnUrl')` to get the CDN URL.
-
-Available CDN parameters:
+Access CDN parameters through the parent resource name with `$ResourceParam()` (for example, `$ResourceParam('myApi', 'cdnUrl')`):
 
 | Parameter | Description |
 |---|---|
-| `cdnDomain` | The CloudFront distribution domain name |
-| `cdnUrl` | The CloudFront distribution URL |
+| `cdnDomain` | Default CDN hostname, or the first distribution's AWS hostname when using custom domains |
+| `cdnUrl` | Default CDN URL when no custom domains are configured |
 | `cdnCustomDomains` | Custom domain value(s) for the CDN |
 | `cdnCustomDomainUrls` | Custom domain URL value(s) for the CDN |
-| `cdnCanonicalDomain` | The primary domain for the CDN |
-| `cdnCanonicalUrl` | The primary URL for the CDN |
+| `cdnCanonicalDomain` | CloudFront distribution hostname(s) for DNS records |
+| `cdnCanonicalUrl` | CloudFront distribution URL(s) |
 
 ## API Reference
 
-Because CDN is configured as a nested property on a parent resource, the API reference below documents `CdnConfiguration`, not a standalone resource props type. The full configuration reference for `CdnConfiguration` and all nested types is below.
+The `cdn` property uses `CdnConfiguration` on the parent resource.
 
 
 ### Definition: `CdnConfiguration`
@@ -580,24 +559,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does a CloudFront CDN cost?
 
-CloudFront has no monthly base fee. You pay per request (~$0.01 per 10,000 requests) and per GB of data transferred out, with rates that vary by region. The `cloudfrontPriceClass` setting controls which edge regions serve your content and therefore your per-request rates: `PriceClass_100` (North America + Europe) is cheapest, `PriceClass_200` adds Asia/Middle East/Africa, and `PriceClass_All` (the default) covers all regions worldwide. Most teams start with `PriceClass_100` and upgrade as their user base grows geographically.
+CloudFront has no monthly base fee. You pay per request (~$0.01 per 10,000 requests) and per GB of data transferred out, with rates varying by region. `cloudfrontPriceClass` controls which regions serve traffic: `PriceClass_100` (North America and Europe) is cheapest, `PriceClass_200` adds Asia, Middle East, and Africa, and `PriceClass_All` (default) covers all regions.
 
 ### When should I add a CDN to my API?
 
-Add a CDN to APIs that serve cacheable public data (product listings, config endpoints, public content) or need lower global latency, and to consolidate a frontend and API behind one domain via multi-origin routing. Skip it for fully dynamic, user-specific APIs where every response is unique — the CDN adds request charges without caching benefit. For development stages, the direct endpoint is simpler and faster to iterate with.
+Add a CDN when your API serves cacheable public data, needs lower global latency, or shares one domain with a static frontend through `routeRewrites`. Skip it for fully dynamic, user-specific APIs and dev stages.
 
 ### Why isn't my API or ALB content being cached?
 
-API Gateway and ALB origins are not cached by default — CloudFront only caches their responses if your origin sends `Cache-Control`/`Expires` headers or you set `cachingOptions.defaultTTL` on the CDN. (Bucket origins are different: they default to a 6-month cache time when no `Cache-Control` header is present.) When caching personalized content, narrow the cache key with `cacheKeyParameters` so user-specific headers or cookies produce distinct cached entries.
+Dynamic origins (API Gateway, ALB, Lambda function, custom-origin) default to `defaultTTL: 0`, so CloudFront caches only when the origin sends `Cache-Control` or `Expires` headers or you set `cachingOptions.defaultTTL`. (Bucket origins default to 6 months when no `Cache-Control` or `Expires` header is present.) Dynamic origins also include all query strings and the `Authorization` header in the default cache key. Only remove values from `cacheKeyParameters` if the response is safe to share across those requests.
 
 ### What happens to the CDN cache when I deploy?
 
-By default, Stacktape invalidates all cached CDN content on every deploy so users immediately see the latest version. CloudFront invalidations propagate asynchronously across edge locations, so plan for a short delay. Set `disableInvalidationAfterDeploy: true` to skip automatic invalidation if you use content-hashed filenames or manage cache lifecycles yourself.
+By default, Stacktape invalidates all cached content on every deploy (CloudFront invalidations propagate asynchronously over a short delay). Set `disableInvalidationAfterDeploy: true` if you use content-hashed filenames.
 
 ### Can I route different URL paths to different backends?
 
-Yes, using `routeRewrites`. Each rewrite matches a URL path pattern (wildcards supported) and routes matching requests to a different origin — a bucket, API gateway, ALB, Lambda function, or external `custom-origin` domain. Unmatched requests go to the default origin (the parent resource), and the first matching rewrite wins. Each rewrite can override its own caching, forwarding, and edge-function settings.
+Yes, with `routeRewrites`. Each rewrite matches a path pattern (wildcards supported) and targets a bucket, HTTP API Gateway, ALB, Lambda function (`url.enabled: true`), or external `custom-origin`. Rewrites run in order, first match wins, and unmatched requests fall through to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.
 
 ### Why does my custom domain certificate fail to attach?
 
-AWS CloudFront requires the viewer TLS certificate to live in ACM `us-east-1`, regardless of where your origin resources are deployed. If you pass `customCertificateArn`, make sure that certificate is in `us-east-1`. [`stacktape domain add`](/cli/domain-add) requests the `us-east-1` certificate for you, but your domain must still have a [Route53 hosted zone](/resources/networking/custom-domains), and the certificate must show **Issued** before you deploy.
+CloudFront requires the viewer certificate to be in ACM `us-east-1`, regardless of where your stack deploys. If you pass `customCertificateArn`, make sure it is in `us-east-1`. If you use [`stacktape domain add`](/cli/domain-add), verify the domain has a [Route 53 hosted zone](/resources/networking/custom-domains) and the `us-east-1` certificate shows **Issued** before deploying.

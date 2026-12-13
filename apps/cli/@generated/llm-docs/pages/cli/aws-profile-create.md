@@ -1,6 +1,6 @@
 # aws-profile create
 
-The `aws-profile create` command creates a new AWS profile on your local machine. It prompts you for a profile name, AWS Access Key ID, and AWS Secret Access Key, then stores them in the default AWS credentials location in your home directory. Other AWS tools — including the AWS CLI — can use these profiles.
+`stacktape aws-profile create` adds an AWS profile to `~/.aws/credentials` on your local machine. Profiles created here work with Stacktape, the AWS CLI, and AWS SDKs.
 
 ## Usage
 
@@ -8,13 +8,13 @@ The `aws-profile create` command creates a new AWS profile on your local machine
 stacktape aws-profile create
 ```
 
-The command is fully interactive. It walks you through three prompts:
+The command is interactive and takes no required flags. It prompts for:
 
-1. **Profile name** — an arbitrary name for the profile. Leave blank to use `default`. A profile named `default` is used automatically when no `--profile` flag is passed to other Stacktape commands.
-2. **AWS Access Key ID** — the access key from your IAM user's security credentials.
-3. **AWS Secret Access Key** — the corresponding secret key (input is masked).
+1. **Profile name:** leave blank for `default` (the fallback when you haven't selected another profile with `--profile`, `AWS_PROFILE` or [`defaults set`](/cli/defaults-configure)).
+2. **AWS_ACCESS_KEY_ID:** the access key ID from your IAM user's security credentials.
+3. **AWS_SECRET_ACCESS_KEY:** the secret access key (input is masked).
 
-If a profile with the chosen name already exists in your credentials or config file, the command fails with an error. Use [`aws-profile update`](/cli/aws-profile-update) to change credentials for an existing profile. All prompts are handled interactively — there are no required flags.
+Stacktape rejects a name that already has a section like `[staging]` in `~/.aws/credentials` or `~/.aws/config`. A `[profile staging]` section in `~/.aws/config` alone doesn't block creation. To replace existing keys, use [`aws-profile update`](/cli/aws-profile-update).
 
 ## Flags
 
@@ -30,21 +30,17 @@ If a profile with the chosen name already exists in your credentials or config f
 
 ## Examples
 
-Create a profile named `default` (used automatically when no profile is specified):
+Create the `default` profile (press Enter at the profile name prompt):
 
 ```bash
 stacktape aws-profile create
 ```
 
-When prompted for a profile name, press Enter without typing anything. The profile is saved as `default`.
-
-Create a named profile for a specific AWS account or purpose:
+Create a named profile (such as `staging` or `production`) to pass with `--profile staging` on commands like [`deploy`](/cli/deploy):
 
 ```bash
 stacktape aws-profile create
 ```
-
-When prompted, enter a name like `staging` or `production`. You can then pass `--profile staging` to commands like [`deploy`](/cli/deploy) to use that profile's credentials.
 
 Reduce log output to errors only:
 
@@ -54,15 +50,11 @@ stacktape aws-profile create --log-level error
 
 ## Where credentials are stored
 
-Credentials are stored in the default AWS credentials location in your home directory. This is the same location used by the AWS CLI and AWS SDKs, so profiles created with Stacktape work with any AWS tooling on the same machine.
-
-
-> **Info:** For Console-managed AWS access, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-
+Keys are written to `~/.aws/credentials` (the standard AWS shared credentials file). For Console-managed AWS access instead of local IAM keys, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
 ## Related commands
 
-- [`aws-profile update`](/cli/aws-profile-update) — update credentials for an existing profile.
-- [`aws-profile delete`](/cli/aws-profile-delete) — remove a profile from your system.
-- [`aws-profile list`](/cli/aws-profile-list) — list all configured AWS profiles.
-- [`login`](/cli/login) — configure your Stacktape API key (separate from AWS credentials).
+- [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
+- [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.
+- [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.
+- [`login`](/cli/login): sign in to Stacktape Console (separate from AWS credentials).

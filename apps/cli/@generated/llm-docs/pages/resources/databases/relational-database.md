@@ -1,29 +1,29 @@
 # Relational Database
 
-A Stacktape relational database provisions a fully managed SQL database on AWS. Stacktape provisions the database, configures credentials, network access, backup retention, and maintenance windows. AWS RDS or Aurora runs the database operations — patching, automated backups, and recovery. You pick an engine (PostgreSQL, MySQL, MariaDB, or others) and deploy.
+A `relational-database` provisions a managed SQL database on AWS RDS or Aurora. Stacktape sets up the database, credentials, network access, backups, logging, and maintenance windows. AWS handles patching, automated backups, and recovery.
 
-**Pricing context:** RDS instances start at ~$12/month (`db.t4g.micro`). Aurora instances start at ~$35/month (`db.t3.small`). Aurora Serverless v2 bills per ACU-hour with no minimum instance commitment.
+Standard RDS starts around $12/month (`db.t4g.micro`). Provisioned Aurora bills per instance. Aurora Serverless v2 bills per ACU-hour and can pause when idle with the default `minCapacity: 0`.
 
 ## When to use
 
-Use a Stacktape relational database when your application needs a traditional SQL database with ACID transactions, relational data modeling, or compatibility with PostgreSQL, MySQL, or MariaDB client libraries. This covers most web applications, APIs, and backend services that store structured data.
+Use a relational database when your app needs ACID transactions, relational joins, or standard PostgreSQL, MySQL, MariaDB, Oracle, or SQL Server clients.
 
-**Aurora Serverless v2** is the recommended engine for most new projects. It auto-scales compute, handles traffic spikes without manual intervention, and costs less than fixed instances during low-usage periods. If your workload is steady and predictable, standard RDS with a fixed instance size gives simpler cost forecasting.
+For most new projects, pick **Aurora Serverless v2**. It scales compute automatically for traffic spikes and can pause between connections on any stage. Pick **standard RDS** when you need MariaDB, Oracle, or SQL Server, or when steady traffic makes a fixed monthly instance price easier to predict.
 
 ## When NOT to use
 
-A relational database adds operational weight — schema migrations, connection pooling, and capacity planning. Consider alternatives when the data model doesn't need relational semantics:
+Relational databases bring schema migrations, connection pooling, and capacity sizing. If your access pattern doesn't need SQL relations:
 
-- **Key-value or document access patterns** — use a [DynamoDB table](/resources/databases/dynamodb) for single-digit-millisecond reads at any scale with zero capacity planning.
-- **Caching or ephemeral data** — use [Redis](/resources/databases/redis) for session storage, rate limiting, or caching layers.
-- **Full-text search** — use [OpenSearch](/resources/databases/opensearch) for search-heavy workloads with facets and relevance scoring.
-- **MongoDB compatibility** — use [MongoDB Atlas](/resources/databases/mongodb-atlas) if your team already uses MongoDB or needs a document database.
+- **Key-value or document lookups**: use a [DynamoDB table](/resources/databases/dynamodb) for single-digit-millisecond reads at any scale with no capacity planning.
+- **Caching or ephemeral state**: use [Redis](/resources/databases/redis) or [Upstash Redis](/resources/databases/upstash-redis) for sessions, rate limiting, and caches.
+- **Full-text search**: use [OpenSearch](/resources/databases/opensearch) for faceted search and relevance scoring.
+- **MongoDB**: use [MongoDB Atlas](/resources/databases/mongodb-atlas) if your team already runs on MongoDB.
 
-If your data model is genuinely relational but you need to minimize fixed cost, Aurora Serverless v2 with the default `minCapacity: 0` pauses when nothing is connected, and then bills for storage only.
+If you need SQL but have long idle periods, Aurora Serverless v2 can pause when nothing is connected. You still pay for storage while it's paused.
 
 ## Basic example
 
-The simplest relational database configuration uses standard RDS with a fixed instance size. Store the password in a [Stacktape secret](/configuration/secrets) using the `$Secret()` directive to keep it out of your config file.
+This example creates a standard RDS PostgreSQL 16 database on a `db.t4g.micro` instance. Store the password in a [Stacktape secret](/configuration/secrets) with `$Secret()` so credentials stay out of your config file.
 
 
 Example (TypeScript):
@@ -50,25 +50,21 @@ export default defineConfig(() => {
 ```
 
 
-This creates a PostgreSQL 16 database on a `db.t4g.micro` instance (~$12/month, 2 vCPU, 1 GB RAM). The default `masterUserName` is `db_master_user`. The default accessibility mode is `internet`, which lets anyone with credentials connect — fine for development.
-
-
-> **Tip:** For most new projects, **Aurora Serverless v2** is the recommended engine — it auto-scales compute and costs less than a fixed instance during quiet periods. See [Engine types](#engine-types) below.
-
+The instance has 2 vCPUs and 1 GB of RAM and costs about $12/month. The initial database is `defdb` and `masterUserName` defaults to `db_master_user`. With the default `internet` access mode, anyone with credentials can connect.
 
 ## Engine types
 
-Stacktape supports three database engine families, each backed by a different AWS service tier. Pick the one that matches your workload's performance, cost, and operational requirements.
+Stacktape supports three engine families backed by different AWS RDS tiers.
 
 
 ## Feature Comparison
 
 | Feature | RDS | Aurora | Aurora Serverless v2 |
 | --- | --- | --- | --- |
-| Scaling | Fixed instance | Fixed instances | Auto (0–128 ACUs, pauses at 0) |
+| Scaling | Fixed instance | Fixed instances | Auto (0–10 ACUs by default) |
 | High availability | Multi-AZ (doubles cost) | Built-in (3-AZ replication) | Built-in (3-AZ replication) |
 | Read replicas | yes | yes | yes |
-| Starting cost | ~$12/month | ~$35/month | Pay per ACU-hour |
+| Starting cost | ~$12/month | Per instance | Pay per ACU-hour |
 | PostgreSQL | yes | yes | yes |
 | MySQL | yes | yes | yes |
 | MariaDB, Oracle, SQL Server | yes | no | no |
@@ -79,7 +75,7 @@ Stacktape supports three database engine families, each backed by a different AW
 
 Standard RDS runs a single database instance with a fixed size. You pick an instance class (CPU/memory) and pay hourly. AWS handles patching, automated backups, and recovery. Available engine types: `postgres`, `mysql`, `mariadb`, `oracle-ee`, `oracle-se2`, `sqlserver-ee`, `sqlserver-ex`, `sqlserver-se`, and `sqlserver-web`. The corresponding TypeScript classes are `RdsEnginePostgres`, `RdsEngineMysql`, `RdsEngineMariadb`, `RdsEngineOracleEE`, `RdsEngineOracleSE2`, `RdsEngineSqlServerEE`, `RdsEngineSqlServerEX`, `RdsEngineSqlServerSE`, and `RdsEngineSqlServerWeb`.
 
-Use RDS when you need MariaDB, Oracle, or SQL Server (which Aurora doesn't support), or when you want predictable hourly pricing on a fixed instance. RDS is also simpler to reason about — one instance, one price, no ACU math.
+Use RDS when you need MariaDB, Oracle, or SQL Server (which Aurora doesn't support), or when you want predictable hourly pricing on a single fixed instance without ACU math.
 
 
 Example (TypeScript):
@@ -114,13 +110,13 @@ The `instanceSize` determines CPU, memory, and network capacity. Common choices:
 | `db.t4g.medium` | 2 | 4 GB | ~$50/month |
 | `db.r6g.large` | 2 | 16 GB | ~$180/month |
 
-The `t` family is burstable — good for development and variable workloads where CPU usage spikes occasionally but averages low. Burstable instances accumulate CPU credits during idle time and spend them during spikes; if your workload sustains high CPU for extended periods, the instance throttles. The `r` family is memory-optimized — better for steady production workloads where you need consistent performance. For production databases handling real traffic, start with `db.t4g.medium` and monitor CPU metrics; move to `r` family if you see sustained utilization above 60%.
+The `t` family suits variable workloads with occasional CPU spikes. On RDS for PostgreSQL, sustained CPU usage above the baseline can incur extra [CPU credit charges](https://aws.amazon.com/rds/postgresql/pricing/) on `db.t4g` and `db.t3` instances. For steady production traffic, monitor CPU and memory on `db.t4g.medium` and consider a memory-optimized `r` instance if utilization stays high.
 
 ### Aurora
 
-Aurora is a high-performance clustered database compatible with PostgreSQL or MySQL. Underneath, AWS Aurora replicates data across three availability zones automatically. If the primary instance fails, a read replica is promoted, usually within 30 seconds. Available engine types: `aurora-postgresql` and `aurora-mysql`, with corresponding classes `AuroraEnginePostgresql` and `AuroraEngineMysql`.
+Aurora is a clustered PostgreSQL- or MySQL-compatible engine. AWS replicates storage across three availability zones automatically and can promote a read replica if the primary instance fails. Available engine types: `aurora-postgresql` (`AuroraEnginePostgresql`) and `aurora-mysql` (`AuroraEngineMysql`).
 
-Use Aurora when you need high availability with fast failover, read replicas for distributing query load, or when your workload is large enough that Aurora's performance advantage over standard RDS justifies the higher per-instance cost. Aurora is not worth the premium for small development databases — use RDS or Aurora Serverless v2 instead.
+Use provisioned Aurora when you need fast failover, read replicas that share cluster storage, or higher throughput than standard RDS. For small development databases, consider standard RDS or Aurora Serverless v2.
 
 
 Example (TypeScript):
@@ -145,13 +141,13 @@ export default defineConfig(() => {
 ```
 
 
-The `instances` array defines the cluster topology. The first entry is the primary (writer) instance; subsequent entries are read replicas. Reads are load-balanced across all instances. Aurora instances start at ~$35/month for `db.t3.small`. A two-instance cluster (writer + reader) provides automatic failover — if the primary fails, the reader is promoted in seconds. Adding more readers distributes read traffic but does not improve write performance.
+The first entry in `instances` is the primary (writer). Further entries add read replicas. The [reader endpoint](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Endpoints.Reader.html) balances new connections across replicas. If you have no replicas, it connects to the writer. Adding readers increases read capacity and gives Aurora a failover target.
 
 ### Aurora Serverless v2
 
-Aurora Serverless v2 scales compute automatically between `minCapacity` and `maxCapacity`, from 0 to 128 ACUs in 0.5-ACU increments (~1 ACU ≈ 2 GB RAM). You pay only for the capacity consumed. Available engine types: `aurora-postgresql-serverless-v2` and `aurora-mysql-serverless-v2`, with corresponding classes `AuroraServerlessV2EnginePostgresql` and `AuroraServerlessV2EngineMysql`.
+Aurora Serverless v2 scales compute automatically between `minCapacity` and `maxCapacity`, in 0.5-ACU steps (1 ACU is about 2 GB of RAM). You pay only for capacity used. Available engine types: `aurora-postgresql-serverless-v2` (`AuroraServerlessV2EnginePostgresql`) and `aurora-mysql-serverless-v2` (`AuroraServerlessV2EngineMysql`).
 
-This is the **recommended engine for most new projects**. It handles traffic spikes without manual intervention and costs less than fixed instances during quiet periods. The tradeoff is less predictable monthly costs — billing depends on actual usage, which varies. For development and staging stages, keep the default `minCapacity` of `0`, so the database pauses when nothing uses it. For production, set `minCapacity` to `0.5` or more so the first query never waits for a resume, and size `maxCapacity` to handle your expected peak traffic with headroom.
+Aurora Serverless v2 fits most new projects because it handles traffic spikes without manual resizing and can save on compute during quiet periods. The tradeoff is variable monthly bills. Keep the default `minCapacity: 0` in development and staging so idle databases pause. In production, set `minCapacity` to `0.5` or higher so the first query never waits for a resume, and set `maxCapacity` above your expected peak.
 
 
 Example (TypeScript):
@@ -180,11 +176,9 @@ export default defineConfig(() => {
 ```
 
 
-The `minCapacity` (default `0`) controls how far down the database scales during idle periods. With `0`, the database pauses about 5 minutes after the last connection closed and bills only for storage while paused; the first connection after a pause waits about 15 seconds for it to resume. With `0.5` or more it never pauses. Pausing needs Aurora PostgreSQL 13.15, 14.12, 15.7, 16.3 or newer, or Aurora MySQL 3.08 or newer; an older version needs `minCapacity: 0.5`. A database does not pause while something stays connected to it, for example an RDS Proxy or a client that keeps its connection pool open, or while it replicates to another database. The `maxCapacity` (default `10`) caps both compute scaling and cost. A `maxCapacity` of `16` provides up to ~32 GB RAM — enough for most production workloads. You can add read replicas with `serverlessReadersCount` (default `0`, meaning writer only); each reader scales independently between the same min/max bounds.
+The `minCapacity` (default `0`) controls how far down the database scales during idle periods. With `0`, the database pauses about 5 minutes after the last connection closes. Compute charges stop while paused, but storage charges continue. The first connection after a pause waits about 15 seconds for it to resume. With `0.5` or more it never pauses. Pausing needs Aurora PostgreSQL 13.15, 14.12, 15.7, 16.3 or newer, or Aurora MySQL 3.08 or newer; an older version needs `minCapacity: 0.5`. A database does not pause while something stays connected to it, for example an RDS Proxy or a client that keeps its connection pool open, or while it replicates to another database. `maxCapacity` (default `10`) caps compute per instance. For example, `16` gives each instance up to about 32 GB of RAM.
 
-
-> **Info:** Aurora Serverless v2 engines only support `vpc` or `scoping-workloads-in-vpc` accessibility modes. The global default is `internet`, which is not valid for Aurora Serverless v2 — you must set one of the VPC modes explicitly. Standard RDS and provisioned Aurora support all four modes including `internet`.
-
+The example sets `minCapacity: 0.5` to keep the writer running and `accessibilityMode: 'vpc'` to restrict access to the VPC. Like standard RDS and provisioned Aurora, Aurora Serverless v2 defaults to `internet` and supports all four [accessibility modes](#accessibility).
 
 ### Aurora Serverless v1 is retired
 
@@ -192,9 +186,9 @@ AWS retired Aurora Serverless v1 on 31 March 2025, and Stacktape v4 no longer de
 
 ## Database name and port
 
-The `dbName` property sets the name of the database created when the instance first launches. For Aurora and Aurora Serverless engines, the default is `defdb`. For standard RDS, no default database is created unless you specify `dbName` explicitly. For Oracle engines, `dbName` sets the SID. The `dbName` property is not applicable to SQL Server engines.
+The `dbName` property sets the initial database created on launch. It defaults to `defdb` for all engines except SQL Server. For Oracle engines, `dbName` sets the SID and can be at most 8 characters. SQL Server does not accept `dbName`; setting it fails validation.
 
-The `port` property overrides the default listening port. Most users should leave `port` unchanged unless integrating with tooling that requires a non-default port. Default ports by engine:
+The `port` property overrides the default listening port. Leave it unset unless external tooling requires a specific port:
 
 | Engine | Default port |
 |--------|-------------|
@@ -203,11 +197,13 @@ The `port` property overrides the default listening port. Most users should leav
 | Oracle | 1521 |
 | SQL Server | 1433 |
 
-Aurora Serverless v2 engines do not expose a configurable `port` property — they use the default port for the underlying engine.
+Aurora Serverless v2 does not expose a configurable `port` property and uses the engine's default port.
 
 ## Supported versions
 
-The `version` property on each engine specifies the database compatibility version. Supported versions are engine-specific and updated by AWS over time. Here are some current examples:
+The `version` property sets the engine version. For PostgreSQL, MySQL, MariaDB, and Aurora, pass a release line such as `'17'` (PostgreSQL) or `'8.4'` (MySQL) unless you need an exact minor version. AWS then runs a current minor version of that line and avoids breakage when old minor versions are retired; an already-deployed database keeps its running minor version when you switch config to its release line. Oracle and SQL Server require a full version.
+
+Example full versions:
 
 | Engine | Example versions |
 |--------|-----------------|
@@ -219,20 +215,20 @@ The `version` property on each engine specifies the database compatibility versi
 | Aurora PostgreSQL Serverless v2 | `16.11`, `15.15`, `14.20` |
 | Aurora MySQL Serverless v2 | `8.0.mysql_aurora.3.11.1` |
 
-By default, minor version upgrades are applied automatically (e.g., PostgreSQL 16.10 to 16.11). Set `disableAutoMinorVersionUpgrade: true` on the engine to control upgrade timing manually.
+Minor version upgrades apply automatically during the maintenance window. Set `disableAutoMinorVersionUpgrade: true` on the engine to manage minor upgrades yourself.
 
 ## Accessibility
 
-Stacktape relational databases support four network access modes that control who can connect. The default is `internet`, which is the simplest for development but should be tightened for production.
+Four network access modes control which hosts can reach the database port. All engines default to `internet`. If the `require-vpc-databases` guardrail is enabled, you must choose `vpc` or `scoping-workloads-in-vpc`.
 
 | Mode | Who can connect | Best for |
 |------|----------------|----------|
 | `internet` (default) | Anyone with credentials | Development, quick prototyping |
 | `vpc` | Resources in the same VPC + whitelisted IPs | Shared dev environments |
-| `scoping-workloads-in-vpc` | Only resources with this DB in their `connectTo` | Production |
+| `scoping-workloads-in-vpc` | Workloads with this DB in `connectTo` and any whitelisted IPs | Production |
 | `whitelisted-ips-only` | Only listed IP addresses/CIDRs | External-only access |
 
-For production, use `scoping-workloads-in-vpc`. This restricts network access to only the compute resources that explicitly declare a dependency on the database via [`connectTo`](/configuration/connecting-resources). The database is still protected by username/password in all modes — accessibility controls the network layer on top of credentials. If you skip this for production, any client on the internet that guesses the credentials can connect.
+For production, use `scoping-workloads-in-vpc` to limit access to workloads that list the database in [`connectTo`](/configuration/connecting-resources). The example also allows one external IP address. Clients still need credentials in every mode.
 
 
 Example (TypeScript):
@@ -263,35 +259,27 @@ export default defineConfig(() => {
 ```
 
 
-In `vpc` and `scoping-workloads-in-vpc` modes, `whitelistedIps` adds external IP addresses on top of VPC access — useful for allowing connections from your office or CI environment. In `whitelisted-ips-only` mode, only listed IPs can connect. The `whitelistedIps` option has no effect in `internet` mode.
+In `vpc` and `scoping-workloads-in-vpc` modes, `whitelistedIps` adds external IP addresses on top of VPC access (for example, your office or CI runner). In `whitelisted-ips-only` mode, only listed IPs can connect. `whitelistedIps` has no effect in `internet` mode.
 
-
-> **Info:** Aurora Serverless engines only support `vpc` or `scoping-workloads-in-vpc` modes. Standard RDS and provisioned Aurora support all four modes.
-
-
-The `forceDisablePublicIp` option removes the database's public IP entirely (VPC-only access). For Aurora, this can only be set at creation time and cannot be changed later.
+Set `forceDisablePublicIp: true` to remove the database's public IP completely (VPC-only access). For Aurora, this can only be set at creation time and cannot be changed later.
 
 ## Credentials
 
-Every relational database requires a `masterUserPassword`. The `masterUserName` defaults to `db_master_user`. Store the password in a [Stacktape secret](/configuration/secrets) using `$Secret()` to keep it out of your config file and version control.
+Every relational database requires a `masterUserPassword`. `masterUserName` defaults to `db_master_user`. Store the password in a [Stacktape secret](/configuration/secrets) using `$Secret()` so it stays out of version control.
 
 
 > **Warning:** Changing `masterUserName` after the database is created **replaces the database and deletes all data**. Choose a username before your first deploy and do not change it afterward.
 
 
-Avoid special characters in both username and password: `[]{}(),;?*=!@`. These characters can cause issues with connection string parsing in many database drivers and ORMs.
+Avoid special characters in both username and password (`[]{}(),;?*=!@`), because they can break connection string parsing in many database drivers and ORMs.
 
 ## High availability and read replicas
 
-How you achieve high availability depends on your engine type. Each approach has different cost and operational tradeoffs.
+**Standard RDS** supports `multiAz: true` on `primaryInstance`, which keeps a standby replica in a second availability zone for automatic failover and shorter maintenance interruptions. Budget roughly twice the single-instance price. You can also add `readReplicas` to offload read traffic on `postgres`, `mysql`, `mariadb`, `oracle-ee`, and `sqlserver-ee`. Each replica gets its own endpoint, replicates asynchronously, and bills at its own instance price.
 
-**Standard RDS** supports `multiAz` on the primary instance. This creates a standby replica in a second availability zone. If the primary fails, traffic fails over to the standby automatically. Multi-AZ also reduces downtime during maintenance windows. It doubles the instance cost but is worth it for any production database where downtime costs more than the mirror instance price.
+**Aurora** replicates storage across three availability zones by default. Add entries to `instances` to create read replicas that serve read traffic and take over automatically if the primary fails.
 
-**Aurora** replicates data across three availability zones by default. Add read replicas by including more entries in the `instances` array. If the primary fails, a replica is promoted automatically. Unlike RDS multi-AZ, Aurora replicas serve read traffic — you pay for additional instances but get both failover and read scaling.
-
-**Aurora Serverless v2** also replicates across three AZs. Add read replicas with `serverlessReadersCount`. Each reader scales independently, which means idle readers cost very little. This makes Aurora Serverless v2 replicas significantly cheaper than provisioned Aurora replicas at low utilization.
-
-For **standard RDS**, you can also add `readReplicas` to offload read traffic. Each replica gets its own endpoint, and data is replicated asynchronously from the primary. Read replicas are separate instances that add cost proportional to their size.
+**Aurora Serverless v2** also replicates storage across three AZs. `serverlessReadersCount` defaults to `0` (writer only). Each reader uses the cluster's capacity range. Its [promotion tier](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-administration.html) determines whether it scales with the writer or independently.
 
 
 Example (TypeScript):
@@ -388,9 +376,15 @@ Deleting the stack deletes a kept previous instance and the kept backups of earl
 
 ## Connecting from workloads
 
-Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.
+Use [`connectTo`](/configuration/connecting-resources) to inject the database's [referenceable parameters](#referenceable-parameters) as environment variables (`STP_<RESOURCE_NAME>_<PARAM>`). In `scoping-workloads-in-vpc` mode, Stacktape also adds a security group rule for the workload. In `whitelisted-ips-only` mode, the client's IP must be on the list.
 
-For workload `connectTo`, Stacktape injects `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT`; Aurora also injects `STP_MAIN_DATABASE_READER_CONNECTION_STRING` and `STP_MAIN_DATABASE_READER_HOST`. For scripts in the `scripts` section, script `connectTo` also injects JDBC variants: `STP_MAIN_DATABASE_JDBC_CONNECTION_STRING` and, for Aurora, `STP_MAIN_DATABASE_READER_JDBC_CONNECTION_STRING`. The [`$ResourceParam()`](/configuration/directives) directive exposes all [referenceable parameters](#referenceable-parameters) including `jdbcConnectionString`, `dbName`, and replica-specific endpoints.
+For a database named `mainDatabase`, workloads and scripts receive `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_JDBC_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT`, and (on non-SQL Server engines) `STP_MAIN_DATABASE_DB_NAME`.
+
+Aurora clusters also inject `STP_MAIN_DATABASE_HOSTS`, `STP_MAIN_DATABASE_READER_CONNECTION_STRING`, `STP_MAIN_DATABASE_READER_JDBC_CONNECTION_STRING`, `STP_MAIN_DATABASE_READER_HOST`, and `STP_MAIN_DATABASE_READER_PORT`.
+
+Standard RDS with read replicas also injects `STP_MAIN_DATABASE_READ_REPLICA_HOSTS`, `STP_MAIN_DATABASE_READ_REPLICA_CONNECTION_STRINGS`, `STP_MAIN_DATABASE_READ_REPLICA_JDBC_CONNECTION_STRINGS`, and per-replica ports.
+
+When the database uses `vpc` or `scoping-workloads-in-vpc` accessibility, Lambda functions must also set `joinDefaultVpc: true` or config validation fails.
 
 
 Example (TypeScript):
@@ -443,15 +437,15 @@ const client = new Client({
 await client.connect();
 ```
 
-The auto-generated connection string includes the database credentials and connection details. Most ORMs (Prisma, Drizzle, TypeORM) accept it directly. For cases that need individual parts (host, port, database name), use the [`$ResourceParam()`](/configuration/directives) directive or the dedicated environment variables listed above. All available parameters are listed in the [Referenceable parameters](#referenceable-parameters) section.
+The PostgreSQL connection string above includes the credentials, host, port, and database name. SQL Server connection strings omit the database name. For individual fields or custom variable names, use the injected variables or [`$ResourceParam()`](/configuration/directives).
 
 ## Storage
 
-Storage configuration applies to standard RDS engines only — Aurora manages storage automatically and scales transparently up to 128 TB.
+Storage settings apply to standard RDS only. Aurora manages storage automatically, and its [storage limit](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_Limits.html) depends on the engine version.
 
-RDS storage defaults to 20 GB initial size (`storage.initialSize`) with auto-scaling up to 200 GB (`storage.maxSize`). When free space is low, AWS automatically expands the volume. You only pay for allocated storage, not the maximum. AWS RDS storage costs a few cents per GB/month (varies by region and storage type).
+Standard RDS uses `gp3` storage with `storage.initialSize` defaulting to `20` GB and auto-scaling up to `storage.maxSize` (`200` GB by default). AWS bills for allocated storage at your region's rate. Stacktape enables encryption at rest for Aurora and standard RDS. It disables encryption for the entire RDS database if you use `sqlserver-ex` or if the primary or any replica uses `db.t2.micro`, `db.m1.*`, or `db.m2.*`.
 
-For write-heavy workloads or larger datasets, increase `initialSize` to avoid frequent auto-scaling events, which can briefly reduce I/O performance. Set `maxSize` to cap storage costs and prevent runaway growth from application bugs or data retention issues.
+For write-heavy workloads or larger datasets, raise `initialSize` to avoid frequent storage auto-scaling, which can briefly slow I/O. Set `maxSize` to cap storage spend and stop runaway growth.
 
 
 Example (TypeScript):
@@ -484,18 +478,23 @@ export default defineConfig(() => {
 
 ## Logging
 
-Database logs are sent to CloudWatch and retained for 90 days by default. Available log types depend on the engine:
+Database logs go to CloudWatch and stay for 90 days by default. Allowed and default log types depend on the engine:
 
-| Engine | Available log types |
-|--------|-------------------|
-| PostgreSQL | `postgresql` |
-| MySQL / MariaDB | `audit`, `error`, `general`, `slowquery` |
-| Oracle | `alert`, `audit`, `listener`, `trace` |
-| SQL Server | `agent`, `error` |
+| Engine | Allowed `logTypes` | Exported by default |
+|--------|-------------------|---------------------|
+| PostgreSQL (RDS) | `postgresql`, `upgrade` | `postgresql` |
+| Aurora PostgreSQL | `postgresql` | `postgresql` |
+| MySQL, MariaDB, Aurora MySQL | `audit`, `error`, `general`, `slowquery` | `audit`, `error`, `slowquery` |
+| Oracle | `alert`, `audit`, `listener`, `trace` | `alert`, `listener` |
+| SQL Server (`sqlserver-ex`) | `error` | `error` |
+| SQL Server (`ee`, `se`, `web`) | `agent`, `error` | `agent`, `error` |
 
-PostgreSQL supports fine-grained logging via `engineSpecificOptions`. The `log_min_duration_statement` option (default 10000 ms) logs queries slower than the threshold — set to `1000` (1 second) for production to surface the slowest queries without flooding logs. The `log_statement` option (default `ddl`) controls which SQL statements are logged. For PostgreSQL, `log_statement` can be `none`, `ddl` (CREATE/ALTER/DROP), `mod` (ddl + INSERT/UPDATE/DELETE), or `all`; use `mod` or `all` only when the audit value is worth the extra log volume. Additional options include `log_connections`, `log_disconnections`, and `log_lock_waits` for connection tracking and lock contention debugging.
+PostgreSQL and Aurora PostgreSQL support `engineSpecificOptions`:
+- `log_min_duration_statement` (default `10000` ms): logs queries slower than this threshold. Set `1000` (1 second) in production to catch slow queries without flooding logs.
+- `log_statement` (default `ddl`): controls which statements are logged. `none` turns statement logging off, `ddl` logs schema changes such as `CREATE`, `ALTER`, and `DROP`, `mod` adds data changes such as `INSERT`, `UPDATE`, and `DELETE`, and `all` includes reads. Use `mod` or `all` only when the audit trail justifies the extra log volume.
+- `log_connections`, `log_disconnections`, and `log_lock_waits`: track connections and lock contention. When you specify RDS PostgreSQL `version: '18'` or a full `18.x` version, Stacktape enables `log_connections` unless you set it to `false`.
 
-MySQL supports `server_audit_events` (default `['QUERY_DDL']`) to control what the audit log records. Supported values are `CONNECT`, `QUERY`, `QUERY_DDL`, `QUERY_DML`, `QUERY_DML_NO_SELECT`, and `QUERY_DCL`. Enabling `QUERY` or `QUERY_DML` logs every data operation and can generate significant log volume — use them for short-term audits rather than permanent monitoring. The `long_query_time` option (default 10 seconds) controls slow query detection.
+MySQL, MariaDB, and Aurora MySQL support `long_query_time` (default `10` seconds, `-1` to disable slow-query logging) and `server_audit_events` (default `['QUERY_DDL']`). Supported audit events are `CONNECT`, `QUERY`, `QUERY_DDL`, `QUERY_DML`, `QUERY_DML_NO_SELECT`, and `QUERY_DCL`. `QUERY` and `QUERY_DML` log every data operation and generate heavy log volume, so reserve them for short-term audits.
 
 View logs with [`stacktape logs`](/cli/logs) or in the Stacktape Console.
 
@@ -531,11 +530,11 @@ export default defineConfig(() => {
 ```
 
 
-Set `logging.disabled` to `true` to disable CloudWatch logging entirely — useful for cost-sensitive dev stages where you don't need persistent logs. You can also forward logs to external services using [log forwarding](/observability/log-forwarding).
+Set `logging.disabled: true` to turn off CloudWatch logging completely (useful on cost-sensitive dev stages). You can also send logs to external destinations with [log forwarding](/observability/log-forwarding).
 
 ## Alarms
 
-Stacktape supports built-in alarm triggers for relational databases. You can monitor CPU utilization, free memory, free storage, connection count, and read/write I/O latency. Alarms can notify via Slack, MS Teams, email, Discord, or webhook. See [alarms](/observability/alarms) for details on setting up [alert channels](/observability/alert-channels).
+Built-in database alarms monitor CPU utilization, free memory, free storage, connection count, and read/write I/O latency. Alarms can notify via Slack, MS Teams, email, Discord, or webhook. See [alarms](/observability/alarms) and [alert channels](/observability/alert-channels) for notification setup.
 
 Available database alarm triggers:
 
@@ -593,9 +592,9 @@ Each alarm trigger supports optional `evaluation` settings to control the evalua
 
 ## Backups and maintenance
 
-AWS automatically takes daily backups of your database. The `automatedBackupRetentionDays` property controls how many days to keep backups (default `1`, range 0–35). Set to `0` to disable automated backups for RDS engines. For Aurora engines, keep the retention value at `1` or higher. For production databases, increase this to at least `7` — a 1-day retention means you can only recover to yesterday, which is rarely enough when a data corruption issue is discovered days later.
+AWS takes daily automated backups. `automatedBackupRetentionDays` sets how many days to keep them (default `1`, range `0`–`35`). Set `0` to disable automated backups on standard RDS; Aurora requires `1` or higher. In production, raise this to at least `7` so you can still recover if data corruption is noticed days later.
 
-The `preferredMaintenanceWindow` property sets when AWS applies patches and minor version upgrades (format: `Sun:02:00-Sun:04:00` in UTC). The database may be briefly unavailable during this window. Multi-AZ and Aurora reduce downtime during maintenance. Pick a window during your lowest-traffic period.
+`preferredMaintenanceWindow` sets when AWS applies patches and minor upgrades (for example, `Sun:02:00-Sun:04:00` in UTC). Pick a quiet period because the database may be briefly unavailable. Multi-AZ and Aurora can shorten the interruption. By default, Stacktape targets Sunday 02:00–04:00 using a fixed offset for the region, falling back to UTC. The daily 30-minute backup window starts an hour before the maintenance start time.
 
 Set `deletionProtection` to prevent accidental deletion of the database. `true` protects it on every stage. `production` protects it on production stages only, so previews, dev and test stages stay deletable; this is what `stacktape init` writes. A stage counts as not production when `stackConfig.stageType` is `non-production`, when a non-production type was chosen in the Stacktape Console, or when its name says so (`dev`, `staging`, `test`, `preview`, `pr-12`). A stage whose name says neither, such as `main`, is protected. A name alone never removes protection from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
 
@@ -651,24 +650,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use Aurora Serverless v2 vs standard RDS?
 
-Aurora Serverless v2 is the best default for most new projects. It auto-scales compute so you don't need to predict traffic, and it costs less than a fixed instance during low-usage periods. Use standard RDS when you need MariaDB, Oracle, or SQL Server (which Aurora doesn't support), or when your workload is steady enough that a fixed instance gives simpler cost forecasting. Standard RDS also starts cheaper at ~$12/month for `db.t4g.micro` vs Aurora Serverless v2's per-ACU-hour pricing.
+Use Aurora Serverless v2 for most new projects: it auto-scales compute for traffic spikes and can pause when idle with the default `minCapacity: 0`. Use standard RDS when you need MariaDB, Oracle, or SQL Server (not supported by Aurora), or when steady traffic makes a fixed instance price (~$12/month for `db.t4g.micro`) easier to forecast.
 
 ### How do I run database migrations with Stacktape?
 
-Define a script of type `local-script` in the `scripts` section of your config with `connectTo` set to include the database resource name, then reference the script from `hooks.afterDeploy` using `scriptName`. Stacktape injects the connection string environment variable into your script automatically. For databases behind a VPC, use a script of type `local-script-with-bastion-tunneling` to tunnel through a [bastion host](/resources/security/bastion-host). See [hooks and scripts](/configuration/hooks-and-scripts) for the full setup.
+Define a `local-script` in `scripts` with `connectTo` pointing to the database, then call it from `hooks.afterDeploy` using `scriptName`. Stacktape injects the database connection variables into the script automatically. For VPC-only databases, use `local-script-with-bastion-tunneling` through a [bastion host](/resources/security/bastion-host) (or run migrations from a workload's [`releaseCommand`](/deployment-and-lifecycle/release-commands)). See [hooks and scripts](/configuration/hooks-and-scripts) for the full setup.
 
 ### How much does a Stacktape relational database cost?
 
-Standard RDS starts at ~$12/month for `db.t4g.micro` and scales up with instance size — `db.t4g.medium` (~$50/month) or `db.r6g.large` (~$180/month). Storage is billed separately (a few cents per GB/month for the allocated, not maximum, size) and `multiAz` roughly doubles the instance cost. Aurora instances start at ~$35/month. Aurora Serverless v2 bills per ACU-hour between your `minCapacity` and `maxCapacity` with no fixed instance commitment, so it costs less during quiet periods but has less predictable monthly totals.
+Standard RDS starts around $12/month (`db.t4g.micro`) and scales by instance class, such as `db.t4g.medium` (~$50/month) or `db.r6g.large` (~$180/month). AWS bills allocated storage separately, and `multiAz: true` roughly doubles the instance price. Provisioned Aurora bills for each writer and reader. Aurora Serverless v2 bills per ACU-hour between `minCapacity` and `maxCapacity`. At `0` ACUs, compute charges stop and storage charges continue.
 
 ### Can I connect to my Stacktape database from my local machine?
 
-Yes. By default, databases use `internet` accessibility mode (except Aurora Serverless, which requires VPC modes), so you can connect from anywhere with the credentials. For VPC-restricted databases, use a [bastion host](/resources/security/bastion-host) and the [`stacktape bastion tunnel`](/cli/bastion-tunnel) command to create a secure tunnel. You can also whitelist your IP address using `accessibility.whitelistedIps` in `vpc` or `scoping-workloads-in-vpc` modes.
+Yes. All engines default to `internet` accessibility, so you can connect from anywhere with credentials. For VPC-restricted databases (`vpc` or `scoping-workloads-in-vpc`), either tunnel through a [bastion host](/resources/security/bastion-host) with [`stacktape bastion tunnel`](/cli/bastion-tunnel), or add your IP to `accessibility.whitelistedIps` if the database still has a public IP.
 
 ### How do I back up and restore my database?
 
-AWS automatically takes daily backups and retains them based on `automatedBackupRetentionDays` (default 1 day, range 0–35); for production, raise this to at least 7 so you can recover from corruption discovered days later. Restoring from a snapshot creates a new database instance and is done through the AWS console, not through Stacktape config. Note that `deletionProtection: true` blocks deletion entirely — you must redeploy with it set to `false` before Stacktape can delete the database.
+AWS takes daily automated backups and keeps them for `automatedBackupRetentionDays` (default `1`, minimum `1` for Aurora, maximum `35`). Use at least `7` in production. To restore a snapshot, create a new database from it in the AWS console. If `deletionProtection` is enabled (`true` on any stage or `production` on a production stage), `stacktape delete` stops until you run the AWS CLI command it prints or deploy with `deletionProtection: false` first.
 
 ### How do I choose the right RDS instance size?
 
-Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and [change the size](#changing-the-instance-size) when you see sustained high utilization.
+Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for dev and testing, and `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) for small production workloads. These burstable instances can incur CPU credit charges under sustained load. For consistent production load, use the memory-optimized `r` family starting at `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Watch CPU and memory with [alarms](#alarms) and [resize the instance](#changing-the-instance-size) when utilization stays high.

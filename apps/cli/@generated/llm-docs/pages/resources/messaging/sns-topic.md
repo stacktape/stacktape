@@ -1,28 +1,29 @@
 # SNS Topic
 
-A Stacktape SNS topic is a fully managed, serverless pub/sub messaging service built on Amazon SNS. Publish a message once and deliver it to many subscribers — Lambda functions, SQS queues, email addresses, SMS numbers, or HTTP endpoints. You pay per publish with no upfront cost and no infrastructure to manage.
+A Stacktape SNS topic creates an Amazon SNS pub/sub topic. You publish a message once and a standard topic sends a copy to each matching subscriber, including [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), email addresses, SMS numbers, or HTTP endpoints.
 
-SNS is pay-per-publish with no minimum fee. The first 1 million publishes per month are in the AWS Free Tier. SMS and email deliveries have separate per-message charges. Check current AWS SNS pricing for regional details.
+[SNS pricing](https://aws.amazon.com/sns/pricing/) depends on the topic type and delivery protocol. There's no monthly base fee. SMS and email deliveries carry separate charges.
 
 ## When to use
 
-Use an SNS topic when a single event needs to trigger multiple independent actions. Common scenarios:
+Use an SNS topic when one event should trigger multiple independent consumers:
 
-- **Fan-out to multiple consumers** — an order-placed event triggers email confirmation, inventory update, and analytics simultaneously. Each subscriber receives its own copy of the message.
-- **Cross-service notifications** — notify multiple [Lambda functions](/resources/compute/lambda-function) or [SQS queues](/resources/messaging/sqs-queue) from a single publish call, without the producer needing to know about each consumer.
-- **Alert distribution** — push notifications to email, SMS, or HTTP webhooks for operational events, user notifications, or system alerts.
-- **Decouple publishers from subscribers** — the publisher sends to one topic; subscribers are added or removed independently without changing the publisher.
+- **Fan-out to multiple consumers**: an `order-placed` message triggers email confirmation, inventory update, and analytics independently.
+- **Decoupled notifications**: add or remove subscribers ([Lambda functions](/resources/compute/lambda-function), [batch jobs](/resources/compute/batch-job), [durable workflows](/resources/compute/durable-workflow), or [SQS queues](/resources/messaging/sqs-queue)) without changing the publisher.
+- **Operational and user alerts**: send messages to email, SMS, or HTTP webhooks.
 
 ## When NOT to use
 
-- **Single consumer processing** — if only one service processes each message, use an [SQS queue](/resources/messaging/sqs-queue) directly. SNS adds overhead when there is only one subscriber.
-- **Message retention and replay** — SNS does not store messages. If a subscriber is offline when a message is published, that message is lost after delivery retries are exhausted. For durable, replayable streams, use a [Kinesis stream](/resources/messaging/kinesis-stream).
-- **Complex event routing** — if you need content-based routing with rich pattern matching beyond simple attribute filters, use an [EventBridge event bus](/resources/messaging/event-bus).
-- **Request-response** — SNS is one-way. If your caller needs a synchronous response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+- **Single consumer**: if only one service processes each message, send directly to an [SQS queue](/resources/messaging/sqs-queue).
+- **Retention and replay**: standard SNS topics don't keep a replayable history. For a stream you can read again, use a [Kinesis stream](/resources/messaging/kinesis-stream).
+- **Rich content routing**: if you need pattern matching on nested JSON payload fields rather than message attributes, use an [EventBridge event bus](/resources/messaging/event-bus).
+- **Request-response**: SNS is one-way. For a synchronous reply, invoke the service directly or put it behind an [HTTP API Gateway](/resources/networking/http-api-gateway).
 
 ## Basic example
 
-An SNS topic has no required properties. Because `fifoEnabled` defaults to `false`, omitting all properties creates a standard topic. In Stacktape, Lambda subscriptions are the documented integration path, configured using the `SnsIntegration` trigger (`type: 'sns'`) on the [Lambda function](/resources/compute/lambda-function) — see [SNS triggers](/resources/triggers/sns-events). For other subscription protocols not modeled by Stacktape, you can use [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) as a raw CloudFormation escape hatch.
+An SNS topic has no required properties. Because `fifoEnabled` defaults to `false`, an empty config creates a standard topic.
+
+In Stacktape, [Lambda functions](/resources/compute/lambda-function), [batch jobs](/resources/compute/batch-job), and [durable workflows](/resources/compute/durable-workflow) subscribe through an [SNS trigger](/resources/triggers/sns-events) (`type: 'sns'`). For other subscription protocols (SQS, email, SMS, HTTP), add an `AWS::SNS::Subscription` under [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources).
 
 
 Example (TypeScript):
@@ -41,21 +42,21 @@ export default defineConfig(() => {
 
 ## Standard vs FIFO topics
 
-Stacktape SNS topics support two modes: **standard** (default) and **FIFO**. The choice affects delivery guarantees, subscriber types, and throughput.
+SNS topics run in **standard** mode by default, or **FIFO** mode when `fifoEnabled: true`:
 
 | | Standard | FIFO |
 |---|---|---|
-| **Ordering** | Best-effort | Strict within each message group |
-| **Delivery** | At-least-once (rare duplicates possible) | Exactly-once |
-| **Subscriber types** | Lambda, SQS, email, SMS, HTTP | FIFO SQS queues only |
-| **Throughput** | Nearly unlimited | ~300 publishes/s (3,000 with batching) |
+| **Ordering** | Best-effort | Strict within each message group when delivered to a FIFO queue |
+| **Delivery** | At least once | Deduplication with FIFO queues, at least once with standard queues |
+| **Subscriber types** | Lambda, SQS, email, SMS, HTTP | Standard or FIFO SQS queues |
+| **Throughput** | Varies by region and account quota | Up to [300 messages per second per message group](https://docs.aws.amazon.com/sns/latest/dg/fifo-message-grouping.html) |
 | **Use cases** | Notifications, alerts, general fan-out | Financial transactions, sequential workflows |
 
-Standard topics are the right choice for most workloads. Use FIFO only when message ordering or exactly-once delivery is a hard requirement, and your subscribers are all FIFO SQS queues.
+Use a FIFO topic and a FIFO queue together when the consumer needs messages in order. A [standard SQS subscriber](https://docs.aws.amazon.com/sns/latest/dg/fifo-message-delivery.html) can receive duplicates or out-of-order messages.
 
 ### FIFO topic
 
-Set `fifoEnabled: true` to create a FIFO topic. FIFO topics require deduplication — either enable `contentBasedDeduplication` (SNS uses a SHA-256 hash of the message body within a 5-minute window) or provide a `MessageDeduplicationId` on each publish. When publishing, you must also include a `MessageGroupId` to define the ordering scope — messages within the same group are delivered in strict order.
+Set `fifoEnabled: true` to create a FIFO topic. Every published message needs a `MessageGroupId` (which defines the ordering scope) and deduplication: either turn on `contentBasedDeduplication` (SNS hashes the body with SHA-256 over a 5-minute window) or pass a `MessageDeduplicationId` on each publish call.
 
 
 Example (TypeScript):
@@ -75,12 +76,12 @@ export default defineConfig(() => {
 ```
 
 
-> **Warning:** FIFO topics can only deliver to FIFO SQS queues. Email, SMS, and HTTP subscribers are not supported on FIFO topics — this is an AWS limitation.
+> **Warning:** FIFO topics can't deliver directly to Lambda, email, SMS, or HTTP endpoints. Stacktape rejects an `sns` trigger that names a FIFO topic in the same stack. To invoke Lambda, subscribe an SQS queue and attach an [SQS trigger](/resources/triggers/sqs-events) to the function.
 
 
 ### SMS display name
 
-Set `smsDisplayName` to customize the sender name shown on SMS messages (max 11 characters). SMS is useful for transactional alerts or OTP flows where the recipient is a phone number rather than a service endpoint. SMS carries separate per-message charges that vary by destination country, and new AWS accounts start in an SMS sandbox that requires individual phone number verification before sending. Most teams skip SMS in favor of email or webhook notifications unless the use case specifically requires it. Because FIFO topics can only deliver to FIFO SQS queues, `smsDisplayName` is only relevant for standard topics.
+On a standard topic, `smsDisplayName` sets a [prefix for SMS messages](https://docs.aws.amazon.com/sns/latest/dg/sms_sending-overview.html). For example, `MyApp` prefixes the message with `MYAPP>` and a space. SMS charges vary by destination country. In the SMS sandbox, you must verify each destination number before sending.
 
 
 Example (TypeScript):
@@ -101,9 +102,7 @@ export default defineConfig(() => {
 
 ## Fan-out pattern
 
-SNS fan-out delivers each published message to every subscriber independently. In Stacktape, the most direct fan-out uses multiple [Lambda functions](/resources/compute/lambda-function), each subscribing to the same topic via an [SNS trigger](/resources/triggers/sns-events). Each function receives its own copy of every message and processes it independently — the publisher does not need to know how many subscribers exist.
-
-This example shows a single `orderEvents` topic with two independent subscribers: one sends email confirmations, the other records analytics. Publishing one message triggers both functions simultaneously.
+Attach an [SNS trigger](/resources/triggers/sns-events) to each consuming [Lambda function](/resources/compute/lambda-function) to fan out one published message to multiple independent handlers. In this example, publishing to `orderEvents` invokes both `emailNotifier` and `analyticsProcessor`:
 
 
 Example (TypeScript):
@@ -157,18 +156,15 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** For subscribers that need buffering and independent retry, the common AWS pattern routes an SNS topic to multiple [SQS queues](/resources/messaging/sqs-queue). Each queue feeds a separate consumer that processes at its own pace. In Stacktape, you can set this up using [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources) as a CloudFormation escape hatch — see the [AWS SNS documentation](https://docs.aws.amazon.com/sns/latest/dg/sns-sqs-as-subscriber.html) for the required subscription and queue policy configuration.
-
+For buffering and independent retries, give each consumer its own [SQS queue](/resources/messaging/sqs-queue). Add an `AWS::SNS::Subscription` for each queue under [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources). Each queue's policy must allow `sns.amazonaws.com` to call `sqs:SendMessage` from your topic. See the [AWS SNS-to-SQS guide](https://docs.aws.amazon.com/sns/latest/dg/sns-sqs-as-subscriber.html).
 
 ## Subscribing a Lambda function
 
-A [Lambda function](/resources/compute/lambda-function) can subscribe to an SNS topic using an [SNS trigger](/resources/triggers/sns-events). When a message is published, AWS invokes the function with the message payload. Configure this using an SNS event on the Lambda function — not on the topic itself.
+Configure the [SNS trigger](/resources/triggers/sns-events) on the [Lambda function](/resources/compute/lambda-function), not on the topic:
 
-Key settings on the trigger:
-
-- `snsTopicName` — reference a topic in the same Stacktape config. Use `snsTopicArn` for an external topic not managed by your stack. Specify exactly one.
-- `filterPolicy` — filter messages by attributes so only relevant ones trigger the function. Uses SNS subscription filter policy syntax.
-- `onDeliveryFailure` — route failed deliveries to an SQS queue for inspection. Reference a queue by `sqsQueueName` (same stack) or `sqsQueueArn` (external).
+- `snsTopicName` or `snsTopicArn`: specify exactly one (`snsTopicName` for a topic in the same stack, `snsTopicArn` for an external topic).
+- `filterPolicy`: SNS subscription filter policy to deliver only messages with matching attributes.
+- `onDeliveryFailure`: sends undeliverable messages to an SQS queue (`sqsQueueName` for the same stack, or `sqsQueueArn` for an external queue).
 
 
 Example (TypeScript):
@@ -219,16 +215,16 @@ export const handler = async (event: { Records: Array<{ Sns: { Message: string; 
 
 ## Connecting to other resources
 
-Workloads that support `connectTo`, such as [Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service), and [multi-container workloads](/resources/compute/multi-container-workload), can connect to an SNS topic. For an `SnsTopic`, `connectTo` grants publish and subscribe permissions and injects `ARN` and `NAME` environment variables.
+Add an SNS topic to `connectTo` on a workload (such as a [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload)) to grant IAM publish and subscribe permissions (`Publish`, `Subscribe`, `Unsubscribe`, `ConfirmSubscription`, `GetTopicAttributes`, `ListSubscriptionsByTopic`) and inject its environment variables.
 
-For a topic named `notifications`, the injected environment variables are:
+For a topic named `notifications`, Stacktape injects:
 
 | Environment variable | Description |
 |---|---|
-| `STP_NOTIFICATIONS_ARN` | The topic's Amazon Resource Name (use this with the AWS SDK to publish messages) |
-| `STP_NOTIFICATIONS_NAME` | The topic name |
+| `STP_NOTIFICATIONS_ARN` | Topic ARN to pass as `TopicArn` in the AWS SDK |
+| `STP_NOTIFICATIONS_NAME` | Physical topic name |
 
-For more details on `connectTo`, see [Connecting resources](/configuration/connecting-resources).
+See [Connecting resources](/configuration/connecting-resources) for details.
 
 
 Example (TypeScript):
@@ -277,115 +273,6 @@ export const handler = async (event: any) => {
 };
 ```
 
-## Examples
-
-### Lambda fan-out
-
-A single SNS topic with two independent Lambda subscribers. Publishing one message triggers both functions simultaneously — one sends email confirmations, the other records analytics. Each function processes its own copy of the message independently.
-
-
-Example (TypeScript):
-
-```typescript
-import {
-  defineConfig,
-  SnsTopic,
-  LambdaFunction,
-  JsBundleLambdaPackaging
-} from 'stacktape';
-export default defineConfig(() => {
-  const orderEvents = new SnsTopic({});
-
-  const emailNotifier = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/email-notifier.ts'
-    }),
-    memory: 256,
-    timeout: 30,
-    events: [
-      {
-        type: 'sns',
-        properties: {
-          snsTopicName: 'orderEvents'
-        }
-      }
-    ]
-  });
-
-  const analyticsProcessor = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/analytics-processor.ts'
-    }),
-    memory: 512,
-    timeout: 60,
-    events: [
-      {
-        type: 'sns',
-        properties: {
-          snsTopicName: 'orderEvents'
-        }
-      }
-    ]
-  });
-
-  return {
-    resources: { orderEvents, emailNotifier, analyticsProcessor }
-  };
-});
-```
-
-
-### Publishing from a connected Lambda
-
-A [Lambda function](/resources/compute/lambda-function) connected to an SNS topic via `connectTo` receives the `STP_ALERTS_ARN` and `STP_ALERTS_NAME` environment variables along with IAM permissions to publish. The function uses the AWS SDK to publish messages to the topic.
-
-
-Example (TypeScript):
-
-```typescript
-import {
-  defineConfig,
-  SnsTopic,
-  LambdaFunction,
-  JsBundleLambdaPackaging
-} from 'stacktape';
-export default defineConfig(() => {
-  const alerts = new SnsTopic({});
-
-  const api = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/api.ts'
-    }),
-    connectTo: [alerts],
-    memory: 512,
-    timeout: 30
-  });
-
-  return {
-    resources: { alerts, api }
-  };
-});
-```
-
-
-The handler publishes a message using the injected `STP_ALERTS_ARN` environment variable:
-
-```typescript
-import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
-
-const sns = new SNSClient({});
-
-export const handler = async (event: any) => {
-  await sns.send(new PublishCommand({
-    TopicArn: process.env.STP_ALERTS_ARN,
-    Message: JSON.stringify({ type: 'threshold-exceeded', metric: 'cpu', value: 92 }),
-    Subject: 'High CPU Alert'
-  }));
-
-  return { statusCode: 200, body: 'Alert sent' };
-};
-```
-
 ## Referenceable parameters
 
 SNS topic parameters can be referenced in your config using [`$ResourceParam`](/configuration/referenceable-parameters). For a topic named `notifications`:
@@ -413,24 +300,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use an SNS topic vs an SQS queue?
 
-Use an SNS topic when you need fan-out — multiple subscribers each receiving a copy of every message. Use an [SQS queue](/resources/messaging/sqs-queue) when you have one consumer processing messages at its own pace. A common pattern combines both: SNS fans out to multiple SQS queues, giving each consumer its own buffer and independent retry behavior.
+Use an SNS topic when multiple subscribers should each get a copy of every message. Use an [SQS queue](/resources/messaging/sqs-queue) when one consumer processes messages at its own pace with visibility timeouts and dead-letter handling. Combine both (SNS fanning out into per-consumer SQS queues) when multiple consumers each need buffering and independent retries.
 
 ### How does Amazon SNS pricing work?
 
-SNS is pay-per-publish with no minimum fee — the first 1 million publishes per month are in the AWS Free Tier, and after that you pay per million publishes. SMS and email deliveries carry separate per-message charges that vary by destination country, so they cost more than fanning out to Lambda or SQS subscribers. Check current AWS SNS pricing for exact regional rates.
+Standard topics bill by API request and delivery protocol. Each 64 KB of payload counts as one request. The first million standard requests each month are free. SNS charges no delivery fee for standard topic deliveries to Lambda or SQS. FIFO topics bill by published and subscribed messages and payload size. See [Amazon SNS pricing](https://aws.amazon.com/sns/pricing/).
 
 ### What is the maximum message size for SNS?
 
-The maximum SNS message size is 256 KB. For larger payloads, store the data in an [S3 bucket](/resources/storage/s3-bucket) and include the S3 key in the SNS message body. Both standard and FIFO topics share this 256 KB limit.
+Stacktape uses the [SNS default of 256 KiB](https://docs.aws.amazon.com/sns/latest/api/API_Publish.html) for the message body and attributes combined. For larger payloads, write the data to an [S3 bucket](/resources/storage/s3-bucket) and send the object key in the message body.
 
 ### How do I filter messages so subscribers only receive relevant ones?
 
-Use `filterPolicy` on the [SNS trigger](/resources/triggers/sns-events) to filter messages by their attributes. Only messages whose attributes match the filter policy are delivered to that subscriber. This reduces unnecessary Lambda invocations and processing costs. For richer content-based routing with nested pattern matching, consider an [EventBridge event bus](/resources/messaging/event-bus).
+Set `filterPolicy` on the [SNS trigger](/resources/triggers/sns-events) to filter by message attributes before the function is invoked. If you need pattern matching on nested JSON payload fields, use an [EventBridge event bus](/resources/messaging/event-bus) instead.
 
 ### Can I use SNS with container services?
 
-Yes. Use `connectTo` on a [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload) to get SNS permissions and the topic ARN injected as environment variables. Your container publishes messages using the AWS SDK. For subscribing containers to SNS messages, route them through an [SQS queue](/resources/messaging/sqs-queue) and poll from the container.
+Yes. Add the topic to `connectTo` on a [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload) to publish with the AWS SDK using the injected ARN. To receive messages in a container, subscribe an [SQS queue](/resources/messaging/sqs-queue) to the topic and poll that queue from the container.
 
 ### What happens if a subscriber is offline when a message is published?
 
-For Lambda subscribers, Amazon SNS retries delivery with exponential backoff. For SQS and HTTP/S subscribers, Amazon SNS follows its delivery retry policy — retrying over a period of time before giving up. SNS does not store messages, so if all retries fail the message is lost. For Stacktape SNS triggers on Lambda functions, you can configure `onDeliveryFailure` to send messages that fail delivery to an SQS queue for later inspection. If you need durable, replayable delivery, route the topic through an [SQS queue](/resources/messaging/sqs-queue) or use a [Kinesis stream](/resources/messaging/kinesis-stream) instead.
+SNS retries delivery according to the subscriber protocol's retry policy. After retries run out, SNS drops the message unless you configured a dead-letter queue. On Lambda `sns` triggers, set `onDeliveryFailure` to send failed deliveries to an [SQS queue](/resources/messaging/sqs-queue). If you need durable buffering or replay, route through SQS or use a [Kinesis stream](/resources/messaging/kinesis-stream).

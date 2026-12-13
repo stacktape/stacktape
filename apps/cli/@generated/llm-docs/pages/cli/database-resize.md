@@ -80,5 +80,5 @@ stacktape database resize mainDatabase --stage production --region eu-west-1 --f
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — resizes the same way with `--database-resize short-pause`
-- [Relational database](/resources/databases/relational-database) — the resource
+- [`deploy`](/cli/deploy): resizes the same way with `--database-resize short-pause`.
+- [Relational database](/resources/databases/relational-database): resource configuration reference.

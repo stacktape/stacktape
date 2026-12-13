@@ -1,18 +1,16 @@
 # Worker Service
 
-A Stacktape worker service runs an always-on container inside your VPC with no public URL. Use it for background workers, queue consumers, polling loops, and internal tasks that need persistent access to databases, queues, or other stack resources. Under the hood, it runs as an ECS Fargate (or EC2) service.
+A `WorkerService` runs an always-on ECS Fargate (or EC2) container inside your VPC with no public URL and no load balancer. Use it for queue consumers, stream processors, polling loops, and background tasks that keep persistent connections to databases or queues.
 
-**Pricing context:** Fargate vCPU billing ranges from ~$7.29/month per 0.25 vCPU to ~$466/month per 16 vCPU, plus memory from ~$1.60/month per 512 MB to ~$384/month per 120 GB. Idle tasks still bill — Fargate cannot scale to zero. ARM (`arm64`) tasks cost ~20% less than x86.
+**Pricing:** In `us-east-1`, `x86_64` Fargate compute runs from ~$7.29/month (0.25 vCPU) to ~$466/month (16 vCPU), plus ~$1.60/month per 512 MB of memory. Stacktape requires at least one worker task, so idle tasks keep billing. ARM (`arm64`) tasks cost ~20% less.
 
 ## When to use
 
-A worker service fits when a process must stay alive continuously and does not need an inbound public endpoint. Typical use cases include SQS queue consumers, Kinesis stream processors, database sync loops, background job runners, and containers that poll an external API on an interval. The always-on model keeps clients warm, connections open, and processing latency low — work starts the moment it arrives rather than waiting for a cold start.
+Use a worker service when a background process should stay running continuously with warm connections and no inbound HTTP endpoint: SQS or Kinesis consumers, database sync loops, background job runners, and interval pollers.
 
-The tradeoff is cost: at least one running container task bills continuously. If work arrives in unpredictable bursts with long idle gaps, a [Lambda function](/resources/compute/lambda-function) gives you per-invocation billing with scale-to-zero. If your process has a clear start and finish, a [batch job](/resources/compute/batch-job) is a better fit.
+At least one task bills 24/7. If work arrives sporadically with long idle gaps, a [Lambda function](/resources/compute/lambda-function) scales to zero. If a job has a clear start and finish, use a [batch job](/resources/compute/batch-job).
 
 ## When NOT to use
-
-A Stacktape worker service is not the right fit when the workload needs inbound traffic routing, has a finite execution lifecycle, or benefits from scale-to-zero billing. Choose a more targeted resource type in those cases.
 
 | Scenario | Use instead |
 |----------|-------------|
@@ -53,11 +51,11 @@ export default defineConfig(() => {
 
 ## Compute resources
 
-A worker service supports two compute engines through the `resources` property: **Fargate** (serverless) and **EC2** (self-managed instances). Most teams should start with Fargate because there are no instances to manage — you specify CPU, memory, and optionally architecture, and AWS handles the underlying capacity.
+`resources` supports two compute engines: **Fargate** (default) and **EC2**. Start with Fargate unless you need a specific EC2 instance family or GPU.
 
 ### Fargate
 
-Fargate is the default compute engine. Set `cpu` and `memory` to size the task. Optionally set `architecture` to `'arm64'` to run on Graviton processors, which cost ~20% less than x86 and work well when your image and native dependencies support ARM. The default architecture is `'x86_64'`.
+Set `cpu` and `memory` to size the task. Set `architecture: 'arm64'` for AWS Graviton (~20% cheaper than the default `'x86_64'`). `architecture` applies only to Fargate and fails validation if combined with `instanceTypes`.
 
 
 Example (TypeScript):
@@ -96,7 +94,7 @@ Start with Fargate for most workers and adjust the task size after observing rea
 
 ### EC2
 
-EC2 mode uses `instanceTypes` instead of `cpu`/`memory`. The first instance type in the list is preferred and instances are auto-managed. Set `enableWarmPool: true` to keep pre-initialized instances ready for faster scaling.
+EC2 mode sets `instanceTypes` instead of `cpu`/`memory`, preferring types in the order listed. Set `enableWarmPool: true` (requires a single instance type in `instanceTypes`) to keep pre-initialized instances in a `Stopped` warm pool for faster scale-out; EBS storage still costs money while instances are stopped. The pool can be empty when the group has reached `scaling.maxInstances`.
 
 
 Example (TypeScript):
@@ -118,7 +116,7 @@ export default defineConfig(() => {
 ```
 
 
-Use EC2 when you need a specific instance family (for example, compute-optimized `c6g` for CPU-bound processing), GPU instances, or when sustained high utilization makes EC2 pricing more favorable than Fargate per-second billing. For most background workers, Fargate is simpler and the cost difference is small.
+Use EC2 when you need a specific instance family (for example, compute-optimized `c6g` for CPU-bound processing), GPU instances, or when sustained high utilization makes EC2 pricing more favorable than Fargate per-second billing.
 
 
 ## Feature Comparison
@@ -165,7 +163,7 @@ export default defineConfig(() => {
 ```
 
 
-`keepAvgCpuUtilizationUnder` (default `80`) and `keepAvgMemoryUtilizationUnder` (default `80`) are target-tracking policies — ECS adds instances when average utilization exceeds the target and removes them when it drops. For queue-processing workers, CPU utilization typically correlates well with queue depth. Lower the CPU target (for example, `60`) when you need more headroom for bursty workloads; raise it when the worker is I/O-bound and CPU stays low even under load.
+`keepAvgCpuUtilizationUnder` (default `80`) and `keepAvgMemoryUtilizationUnder` (default `80`) are target-tracking policies: ECS scales out when average utilization exceeds the target and scales in when both policies allow it. Lower the CPU target (for example, to `60`) to leave room for bursts. If CPU stays low while work queues up, raising its target won’t trigger more workers.
 
 
 > **Warning:** A high `minInstances` keeps containers running and billing at all times. Start with a conservative minimum and increase only after confirming that your downstream systems (databases, APIs, queues) can handle the extra concurrency from multiple parallel consumers.
@@ -182,7 +180,7 @@ A worker service uses container packaging to build or reference its image. Stack
 | [`dockerfile`](/packaging/containers/dockerfile) | Full control over the base image, system packages, build steps, entrypoint and command |
 | [`prebuilt-image`](/packaging/containers/prebuilt-image) | Deploy an image already built by another pipeline or stored in a registry |
 
-`js-bundle` and `buildpack` are the shortest path for teams that own source code and want Stacktape to handle image creation. `dockerfile` gives the most control and is the right choice when the worker needs specific system-level dependencies (for example, `ffmpeg`, `puppeteer`, or CUDA libraries). Prebuilt image skips the build step entirely, useful when a platform team publishes hardened images that application teams consume.
+Use `js-bundle` or `buildpack` when you want Stacktape to build the image from source, `dockerfile` when the worker needs system packages (such as `ffmpeg`, `puppeteer`, or CUDA libraries), and `prebuilt-image` when another pipeline already publishes the image.
 
 ## Connecting resources
 
@@ -224,12 +222,10 @@ export default defineConfig(() => {
 
 With the config above, the worker container receives these environment variables at runtime:
 
-- `STP_JOBS_QUEUE_ARN`, `STP_JOBS_QUEUE_NAME`, `STP_JOBS_QUEUE_URL` — from the SQS queue
-- `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT` — from the relational database
+- `STP_JOBS_QUEUE_ARN`, `STP_JOBS_QUEUE_NAME`, `STP_JOBS_QUEUE_URL` (from the SQS queue)
+- `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT` (from the relational database)
 
-Your application code reads these values from `process.env` (or your language's equivalent) without managing credentials or network rules manually. See [connecting resources](/configuration/connecting-resources) for the full list of injected variables by resource type.
-
-Use `iamRoleStatements` only for permissions not covered by `connectTo`, such as calling an AWS service that is not modeled as a Stacktape resource (for example, Amazon Bedrock or Rekognition).
+See [connecting resources](/configuration/connecting-resources) for all injected variables per resource type. Use `iamRoleStatements` for AWS services not modeled as Stacktape resources (such as Bedrock or Rekognition).
 
 ## Health checks
 
@@ -259,11 +255,9 @@ export default defineConfig(() => {
 ```
 
 
-`healthCheckCommand` is the command ECS runs inside the container — exit code `0` means healthy, anything else means unhealthy. `intervalSeconds` (default `30`, range 5–300) controls how often the check runs. `retries` (default `3`, range 1–10) sets how many consecutive failures trigger replacement. `startPeriodSeconds` (range 0–300) is a grace period after container start during which failures are not counted — set this to at least the time your worker needs to initialize connections and warm up.
+`healthCheckCommand` runs inside the container (exit code `0` = healthy). Defaults: `intervalSeconds` `30` (range 5–300), `timeoutSeconds` `5` (range 2–60), `retries` `3` (range 1–10). `startPeriodSeconds` (range 0–300) ignores failures during startup while the worker initializes connections.
 
-**When to enable:** Add a health check when the worker process can hang without exiting — for example, a polling loop that loses its queue connection but keeps the event loop alive, or a worker with a deadlocked thread pool.
-
-**When the default is fine:** Skip health checks for simple workers where process exit already signals failure clearly. ECS automatically replaces crashed containers regardless of health check configuration.
+Add an `internalHealthCheck` when a worker can hang or deadlock without exiting. Skip it for simple workers whose process exits on error, because ECS already replaces crashed containers automatically.
 
 ## Graceful shutdown
 
@@ -291,10 +285,10 @@ The default 30 seconds suits workers that process a message in under about 20 se
 
 ## Side containers
 
-A worker service can run helper containers alongside the main worker container using `sideContainers`. Two types are available:
+Use `sideContainers` to run helper containers alongside the main worker in the same ECS task:
 
-- **`run-on-init`** — must exit with code 0 before the main container starts. Use for database migrations, schema validation, or one-time setup steps.
-- **`always-running`** — runs for the entire worker service lifecycle alongside the main container. Use for log forwarders, monitoring agents, or helper processes that communicate with the main container over `localhost`.
+- **`run-on-init`:** must exit with code `0` before the main container starts (migrations, setup). Marked non-essential so exiting cleanly does not restart the task.
+- **`always-running`:** runs alongside the main container for the task's lifetime (log forwarders, monitoring agents) and can talk over `localhost` on Fargate. Marked essential, so if it crashes ECS replaces the entire task.
 
 
 Example (TypeScript):
@@ -338,7 +332,7 @@ Each side container must have a unique `name` within the workload and its own `p
 
 ## EFS storage
 
-A worker service can mount an [EFS filesystem](/resources/storage/efs-filesystem) for persistent, shared file storage. Data in EFS survives container replacement, and multiple container instances can mount the same volume concurrently. This is useful when a worker needs to read or write files that must persist across task restarts — for example, ML model files, shared configuration, or intermediate processing results.
+Mount an [EFS filesystem](/resources/storage/efs-filesystem) when files must survive container replacement or be shared across worker instances (for example, ML model files or large intermediate results).
 
 
 Example (TypeScript):
@@ -375,11 +369,11 @@ export default defineConfig(() => {
 ```
 
 
-`mountPath` is the absolute path inside the container where the volume appears. `rootDirectory` (default `'/'`) restricts the mount to a subdirectory within the EFS filesystem. Skip EFS when the worker's state belongs in a database, queue, or S3 bucket — EFS adds network I/O latency and its own storage cost model.
+`mountPath` is the absolute path inside the container where the volume appears, and `rootDirectory` (default `'/'`) limits the mount to a subdirectory. Skip EFS when the state belongs in a database, queue, or S3 bucket, because EFS adds network latency and separate storage charges.
 
 ## Private subnets with NAT
 
-Set `usePrivateSubnetsWithNAT: true` to deploy the worker service in private subnets and route all outbound internet traffic through a NAT Gateway. The NAT Gateway provides a static Elastic IP per availability zone — useful when an external service requires IP whitelisting. When `usePrivateSubnetsWithNAT` is `false` (the default), the container has direct outbound internet access without NAT.
+Set `usePrivateSubnetsWithNAT: true` to run the worker in private subnets without public IPs, routing outbound internet traffic through the stack's NAT (`stackConfig.nat`) so external services see static Elastic IPs (one for `ec2`, or one per availability zone for `ha-ec2` and `gateway`). When `false` (default), containers run in public subnets with direct outbound internet access and no NAT cost.
 
 
 Example (TypeScript):
@@ -399,21 +393,17 @@ export default defineConfig(() => {
 ```
 
 
-**Cost:** the flag requires `stackConfig.nat`. `ec2` is one Stacktape-managed NAT instance (~$7/month, no failover), `ha-ec2` one per availability zone with automatic failover (~$7/month per zone, no per-GB fee, about a minute of failed outbound calls when an instance dies), `gateway` NAT Gateways (~$32/month per zone plus data processing fees); see [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+**Cost:** requires `stackConfig.nat`: `ec2` (one Stacktape-managed NAT instance, ~$7/month, no failover), `ha-ec2` (one per availability zone with automatic failover, ~$7/month per zone, no per-GB fee, ~1 minute of failed outbound calls if an instance dies), or `gateway` (AWS NAT Gateways, ~$32/month per zone plus per-GB data processing fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
-**When to enable:** Only when you need fixed outbound IPs for allowlisting with external APIs or payment providers, or when your security policy requires that containers never have public IPs.
-
-**When the default is fine:** Most workers communicate only with AWS services and other stack resources, which don't require NAT. The default (`usePrivateSubnetsWithNAT: false`) handles outbound traffic without the extra NAT Gateway cost.
+Enable this only when external APIs require fixed allowlisted egress IPs or security policy forbids public IPs on containers. Leave it off for workers that only talk to AWS services and other stack resources.
 
 ## Logging
 
-Container output (`stdout`/`stderr`) is automatically sent to CloudWatch Logs and retained for 90 days by default. View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview). Adjust retention with `logging.retentionDays` — supported values range from 1 day to 3653 days (10 years). Set `logging.disabled: true` only when CloudWatch logging is intentionally not needed.
-
-For most worker services, keep logging enabled and make log output structured enough to identify the job ID, queue message, or resource the worker was processing. Forward logs to external services (Datadog, Splunk) using [log forwarding](/observability/log-forwarding).
+Container `stdout` and `stderr` go to CloudWatch Logs automatically with 90-day default retention. View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview). Set `logging.retentionDays` to a supported CloudWatch retention period (for example, `7`, `30`, or `90` days), disable logging with `logging.disabled: true`, or configure [log forwarding](/observability/log-forwarding).
 
 ## Remote sessions
 
-Set `enableRemoteSessions: true` to allow interactive shell access to running worker containers through [`stacktape container shell`](/cli/container-session). Stacktape adds a small SSM agent sidecar that uses minimal CPU and memory. Remote sessions are disabled by default.
+Remote sessions are disabled by default. Set `enableRemoteSessions: true` to turn on ECS Exec for the service and grant the task role the SSM permissions needed by [`stacktape container shell`](/cli/container-session).
 
 
 Example (TypeScript):
@@ -433,39 +423,37 @@ export default defineConfig(() => {
 ```
 
 
-**When to enable:** Useful for debugging stuck workers, inspecting environment variables, or validating mounted EFS files in a deployed stage. Consider enabling on development and staging stages where the debugging value outweighs the small resource overhead.
-
-**When to skip:** Production stages where you rely on logs and metrics for observability. Remote shell access is best treated as a temporary debugging tool, not a standard operational workflow.
+Enable remote sessions on dev or staging when debugging stuck workers, inspecting environment variables, or checking mounted EFS files. On production, rely on logs and metrics unless temporary shell access is needed.
 
 ## FAQ
 
 ### Can a worker service scale to zero?
 
-No. A worker service is an always-on resource and Fargate cannot scale to zero — at least one task bills continuously. The minimum `minInstances` is 1. If you need scale-to-zero billing, use a [Lambda function](/resources/compute/lambda-function) for event-driven workloads.
+No. `minInstances` must be at least `1`, so at least one task bills continuously. For scale-to-zero, use a [Lambda function](/resources/compute/lambda-function).
 
 ### How much does an ECS Fargate worker service cost?
 
-Fargate bills per vCPU-second and per GB-second for each running task. Costs range from ~$7.29/month for 0.25 vCPU to ~$466/month for 16 vCPU, plus memory from ~$1.60/month per 512 MB. Idle containers still bill because Fargate cannot scale to zero. ARM (`arm64`) architecture reduces costs by ~20%. See [managing costs](/managing-costs/overview) for tracking and optimization.
+In `us-east-1`, `x86_64` Fargate compute runs from ~$7.29/month (0.25 vCPU) to ~$466/month (16 vCPU), plus ~$1.60/month per 512 MB of memory. `arm64` cuts compute cost by ~20%. See [managing costs](/managing-costs/overview).
 
 ### Worker service vs Lambda function — when should I use each?
 
-Use a worker service for long-running processes, polling loops, or consumers that need warm connections and continuous availability. Use a [Lambda function](/resources/compute/lambda-function) for event-driven work with variable load where per-invocation billing and scale-to-zero matter more than connection warmth. Workers excel at steady throughput; Lambda excels at bursty, unpredictable workloads.
+Use a worker service for long-running processes, polling loops, or steady queue consumers that benefit from warm connections. Use a [Lambda function](/resources/compute/lambda-function) for bursty or infrequent event-driven work where scale-to-zero matters more than persistent connections.
 
 ### How do I run database migrations before my worker starts?
 
-Use a `run-on-init` side container. This container must exit with code 0 before the main worker container starts. Point its packaging at your migration scripts or Dockerfile. See the [side containers](#side-containers) section for a working example.
+Add a `sideContainers` entry with `containerType: 'run-on-init'`. It must exit with code `0` before the main container starts (see [side containers](#side-containers)).
 
 ### How do I debug a running worker service?
 
-Start with [`stacktape logs`](/cli/logs) or the [Stacktape Console](/stacktape-console/console-overview) to inspect container output. For interactive debugging, enable `enableRemoteSessions` and use [`stacktape container shell`](/cli/container-session) to open a shell inside the running container. Use [`stacktape metrics`](/cli/metrics) to check CPU and memory utilization.
+Inspect logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview), check CPU and memory with [`stacktape metrics`](/cli/metrics), or enable `enableRemoteSessions` and run [`stacktape container shell`](/cli/container-session).
 
 ### What happens when a worker service container crashes?
 
-ECS automatically replaces crashed containers (containers that exit unexpectedly). If you configure an `internalHealthCheck`, ECS also replaces containers that are still running but fail health checks — useful for detecting deadlocked processes that don't exit on their own. The replacement container starts fresh with the same configuration.
+ECS automatically replaces containers that exit unexpectedly. If `internalHealthCheck` is configured, ECS also replaces running containers that fail the check repeatedly (catching hung or deadlocked processes).
 
 ### Why is my worker killed mid-task during a deploy or scale-in?
 
-ECS sends `SIGTERM`, waits `stopTimeout` (default 30 seconds), then forces `SIGKILL`. A queue consumer still processing a message when the timeout ends is killed before it finishes. Raise `stopTimeout` (max 120 seconds) to give the worker time to finish the current message, flush telemetry, and release distributed locks after receiving `SIGTERM`. See [graceful shutdown](#graceful-shutdown).
+ECS sends `SIGTERM`, waits `stopTimeout` (default `30` seconds, max `120`), then sends `SIGKILL`. Raise `stopTimeout` and handle `SIGTERM` in your worker so it stops pulling new messages and finishes in-flight work before exiting. See [graceful shutdown](#graceful-shutdown).
 
 ## API Reference
 

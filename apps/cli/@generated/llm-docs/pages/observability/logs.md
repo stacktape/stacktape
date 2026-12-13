@@ -1,14 +1,12 @@
 # Logs
 
-Stacktape gives you two built-in surfaces for viewing application logs: the [Stacktape Console](/stacktape-console/console-overview) and the [`stacktape logs`](/cli/logs) CLI command. Both read from AWS CloudWatch Logs — the log data AWS captures from your compute resources such as [Lambda functions](/resources/compute/lambda-function), container workloads ([web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload)), and [batch jobs](/resources/compute/batch-job).
+Stacktape gives you two ways to view application logs: the [Stacktape Console](/stacktape-console/console-overview) and the [`stacktape logs`](/cli/logs) CLI command. Both read from AWS CloudWatch Logs, where AWS collects output from your [Lambda functions](/resources/compute/lambda-function), container workloads ([web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload)), and [batch jobs](/resources/compute/batch-job).
 
 ## How logging works
 
-AWS services underlying Stacktape compute resources — Lambda functions, container workloads, and batch jobs — automatically capture everything your application writes to stdout and stderr in CloudWatch Logs. Each compute resource maps to a CloudWatch Logs log group. The CLI resolves the log group for a given `--resource-name` and optional `--container` flag; the Console log viewer receives a CloudWatch log group name and fetches events for that log group. Non-compute resources (databases, queues, buckets, etc.) may produce logs through separate AWS-native mechanisms outside this workflow.
+With logging enabled, AWS sends your application's stdout and stderr to CloudWatch Logs. `stacktape logs` resolves the log group from the resource name (plus `--container` for [multi-container workloads](/resources/compute/multi-container-workload)). For a web resource such as `nextjs-web` with a server function, pass the parent name to see that function's logs or name a nested function directly (for example `web.serverFunction`). Other resources, such as databases, can have separate AWS logging settings.
 
-Both surfaces fetch from CloudWatch Logs. The CLI takes `--resource-name` (and `--container` for [multi-container workloads](/resources/compute/multi-container-workload)) and resolves the matching log group; the Console log viewer receives the log group name for the selected resource and queries events from it. Application logs are whatever your code writes to stdout and stderr — the underlying AWS service streams that into CloudWatch Logs.
-
-For cost implications of CloudWatch Logs ingestion and storage, see [Managing Costs](/managing-costs/overview).
+For CloudWatch Logs ingestion and storage costs, see [Managing Costs](/managing-costs/overview).
 
 ## Lower-cost ingestion for infrequently inspected logs
 
@@ -33,40 +31,38 @@ The simple viewing workflow remains available. `stacktape logs` and the Console 
 
 ## Viewing logs in the Console
 
-The [Stacktape Console](/stacktape-console/console-overview) provides a paginated log viewer for resources that have a resolved CloudWatch log group. The viewer displays returned events with timestamps, and each log line is expandable to show its full content via the `ExpandableLogLine` component.
+The [Stacktape Console](/stacktape-console/console-overview) provides a paginated log viewer for resources whose CloudWatch log group it can resolve. Events appear with timestamps, and clicking any line expands its full content.
 
 ### Time range filtering
 
-The Console log viewer offers two modes for selecting the time window, accessible via tabs above the log output:
+Two tabs above the log output control the time window:
 
-- **Relative time filter** — choose from 14 preset windows relative to the current time: 1 minute, 5 minutes, 15 minutes, 30 minutes (default), 1 hour, 2 hours, 4 hours, 6 hours, 12 hours, 1 day, 3 days, 7 days, 14 days, or 30 days. This is the fastest way to get recent logs and covers most debugging sessions.
-- **Time range filter** — pick an exact start and end date/time using the date-time range picker. Use this when investigating a known incident window where you need precise time boundaries.
+- **Relative time filter:** 14 presets relative to now: 1m, 5m, 15m, 30m (default), 1h, 2h, 4h, 6h, 12h, 1d, 3d, 7d, 14d, or 30d.
+- **Time range filter:** a date-time range picker for exact start and end boundaries during incident investigations.
 
 ### Filter patterns
 
-For Standard log groups, enter a CloudWatch filter pattern in the **Filter pattern** input to narrow results to matching log events. The filter uses [CloudWatch filter pattern syntax](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html). For Infrequent Access groups, the field is labeled **Message contains** and Stacktape uses a Logs Insights snapshot. The input is debounced — results refresh automatically after you stop typing, so there is no need to press a submit button.
-
-Filter patterns are useful for isolating error messages, matching JSON field values, or excluding noisy log lines. For example, entering `ERROR` shows only lines containing that keyword, while `{ $.level = "error" }` matches structured JSON logs with a specific field value.
+For Standard log groups, enter a [CloudWatch filter pattern](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html) in **Filter pattern** (for example `ERROR` or `{ $.level = "error" }`). For Infrequent Access groups, the input is labeled **Message contains** and runs a Logs Insights snapshot. Results refresh automatically after you stop typing.
 
 ### Pagination and display
 
-The log viewer fetches up to 200 events per page and renders them in a virtualized, scrollable list. Each log line is expandable — click a line to see its full content. If more events are available beyond the current page, click **Show more** at the bottom to load the next batch.
-
-The virtualized list keeps the viewer responsive even with hundreds of log entries loaded.
+The viewer loads up to 200 events per page in a virtualized scrollable list. Click **Show more** at the bottom to load the next page.
 
 ## Viewing logs with the CLI
 
-The [`stacktape logs`](/cli/logs) command fetches logs from your terminal. It supports two modes: standard log fetching and [CloudWatch Logs Insights](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AnalyzingLogData.html) queries via the `--query` flag.
+[`stacktape logs`](/cli/logs) reads logs in your terminal. It supports standard log fetching (including live tailing) and [CloudWatch Logs Insights](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AnalyzingLogData.html) queries via `--query`.
 
 ### Basic usage
 
-Fetch the most recent logs for a resource:
+Fetch recent logs for a resource and follow new lines as they arrive:
 
 ```bash
 stacktape logs myApi --stage prod --region eu-west-1
 ```
 
-This returns up to 100 log events from the last hour. Without `--raw` or agent mode, log events are passed to a formatted printer that adds timestamps and level-based coloring. Pass `--raw` for structured JSON output instead.
+This loads up to 100 of the most recent log events from the last hour. In an interactive terminal, `stacktape logs` follows new lines from Standard log groups until you press Ctrl+C. Pass `--follow=false` to print once and exit.
+
+In CI, in agent mode, or when output is piped or redirected, the CLI prints once unless you pass `--follow`. For a single JSON snapshot, use `--raw` without `--follow`. Infrequent Access log groups only support snapshots.
 
 ### Time ranges
 
@@ -105,23 +101,21 @@ The `--since` flag accepts two formats:
 | Relative shorthand | `1h`, `30m`, `2d`, `10s` | Hours, minutes, days, or seconds before `--until` |
 | Absolute date | `2025-05-14T08:00:00Z` | Any value accepted by the JavaScript `Date` constructor |
 
-If `--since` is omitted, it defaults to 1 hour before `--until`. If `--until` is omitted, it defaults to the current time.
-
-**How `--until` works:** The `--until` flag serves as the anchor point when computing relative `--since` values — for example, `--since 1h` means 1 hour before `--until`. For Logs Insights queries (when using `--query`), both `--since` and `--until` define the query's time window. For standard log fetching (without `--query`), `--until` is used only to compute relative `--since` values; the CloudWatch fetch call receives `startTime` but not an end-time bound.
+If `--since` is omitted, it defaults to 1 hour before `--until`. If `--until` is omitted, it defaults to now and standard one-shot reads stay open-ended so clock skew cannot hide the newest lines. When `--until` is passed, it bounds both standard reads and Logs Insights queries (and bounds the initial backlog before following).
 
 ### Limiting results
 
-Use `--limit` to control how many log events are returned. For example, to fetch the last 500 events:
+`--limit` sets the number of recent events to fetch (default `100`). It only limits the initial batch when following. With `--query`, use `limit` in the query itself. For example, to fetch the last 500 events:
 
 ```bash
 stacktape logs myApi --stage prod --region eu-west-1 --limit 500
 ```
 
-The default limit is 100 events. The CLI applies the limit by slicing the fetched events to the first N entries (`events.slice(0, limit)`). If you are looking at a high-traffic resource, increase the limit to capture more context around an incident.
+Events arrive from CloudWatch oldest first, and the CLI keeps the most recent `limit` entries. Increase `--limit` on high-traffic resources when you need more context around an incident.
 
 ### Filter patterns
 
-Use `--filter` to apply a CloudWatch filter pattern, returning only events that match.
+Use `--filter` to apply a [CloudWatch filter pattern](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html) server-side before events are returned.
 
 Filter to only errors:
 
@@ -136,18 +130,18 @@ stacktape logs myApi --stage prod --region eu-west-1 \
   --filter '{ $.level = "error" }'
 ```
 
-Filter patterns follow [CloudWatch filter pattern syntax](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html). Common patterns:
+Common patterns:
 
-- `"ERROR"` — match any event containing the word ERROR
-- `"ERROR" - "DeprecationWarning"` — match ERROR but exclude DeprecationWarning
-- `{ $.level = "error" }` — match JSON logs where the `level` field equals `"error"`
-- `{ $.statusCode >= 500 }` — match JSON logs with status code 500 or above
+- `"ERROR"`: match any event containing `ERROR`
+- `"ERROR" - "DeprecationWarning"`: match `ERROR` and exclude `DeprecationWarning`
+- `{ $.level = "error" }`: match JSON logs where `level` equals `"error"`
+- `{ $.statusCode >= 500 }`: match JSON logs with status code 500 or above
 
-Filter patterns are applied server-side by CloudWatch before events are returned, so they reduce both network transfer and the number of events you need to scan. For more complex analysis, use Logs Insights queries instead.
+`--filter` is not supported on Infrequent Access log groups; use `--query` instead.
 
 ### CloudWatch Logs Insights queries
 
-For complex analysis — aggregations, top-N queries, statistical breakdowns — use `--query` to run a CloudWatch Logs Insights query.
+Use `--query` for aggregations, counts, grouping, and sorting via CloudWatch Logs Insights.
 
 Find the 20 most recent errors with timestamps:
 
@@ -171,11 +165,7 @@ stacktape logs myApi --stage prod --region eu-west-1 \
   --query "filter @type = 'REPORT' | stats max(@duration) as maxDuration, avg(@duration) as avgDuration by bin(5m)"
 ```
 
-When `--query` is provided, the command uses the CloudWatch Logs Insights engine instead of the standard log-fetching path. Both `--since` and `--until` define the query's time window. In non-agent mode, the CLI prints the result count and each row's timestamp and message. In agent mode, results are returned as structured JSON.
-
-
-> **Tip:** CloudWatch Logs Insights is well suited for ad-hoc investigation and aggregate queries across large volumes of logs. Use it when simple filter patterns are not expressive enough — for example, when you need to count occurrences, compute averages, or group by a field.
-
+With `--query`, the CLI runs the query once over the `--since` to `--until` window. It prints the result count and each row’s timestamp and message when available. For rows without `@message`, such as counts by hour, it prints the row as JSON. Use agent mode for structured JSON results.
 
 ### Container-specific logs
 
@@ -189,7 +179,7 @@ The `--container` flag is used when resolving the log group for the resource. Fo
 
 ### Raw JSON output
 
-Use `--raw` to get structured JSON output instead of formatted text:
+For log events fetched without `--query`, use `--raw` to get structured JSON output:
 
 ```bash
 stacktape logs myApi --stage prod --region eu-west-1 --raw
@@ -226,6 +216,7 @@ Both surfaces access the same underlying CloudWatch Logs data. Choose based on y
 | Feature | CLI (logs) | Console |
 | --- | --- | --- |
 | Historical log search | yes | yes |
+| Live tail (Standard log groups) | Default in terminal (--follow) | Paginated viewer |
 | Filter patterns | yes | yes |
 | CloudWatch Logs Insights queries | yes | Filter patterns only |
 | Structured JSON output | yes | no |
@@ -234,19 +225,17 @@ Both surfaces access the same underlying CloudWatch Logs data. Choose based on y
 | Scriptable / CI-friendly | yes | no |
 
 
-Use the Console for quick visual inspection of stored log events with its 14 preset time windows, date-range picker, and expandable log lines. Use the CLI for Logs Insights queries, JSON export, scripted analysis, and terminal-based workflows. The [`logs`](/cli/logs) command targets a single `--resource-name` per invocation; the Console log viewer operates on one log group at a time.
+Both surfaces read one log group at a time: [`stacktape logs`](/cli/logs) targets one resource per invocation, and the Console viewer shows one selected resource at a time.
 
 ## Structured logging
 
-While Stacktape captures any stdout/stderr output, writing logs as structured JSON makes them far more useful for filtering and querying. Both the CLI's `--filter` flag and Logs Insights queries can match on individual JSON fields, which is not possible with plain-text logs.
+Writing logs as structured JSON makes them easier to filter and query. Both the CLI's `--filter` flag and Logs Insights queries can match on individual JSON fields, which is not possible with plain-text logs.
 
 A minimal structured log entry looks like:
 
 ```json
 { "level": "error", "message": "Payment failed", "userId": "u-123", "statusCode": 502 }
 ```
-
-With this format, you can run targeted queries.
 
 Filter to errors for a specific user:
 
@@ -263,30 +252,30 @@ stacktape logs myApi --stage prod --region eu-west-1 \
   --query "filter level = 'error' | stats count(*) by statusCode"
 ```
 
-Most logging libraries (Winston, Pino, Python's `structlog`, Go's `slog`) support JSON output with minimal setup. If you are starting a new project, default to structured JSON logs — the investment pays off immediately once you need to debug a production issue.
+Winston, Pino, Python's `structlog`, and Go's `slog` all support JSON output. If you are starting a new service, use JSON logs from day one so you can filter by fields like `userId` or `statusCode` when debugging production.
 
 ## Log forwarding
 
-For external log shipping, see [log forwarding](/observability/log-forwarding). That page covers the supported destinations and configuration.
+To ship logs to Datadog, Highlight.io, or a custom HTTPS endpoint, see [log forwarding](/observability/log-forwarding).
 
 ## FAQ
 
 ### How much does CloudWatch Logs cost?
 
-AWS CloudWatch Logs charges for ingestion, storage, and Logs Insights queries. Pricing is billed directly to your AWS account and varies by region — check the [AWS CloudWatch pricing page](https://aws.amazon.com/cloudwatch/pricing/) for current rates. For Stacktape cost management, see [Managing Costs](/managing-costs/overview).
+AWS CloudWatch Logs bills your AWS account for ingestion, storage, and Logs Insights data scanned, with rates varying by region. See the [AWS CloudWatch pricing page](https://aws.amazon.com/cloudwatch/pricing/) and [Managing Costs](/managing-costs/overview).
 
 ### Can I search logs across multiple resources at once?
 
-The CLI's [`logs`](/cli/logs) command targets a single `--resource-name` per invocation, and the Console log viewer operates on one log group at a time. To search across multiple resources, run separate `stacktape logs` commands for each. For cross-resource log analysis, consider forwarding logs to a centralized platform using [log forwarding](/observability/log-forwarding).
+No. [`stacktape logs`](/cli/logs) targets one resource per invocation, and the Console viewer opens one log group at a time. Run separate `stacktape logs` commands for each resource, or use [log forwarding](/observability/log-forwarding) to send logs to a central platform.
 
 ### What is the difference between filter patterns and Logs Insights queries?
 
-Filter patterns are simple text or JSON-field matchers applied at fetch time — they return matching log lines. CloudWatch Logs Insights is a full query language that supports aggregation (`stats count(*)`), grouping (`by bin(1h)`), sorting, and field extraction. Use filter patterns for quick keyword searches; use Insights for analytical queries like "how many errors per hour" or "what are the slowest requests." The CLI supports both filter patterns (`--filter`) and Logs Insights queries (`--query`). The Console log viewer supports CloudWatch filter patterns.
+Filter patterns match text or JSON fields at fetch time and return matching lines. CloudWatch Logs Insights is a query language supporting aggregations (`stats count(*)`), grouping (`by bin(1h)`), sorting, and field extraction. The CLI supports both (`--filter` and `--query`); the Console supports CloudWatch filter patterns on Standard log groups (and literal **Message contains** on Infrequent Access groups).
 
 ### When should I use CloudWatch Logs vs an external logging service?
 
-CloudWatch Logs requires no additional setup for Stacktape resources and integrates with both the CLI and the Console, so it handles most debugging and monitoring needs. Reach for an external service when you need cross-service correlation, advanced alerting on log patterns, or a unified dashboard spanning AWS and non-AWS systems. Use [log forwarding](/observability/log-forwarding) to ship logs to those destinations.
+You can read logs in CloudWatch without paying for log forwarding. Add an external service via [log forwarding](/observability/log-forwarding) when you need cross-service correlation, log-pattern alerting, or one dashboard covering AWS and non-AWS systems.
 
 ### How do I set up alerts based on log patterns?
 
-Stacktape [alarms](/observability/alarms) trigger notifications based on CloudWatch metrics but do not include a built-in log-pattern alerting workflow. For log-based alerting, you can use AWS CloudWatch metric filters — an AWS-native mechanism outside the Stacktape logs workflow — to derive custom metrics from log data, then create alarms against those metrics. For alert delivery, see [alert channels](/observability/alert-channels) and [notifications](/observability/notifications).
+Stacktape [alarms](/observability/alarms) watch CloudWatch metrics, not log patterns. To alert on log patterns, create an AWS CloudWatch metric filter to publish a custom metric from matching log lines and attach an alarm to it. For alert delivery, see [alert channels](/observability/alert-channels) and [notifications](/observability/notifications).

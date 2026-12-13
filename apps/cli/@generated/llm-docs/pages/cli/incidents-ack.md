@@ -1,6 +1,6 @@
 # incident ack
 
-The `incident ack` command acknowledges an open incident: "someone is on it". The same signal getting worse no longer re-pages the team, while a new signal joining the incident still notifies. Acknowledging does not resolve anything; the incident stays in the active queue until its signals recover or you resolve it.
+Acknowledges an open incident in the Stacktape Console ("someone is on it"). The same signal getting worse stops re-paging the team, while a new signal joining the incident still notifies. Acknowledging does not resolve anything; the incident stays active until its signals recover or you resolve it.
 
 ## Usage
 
@@ -8,7 +8,7 @@ The `incident ack` command acknowledges an open incident: "someone is on it". Th
 stacktape incident ack <incident-id>
 ```
 
-You need the incident ID. Use [`incident list`](/cli/incidents) to find it. Acknowledging an incident that is not `OPEN` changes nothing and reports so.
+Requires the incident ID (find it with [`incident list`](/cli/incidents)) and a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). Acknowledging an incident that is not `OPEN` changes nothing and reports so.
 
 ## Flags reference
 
@@ -35,6 +35,6 @@ stacktape incident ack inc_abc123def456 --agent
 
 ## Related commands
 
-- [`incident list`](/cli/incidents) — list incidents and find their IDs
-- [`incident show`](/cli/incidents-show) — print the incident's handoff bundle
-- [`incident resolve`](/cli/incidents-resolve) — resolve an incident manually after verifying a fix
+- [`incident list`](/cli/incidents): list incidents and find their IDs.
+- [`incident show`](/cli/incidents-show): print the incident's handoff bundle.
+- [`incident resolve`](/cli/incidents-resolve): resolve an incident manually after verifying a fix.

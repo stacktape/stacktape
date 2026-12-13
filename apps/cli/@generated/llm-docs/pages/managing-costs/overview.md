@@ -1,91 +1,73 @@
 # Managing Costs Overview
 
-AWS infrastructure costs are billed directly to your AWS account, separate from Stacktape's subscription fee. The Stacktape Console provides cost dashboards, cost attribution by project and stage, and budget alerts to help you understand and control your AWS spend. This section also covers optimization strategies to reduce costs.
-
-Managing costs involves four activities, each covered in a dedicated page:
+AWS bills infrastructure directly to your AWS account; Stacktape's subscription fee is separate. The CLI estimates monthly costs locally before you deploy, and the Stacktape Console tracks daily AWS spend per account, project, stage, and resource, with budgets and spend protection for runaway charges.
 
 | Activity | Question it answers | Details |
 |----------|---------------------|---------|
 | **Estimating costs** | What will this cost, and what does this deploy change? | [Cost estimates](/managing-costs/cost-estimates) |
 | **Viewing costs** | What am I spending and where? | [Dashboards](/managing-costs/dashboards), [Per-resource breakdown](/managing-costs/per-resource-breakdown) |
-| **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
+| **Controlling costs** | How do I catch overspend? | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
 | **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
-
-
-> **Tip:** If you are new to cost management, start by checking the overview dashboard for your current month-to-date spend, then set up an organization-wide budget alert as a safety net. Those two steps cover most teams.
-
 
 ## Stacktape charges vs. AWS charges
 
-Stacktape costs and AWS costs are independent charges on separate invoices. AWS infrastructure costs are charges in your connected AWS account. Stacktape subscription and billing are managed separately.
+AWS charges and Stacktape subscription charges arrive on separate invoices:
 
 | Charge | Billed by | What it covers |
 |--------|-----------|----------------|
-| AWS infrastructure costs | AWS (to your AWS account) | Compute, storage, networking, databases — everything your resources use |
-| Stacktape subscription | Stacktape (to your organization) | [Stacktape platform subscription and plan features](/stacktape-console/billing-and-subscription) |
+| AWS infrastructure costs | AWS (to your AWS account) | Compute, storage, networking, and databases your resources use |
+| Stacktape subscription | Stacktape (to your organization) | [Stacktape Console subscription and plan features](/stacktape-console/billing-and-subscription) |
 
-AWS bills your account directly — the Stacktape Console displays AWS cost report data for connected AWS accounts but does not process AWS charges. Subscription plans and billing are managed on the [Billing page](/stacktape-console/billing-and-subscription).
+The Console reads AWS cost reports for connected accounts. Stacktape doesn't mark up AWS charges. Manage your subscription and check your fee on the [Billing page](/stacktape-console/billing-and-subscription).
 
 ## Viewing costs
 
-The Stacktape Console shows AWS cost data in two places: the organization overview dashboard and the dedicated costs per stack page.
+- **Projects** shows AWS spend for the current UTC month above the project list and each project's cost in the list.
+- **Costs → AWS spend** shows monthly totals across your connected accounts. Choose one of the last 24 UTC months and filter by account or project. Expand a project and click a stage to see its [per-resource breakdown](/managing-costs/per-resource-breakdown).
 
-The **overview dashboard** displays a month-to-date AWS costs KPI with a trend comparison against the previous month and a cost trend sparkline, an AWS Costs by Project chart (top 10 projects, with the remainder grouped as "Other" when there are more than 10), and an AWS Costs by Resource chart. These give you a quick spending snapshot without navigating away from the main dashboard. Budget alert status also appears on the overview dashboard, showing each configured budget with its name, scope, alert percentages, and threshold.
-
-The **costs per stack page** lets you select a connected AWS account and a time range (month), then shows a table of every attributed stack with its project name, stage, region, and month-to-date costs — sortable by cost and paginated at 10 rows per page. Clicking a row navigates to the per-stage cost detail view. This is where you go to compare spend across stages or find your most expensive stack for a given month.
-
-
-> **Info:** New stacks may take up to a day to appear in cost data after their first deployment.
-
-
-For the full walkthrough of these views, see [Dashboards](/managing-costs/dashboards). The overview dashboard includes an AWS Costs by Resource chart — see [Per-resource breakdown](/managing-costs/per-resource-breakdown) for the dedicated cost-breakdown page.
+New stacks take about a day to appear after their first deployment. See [Dashboards](/managing-costs/dashboards) for the full walkthrough.
 
 ### Cost attribution
 
-The costs-per-stack view shows AWS costs broken down by project and stage, generated daily from AWS Cost and Usage Reports. Stack attribution is based on Stacktape deployment metadata attached during deploy operations.
+Stacktape uses daily AWS cost reports to group charges by project, stage, and resource. **Other AWS costs** on a stage covers charges that belong to the stage but can't be tied to a single resource. **Outside projects** on **AWS spend** covers charges outside your stages. Neither counts toward managed AWS spend.
 
 ## Controlling costs with budgets
 
-A budget sets a monthly spending limit for one connected AWS account. Stacktape creates the matching AWS budget in that account and alerts your channels when actual or forecasted spend crosses percentages of the limit. A budget watches the whole account; it cannot filter by project or stage.
+Set a [budget](/managing-costs/budgets) for an AWS account or one deployed stage. By default, your channels get alerts when actual or forecast spend reaches 80% and 100% of the monthly limit. Stacktape uses AWS Budgets for the whole account and the account's cost report for a stage.
 
-The Budgets page shows each budget's state this month and the alerts it sent. The Console Overview flags budgets that are over their limit or forecast to go over it.
+Budget alerts can take hours. [Spend protection](/managing-costs/spend-protection) usually detects a spike on a monitored resource in 10 to 20 minutes. It can also stop some causes, such as a runaway queue consumer.
 
-
-> **Tip:** Start with one budget for each AWS account that runs production stages, with the limit set to your expected monthly bill. To track production and development spend separately, run them in separate AWS accounts.
-
-
-For setup details, see [Budgets](/managing-costs/budgets).
+Start with one budget per production AWS account set to your expected monthly bill. Check **Budgets** for the month's alerts. **Projects** flags budgets over their limit or forecast to go over unless you've snoozed them.
 
 ## Reducing costs
 
-The largest cost-reduction levers in a typical Stacktape deployment are:
+1. **Right-size compute:** match [Lambda function](/resources/compute/lambda-function) memory (default 1,024 MB) and container CPU and memory to observed metrics. Consider `arm64` for compatible workloads.
+2. **Use Lambda for intermittent traffic:** on-demand invocations incur no compute charges between requests.
+3. **Sleep non-production stages:** [`stackConfig.sleep`](/managing-costs/sleeping-stages) can stop eligible Fargate services and databases outside working hours or when idle.
+4. **Pick the right database tier:** compare [Aurora Serverless v2](/resources/databases/relational-database) (default `minCapacity: 0`) with fixed instances for your traffic pattern. For variable demand, consider DynamoDB on-demand for key-value data or `valkey-serverless` for caching.
+5. **Cache repeat responses at the edge:** add a [CDN](/resources/networking/cdn) for cacheable assets and public responses.
+6. **Delete unused stages:** remove abandoned feature and test stacks with [`stacktape delete`](/deployment-and-lifecycle/destroying-stacks).
 
-1. **Right-sizing compute** — matching memory, CPU, and instance types to actual workload needs rather than over-provisioning. Right-size [Lambda function](/resources/compute/lambda-function) memory so functions do not pay for capacity they do not use. The same principle applies to container-based workloads — match CPU and memory to observed usage, not worst-case estimates.
-2. **Using Lambda functions for intermittent traffic** — Lambda's pay-per-invocation model is often cheaper than always-on containers for bursty or idle-heavy workloads.
-3. **Choosing the right database tier** — using serverless database engines for variable workloads and provisioned instances only when sustained throughput justifies the cost. See [relational databases](/resources/databases/relational-database) for engine options and their tradeoffs.
-4. **CDN caching** — offloading repetitive responses to [CDN](/resources/networking/cdn) edge locations to reduce origin compute. If your API returns the same response for the same request, caching it at the edge avoids hitting your backend entirely.
-5. **Cleaning up unused stages** — [deleting](/deployment-and-lifecycle/destroying-stacks) preview and dev stages that are no longer needed. Every running stage incurs costs for its databases, containers, and other always-on resources, even if no traffic is hitting them.
-
-For concrete, actionable guidance on each of these, see [Optimization tips](/managing-costs/optimization-tips).
+See [Optimization tips](/managing-costs/optimization-tips) for concrete config examples and defaults.
 
 ## FAQ
 
 ### How long does it take for cost data to appear, and how often does it refresh?
 
-Cost reports are generated daily from AWS Cost and Usage Reports, and new stacks may take up to a day to appear after their first deployment. There is no sub-daily spend monitoring through the Stacktape Console cost views.
+AWS generates cost reports daily, so new stacks take about a day to appear after their first deployment. For sub-hour runaway detection on individual resources, use [spend protection](/managing-costs/spend-protection).
 
 ### Are AWS costs billed through Stacktape?
 
-No. AWS bills your AWS account directly — the Stacktape Console displays AWS cost report data for connected AWS accounts but does not process AWS charges. Stacktape's own subscription is a separate charge billed by Stacktape to your organization. See [Billing and subscription](/stacktape-console/billing-and-subscription) for subscription details.
+No. AWS bills your AWS account directly; Stacktape's subscription is billed separately to your organization. See [Billing and subscription](/stacktape-console/billing-and-subscription).
 
 ### Can a budget watch a single project or stage?
 
-No. Each budget watches one whole AWS account. Stacktape v3 could filter budgets by project and stage; v4 cannot create those budgets. Use the costs-per-stack view to see spend per project and stage. See [Budgets](/managing-costs/budgets) for setup steps.
+You can set a [budget](/managing-costs/budgets) for one deployed stage in one account and region. To watch a project across multiple stages, set a budget for each stage.
 
 ### What AWS services typically cost the most in Stacktape deployments?
 
-For most deployments the largest cost drivers are compute (Lambda invocations and always-on containers), databases, and networking. The exact breakdown depends on your architecture. The overview dashboard includes an AWS Costs by Resource chart that shows your actual cost distribution across AWS service categories, and [Optimization tips](/managing-costs/optimization-tips) covers how to bring each of these down.
+Usually databases, always-on containers, and NAT gateways or load balancers, depending on your architecture. Open a stage's [per-resource breakdown](/managing-costs/per-resource-breakdown) to see which resources dominate your bill, and [Optimization tips](/managing-costs/optimization-tips) to bring them down.
 
 ### What's the difference between the overview dashboard and the costs per stack page?
 
-The overview dashboard shows a spending summary — month-to-date total with a trend comparison against the previous month, a cost trend sparkline, AWS Costs by Project (top 10), and AWS Costs by Resource. The dedicated costs per stack page shows attributed stacks in a table, paginated at 10 rows per page and initially sorted by month-to-date costs, with AWS account and time range selectors and navigation to per-stage detail views. See [Dashboards](/managing-costs/dashboards) for a walkthrough of both.
+Use **Projects** to check this month's total and compare projects. Open **AWS spend** to switch months, select accounts, or check a stage's costs. See [Dashboards](/managing-costs/dashboards).

@@ -1,6 +1,6 @@
 # domain add
 
-The `domain add` command adds an already-registered root domain to your AWS account so Stacktape can manage DNS and TLS certificates for it. Once added, the domain and its subdomains can be used with [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), [HTTP API Gateways](/resources/networking/http-api-gateway), and [WebSocket API Gateways](/resources/networking/websocket-api-gateway). The command requires `--region` and, on success, finishes with `Domain ready to use in <region>.`
+Adds an already-registered domain to your AWS account so Stacktape can manage Route 53 DNS and AWS ACM TLS certificates for it. Once ready, you can attach names covered by the certificate to [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), [HTTP API Gateways](/resources/networking/http-api-gateway), and [WebSocket API Gateways](/resources/networking/websocket-api-gateway). The command requires `--region` and prints `Domain ready to use in <region>.` when setup is complete.
 
 ## Usage
 
@@ -8,51 +8,41 @@ The `domain add` command adds an already-registered root domain to your AWS acco
 stacktape domain add --region eu-west-1
 ```
 
-The command runs an interactive wizard. You supply only the `--region` flag — the domain name is entered interactively during the wizard.
+This is an interactive wizard. Pass `--region`, then enter the domain name when prompted.
 
 ## What it does
 
-The `domain add` wizard walks through the following steps, stopping at the first incomplete one.
+The wizard checks each step in order and stops at the first incomplete one:
 
-1. **Enter domain name** — Must be a root domain (e.g. `mydomain.com`, not `sub.mydomain.com`). If you enter a subdomain, the command exits with an error.
-2. **Check registration** — If the domain is not registered (not purchased), the command exits immediately and prints a hint to register via Route 53 or another registrar. Prices start at $3/year for `.click` domains.
-3. **Verify DNS ownership** — If DNS is managed outside AWS, the command asks whether to move DNS management to Route 53. If confirmed and no hosted zone exists, it creates one and prints the name servers to configure at your registrar.
-4. **Provision TLS certificates** — Requests a regional ACM certificate. When the selected region is not `us-east-1`, the command also requests a `us-east-1` ACM certificate, which Stacktape stores as `usEast1Cert` in domain status. When the regional certificate is not yet issued, it adds a DNS validation record from the regional certificate's domain validation options to the Route 53 hosted zone.
+1. **Enter domain name:** Enter a bare domain without a protocol, such as `mydomain.com` or a deeper subdomain like `api.internal.mydomain.com`. Stacktape checks registration and DNS ownership on the apex (root) domain.
+2. **Check registration:** If the apex domain is not registered, the command prints a Route 53 registration link and exits.
+3. **Verify DNS ownership:** If DNS is managed outside AWS, the command asks whether to move DNS management to Route 53. If confirmed and no hosted zone exists, it asks to create one and prints the name servers to configure at your registrar.
+4. **Provision TLS certificates:** Stacktape checks for matching ACM certificates in the selected region and in `us-east-1` for CloudFront. It asks before requesting any missing certificates and adds a DNS validation record for each pending certificate.
 
-The command stores domain status in Parameter Store after key checkpoints (hosted-zone setup, certificate-validation-record setup), so later runs can read saved domain status. Re-run `domain add` after DNS or certificate validation has had time to complete.
-
-
-> **Warning:** Only root domains are accepted. If you enter a subdomain like `api.mydomain.com`, the command exits with an error. Add the root domain (`mydomain.com`) first, then configure subdomains on the resource that should serve them. See [custom domains](/resources/networking/custom-domains) for the resource-level setup.
-
+Stacktape saves domain status in SSM Parameter Store after hosted-zone creation and certificate-validation setup, and prints `https://console.stacktape.com/domains` to check progress. Re-run `domain add` after DNS propagation or certificate validation completes.
 
 ## DNS ownership scenarios
 
-The command handles two scenarios based on the domain's DNS ownership status.
-
 ### DNS already verified
 
-If Stacktape detects that domain ownership is already verified, the command skips straight to TLS certificate provisioning.
+If DNS ownership is already verified in Route 53, the command skips hosted-zone setup and proceeds to TLS certificate provisioning.
 
 ### DNS managed outside AWS
 
-When DNS for the domain is managed outside AWS, the command asks whether you want to move DNS management to Route 53. If you confirm:
+When DNS is managed outside AWS, the command asks whether to manage DNS records in Route 53. If you confirm:
 
-1. A Route 53 hosted zone is created (if one doesn't already exist).
-2. The command prints the name server records to set at your registrar.
-3. DNS propagation can take hours to days depending on the registrar and prior TTL values.
-4. After propagation, re-run `domain add` to continue with certificate provisioning.
+1. Stacktape asks to create a Route 53 hosted zone if one does not already exist.
+2. It prints the name server records to configure at your registrar.
+3. Wait for DNS propagation (hours to days depending on the registrar and previous TTLs).
+4. Re-run `domain add` to provision and validate the TLS certificates.
 
-
-> **Info:** If the domain is already in use, copy your existing DNS records into the new Route 53 hosted zone before updating the name servers at your registrar. This prevents downtime during the migration.
-
+If the domain already serves live traffic, copy its existing DNS records into the new Route 53 hosted zone before updating name servers at your registrar to reduce the risk of downtime.
 
 ## TLS certificates
 
-The command requests a free AWS ACM certificate in the specified `--region`. When the selected region is not `us-east-1`, the command also requests a `us-east-1` ACM certificate, which Stacktape stores as `usEast1Cert` in domain status. When the regional certificate is not yet issued, the command adds a DNS validation record from the regional certificate's domain validation options to the Route 53 hosted zone. Certificate issuance typically takes a few minutes after DNS records are in place.
+Stacktape requests ACM certificates with DNS validation. For a two-label root domain like `mydomain.com`, a new certificate covers both `mydomain.com` and `*.mydomain.com` (one subdomain level). For names with more than two labels, Stacktape requests only the exact name you enter.
 
-
-> **Tip:** The command prints https://console.stacktape.com/domains as the place to continue or check domain setup.
-
+If you select `us-east-1`, one certificate serves both regional resources and CloudFront. Otherwise Stacktape checks both regions and reuses matching certificates. DNS validation can take a few minutes.
 
 ## Arguments reference
 
@@ -91,27 +81,27 @@ stacktape domain add --region eu-west-1 --aws-account my-prod-account
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — deploy your stack, which can reference the added domain via [custom domain configuration](/resources/networking/custom-domains)
-- [`defaults set`](/cli/defaults-configure) — set a default region so you don't need `--region` every time
+- [`deploy`](/cli/deploy): deploy a stack using the added domain via [custom domains](/resources/networking/custom-domains).
+- [`defaults set`](/cli/defaults-configure): set a default region so you can omit `--region`.
 
 ## FAQ
 
 ### Can I add a subdomain instead of a root domain?
 
-No. The `domain add` command only accepts root domains (e.g. `mydomain.com`). Entering a subdomain like `api.mydomain.com` causes the command to exit with an error. Add the root domain first, then configure subdomains on the resource that should serve them. See [custom domains](/resources/networking/custom-domains) for the resource-level setup.
+Yes. Enter the subdomain without a protocol. For example, `api.mydomain.com` is covered by `*.mydomain.com`, but `api.internal.mydomain.com` needs its own certificate. Stacktape checks DNS ownership on `mydomain.com` in both cases. See [custom domains](/resources/networking/custom-domains) for resource-level configuration.
 
 ### What happens if my domain is not yet registered?
 
-If the domain is not registered (not purchased from any registrar), the command exits immediately and prints a hint to register it. You can register it with [Route 53](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/domain-register.html) or any other domain registrar. Registration prices vary by top-level domain; see the [current Route 53 prices](https://aws.amazon.com/route53/pricing/#Domain_Names). After registration, re-run `domain add`.
+The command prints a [Route 53](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/domain-register.html) registration link and exits. You can also use another registrar. Registration prices vary by top-level domain; see [Route 53 domain pricing](https://aws.amazon.com/route53/pricing/#Domain_Names). Re-run `domain add` after registering.
 
 ### Do I need to run this command in every region?
 
-The command creates a regional certificate for the selected `--region` and, when that region is not `us-east-1`, also requests a `us-east-1` ACM certificate stored as `usEast1Cert` in domain status. Run the command in each region where you intend regional certificates for the domain.
+Run `domain add` in each AWS region where you deploy regional resources (such as load balancers or API Gateways) that use the domain. Stacktape also checks for the `us-east-1` certificate needed for CloudFront.
 
 ### Is there a cost for adding a domain?
 
-Adding the domain is free: ACM TLS certificates are free. The only cost is the underlying domain registration itself — Route 53 prices start at $3/year for `.click` domains, but registration is a separate step (`domain add` requires the domain to already be registered).
+The [ACM certificates](https://aws.amazon.com/certificate-manager/pricing/) requested by `domain add` are free. You pay your registrar for the domain and AWS for the Route 53 hosted zone. [Route 53 query charges](https://aws.amazon.com/route53/pricing/) depend on the record. For example, A and AAAA alias queries to CloudFront distributions and Elastic Load Balancers are free.
 
 ### Can I use a domain registered outside AWS?
 
-Yes. For domains registered with another registrar (GoDaddy, Namecheap, Hostinger, etc.), the command asks whether to move DNS management to Route 53. If you confirm, it creates a hosted zone (if needed) and prints the name servers to set at your registrar. If the domain is already serving traffic, copy your existing DNS records into the new hosted zone before switching name servers to avoid downtime. After DNS propagation, re-run the command to continue with certificate provisioning.
+Yes. If DNS ownership isn't already verified, the command asks whether to move DNS management to Route 53, creates a hosted zone if needed, and prints the name servers to set at your registrar (GoDaddy, Namecheap, Hostinger, and others). Copy existing DNS records into the hosted zone before switching name servers if the domain is already in use, then re-run `domain add` after propagation to provision certificates.

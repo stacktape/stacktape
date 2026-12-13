@@ -1,10 +1,10 @@
 # Configuration Files
 
-Stacktape configuration defines your infrastructure as code in a single file. You declare resources — APIs, databases, containers, functions — and Stacktape provisions them on AWS. The configuration supports two formats: TypeScript (recommended) and YAML. Both produce identical infrastructure; the choice affects your authoring experience.
+A Stacktape configuration file declares the AWS resources your app needs (APIs, databases, containers, functions, queues) so Stacktape can synthesize and deploy them. Stacktape supports TypeScript (`stacktape.ts`, recommended), YAML (`stacktape.yml` / `stacktape.yaml`), JavaScript (`stacktape.js`), and JSON via `--config`. The same resource definitions use the same deployment process in each format.
 
 ## Choosing a format
 
-TypeScript is the recommended format for most teams. It provides full type safety, IDE autocompletion, conditional logic, loops, and the ability to split configuration across multiple files with standard imports. YAML works for straightforward projects where configuration is static and short.
+Use TypeScript (`stacktape.ts`) for most projects: you get type checking, IDE autocompletion, per-stage branching with normal `if`/ternary expressions, loops, and multi-file imports. YAML works for small, static stacks with no branching.
 
 
 ## Feature Comparison
@@ -17,29 +17,26 @@ TypeScript is the recommended format for most teams. It provides full type safet
 | Loops / dynamic resources | Native (for, map) | no |
 | Code reuse | Imports, functions, modules | Variables only |
 | Refactoring support | yes | no |
-| Multi-file configs | yes | no |
-
-
-> **Tip:** Use TypeScript when your configuration involves per-stage differences, dynamic resource creation, or shared patterns across projects. Use YAML for prototypes or small projects with a fixed set of resources.
+| Multi-file configs | Imports | Via $File() |
 
 
 ## When to use TypeScript
 
-Most teams should default to TypeScript. It catches configuration errors before deployment, enables per-stage branching without separate config files, and supports extracting shared patterns into reusable modules. If your project has more than a handful of resources, or if you deploy to multiple stages with different sizing, TypeScript eliminates duplication and reduces misconfiguration risk.
+Default to TypeScript when you have more than a few resources, size stages differently (`dev` vs `production`), or want shared helper functions across projects. Typos in property names and invalid option values fail in your editor before you run a deploy.
 
 ## When to use YAML
 
-YAML is appropriate for very small, static projects or when your team strongly prefers declarative-only configuration. A single Lambda function with an API gateway, or a static hosting bucket with a custom domain — these are cases where YAML's simplicity is an advantage. If you keep the same resource names and properties, TypeScript can represent the same configuration shape as YAML, so you can move to TypeScript later when you outgrow YAML (needing conditionals, loops, or multi-file organization).
+YAML fits small, static setups such as a single Lambda function behind an API gateway or a static hosting bucket with a custom domain. If you switch to TypeScript, keep the same resource names and properties and check the proposed changes with [`stacktape diff`](/cli/diff).
 
 ## TypeScript configuration
 
-Create a `stacktape.ts` file in your project root. Install the `stacktape` package as a dev dependency to get types and resource classes.
+Create `stacktape.ts` in your project root and install `stacktape` as a dev dependency for types and resource classes:
 
 ```bash
 npm install stacktape --save-dev
 ```
 
-The TypeScript config uses `defineConfig` as its entry point. You instantiate resource classes, configure them with typed properties, and return them from the callback.
+Export a default `defineConfig(...)` call that instantiates resource classes and returns the config object:
 
 
 Example (TypeScript):
@@ -167,7 +164,7 @@ A `--project` or `--region` flag overrides the config for one command. Without a
 
 ### Conditional logic and loops
 
-Because the config is standard TypeScript, you can use any language feature to create resources dynamically. Branch on `stage` to size resources differently for production vs development, or loop over a list to generate multiple similar resources.
+Inside `defineConfig`, you have full TypeScript: branch on `stage` to size production differently from development, or build similar resources in a loop.
 
 
 Example (TypeScript):
@@ -210,7 +207,7 @@ export default defineConfig(({ stage }) => {
 
 ### Splitting config across files
 
-For large configurations, extract resource factory functions into separate `.ts` files and import them in `stacktape.ts` — a standard TypeScript module pattern. For example, define a `createDatabase` function in `config/database.ts` that accepts a `stage` parameter and returns a `RelationalDatabase` instance, then import it in your main config. The following example shows this pattern with the helper function defined inline for illustration:
+For larger stacks, move resource factory functions into separate `.ts` files (for example `config/database.ts`) and import them in `stacktape.ts`. Here is the same pattern written inline:
 
 
 Example (TypeScript):
@@ -237,43 +234,39 @@ export default defineConfig(({ stage }) => {
 ```
 
 
-In practice, you would move `createDatabase` to a separate file (e.g. `config/database.ts`), export it, and `import { createDatabase } from './config/database'` in your `stacktape.ts`. The pattern works identically — the helper returns a resource class instance that you include in the `resources` object.
+Export `createDatabase` from `./config/database.ts` and import it in `stacktape.ts` to keep the main file short.
 
 ### IDE experience
 
-With TypeScript, your editor provides autocompletion for every property, inline JSDoc documentation on hover, go-to-definition for resource types, and real-time error highlighting. Typos in property names or invalid values are caught before you deploy. The `stacktape` package ships its own type definitions — no additional `@types` package is needed.
+The `stacktape` package ships its own TypeScript declarations (no `@types` package needed), giving your editor autocompletion, JSDoc hover docs, and compile-time error checking on every resource property.
 
 ## YAML configuration
 
-For simpler projects, create a `stacktape.yml` file in your project root.
-
-YAML uses a `type` + `properties` structure for each resource. The `type` corresponds to the TypeScript resource class, and `properties` correspond to the constructor argument.
-
-
-> **Info:** The Stacktape VS Code extension provides autocompletion, syntax validation, and inline documentation for YAML configuration files.
-
+Create `stacktape.yml` (or `stacktape.yaml`) in your project root. Each resource uses a `type` and `properties` block matching the TypeScript class and constructor options. Install the Stacktape VS Code extension for YAML autocompletion, schema validation, and hover docs.
 
 ### When YAML falls short
 
-YAML configuration cannot express conditional logic natively — you need [directives](/configuration/directives) for deploy-time interpolation. There are no loops, so you cannot generate resources dynamically. Large YAML configs tend to become repetitive because there is no import mechanism; [variables](/configuration/variables-and-reuse) provide limited reuse. If you find yourself working around these constraints, switch to TypeScript.
+YAML has no native conditionals, loops, or imports. You rely on [directives](/configuration/directives) for deploy-time values and [variables](/configuration/variables-and-reuse) for reuse. Once your config needs per-stage sizing or repeated resource patterns, switch to TypeScript.
 
 ## Config file structure
 
-Regardless of format, every Stacktape configuration has the same logical structure. The only required field is `resources`.
+Both formats share the same top-level fields. Only `resources` is required.
 
 | Top-level field            | Purpose                                                                 |
 | -------------------------- | ----------------------------------------------------------------------- |
-| `resources`                | Your infrastructure: functions, containers, databases, buckets, etc.    |
-| `variables`                | Reusable values referenced with `$Var().variableName`. In TypeScript, ordinary constants are often simpler when deploy-time resolution is not needed |
-| `hooks`                    | Run scripts before/after deploy, delete, or dev commands                |
-| `scripts`                  | Shell commands or code files you can run manually or via hooks          |
-| `directives`              | Custom deploy-time functions that compute config values dynamically     |
+| `resources`                | Required. Your infrastructure: functions, containers, databases, buckets, and other resources |
+| `projectName`              | Optional project name (plain string; in TypeScript, pass it in the first argument of `defineConfig`) |
+| `region`                   | Optional default AWS region (plain string; in TypeScript, pass it in the first argument of `defineConfig`) |
+| `variables`                | Reusable values referenced with `$Var().variableName` (mostly for YAML; TypeScript can use ordinary constants) |
+| `hooks`                    | Scripts triggered before or after `deploy`, `delete`, or `dev` |
+| `scripts`                  | Local or bastion commands run manually with `script run` or via `hooks` |
+| `directives`               | Custom JS/TS/Python functions that compute config values                |
 | `deploymentConfig`         | Rollback behavior, termination protection, artifact retention           |
-| `stackConfig`              | Tags, custom outputs, VPC configuration                                 |
+| `stackConfig`              | Stage type, tags, custom outputs, VPC, NAT, sleep settings              |
 | `providerConfig`           | Credentials for third-party services (MongoDB Atlas, Upstash)           |
-| `cloudformationResources`  | Raw CloudFormation resources (escape hatch)                             |
+| `cloudformationResources`  | Raw CloudFormation resources merged into the synthesized template       |
 
-The following example shows a configuration with multiple resources wired together using `connectTo`. For additional top-level fields like `scripts` and `hooks`, see [Hooks and scripts](/configuration/hooks-and-scripts).
+This example wires a Lambda function to a PostgreSQL database with `connectTo`. See [Hooks and scripts](/configuration/hooks-and-scripts) for `scripts` and `hooks`.
 
 
 Example (TypeScript):
@@ -314,7 +307,7 @@ export default defineConfig(({ stage }) => {
 
 ## Config file detection
 
-Stacktape auto-detects a configuration file named `stacktape.ts`, `stacktape.yml`, `stacktape.yaml`, or `stacktape.js` in your project root (or in `--cwd`). You can point to a different location with the `--config` option. See the [`deploy`](/cli/deploy) command reference for details.
+Stacktape auto-detects `stacktape.ts`, `stacktape.yml`, `stacktape.yaml`, or `stacktape.js` in the project root (or in `--cwd`). Pass [`--config`](/cli/deploy) to use another path or a `.json` config file.
 
 When the directory holds more than one of these files, for example a `stacktape.yml` left next to its `stacktape.ts` rewrite, a command that loads the config stops with `CONFIG_FILE_AMBIGUOUS` instead of guessing. Pass the one to use with `--config`, or delete or rename the file you no longer use. Each file can name another project, stage or region, so Stacktape does not pick one by precedence.
 
@@ -324,29 +317,31 @@ stacktape deploy --stage production --region eu-west-1 --config ./infrastructure
 
 ## Directives in configuration
 
-Both TypeScript and YAML configurations support [directives](/configuration/directives) — built-in functions that resolve values at deploy time. In TypeScript, directives are imported as functions from the `stacktape` package. In YAML, all directives use a `$DirectiveName()` string syntax.
+Both TypeScript and YAML configs support [directives](/configuration/directives) to inject values resolved at config-parse time or CloudFormation deploy time.
 
-Common built-in directives available as TypeScript functions from the `stacktape` package:
+The `stacktape` package exports nine directive functions for TypeScript: `$Secret()`, `$SsmParam()`, `$ResourceParam()`, `$CfResourceParam()`, `$CfFormat()`, `$CfStackOutput()`, `$Stage()`, `$Region()`, and `$GitInfo()`.
 
-| Directive              | Purpose                                                      |
-| ---------------------- | ------------------------------------------------------------ |
-| `$Secret()`            | Reference a Stacktape secret                                 |
-| `$ResourceParam()`     | Reference a deployed resource's parameter                    |
-| `$Stage()`             | Returns the current stage name                               |
-| `$Region()`            | Returns the current AWS region                               |
-| `$Format()`            | String interpolation with deploy-time values                 |
-| `$Var()`               | Reference a value from the `variables` section               |
-| `$File()`              | Include contents of a file at deploy time                    |
+| Directive | Purpose |
+| --- | --- |
+| `$Secret()` | Reference a secret in AWS Secrets Manager |
+| `$SsmParam()` | Reference a parameter in AWS SSM Parameter Store |
+| `$ResourceParam()` | Reference a Stacktape resource's parameter |
+| `$CfResourceParam()` | Reference a raw CloudFormation resource's `Ref` or `GetAtt` attribute |
+| `$CfFormat()` | Compose a string from runtime directives via `Fn::Sub` |
+| `$CfStackOutput()` | Import an exported CloudFormation output from another stack |
+| `$Stage()` | Current stage name |
+| `$Region()` | Current AWS region |
+| `$GitInfo()` | Current Git commit, branch, username, or repository URL |
 
-In TypeScript configs, you can often use normal constants instead of `$Var()`, standard `import`/`readFileSync` instead of `$File()`, and template literals instead of `$Format()`. The directive functions are available when you need deploy-time resolution behavior that cannot be replaced by build-time TypeScript evaluation.
+Directives without TypeScript helpers, including `$Format()`, `$Var()`, `$File()`, `$FileRaw()`, `$CliArgs()`, `$StackOutput()`, `$Profile()`, `$AwsAccountId()`, and `$This()`, use string syntax (for example `"$CliArgs('seed', 'none')"` when used in TypeScript). In TypeScript, prefer template literals over `$Format()`, ordinary constants over `$Var()`, and `import` or `readFileSync` over `$File()`.
 
-See [Directives](/configuration/directives) for the full list of available directives and detailed usage.
+See [Directives](/configuration/directives) for the full list and examples.
 
 ## How TypeScript maps to YAML
 
-YAML resources use a `type` plus `properties` shape. In TypeScript, the equivalent resource is represented by a resource class whose constructor receives the corresponding property shape. Nested objects in YAML (packaging modes, engines, integrations) also use `type` + `properties`; in TypeScript, these correspond to nested class constructors.
+YAML resources use `type` and `properties`. In TypeScript, each resource is a class whose constructor takes those properties. Nested typed blocks (packaging modes, database engines, integrations) work the same way.
 
-The table below shows the mapping between TypeScript classes and YAML types. This is not exhaustive — see individual resource pages for the full set of options.
+Common mappings between TypeScript classes and YAML types (not exhaustive; see individual resource pages for every resource type):
 
 | TypeScript class                       | YAML type                       |
 | -------------------------------------- | ------------------------------- |
@@ -382,28 +377,28 @@ The table below shows the mapping between TypeScript classes and YAML types. Thi
 
 ### Should I use TypeScript or YAML for my Stacktape config?
 
-Use TypeScript for most projects. It catches configuration errors before deployment, provides full IDE support, and lets you use conditional logic and loops for per-stage differences. YAML is appropriate for very small, static projects with a fixed set of resources, or when your team strongly prefers declarative-only configuration. Both produce identical infrastructure — the choice only affects your authoring experience.
+Use TypeScript for most projects: you get type checking, IDE autocompletion, conditionals, loops, and multi-file imports. YAML also works well for small, static stacks.
 
 ### Can I switch from YAML to TypeScript?
 
-YAML and TypeScript represent the same logical config shape: named resources with resource-specific properties. Rename your `stacktape.yml` to `stacktape.ts` and rewrite the resources using the `defineConfig` pattern and resource classes, keeping resource names and property values stable. Then run [`stacktape synth`](/cli/synth) to verify the output before deploying.
+Yes. Keep the resource names and properties the same when translating them to TypeScript. Remove or rename `stacktape.yml` before running [`stacktape validate`](/cli/validate), or pass `--config stacktape.ts` to avoid `CONFIG_FILE_AMBIGUOUS`. For a deployed stack, use [`stacktape diff`](/cli/diff) to check what would change.
 
 ### Can I use JavaScript instead of TypeScript?
 
-Yes — Stacktape accepts `stacktape.js` files using the same `defineConfig` pattern. However, you lose type checking and IDE autocompletion. TypeScript is strongly recommended. The `stacktape` package ships its own type definitions, so no additional `@types` package is needed.
+Yes. Stacktape auto-detects `stacktape.js`. Its default export can be a plain config object or a function that returns one.
 
 ### How do I pass per-stage values without duplicating config?
 
-In TypeScript, use the `stage` parameter from the `defineConfig` callback to branch conditionally (`stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, use the `variables` section combined with [directives](/configuration/directives) like `$Stage()` for stage-aware interpolation.
+In TypeScript, branch on the `stage` argument in `defineConfig(({ stage }) => ...)` (for example, `stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, combine `variables` with `$Stage()` and `$Format()`.
 
 ### How do I keep secrets out of my config file?
 
-Use the `$Secret()` directive to reference a Stacktape secret instead of hardcoding sensitive values like database passwords or API keys. The reference resolves securely at deploy time, so the actual value never appears in your config or version control. In TypeScript, import `$Secret` from the `stacktape` package; in YAML, use the `$Secret()` string syntax. See [Secrets](/configuration/secrets) for how to create and manage secrets.
+Store them in AWS Secrets Manager with [`stacktape secret set`](/cli/secret-set) and reference them with `$Secret('secret-name')` (or `$Secret('secret-name', 'key')` for JSON secrets). See [Secrets](/configuration/secrets).
 
 ### How do I validate my configuration before deploying?
 
-In TypeScript, the type system catches most errors in your editor. For both formats, run [`stacktape synth`](/cli/synth) to compile your configuration before deploying.
+Run [`stacktape validate`](/cli/validate) to check config, resources, security findings, and template synthesis without updating the stack. Add `--thorough` to package workloads and request CloudFormation validation. Before the first deploy, templates larger than 51,200 bytes skip that check with a warning. Use [`stacktape synth`](/cli/synth) to inspect the compiled template on disk.
 
 ### Can I use raw CloudFormation alongside Stacktape resources?
 
-Yes. The `cloudformationResources` top-level field accepts raw CloudFormation resource definitions merged into the template alongside Stacktape-managed resources. This is an escape hatch for AWS services Stacktape doesn't have a built-in resource type for. See [Raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources) for details.
+Yes. Add raw CloudFormation definitions under `cloudformationResources`; Stacktape merges them into the synthesized template alongside Stacktape-managed resources. See [Raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources).

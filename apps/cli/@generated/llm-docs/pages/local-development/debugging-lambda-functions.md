@@ -1,23 +1,23 @@
 # Debugging Lambda Functions
 
-Stacktape [dev mode](/local-development/dev-mode-overview) runs Lambda functions on real AWS infrastructure while you iterate on code locally. Stacktape deploys a dev stack to run selected functions on AWS. The dev TUI shows logs and supports on-demand rebuilds — giving you a fast edit-test loop without running a full stack deployment.
+Stacktape [dev mode](/local-development/dev-mode-overview) runs your Lambda functions on real AWS Lambda while you edit code locally. It deploys a minimal dev stack, streams function logs to the dev TUI, and lets you rebuild individual functions on demand (or on save with `--watch`) without a full CloudFormation deploy.
 
 ## How it works
 
-Lambda functions are dev-compatible workloads that deploy to the AWS-backed dev stack and execute on AWS Lambda. Unlike [container workloads](/local-development/debugging-containers) that run locally in Docker, Lambda functions run in their real cloud environment. This surfaces issues that local emulation would miss — you test against AWS Lambda rather than a local approximation.
+[Container workloads](/local-development/debugging-containers) run locally in Docker. Selected functions run in AWS with the dev stack's IAM roles and event sources.
 
-Stacktape deploys a dev stack when one does not already exist for the target stage. Your selection in the resource picker controls which workloads dev mode starts and renders in the TUI. Unchanged starts reuse the existing dev stack. Restarting after cloud configuration or cloud-image changes, or with missing required outputs, can update it. The dev TUI then launches with log output, keyboard controls for rebuilding functions, and status for any [local databases](/local-development/local-databases) you selected.
+The first start creates a dev stack for the stage. Later starts reuse it unless the cloud configuration or images change, or required outputs are missing.
 
-1. **Load config** — Stacktape reads your configuration and discovers dev-compatible resources (functions, containers, databases)
-2. **Select resources** — Choose which resources to run via the interactive picker or `--resources` / `--skip-resources` flags
-3. **Deploy dev stack** — A dev stack is deployed automatically on first run
-4. **Start local databases** — Selected databases run as Docker containers on your machine
-5. **Connect the dev box** — when deployed functions use local databases, dev mode starts the [dev box](#connecting-to-local-databases) if it is stopped and opens one tunnel per database
-6. **Run workloads and stream logs** — Functions are deployed, logs appear in the dev TUI, and you can rebuild on demand
+1. **Load config:** Stacktape reads your config and finds dev-compatible resources (functions, containers, frontends, databases).
+2. **Select resources:** pick resources interactively, or pass `--resources` / `--skip-resources`.
+3. **Deploy dev stack:** creates or updates the dev stack when needed.
+4. **Start local databases:** starts selected databases as Docker containers on your machine.
+5. **Connect the dev box:** when deployed functions use local databases, dev mode starts the [dev box](#connecting-to-local-databases) if stopped and opens one tunnel per database.
+6. **Run workloads and stream logs:** deploys selected functions, streams logs in the dev TUI, and accepts rebuild commands.
 
 ## Starting dev mode
 
-Run [`stacktape dev`](/cli/dev) to start dev mode. Lambda functions appear as selectable resources in the interactive picker, or you can specify them directly with CLI flags.
+Run [`stacktape dev`](/cli/dev) to launch the interactive picker, or select resources directly with flags.
 
 Run all dev-compatible resources in your config:
 
@@ -37,13 +37,9 @@ Run everything except specific resources:
 stacktape dev --stage local --region eu-west-1 --skip-resources myWorker
 ```
 
-Without `--resources` or `--skip-resources`, Stacktape displays an interactive multi-select picker listing all dev-compatible resources. All resources are pre-selected by default — deselect any you don't need and confirm to start.
+In a terminal, omitting both `--resources` and `--skip-resources` opens a picker with every dev-compatible resource pre-selected. Both flags accept comma-separated names. If a name doesn't match, Stacktape lists available resources and suggests close matches when it finds them.
 
-
-> **Info:** If you specify a resource name that doesn't exist in your config, Stacktape suggests similar names using fuzzy matching. The `--resources` and `--skip-resources` flags accept comma-separated values.
-
-
-Here is a minimal config with a [Lambda function](/resources/compute/lambda-function). This function is dev-compatible and will appear in the resource picker when you run `stacktape dev`:
+This [Lambda function](/resources/compute/lambda-function) appears in the dev picker.
 
 
 Example (TypeScript):
@@ -66,13 +62,13 @@ export default defineConfig(() => {
 ```
 
 
-The `memory` property sets the function's memory allocation in MB — AWS Lambda allocates proportional CPU. The `timeout` property sets the maximum execution time in seconds. Both are tunable; see [Lambda functions](/resources/compute/lambda-function) for supported ranges and defaults.
+`memory` sets the allocation in MB (CPU scales proportionally; default `1024 MB`), and `timeout` sets the maximum runtime in seconds (default `20s`). See [Lambda functions](/resources/compute/lambda-function) for full ranges and options.
 
 ### First-time setup
 
 The first run deploys a dev stack. Dev mode never updates or deletes a stack it did not create, regardless of its name or status. Choose another stage, or explicitly delete an unwanted stack. A dev stack in `ROLLBACK_COMPLETE` cannot be updated: delete it explicitly before starting again. A dev stack in `UPDATE_ROLLBACK_COMPLETE` can restart normally. A stack still rolling back or in `UPDATE_ROLLBACK_FAILED` must finish or recover before an update can proceed.
 
-Use a dedicated stage name for dev mode — `dev`, `dev-local`, or a personal stage like `dev-jane`.
+Use a dedicated stage name for dev mode, such as `dev`, `dev-local`, or a personal stage like `dev-jane`.
 
 
 > **Warning:** Dev mode and full deployments share the same stage namespace. Running `stacktape dev --stage production` against an existing `production` deployment will be rejected. Always use a separate stage name for dev mode.
@@ -93,33 +89,25 @@ The dev TUI supports these keys:
 | Tab | Switch between the dashboard and logs |
 | Ctrl+C | Stop dev mode and exit |
 
-
-> **Tip:** When iterating on a single function, press Ctrl+R and pick that function instead of rebuilding everything. This keeps the feedback loop tight when you're focused on one function.
-
+Press `Ctrl+R` and pick the single function you're editing instead of rebuilding every workload.
 
 ## Viewing logs
 
-Stacktape provides two ways to view Lambda function logs: real-time streaming in the dev TUI during active development, and historical log fetching with [`stacktape logs`](/cli/logs) for deployed stages.
+During an active dev session, read logs live in the dev TUI. For deployed stages outside dev mode, use [`stacktape logs`](/cli/logs).
 
 ### Dev TUI log streaming
 
-The Stacktape dev TUI shows logs for running workloads during the dev session, giving you immediate feedback on each invocation. Logs appear within the TUI alongside status information for all running workloads and local resources. This is the primary debugging interface during active development — you see function output, errors, and stack traces without leaving your terminal.
-
-
-> **Tip:** Structure your Lambda function output as JSON objects. JSON logs are easier to search and filter — both in the dev TUI during development and later with [`stacktape logs`](/cli/logs) and CloudWatch Logs Insights when investigating production issues.
-
+The dev TUI streams function output, errors, and stack traces alongside status for every running workload and local database. Formatting logs as JSON makes them easier to filter later with [`stacktape logs`](/cli/logs) and CloudWatch Logs Insights.
 
 ### Historical logs with logs
 
-Outside of dev mode, use [`stacktape logs`](/cli/logs) to fetch logs for a Stacktape resource in a deployed stack. For Lambda debugging, pass the Lambda function resource name with `--resource-name`.
-
-View logs for a specific function:
+Use [`stacktape logs`](/cli/logs) to inspect CloudWatch logs for any deployed function. Pass the function's resource name positionally (or with `--resource-name`):
 
 ```bash
 stacktape logs myApi --stage production --region eu-west-1
 ```
 
-By default, `stacktape logs` uses a one-hour start time and returns up to 100 events.
+For Standard log groups, `stacktape logs` in a terminal shows up to 100 events from the last hour and follows new lines (`--follow=false` takes a one-shot snapshot).
 
 View the last 30 minutes of logs:
 
@@ -139,10 +127,10 @@ Run a CloudWatch Logs Insights query for structured searching:
 stacktape logs myApi --stage production --region eu-west-1 --query "fields @timestamp, @message | filter @message like /error/ | sort @timestamp desc | limit 20"
 ```
 
-The `--since` flag accepts relative values (`1h`, `30m`, `1d`, `5s`) and absolute ISO timestamps. Use `--limit` to control how many log events are returned. `--until` sets the upper time boundary for `--query` Logs Insights queries. `--raw` switches the standard log-fetching output to machine-readable JSON; the `--query` path prints formatted results unless agent mode is active.
+`--since` accepts relative values (`1h`, `30m`, `1d`, `5s`) or ISO timestamps, and `--until` sets the upper time bound for both one-shot reads and `--query` Logs Insights queries. `--limit` controls the snapshot or initial batch size (default `100`). `--raw` prints one JSON object for standard reads (cannot be combined with `--follow`). `--query` prints formatted rows unless agent mode is active. Infrequent Access log groups only support snapshots through Logs Insights. Use `--query` to filter them.
 
 
-> **Warning:** CloudWatch Logs Insights queries (via `--query`) are billed by the amount of data scanned. For high-volume functions, use narrow time ranges and specific filters to control cost.
+> **Warning:** CloudWatch Logs Insights queries (via `--query`) are billed by AWS based on the amount of data scanned. Use narrow time ranges and specific filters on high-volume functions.
 
 
 ## Connecting to local databases
@@ -208,42 +196,33 @@ This keeps the dev stack isolated while wiring the selected resource to its depl
 
 ## Environment cleanup
 
-Stacktape registers cleanup hooks when dev mode starts. When you press `Ctrl+C` or the process receives SIGTERM, Stacktape runs the registered cleanup hooks. Dev mode registers hooks for:
+When you press `Ctrl+C` or send `SIGTERM`, dev mode stops local workloads, database containers, health monitoring, the dev server, the local proxy, and the dev box tunnels and their Systems Manager session. It clears the timers that warn when temporary credentials expire. The dev TUI lists the workloads, local resources, and tunnels being stopped.
 
-- **Credentials** — temporary credentials used during the dev session
-- **Local resources** — Docker containers for local databases
-- **Health monitor** — the local resource health monitor
-- **Dev server** — the dev server process
-- **Tunnels** — the tunnels to the dev box and its Systems Manager session
-- **Named proxy** — the named proxy process
-
-The dev TUI prints a cleanup summary showing which workloads, local resources, and tunnels are being stopped.
-
-Dev mode does not change deployed functions at session start or exit: they are deployed with the dev box address, which stays valid. If dev mode exits unexpectedly (process kill, power loss), the next start of the same stage ends the Systems Manager session the old one left open.
+Ending the session leaves the dev stack running. Functions that use local databases keep the dev box address. If dev mode exits unexpectedly, the next start of the same stage ends the Systems Manager session the old one left open.
 
 ## Agent mode
 
-For AI-assisted debugging workflows, dev mode supports an `--agent` flag that starts a background daemon with an HTTP API. Agent mode registers rebuild handlers and keeps workload and local-resource state updated for the agent server. See [agent mode in dev](/using-with-ai/agent-mode-in-dev) for the supported API surface.
+Pass `--agent` to run dev mode as a background daemon with a local HTTP API for status, logs, rebuilds, and database queries:
 
 ```bash
 stacktape dev --stage local --region eu-west-1 --agent
 ```
 
-The agent daemon starts on port 7331 when available. If you do not pass `--agent-port`, Stacktape finds an available port starting at 7331. Use `--agent-port` to request a specific agent port. Stop a running agent with [`stacktape dev stop`](/cli/dev-stop):
+For a new agent, Stacktape first looks for a free port from `7331` through `7430`. Pass `--agent-port` to request a specific port. Stop a running agent with [`stacktape dev stop`](/cli/dev-stop):
 
 ```bash
 stacktape dev stop --agent-port 7331
 ```
 
-When agent mode is enabled, dev mode updates agent state with workload and local-resource details and registers rebuild handlers. For endpoint-level details, API documentation, integration with coding assistants, and common workflows, see [agent mode in dev](/using-with-ai/agent-mode-in-dev).
+See [agent mode in dev](/using-with-ai/agent-mode-in-dev) for authentication, endpoints, and coding-agent integration.
 
 ## Debugging strategies
 
-Lambda functions in dev mode run on AWS infrastructure rather than locally, so the documented debugging path is log streaming in the dev TUI combined with targeted rebuilds. The strategies below help you get the most out of this workflow.
+Because Lambda functions run on AWS during dev mode rather than locally, combine structured logging in the dev TUI with targeted rebuilds (`Ctrl+R`).
 
 ### Structured logging
 
-Lambda functions run on AWS during dev mode, so the primary debugging approach is structured logging rather than local debugger attachment. The tradeoff is high-fidelity testing against the real Lambda runtime. Structured logging is the most effective debugging approach — add JSON log statements at key points in your function. The dev TUI shows them during the session, and you can query them later with [`stacktape logs`](/cli/logs).
+Log JSON objects with a consistent `action` or event field so you can scan them in the dev TUI and filter them later with [`stacktape logs`](/cli/logs):
 
 ```typescript
 export default async (event: any) => {
@@ -271,45 +250,43 @@ export default async (event: any) => {
 };
 ```
 
-Use descriptive `action` fields so you can later filter with `--filter "request_failed"` or query with `--query "fields @timestamp, @message | filter @message like /request_failed/"`.
+You can then filter with `--filter "request_failed"` or query with `--query "fields @timestamp, @message | filter @message like /request_failed/"`.
 
 ### Testing HTTP-triggered functions
 
-For Lambda functions with [HTTP API Gateway triggers](/resources/triggers/http-triggers), invoke the function's endpoint directly with curl, a browser, or any HTTP client while watching logs stream in the dev TUI. For HTTP-triggered Lambda functions, use the URL shown by dev mode when one is available, or inspect the deployed stack outputs for the endpoint.
+For Lambda functions with [HTTP API Gateway triggers](/resources/triggers/http-triggers), call the endpoint URL shown by dev mode (or in stack outputs) with `curl`, a browser, or any HTTP client while watching logs in the dev TUI.
 
 ### Narrowing the feedback loop
 
-When debugging a specific function, use `--resources <name>` to select it for session rebuilds, watching and logs. Unselected functions are not built: they keep the code they run until you select them again. Rebuild just that function with Ctrl+R. Selected Lambda functions are deployed by Stacktape during dev mode, so exercise their configured triggers as you normally would — invoke HTTP endpoints, send messages into queues like [SQS](/resources/triggers/sqs-events), or wait for [schedules](/resources/triggers/schedule-triggers) — and watch the function process events live in the dev TUI.
+Use `--resources <name>` to select a function for rebuilds and log streaming. Add `--watch` to rebuild on save or press `Ctrl+R` to rebuild on demand. Trigger its HTTP route, [SQS queue](/resources/triggers/sqs-events), or [schedule](/resources/triggers/schedule-triggers) and watch the output live in the TUI.
 
 ## Dev mode vs deployed-stack debugging
-
-Stacktape offers two distinct workflows for investigating Lambda function behavior: interactive dev mode for active development, and [`stacktape logs`](/cli/logs) for historical log analysis on deployed stages. Choose based on whether you are iterating on code or investigating an issue in an existing deployment.
 
 | Aspect | Dev mode (`stacktape dev`) | Deployed stack (`logs`) |
 |--------|---------------------------|-------------------------------|
 | Log delivery | Streamed in the dev TUI | Follows CloudWatch logs in a terminal by default; `--follow=false` takes a snapshot |
-| Code iteration | Ctrl+R in the TUI, or `--watch` | Requires full [`stacktape deploy`](/cli/deploy) |
+| Code iteration | Ctrl+R in the TUI, or `--watch` | Requires [`stacktape deploy`](/cli/deploy) |
 | Database access | Local databases through the dev box, or deployed ones via `--remote-resources` | AWS-deployed databases |
 | Interaction model | Interactive TUI with keyboard shortcuts | Follows until stopped, or exits after a snapshot |
-| Infrastructure | Dev stack | Full production stack |
+| Infrastructure | Dev stack | Full deployed stack |
 | Local resources | Docker-based databases on your machine | Not applicable |
-| Best for | Active development and rapid iteration | Investigating issues in deployed stages |
-
-Use dev mode for active development — the rebuild-and-test loop from the TUI is significantly faster than deploying each change. Use [`stacktape logs`](/cli/logs) for investigating issues in deployed production or staging stacks where you need historical logs without disrupting the running environment. You can also view logs in the [Stacktape Console](/stacktape-console/console-overview).
+| Best for | Active development and fast iteration | Investigating issues in deployed stages |
 
 ## FAQ
 
 ### Can I set breakpoints in Lambda functions during dev mode?
 
-Lambda functions in dev mode run on AWS Lambda infrastructure, not on your local machine. The debugging path documented here is log streaming in the dev TUI combined with targeted rebuilds (Ctrl+R). The tradeoff is high-fidelity testing against the real Lambda runtime on AWS. Add targeted `console.info(JSON.stringify(...))` statements at key points and rebuild quickly after changes.
+No. Lambda functions in dev mode run on AWS Lambda, not locally, so you can't attach a local step debugger. Use structured `console.info(JSON.stringify(...))` logs in the dev TUI with targeted `Ctrl+R` rebuilds instead.
 
 ### Do my Lambda function's event sources work in dev mode?
 
-Lambda functions are included as dev-compatible workloads, and dev mode deploys a dev stack that includes selected functions. To verify a trigger during dev mode, invoke the function's configured entry point — call the HTTP endpoint directly, send a message to a connected queue, or wait for a scheduled trigger — and watch the dev TUI logs for output. See [triggers overview](/resources/triggers/overview) for the available event source types.
+Yes, for selected functions. Trigger the function through its real event source (call its HTTP endpoint, send a message to its SQS queue, or wait for its schedule) and watch logs in the dev TUI. See [triggers overview](/resources/triggers/overview).
 
 ### Can I debug only some functions while keeping others untouched?
 
-Use `--resources myApi,myWorker` to select functions, or `--skip-resources myWorker` to exclude one. Selection limits which functions the running session rebuilds and watches. Updating the dev stack does not build unselected functions, so a broken function you skip does not fail the start: it keeps running the code it ran before, and the session's status lists it with when that code was deployed. Changes to its source are deployed only once you select it again. A function is built anyway when the dev stack has no code for it yet (a new dev stack or function) or when its configuration changed, such as its environment, memory or permissions: its old code never ran with the new configuration. The start output says why. Unselected functions stay in the dev stack with their configured triggers removed. Use a separate stage when another session's triggers need to keep running. Batch jobs cannot be selected or skipped; use a dev-specific configuration to omit them or disable their triggers, and restart dev mode after changing Batch code.
+Use `--resources myApi,myWorker` to select functions, or `--skip-resources myWorker` to exclude one. Unselected functions stay in the dev stack without their configured triggers. Use a separate stage if another session needs those triggers.
+
+Stacktape reuses a skipped function's deployed code when it can. It rebuilds the function if it's new, its configuration changed, the stored code is missing or unknown, or it uses legacy shared layers. Startup output explains why. Batch jobs can't be selected or skipped. Omit them in a dev-specific configuration or disable their triggers, and restart dev mode after changing Batch code.
 
 ### Why does dev mode refuse to start on my stage?
 
@@ -321,8 +298,8 @@ Through the dev box of your account's dev network: functions connect to the box'
 
 ### How much does running dev mode cost?
 
-Dev mode deploys a dev stack on real AWS infrastructure, so standard AWS charges apply for the resources it runs (Lambda invocations, API Gateway endpoints, and other deployed resources). The dev box costs about $0.01 per hour while a dev session runs and about $0.75 per month while it is stopped. Selected local databases run on your machine as Docker containers, so no AWS database service charges apply for those during the dev session. Note that `stacktape logs` CloudWatch Logs Insights queries (via `--query`) are billed by the amount of data scanned — use narrow time ranges and specific filters on high-volume functions.
+Standard AWS charges apply to resources deployed in the dev stack (Lambda invocations, API Gateway requests, and any `--remote-resources`). The dev box costs about $0.01 per hour while a session runs and about $0.75 per month while stopped. Locally emulated databases run in Docker on your machine and incur no AWS database charges. CloudWatch Logs Insights queries (`stacktape logs --query`) are billed by AWS based on data scanned.
 
 ### How do I view logs from a Lambda function that's already deployed?
 
-Use [`stacktape logs`](/cli/logs) with `--resource-name` and `--stage` to fetch CloudWatch logs from any deployed stage. In a terminal, it shows the last hour of logs (up to 100 events), then follows new lines. Use `--follow=false` for a snapshot; piped, redirected and agent runs take snapshots unless `--follow` is requested. Add `--filter "ERROR"` to narrow results, or use `--query` for CloudWatch Logs Insights queries that can search structured JSON fields across log streams. You can also view logs in the [Stacktape Console](/stacktape-console/console-overview).
+Run [`stacktape logs`](/cli/logs) with the function name and `--stage`. For Standard log groups, a terminal shows up to 100 events from the last hour and follows new lines by default. Pass `--follow=false` for a snapshot. Piped, redirected, and agent runs take snapshots unless you pass `--follow`. Use `--filter` for Standard log groups or `--query` for Logs Insights, or view logs in the [Stacktape Console](/stacktape-console/console-overview).

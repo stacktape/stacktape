@@ -2,17 +2,17 @@
 
 A Stacktape `redis` resource is a managed, Redis-compatible in-memory store on AWS ElastiCache. It delivers sub-millisecond reads and writes for caching, session storage, rate limiting, queues and pub/sub. Traffic is encrypted in transit, and the cache runs inside your stack's VPC with no public endpoint.
 
-The cache runs **Valkey**, the open-source continuation of Redis that AWS maintains. Valkey speaks the Redis protocol, so Redis client libraries (ioredis, node-redis, redis-py, Jedis and others) work unchanged.
+Choose Valkey or Redis OSS with `engine.type`. Both speak the Redis protocol. Check that your client supports TLS and the cluster mode of your chosen engine.
 
 ## When to use
 
 Redis is the right choice when your workload needs **fast, ephemeral or semi-persistent data access** that would be too slow or too expensive to serve from a relational database or DynamoDB.
 
-- **Application caching** — cache database query results, API responses, or computed values to cut latency and reduce load on your primary database.
-- **Session storage** — store user sessions with automatic expiration, shared across multiple container instances or Lambda functions.
-- **Rate limiting and counters** — atomic increments with TTL make Redis ideal for request throttling and real-time counters.
-- **Queues and pub/sub** — use Redis lists, streams or pub/sub channels for lightweight inter-service messaging.
-- **Rich data structures** — lists, sets, sorted sets, hashes, and streams beyond simple key-value.
+- **Application caching:** cache database query results, API responses, or computed values to cut latency and reduce load on your primary database.
+- **Session storage:** store user sessions with automatic expiration, shared across multiple container instances or Lambda functions.
+- **Rate limiting and counters:** use atomic increments and expiring keys to count requests per time window.
+- **Queues and pub/sub:** use Redis lists, streams or pub/sub channels for lightweight inter-service messaging.
+- **Rich data structures:** lists, sets, sorted sets, hashes, and streams beyond simple key-value.
 
 ## When NOT to use
 
@@ -30,8 +30,8 @@ Redis is the right choice when your workload needs **fast, ephemeral or semi-per
 | Smallest cost | ~$6/month idle (100 MB minimum) | ~$9.40/month (`cache.t4g.micro`) | ~$11.70/month (`cache.t4g.micro`) |
 | High availability | Built in, across Availability Zones | Add replicas + automatic failover | Add replicas + automatic failover |
 | Cache creation | About 2 minutes | About 5 minutes | About 5 minutes |
-| Multi-key commands | Keys must share a hash slot | Unrestricted | Unrestricted |
-| Use for | New caches with small or spiky data | Large datasets, any client pattern | Existing caches only |
+| Multi-key commands | Keys must share a hash slot | Same slot if sharded | Same slot if sharded |
+| Use for | New caches with small or spiky data | Large datasets or unsharded multi-key commands | Existing caches only |
 
 Prices are approximate for us-east-1.
 
@@ -57,7 +57,7 @@ export default defineConfig(() => {
 
 There are no instances to size. The cache stores up to 5,000 GB and is billed for the data it holds (minimum 100 MB) plus ElastiCache Processing Units (ECPUs) for requests. A `GET` or `SET` of up to 1 KB uses 1 ECPU. Storage costs about $61 per GB-month, so above roughly 150 MB of data a small `valkey` node costs less.
 
-**Compatibility.** A serverless cache always runs in cluster mode with all keys behind one endpoint. Standard (non-cluster) clients connect unchanged. Commands that touch several keys — `MGET`, `MSET`, transactions, and Lua scripts — fail with a `CROSSSLOT` error unless all their keys share a hash slot. Put a common hash tag in the key names, such as `{user:42}:cart` and `{user:42}:profile`. Queue libraries need the same: for BullMQ, use a prefix with braces, for example `prefix: '{bull}'`. Keyspace notifications are not supported.
+**Compatibility.** A serverless cache always runs in cluster mode with all keys behind one endpoint. AWS [requires client support for cluster mode](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html) even though you connect through a single endpoint. Commands that touch several keys (`MGET`, `MSET`, transactions, and Lua scripts) fail with a `CROSSSLOT` error unless all their keys share a hash slot. Put a common hash tag in the key names, such as `{user:42}:cart` and `{user:42}:profile`. Queue libraries need the same: for BullMQ, use a prefix with braces, for example `prefix: '{bull}'`. Keyspace notifications are not supported.
 
 **Cost limits.** Two optional limits cap the bill:
 
@@ -113,7 +113,7 @@ export default defineConfig(() => {
 ```
 
 
-This creates a single node running the latest Valkey version. It works with every Redis client and command pattern. Slow-query logging is enabled by default and sent to CloudWatch.
+This creates a single node running the latest Valkey version. With sharding off, multi-key commands can span unrelated keys. Slow-query logging is enabled by default and sent to CloudWatch.
 
 ### Redis OSS (existing caches)
 
@@ -173,10 +173,10 @@ For `valkey` and `redis`, `engine.properties.instanceSize` determines the memory
 | `cache.m7g.large` | General purpose (Graviton) | 6.38 GB | ~$0.12/hr | Moderate production workloads |
 | `cache.r7g.large` | Memory-optimized (Graviton) | 13.07 GB | ~$0.16/hr | Large datasets, heavy caching |
 
-- **`t` (burstable)** — cheapest, variable CPU performance. Good for development and intermittent traffic.
-- **`m` (general purpose)** — consistent CPU performance for production workloads.
-- **`r` (memory-optimized)** — highest memory-to-CPU ratio for large datasets.
-- **Graviton suffix (`g`)** — ARM-based instances with better price-performance. Prefer `t4g`/`m7g`/`r7g`.
+- **`t` (burstable):** cheapest, variable CPU performance. Good for development and intermittent traffic.
+- **`m` (general purpose):** consistent CPU performance for production workloads.
+- **`r` (memory-optimized):** highest memory-to-CPU ratio for large datasets.
+- **Graviton suffix (`g`):** ARM-based instances with better price-performance. Prefer `t4g`/`m7g`/`r7g`.
 
 ## High availability (node-based)
 
@@ -253,8 +253,8 @@ Most teams don't need sharding: add replicas to scale reads, or use `valkey-serv
 
 Caches run inside your stack's VPC and have no public IP addresses.
 
-- **`vpc` (default)** — any resource in the same VPC can connect: container workloads, batch jobs, and Lambda functions with `joinDefaultVpc: true`.
-- **`scoping-workloads-in-vpc`** — only resources that list this cache in their `connectTo` can connect.
+- **`vpc` (default):** any resource in the same VPC can connect: container workloads, batch jobs, and Lambda functions with `joinDefaultVpc: true`.
+- **`scoping-workloads-in-vpc`:** only resources that list this cache in their `connectTo` can connect.
 
 
 Example (TypeScript):
@@ -281,7 +281,7 @@ To connect from your local machine, deploy a [bastion host](/resources/security/
 
 ## Connecting from workloads
 
-Use [`connectTo`](/configuration/connecting-resources) to grant a workload access. Stacktape opens the security group rules and injects connection details as environment variables, for example `STP_CACHE_HOST` and `STP_CACHE_PORT` for a resource named `cache`. To pass a complete connection URL, use the `connectionString` [referenceable parameter](/configuration/referenceable-parameters):
+Use [`connectTo`](/configuration/connecting-resources) to grant a workload access. In `scoping-workloads-in-vpc` mode, Stacktape opens the security group to the calling workload. In both modes it injects connection environment variables such as `STP_CACHE_HOST`, `STP_CACHE_PORT`, and `STP_CACHE_CONNECTION_STRING` for a resource named `cache`. Use `$ResourceParam('cache', 'connectionString')` if your app expects a custom variable name such as `REDIS_URL`:
 
 
 Example (TypeScript):
@@ -453,7 +453,7 @@ Use `valkey-serverless` for new caches with small or variable data when your cod
 
 ### Is Valkey compatible with my Redis client?
 
-Yes. Valkey is a fork of Redis 7.2 and speaks the same protocol and commands. ioredis, node-redis, redis-py, Jedis, Lettuce and go-redis work without changes.
+Valkey speaks the Redis protocol. Use a TLS-capable client and check its cluster mode support for serverless or sharded caches. Multi-key commands on those caches require keys in the same hash slot.
 
 ### Can I connect to the cache from my local machine?
 

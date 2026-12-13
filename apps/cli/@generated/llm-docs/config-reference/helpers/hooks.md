@@ -6,7 +6,7 @@
 import type { NamedScriptLifecycleHook } from 'stacktape';
 
 type Hooks = {
-  /** Scripts to run after syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead. */
   afterBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after deleting the stack. */
   afterDelete?: Array<NamedScriptLifecycleHook>;
@@ -14,7 +14,7 @@ type Hooks = {
   afterDeploy?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after dev mode exits. */
   afterDev?: Array<NamedScriptLifecycleHook>;
-  /** Scripts to run before syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead. */
   beforeBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run before deleting the stack. Common use: export data, clean up external resources. */
   beforeDelete?: Array<NamedScriptLifecycleHook>;
@@ -30,44 +30,7 @@ type Hooks = {
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run after syncing bucket contents.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  invalidateCache:
-    type: local-script
-    properties:
-      executeCommand: node ./scripts/purge-cdn.js
-hooks:
-  afterBucketSync:
-    - scriptName: invalidateCache
-resources:
-  assets:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./public
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const invalidateCache = new LocalScript({ executeCommand: 'node ./scripts/purge-cdn.js' });
-  const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-
-  return {
-    scripts: { invalidateCache },
-    hooks: {
-      afterBucketSync: [{ scriptName: 'invalidateCache' }]
-    },
-    resources: { assets }
-  };
-});
-```
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead.
 
 ## Property: `afterDelete`
 
@@ -232,44 +195,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run before syncing bucket contents.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  optimizeAssets:
-    type: local-script
-    properties:
-      executeCommand: node ./scripts/optimize-images.js
-hooks:
-  beforeBucketSync:
-    - scriptName: optimizeAssets
-resources:
-  assets:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./public
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const optimizeAssets = new LocalScript({ executeCommand: 'node ./scripts/optimize-images.js' });
-  const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-
-  return {
-    scripts: { optimizeAssets },
-    hooks: {
-      beforeBucketSync: [{ scriptName: 'optimizeAssets' }]
-    },
-    resources: { assets }
-  };
-});
-```
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead.
 
 ## Property: `beforeDelete`
 

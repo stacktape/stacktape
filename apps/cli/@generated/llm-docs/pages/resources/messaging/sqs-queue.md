@@ -1,29 +1,29 @@
 # SQS Queue
 
-A Stacktape SQS queue is a fully managed, serverless message queue built on Amazon SQS. Producers send messages and consumers process them at their own pace — decoupling your services so a spike in one part of your system does not cascade into another. You pay per message with no upfront cost and no capacity to manage.
+A Stacktape SQS queue creates an Amazon SQS message queue. Producers enqueue work and consumers pull and process it at their own pace, absorbing traffic spikes without overloading downstream services.
 
-SQS uses pay-per-request pricing with no minimum fee. The first 1 million requests per month are included in the AWS Free Tier. After that, standard queues are cheaper than FIFO queues. Each 64 KB chunk of a message counts as one request. Long polling reduces costs by making fewer API calls.
+SQS bills per request with no monthly minimum (the first 1 million requests per month are in the AWS Free Tier). Standard queues cost less per request than FIFO queues, each 64 KB chunk of a message counts as one request, and long polling lowers cost by cutting empty `ReceiveMessage` calls.
 
 ## When to use
 
-Use an SQS queue when you need to decouple a producer from a consumer. Common scenarios:
+Use an SQS queue to decouple a producer from a consumer:
 
-- **Background processing** — a web API accepts a request, drops a message on a queue, and returns immediately while a [Lambda function](/resources/compute/lambda-function) processes the work asynchronously.
-- **Task queues** — distribute work items (image resizing, email sending, report generation) across consumers that process at their own pace.
-- **Buffering between services** — absorb traffic bursts so a downstream service is not overwhelmed. The queue acts as a shock absorber between a fast producer and a slower consumer.
-- **Retry and dead-letter workflows** — messages that fail processing are automatically retried and, after a configurable number of attempts, moved to a dead-letter queue for inspection.
+- **Background jobs**: an API accepts a request, pushes a message, and returns immediately while a [Lambda function](/resources/compute/lambda-function) or worker handles the slow work.
+- **Task queues**: distribute image resizing, email sending, or report generation across consumers working at their own pace.
+- **Load buffering**: absorb traffic bursts so a downstream database or third-party API is not overwhelmed.
+- **Retries with dead-letter handling**: failed messages become visible again for retry and move to a dead-letter queue after `maxReceiveCount` attempts.
 
 ## When NOT to use
 
-- **Fan-out to multiple consumers** — SQS is designed for one logical consumer workflow per message. Standard queues use at-least-once delivery, so a message can occasionally be delivered more than once; use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus) when every service needs its own copy.
-- **Real-time streaming** — for ordered, high-throughput data streams where consumers need to replay data, use a [Kinesis stream](/resources/messaging/kinesis-stream).
-- **Jobs with several steps** — a queue retries a whole message. When a job has several steps and a failure should not repeat the finished ones, or it waits for hours or for an approval, start a [durable workflow](/resources/compute/durable-workflow) run instead. A workflow can also read from a queue when its `runTimeout` is 1,800 seconds or less.
-- **Request-response** — SQS is one-way. If your caller needs a synchronous response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
-- **Sub-second latency requirements** — SQS standard queues have at-least-once delivery with occasional re-ordering. For strict real-time guarantees, consider direct invocation or WebSockets.
+- **Fan-out to multiple consumers**: SQS is for one logical consumer per message. Use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus) when several services each need their own copy.
+- **Ordered, replayable streams**: Consumers delete messages after processing them. For replayable streams read by multiple consumers, use a [Kinesis stream](/resources/messaging/kinesis-stream).
+- **Multi-step jobs**: a queue retries the whole message. When a job has several steps and a failure should not repeat finished steps, or it waits for hours or an approval, use a [durable workflow](/resources/compute/durable-workflow). A workflow can also read from a queue when its `runTimeout` is 1,800 seconds or less.
+- **Request-response**: SQS is one-way. If the caller needs an immediate response, call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+- **Strict sub-second delivery**: standard queues are at-least-once and best-effort ordered. For real-time messaging, use direct invocation or a [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
 
 ## Basic example
 
-The simplest SQS queue requires no properties at all. Stacktape creates a standard queue with sensible defaults: 256 KB max message size, 4-day retention, 30-second visibility timeout, and short polling.
+An SQS queue requires no properties. Omitting them creates a standard queue with AWS defaults: 1 MiB max message size, 4-day retention (345,600 seconds), 30-second visibility timeout, and short polling (`longPollingSeconds: 0`).
 
 
 Example (TypeScript):
@@ -42,20 +42,20 @@ export default defineConfig(() => {
 
 ## Standard vs FIFO queues
 
-Stacktape SQS queues support two queue types: **standard** (default) and **FIFO**. The choice affects ordering, throughput, and delivery guarantees.
+SQS queues run in **standard** mode by default, or **FIFO** mode when `fifoEnabled: true`:
 
 | | Standard | FIFO |
 |---|---|---|
 | **Ordering** | Best-effort | Strict within each message group |
-| **Delivery** | At-least-once (rare duplicates possible) | Exactly-once |
-| **Throughput** | Nearly unlimited | ~300 msg/s (3,000 with batching), or ~70,000 with high-throughput mode |
+| **Delivery** | At least once (duplicates possible) | Duplicate sends suppressed for five minutes, retries still possible |
+| **Throughput** | Nearly unlimited | 300 requests per second per action per partition by default, up to 3,000 messages with batching |
 | **Use cases** | Background jobs, notifications, buffering | Financial transactions, sequential workflows, event sourcing |
 
-Standard queues are the right choice for most workloads. Use FIFO only when message ordering or exactly-once processing is a hard requirement, and you can accept lower throughput.
+Start with a standard queue unless you need ordering within a message group or deduplication of repeated sends.
 
 ### FIFO queue
 
-Set `fifoEnabled: true` to create a FIFO queue. FIFO queues require deduplication — either enable `contentBasedDeduplication` (SQS uses a SHA-256 hash of the message body) or provide a `MessageDeduplicationId` on each message you send.
+Set `fifoEnabled: true` to create a FIFO queue. Every message needs a `MessageGroupId` and deduplication: either enable `contentBasedDeduplication` (SQS hashes the message body with SHA-256 over a 5-minute window) or pass a `MessageDeduplicationId` on each send.
 
 
 Example (TypeScript):
@@ -77,7 +77,7 @@ export default defineConfig(() => {
 
 ### High-throughput FIFO
 
-For FIFO queues that need higher throughput, set `fifoHighThroughput: true`. This enables up to ~70,000 messages per second per queue by partitioning messages by `MessageGroupId`. Order is guaranteed within each message group but not across groups. This mode requires `fifoEnabled: true`.
+For higher throughput, set both `fifoEnabled: true` and `fifoHighThroughput: true`. Distribute messages across distinct `MessageGroupId` values. SQS preserves order within each group. [High-throughput quotas](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html) vary by region and reach 70,000 requests per second per action in some regions.
 
 
 Example (TypeScript):
@@ -100,9 +100,9 @@ export default defineConfig(() => {
 
 ## Dead-letter queues
 
-A dead-letter queue (DLQ) catches messages that fail processing after a configurable number of attempts. Without a DLQ, a "poison" message — one that always causes a processing error — blocks the queue indefinitely because it keeps becoming visible and being retried. With a DLQ, the message moves aside after `maxReceiveCount` failures so you can inspect and reprocess it later.
+Without a dead-letter queue (DLQ), a message that always throws keeps becoming visible and being retried until its retention period expires. With `redrivePolicy`, SQS moves a message to a separate queue after `maxReceiveCount` failed receives so you can inspect and replay it.
 
-Configure `redrivePolicy` to route failed messages to a DLQ. Use `targetSqsQueueName` for another queue in the same Stacktape config, or `targetSqsQueueArn` for an external queue. A typical starting value for `maxReceiveCount` is 3–5: lower for fast-failing workloads, higher when transient errors are common.
+Set `targetSqsQueueName` for a queue in the same stack or `targetSqsQueueArn` for an external queue. A `maxReceiveCount` of 3 to 5 is a common starting point. Allow more attempts for transient errors. The DLQ must match the source queue's type: a FIFO source queue requires a FIFO DLQ.
 
 
 Example (TypeScript):
@@ -126,16 +126,12 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** For AWS SQS compatibility, use the same queue type for the DLQ as the source queue — if the main queue is FIFO, the DLQ should also be FIFO.
-
-
 ## Polling and visibility
 
-Two properties control how consumers interact with the queue:
+Two settings control how consumers read and lock messages:
 
-**Long polling** (`longPollingSeconds`) determines how long the queue waits for messages before returning an empty response. The default is `0` (short polling), which returns immediately and costs more because the consumer must poll repeatedly. Set to `20` for most workloads — it reduces API calls and cost with no downside for typical batch consumers.
-
-**Visibility timeout** (`visibilityTimeoutSeconds`) is how long a message is hidden from other consumers after one consumer picks it up. The consumer must delete the message before this timeout expires; otherwise the message becomes visible again and may be processed a second time. The default is `30` seconds. Set this higher than your expected processing time — if tasks take 2 minutes, use at least 150 seconds.
+- **Long polling** (`longPollingSeconds`, range 0–20, default `0`): how long `ReceiveMessage` waits for messages before returning empty. Setting `20` cuts empty polling requests and reduces SQS cost.
+- **Visibility timeout** (`visibilityTimeoutSeconds`, range 0–43,200, default `30`): how long a received message stays hidden from other consumers. If the consumer does not delete the message before this timeout expires, SQS makes it visible again and another consumer can process it a second time. Allow enough time for processing. For Lambda, [AWS recommends](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html) at least six times the function timeout plus the batch window.
 
 
 Example (TypeScript):
@@ -157,15 +153,17 @@ export default defineConfig(() => {
 
 ## Triggering a Lambda function
 
-An SQS queue is one of the most common event sources for [Lambda functions](/resources/compute/lambda-function). When messages arrive, AWS invokes the function with a batch of messages. Your handler should process messages idempotently, because failed batches can be retried. Configure this using an [SQS trigger](/resources/triggers/sqs-events) on the Lambda function — not on the queue itself.
+Attach an [SQS trigger](/resources/triggers/sqs-events) to a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) (`runTimeout` of 1,800 seconds or less). You configure the trigger on the consumer, not on the queue.
 
-Key settings on the trigger:
+Lambda invokes your function with a batch of messages. Keep the handler idempotent because Lambda can retry a batch. For batch jobs, `maximumConcurrency` limits the Lambda invocations that start jobs. Jobs can keep running after those invocations finish, and a later job failure cannot return individual messages to SQS.
 
-- `batchSize` — max messages per invocation (default: 10, max: 10,000).
-- `maxBatchWindowSeconds` — max wait time before invoking with a partial batch (max: 300 seconds).
+- `batchSize`: max messages per invocation (default `10`; up to `10,000` on standard queues, `10` on FIFO queues).
+- `maxBatchWindowSeconds`: how long Lambda waits to fill a batch on a standard queue (up to 300 seconds). Set it to at least 1 second when `batchSize` exceeds 10.
+- `reportBatchItemFailures`: when `true`, your handler can return `{ batchItemFailures: [{ itemIdentifier }] }` with the failed messages' IDs as `itemIdentifier` values so only those messages return to the queue instead of retrying the whole batch.
+- `maximumConcurrency`: caps concurrent Lambda invocations from the queue (between `2` and `1,000`), useful for protecting a database or rate-limited API.
 
 
-> **Warning:** Use one Lambda event-source consumer for a queue when each message should be handled once. For fan-out, publish to an [SNS topic](/resources/messaging/sns-topic) or [event bus](/resources/messaging/event-bus) and give each downstream consumer its own target.
+> **Warning:** Consumers of the same queue compete for messages. For fan-out, publish to an [SNS topic](/resources/messaging/sns-topic) or [event bus](/resources/messaging/event-bus) and give each consumer its own target.
 
 
 Example (TypeScript):
@@ -221,17 +219,17 @@ export const handler = async (event: { Records: Array<{ body: string; messageId:
 
 ## Connecting to other resources
 
-Use `connectTo` on any compute resource ([Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), etc.) to grant it access to the queue. Stacktape grants SQS send, receive, and delete permissions and injects ARN, NAME, and URL environment variables automatically.
+Add an SQS queue to `connectTo` on a compute resource ([Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), [batch job](/resources/compute/batch-job), and others) to grant SQS send, receive, delete, visibility, purge, and attribute permissions and inject its environment variables.
 
-For a queue named `taskQueue`, the injected environment variables are:
+For a queue named `taskQueue`, Stacktape injects:
 
 | Environment variable | Description |
 |---|---|
-| `STP_TASK_QUEUE_ARN` | The queue's Amazon Resource Name |
-| `STP_TASK_QUEUE_NAME` | The queue name |
-| `STP_TASK_QUEUE_URL` | The queue URL (use this with the AWS SDK to send/receive messages) |
+| `STP_TASK_QUEUE_ARN` | Queue ARN |
+| `STP_TASK_QUEUE_NAME` | Physical queue name |
+| `STP_TASK_QUEUE_URL` | Queue URL to pass as `QueueUrl` in the AWS SDK |
 
-For more details on `connectTo`, see [Connecting resources](/configuration/connecting-resources).
+See [Connecting resources](/configuration/connecting-resources) for details.
 
 
 Example (TypeScript):
@@ -281,13 +279,13 @@ export const handler = async (event: any) => {
 
 ## Queue policies
 
-For Stacktape-managed compute resources (Lambda functions, web services, worker services, etc.), use `connectTo` to grant access — it handles IAM permissions and environment variables automatically. For cross-account access or granting specific AWS service principals (such as SNS) permission to send messages to the queue, use `policyStatements`. These custom access-control statements are merged with the policies Stacktape auto-generates. See the [API Reference](#api-reference) for the full policy statement shape.
+For workloads in the same stack, use `connectTo` instead of a manual queue policy. Use `policyStatements` when you need cross-account access or want an AWS service principal (such as SNS) to send messages to the queue. Stacktape merges your statements with the queue policy statements it generates. See the [API Reference](#api-reference) for the statement schema.
 
 ## EventBridge integration
 
-An SQS queue can receive EventBridge events using the queue's `events` property. This routes matching events directly into the queue without writing any producer code. Choose exactly one EventBridge source: `eventBusName` for a Stacktape-managed bus, `eventBusArn` for an existing external bus, or `useDefaultBus` for the default AWS event bus.
+Add an `event-bus` entry to the queue's `events` list to route matching EventBridge events straight into the queue without a producer Lambda. Pass exactly one bus source: `eventBusName` (same stack), `eventBusArn` (external bus), or `useDefaultBus: true` (default AWS bus).
 
-The same EventBridge integration also supports delivery-failure routing and payload shaping through `onDeliveryFailure`, `input`, `inputPath`, and `inputTransformer`; use the [API Reference](#api-reference) for those less common options.
+The trigger also accepts `onDeliveryFailure` and one of `input`, `inputPath`, or `inputTransformer`. See the [API Reference](#api-reference) for their fields.
 
 
 Example (TypeScript):
@@ -321,7 +319,7 @@ export default defineConfig(() => {
 
 ### FIFO queues with EventBridge
 
-When routing EventBridge events into a FIFO queue, you must set `messageGroupId` on the integration — SQS requires a message group ID for every message delivered to a FIFO queue. Messages in the same group are processed in strict order; different groups can be processed in parallel.
+When routing EventBridge events into a FIFO queue, enable `contentBasedDeduplication` on the queue and set `messageGroupId` on the integration. Messages in the same group stay in strict order. Different groups can run in parallel.
 
 
 Example (TypeScript):
@@ -360,10 +358,10 @@ export default defineConfig(() => {
 
 Stacktape supports two alarm triggers for SQS queues:
 
-- **`sqs-queue-not-empty`** — fires when the queue has activity (any of: visible messages, in-flight messages, messages received, or messages sent are non-zero). Use this to detect a consumer that has stopped processing.
-- **`sqs-queue-received-messages-count`** — fires when the number of received messages crosses a `thresholdCount`. Use this to detect unexpected traffic spikes. Defaults to comparing the **average** messages received per period against the threshold; customize with `statistic` and `comparisonOperator`.
+- **`sqs-queue-not-empty`**: a period breaches the threshold when `received + visible + not_visible + sent > 0`. Even a message that was immediately processed counts. Use this on queues that should normally stay empty, such as a dead-letter queue.
+- **`sqs-queue-received-messages-count`**: fires when `NumberOfMessagesReceived` crosses `thresholdCount`. Defaults to comparing the `avg` per period with `GreaterThanThreshold`; customize with `statistic` and `comparisonOperator`.
 
-Define alarms in the queue config and deploy to apply changes. [Export legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) into config; `disabledGlobalAlarms` excludes named legacy rules during migration. For more on alarms, see [Alarms](/observability/alarms) and [Alert channels](/observability/alert-channels).
+Define alarms in config and deploy to apply them. [Export legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) into config; `disabledGlobalAlarms` excludes named legacy rules during migration. See [Alarms](/observability/alarms) and [Alert channels](/observability/alert-channels) for notification setup.
 
 
 Example (TypeScript):
@@ -423,7 +421,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `fifoEnabled` | no | `boolean` | `false` |
 | `fifoHighThroughput` | no | `boolean` | - |
 | `longPollingSeconds` | no | `number` | `0` |
-| `maxMessageSizeBytes` | no | `number` | `262144` |
+| `maxMessageSizeBytes` | no | `number` | `1048576` |
 | `messageRetentionPeriodSeconds` | no | `number` | `345600` |
 | `policyStatements` | no | `Array<SqsQueuePolicyStatement>` | - |
 | `redrivePolicy` | no | `SqsQueueRedrivePolicy` | - |
@@ -434,28 +432,28 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use an SQS queue vs an SNS topic?
 
-Use an SQS queue when you have one consumer processing messages at its own pace — the queue holds messages until the consumer is ready. Use an [SNS topic](/resources/messaging/sns-topic) when you need fan-out: multiple subscribers each receive a copy of every message. A common pattern combines both: SNS fans out to multiple SQS queues, giving each consumer its own buffer.
+Use an SQS queue when one consumer works through messages at its own pace. Use an [SNS topic](/resources/messaging/sns-topic) when multiple subscribers each need a copy of every message. Combine both (SNS fanning out to per-consumer SQS queues) when multiple consumers each need their own buffer.
 
 ### How does Amazon SQS pricing work?
 
-SQS uses pay-per-request pricing with no minimum fee. The first 1 million requests per month are included in the AWS Free Tier. After that, standard queues are cheaper per request than FIFO queues. Each 64 KB chunk of a message counts as one request. Long polling reduces costs by making fewer API calls.
+SQS bills per request with no monthly minimum, and the first 1 million requests per month are in the AWS Free Tier. Standard queues cost less per request than FIFO queues. Each 64 KB chunk of a message counts as one request, and enabling long polling (`longPollingSeconds: 20`) cuts billable empty polls.
 
 ### What is the maximum message size for SQS?
 
-The maximum message size is 256 KB (262,144 bytes). For larger payloads, the standard pattern is to store the data in an [S3 bucket](/resources/storage/s3-bucket) and send a reference (the S3 key) as the message body. You can configure a smaller max using `maxMessageSizeBytes` (minimum 1 KB).
+[AWS defaults to 1 MiB (1,048,576 bytes)](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-sqs-queue.html#cfn-sqs-queue-maximummessagesize) for new queues. For larger payloads, write the data to an [S3 bucket](/resources/storage/s3-bucket) and put the object key in the message body. You can lower the limit with `maxMessageSizeBytes` (minimum 1,024 bytes).
 
 ### Why does one bad message block my whole queue, and how do I stop it?
 
-Without a dead-letter queue, a "poison" message that always fails processing keeps becoming visible and being retried forever, stalling the consumer. Configure a [dead-letter queue](#dead-letter-queues) with `redrivePolicy`: after `maxReceiveCount` failed attempts the message moves aside to the DLQ automatically, so the rest of the queue keeps flowing. Monitor the DLQ with an `sqs-queue-not-empty` alarm so you're notified when messages land there.
+Without a dead-letter queue, a message that always fails keeps becoming visible and being retried until its retention expires. Set `redrivePolicy` on the queue so failed messages move to a [dead-letter queue](#dead-letter-queues) after `maxReceiveCount` attempts, and attach an `sqs-queue-not-empty` alarm to the DLQ so you know when messages land there.
 
 ### Can I use SQS with a container service instead of Lambda?
 
-Yes. Use `connectTo` on a [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload) to get SQS permissions and the queue URL injected as environment variables. Your container application polls the queue using the AWS SDK. Unlike Lambda-based consumers, you manage the polling loop yourself.
+Yes. Add the queue to `connectTo` on a [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload) to get IAM permissions and `STP_<NAME>_URL`, then poll the queue from your container with the AWS SDK.
 
 ### My consumer keeps processing the same message twice — why?
 
-A message is hidden from other consumers only for `visibilityTimeoutSeconds` (default 30s) after one consumer picks it up. If your handler takes longer than that to delete the message, the message becomes visible again and gets processed a second time. Set `visibilityTimeoutSeconds` comfortably above your expected processing time. Standard queues are also at-least-once by design, so handlers should always be idempotent; switch to a FIFO queue if you need exactly-once delivery.
+A message stays hidden from other consumers only for `visibilityTimeoutSeconds` (default `30`). If your handler takes longer than that before the message is deleted, SQS makes it visible again for another consumer. Set `visibilityTimeoutSeconds` comfortably above your handler's runtime. Keep handlers idempotent even on FIFO queues. Deduplication prevents repeated sends, but a consumer can still receive a message again if it wasn't deleted.
 
 ### Can I delay when messages become available to consumers?
 
-Yes. Set `delayMessagesSecond` to a value between 0 and 900 (15 minutes); new messages stay invisible until the delay expires. This is useful when related data needs to settle before processing — for example, waiting a few seconds after an order is placed before sending a confirmation.
+Yes. Set `delayMessagesSecond` to a value between `0` and `900` (15 minutes). New messages stay invisible until that delay passes, which helps when related writes need a few seconds to settle before processing.

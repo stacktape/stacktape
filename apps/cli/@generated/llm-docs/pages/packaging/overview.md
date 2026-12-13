@@ -4,11 +4,11 @@ Stacktape packaging turns your source code into a deployable artifact: a Lambda 
 
 ## Two packaging categories
 
-Lambda functions and container workloads require a `packaging` configuration. The category is determined by your resource type, not chosen independently.
+Lambda functions and container workloads both require a `packaging` property. Your resource type determines which category applies.
 
-**Function packaging** produces a Lambda deployment zip. It applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [deployment scripts](/resources/advanced/deployment-scripts) and [custom resources](/resources/advanced/custom-resources).
+**Function packaging** produces a Lambda deployment zip. It applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
 
-**Container packaging** builds or references an OCI container image. The `js-bundle`, `buildpack` and `dockerfile` types build an image and upload it to a managed ECR repository. The `prebuilt-image` type references an existing image from Docker Hub, ECR or another registry. Container packaging applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job) and [AgentCore runtimes](/resources/ai/agentcore-runtime).
+**Container packaging** builds or references an OCI container image. The `js-bundle`, `buildpack`, and `dockerfile` types build an image and push it to a managed ECR repository. The `prebuilt-image` type references an existing image. For AgentCore, use an ECR image that the runtime role can pull. ECS workloads can also use Docker Hub or another registry. Container packaging applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
 
 ## Feature Comparison
@@ -27,11 +27,11 @@ Function packaging bundles your code and dependencies into a Lambda deployment z
 
 | Type | Use when |
 |------|----------|
-| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Point to the entry file. Stacktape bundles it into one minified file, keeps its source maps in the deployment bucket, leaves the AWS SDK to the Lambda runtime, moves code shared between functions into a shared layer, and installs dependencies with native binaries separately. |
+| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Point to the entry file. Stacktape bundles it into one minified file, keeps its source maps in the deployment bucket, uses the Lambda runtime's AWS SDK by default (durable workflows bundle it instead), moves code shared between functions into a shared layer, and installs dependencies with native binaries separately. |
 | [**`buildpack`**](/packaging/function/buildpack) | Python, Java, Go, Ruby, .NET or Rust. Point to the entry file. Stacktape installs dependencies and compiles the code in Docker on the Lambda build image of the function's `runtime`. |
 | [**`custom-artifact`**](/packaging/function/custom-artifact) | You build the deployment package yourself. Provide a zip, directory or other file. Stacktape zips directories and non-zip files automatically. |
 
-Use `custom-artifact` only when your build can't be expressed through `js-bundle` or `buildpack`, for example a custom compiler step, a monorepo build tool, or an artifact produced by a separate CI job. It accepts a `packagePath` and, optionally, a `handler` in `{{filepath}}:{{functionName}}` format.
+Use `custom-artifact` only when your build can't be expressed through `js-bundle` or `buildpack`, for example a custom compiler step, a monorepo build tool, or an artifact produced by a separate CI job. Both `packagePath` and `handler` (in `{{filepath}}:{{functionName}}` format, or Lambda's native format for Java and .NET) are required, along with `runtime` on the Lambda resource.
 
 
 Example (TypeScript):
@@ -99,7 +99,7 @@ The `resources` property belongs to the web service, not to packaging. It sets C
 
 ### What's the difference between function packaging and container packaging?
 
-Function packaging produces a Lambda deployment zip for functions that scale per request and are billed per invocation. Container packaging produces or references an OCI container image for container resources such as web services and worker services. Your resource type determines which category applies: [Lambda functions](/resources/compute/lambda-function) use function packaging, while [web services](/resources/compute/web-service) and other container resources use container packaging.
+Function packaging produces a Lambda deployment zip for functions, edge functions, durable workflows, deployment scripts, and custom resources. Container packaging builds or references an OCI container image for container workloads such as web services, worker services, batch jobs, and AgentCore runtimes. Your resource type determines which category applies.
 
 ### Which packaging type should I start with?
 
@@ -119,7 +119,7 @@ No. Both build from source without a Dockerfile, but they are separate builders.
 
 ### How large can a Lambda deployment package be?
 
-AWS Lambda allows 250 MB unzipped for a function and its layers. `js-bundle` keeps packages small by bundling into one minified file, leaving the runtime-provided AWS SDK out of the package, and moving code shared between functions into [a shared layer](/packaging/function/js-bundle#shared-code-between-functions). If a package still exceeds the limit, consider a container resource such as a [web service](/resources/compute/web-service); container images can be much larger.
+AWS Lambda allows 250 MB unzipped for a function and its layers. `js-bundle` keeps packages small by bundling into one minified file and moving code shared between functions into [a shared layer](/packaging/function/js-bundle#shared-code-between-functions). If a package still exceeds the limit, consider a container resource such as a [web service](/resources/compute/web-service); container images can be much larger.
 
 ### Where does Stacktape store container images?
 

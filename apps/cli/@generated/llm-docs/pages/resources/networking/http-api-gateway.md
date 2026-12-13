@@ -1,24 +1,24 @@
 # HTTP API Gateway
 
-A Stacktape HTTP API Gateway creates a managed, serverless HTTP endpoint that routes requests to [Lambda functions](/resources/compute/lambda-function) and container workloads through HTTP API integrations. It uses AWS API Gateway V2 (HTTP API) — no servers to provision, automatic TLS, built-in throttling, and pay-per-request pricing at ~$1 per million requests.
+A Stacktape HTTP API Gateway creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, access logging, built-in throttling, and pay-per-request pricing at ~$1 per million requests with no idle charge.
+
+Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` default domain when connected to the Console, or on AWS's generated API Gateway URL when deploying without the Console.
 
 ## When to use
 
-HTTP API Gateway is the default choice for building serverless APIs on Stacktape. Use it when your backend is one or more Lambda functions that need a public HTTPS URL with path-based routing. The pay-per-request model makes it cost-effective for APIs with variable or low-to-moderate traffic — you pay nothing when no requests arrive.
+Use HTTP API Gateway for serverless HTTP APIs with variable or low-to-moderate traffic:
 
-Common patterns that fit well:
-
-- **REST or RPC APIs** backed by Lambda functions — each route maps to a function
-- **Single-function catch-all** — one Lambda handles all routes (e.g., a Hono, Express, or FastAPI app) with a greedy path like `/{proxy+}`
-- **Mixed backend** — some routes go to Lambda functions, others to container workloads through the same API endpoint
-- **Spiky or unpredictable traffic** — pay-per-request scales from zero to thousands of requests per second without capacity planning
+- **Per-route Lambda APIs**: map each method and path to a dedicated Lambda function.
+- **Single-Lambda catch-all**: route `/{proxy+}` to one Lambda running Hono, Express, or FastAPI.
+- **Mixed backends**: route some paths to Lambda functions and others to container workloads behind one URL.
+- **Spiky traffic**: scales from zero to thousands of requests per second and costs nothing when idle.
 
 ## When NOT to use
 
-- **Container-based services that stay running** — an [Application Load Balancer](/resources/networking/application-load-balancer) is a better fit for [web services](/resources/compute/web-service). ALBs offer richer routing (headers, query params, source IPs) and a flat hourly cost that's cheaper at sustained high throughput.
-- **Sustained high-volume APIs** (roughly above 50–100 million requests/month) — ALB's flat pricing becomes more economical than pay-per-request at that scale.
-- **WebSocket or persistent connections** — this HTTP API resource routes request-response traffic only. Use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway) for Lambda-backed real-time routes, or an [Application Load Balancer](/resources/networking/application-load-balancer) for a persistent container server.
-- **TCP/TLS (non-HTTP) protocols** — use a [Network Load Balancer](/resources/networking/network-load-balancer) instead.
+- **Always-on container services**: an [Application Load Balancer](/resources/networking/application-load-balancer) fits [web services](/resources/compute/web-service) better and adds routing by headers, query params, and source IPs.
+- **Sustained high volume**: compare API Gateway request charges with the ALB's hourly fee and usage charges. The break-even point depends on connections, traffic volume, and rule evaluations.
+- **WebSockets**: HTTP API Gateway handles request-response HTTP only. Use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway) for Lambda-backed WebSocket routes, or an [Application Load Balancer](/resources/networking/application-load-balancer) for a persistent container server.
+- **Non-HTTP protocols (TCP/TLS)**: use a [Network Load Balancer](/resources/networking/network-load-balancer).
 
 
 ## Feature Comparison
@@ -35,7 +35,7 @@ Common patterns that fit well:
 
 ## Basic example
 
-An HTTP API Gateway resource on its own is just the entry point — it does not define routes. Routes are defined on the compute resources (Lambda functions or container workloads) that reference the gateway by name. The simplest setup is a gateway plus one or more Lambda functions with [HTTP triggers](/resources/triggers/http-triggers).
+An `HttpApiGateway` resource defines the gateway itself. Routes live on the compute resources ([Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), or [batch jobs](/resources/compute/batch-job)) that attach via [HTTP triggers](/resources/triggers/http-triggers).
 
 
 Example (TypeScript):
@@ -71,15 +71,13 @@ export default defineConfig(() => {
 ```
 
 
-The gateway `myApi` has no configuration because TLS is included and access logging is enabled by default. The `getUsers` Lambda function registers a `GET /users` route on the gateway through its `HttpApiIntegration` event.
+The gateway needs no properties because TLS and JSON access logging are on by default. The `getUsers` function registers `GET /users` through its `HttpApiIntegration` event.
 
-You can reference the deployed gateway URL with `$ResourceParam('myApi', 'url')` in your config. To surface the URL in terminal output after every deploy, add it to `stackConfig.outputs`.
+Reference the deployed URL with `$ResourceParam('myApi', 'url')`, or expose it in `stackConfig.outputs` to print it after every deploy.
 
 ## Routing
 
-Routes are not defined on the HTTP API Gateway itself. Instead, each compute resource declares which gateway it connects to, which HTTP method to match, and which path pattern to handle. This keeps routing co-located with the code that serves each route.
-
-A single gateway can serve routes from many Lambda functions and container workloads. Each integration specifies a `method` and a `path`. Supported methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, and `*` (any method). Paths support three patterns:
+Each target resource declares the gateway name, HTTP `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, or `*` for any method), and `path`:
 
 | Pattern | Example | Behavior |
 |---------|---------|----------|
@@ -87,7 +85,7 @@ A single gateway can serve routes from many Lambda functions and container workl
 | Path parameter | `/users/{id}` | Matches `/users/123`; `id` available in `event.pathParameters` |
 | Greedy (catch-all) | `/api/{proxy+}` | Matches any path starting with `/api/` |
 
-Routes are matched by specificity — exact paths take priority over wildcard paths. For container workloads, the HTTP API integration also requires `containerPort`, because API Gateway must know which container port receives the request. See [HTTP triggers](/resources/triggers/http-triggers) for the full integration API, including the container workload integration shape.
+Exact paths take precedence over wildcards. For [multi-container workloads](/resources/compute/multi-container-workload), the integration also requires `containerPort` (Stacktape creates a VPC Link automatically when a container attaches). See [HTTP triggers](/resources/triggers/http-triggers) for the full integration API.
 
 ### Catch-all pattern
 
@@ -127,15 +125,15 @@ export default defineConfig(() => {
 ```
 
 
-This routes every request to a single Lambda. The framework inside the Lambda handles path matching, middleware, and responses. This is the most common pattern for building APIs with Stacktape.
+`/{proxy+}` sends non-root paths to the framework in your Lambda. To catch unmatched requests including `/`, use `path: '*'` with `method: '*'`. Stacktape creates API Gateway's `$default` route for that combination.
 
 ### Route authorization
 
-Each HTTP API integration can optionally define an authorizer. Authorization runs before the integration. Rejection status depends on the authorizer and failure: IAM uses `403 Forbidden`, so do not assume every denial is `401`. Check the authorizer type and response mode. Authorization is configured per-route on the integration, not on the gateway itself. See [HTTP triggers](/resources/triggers/http-triggers) for the supported authorizer types and configuration details.
+Each HTTP API integration can define an authorizer that runs before the target is invoked. Rejection status depends on the authorizer type and failure (for example, IAM authorizers return `403 Forbidden`, not `401`). Authorization is configured per route on the integration, not on the gateway. See [HTTP triggers](/resources/triggers/http-triggers) for supported authorizers.
 
 ## CORS
 
-Cross-Origin Resource Sharing (CORS) controls which browser-based frontends can call your API from a different domain. When CORS is enabled on the gateway, API Gateway handles preflight `OPTIONS` requests automatically — this overrides any CORS headers your application code sets.
+Enable `cors` when browser frontends call the API from another origin. When enabled, API Gateway answers preflight `OPTIONS` requests itself and overrides any CORS headers set by your application code. Skip this if your API is called only by servers, mobile apps, or same-origin pages.
 
 
 Example (TypeScript):
@@ -159,17 +157,13 @@ export default defineConfig(() => {
 ```
 
 
-When `enabled` is `true` with no other options, the gateway uses permissive defaults: `*` for allowed origins and common headers. The `allowedMethods` are auto-detected from the integrations attached to the gateway, so you typically don't need to set them manually.
+With only `enabled: true`, Stacktape defaults to `allowedOrigins: ['*']`, standard AWS/JSON headers (`Content-Type`, `X-Amz-Date`, `Authorization`, `X-Api-Key`, `X-Amz-Security-Token`, `X-Amz-User-Agent`), and `allowedMethods` inferred from your attached routes plus `OPTIONS`.
 
-Set `allowCredentials: true` if your frontend sends cookies or `Authorization` headers in cross-origin requests — note that this requires listing specific origins rather than using `*`. The `maxAge` property (in seconds) controls how long browsers cache preflight responses; setting it to `86400` (24 hours) reduces preflight overhead for frequently-called APIs.
-
-
-> **Tip:** If your API is called only by server-side code, mobile apps, or same-origin frontends, you don't need CORS at all — skip this setting.
-
+Set `allowCredentials: true` for credentialed cross-origin requests, such as requests that include cookies. List explicit `allowedOrigins` in that case. `maxAge` (seconds) controls how long browsers cache preflight responses (`86400` = 24 hours).
 
 ## Custom domains
 
-Stacktape can attach your own domain (e.g., `api.example.com`) to an HTTP API Gateway. Stacktape automatically provisions a free TLS certificate and creates a DNS record in Route53. Your domain must have a [Route53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) in your AWS account — use [`stacktape domain add`](/cli/domain-add) to set one up.
+Attach your own domain (such as `api.example.com`) with `customDomains`. For Route 53 DNS, run [`stacktape domain add`](/cli/domain-add) to create the [Route 53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) and request certificates. If you just created the zone, run the command again once your nameservers point to Route 53. Wait until ACM shows **Issued** before deploying. Stacktape creates the API Gateway custom domain, maps it to the gateway, attaches the issued certificate, and creates the Route 53 alias record.
 
 
 Example (TypeScript):
@@ -188,17 +182,13 @@ export default defineConfig(() => {
 ```
 
 
-You can attach multiple domains to a single gateway. Each domain gets its own certificate, managed and auto-renewed by AWS. If you manage DNS records yourself, set `disableDnsRecordCreation: true` and Stacktape will provision the TLS certificate but skip creating the DNS record in Route53. If you have specific certificate requirements, provide `customCertificateArn` with an ACM certificate ARN from your AWS account; otherwise Stacktape provisions and renews free certificates automatically.
+You can attach multiple domains to one gateway. To use your own ACM certificate (from the stack's region), pass `customCertificateArn`. If you manage DNS outside Route 53, set both `disableDnsRecordCreation: true` and `customCertificateArn`, then point a CNAME at the gateway's regional domain name (`canonicalDomain`). Setting `disableDnsRecordCreation: true` alone only skips creating the Route 53 record; it still requires an issued certificate from Route 53 setup.
 
-For full details on domain management, see [Custom domains](/resources/networking/custom-domains).
+See [Custom domains](/resources/networking/custom-domains) for the full external DNS procedure and certificate rules.
 
 ## CDN
 
-The `cdn` property attaches a CDN (CloudFront) in front of the HTTP API Gateway, placing a global caching and edge-delivery layer before your API. This reduces latency for geographically distributed users and offloads repeated requests from your backend.
-
-**When to enable CDN:** Your API serves cacheable public data (product catalogs, configuration endpoints, public content), or your users are spread across multiple continents and you need lower global latency.
-
-**When to skip CDN:** Most Lambda-backed APIs return dynamic, user-specific data that isn't cacheable. Adding a CDN to a fully dynamic API adds CloudFront request and data-transfer charges, and cached behavior adds invalidation and propagation considerations. For APIs serving only authenticated, personalized responses, the default direct API Gateway endpoint is sufficient.
+Set `cdn.enabled: true` to put CloudFront in front of the HTTP API Gateway. Enable it for cacheable public responses or global latency reduction; skip it for fully dynamic, user-specific APIs where CloudFront adds request and transfer charges without caching benefit.
 
 
 Example (TypeScript):
@@ -220,13 +210,11 @@ export default defineConfig(() => {
 ```
 
 
-Setting `enabled: true` activates the CDN. The `cloudfrontPriceClass` controls which CloudFront edge regions serve traffic — `PriceClass_100` (North America + Europe, cheapest), `PriceClass_200` (adds Asia, Middle East, Africa), or `PriceClass_All` (all regions worldwide). WAF protection for CDN-backed APIs is configured on the CDN layer — see [CDN](/resources/networking/cdn) and [Web Application Firewall](/resources/security/web-application-firewall) for details.
-
-See [CDN](/resources/networking/cdn) for the full CDN configuration surface, including caching behavior, custom domains on the CDN itself, edge functions, and route rewrites.
+`cloudfrontPriceClass` controls edge coverage: `PriceClass_100` (North America and Europe, lowest cost), `PriceClass_200` (adds Asia, Middle East, and Africa), or `PriceClass_All` (default, worldwide). WAF protection for an HTTP API Gateway is attached on the CDN (`cdn.useFirewall`). See [CDN](/resources/networking/cdn) for caching, custom domains, edge functions, and route rewrites.
 
 ## Access logging
 
-HTTP API Gateway logs every request by default. Logs include request ID, client IP, HTTP method, status code, protocol, and response length. View logs with [`stacktape logs`](/cli/logs) or in the Stacktape Console.
+Access logging is on by default and records request ID, client IP, request time, HTTP method, route key, status code, protocol, and response length. View logs with [`stacktape logs`](/cli/logs) or in the Stacktape Console.
 
 
 Example (TypeScript):
@@ -248,22 +236,20 @@ export default defineConfig(() => {
 ```
 
 
-The `format` property controls the log output shape — `JSON` (default), `CLF` (Common Log Format), `XML`, or `CSV`. JSON is the most practical for programmatic analysis and integrates well with log forwarding. The `retentionDays` property defaults to `30`. Allowed values are: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, or 3653 days.
+`format` accepts `JSON` (default), `CLF`, `XML`, or `CSV`. `retentionDays` defaults to `30` (allowed values: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, or 3653).
 
-HTTP API access logs support the shared log-forwarding configuration surface for sending logs to external services. See [Log forwarding](/observability/log-forwarding) for setup details.
-
-To disable access logging entirely (not recommended for production), set `disabled: true`.
+Access logs support [log forwarding](/observability/log-forwarding) and `logClass` (`infrequent-access` cannot be combined with log forwarding). Set `logging.disabled: true` to turn access logging off.
 
 ## Payload format
 
-The payload format controls the shape of the event object your Lambda function receives from API Gateway. There are two versions:
+`payloadFormat` selects the event shape sent to Lambda integrations:
 
 | Version | Best for |
 |---------|----------|
-| `1.0` | Legacy integrations, existing code expecting the v1 event shape |
-| `2.0` | New projects — simpler, flatter event structure with less parsing code |
+| `1.0` | Existing code expecting the v1 API Gateway event shape |
+| `2.0` | New projects: flatter event structure with less parsing code |
 
-When not set at the gateway level, the effective default is determined by each integration — integrations default to `1.0` unless overridden. You can set the format at the gateway level (applies to all routes unless an individual integration overrides it) or set it per-route on individual integrations.
+When omitted on the gateway, integrations default to `1.0` unless overridden per route. Setting `payloadFormat` on the gateway applies to every route that does not set its own. All HTTP API events on the same Lambda must resolve to the same payload format. Hono's AWS Lambda adapter accepts both versions.
 
 
 Example (TypeScript):
@@ -282,12 +268,9 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** For new projects, use `2.0`. The simplified event structure requires less parsing code and is the format AWS recommends going forward. Frameworks like Hono's AWS Lambda adapter handle both formats transparently.
-
-
 ## Alarms
 
-Stacktape supports two alarm types for HTTP API Gateway: **error rate** (percentage of 4xx/5xx responses) and **latency** (request-to-response time). Alarm notification targets are configured per-alarm through the shared notification integrations — supported targets include Slack, Microsoft Teams, email, Discord, and webhook. Define alarms in the resource config and deploy to apply changes. [Export legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) into config.
+HTTP API Gateway supports two alarm trigger types: **error rate** (`http-api-gateway-error-rate`, percentage of 4xx/5xx responses) and **latency** (`http-api-gateway-latency`, request-to-response time). Configure notification channels (Slack, Microsoft Teams, email, Discord, webhook, or Console channels) per alarm in config and deploy to apply changes. [Export legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) into config.
 
 
 Example (TypeScript):
@@ -322,11 +305,9 @@ export default defineConfig(() => {
 ```
 
 
-With the example settings and the default comparison operator (`GreaterThanThreshold`), the error-rate alarm fires when 4xx/5xx error rate is greater than 5%, and the latency alarm fires when p95 latency is greater than 3000 ms. For the latency alarm, the `statistic` property controls how the metric is aggregated — `avg` (default), `p90`, `p95`, `p99`, `min`, `max`, or `sum`. The error rate alarm does not support `statistic`. Both alarm types support a custom `comparisonOperator`: `GreaterThanThreshold` (default), `GreaterThanOrEqualToThreshold`, `LessThanThreshold`, and `LessThanOrEqualToThreshold`.
+With the default `comparisonOperator` (`GreaterThanThreshold`), the example alarms fire when 4xx/5xx errors exceed 5% or p95 latency exceeds 3000 ms. `http-api-gateway-latency` supports `statistic` (`avg` default, `p90`, `p95`, `p99`, `min`, `max`, `sum`); `http-api-gateway-error-rate` does not. Both support `comparisonOperator` (`GreaterThanThreshold`, `GreaterThanOrEqualToThreshold`, `LessThanThreshold`, `LessThanOrEqualToThreshold`) and `evaluation` (`period`, default 60 seconds; `evaluationPeriods`; `breachedPeriods`).
 
-You can fine-tune alarm sensitivity with the `evaluation` property: set the evaluation `period` (default 60 seconds), `evaluationPeriods` (how many recent periods to examine), and `breachedPeriods` (how many must breach to fire). This prevents alarms from firing on brief spikes.
-
-To exclude specific legacy Console rules during migration, list their names in `disabledGlobalAlarms`. For more on alarm configuration, see [Alarms](/observability/alarms).
+List named legacy Console rules in `disabledGlobalAlarms` to exclude them during migration. See [Alarms](/observability/alarms) for full details.
 
 ## Referenceable parameters
 
@@ -371,24 +352,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does AWS API Gateway HTTP API cost?
 
-AWS API Gateway V2 (HTTP API) costs ~$1 per million requests with no minimum fee or hourly charge. You pay only for the requests your API receives. Data transfer out is billed separately at standard AWS rates. There's a free tier of 1 million requests per month for the first 12 months.
+~$1 per million requests with no hourly base fee, plus standard AWS data-transfer-out charges. Check [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/) for the free tier or credits that apply to your account.
 
 ### How do I add routes to my HTTP API Gateway?
 
-Routes are not defined on the gateway resource. Instead, attach `HttpApiIntegration` events to your [Lambda functions](/resources/compute/lambda-function) or container workloads, referencing the gateway by its resource name. Each integration specifies an HTTP method and URL path. For container workloads, the integration also requires a `containerPort`. See [HTTP triggers](/resources/triggers/http-triggers) for the full integration API.
+Add `http-api-gateway` (`HttpApiIntegration`) events to your [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), or [batch jobs](/resources/compute/batch-job), referencing the gateway by name with `method` and `path` (and `containerPort` for container workloads). See [HTTP triggers](/resources/triggers/http-triggers).
 
 ### When should I use HTTP API Gateway vs an Application Load Balancer?
 
-Use HTTP API Gateway for Lambda-based APIs with variable traffic — you pay per request and scale to zero. Use an [Application Load Balancer](/resources/networking/application-load-balancer) for container-based [web services](/resources/compute/web-service) with sustained traffic — the flat hourly cost plus LCU-based pricing is cheaper above roughly 50–100 million requests per month. ALBs also support richer routing rules (headers, query params, source IPs).
+Use HTTP API Gateway for Lambda APIs with low or variable traffic so you pay nothing when idle. Use an [Application Load Balancer](/resources/networking/application-load-balancer) for always-on container services, richer routing (headers, query params, source IPs), gradual container deployments, or direct WAF attachment.
 
 ### Does HTTP API Gateway support WebSockets?
 
-No. This HTTP API Gateway resource routes request-response HTTP traffic by method and path. For real-time messaging, use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway) with Lambda routes. Use an [Application Load Balancer](/resources/networking/application-load-balancer) when you run a persistent container WebSocket server such as Socket.IO or `ws`.
+No. Use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway) for Lambda-backed WebSocket routes, or an [Application Load Balancer](/resources/networking/application-load-balancer) for a persistent container WebSocket server such as Socket.IO or `ws`.
 
 ### What is the maximum payload size for HTTP API Gateway?
 
-AWS API Gateway V2 (HTTP API) has a maximum payload size of 10 MB for both requests and responses. For larger payloads, use S3 presigned URLs to upload/download files directly, or use an [Application Load Balancer](/resources/networking/application-load-balancer) which does not have this limit.
+[HTTP API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html) limits payloads to 10 MB. For [synchronous Lambda invocations](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html), the request event and buffered response each have a 6 MB limit, including the JSON wrapper. For larger transfers, use S3 presigned URLs or a container behind an [Application Load Balancer](/resources/networking/application-load-balancer).
 
 ### Can I protect my API Gateway with a firewall?
 
-The `HttpApiGateway` resource does not expose a top-level `useFirewall` property. To add WAF protection, enable `cdn` on the gateway and attach a [WebAppFirewall](/resources/security/web-application-firewall) resource to the CDN distribution. This provides rate limiting, IP filtering, geo-blocking, and bot protection at the edge layer in front of your API. See the [CDN](/resources/networking/cdn) and [Web Application Firewall](/resources/security/web-application-firewall) pages for configuration details.
+Not directly on `HttpApiGateway`. Enable `cdn` on the gateway and attach a `cdn`-scoped [WebAppFirewall](/resources/security/web-application-firewall) via `cdn.useFirewall`. See [CDN](/resources/networking/cdn) and [Web Application Firewall](/resources/security/web-application-firewall).

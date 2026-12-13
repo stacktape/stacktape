@@ -1,6 +1,6 @@
 # incident list
 
-The `incident list` command lists incidents: everything that needs (or needed) a reaction, such as downtime, failing synthetic tests, firing alarms, production errors, unhealthy stacks, and expiring certificates. It shows each incident's ID, status, severity, title, project, stage, open time, and contributing signals. The default `ACTIVE` view includes both open and acknowledged incidents.
+Lists incidents in the Stacktape Console: downtime, failing synthetic tests, alarms routed to the Console, production errors, unhealthy stacks, and expiring certificates. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). The default `ACTIVE` view includes both `OPEN` and `ACKNOWLEDGED` incidents.
 
 ## Usage
 
@@ -40,7 +40,7 @@ List resolved incidents, up to 50:
 stacktape incident list --status RESOLVED --limit 50
 ```
 
-Get JSON output for scripting or AI coding assistants. In agent mode, the command prints the returned incidents as a pretty-printed JSON array instead of a table.
+For scripts, pass `--agent` and read the incidents array from `data.result` in the final NDJSON `result` record.
 
 ```bash
 stacktape incident list --agent --project my-app --stage production
@@ -65,9 +65,9 @@ Accepted `--status` values are `ACTIVE` (the default: open and acknowledged), `O
 
 ## Related commands
 
-- [`incident show`](/cli/incidents-show) — print an incident's self-contained handoff bundle for a developer or coding agent
-- [`incident ack`](/cli/incidents-ack) — record that someone is working on the incident
-- [`incident watch`](/cli/incidents-watch) — wait until the incident stays resolved after a fix
-- [`incident resolve`](/cli/incidents-resolve) — resolve an incident manually after verifying a fix
+- [`incident show`](/cli/incidents-show): print an incident's self-contained handoff bundle for a developer or coding agent.
+- [`incident ack`](/cli/incidents-ack): record that someone is working on the incident.
+- [`incident watch`](/cli/incidents-watch): wait until the incident stays resolved after a fix.
+- [`incident resolve`](/cli/incidents-resolve): resolve an incident manually after verifying a fix.
 
 See [Incidents](/observability/incidents) for what opens an incident, its lifecycle, and how signals recover.

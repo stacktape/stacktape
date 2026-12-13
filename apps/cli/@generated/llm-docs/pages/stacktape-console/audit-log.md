@@ -102,12 +102,9 @@ keep naming the person after they leave.
 
 ### Older AWS account connections
 
-AWS account connections created from an older connection template need an update so that AWS records the person
-behind each action everywhere. Until then, Stacktape names the person only for actions the connection role makes directly; actions made
-through further roles show the AWS principal instead.
+Older connection templates identify the person only for actions the connection role makes directly. Updating the template lets AWS carry the person's identity through further roles for actions started from the Console.
 
-The **AWS accounts** page shows **Update the connection** for these accounts to members who manage AWS accounts. It
-opens AWS CloudFormation to update the connection stack. See
+On **AWS accounts**, Owners and Admins can choose **Update available** to update the connection stack in AWS CloudFormation. For read-only connections, **Allow deploys** updates the template and grants deployment access. See
 [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
 ## How long events are kept

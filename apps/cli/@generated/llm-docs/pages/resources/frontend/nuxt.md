@@ -1,28 +1,26 @@
 # Nuxt
 
-A Stacktape Nuxt resource deploys a Nuxt app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Stacktape builds Nuxt using the Nitro `aws-lambda` preset and manages the SSR function, static asset hosting, and CDN routing. Custom domains and a CDN-scoped [web application firewall](/resources/security/web-application-firewall) can be attached when configured.
+`nuxt-web` builds a Nuxt app with the Nitro `aws-lambda` preset and deploys it with AWS Lambda for SSR and Nitro server routes, S3 for static assets, and a CloudFront CDN.
 
 ## When to use
 
-A Stacktape Nuxt resource is the right choice when your frontend is a Nuxt app that needs server rendering or Nitro server features. Point `appDirectory` at the directory containing `nuxt.config.ts`, and Stacktape wires the SSR function, static asset bucket, and CDN.
+Use `nuxt-web` when your Nuxt app needs server rendering or Nitro server routes:
 
-Common use cases:
-
-- **Server-rendered apps** — dashboards, portals, content sites, and product apps that need dynamic pages instead of only static files
-- **Nuxt monorepos** — set `appDirectory` to the workspace containing `nuxt.config.ts`, rather than the repository root
-- **Apps with Nitro server routes** — because the resource uses the Nitro `aws-lambda` preset, server routes and other Nitro capabilities supported by that preset are included in the deployed build output
-- **Global apps** — CloudFront CDN is included by default, caching static assets at edge locations worldwide
+- **Server-rendered apps**: dashboards, portals, and content sites with dynamic pages.
+- **Monorepos**: point `appDirectory` at the workspace containing `nuxt.config.ts`.
+- **Nitro server routes**: API endpoints and other Nitro features supported by the `aws-lambda` preset run on the same SSR Lambda.
+- **Global delivery**: CloudFront serves static assets from edge locations by default.
 
 ## When NOT to use
 
-- **Pure static sites** — use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'nuxt-static-website'` when your Nuxt app is pre-rendered and does not need SSR or server routes.
-- **Containerized custom servers** — use a [web-service](/resources/compute/web-service) when you need a custom Node server or long-lived HTTP process in a container.
-- **Standalone APIs** — use a [Lambda function](/resources/compute/lambda-function) or [web-service](/resources/compute/web-service) for APIs that are not part of a Nuxt app.
-- **Other frameworks** — each framework has a dedicated resource type ([Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix)).
+- **Static-only Nuxt sites**: use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'nuxt-static-website'` when everything is prerendered.
+- **Custom long-lived servers**: use a [web service](/resources/compute/web-service) for a containerized Node server.
+- **Standalone APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
+- **Other frameworks**: use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
 
 ## Basic example
 
-The smallest useful Nuxt config points Stacktape at the app directory containing `nuxt.config.ts`. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the Nuxt app.
+`appDirectory` defaults to `.` (the Stacktape project root) and should point to the directory containing `nuxt.config.ts`. In a monorepo, set it to the Nuxt workspace:
 
 
 Example (TypeScript):
@@ -41,13 +39,9 @@ export default defineConfig(() => {
 ```
 
 
-`appDirectory` must point to the directory containing `nuxt.config.ts`. The default is `"."` (the repository root). Stacktape uses that directory for the Nuxt build and then deploys the SSR function, static assets, and CDN for the app.
-
 ## Build and dev
 
-A Stacktape Nuxt resource runs the Nuxt build from `appDirectory`, and `buildCommand` lets teams replace the default build command when the repository has a custom script. The `dev` property configures the dev server for [`stacktape dev`](/local-development/dev-mode-overview), and the default command is `nuxt dev`.
-
-Use `buildCommand` when your Nuxt app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when a normal Nuxt build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `nuxt build` (with `NITRO_PRESET=aws-lambda`) during deployment and `nuxt dev` during [`stacktape dev`](/local-development/dev-mode-overview). Set `buildCommand` or `dev.command` when your repository wraps them in package scripts or needs a prebuild step.
 
 
 Example (TypeScript):
@@ -69,11 +63,11 @@ export default defineConfig(() => {
 ```
 
 
-`dev.command` only affects `stacktape dev`; it does not change the deployed build command. The `dev` property also accepts a `workingDirectory` for cases where the dev command needs to run from a different directory than `appDirectory`.
+`stacktape dev` runs `dev.command` in `appDirectory`. Changing the dev command leaves the deployment build unchanged.
 
 ## Server Lambda
 
-The Nuxt SSR function runs on AWS Lambda. The `serverLambda` property customizes that function — memory, timeout, VPC access, and logging. For the inherited Lambda specifics (memory range, CPU-per-memory ratio, and timeout limits when fronted by CloudFront), see the [Lambda function](/resources/compute/lambda-function) page.
+`serverLambda` configures the SSR Lambda function. Defaults: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention. See [Lambda functions](/resources/compute/lambda-function) for general Lambda behavior.
 
 
 Example (TypeScript):
@@ -94,19 +88,17 @@ export default defineConfig(() => {
 ```
 
 
-Increase `memory` when SSR is CPU-bound or the app initializes large dependencies — Lambda CPU scales proportionally with memory. Keep the default when pages render quickly and memory pressure is low.
+Raise `memory` when SSR is CPU-bound or loads large dependencies.
 
-When the SSR function needs to reach VPC-protected resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis), set `joinDefaultVpc: true` in `serverLambda`. Joining a VPC can affect the SSR function's direct internet access; see the [Lambda function](/resources/compute/lambda-function) page for VPC tradeoffs.
+When the SSR function connects to VPC-only resources ([Redis](/resources/databases/redis) or relational databases with `vpc` or `scoping-workloads-in-vpc` mode), set `serverLambda.joinDefaultVpc: true`. Joining the VPC removes direct internet access; if SSR routes also call external APIs, set `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ## Domains and firewall
 
-A Stacktape Nuxt resource can attach custom domains to the app's CDN and associate a Web Application Firewall with that CDN. `customDomains` configures DNS records and TLS certificates, while `useFirewall` references a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`.
+`customDomains` attaches hostnames to the CloudFront distribution, and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`.
 
-Use `customDomains` for production and shared staging apps where users need a stable branded URL. A Route 53 hosted zone for the domain must exist in your AWS account. Stacktape automatically creates a DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested. `customCertificateArn` is only needed for specific certificate requirements (such as EV/OV certs), and `disableDnsRecordCreation` is for teams managing DNS through another provider like Cloudflare.
+For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
+To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both paths.
 
 
 Example (TypeScript):
@@ -130,15 +122,13 @@ export default defineConfig(() => {
 ```
 
 
-Enable `useFirewall` when the public Nuxt app needs CDN-level WAF protection — for example, apps handling user data or payment flows. Skip it for internal prototypes or early development stages where WAF rules would add configuration work before there is a clear threat model. This property protects the Nuxt CDN path and requires a firewall resource with `scope: 'cdn'`.
-
 ## Static files and CDN
 
-Stacktape uploads Nuxt static assets to S3 and serves the entire app through CloudFront. The `fileOptions` property sets custom HTTP headers for static files matching a glob pattern. The `cdn` property controls caching behavior for SSR routes and specific path patterns. Both are optional — Stacktape provides sensible defaults for the split between static assets and SSR routes.
+By default, Stacktape sets `Cache-Control: public,max-age=31536000,immutable` on `_nuxt/**`, `public,max-age=0,s-maxage=31536000,must-revalidate` on other uploaded static files, and `defaultTTL: 0` on SSR routes (with CDN cache invalidation after every deploy unless `cdn.disableInvalidationAfterDeploy: true`).
 
 ### File options
 
-Use `fileOptions` when static files need explicit cache or metadata headers that differ from the generated defaults. Each entry requires `includePattern` (a glob like `_nuxt/**`) and accepts `headers` as key-value pairs.
+Use `fileOptions` to add headers to files matching an `includePattern` glob, optionally narrowing it with `excludePattern`. Stacktape applies its `Cache-Control` rules last. The example below matches the built-in policy for `_nuxt/**`.
 
 
 Example (TypeScript):
@@ -162,11 +152,9 @@ export default defineConfig(() => {
 ```
 
 
-The `includePattern` above matches all files under `_nuxt/` — Nuxt's hashed build output directory. Because these files are content-hashed, they can be cached indefinitely. You can also use `excludePattern` within the same rule to skip specific files that match the include glob.
-
 ### CDN caching
 
-The `cdn` property controls cache behavior for SSR routes and specific path patterns. Use it when default caching behavior is not appropriate — for example, when API-style routes returned by the SSR function should not be cached, or when specific path patterns need different caching rules than the rest of the app. See the API reference for the full set of cache controls.
+Use `cdn.defaultCachingOptions` or `cdn.pathCachingOverrides` when specific routes need different cache TTLs than the defaults (for example, keeping `maxTTL: 0` on `/api/*` so origin `Cache-Control` headers can't cache responses at the edge).
 
 
 Example (TypeScript):
@@ -195,11 +183,9 @@ export default defineConfig(() => {
 ```
 
 
-The example above disables CDN caching for all `/api/*` routes, ensuring API responses are always fetched from the SSR function. Leave `cdn` unset when the default caching behavior is acceptable, and add overrides when cache-hit ratios or page-load timing show a real need.
-
 ## Connecting resources
 
-`connectTo` gives the Nuxt SSR function access to other Stacktape resources. Stacktape automatically grants supported IAM permissions, opens supported resource-side network access, and injects connection variables named `STP_[RESOURCE_NAME]_[PARAM]`. Use `connectTo` for resources such as relational databases, buckets, queues, and auth pools; use `iamRoleStatements` only for AWS permissions not covered by the resource connection model. For the full connection model and injected variables by resource type, see [connecting resources](/configuration/connecting-resources).
+List Stacktape resources in `connectTo` to grant IAM permissions, open security group access where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function. Use `iamRoleStatements` for AWS permissions outside `connectTo`. See [connecting resources](/configuration/connecting-resources) for the variable names per resource type.
 
 
 Example (TypeScript):
@@ -220,11 +206,11 @@ export default defineConfig(() => {
 ```
 
 
-The example creates an [S3 bucket](/resources/storage/s3-bucket) for user uploads. With the resource name `uploads`, the SSR function receives `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN`, along with IAM permissions to read, write, and delete objects in the bucket. The same pattern works for other supported resources — for example, connecting to a relational database injects connection details and opens network access. When connecting to VPC-protected resources such as relational databases or Redis caches, set `joinDefaultVpc: true` in `serverLambda` so the SSR function can reach them.
+Here, `connectTo: [uploads]` grants read, write, and delete permissions on the [S3 bucket](/resources/storage/s3-bucket) and injects `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN`. When connecting to VPC-only resources ([Redis](/resources/databases/redis) or relational databases with `vpc` or `scoping-workloads-in-vpc` accessibility), also set `serverLambda.joinDefaultVpc: true`.
 
 ## Environment variables
 
-A Stacktape Nuxt resource can set explicit `environment` variables for the SSR function. Use these for application configuration, feature flags, public service URLs needed by server code, and values produced by directives such as `$ResourceParam()` or `$Secret()`.
+Use `environment` for app settings, feature flags, external API URLs, and values from `$ResourceParam()` or `$Secret()`.
 
 
 Example (TypeScript):
@@ -246,43 +232,41 @@ export default defineConfig(() => {
 ```
 
 
-Prefer `connectTo` for Stacktape-managed resources because it grants supported IAM permissions, opens supported resource-side network access, and injects connection variables. For VPC-protected resources, also configure the SSR Lambda's VPC access through `joinDefaultVpc` in `serverLambda` when needed. Use explicit `environment` entries for values that are not resource connections — API keys for external services, feature flags, or application mode settings. For sensitive values, reference secrets through the [secrets](/configuration/secrets) and [directives](/configuration/directives) flow instead of hard-coding credentials in config.
+Prefer `connectTo` for Stacktape-managed resources so permissions and connection variables stay wired automatically. Store credentials in [secrets](/configuration/secrets) via `$Secret()`.
 
 ## Logging
 
-The Nuxt SSR function has logging settings under `serverLambda`. Use [`stacktape logs`](/cli/logs) or the [Stacktape Console](/stacktape-console/console-overview) to inspect deployed resource logs, initialization failures, and runtime exceptions.
-
-Use the `serverLambda` logging settings when retention, cost, or compliance requirements require a specific log configuration. See the API reference for the available logging sub-properties.
+Configure CloudWatch logging under `serverLambda.logging` (default retention: `180` days). View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview).
 
 ## FAQ
 
 ### What does Stacktape create for a Nuxt app, and how does SSR run?
 
-Stacktape builds the Nuxt app with the Nitro `aws-lambda` preset and splits the output into server and static parts. SSR runs as a Lambda function, static assets go to an S3 bucket, and a CloudFront CDN sits in front of both origins and routes each request to the correct one. The `serverLambda` property customizes the SSR function's memory, timeout, VPC access, and logging; the underlying Lambda specifics are covered on the [Lambda function](/resources/compute/lambda-function) page.
+Stacktape builds Nuxt with the Nitro `aws-lambda` preset and deploys one Lambda function for SSR and server routes, one S3 bucket for static assets, and a CloudFront CDN in front of both.
 
 ### Where should `appDirectory` point?
 
-`appDirectory` should point to the directory containing `nuxt.config.ts`. The default is `"."`, which works for single-app repositories. In a monorepo, set it to the Nuxt workspace rather than the repository root. The basic example on this page uses `./apps/web` to show the monorepo shape.
+Point `appDirectory` (default `.`) to the directory containing `nuxt.config.ts`. In a monorepo, set it to the Nuxt workspace (such as `./apps/web`).
 
 ### Can I use a custom domain with Nuxt?
 
-Yes. Configure `customDomains` on the Nuxt resource, and make sure a Route 53 hosted zone for the domain exists in your AWS account. Run `stacktape domain add` first and wait for the certificates to be issued. Stacktape then creates the DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested, unless you provide `customCertificateArn` or set `disableDnsRecordCreation`. See [custom domains](/resources/networking/custom-domains) for the broader domain model.
+Yes. Add `customDomains`, run `stacktape domain add`, and wait for the `us-east-1` certificate to be issued. Stacktape then creates the Route 53 DNS record and attaches that certificate. If DNS is managed outside Route 53, set `disableDnsRecordCreation: true` and provide your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### Can I use Nuxt API routes (Nitro server routes)?
 
-Yes. Because Stacktape uses the Nitro `aws-lambda` preset, the build output includes Nitro server routes, and both SSR pages and server routes are served through the same server Lambda and CloudFront CDN. No configuration beyond the Nuxt resource is needed for routes Nitro supports in that preset. If you want API responses fetched fresh on every request rather than cached, disable CDN caching for those paths via `cdn.pathCachingOverrides` (see the CDN caching section above).
+Yes. Nitro server routes supported by the `aws-lambda` preset run on the SSR Lambda behind CloudFront. Use `cdn.pathCachingOverrides` with `minTTL: 0`, `defaultTTL: 0`, and `maxTTL: 0` if you want to ensure API paths are never cached even if responses carry cache headers.
 
 ### How much does hosting Nuxt on Lambda and CloudFront cost?
 
-AWS bills the underlying services separately: Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront data transfer and requests for CDN traffic. Lambda pricing is pay-per-use with a generous free tier; CloudFront charges depend on traffic volume and geographic distribution. Use [cost dashboards](/managing-costs/dashboards) after deployment to inspect real spend by stack.
+AWS bills Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront requests and data transfer. Track deployed spend in [cost dashboards](/managing-costs/dashboards).
 
 ### When should I use static hosting instead of the Nuxt resource?
 
-Use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'nuxt-static-website'` when the Nuxt site can be fully pre-rendered and does not need SSR, server routes, or Nitro server features at runtime. Static hosting is simpler and has fewer moving parts. Use the Nuxt resource when runtime server rendering is part of the product.
+Use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'nuxt-static-website'` when the site is fully prerendered and needs no SSR or Nitro server routes.
 
 ### Why can't the SSR function reach my database or Redis cache?
 
-By default the Nuxt SSR Lambda is not in your VPC, so it cannot reach VPC-protected resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis). Set `joinDefaultVpc: true` in `serverLambda` to let it connect (use `connectTo` to also grant IAM permissions and open resource-side access). Note that joining a VPC can affect the function's direct internet access — see the [Lambda function](/resources/compute/lambda-function) page for the tradeoffs.
+The SSR Lambda runs outside the VPC by default, so it cannot reach [Redis](/resources/databases/redis) or relational databases using `vpc` or `scoping-workloads-in-vpc` accessibility. Set `serverLambda.joinDefaultVpc: true` alongside `connectTo`. Joining the VPC removes direct internet access, so enable `stackConfig.nat` if your SSR code also calls external APIs.
 
 ## Request routing and security
 

@@ -56,16 +56,17 @@ events:
       startFrom: earliest
 ```
 
-This v1 contract assumes the cluster uses IAM authentication. Stacktape scopes the function role to the exact cluster,
-topic, and consumer group. You remain responsible for the existing cluster's security groups, subnets, routes, and
+This integration assumes the cluster uses IAM authentication. Stacktape scopes access to the cluster and topic.
+For consumer groups, the role covers the specified `consumerGroupId` or all groups on that cluster if you omit it.
+You remain responsible for the existing cluster's security groups, subnets, routes, and
 on-demand poller connectivity. A public subnet and internet gateway alone are not enough: the event-source poller
-needs NAT or private Lambda and STS endpoints. Secret-based SCRAM and mTLS for an existing MSK ARN are not exposed in
-this contract; use the self-managed form when those credentials are required.
+needs NAT or private Lambda and STS endpoints. Secret-based SCRAM and mTLS for an existing MSK ARN are not exposed
+here; use the self-managed form when those credentials are required.
 
-Cross-account MSK event sources require an AWS-managed VPC connection and are not supported by this v1 event.
+Cross-account MSK event sources require an AWS-managed VPC connection and are not supported.
 
 A native Stacktape cluster in a reused VPC can be used by directly connected workloads, but cannot be a Lambda Kafka
-event source in v1. Lambda and STS private-DNS endpoints are VPC-global and Stacktape will not collide with endpoints
+event source. Lambda and STS private-DNS endpoints are VPC-global and Stacktape will not collide with endpoints
 owned by another project. Use an existing `mskClusterArn` after providing its networking yourself, or use a
 Stacktape-owned VPC outside `us-east-1` for the native cluster-and-trigger path.
 

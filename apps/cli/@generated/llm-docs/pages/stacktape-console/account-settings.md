@@ -4,9 +4,9 @@ Account settings is your personal page in the Stacktape Console. Open it with **
 right. It holds your name and the ways you sign in, and it shows where you are signed in. These settings belong to you,
 not to an organization, so they apply in every organization you are a member of.
 
-Rules that an organization sets for all its members, such as requiring two-factor sign-in or single sign-on, are on
-[Members](/stacktape-console/team-and-access-control#requiring-two-factor-sign-in) and
-[Single sign-on](/stacktape-console/single-sign-on).
+Rules that an organization sets for all its members, such as requiring two-factor sign-in or single sign-on, are under
+**Organization settings** (see [Requiring two-factor sign-in](/stacktape-console/team-and-access-control#requiring-two-factor-sign-in)
+and [Single sign-on](/stacktape-console/single-sign-on)).
 
 ## If you used the Console before v4
 

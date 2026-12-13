@@ -134,10 +134,10 @@ Route handler return bodies are not sent to the client by default. Use `returnRe
 
 For a gateway named `realtime`, every route handler receives:
 
-- `STP_REALTIME_URL` — the public `wss://` client URL
-- `STP_REALTIME_MANAGEMENT_ENDPOINT` — the HTTPS endpoint for `ApiGatewayManagementApiClient`
-- `STP_REALTIME_API_ID` — the API ID
-- `STP_REALTIME_CANONICAL_DOMAIN` — the AWS DNS target
+- `STP_REALTIME_URL`: the public `wss://` client URL
+- `STP_REALTIME_MANAGEMENT_ENDPOINT`: the HTTPS endpoint for `ApiGatewayManagementApiClient`
+- `STP_REALTIME_API_ID`: the API ID
+- `STP_REALTIME_CANONICAL_DOMAIN`: the AWS DNS target
 
 The handler also gets connection-management permission scoped to this gateway and Stacktape's managed stage.
 
@@ -241,7 +241,7 @@ const realtime = new WebSocketApiGateway({
 });
 ```
 
-Stacktape provisions the regional custom-domain mapping, certificate, and Route53 alias by default. Use `disableDnsRecordCreation` or `customCertificateArn` for externally managed DNS or certificates, as described in [Custom domains](/resources/networking/custom-domains).
+Stacktape creates the regional custom-domain mapping and Route 53 alias record by default, using the regional ACM certificate requested with [`stacktape domain add`](/cli/domain-add). For DNS managed outside Route 53, set both `disableDnsRecordCreation: true` and `customCertificateArn` in the gateway's region, as described in [Custom domains](/resources/networking/custom-domains).
 
 AWS does not allow one API Gateway custom domain to mix WebSocket mappings with HTTP or REST API mappings. Stacktape rejects duplicate domain attachment in the config before deployment.
 

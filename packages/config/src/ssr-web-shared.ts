@@ -351,44 +351,7 @@ export interface SsrWebDevConfig {
    */
   command?: string;
   /**
-   * #### Working directory for the dev command, relative to project root.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   webApp:
-   *     type: nuxt-web
-   *     properties:
-   *       appDirectory: packages/web
-   *       dev:
-   *         command: npm run dev
-   *         # stp-focus
-   *         workingDirectory: packages/web
-   *         # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { NuxtWeb, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const webApp = new NuxtWeb({
-   *     appDirectory: 'packages/web',
-   *     dev: {
-   *       command: 'npm run dev',
-   *       // stp-focus
-   *       workingDirectory: 'packages/web'
-   *       // stp-end-focus
-   *     }
-   *   });
-   *
-   *   return { resources: { webApp } };
-   * });
-   * ```
+   * #### Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`.
    */
   workingDirectory?: string;
 }

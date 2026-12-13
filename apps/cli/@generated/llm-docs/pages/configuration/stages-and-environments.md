@@ -1,33 +1,24 @@
 # Stages and Environments
 
-A Stacktape stage is a named deployment of your project — such as `dev`, `staging`, or `production`. Each stage creates
-its own CloudFormation stack. One codebase, multiple stages: develop against
-cheap resources, test against a staging replica, and deploy production with full redundancy — all from the same
-configuration file.
+A Stacktape stage is a named deployment of your project, such as `dev`, `staging`, or `production`. Each stage maps to its own AWS CloudFormation stack, so you can deploy cheap dev resources, a staging environment, and a redundant production stack from one `stacktape.ts` file.
 
 ## Why stages exist
 
-Most teams need at least two separate copies of their infrastructure: one for development and one for production.
-Without stages, you'd maintain parallel config files, duplicate resources manually, or rely on brittle naming
-conventions. Stages solve this by making the environment a first-class parameter of your configuration. You write one
-`stacktape.ts`, branch on the `stage` value where sizing, secrets, or features differ, and let Stacktape create fully
-independent stacks per stage.
+Without stages, running separate environments means maintaining parallel config files or error-prone resource naming. Stages pass the environment name into your configuration: you write one `stacktape.ts`, branch on `stage` where sizing, secrets, or domains differ, and Stacktape provisions an independent stack per stage.
 
-Because every stage produces its own CloudFormation stack with its own resources, a development deploy does not touch
-production databases, functions, or storage — each stage's resources are independently provisioned. Stages can fit CI/CD workflows; for example, a team might deploy `main` to `production` and feature branches to short-lived stages.
+Because each stage has its own CloudFormation stack and resources, a dev deploy updates the dev stack. If you explicitly share a database, both stages can change its data. Stages also map naturally to CI/CD branches (for example, `main` to `production` and pull requests to temporary preview stages).
 
 ## How stages work
 
 ### Stack naming
 
-Stacktape derives the CloudFormation stack name from your project name and stage:
+Stacktape names each CloudFormation stack `{projectName}-{stage}`:
 
 ```
 {projectName}-{stage}
 ```
 
-A project named `my-api` deployed to stage `dev` creates a stack called `my-api-dev`. The same project deployed to
-`production` creates `my-api-production`. Each stage creates a separate CloudFormation stack with separately provisioned resources — databases, Lambda functions, queues, and storage are all independent between stages.
+A project named `my-api` deployed to `dev` creates the stack `my-api-dev`; deploying to `production` creates `my-api-production`. Each stack provisions its own databases, functions, queues, and storage.
 
 ### Stage name constraints
 
@@ -55,8 +46,7 @@ Deploy production:
 stacktape deploy --stage production --region eu-west-1
 ```
 
-Each command creates (or updates) a completely separate CloudFormation stack with its own resources. Deleting a stage
-removes only that stage's resources — other stages are unaffected.
+Each command creates or updates its own CloudFormation stack. Deleting a stage removes only that stage's resources and leaves other stages untouched.
 
 ## Production and non-production stages
 
@@ -75,7 +65,7 @@ export default defineConfig(({ stage }) => ({
 
 ## Stage-aware configuration
 
-The `defineConfig` callback receives a `stage` parameter. Use standard TypeScript logic — conditionals, lookup objects, helper functions — to vary your config per stage.
+The `defineConfig` callback receives `stage`, so you can branch with ordinary TypeScript conditionals, lookup objects, or helper functions.
 
 
 Example (TypeScript):
@@ -122,28 +112,21 @@ export default defineConfig(({ stage }) => {
 ```
 
 
-In this example, the production stage gets a larger database instance with multi-AZ redundancy, more Lambda memory, and
-tighter log levels — while development stages use minimal resources to keep costs low. The `$Secret` directive
-can reference a different secret name per stage, such as `db-password-dev` and `db-password-production`, when you
-create separate secrets for those stages. See [Secrets](/configuration/secrets) for how to create and manage secrets.
+Here, `production` gets a larger multi-AZ database, more Lambda memory, and `LOG_LEVEL` set to `warn`, while other stages stay on smaller, cheaper defaults. `$Secret('db-password-' + stage)` points each stage at its own secret (such as `db-password-dev` and `db-password-production`). See [Secrets](/configuration/secrets) for creating and managing secrets.
 
 ### Config callback parameters
 
-The `defineConfig` callback receives an object whose `stage` property is the stage name passed via `--stage`. See the [configuration files](/configuration/configuration-files) page for the full `defineConfig` API and any other properties exposed on the callback object.
+The `defineConfig` callback receives `stage`, `region`, `projectName` (when declared or passed via `--project`/defaults), `command`, `awsProfile`, `cliArgs`, and `user` (when the command authenticates with the Stacktape Console). See [configuration files](/configuration/configuration-files) for the full `defineConfig` API.
 
 ### Using $Stage() in directives
 
-When composing directive strings that need the stage value at deploy time (rather than at config-evaluation time), use
-the [`$Stage()` directive](/configuration/directives). This is mainly useful in YAML configs or when building
-CloudFormation-level expressions. In TypeScript configs, you can typically use the `stage` parameter directly since it's
-already available as a JavaScript variable.
+In YAML configs or directive strings that resolve during config parsing, use the [`$Stage()` directive](/configuration/directives). In TypeScript configs, use the `stage` callback parameter directly.
 
 ## Common patterns
 
 ### Multi-tier environments
 
-Most production teams use three tiers: `dev` for daily work, `staging` for pre-release validation, and `production` for
-live traffic. Use a lookup object to map each stage to its resource configuration.
+A common setup uses three tiers: `dev`, `staging`, and `production`. Put the per-tier sizing in a lookup object and fall back to `dev`:
 
 
 Example (TypeScript):
@@ -212,18 +195,15 @@ Delete the stage after the branch merges:
 stacktape delete --stage feat-42 --region eu-west-1
 ```
 
-Feature branch stages are disposable by design. Each one gets its own database, its own API endpoint, and its own
-resources. Keep stage names short — abbreviate branch names if needed.
+Feature branch stages are disposable: each gets its own database, API endpoint, and storage. Abbreviate long branch names so generated AWS resource names stay readable.
 
 ### Preview environments for pull requests
 
-Stages are a good fit for per-PR preview environments. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) and [Stacks per git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for setup details.
+Stages work well for per-PR preview environments. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) and [Stacks per git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for setup.
 
 ## Conditional resources
 
-Since `defineConfig` is plain TypeScript, you can conditionally include or exclude resources per stage. This is useful
-for skipping expensive resources in ephemeral stages, or adding production-only safeguards like a
-[web application firewall](/resources/security/web-application-firewall).
+Because `defineConfig` is plain TypeScript, you can add or omit resources per stage, such as skipping a database in ephemeral preview stages or adding a [web application firewall](/resources/security/web-application-firewall) only in production.
 
 
 Example (TypeScript):
@@ -272,19 +252,13 @@ instead), and only production gets a WAF. This pattern keeps preview stages fast
 
 ## Stage-specific secrets
 
-Store separate Stacktape secrets for each stage. Use
-[`stacktape secret set`](/cli/secret-set) to create them, and the
-[`$Secret` directive](/configuration/directives) to reference them in config.
-
-Create separate secrets for each stage — for example, `db-password-dev` and `db-password-production` — using [`stacktape secret set`](/cli/secret-set):
+Create a separate secret per stage (such as `db-password-dev` and `db-password-production`) with [`stacktape secret set`](/cli/secret-set), then reference it with [`$Secret`](/configuration/directives):
 
 ```bash
 stacktape secret set --region eu-west-1
 ```
 
-Run the command once per secret. See the [CLI reference](/cli/secret-set) for available options.
-
-Then reference the stage-specific secret in your config using the `stage` parameter:
+Run the command once per secret (see the [`secret set` CLI reference](/cli/secret-set) for flags), then interpolate `stage` in your config:
 
 
 Example (TypeScript):
@@ -345,8 +319,8 @@ Custom domains are managed separately. See [custom domains](/resources/networkin
 
 ## Sharing resources across stages
 
-Sometimes you want to share certain resources (like a database) across stages. Use a separate "shared infrastructure"
-project deployed as its own stack, then reference its outputs from other projects.
+To share a database between projects, deploy it in its own project and export its hostname.
+The example below uses one shared database per stage. To share it across stages too, reference the same source stack name from each stage.
 
 
 ## Project Structure
@@ -360,14 +334,14 @@ project deployed as its own stack, then reference its outputs from other project
     - `stacktape.ts`: References shared-infra outputs
 
 
-The shared infrastructure project deploys resources that other projects reference:
+Deploy the `shared-infra` project first. Export only the hostname so the database password stays out of CloudFormation outputs.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
-export default defineConfig(({ stage }) => {
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $ResourceParam, $Secret } from 'stacktape';
+export default defineConfig({ projectName: 'shared-infra' }, ({ stage }) => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
@@ -378,12 +352,17 @@ export default defineConfig(({ stage }) => {
     }
   });
 
-  return { resources: { database } };
+  return {
+    resources: { database },
+    stackConfig: {
+      outputs: [{ name: 'DatabaseHost', value: $ResourceParam('database', 'host'), export: true }]
+    }
+  };
 });
 ```
 
 
-A consuming project references the shared stack's outputs using the `$CfStackOutput` directive, which resolves at CloudFormation deploy time. A `$StackOutput` directive is also available for resolving values locally at config-evaluation time. The referenced stack must already be deployed. Manage shared infrastructure carefully — consuming stacks depend on its outputs. See [directives](/configuration/directives) for details on cross-stack references.
+A consuming project reads exported values from the shared stack using `$CfStackOutput` (CloudFormation `ImportValue`) or `$StackOutput` (CLI-time lookup). The shared stack must already be deployed and export the output via `stackConfig.outputs` with `export: true`. See [directives](/configuration/directives) for cross-stack reference rules.
 
 
 Example (TypeScript):
@@ -401,7 +380,7 @@ export default defineConfig(({ stage }) => {
       entryfilePath: './src/handler.ts'
     }),
     environment: {
-      DATABASE_URL: $CfStackOutput('shared-infra-' + stage, 'DatabaseConnectionString')
+      DATABASE_HOST: $CfStackOutput('shared-infra-' + stage, 'DatabaseHost')
     }
   });
 
@@ -410,7 +389,7 @@ export default defineConfig(({ stage }) => {
 ```
 
 
-This keeps a single database instance serving multiple services within the same stage, reducing cost in development while keeping each stage’s database separate. See [directives](/configuration/directives) for more about cross-stack references.
+This gives the function a hostname. Supply credentials separately with [`$Secret`](/configuration/secrets) and configure [network access](/configuration/connecting-resources) to the database. Importing an output doesn't open security group rules.
 
 ## Setting defaults
 
@@ -453,55 +432,45 @@ stacktape delete --stage feat-42 --region eu-west-1
 Deletion removes the stage's CloudFormation stack. Other stages remain completely unaffected.
 
 
-> **Warning:** You cannot run `stacktape deploy` on a stage that is currently running in [dev mode](/local-development/dev-mode-overview).
-  Stop dev mode first with [`stacktape dev stop`](/cli/dev-stop), then deploy.
+> **Warning:** `stacktape deploy` refuses to deploy over a stack created by [`stacktape dev`](/local-development/dev-mode-overview), even after the dev session stops. Use a separate stage name for deployed stacks, or delete the dev stack first with [`stacktape delete`](/cli/delete).
 
 
 ## Best practices
 
-**Use consistent stage names.** Pick a naming convention — `dev`, `staging`, `production` — and stick to it across all
-projects. Consistent names simplify CI/CD pipelines and make `$Secret('db-password-' + stage)` patterns predictable.
+**Use consistent stage names.** Standardizing on `dev`, `staging`, and `production` across projects keeps CI/CD rules and stage-scoped secret names (`db-password-${stage}`) predictable.
 
-**Keep dev stages minimal.** Use the smallest instance sizes and lowest scaling in development. The multi-tier lookup
-pattern shown above makes this automatic and keeps development costs low without manual intervention.
+**Keep dev stages small.** Use the smallest instance sizes and minimum scaling in development; a tier lookup object with a `dev` fallback keeps ad-hoc and branch stages cheap automatically.
 
-**Make staging mirror production.** The whole point of a staging stage is to catch issues before production. Use the
-same instance types, same scaling ranges, and same configuration — just with test data and lower traffic.
+**Keep staging close to production.** Use the same engine versions and topology in `staging` so config and migration issues show up before production.
 
-**Separate secrets per stage.** Never reuse production credentials in development. Stage-interpolated secret names
-(`db-password-dev`, `db-password-production`) enforce this by convention.
+**Separate secrets per stage.** Never reuse production credentials in development or preview stages.
 
-**Delete ephemeral stages promptly.** Feature branch and PR preview stages accumulate if not cleaned up. See
-[GitOps with Console](/ci-cd-and-gitops/gitops-with-console) and [Stacks per git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for setting up preview-stage workflows, or manually run
-[`stacktape delete`](/cli/delete).
+**Delete temporary stages.** Feature-branch and PR stages keep billing until deleted. Automate teardown on PR close (see [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) and [Stacks per git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)) or run [`stacktape delete`](/cli/delete).
 
-**Add safeguards in production.** Enable multi-AZ for databases, add a
-[web application firewall](/resources/security/web-application-firewall), configure
-[alarms](/observability/alarms), and set [budgets](/managing-costs/budgets). Use conditional resource inclusion
-to add these only in production.
+**Turn on production safeguards.** Enable multi-AZ for databases, `deletionProtection: true`, `deploymentConfig.terminationProtection: true`, [WAF](/resources/security/web-application-firewall), [alarms](/observability/alarms), and [budgets](/managing-costs/budgets) on production stages.
 
 ## FAQ
 
 ### How do I access the stage name in my config?
 
-The `defineConfig` callback receives an object with a `stage` property. Use standard TypeScript logic to branch on the stage value — ternary operators, lookup objects, or if statements all work. In directive strings that need the stage at CloudFormation deploy time, use the [`$Stage()` directive](/configuration/directives).
+Destructure `stage` from the `defineConfig(({ stage }) => ...)` callback and use normal TypeScript conditionals or lookup tables. In YAML configs or directive strings, use [`$Stage()`](/configuration/directives).
 
 ### Can I include resources only in certain stages?
 
-Yes. Since `defineConfig` returns a plain JavaScript object, you can conditionally add keys to the `resources` object using `if` statements or any other control flow. Resources not included in the returned object are simply not created for that stage. This is commonly used to skip databases in preview stages or add WAFs only in production.
+Yes. The `defineConfig` callback returns a plain object, so you can conditionally add keys to `resources` (for example, omitting a database on `pr-*` stages or adding a WAF only on `production`). Omitted resources are not created for that stage.
 
 ### Are stages fully isolated from each other?
 
-Each stage creates its own CloudFormation stack with its own AWS resources — separate databases, separate Lambda functions, separate S3 buckets, and so on. Stacktape provisions each stage's resources independently and does not share data between stages unless you explicitly configure it (e.g., by referencing another stack's outputs via the [`$StackOutput` directive](/configuration/directives)). New non-production stages that need a VPC and support shared networking use the same VPC in each AWS account and region by default. AWS credentials with account-wide access can reach every stage in that account. Use a separate AWS account to isolate production access.
+Each stage creates its own CloudFormation stack with separate databases, functions, and buckets, and shares no data unless you wire it explicitly (for example via `$StackOutput` or `$CfStackOutput`). New non-production stages that need a VPC and support shared networking share one VPC per AWS account and region by default. Because IAM credentials with account-wide permissions can reach every stage in an AWS account, use a separate AWS account when you need hard isolation for production.
 
 ### What happens when I deploy to an existing stage?
 
-Deploying to an existing stage updates that stage's CloudFormation stack rather than creating a new one. CloudFormation computes the diff between the current and desired state and applies only the changes needed. Deleting a stage removes only that stage's stack — other stages are unaffected.
+Deploying to an existing stage updates its CloudFormation stack in place: CloudFormation diffs the template and applies only what changed (or Stacktape updates changed code directly on a fast deploy). Deleting a stage removes only that stack and leaves other stages untouched.
 
 ### Can different stages use different AWS regions?
 
-Yes. The region is a separate parameter from the stage, so you can deploy `dev` to `eu-west-1` and `production` to `us-east-1`. The stack name is derived from `{projectName}-{stage}`, and region-scoped resources (like secrets and ACM certificates) must exist in the target region. Create stage-appropriate secrets in each region you deploy to.
+Yes. Region is independent of stage, so you can deploy `dev` to `eu-west-1` and `production` to `us-east-1`. Create each stage's Secrets Manager secrets in its target region.
 
 ### How do I keep development costs low across stages?
 
-Vary resource sizing by stage. Branch on the `stage` parameter to give dev and preview stages the smallest instance sizes and lowest scaling, while production gets larger instances and multi-AZ — the multi-tier lookup pattern shown above makes this automatic. You can also conditionally skip expensive resources (like a database) in ephemeral `pr-*` stages, or have several services in the same stage share one database via the [`$CfStackOutput` directive](/configuration/directives).
+Size instances and scaling down for non-production stages using a tier lookup, skip unneeded resources in `pr-*` stages, share a single dev database across services, or configure [sleeping stages](/managing-costs/sleeping-stages) so idle dev and preview stages scale down automatically.

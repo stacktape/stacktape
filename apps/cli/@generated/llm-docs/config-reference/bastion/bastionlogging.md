@@ -18,7 +18,7 @@ created, so use this for new resources or stages. */
   logClass?: "infrequent-access" | "standard";
   /** Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint). */
   logForwarding?: BastionLoggingLogForwarding;
-  /** Days to keep logs in CloudWatch before automatic deletion. */
+  /** Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default. */
   retentionDays?: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90;
 };
 
@@ -176,7 +176,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `number: 1 | 120 | 14 | 150 | 180 | 1827 | 3 | 30 | 365 | 3653 | 400 | 5 | 545 | 60 | 7 | 731 | 90`
 
-Days to keep logs in CloudWatch before automatic deletion.
+Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default.
 
 ### Example 1 (yaml)
 

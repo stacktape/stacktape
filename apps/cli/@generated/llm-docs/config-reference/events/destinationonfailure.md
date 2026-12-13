@@ -4,7 +4,7 @@
 
 ```typescript
 type DestinationOnFailure = {
-  /** The ARN of the SNS topic or SQS queue for failed batches. */
+  /** The ARN of the SNS topic or SQS queue that receives failure metadata. */
   arn: string;
   /** The type of the destination. */
   type: "sns" | "sqs";
@@ -16,7 +16,7 @@ type DestinationOnFailure = {
 - Required: yes
 - Type: `string`
 
-The ARN of the SNS topic or SQS queue for failed batches.
+The ARN of the SNS topic or SQS queue that receives failure metadata.
 
 ## Property: `type`
 

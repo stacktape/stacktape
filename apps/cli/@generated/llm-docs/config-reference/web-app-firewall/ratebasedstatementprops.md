@@ -8,14 +8,14 @@ Resource type: `web-app-firewall`
 import type { ForwardedIPConfig } from 'stacktape';
 
 type RateBasedStatementProps = {
-  /** Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`. */
+  /** Request limit per IP over five minutes, from 10 to 2,000,000,000. */
   limit: number;
   name: string;
   /** Evaluation order. Lower = evaluated first. Must be unique across all rules. */
   priority: number;
-  /** What to do when the rate limit is exceeded. */
+  /** Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules. */
   action?: "Allow" | "Block" | "Captcha" | "Challenge" | "Count";
-  /** `IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy). */
+  /** Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header. */
   aggregateBasedOn?: "FORWARDED_IP" | "IP";
   /** Disable CloudWatch metrics for this rule. */
   disableMetrics?: boolean;
@@ -31,7 +31,7 @@ type RateBasedStatementProps = {
 - Required: yes
 - Type: `number`
 
-Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`.
+Request limit per IP over five minutes, from 10 to 2,000,000,000.
 
 ### Example 1 (yaml)
 
@@ -194,7 +194,7 @@ export default defineConfig(() => {
 - Type: `string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`
 - Default: `Block`
 
-What to do when the rate limit is exceeded.
+Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules.
 
 `Block`: Return 403 (most common for rate limiting).
 `Count`: Log only, don't block (useful for testing thresholds).
@@ -272,7 +272,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string: "FORWARDED_IP" | "IP"`
 
-`IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy).
+Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header.
 
 ### Example 1 (yaml)
 

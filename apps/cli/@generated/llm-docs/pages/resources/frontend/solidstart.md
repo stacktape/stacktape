@@ -1,23 +1,22 @@
 # SolidStart
 
-A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the app's directory, and Stacktape handles the build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
+`solidstart-web` builds a SolidStart app with the Nitro `aws-lambda` preset and deploys it with AWS Lambda for SSR, S3 for static assets, and a CloudFront CDN.
 
 ## When to use
 
-- **Server-rendered apps** — dashboards, portals, and content sites that need dynamic pages instead of only static files
-- **SolidStart monorepos** — set `appDirectory` to the SolidStart workspace, rather than the repository root
-- **SSR without manual wiring** — SolidStart apps that need SSR can use the dedicated SolidStart resource instead of manually wiring a Lambda function, S3 bucket, and CloudFront CDN
+- **Server-rendered SolidStart apps**: dashboards, portals, and apps that render pages or run server functions on AWS Lambda.
+- **Monorepos**: point `appDirectory` at the SolidStart workspace instead of the repository root.
 
 ## When NOT to use
 
-- **Pure static websites** — use [static hosting](/resources/frontend/static-hosting) when your Solid app is exported as static files and does not need SSR.
-- **Containerized custom servers** — use a [web-service](/resources/compute/web-service) when you want to run a custom Node server or another HTTP process in a container.
-- **General backend APIs** — use a [Lambda function](/resources/compute/lambda-function) or [web-service](/resources/compute/web-service) for standalone APIs that are not part of a SolidStart app.
-- **Other meta-frameworks** — Stacktape has dedicated resources for [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [TanStack Start](/resources/frontend/tanstack-start), and [Remix](/resources/frontend/remix). Choose the dedicated resource for the framework your team uses.
+- **Static-only sites**: use [static hosting](/resources/frontend/static-hosting) when your Solid app exports static files and doesn't need SSR.
+- **Custom long-lived servers**: use a [web service](/resources/compute/web-service) for a containerized Node server or WebSockets.
+- **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
+- **Other frameworks**: use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
 
 ## Basic example
 
-The smallest useful SolidStart config points Stacktape at the SolidStart app's directory. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
+`appDirectory` defaults to `.` (the Stacktape project root) and should point to the SolidStart app directory (the one with its `package.json` and Vite config). In a monorepo, set it to the workspace directory:
 
 
 Example (TypeScript):
@@ -36,13 +35,11 @@ export default defineConfig(() => {
 ```
 
 
-`appDirectory` defaults to `"."` and must point to the SolidStart app's directory. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
-
 ## Build and dev
 
-Stacktape runs `vite build` from `appDirectory` by default. SolidStart 1 apps, which have an `app.config.ts` and build with Vinxi, get `vinxi build` instead. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when the standard build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `vite build` (with `NITRO_PRESET=aws-lambda`) during deployment and `vite dev` during [`stacktape dev`](/local-development/dev-mode-overview). SolidStart 1 apps that still have an `app.config.*` file use `vinxi build` and `vinxi dev` automatically.
 
-`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vite dev` (`vinxi dev` for SolidStart 1).
+Set `buildCommand` or `dev.command` to run a custom script in `appDirectory`.
 
 
 Example (TypeScript):
@@ -64,11 +61,9 @@ export default defineConfig(() => {
 ```
 
 
-Override `dev` to customize the local dev server for [`stacktape dev`](/local-development/dev-mode-overview). `dev` configures the local dev server; `buildCommand` controls the deployment build command.
-
 ## Server Lambda
 
-A Stacktape SolidStart resource serves SSR through an AWS Lambda function. `serverLambda` customizes that function, including memory, timeout, VPC access, and logging. The SSR function inherits memory, timeout, VPC, and logging behavior from Stacktape [Lambda functions](/resources/compute/lambda-function); see that page for detailed limits.
+`serverLambda` configures the SSR function's memory, timeout, runtime, reserved concurrency, VPC access, and logging. Defaults: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
 
 
 Example (TypeScript):
@@ -90,19 +85,17 @@ export default defineConfig(() => {
 ```
 
 
-The `2048` MB memory and `25` second timeout shown above are example overrides, not SolidStart-specific defaults. Leave `serverLambda` unset until SSR latency, initialization cost, or integration behavior gives you a reason to tune it. Increase `memory` when SSR is CPU-bound or the app initializes large dependencies. `timeout` configures the maximum seconds the SSR function runs before AWS terminates the invocation. Use `serverLambda` VPC configuration when the SSR Lambda must reach VPC-protected resources such as databases or Redis; see the [Lambda function](/resources/compute/lambda-function) page for inherited VPC options.
+Raise `memory` when SSR is CPU-bound or loads large dependencies, and lower `timeout` to fail slow renders sooner. Set `serverLambda.joinDefaultVpc: true` when connecting to VPC-only resources ([Redis](/resources/databases/redis) or relational databases with `vpc` or `scoping-workloads-in-vpc` accessibility). Joining the VPC removes direct internet access, so set `stackConfig.nat` if SSR code also calls external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
-Use [`stacktape logs`](/cli/logs) or the [Stacktape Console](/stacktape-console/console-overview) to view SSR function logs. See the API reference at the bottom of this page for the full `serverLambda` property surface including logging configuration.
+View SSR logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview), and configure retention or forwarding under `serverLambda.logging`.
 
 ## Custom domains and firewall
 
-A Stacktape SolidStart resource can attach custom domains to the CloudFront CDN and associate a Web Application Firewall. `customDomains` configures DNS records and TLS certificates, while `useFirewall` references a [`web-app-firewall`](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`.
+`customDomains` attaches hostnames to the CloudFront distribution, and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`.
 
-Use `customDomains` for production and shared staging apps where users need a stable branded URL. A Route 53 hosted zone for the domain must exist in your AWS account. Stacktape creates DNS records and uses the `us-east-1` certificate that `stacktape domain add` requested; set `customCertificateArn` only when you have specific certificate requirements, and `disableDnsRecordCreation` when you manage DNS elsewhere (for example through Cloudflare).
+For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
+To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both paths.
 
 
 Example (TypeScript):
@@ -126,13 +119,11 @@ export default defineConfig(() => {
 ```
 
 
-Use a hostname such as `www.example.com` in `domainName`; do not include `https://`. See [custom domains](/resources/networking/custom-domains) for the full domain configuration model.
-
-Enable `useFirewall` when your public SolidStart app handles user input and needs protection against common web exploits like SQL injection and XSS, or when the app needs request rate limiting at the CDN edge. AWS WAF adds per-rule and per-million-request costs on top of CloudFront charges. Skip it for internal tools, prototypes, or early development stages where the added configuration is not justified. See [web application firewall](/resources/security/web-application-firewall) for configuring rules.
+Write `domainName` without `https://`. AWS WAF adds per-web-ACL, per-rule, and per-request charges on top of CloudFront, so enable `useFirewall` on public apps that need edge filtering or rate limiting and skip it on prototypes.
 
 ## Static files
 
-A Stacktape SolidStart resource uploads static assets to S3. `fileOptions` sets custom headers such as `Cache-Control` for uploaded files matching a glob pattern. Use `fileOptions` only when specific uploaded static files need custom headers; otherwise leave static-file handling to the SolidStart build output and Stacktape's default upload behavior.
+By default, Stacktape sets `Cache-Control: public,max-age=31536000,immutable` on `_build/**` and `public,max-age=0,s-maxage=31536000,must-revalidate` on other static files uploaded to S3. Use `fileOptions` to add other headers to files matching `includePattern`. Stacktape applies its `Cache-Control` rules last, so the `assets/**` rule below leaves the default revalidation policy in place.
 
 
 Example (TypeScript):
@@ -156,13 +147,11 @@ export default defineConfig(() => {
 ```
 
 
-`includePattern` is a glob that selects which uploaded files the rule applies to. Use a long `max-age` with `immutable` only for fingerprinted assets whose filenames change on each build; use shorter caching for files whose URL stays stable across deploys.
+Use `cdn.pathCachingOverrides` to change how long CloudFront caches a path. Only mark assets as immutable if their URLs change when their contents change.
 
 ## CDN
 
-A Stacktape SolidStart resource serves the app through CloudFront. The `cdn` property configures cache controls for SSR routes and specific path patterns. Leave `cdn` unset unless you need custom cache behavior for particular routes.
-
-Tune CDN caching when you have high-traffic server-rendered pages with content that changes infrequently and you want to reduce Lambda invocations by caching responses at edge locations. Caching SSR responses at the CDN edge trades freshness for latency and cost: cached responses are faster and cheaper to serve, but users may see stale content until the cache expires. See the API reference for the full `cdn` property surface.
+SSR routes default to `defaultTTL: 0` on CloudFront, and Stacktape invalidates the CDN cache after each deploy unless `cdn.disableInvalidationAfterDeploy: true`. Use `cdn` to cache infrequently changing SSR pages at the edge (reducing Lambda invocations at the cost of serving cached content until the TTL expires) or to attach security headers.
 
 
 Example (TypeScript):
@@ -195,11 +184,11 @@ export default defineConfig(() => {
 ```
 
 
-`defaultCachingOptions` overrides the default SSR caching behavior for all server-rendered routes. `pathCachingOverrides` sets caching rules for specific URL patterns — in this example, pages under `/marketing/*` are cached for 5 minutes (`defaultTTL: 300`) while all other SSR routes default to no caching (`defaultTTL: 0`). TTL values are in seconds.
+CloudFront uses `defaultTTL` when the response has no `Cache-Control` or `Expires` header. Here, `cdn.pathCachingOverrides` sets that default to 300 seconds for `/marketing/*`. For other SSR routes, `cdn.defaultCachingOptions` sets it to `0`. The maximum TTLs are 600 and 60 seconds respectively.
 
 ## Connecting resources
 
-`connectTo` gives the SolidStart SSR function access to other Stacktape resources. Stacktape grants IAM permissions, opens network access where needed, and injects connection details as environment variables following the `STP_[RESOURCE_NAME]_[PARAM]` pattern. For the full injected-variable table by resource type, see [connecting resources](/configuration/connecting-resources).
+List Stacktape resources in `connectTo` to grant IAM permissions, open security group access where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function. See [connecting resources](/configuration/connecting-resources) for the variable names per resource type.
 
 
 Example (TypeScript):
@@ -227,11 +216,11 @@ export default defineConfig(() => {
 ```
 
 
-With `connectTo: ['mainDatabase']`, Stacktape injects environment variables following the `STP_[RESOURCE_NAME]_[PARAM]` pattern. For [relational databases](/resources/databases/relational-database), documented injected parameters are `CONNECTION_STRING`, `HOST`, and `PORT`; Aurora clusters also get `READER_CONNECTION_STRING` and `READER_HOST`. In this example, that produces `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT`. When the SSR Lambda must reach VPC-protected resources such as databases or Redis, set `serverLambda.joinDefaultVpc` to `true`. Note that joining a VPC removes direct internet access from the Lambda; see the [Lambda function](/resources/compute/lambda-function) page for VPC options and tradeoffs.
+With `connectTo: ['mainDatabase']`, the SSR function receives `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT`, and the other database parameters. Because `mainDatabase` uses default `internet` accessibility in this snippet, `joinDefaultVpc` isn't needed. If you restrict the database to `vpc` or `scoping-workloads-in-vpc` (or connect to [Redis](/resources/databases/redis)), also set `serverLambda.joinDefaultVpc: true`.
 
 ## Environment variables
 
-A Stacktape SolidStart resource can set explicit `environment` variables for the SSR function. Use these for application configuration, feature flags, and values produced by directives such as `$ResourceParam()` or `$Secret()`.
+Use `environment` for explicit runtime values on the SSR function, including directives such as `$ResourceParam()` and `$Secret()`.
 
 
 Example (TypeScript):
@@ -250,33 +239,33 @@ export default defineConfig(() => {
 ```
 
 
-Prefer `connectTo` for Stacktape-managed resources because it handles both permissions and environment variable injection. Use explicit `environment` entries for values that are not resource connections — application secrets, feature flags, or third-party API keys. For sensitive values, use the [`$Secret()` directive](/configuration/directives) instead of hard-coding credentials.
+Prefer `connectTo` for Stacktape-managed resources so permissions and connection variables stay wired automatically. Store credentials in [secrets](/configuration/secrets) with `$Secret()`.
 
 ## FAQ
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the SolidStart app's directory. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vite build` is not the command you want Stacktape to run.
+Point `appDirectory` (default `.`) to the SolidStart app directory containing its `package.json` and Vite config (or `app.config.*` for SolidStart 1). In a monorepo, set it to the workspace path (such as `./apps/web`).
 
 ### Can I use a custom domain with SolidStart?
 
-Yes. Set `customDomains` on the SolidStart resource and ensure a Route 53 hosted zone for the domain exists in your AWS account. Run `stacktape domain add` first and wait for the certificates to be issued. Stacktape then creates the DNS records and uses the `us-east-1` certificate that `stacktape domain add` requested. Use a bare hostname like `www.example.com` (no `https://`). Set `customCertificateArn` to supply your own certificate, or `disableDnsRecordCreation` when you manage DNS elsewhere (for example through Cloudflare). See [custom domains](/resources/networking/custom-domains) for the broader domain model.
+Yes. Add `customDomains`, run `stacktape domain add`, and wait for the `us-east-1` certificate to be issued. Stacktape creates the Route 53 DNS record and attaches that certificate by default. If DNS lives outside Route 53, set `disableDnsRecordCreation: true` and provide your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### How do I connect to a database from SolidStart server functions?
 
-Use `connectTo` to reference the database resource. Stacktape injects connection details as environment variables following the `STP_[RESOURCE_NAME]_[PARAM]` pattern — access them in SolidStart server functions via `process.env`. For VPC-protected databases, set `serverLambda.joinDefaultVpc` to `true` so the SSR Lambda can reach the database. See [connecting resources](/configuration/connecting-resources) for the full variable table.
+Add the [database](/resources/databases/relational-database) to `connectTo`. For `mainDatabase`, read `process.env.STP_MAIN_DATABASE_CONNECTION_STRING` in server functions. Aurora also provides `STP_MAIN_DATABASE_READER_HOST` and `STP_MAIN_DATABASE_READER_CONNECTION_STRING`. If the database uses `vpc` or `scoping-workloads-in-vpc` accessibility, also set `serverLambda.joinDefaultVpc: true`. See [connecting resources](/configuration/connecting-resources).
 
 ### How much does hosting SolidStart on Lambda and CloudFront cost?
 
-AWS bills Lambda, S3, and CloudFront separately. Lambda charges per invocation and GB-second of compute; S3 charges for storage and requests; CloudFront charges for data transfer and requests. All three services include free-tier allowances — check [AWS pricing](https://aws.amazon.com/pricing/) for current free-tier limits and regional rates. Use [cost dashboards](/managing-costs/dashboards) to inspect real spend after deploying.
+AWS bills Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront requests and data transfer. Track deployed spend in [cost dashboards](/managing-costs/dashboards).
 
 ### When should I use static hosting instead of the SolidStart resource?
 
-Use [static hosting](/resources/frontend/static-hosting) when the site builds to static files and does not need SSR. Static hosting has fewer moving parts, no Lambda cold starts, and lower per-request cost since every response is served from S3 through the CDN. Use the SolidStart resource when the app needs runtime server rendering for dynamic content, authentication, or data fetching during SSR.
+Use [static hosting](/resources/frontend/static-hosting) when your site exports static files and needs no SSR or server functions. CloudFront serves the files from S3 without invoking Lambda.
 
 ### When should I use a web service instead of the SolidStart resource?
 
-Use a [web-service](/resources/compute/web-service) when you need a persistent HTTP server, long-running WebSocket connections, or a framework not modeled by the frontend resources. Web services run in containers and offer more control over the server process. The SolidStart resource is purpose-built for the standard SolidStart build output and manages SSR, static assets, and CloudFront CDN without requiring a container.
+Use a [web service](/resources/compute/web-service) when you need a persistent container server or long-lived WebSockets rather than Lambda-based SSR.
 
 ## Request routing and security
 

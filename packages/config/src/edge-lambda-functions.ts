@@ -206,7 +206,7 @@ export interface EdgeLambdaFunctionProps {
    */
   memory?: number;
   /**
-   * #### Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s.
+   * #### Timeout in seconds, up to 30 for both viewer and origin events.
    *
    * ---
    *

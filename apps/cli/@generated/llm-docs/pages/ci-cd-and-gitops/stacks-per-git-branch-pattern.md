@@ -1,34 +1,30 @@
 # Stacks per Git Branch Pattern
 
-The stacks-per-branch pattern maps git branches and pull requests to Stacktape stages so each line of development gets its own deployed infrastructure. By deriving the stage name from a branch or PR number, teams get isolated environments for production, staging, PR reviews, and feature development — with automated lifecycle management through [GitOps](/ci-cd-and-gitops/gitops-with-console) or [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) pipelines.
+The stacks-per-branch pattern maps git branches and pull requests to Stacktape stages so each line of development gets its own deployed infrastructure. Deriving `--stage` from a branch or PR number gives you isolated environments for production, staging, PR reviews, and feature work, automated through [GitOps](/ci-cd-and-gitops/gitops-with-console) or [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
 
 ## How the pattern works
 
-A Stacktape deployment is identified by a combination of project name, stage name, AWS account, and AWS region. Within the same project, AWS account, and region, the stage name (e.g. `prod`, `staging`, `pr-42`) separates one deployed stack from another. By deriving the stage name from a git branch or PR number, you get a 1:1 mapping between code branches and live infrastructure.
-
-The pattern has three common shapes:
+A Stacktape deployment is identified by project name, stage name, AWS account, and AWS region. Within the same project, account, and region, the stage name (such as `prod`, `staging`, or `pr-42`) separates one deployed stack from another.
 
 | Shape | Git event | Stage name | Lifecycle |
 |-------|-----------|-----------|-----------|
-| **Long-lived branches** | Push to `main`, `develop` | Fixed name like `prod`, `staging` | Permanent — updated on every push |
-| **PR previews** | PR opened against `main` | `pr-{number}` (e.g. `pr-42`) | Ephemeral — cleaned up when the PR closes |
-| **Feature branches** | Push to `feat/auth` | Short name like `auth` | Medium-lived — destroyed when feature merges |
+| **Long-lived branches** | Push to `main`, `develop` | Fixed name (`prod`, `staging`) | Permanent; updated on every push |
+| **PR previews** | PR opened against `main` | `pr-{number}` (e.g. `pr-42`) | Ephemeral; optional cleanup on PR close |
+| **Feature branches** | Push to `feat/auth` | Short name (`auth`) | Medium-lived; delete manually or in CI after merge |
 
-All three shapes use the same underlying mechanism: deploy with a derived `--stage` value. The differences are how you derive the name, how long the stage lives, and how cleanup happens.
+All three shapes deploy with a derived `--stage` value. They differ only in how you name the stage, how long it lives, and how it is cleaned up.
 
 ## Long-lived branch stages
 
-Long-lived branch stages are the backbone of most deployment setups. They map permanent branches to permanent stages that are updated on every push.
-
-A typical mapping:
+Long-lived stages map permanent branches to permanent environments updated on every push:
 
 | Branch | Stage | Purpose |
 |--------|-------|---------|
-| `main` | `prod` | Production — receives code after merge |
+| `main` | `prod` | Production, updated on merge |
 | `develop` | `staging` | Pre-production integration and QA |
 | `release-v2` | `release` | Release candidate testing |
 
-The stage name does not have to match the branch name. Most teams use short, meaningful names (`prod`, `staging`) rather than the literal branch name. You configure the mapping either as [Git deployments in the Stacktape Console](/ci-cd-and-gitops/gitops-with-console) or in your [custom CI/CD pipeline](/ci-cd-and-gitops/custom-ci-cd). A Git deployment watches one exact branch name. For pattern-based routing, such as every `release-*` branch, use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd), where you control the matching.
+The stage name does not need to match the branch name. Most teams pick short names (`prod`, `staging`) and configure them via [Git deployments in the Console](/ci-cd-and-gitops/gitops-with-console) or [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd). A Git deployment watches one exact branch name; for wildcard matching such as `release-*`, use custom CI/CD.
 
 ### Setting up with GitOps
 
@@ -53,28 +49,28 @@ npx stacktape deploy --stage "${GITHUB_REF_NAME}" --region eu-west-1
 This command runs on your pipeline's worker. Console-managed GitOps deployments instead run on the project's [EC2 build runner](/ci-cd-and-gitops/build-runners).
 
 
-> **Warning:** When using the branch name directly as the stage name, sanitize it first. Branch names can be long and include separators such as `/`. Use a short normalized identifier, because stage names are passed into deployment operations and may appear in generated AWS names.
+> **Warning:** Sanitize branch names before passing them as `--stage`. Stage names must use lowercase letters, numbers, and dashes only, with at least 2 characters, and `{projectName}-{stage}` can be at most 128 characters. Convert uppercase letters to lowercase and replace slashes and underscores with dashes.
 
 
 ## PR preview environments
 
-PR previews give every pull request a dedicated stage. Reviewers test changes against real AWS resources before merging — no shared staging environment, no risk of one PR overwriting another's state.
+PR previews give every pull request its own deployed stage so reviewers can test changes against real AWS resources without colliding on a shared staging environment.
 
 ### How PR previews work with GitOps
 
-Create a Git deployment with the **Pull request opened** trigger and choose the branch that pull requests merge into, such as `main`. This works the same way on GitHub, GitLab (merge requests) and Bitbucket:
+Create a Git deployment with the **Pull request opened** trigger and choose the target branch, such as `main`. This works the same way on GitHub, GitLab (merge requests), and Bitbucket:
 
-1. **Pull request opened** — Stacktape deploys the stage `pr-<number>`, for example `pr-42`, and comments on the pull request. The comment is updated with the result.
-2. **New commits pushed to the pull request** — Stacktape redeploys `pr-<number>` with the latest commit.
-3. **Pull request merged or closed** — if the Git deployment has **Delete the preview when the pull request closes** turned on, Stacktape starts deleting the preview stack and comments on the pull request. Otherwise the stage keeps running.
+1. **Pull request opened:** Stacktape deploys `pr-<number>` (for example `pr-42`) and posts a comment on the pull request. It updates that comment with the result.
+2. **New commits pushed:** Stacktape redeploys `pr-<number>` with the latest commit.
+3. **Pull request merged or closed:** if **Delete the preview when the pull request closes** is turned on, Stacktape starts deleting the preview stack and comments on the pull request. Otherwise the stage keeps running.
 
-Pull requests from forks never get a preview, so code from outside the repository does not run with your project's credentials.
+Pull requests from forks never get a preview, so code from outside the repository does not run with your project's credentials. GitHub pull requests that Stacktape opens from `stacktape/fix-` branches also skip previews.
 
 ### How PR previews work with custom CI/CD
 
-In custom pipelines, you control the naming and lifecycle explicitly. Most CI systems expose the PR number as an environment variable.
+In custom pipelines, derive the stage name from your CI system's pull request number variable.
 
-Deploy on PR open (GitHub Actions — see [`deploy` CLI reference](/cli/deploy)):
+Deploy on PR open (GitHub Actions, see [`deploy`](/cli/deploy)):
 
 ```bash
 npx stacktape deploy --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1
@@ -86,7 +82,7 @@ Deploy on merge request open (GitLab CI):
 npx stacktape deploy --stage "pr-${CI_MERGE_REQUEST_IID}" --region eu-west-1
 ```
 
-Delete on PR close (GitHub Actions — add as a separate job triggered on PR close; see [`delete` CLI reference](/cli/delete)):
+Delete on PR close (GitHub Actions, in a job triggered on PR close; see [`delete`](/cli/delete)):
 
 ```bash
 npx stacktape delete --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1 --yes
@@ -172,11 +168,11 @@ Feature branches are most useful when:
 - Multiple team members collaborate on the feature and need a shared environment
 - The feature requires integration testing against third-party services that need real endpoints
 
-For short-lived features (a day or two), PR previews are simpler because cleanup is automated.
+For short-lived features (a day or two), PR previews are simpler when you enable [automatic cleanup](#auto-delete-on-pr-close).
 
 ## Stage naming best practices
 
-Keep generated stage names short and stable, especially for PR previews. Stacktape passes the stage name into deployment operations. Stage names commonly become part of deployed-resource identification and can interact with AWS naming limits, so long or complex stage names increase the risk of hitting those limits.
+Stage names use lowercase letters, numbers, and dashes only (`[a-z0-9-]+`), with at least 2 characters. Combined with the project name they form the CloudFormation stack name (`{projectName}-{stage}`, up to 128 characters). When a generated AWS resource name would exceed its AWS limit, Stacktape shortens it with a hash, so short stage names keep names readable in the AWS console.
 
 ### Recommended naming patterns
 
@@ -188,31 +184,29 @@ Keep generated stage names short and stable, especially for PR previews. Stackta
 | Feature branches | Short feature name | `auth`, `payments` |
 | Developer personal | Developer initials or short name | `mc`, `dev-mc` |
 
-
-> **Warning:** Avoid using the full branch name as the stage name. Branch names can be long and include separators such as `/` that may cause issues in generated AWS resource names. Extract a short identifier instead.
-
+Avoid using a raw branch name as `--stage`: strip prefixes like `feat/`, convert to lowercase, and replace `/` or `_` with `-`.
 
 ## Cost management
 
-Deploying to a stage runs a Stacktape deploy operation for the selected project, stage, AWS account, and AWS region. Resources defined in your configuration can incur AWS costs for each deployed stage. PR previews and feature branches incur real AWS costs proportional to the resources they contain.
+Each deployed stage can incur AWS charges for the resources in its config.
 
 ### Strategies to control costs
 
 **Right-size preview resources.** Use [stage-specific configuration](/configuration/stages-and-environments) to give preview stages smaller database instances, lower container counts, or fewer replicas than production.
 
-**Let previews sleep and run on Spot.** Mark preview deploys as previews (Git deployments in the Console do it) so they [sleep when nobody uses them and run on Spot](#sleep-and-spot-for-previews).
+**Let previews sleep and run on Spot.** Mark preview deploys as previews (Console Git deployments do this automatically) to apply [sleep and Spot defaults where supported](#sleep-and-spot-for-previews).
 
-**Auto-delete PR previews.** Turn on **Delete the preview when the pull request closes** in the preview Git deployment, or add a deletion step in your custom CI pipeline. Stale previews running unused databases or containers are the most common source of unexpected bills.
+**Auto-delete PR previews.** Turn on **Delete the preview when the pull request closes** in the preview Git deployment, or add a deletion step in your custom CI pipeline.
 
-**Use serverless resources in previews.** [Lambda functions](/resources/compute/lambda-function) and [DynamoDB tables](/resources/databases/dynamodb) have pay-per-use pricing with generous free tiers. A preview stage with only serverless resources costs nearly nothing when idle. [Container workloads](/resources/compute/web-service) and [relational databases](/resources/databases/relational-database) incur costs whether traffic is flowing or not.
+**Use serverless resources in previews.** [Lambda functions](/resources/compute/lambda-function) and on-demand [DynamoDB tables](/resources/databases/dynamodb) charge for requests. Running [containers](/resources/compute/web-service) and [database instances](/resources/databases/relational-database) can cost money even without traffic. [Database storage and load balancers keep billing while a stage sleeps](/managing-costs/sleeping-stages#what-keeps-billing).
 
-**Set budget alerts.** Configure [budgets](/managing-costs/budgets) to notify your team when spend exceeds a threshold. This catches runaway costs from forgotten stages.
+**Set budget alerts.** Configure [budgets](/managing-costs/budgets) to notify your team when spend exceeds a threshold.
 
-**Audit regularly.** Use [`stacktape stack list`](/cli/info-stacks) to list all deployed stages and identify stale ones that should be deleted.
+**Audit regularly.** Run [`stacktape stack list`](/cli/info-stacks) to find stale stages that can be deleted.
 
 ## Cleanup strategies
 
-Stale stages are the primary risk of the stacks-per-branch pattern. A forgotten feature branch stage running a database instance costs money every hour.
+A forgotten feature stage with a running database can keep costing money every hour.
 
 | Strategy | How | Best for |
 |----------|-----|----------|
@@ -221,13 +215,11 @@ Stale stages are the primary risk of the stacks-per-branch pattern. A forgotten 
 | **Manual cleanup** | Run `stacktape delete --stage {name}` | Feature branches, one-off stages |
 | **Periodic audit** | Schedule a script that lists stacks and deletes those older than N days | Teams with many developers |
 
-
-> **Warning:** Deleting a stage starts a Stacktape delete operation for that project, stage, AWS account, and AWS region. Confirm the stage is no longer needed before deleting it.
-
+Back up any data you need before deleting a stage. Deletion can remove its databases and buckets along with the stack.
 
 ## Combining patterns
 
-Most teams combine two or three of these patterns. A common setup:
+You can combine long-lived stages with PR previews:
 
 | Pattern | Trigger | Stage | Lifecycle |
 |---------|---------|-------|-----------|
@@ -235,49 +227,44 @@ Most teams combine two or three of these patterns. A common setup:
 | Staging | Push to `develop` | `staging` | Permanent |
 | PR previews | PR opened against `main` | `pr-{number}` | Cleaned up on PR close |
 
-This gives you:
-- Continuous deployment to staging on every push to `develop`
-- Production deployment on merge to `main`
-- Isolated preview environments for every PR targeting `main`, cleaned up on PR close
-
-Git deployments in the Console support **Push to branch** and **Pull request opened** triggers for GitHub, GitLab and Bitbucket repositories, so you can set up production, staging and PR previews there without writing pipeline files. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for the full setup walkthrough.
+Git deployments in the Console support **Push to branch** and **Pull request opened** triggers for GitHub, GitLab, and Bitbucket, so you can configure this entire setup without pipeline files. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for the walkthrough.
 
 ## When to use this pattern
 
-The stacks-per-branch pattern is the right default for most teams using Stacktape. It works particularly well when:
+Stacks-per-branch fits best when:
 
-- Multiple developers work in parallel and need isolation from each other
-- Code reviewers want to see changes running in a real environment
+- Multiple developers work in parallel and need isolated environments
+- Reviewers want to test changes against real AWS resources before merge
 - You want a clear promotion path (feature branch → staging → production)
-- Your stack includes stateful resources (databases) where shared environments cause conflicts
+- Your stack includes databases or queues where shared environments cause conflicts
 
 ## When NOT to use this pattern
 
-Skip stacks-per-branch (or use it minimally) when:
+Skip stacks-per-branch (or limit it to long-lived stages) when:
 
-- **Your stack is expensive to provision.** A stage with large RDS instances, multiple container services, or GPU-backed batch jobs costs significant money per hour. Limit previews to serverless-only subsets or share a single staging environment instead.
-- **Provisioning time is too long.** Complex stacks with many resources can take long enough to deploy that reviewers may prefer a shared staging environment with feature flags instead.
-- **Data isolation isn't needed.** If your service is stateless and doesn't depend on databases, testing against a shared staging environment is simpler and cheaper.
-- **You have very few developers.** A solo developer or pair rarely needs per-branch isolation — `prod` and `staging` (or `prod` plus [dev mode](/local-development/dev-mode-overview)) is often sufficient.
+- **Your stack is expensive to provision.** Large RDS instances, many always-on container services, or GPU batch jobs add up per stage. Share a staging environment or use smaller stage-specific sizing instead.
+- **Provisioning takes too long.** Very large stacks may deploy slowly enough that a shared staging stage with feature flags is faster for reviews.
+- **Data isolation isn't needed.** Stateless services without per-environment databases rarely need a separate stack per PR.
+- **You have one or two developers.** `prod` and `staging` (or `prod` plus [dev mode](/local-development/dev-mode-overview)) are usually enough.
 
 ## FAQ
 
 ### How does a PR preview environment differ from staging?
 
-A PR preview is an ephemeral stage created for a single pull request, deployed under a unique stage name like `pr-42`. Staging is a long-lived shared environment updated on every push to a specific branch. PR previews eliminate the "who broke staging" problem and let multiple PRs be tested simultaneously without interference. Most teams use both — staging for integration testing and PR previews for isolated code review.
+A PR preview is a temporary stage for one pull request (`pr-42`). You can [delete it automatically on close](#auto-delete-on-pr-close). Staging is a long-lived shared stage updated on every push to a branch like `develop`.
 
 ### How much does a PR preview environment cost?
 
-Each preview stage provisions the same AWS resources as any other stage. For serverless-only stacks (Lambda functions, DynamoDB, API Gateway), idle previews cost nearly nothing due to pay-per-use pricing. For stacks with always-on resources like RDS databases or ECS containers, each preview incurs hourly costs similar to any other stage. Ensure auto-delete is enabled for PR previews and right-size preview resources using [stage-specific configuration](/configuration/stages-and-environments) to control costs.
+It depends on the resources you deploy for that stage and how long they run. Use [stage-specific configuration](/configuration/stages-and-environments) to reduce database sizes or container counts, and enable [auto-delete](#auto-delete-on-pr-close) to avoid paying for closed PRs.
 
 ### What happens to data when a preview stage is deleted?
 
-Deleting a preview stage starts a Stacktape delete operation for that stage. Treat preview-stage data as disposable — preview stages are ephemeral and should not contain data you need to keep. If your workflow requires populated data for testing, use [deployment scripts](/resources/advanced/deployment-scripts) or [hooks](/configuration/hooks-and-scripts) to seed the database on each deployment.
+CloudFormation removes resources according to their deletion policies. [Deletion protection](/cli/delete#deletion-protection) can block cleanup. Treat preview data as disposable, and seed test data on deploy with [deployment scripts](/resources/advanced/deployment-scripts) or [hooks](/configuration/hooks-and-scripts).
 
 ### How do I debug a failing PR preview deployment?
 
-For Git deployment previews, start with the comment Stacktape posts on the pull request: it shows whether the deploy succeeded or failed. The deployment's logs are in the Stacktape Console. You can also use [`stacktape logs`](/cli/logs) with `--stage pr-{number}` to tail logs from the deployed resources, or check [`stacktape stack history`](/cli/info-operations) for the deployment history of the preview stage.
+For Console Git deployments, start with the status comment Stacktape posts on the pull request, then check the deployment logs in the Stacktape Console. From the CLI, tail resource logs with [`stacktape logs`](/cli/logs) (`--stage pr-{number}`) or inspect deploy history with [`stacktape stack history`](/cli/info-operations).
 
 ### GitOps vs custom CI/CD for stacks-per-branch — which should I choose?
 
-With [Git deployments in the Console](/ci-cd-and-gitops/gitops-with-console), Stacktape deploys on pushes and pull requests from GitHub, GitLab or Bitbucket, posts results on the pull request and cleans up previews, with no pipeline file. Choose [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) when you need pre-deployment tests, approval gates, custom build steps, a Git host other than GitHub, GitLab or Bitbucket, or integration with existing pipelines. Many teams start with GitOps and move to custom CI/CD when they outgrow the managed flow.
+Use [Git deployments in the Console](/ci-cd-and-gitops/gitops-with-console) when you want branch deploys, PR previews, status comments, and automatic cleanup with no pipeline file. Use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) when you need pre-deploy tests, approval gates, custom build steps, or a Git host other than GitHub, GitLab, or Bitbucket.

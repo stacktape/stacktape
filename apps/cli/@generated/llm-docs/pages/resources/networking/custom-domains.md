@@ -4,18 +4,18 @@ Use a custom domain such as `api.example.com` to serve a resource at your own ad
 
 ## When to use
 
-Custom domains are essential for any production-facing resource. Use them when you need:
+Use custom domains on production and customer-facing stages when you need:
 
-- **Branded URLs** — serve your API at `api.yourcompany.com` instead of a random AWS-generated hostname
-- **Stable endpoint names** — clients call your chosen DNS name instead of an AWS-generated hostname
-- **Multi-stage routing** — use subdomains to separate stages: `api.example.com` for production, `api-staging.example.com` for staging
-- **Shared root domain** — route `app.example.com` to your frontend and `api.example.com` to your API, both under one root domain
+- **Branded URLs**: serve your API at `api.yourcompany.com` instead of an AWS-generated hostname.
+- **Stable endpoints**: clients call a hostname you control rather than one tied to a specific AWS resource.
+- **Per-stage subdomains**: separate stages under one root domain, such as `api.example.com` and `api-staging.example.com`.
+- **Shared root domain**: point `app.example.com` at your frontend and `api.example.com` at your API under one hosted zone.
 
 ## When NOT to use
 
-- **Development and testing stages** — auto-generated AWS URLs work fine for stages only your team uses. Adding custom domains to throwaway stages adds setup overhead without benefit.
-- **Internal-only services** — [private services](/resources/compute/private-service) reachable only within your stack or VPC don't need public custom domains. Use service discovery instead.
-- **Rapid prototyping** — if you haven't registered a domain yet, start without custom domains. Add them later without rebuilding your stack.
+- **Development and throwaway stages**: generated URLs avoid DNS and certificate setup for internal stages.
+- **Internal-only services**: [private services](/resources/compute/private-service) use ECS Service Connect by default. You can also use an internal load balancer.
+- **Early prototyping**: start without a custom domain and attach one later without rebuilding the stack.
 
 ## Supported resources
 

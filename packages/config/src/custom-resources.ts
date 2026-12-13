@@ -357,7 +357,7 @@ export interface CustomResourceDefinitionProps extends ResourceAccessProps {
    */
   runtime?: LambdaRuntime;
   /**
-   * #### Max execution time in seconds. Max: 900.
+   * #### Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation.
    *
    * ---
    *
@@ -423,7 +423,7 @@ export interface CustomResourceDefinitionProps extends ResourceAccessProps {
    * });
    * ```
    *
-   * @default 10
+   * @default 3
    */
   timeout?: number;
   /**

@@ -1,6 +1,6 @@
 # help
 
-The `stacktape help` command displays help information for all available Stacktape CLI commands and their options. Run it without arguments to see every command, or pass a command name (`stacktape help deploy`) to get detailed option documentation for that command. No API key or AWS credentials are required.
+Displays help for Stacktape CLI commands, command groups, and options. Run `stacktape help deploy` for usage and flags or `stacktape help incident` to list the commands in that group. Requires no API key or AWS credentials.
 
 ## Usage
 
@@ -24,17 +24,15 @@ stp help dev
 
 ## Help for one command
 
-When you pass a command name, Stacktape prints the command usage and available options, including each argument's name, whether it is required, and its description. This is the fastest way to check which flags a command accepts without leaving the terminal. `stacktape <command> --help` prints the same output.
+Passing a command name prints its usage, positional arguments, options (including required flags, short forms, and descriptions), and global options. Passing a command group (such as `query` or `incident`) lists the commands in that group. `stacktape <command> --help` prints the same output.
 
 ```bash
 stacktape help delete
 ```
 
-Without a command name, the output lists every CLI command with its configured description, followed by hints linking to the CLI documentation and the Stacktape docs site.
+Without arguments, `stacktape help` lists commands by category (Daily, Debug, Data, Costs, Secrets, Account, Coding agents) along with global options (`--help`, `--version`, `--json`, `--debug`, `--quiet`, `--log-level`). It ends with a link to the CLI documentation.
 
 ## Options reference
-
-The `help` command accepts one optional argument. The reference below lists its name, alias, type, and whether it is required.
 
 
 ## CLI Options: `stacktape help`
@@ -69,6 +67,6 @@ stacktape help
 
 ## Related commands
 
-- [version](/cli/version) — print the installed Stacktape version.
-- [init](/cli/init) — scaffold a new Stacktape project with an interactive wizard.
-- [defaults set](/cli/defaults-configure) — set system-wide default values for common flags like `region` and `stage`.
+- [`version`](/cli/version): print the installed Stacktape version.
+- [`init`](/cli/init): analyze your project or start from a template with an interactive wizard.
+- [`defaults set`](/cli/defaults-configure): save default values for flags like `region` and `stage`.

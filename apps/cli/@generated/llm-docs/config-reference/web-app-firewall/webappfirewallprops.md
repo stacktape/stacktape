@@ -8,13 +8,13 @@ Resource type: `web-app-firewall`
 import type { CustomResponseBodies, CustomRuleGroup, ManagedRuleGroup, RateBasedStatement } from 'stacktape';
 
 type WebAppFirewallProps = {
-  /** `cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways. */
+  /** Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment. */
   scope: "cdn" | "regional";
   /** Seconds a solved CAPTCHA stays valid before requiring re-verification. */
   captchaImmunityTime?: number;
   /** Seconds a solved challenge stays valid before requiring re-verification. */
   challengeImmunityTime?: number;
-  /** Custom response bodies for `Block` actions. Map of key → content type + body. */
+  /** Stacktape ignores custom response bodies when creating or updating the web ACL. */
   customResponseBodies?: CustomResponseBodies;
   /** What happens when no rule matches a request. */
   defaultAction?: "Allow" | "Block";
@@ -24,7 +24,7 @@ type WebAppFirewallProps = {
   rules?: Array<WebAppFirewallRules>;
   /** Save samples of matched requests for inspection in the AWS WAF console. */
   sampledRequestsEnabled?: boolean;
-  /** Domains accepted in WAF tokens. Enables token sharing across multiple protected websites. */
+  /** Stacktape ignores token domains when creating or updating the web ACL. */
   tokenDomains?: Array<string>;
 };
 
@@ -40,7 +40,7 @@ type WebAppFirewallRules =
 - Required: yes
 - Type: `string: "cdn" | "regional"`
 
-`cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways.
+Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment.
 
 ### Example 1 (yaml)
 
@@ -264,82 +264,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `CustomResponseBodies`
 
-Custom response bodies for `Block` actions. Map of key → content type + body.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiFirewall:
-    type: web-app-firewall
-    properties:
-      scope: regional
-      defaultAction: Block
-      customResponseBodies:
-        accessDenied:
-          contentType: application/json
-          content: '{"error":"Access denied by web application firewall"}'
-      rules:
-        - type: managed-rule-group
-          properties:
-            name: AWSManagedRulesCommonRuleSet
-            vendorName: AWS
-            priority: 0
-  apiService:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/index.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      loadBalancing:
-        type: application-load-balancer
-      useFirewall: apiFirewall
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebAppFirewall, WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiFirewall = new WebAppFirewall({
-    scope: 'regional',
-    defaultAction: 'Block',
-    customResponseBodies: {
-      accessDenied: {
-        contentType: 'application/json',
-        content: '{"error":"Access denied by web application firewall"}'
-      }
-    },
-    rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 0
-        }
-      }
-    ]
-  });
-
-  const apiService = new WebService({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: 'src/index.ts' }
-    },
-    resources: { cpu: 0.25, memory: 512 },
-    loadBalancing: { type: 'application-load-balancer' },
-    useFirewall: 'apiFirewall'
-  });
-
-  return { resources: { apiFirewall, apiService } };
-});
-```
+Stacktape ignores custom response bodies when creating or updating the web ACL.
 
 ## Property: `defaultAction`
 
@@ -599,7 +524,7 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
+- Default: `true`
 
 Save samples of matched requests for inspection in the AWS WAF console.
 
@@ -673,58 +598,4 @@ export default defineConfig(() => {
 - Required: no
 - Type: `Array<string>`
 
-Domains accepted in WAF tokens. Enables token sharing across multiple protected websites.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  edgeFirewall:
-    type: web-app-firewall
-    properties:
-      scope: cdn
-      tokenDomains:
-        - app.example.com
-        - admin.example.com
-      rules:
-        - type: managed-rule-group
-          properties:
-            name: AWSManagedRulesCommonRuleSet
-            vendorName: AWS
-            priority: 0
-  web:
-    type: nextjs-web
-    properties:
-      appDirectory: ./
-      useFirewall: edgeFirewall
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebAppFirewall, NextjsWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const edgeFirewall = new WebAppFirewall({
-    scope: 'cdn',
-    tokenDomains: ['app.example.com', 'admin.example.com'],
-    rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 0
-        }
-      }
-    ]
-  });
-
-  const web = new NextjsWeb({
-    appDirectory: './',
-    useFirewall: 'edgeFirewall'
-  });
-
-  return { resources: { edgeFirewall, web } };
-});
-```
+Stacktape ignores token domains when creating or updating the web ACL.

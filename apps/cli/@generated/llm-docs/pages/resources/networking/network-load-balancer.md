@@ -1,27 +1,24 @@
 # Network Load Balancer
 
-A Stacktape Network Load Balancer creates a managed TCP/TLS entry point that routes connections to container workloads at the transport layer (Layer 4). It uses AWS Network Load Balancer — ultra-low latency, millions of concurrent connections, and no HTTP-level processing overhead. Use it for non-HTTP protocols like MQTT, gRPC, database proxies, or game servers.
+A Stacktape Network Load Balancer creates an AWS NLB that forwards TCP and TLS connections to container workloads at Layer 4 with no HTTP parsing overhead. Use it for MQTT, gRPC with TLS pass-through, database proxies, or game servers.
 
-A TLS listener without a custom domain or its own certificate needs a Console-provided domain. Without the Console, that deploy stops with `CONFIG_NEEDS_CONSOLE`.
+A TLS listener without `customDomains` or its own `customCertificateArns` needs a Console-provided `*.stacktape-app.com` domain. Deploying without the Console stops with `CONFIG_NEEDS_CONSOLE`.
 
 ## When to use
 
-Network Load Balancer is the right choice when your workload speaks a non-HTTP protocol or when you need raw TCP/TLS pass-through without HTTP-level processing. AWS NLB forwards connections directly to your containers with minimal latency overhead.
+Use a Network Load Balancer when your workload speaks a non-HTTP protocol or needs raw TCP or TLS pass-through:
 
-Common patterns that fit well:
-
-- **MQTT brokers** — IoT devices connecting over TCP or TLS on port 8883
-- **Game servers** — multiplayer backends using custom binary protocols over TCP
-- **gRPC services** — use a TCP listener for application-side TLS termination, or a TLS listener when you want the load balancer to handle certificates via ACM
-- **Database proxies** — exposing a proxy like PgBouncer or ProxySQL behind a load balancer
-- **Custom TCP protocols** — any service that doesn't use HTTP (message brokers, streaming protocols, proprietary wire protocols)
+- **MQTT brokers**: IoT devices connecting over TCP (port 1883) or TLS (port 8883).
+- **Game servers**: multiplayer backends using custom binary protocols over TCP.
+- **gRPC services**: use a TCP listener to pass the TLS connection through to your container.
+- **Database proxies**: expose PgBouncer, ProxySQL, or similar proxies behind a stable endpoint.
+- **Custom TCP protocols**: message brokers, streaming protocols, or proprietary wire protocols.
 
 ## When NOT to use
 
-- **HTTP/HTTPS APIs or web apps** — use an [Application Load Balancer](/resources/networking/application-load-balancer) for HTTP-aware routing by paths, hosts, headers, query params, and source IPs. For Lambda-backed HTTP APIs, use an [HTTP API Gateway](/resources/networking/http-api-gateway) with method and path routing.
-- **Serverless APIs** — use an [HTTP API Gateway](/resources/networking/http-api-gateway) for Lambda-backed APIs with pay-per-request pricing.
-- **Content-based routing** — NLB routes by port and IP, not by HTTP path, headers, or query parameters. If you need path-based routing, use an [Application Load Balancer](/resources/networking/application-load-balancer).
-- **CDN, WAF, or gradual deployments** — NLB does not support attaching a [CDN](/resources/networking/cdn), [web application firewall](/resources/security/web-application-firewall), or gradual deployment strategies. Use an [Application Load Balancer](/resources/networking/application-load-balancer) for workloads that need any of these.
+- **HTTP/HTTPS APIs or web apps**: use an [Application Load Balancer](/resources/networking/application-load-balancer) for routing by path, host, headers, query params, and source IPs, or an [HTTP API Gateway](/resources/networking/http-api-gateway) for Lambda-backed HTTP APIs.
+- **Lambda-backed APIs**: NLB targets container workloads only.
+- **CDN, WAF, or gradual deployments**: NLB does not support [CDN](/resources/networking/cdn), [web application firewall](/resources/security/web-application-firewall), or gradual deployments. Use an [Application Load Balancer](/resources/networking/application-load-balancer) instead.
 
 
 ## Feature Comparison
@@ -34,12 +31,12 @@ Common patterns that fit well:
 | TLS termination | Optional (TLS listeners) | Always (HTTPS) |
 | CDN support | no | yes |
 | Firewall (WAF) | no | yes |
-| Latency | Ultra-low (no HTTP parsing) | Low (HTTP processing) |
+| Latency | Lower (no HTTP parsing) | Low (HTTP processing) |
 
 
 ## Basic example
 
-A Network Load Balancer defines one or more listeners that accept TCP or TLS connections on specific ports. Container workloads then register themselves as targets by declaring a `network-load-balancer` integration in their `events` array, specifying which listener port to bind to and which container port receives the traffic.
+Each TCP or TLS listener must have exactly one target integration. The examples below show the load balancer side of the configuration. [Multi-container workloads](/resources/compute/multi-container-workload) attach to a listener by adding a `network-load-balancer` event with `loadBalancerName`, `listenerPort`, and `containerPort`. A [web service](/resources/compute/web-service) can also provision its own NLB directly through `loadBalancing`.
 
 
 Example (TypeScript):
@@ -58,17 +55,14 @@ export default defineConfig(() => {
 ```
 
 
-This creates a public-facing NLB with a single TCP listener on port 5432. The `interface` defaults to `internet`, making the load balancer publicly accessible. Container workloads connect to this NLB by adding a `network-load-balancer` integration to their events with `loadBalancerName`, `listenerPort`, and `containerPort`.
+With a workload attached, this configuration creates an internet-facing NLB (`interface` defaults to `'internet'`) with a TCP listener on port 5432.
 
 ## Listeners
 
-Listeners define which ports and protocols the Network Load Balancer accepts traffic on. Each listener specifies a `protocol` (TCP or TLS) and a `port`. You must define at least one listener — there is no default listener created automatically.
+You must define at least one entry in `listeners`; Stacktape creates no default listener. Each listener takes a `protocol` (`TCP` or `TLS`) and a `port`:
 
-**TCP listeners** forward raw TCP connections with no encryption at the load balancer level. Use TCP when your application handles its own encryption, or when the traffic is on a private network and TLS overhead is unnecessary.
-
-**TLS listeners** terminate TLS at the load balancer and forward decrypted traffic to the container. This offloads certificate management from your application. TLS requires a certificate — either auto-provisioned through `customDomains` on the NLB, or explicitly provided via `customCertificateArns` on the listener.
-
-**Choosing between TCP and TLS:** TCP is simpler and avoids double-encryption if your application already terminates TLS. TLS at the NLB offloads certificate management and works well when the backend doesn't need to inspect the TLS handshake. For mutual TLS (mTLS) or when the application needs access to client certificates, use TCP and terminate TLS inside the container.
+- **TCP**: forwards raw TCP traffic without touching TLS. Use this when your container terminates TLS itself (including mutual TLS), or for private VPC traffic that doesn't need load-balancer TLS.
+- **TLS**: terminates TLS at the NLB and forwards plaintext TCP to the container. Every TLS listener needs a certificate, resolved in order from `customCertificateArns` on the listener, `customCertificateArn` or the ACM certificate requested with [`stacktape domain add`](/cli/domain-add) on `customDomains`, or the Console `*.stacktape-app.com` default certificate.
 
 
 Example (TypeScript):
@@ -91,9 +85,9 @@ export default defineConfig(() => {
 ```
 
 
-This NLB exposes two listeners — unencrypted MQTT on port 1883 and TLS-encrypted MQTT on port 8883. TLS listeners require a certificate; Stacktape can create one from `customDomains`, or you can provide `customCertificateArns` on the listener. A single NLB can have multiple listeners, each on a different port with its own protocol, certificates, and IP restrictions.
+This NLB exposes plaintext MQTT on port 1883 and TLS-encrypted MQTT on port 8883. One NLB can have multiple listeners on different ports, each with its own protocol, certificates, and IP allowlist.
 
-If you don't use `customDomains` but still need TLS, provide `customCertificateArns` on the listener with the ARN of an ACM certificate from your AWS account:
+To use TLS without `customDomains`, pass an ACM certificate ARN from the stack's region in `customCertificateArns` on the listener:
 
 
 Example (TypeScript):
@@ -118,12 +112,9 @@ export default defineConfig(() => {
 ```
 
 
-> **Tip:** Use `customDomains` for Stacktape-managed certificates, or `customCertificateArns` on the listener when you want to attach your own ACM certificate.
-
-
 ## Custom domains
 
-Stacktape can attach your own domain (e.g., `mqtt.example.com`) to a Network Load Balancer. Stacktape automatically provisions a free TLS certificate and creates a DNS record in Route53. Your domain must have a [Route53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) in your AWS account — use [`stacktape domain add`](/cli/domain-add) to set one up.
+Attach your own domain (such as `mqtt.example.com`) with `customDomains`. For Route 53 DNS, run [`stacktape domain add`](/cli/domain-add) to set up the [Route 53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) and request certificates. If you just created the zone, run the command again once your nameservers point to Route 53. Wait until ACM shows **Issued** before deploying. Stacktape creates the Route 53 alias records and attaches the issued certificates to any TLS listeners.
 
 
 Example (TypeScript):
@@ -143,21 +134,15 @@ export default defineConfig(() => {
 ```
 
 
-You can attach multiple domains to a single NLB. Each domain gets its own TLS certificate, managed and auto-renewed by AWS. Custom domains are particularly useful with TLS listeners because TLS requires a certificate, and Stacktape can create that certificate from `customDomains`.
+You can list multiple domains on one NLB. If you manage DNS outside Route 53 (for example, at Cloudflare), set both `disableDnsRecordCreation: true` and `customCertificateArn` (pointing to an ACM certificate in the stack's region); the deploy rejects `disableDnsRecordCreation` without `customCertificateArn`.
 
-By default, Stacktape creates DNS records and TLS certificates for each domain. If you manage DNS yourself (e.g., through Cloudflare or another DNS provider), set `disableDnsRecordCreation: true` and provide `customCertificateArn` with an ACM certificate ARN.
-
-For full details on domain management, see [Custom domains](/resources/networking/custom-domains).
+See [Custom domains](/resources/networking/custom-domains) for external DNS setup and certificate rules.
 
 ## Access control
 
 ### Internet vs internal
 
-The `interface` property controls whether the NLB is publicly accessible or reachable only from within your VPC. The default is `internet` (publicly accessible).
-
-**When to use `internal`:** Set `interface` to `internal` when the NLB should only be reachable from other resources within the same VPC — for example, an internal gRPC service that other container workloads call but that should never be exposed to the public internet.
-
-**When `internet` (default) is fine:** Most NLBs that serve external clients (IoT devices, game clients, third-party integrations) need to be internet-facing.
+`interface` defaults to `'internet'` (publicly reachable). Set `interface: 'internal'` for a VPC-only NLB (such as an internal gRPC endpoint). Without `whitelistIps`, an internal listener allows the VPC CIDR in a dedicated VPC. In Stacktape's shared network it allows only the stage's security group.
 
 
 Example (TypeScript):
@@ -177,11 +162,9 @@ export default defineConfig(() => {
 ```
 
 
-Setting `interface: 'internal'` makes the Network Load Balancer VPC-only — it is unreachable from outside the VPC. The default `interface: 'internet'` makes it publicly accessible.
-
 ### IP whitelisting
 
-Each listener can restrict access to specific IP addresses or CIDR ranges using `whitelistIps`. When `whitelistIps` is set, access is restricted to the listed IP addresses or CIDR ranges. By default (when `whitelistIps` is not set), all IPs are allowed.
+Set `whitelistIps` on a listener to restrict ingress to specific IPs or CIDR ranges. Internet-facing listeners allow all IPv4 addresses by default.
 
 
 Example (TypeScript):
@@ -206,11 +189,7 @@ export default defineConfig(() => {
 ```
 
 
-IP whitelisting is configured per listener, so different ports can have different IP restrictions on the same NLB. Use CIDR notation — `/32` for a single IP address, `/24` for a 256-address range. This is useful for restricting access to known office IPs, partner networks, or other trusted sources.
-
-
-> **Info:** NLB does not support attaching a [web application firewall](/resources/security/web-application-firewall). IP whitelisting on listeners is the primary mechanism for restricting access at the load balancer level. For more advanced filtering (rate limiting, geo-blocking, bot protection), place your workload behind an [Application Load Balancer](/resources/networking/application-load-balancer) instead.
-
+`whitelistIps` is set per listener, so each port can have its own allowlist in CIDR notation (`/32` for a single IP, `/24` for a 256-address block). Because NLB operates at Layer 4 and cannot attach a [web application firewall](/resources/security/web-application-firewall), `whitelistIps` is its only load-balancer-level access control; for rate limiting, geo-blocking, or bot filtering, use an [Application Load Balancer](/resources/networking/application-load-balancer).
 
 ## Referenceable parameters
 
@@ -242,20 +221,20 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does AWS Network Load Balancer cost?
 
-AWS NLB pricing has two components: a flat hourly charge (varying by region) and a per-LCU (Load Balancer Capacity Unit) charge based on new connections, active connections, and processed bytes. Unlike [HTTP API Gateway](/resources/networking/http-api-gateway), NLB has an always-on cost even with zero traffic. For low-traffic workloads, consider whether a dedicated load balancer is cost-justified.
+AWS NLB charges a flat hourly fee (varying by region) plus Load Balancer Capacity Units (LCUs) based on new connections, active connections, and processed bytes. Unlike [HTTP API Gateway](/resources/networking/http-api-gateway), an NLB bills every hour even at zero traffic.
 
 ### When should I use a Network Load Balancer vs an Application Load Balancer?
 
-Use a Network Load Balancer for non-HTTP protocols (MQTT, gRPC with TLS pass-through, custom TCP protocols, game servers). Use an [Application Load Balancer](/resources/networking/application-load-balancer) for HTTP/HTTPS workloads — it offers path-based routing, host-based routing, header matching, CDN attachment, and WAF integration that NLB does not support. If your workload speaks HTTP, ALB is almost always the better choice.
+Use a Network Load Balancer for MQTT, gRPC with TLS pass-through, custom TCP protocols, or game servers. Use an [Application Load Balancer](/resources/networking/application-load-balancer) for HTTP and HTTPS workloads so you get path/host/header routing, CDN attachment, and WAF support.
 
 ### Can I expose multiple ports on a single Network Load Balancer?
 
-Yes. Define multiple entries in the `listeners` array, each with its own port, protocol, certificate configuration, and IP whitelist. For example, an MQTT broker might expose port 1883 (TCP, unencrypted) and port 8883 (TLS, encrypted) on the same NLB. A target integration chooses the listener by setting `listenerPort`.
+Yes. Add multiple entries to `listeners`, each with its own port, protocol, certificates, and `whitelistIps`. Target integrations bind to a specific listener via `listenerPort`.
 
 ### How do container workloads connect to a Network Load Balancer?
 
-Container workloads add a `network-load-balancer` integration (type `network-load-balancer`) to their events array. The integration specifies `loadBalancerName` (the NLB resource name), `listenerPort` (which NLB listener to bind to), and `containerPort` (the port inside the container that receives traffic).
+Add a `network-load-balancer` event to a container inside a [multi-container workload](/resources/compute/multi-container-workload) with `loadBalancerName`, `listenerPort`, and `containerPort`.
 
 ### Why can't I restrict NLB access with a web application firewall?
 
-NLB operates at Layer 4 (TCP/TLS) and does no HTTP-level processing, so it can't attach a [web application firewall](/resources/security/web-application-firewall) or [CDN](/resources/networking/cdn). The only access-control mechanism at the load balancer level is `whitelistIps` on each listener, which restricts connections to specific IPs or CIDR ranges. If you need rate limiting, geo-blocking, or bot protection, put the workload behind an [Application Load Balancer](/resources/networking/application-load-balancer) instead.
+An NLB forwards TCP traffic without inspecting HTTP requests. Stacktape doesn't offer [CDN](/resources/networking/cdn) or [web application firewall](/resources/security/web-application-firewall) attachment on an NLB. Use `whitelistIps` on each listener for IP filtering, or switch to an [Application Load Balancer](/resources/networking/application-load-balancer) for HTTP workloads that need WAF rules.

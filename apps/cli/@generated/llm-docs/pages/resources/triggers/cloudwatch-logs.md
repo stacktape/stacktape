@@ -1,26 +1,26 @@
 # CloudWatch Logs
 
-A Stacktape CloudWatch Logs trigger invokes a [Lambda function](/resources/compute/lambda-function) whenever new log records appear in a specified CloudWatch log group. Use it to react to application logs in near real-time — extracting errors, forwarding structured data, or building custom monitoring pipelines from log content.
+A `cloudwatch-log` trigger creates a CloudWatch Logs subscription filter that invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) when matching records arrive in a log group.
 
 ## When to use
 
-CloudWatch Logs triggers fit when you need programmatic access to raw log data as it arrives:
+Use a CloudWatch Logs trigger when you need custom code to inspect raw log lines as they arrive:
 
-- **Error extraction and alerting** — scan application logs for error patterns and push notifications to Slack, PagerDuty, or an [SNS topic](/resources/messaging/sns-topic).
-- **Log transformation and forwarding** — reformat or enrich logs before sending them to an external logging service (Datadog, Splunk, Elasticsearch).
-- **Security monitoring** — watch VPC flow logs or AWS CloudTrail logs for suspicious activity and trigger automated responses.
-- **Custom metrics derivation** — parse structured logs to compute custom business metrics and write them to CloudWatch Metrics or a [DynamoDB table](/resources/databases/dynamodb).
+- **Error extraction and alerting:** scan logs for error patterns and send structured alerts to Slack, PagerDuty, or an [SNS topic](/resources/messaging/sns-topic).
+- **Custom log transformation:** reformat, redact, or enrich logs before sending them to Datadog, Splunk, or Elasticsearch.
+- **Security monitoring:** watch VPC flow logs or CloudTrail logs and run automated responses.
+- **Derived metrics:** parse structured logs to compute business metrics and write them to CloudWatch or a [DynamoDB table](/resources/databases/dynamodb).
 
 ## When NOT to use
 
-- **Simple log viewing** — use [`stacktape logs`](/cli/logs) or the Stacktape Console instead of building a custom pipeline.
-- **Threshold-based alerting** — if you only need to trigger when a metric crosses a threshold, [alarms as triggers](/resources/triggers/alarms-as-triggers) are simpler and don't require log parsing.
-- **High-volume batch analytics** — for batch processing of large log volumes, consider exporting logs to [S3](/resources/storage/s3-bucket) and processing them with a [batch job](/resources/compute/batch-job). CloudWatch Logs triggers process records as they arrive but are not designed for high-throughput ETL.
-- **Managed log forwarding** — if you just need to pipe logs to an external service with no custom logic, [log forwarding](/observability/log-forwarding) handles this without code.
+- **Viewing logs:** use [`stacktape logs`](/cli/logs) or the Stacktape Console.
+- **Threshold alerting:** [alarms as triggers](/resources/triggers/alarms-as-triggers) are simpler when you only need to react to a metric crossing a threshold.
+- **High-volume batch analytics:** export logs to [S3](/resources/storage/s3-bucket) and process them with a [batch job](/resources/compute/batch-job).
+- **Plain log forwarding:** if you do not need custom transformation logic, [log forwarding](/observability/log-forwarding) forwards logs without a Lambda function.
 
 ## Basic example
 
-This configuration defines a Lambda function that triggers whenever new log records appear in a specified CloudWatch log group.
+This function triggers whenever new log records are written to the specified CloudWatch log group:
 
 
 Example (TypeScript):
@@ -51,13 +51,13 @@ export default defineConfig(() => {
 ```
 
 
-The `logGroupArn` property is the ARN of the CloudWatch log group to watch. It can point to any log group — one belonging to a Lambda function, an ECS service, VPC flow logs, or any other AWS resource that writes to CloudWatch Logs.
+Set `logGroupArn` to a Standard log group in the same AWS account and region as the function. [CloudWatch Logs requires a same-account Lambda destination](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_PutSubscriptionFilter.html).
 
-To reference the log group of a resource within your own stack, use the [`$ResourceParam()`](/configuration/directives) directive with the `logGroupArn` parameter name. Check the [referenceable parameters](/configuration/referenceable-parameters) page to confirm which resource types expose `logGroupArn`.
+For a resource in the same stack, resolve its ARN with [`$ResourceParam()`](/configuration/directives) using `logGroupArn` (check [referenceable parameters](/configuration/referenceable-parameters) to see which resources expose it).
 
 ## Filtering logs
 
-The optional `filter` property narrows which log records cause an invocation. Only records matching the filter pattern invoke the function — everything else is ignored. Omit `filter` when you want the trigger to fire on every log record without additional filtering.
+Set `filter` to invoke the function only on matching records. Omit `filter` to forward every log event from the group.
 
 
 Example (TypeScript):
@@ -103,7 +103,7 @@ For the full pattern syntax reference including logical operators, numeric compa
 
 ## Referencing log groups within a stack
 
-When the log group you want to monitor belongs to a resource in the same stack, use the [`$ResourceParam()`](/configuration/directives) directive to resolve the ARN at deploy time instead of hardcoding it. Check the [referenceable parameters](/configuration/referenceable-parameters) page to confirm the resource type exposes `logGroupArn`.
+When the monitored resource lives in the same stack, resolve its ARN at deploy time with [`$ResourceParam()`](/configuration/directives) instead of hardcoding it:
 
 
 Example (TypeScript):
@@ -142,11 +142,9 @@ export default defineConfig(() => {
 ```
 
 
-This pattern keeps your configuration self-contained — when the monitored resource is part of the same stack, you don't need to look up or hardcode the log group ARN.
-
 ## Event payload
 
-AWS CloudWatch Logs delivers the event payload to your Lambda function in a compressed, encoded format. The `awslogs.data` field is base64-encoded and gzip-compressed — you must decode and decompress it before processing.
+AWS CloudWatch Logs always delivers `awslogs.data` base64-encoded and gzip-compressed. Decode and gunzip it before parsing JSON:
 
 ```typescript
 import { gunzipSync } from 'node:zlib';
@@ -167,33 +165,25 @@ export const handler = async (event: { awslogs: { data: string } }) => {
 };
 ```
 
-Each invocation receives a batch of log events. The `logEvents` array contains one or more records, each with:
+Each invocation receives a batch in `logData.logEvents`, where each item has:
 
-- `id` — a unique identifier for the log event.
-- `timestamp` — Unix epoch in milliseconds.
-- `message` — the raw log line as a string.
+- `id`: unique log event identifier.
+- `timestamp`: Unix epoch in milliseconds.
+- `message`: raw log line string.
 
-The parent `logData` object also includes `logGroup` (the source log group name) and `logStream` (the source log stream name), which let your handler distinguish between sources when monitoring multiple log groups.
+`logData.logGroup` and `logData.logStream` identify the source when one handler monitors multiple log groups.
 
 
-> **Warning:** The base64 + gzip encoding is mandatory — AWS CloudWatch Logs always sends the payload in this format. If your handler skips the decode/decompress step, it will receive garbled data.
+> **Warning:** CloudWatch Logs always sends `awslogs.data` base64-encoded and gzipped. Skipping the decode and gunzip step produces garbled binary data.
 
 
 ## Throughput and delivery
 
-Underneath, CloudWatch Logs triggers use AWS subscription filters to deliver log data to the Lambda function. Understanding the AWS delivery model helps you design reliable handlers.
+Stacktape creates an `AWS::Logs::SubscriptionFilter` and invoke permission for each `cloudwatch-log` event. Batching, retries, and latency are controlled by AWS:
 
-**Batching.** AWS batches multiple log events into a single Lambda invocation. The batch size depends on the volume and rate of incoming logs — it is not directly configurable at the Stacktape integration layer. Your handler should always iterate over the full `logEvents` array rather than assuming a single record.
-
-**Subscription filter quotas.** AWS limits each CloudWatch log group to two subscription filters. This AWS-level quota applies regardless of how many Stacktape stacks or external consumers target the same log group. If you need to fan out log data to more consumers, use a single Lambda that forwards to an [SQS queue](/resources/messaging/sqs-queue), [SNS topic](/resources/messaging/sns-topic), or [EventBridge event bus](/resources/messaging/event-bus).
-
-**Retries and idempotency.** AWS CloudWatch Logs may retry delivery if the target function returns an error. The same log events can be delivered more than once. Design your handler to be idempotent — for example, use the `id` field in each log event to deduplicate processing.
-
-**Near-real-time delivery.** CloudWatch Logs subscription filters are designed for near-real-time processing. The Stacktape integration type does not expose a latency or delivery-delay setting.
-
-
-> **Info:** The `CloudwatchLogIntegration` type exposes two configuration properties: `logGroupArn` (required) and `filter` (optional). Retry behavior, batch sizing, and delivery timing are handled by the underlying AWS service and are not configurable at the integration level.
-
+- **Batching:** AWS groups multiple log lines into one Lambda invocation depending on log volume. Always loop through `logData.logEvents`.
+- **Two-subscription limit:** AWS limits each CloudWatch log group to **two subscription filters** across all consumers. To fan out to more consumers, forward from one Lambda function to an [SQS queue](/resources/messaging/sqs-queue), [SNS topic](/resources/messaging/sns-topic), or [EventBridge event bus](/resources/messaging/event-bus).
+- **Retries and duplicates:** CloudWatch Logs retries transient delivery failures, so the same batch can arrive more than once. Deduplicate using each event's `id` if your handler has side effects.
 
 ## API reference
 
@@ -212,24 +202,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use a CloudWatch Logs trigger vs a CloudWatch alarm?
 
-Use an [alarm trigger](/resources/triggers/alarms-as-triggers) when you want to react to a metric crossing a threshold (e.g., error rate above 5%). Use a CloudWatch Logs trigger when you need to inspect individual log records — extracting specific fields, forwarding raw data, or running custom parsing logic. Alarms are simpler for threshold-based alerting; log triggers give you access to the actual log content.
+Use an [alarm trigger](/resources/triggers/alarms-as-triggers) when you want to react to a metric crossing a threshold (such as error rate above 5%). Use a CloudWatch Logs trigger when you need the actual log line contents for custom parsing or forwarding.
 
 ### How many subscription filters can a single log group have?
 
-AWS limits each CloudWatch log group to two subscription filters. This limit applies across all consumers (Stacktape stacks, external subscriptions, etc.). If you need more consumers, route logs through a single Lambda that fans out to [SQS](/resources/messaging/sqs-queue), [SNS](/resources/messaging/sns-topic), or [EventBridge](/resources/messaging/event-bus).
+Two, enforced by AWS across all consumers of that log group. If you need more consumers, have one Lambda function fan out to [SQS](/resources/messaging/sqs-queue), [SNS](/resources/messaging/sns-topic), or [EventBridge](/resources/messaging/event-bus).
 
 ### Is the function invoked once per log line?
 
-No. AWS batches multiple log events into a single invocation. The `logEvents` array in the decoded payload contains all records in the batch. Your handler should always iterate over the full array rather than assuming a single record per invocation.
+No. AWS batches multiple log events into `logData.logEvents` on each invocation. Always iterate over the array.
 
 ### Why is my handler receiving garbled or binary data?
 
-The `awslogs.data` field is always base64-encoded and gzip-compressed — AWS CloudWatch Logs sends the payload in this format and it is not configurable. Your handler must base64-decode and gunzip the data before parsing it (e.g., with `gunzipSync` from `node:zlib`). Skipping the decode/decompress step is the usual cause of garbled data.
+`awslogs.data` is always base64-encoded and gzip-compressed. Base64-decode and gunzip it (for example, with `gunzipSync` from `node:zlib`) before calling `JSON.parse`.
 
 ### How does this differ from log forwarding in Stacktape?
 
-[Log forwarding](/observability/log-forwarding) is a managed Stacktape feature that streams logs to external destinations without custom code. A CloudWatch Logs trigger gives you a programmable hook — use it when you need custom parsing, transformation, conditional routing, or enrichment logic that goes beyond simple forwarding.
+[Log forwarding](/observability/log-forwarding) streams logs to external destinations without writing handler code. Use a `cloudwatch-log` trigger when you need custom parsing, filtering, redaction, or routing in code.
 
 ### What happens if my handler throws an error?
 
-AWS CloudWatch Logs may redeliver the same batch of log events. Your handler should be idempotent — use the `id` field on each log event to detect and skip duplicates. The integration type does not expose retry-count configuration at the Stacktape level.
+After Lambda accepts a batch, [Lambda retries handler errors](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html) twice by default. CloudWatch Logs separately [retries delivery](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions.html) for transient errors such as throttling. Deduplicate using each log event's `id`. `CloudwatchLogIntegrationProps` has no retry settings.

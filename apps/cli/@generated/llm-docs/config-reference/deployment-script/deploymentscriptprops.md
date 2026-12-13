@@ -10,7 +10,7 @@ import type { BuildpackLambdaPackaging, CustomArtifactLambdaPackaging, Environme
 type DeploymentScriptProps = {
   /** How the script code is packaged. Use `js-bundle` for auto-bundling. */
   packaging: DeploymentScriptPackaging;
-  /** When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues). */
+  /** Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`). */
   trigger: "after:deploy" | "before:delete";
   /** Give this resource access to other resources in your stack. */
   connectTo?: Array<string>;
@@ -28,7 +28,7 @@ type DeploymentScriptProps = {
   runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
   /** Ephemeral `/tmp` storage in MB (512–10,240). */
   storage?: number;
-  /** Max execution time in seconds. Max: 900 (15 minutes). */
+  /** Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation. */
   timeout?: number;
 };
 
@@ -87,7 +87,10 @@ export default defineConfig(() => {
 - Required: yes
 - Type: `string: "after:deploy" | "before:delete"`
 
-When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues).
+Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`).
+
+An unhandled error fails the CloudFormation operation. A failed update rolls back only if rollback is enabled.
+A failed cleanup can leave the stack in `DELETE_FAILED` after unrelated resources have been deleted.
 
 ### Example 1 (yaml)
 
@@ -557,9 +560,9 @@ export default defineConfig(() => {
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `3`
 
-Max execution time in seconds. Max: 900 (15 minutes).
+Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation.
 
 ### Example 1 (yaml)
 
@@ -573,7 +576,7 @@ resources:
         type: js-bundle
         properties:
           entryfilePath: ./scripts/seed.ts
-      timeout: 900
+      timeout: 600
       memory: 1024
 ```
 
@@ -586,7 +589,7 @@ export default defineConfig(() => {
   const longSeed = new DeploymentScript({
     trigger: 'after:deploy',
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    timeout: 900,
+    timeout: 600,
     memory: 1024
   });
 

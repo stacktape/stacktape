@@ -1,24 +1,22 @@
 # AWS CDK Constructs
 
-A Stacktape CDK construct resource (`AwsCdkConstruct`) lets you embed an AWS CDK construct directly inside your Stacktape stack. Write a CDK construct class in TypeScript or JavaScript, point to the file with `entryfilePath`, optionally set `exportName` and `constructProperties`, and Stacktape deploys it as part of your stack. Use it as an escape hatch for AWS resources that Stacktape does not natively support.
+An `AwsCdkConstruct` resource synthesizes an AWS CDK construct and merges its CloudFormation resources and outputs into your Stacktape stack. Write a class extending `Construct` in TypeScript or JavaScript, point `entryfilePath` to the file, and optionally pass `exportName` and `constructProperties`.
 
 ## When to use
 
-Use a CDK construct when you need an AWS resource that Stacktape does not have a built-in resource type for. Common scenarios:
+Use a CDK construct when you need an AWS service or multi-resource pattern that Stacktape does not have a built-in resource type for:
 
-- **AWS services without a native Stacktape resource** — Cognito identity pools, AppSync GraphQL APIs, IoT Core rules, MediaConvert pipelines, and other AWS services that CDK supports.
-- **Complex multi-resource patterns** — CDK L2 and L3 constructs wire up multiple underlying CloudFormation resources with sensible defaults (e.g., an S3 bucket with a CloudFront distribution and origin access identity in one construct).
-- **Reusing existing CDK constructs** — your team already has CDK constructs for internal infrastructure patterns, and you want to embed them in a Stacktape-managed stack instead of maintaining a separate CDK app.
-
-CDK constructs are the right choice when the resource you need involves multiple related CloudFormation resources or when you want the higher-level abstractions that CDK L2/L3 constructs provide over raw CloudFormation.
+- **AWS services without a native Stacktape resource:** Cognito identity pools, IoT Core rules, AWS Glue jobs, and other AWS services that CDK covers.
+- **Multi-resource patterns:** CDK L2 and L3 constructs wire up multiple related CloudFormation resources and IAM policies with defaults (for example, a KMS-encrypted service pipeline with its own roles and event rules).
+- **Existing team constructs:** embed CDK constructs your team already maintains instead of running a separate CDK app alongside Stacktape.
 
 ## When NOT to use
 
-Skip CDK constructs when a simpler alternative fits:
+Skip CDK constructs when a simpler option fits:
 
-- **Stacktape has a native resource type.** Many native Stacktape resources integrate with features such as [`connectTo`](/configuration/connecting-resources), [referenceable parameters](/configuration/referenceable-parameters), or resource-specific [alarms](/observability/alarms). `AwsCdkConstructProps` only exposes `entryfilePath`, `exportName`, and `constructProperties`. Prefer the native resource when one exists.
-- **You need a single CloudFormation resource.** Use [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) instead — it requires no extra dependencies and is simpler for one-off resources like a CloudWatch dashboard or an IAM role.
-- **You only need to tweak a Stacktape-managed resource.** Use [overrides](/configuration/overrides-and-escape-hatches) to modify the underlying CloudFormation properties of an existing resource directly.
+- **Stacktape has a native resource type.** Depending on the resource, you can use [`connectTo`](/configuration/connecting-resources), [referenceable parameters](/configuration/referenceable-parameters), [alarms](/observability/alarms), and [overrides](/configuration/overrides-and-escape-hatches). `AwsCdkConstruct` does not support any of those.
+- **You only need one or two CloudFormation resources.** Use [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) instead. It needs no extra npm dependencies or separate files, which makes it simpler for a CloudWatch dashboard or an IAM role.
+- **You want to change a property on a Stacktape-managed resource.** Use [overrides](/configuration/overrides-and-escape-hatches) to modify the generated CloudFormation properties directly.
 
 | Need | Best option |
 |------|-------------|
@@ -29,17 +27,17 @@ Skip CDK constructs when a simpler alternative fits:
 
 ## Prerequisites
 
-The `entryfilePath` must point to a file that exports a class extending `Construct`. In CDK v2, the `Construct` base class comes from the `constructs` package, and AWS service constructs come from `aws-cdk-lib`. Both must be resolvable from your entry file — install them as project dependencies if not already present.
+Stacktape resolves `aws-cdk-lib` and `constructs` from your project's `node_modules` (starting from the directory of `entryfilePath`). Install both packages before deploying:
 
 ```bash
 npm install aws-cdk-lib constructs
 ```
 
-If you use a different package manager, replace `npm install` with `pnpm add`, `yarn add`, or `bun add` accordingly.
+If you use pnpm, Yarn, or Bun, install them with your package manager instead.
 
 ## Basic example
 
-The minimal setup points `entryfilePath` to a file that exports a class extending `Construct`. Stacktape uses the default export by default.
+Point `entryfilePath` to a `.ts` or `.js` file that exports a class extending `Construct`. Stacktape uses the default export when `exportName` is omitted.
 
 
 Example (TypeScript):
@@ -58,7 +56,7 @@ export default defineConfig(() => {
 ```
 
 
-The construct file is a standard CDK construct class — the code below is illustrative CDK application code that you adapt to your use case. The Stacktape config type requires the file to export a class that extends `Construct` from `aws-cdk-lib`. In CDK v2, `Construct` is typically imported from the `constructs` package, as shown below.
+The construct file is a standard CDK v2 class extending `Construct` from `constructs`:
 
 ```typescript
 import { Construct } from 'constructs';
@@ -80,16 +78,14 @@ export default class NotificationTopic extends Construct {
 }
 ```
 
-The example uses the `constructs` package import, which is the standard CDK v2 convention for the `Construct` base class.
+Stacktape adds each `CfnOutput` to the stack's CloudFormation outputs. If you set `exportName` on the `CfnOutput`, Stacktape generates the export name from the stack name and the output's logical ID.
 
 ## Construct entry file
 
-The `entryfilePath` property points to a `.ts` or `.js` file containing your construct class. Two rules apply:
+`entryfilePath` points to a `.ts` or `.js` file with your construct class. Two rules apply:
 
-1. The file must export a class that extends `Construct` from `aws-cdk-lib`. In practice, CDK v2 projects import `Construct` from the `constructs` package.
-2. If the entry file uses a named export instead of a default export, set `exportName` to the exact class name.
-
-By default, Stacktape uses the default export (`exportName` defaults to `"default"`). If your file has multiple exports or only uses named exports, specify which class to use.
+1. The exported class must extend `Construct` (from `constructs`), not `Stack`. Stacktape wraps your construct in its own internal CDK `Stack` during synthesis and rejects `Stack` subclasses. If you have existing CDK `Stack` code, move its resources into a `Construct` subclass.
+2. When using a named export instead of a default export, set `exportName` to the exact exported class name (`exportName` defaults to `"default"`).
 
 
 Example (TypeScript):
@@ -109,7 +105,7 @@ export default defineConfig(() => {
 ```
 
 
-The corresponding construct file with a named export (illustrative CDK application code — adapt the AWS service imports and configurations to your needs):
+The corresponding construct file with a named export:
 
 ```typescript
 import { Construct } from 'constructs';
@@ -130,13 +126,9 @@ export class SearchConstruct extends Construct {
 }
 ```
 
-
-> **Tip:** If you have existing CDK code that extends `Stack`, wrap the resources inside a `Construct` subclass to use it with Stacktape. The `Construct` base class is the expected entry point.
-
-
 ## Passing props to constructs
 
-Use `constructProperties` to pass configuration to your construct's constructor. The `constructProperties` object is forwarded as the third argument (`props`) to your construct class. You can use [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives) directives to pass dynamic values from other Stacktape resources.
+Use `constructProperties` to pass values to your construct's constructor as the third argument (`props`). You can use [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives) directives to pass values from other Stacktape resources.
 
 
 Example (TypeScript):
@@ -161,7 +153,7 @@ export default defineConfig(() => {
 ```
 
 
-The construct receives these values through the `props` parameter. The following is illustrative CDK application code — adapt the AWS service imports and resource configurations to your needs:
+The construct receives these values through `props`:
 
 ```typescript
 import { Construct } from 'constructs';
@@ -201,16 +193,16 @@ export default class DataPipeline extends Construct {
 
 ## Limitations
 
-`AwsCdkConstructProps` only exposes `entryfilePath`, `exportName`, and `constructProperties`, so CDK constructs do not get the same Stacktape-specific integration features as native resources:
+Because Stacktape synthesizes a CDK construct as raw CloudFormation, it doesn't integrate with Stacktape's higher-level resource features:
 
-- **No `connectTo` support.** `AwsCdkConstructProps` does not define a `connectTo` field. Use `constructProperties` to pass Stacktape-managed values into the CDK construct. For workloads that expose `environment` and `iamRoleStatements`, configure those fields manually to grant access to CDK-created resources.
-- **No referenceable parameters.** The referenceable-parameter types do not define parameters for `aws-cdk-construct`, so [`$ResourceParam()`](/configuration/directives) cannot reference outputs from an `AwsCdkConstruct`. To wire values between resources, keep the consuming resources inside the same CDK construct where CDK can handle references natively.
-- **No overrides.** `AwsCdkConstruct` does not expose an `overrides` property in the current config type. Modify the CDK construct code directly instead.
-- **No dev mode.** `AwsCdkConstructProps` does not expose a `devMode` setting, and `aws-cdk-construct` is not listed among `DevModeCapableResourceType` values (which include `batch-job`, `multi-container-workload`, and `function`).
+- **No `connectTo` support.** Pass Stacktape values into the construct through `constructProperties`. To grant a Stacktape workload access to a CDK-created resource, configure that workload's `environment` and `iamRoleStatements` manually.
+- **No referenceable parameters.** [`$ResourceParam()`](/configuration/directives) cannot read outputs from an `AwsCdkConstruct`. If multiple resources need to share values from the construct, keep them inside the same CDK construct where CDK wires references directly.
+- **No overrides.** `AwsCdkConstruct` does not support `overrides`. Edit the CDK construct code directly instead.
+- **No local emulation.** During `stacktape dev`, Stacktape synthesizes the construct locally and deploys its resources through CloudFormation.
 
 ## Comparison with raw CloudFormation
 
-Stacktape offers two escape hatches for deploying resources it does not natively support. Choose based on complexity.
+Stacktape has two escape hatches for AWS resources it doesn't natively support.
 
 | Feature | CDK construct | cloudformationResources |
 |---------|--------------|------------------------|
@@ -220,33 +212,33 @@ Stacktape offers two escape hatches for deploying resources it does not natively
 | Code reuse | Full CDK construct ecosystem | Copy-paste CF JSON |
 | Setup effort | Separate file + dependency install | Inline in config |
 
-For a CloudWatch dashboard or a single IAM role, [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) is simpler — no extra dependencies, no separate file. For an AppSync API with resolvers, DynamoDB tables, and IAM roles wired together, a CDK construct saves significant effort because CDK L2/L3 constructs handle the cross-resource wiring and sensible defaults.
+For a CloudWatch dashboard or a single IAM role, [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) is simpler because it needs no extra dependencies or files. For a multi-resource setup like an AWS Glue ETL pipeline or IoT Core rule set with IAM roles wired together, a CDK construct saves work because L2/L3 constructs handle the wiring and defaults.
 
 ## FAQ
 
 ### Can I use existing CDK constructs from npm?
 
-If the construct library is installed in your project and importable from the entry file, you can use it in your construct class. Import third-party constructs (e.g., `@aws-solutions-constructs/*`, community constructs, or your own packages) the same way you would in a standalone CDK app.
+Yes. Install the construct library in your project so it's importable from `entryfilePath`, then import it (for example `@aws-solutions-constructs/*` or your own internal packages) the same way you would in a standalone CDK app.
 
 ### Can my CDK construct reference Stacktape-managed resources?
 
-Yes, through `constructProperties`. Pass ARNs, names, or connection strings from Stacktape resources using `$ResourceParam()` directives. The CDK construct can then use CDK's `fromXxxArn()` or `fromXxxName()` import methods to reference those resources. See [Passing props to constructs](#passing-props-to-constructs) above for a working example.
+Yes, through `constructProperties`. Pass ARNs, names, or connection strings from Stacktape resources with `$ResourceParam()`, then import them inside your construct with CDK's `fromXxxArn()` or `fromXxxName()` methods. See [Passing props to constructs](#passing-props-to-constructs) above.
 
 ### Why doesn't connectTo work with a CDK construct?
 
-`AwsCdkConstructProps` does not define a `connectTo` field, so an `AwsCdkConstruct` cannot participate in automatic permission/env-var wiring. To grant a Stacktape workload access to a CDK-created resource, configure that workload's `environment` and `iamRoleStatements` manually. Conversely, to give a CDK-created resource access to a Stacktape resource, pass the Stacktape resource's ARN or connection details into the construct through `constructProperties`.
+`AwsCdkConstruct` doesn't support `connectTo`, so Stacktape doesn't generate IAM policies or environment variables for it. Configure `environment` and `iamRoleStatements` manually on workloads that need access to CDK-created resources, and pass Stacktape resource details into the construct through `constructProperties`.
 
 ### How do I pass values from a CDK construct to other Stacktape resources?
 
-The referenceable-parameter types do not define parameters for `aws-cdk-construct`, so `$ResourceParam()` cannot reference outputs from an `AwsCdkConstruct`. If you need a value produced by a CDK construct available elsewhere in your stack, keep the consuming resources inside the same CDK construct where CDK can handle the cross-resource references natively.
+`$ResourceParam()` doesn't support `AwsCdkConstruct`. Keep consuming resources inside the same CDK construct so CDK can wire cross-resource references natively. Any `CfnOutput` defined in the construct appears in the stack's CloudFormation outputs.
 
 ### What is the difference between CDK constructs and custom resources?
 
-CDK constructs provision standard AWS resources through CloudFormation — they define infrastructure. [Custom resources](/resources/advanced/custom-resources) run a Lambda function during deployment to perform arbitrary logic (API calls, data seeding, cleanup tasks). Use CDK constructs to create AWS infrastructure; use custom resources to execute code as part of the deployment lifecycle.
+CDK constructs synthesize standard AWS CloudFormation resources at deploy time. [Custom resources](/resources/advanced/custom-resources) run a Lambda function during stack create, update, and delete to execute arbitrary provisioning logic (such as calling third-party APIs). Use CDK constructs for AWS infrastructure and custom resources for deployment-lifecycle code.
 
 ### When should I use a CDK construct vs a native Stacktape resource?
 
-Always prefer a native Stacktape resource when one exists. Many native resources integrate with features such as [`connectTo`](/configuration/connecting-resources) (automatic IAM permissions and environment variables), [`$ResourceParam()`](/configuration/referenceable-parameters) (cross-resource references), and resource-specific [alarms](/observability/alarms). `AwsCdkConstructProps` only exposes `entryfilePath`, `exportName`, and `constructProperties`. Reserve CDK constructs for AWS services that Stacktape does not have a built-in resource type for.
+Use a native Stacktape resource whenever one exists. Depending on the resource, you can use [`connectTo`](/configuration/connecting-resources), [`$ResourceParam()`](/configuration/referenceable-parameters), [alarms](/observability/alarms), and [overrides](/configuration/overrides-and-escape-hatches). Reserve CDK constructs for AWS services that Stacktape doesn't provide natively.
 
 ## API Reference
 

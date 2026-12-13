@@ -1,6 +1,6 @@
 # status
 
-The `status` command displays detailed information about a deployed stack, including its outputs (URLs, endpoints, resource identifiers) and the list of AWS resources in the stack. Use it after [deploying](/cli/deploy) to discover endpoints, verify resource creation, or feed stack data into scripts and CI pipelines.
+Displays details of a deployed stack recorded in the Stacktape Console: stack outputs (URLs, endpoints, resource identifiers), Stacktape resource properties, and CloudFormation resources. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
 
 ## Usage
 
@@ -14,11 +14,11 @@ Alternatively, pass the stack name directly.
 stacktape status --region eu-west-1 --stack-name my-project-prod
 ```
 
-The `--region` flag is the only required argument. You identify the target stack in one of two ways: provide `--stack-name` directly (formatted as `projectName-stage`), or provide both `--project` and `--stage` together. If neither combination is supplied, the command exits with an error: *"Provide either --stack-name OR both --project and --stage"*.
+`--region` is required. Identify the target stack either with `--stack-name` (`<project>-<stage>`) or with both `--project` and `--stage`. Without either, the command fails with `CLI_STACK_TARGET_REQUIRED` (`Provide --stack-name, or provide both --project and --stage.`).
 
-With `--agent`, `status` skips the interactive stack-details view and uses the CLI's JSONL protocol. The final `result` event contains a versioned `stacktape.info-stack.v1` document at `data.result`, including the resolved stack name, region, outputs, Stacktape resource map, and CloudFormation resources. Read the final result event rather than parsing informational log messages.
+In human-readable output, `status` omits internal `stp*` stack outputs and lists up to 20 CloudFormation resources (showing how many remain if there are more). With `--agent`, `status` skips the formatted output and emits a versioned `stacktape.info-stack.v1` document at `data.result` in the final JSONL `result` event, containing the stack outputs, Stacktape resource map, and CloudFormation resources. If the serialized data exceeds 512,000 characters, the event reports `data.truncated` instead.
 
-The `--aws-account` flag selects which connected AWS account to query. The account must first be connected in the [Stacktape Console](/stacktape-console/connecting-your-aws-account). Omit it when the default account selection is sufficient.
+Use `--aws-account` to query a specific AWS account connected in the [Stacktape Console](/stacktape-console/connecting-your-aws-account) when the default account selection is not enough.
 
 ## Command reference
 
@@ -85,7 +85,7 @@ stacktape status --region us-west-2 --project payments --stage prod --aws-accoun
 
 ## Related commands
 
-- [`stack list`](/cli/info-stacks) — List all stacks deployed in a region. Use this to discover stack names before drilling into one with `status`.
-- [`stack history`](/cli/info-operations) — View recent deployment operations and their success/failure status for a project or stage.
-- [`deploy`](/cli/deploy) — Deploy or update a stack. After deploying, use `status` to retrieve the resulting outputs and endpoints.
-- [`param get`](/cli/param-get) — Retrieve a single parameter value from a resource in a deployed stack, rather than the full stack overview.
+- [`stack list`](/cli/info-stacks): list all CloudFormation stacks deployed in a region.
+- [`stack history`](/cli/info-operations): view recent deployment operations and their status for a project or stage.
+- [`deploy`](/cli/deploy): deploy or update a stack.
+- [`param get`](/cli/param-get): read a single referenceable parameter from a deployed resource.

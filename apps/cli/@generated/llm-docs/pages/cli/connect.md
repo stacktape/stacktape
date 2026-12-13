@@ -49,6 +49,6 @@ Run [`stacktape logout`](/cli/logout). Nothing you deployed changes. To remove t
 
 ## Related commands
 
-- [`login`](/cli/login) — sign in to Stacktape without connecting an AWS account.
-- [`logout`](/cli/logout) — return the CLI to working without an account.
-- [`whoami`](/cli/info-whoami) — show the current user, organization and connected AWS accounts.
+- [`login`](/cli/login): sign in to Stacktape without connecting an AWS account.
+- [`logout`](/cli/logout): return the CLI to working without an account.
+- [`whoami`](/cli/info-whoami): show the current user, organization and connected AWS accounts.

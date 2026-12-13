@@ -1,6 +1,6 @@
 # query opensearch
 
-The `query opensearch` command runs read-only queries against a deployed [OpenSearch domain](/resources/databases/opensearch) directly from your terminal. Use it to list indices, check document counts, inspect field mappings, retrieve individual documents, or search with Query DSL — without setting up a separate OpenSearch client or dashboard.
+Runs read-only queries against a deployed [OpenSearch domain](/resources/databases/opensearch) from the terminal: list indices, inspect field mappings, count documents, fetch a document by ID, or search with Query DSL.
 
 ## Usage
 
@@ -8,7 +8,7 @@ The `query opensearch` command runs read-only queries against a deployed [OpenSe
 stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation indices
 ```
 
-The command takes the domain's resource name as a positional argument (`query opensearch <resource-name>`) and always requires `--stage` and `--region`. The resource name must match an OpenSearch domain resource defined in your Stacktape configuration. Additional flags depend on the operation.
+Without a local Stacktape config file, pass `--project` to identify the project. Pass the deployed `open-search-domain` resource name as the first argument (`query opensearch <resource-name>`) along with `--stage` and `--region`. Additional flags depend on `--operation`.
 
 ## Operations
 
@@ -24,7 +24,7 @@ stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation 
 
 ### mapping
 
-Returns the field mapping for a specific index — useful for understanding the index schema before writing search queries. Requires `--index`.
+Returns the field mapping for a specific index. Requires `--index`.
 
 ```bash
 stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation mapping --index users
@@ -66,19 +66,15 @@ Search within a specific index with a limited result set:
 stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation search --index users --query "{\"match\": {\"name\": \"alice\"}}" --limit 5
 ```
 
-
-> **Info:** The `--query` flag accepts [OpenSearch Query DSL](https://opensearch.org/docs/latest/query-dsl/) as a JSON string. The command parses the JSON before sending it — malformed JSON is rejected with `Invalid JSON in --query` and the hint `Provide valid OpenSearch query DSL JSON`. On Windows, escape inner double quotes with backslashes. On Linux/macOS, wrap the entire value in single quotes.
-
+Pass the [OpenSearch Query DSL](https://opensearch.org/docs/latest/query-dsl/) clause as a JSON object. The CLI wraps it in the request body's `query` field and sets `size` from `--limit`.
 
 ## Agent mode
 
-When running with `--agent`, the command prints a structured JSON object containing `ok`, `resource`, `operation`, and the operation result. This makes it suitable for programmatic consumption by AI coding assistants and automation scripts.
+With `--agent`, the CLI writes JSON containing `ok`, `resource`, `operation`, and the operation result in the `message` of an NDJSON `log` record. The final `result` record has `data.result` set to `null`.
 
 ```bash
 stacktape query opensearch mySearch --agent --stage prod --region eu-west-1 --operation indices
 ```
-
-For automation, prefer `--agent`. The global `--output-format` flag is documented in the flags reference below.
 
 ## Flags reference
 
@@ -169,17 +165,17 @@ stacktape query opensearch mySearch --agent --stage prod --region eu-west-1 --op
 
 ## Related commands
 
-- [`query sql`](/cli/query-sql) — run read-only SQL queries against a deployed relational database.
-- [`query dynamodb`](/cli/query-dynamodb) — query a deployed DynamoDB table.
-- [`query redis`](/cli/query-redis) — query a deployed Redis cache.
-- [`aws call`](/cli/aws-call) — execute read-only AWS SDK commands against any deployed resource.
-- [`logs`](/cli/logs) — fetch and analyze logs from deployed resources.
+- [`query sql`](/cli/query-sql): run read-only SQL queries against a deployed relational database.
+- [`query dynamodb`](/cli/query-dynamodb): query a deployed DynamoDB table.
+- [`query redis`](/cli/query-redis): query a deployed Redis cache.
+- [`aws call`](/cli/aws-call): run read-only AWS SDK commands against deployed resources.
+- [`logs`](/cli/logs): fetch and analyze logs from deployed resources.
 
 ## FAQ
 
 ### Which flags does each operation require?
 
-The `mapping` operation requires `--index`. The `get` operation requires both `--index` and `--id`. The `search` operation requires `--query`. For `indices`, no additional flags are needed. For `count`, `--index` is optional — omit it to count across all indices.
+`mapping` requires `--index`, `get` requires `--index` and `--id`, and `search` requires `--query`. `indices` needs no extra flags, and `count` accepts an optional `--index` (omit it to count across all indices).
 
 ### Do I need a bastion host to query OpenSearch?
 
@@ -187,12 +183,12 @@ No. The command reads the deployed domain endpoint from the stack, connects over
 
 ### What format does the --query flag expect?
 
-The `--query` flag accepts a JSON string containing an [OpenSearch Query DSL](https://opensearch.org/docs/latest/query-dsl/) query body. The command parses the JSON before sending it. If the JSON is malformed, the command rejects it with `Invalid JSON in --query` and the hint `Provide valid OpenSearch query DSL JSON`. On Windows, escape inner double quotes with backslashes; on Linux/macOS, wrap the entire value in single quotes.
+`--query` expects a JSON object such as `{"match_all": {}}`. Omit the outer `query` field. Invalid JSON or non-object values fail with `CLI_OPENSEARCH_QUERY_INVALID` (`Flag --query must contain valid JSON.` or `Flag --query must contain a JSON object.`). In Bash you can wrap the JSON in single quotes or escape its double quotes as in the examples.
 
 ### How is query opensearch different from OpenSearch Dashboards?
 
-`query opensearch` is a CLI tool for quick, ad-hoc inspection from your terminal — checking an index exists, verifying document counts, or running a one-off search. OpenSearch Dashboards provides a full web UI with visualizations, saved queries, and interactive exploration. Use the CLI for fast debugging; use Dashboards for ongoing analytics and dashboard building.
+`query opensearch` is for quick terminal lookups: checking whether an index exists, counting documents, or running a one-off search. OpenSearch Dashboards provides a web UI with visualizations and saved queries.
 
 ### What happens if the OpenSearch domain is not deployed?
 
-The command looks up the domain endpoint from the deployed stack. If the resource does not exist in the stack or the domain is not yet provisioned, the command fails with an error indicating it could not retrieve the OpenSearch endpoint. Verify the stack is deployed and the `--resource-name` matches a resource in your configuration.
+If the resource does not exist in the stack, the command fails with `CLI_OPENSEARCH_RESOURCE_NOT_FOUND`. If the resource exists but its endpoint is missing, it fails with `CLI_OPENSEARCH_ENDPOINT_UNAVAILABLE`. Check that the stack is deployed and the resource name matches your config.

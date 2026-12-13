@@ -638,97 +638,11 @@ export interface Hooks {
    */
   afterDelete?: NamedScriptLifecycleHook[];
   /**
-   * #### Scripts to run before syncing bucket contents.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   optimizeAssets:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/optimize-images.js
-   * hooks:
-   *   # stp-focus
-   *   beforeBucketSync:
-   *     - scriptName: optimizeAssets
-   *   # stp-end-focus
-   * resources:
-   *   assets:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./public
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const optimizeAssets = new LocalScript({ executeCommand: 'node ./scripts/optimize-images.js' });
-   *   const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-   *
-   *   return {
-   *     scripts: { optimizeAssets },
-   *     // stp-focus
-   *     hooks: {
-   *       beforeBucketSync: [{ scriptName: 'optimizeAssets' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { assets }
-   *   };
-   * });
-   * ```
+   * #### `stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead.
    */
   beforeBucketSync?: NamedScriptLifecycleHook[];
   /**
-   * #### Scripts to run after syncing bucket contents.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   invalidateCache:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/purge-cdn.js
-   * hooks:
-   *   # stp-focus
-   *   afterBucketSync:
-   *     - scriptName: invalidateCache
-   *   # stp-end-focus
-   * resources:
-   *   assets:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./public
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const invalidateCache = new LocalScript({ executeCommand: 'node ./scripts/purge-cdn.js' });
-   *   const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-   *
-   *   return {
-   *     scripts: { invalidateCache },
-   *     // stp-focus
-   *     hooks: {
-   *       afterBucketSync: [{ scriptName: 'invalidateCache' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { assets }
-   *   };
-   * });
-   * ```
+   * #### `stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead.
    */
   afterBucketSync?: NamedScriptLifecycleHook[];
   /**

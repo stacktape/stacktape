@@ -1,6 +1,8 @@
 # logout
 
-The `stacktape logout` command ends the CLI session that [`stacktape login`](/cli/login) created: Stacktape revokes it, so it stops working everywhere, and the CLI removes it from your system. The command takes no required flags. After logging out, the CLI works without an account again: stack commands such as `deploy`, `delete` and `logs` run on your local AWS credentials, and nothing you deployed changes. Commands that need the Console ask you to sign in again with [`stacktape login`](/cli/login). See [Use the CLI without an account](/cli/open-source-cli). Use `logout` when switching accounts, removing credentials from a shared machine, or before storing a different API key.
+Removes the credentials stored by [`stacktape login`](/cli/login) on this machine. For a browser sign-in, `logout` also tries to revoke the CLI session on the server. It takes no required flags.
+
+Logging out leaves deployed stacks unchanged. Unless you supply another key (for example, through `STACKTAPE_API_KEY`), stack commands such as `deploy`, `delete`, and `logs` use local AWS credentials and Console commands require a new sign-in. See [Use the CLI without an account](/cli/open-source-cli).
 
 ## Usage
 
@@ -8,14 +10,14 @@ The `stacktape logout` command ends the CLI session that [`stacktape login`](/cl
 stacktape logout
 ```
 
-`stacktape logout` revokes the stored CLI session, removes it from this system and prints a confirmation.
+Once Stacktape revokes a CLI session, it stops working everywhere.
 
-- When Stacktape cannot be reached, the CLI still removes the session from this system and says so. The session then stays valid until it expires or you revoke it on the Console's [API keys page](/stacktape-console/api-keys).
-- When the stored key is a Console-made API key passed to `login --api-key`, the CLI only removes it from this system. The key stays valid for the pipelines that use it; revoke it in the Console if you no longer need it.
+- If Stacktape cannot be reached (10-second timeout), the CLI still removes the local session and warns you; the session stays valid until it expires or you revoke it on the Console's [API keys page](/stacktape-console/api-keys).
+- If the stored key is a Console-made API key passed via `login --api-key`, the CLI only removes it locally. The key stays valid for any pipeline using it until it expires or you revoke it in the Console.
 
 ## When to use
 
-Run `logout` when you want the CLI to stop working with the Console, when switching between Stacktape accounts or organizations, when removing local credentials from a shared machine, or before storing a different API key with `login`. If you need to verify which account is currently configured, use [`stacktape whoami`](/cli/info-whoami) before logging out.
+Run `logout` to stop using the Console from this machine, switch accounts or organizations, clear credentials on a shared machine, or replace a stored API key. Check the active account first with [`stacktape whoami`](/cli/info-whoami).
 
 ## Command reference
 
@@ -34,5 +36,5 @@ Run `logout` when you want the CLI to stop working with the Console, when switch
 
 ## Related commands
 
-- [`login`](/cli/login) — configure your Stacktape API key
-- [`whoami`](/cli/info-whoami) — verify which user and organization your current API key belongs to
+- [`login`](/cli/login): sign in to the Stacktape Console or store an API key.
+- [`whoami`](/cli/info-whoami): check which user and organization the current session belongs to.

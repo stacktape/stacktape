@@ -1,22 +1,20 @@
 # Security and Data Protection Guardrails
 
-Stacktape security and data-protection guardrails express requirements that the CLI can verify before changing infrastructure: private database access, deletion protection, recoverable data stores, dead-letter queues, WAF, and redundant container services. Each guardrail has a `type` and a `properties` object that describes the requirement to enforce.
+Security and data-protection guardrails verify safety settings before deployment, including database access modes, stack and database deletion protection, automated backups, dead-letter queues, WAF, redundant container instances, and custom domains. Configure them in the [Stacktape Console](/stacktape-console/console-overview), scoped to **Every stage** or **Production stages** only.
 
 ## How security guardrails work
 
-Security guardrails are policy definitions with a `type` and `properties` object that express requirements for resource configurations. This is fundamentally different from [alarms](/observability/alarms), which reactively notify you when a running system behaves unexpectedly at runtime.
-
-Each guardrail has a `type` and a `properties` object. For the security and data-protection guardrails on this page, `require-*` guardrails use an `enabled` boolean, and `database-engine-restriction` uses an `allowedEngines` allowlist. Other guardrail types use different property shapes. See the [guardrails overview](/guardrails/overview) for the full list of all 18 guardrail types and their properties.
+Guardrails block non-compliant configurations before AWS changes happen. [Alarms](/observability/alarms) monitor running infrastructure and alert you at runtime.
 
 | Aspect | Guardrails | Alarms |
 |--------|-----------|--------|
 | **Purpose** | Prevent non-compliant configurations | Detect runtime anomalies |
-| **Timing** | Policy validation (preventive) | Runtime (reactive) |
-| **Action** | Enforces required settings or values | Sends notification |
+| **Timing** | Before infrastructure changes | Runtime |
+| **Action** | Blocks the operation | Sends notification |
 
 ## Security guardrail definitions
 
-Each security guardrail is an object with a `type` string and a `properties` object. The five `require-*` guardrails use an `enabled` boolean toggle. The `database-engine-restriction` guardrail uses an `allowedEngines` allowlist. These guardrail definitions are managed separately from your `stacktape.ts` resource configuration — they are not added to your `stacktape.ts` file. The object shapes below illustrate the guardrail policy format.
+Guardrails are managed in the Stacktape Console, not in `stacktape.ts`. The eight `require-*` guardrails below use an `enabled` toggle, and `database-engine-restriction` uses an `allowedEngines` allowlist. Each one also accepts an optional `scope` (`EVERY_STAGE` by default, or `PRODUCTION_STAGES`).
 
 ```typescript
 // require-* guardrails — enabled toggle
@@ -33,31 +31,27 @@ Each security guardrail is an object with a `type` string and a `properties` obj
 { type: 'database-engine-restriction', properties: { allowedEngines: ['postgres', 'aurora-postgresql'] } }
 ```
 
-The `GuardrailType` union currently includes 18 guardrail types; see the [guardrails overview](/guardrails/overview) for how the docs group them.
-
-The examples below show the resource-side settings that correspond to each guardrail requirement. See the linked resource pages for full resource configuration details.
+See the [guardrails overview](/guardrails/overview) for all 18 guardrail types.
 
 ## When to use
 
-Enable security guardrails when your team needs to enforce compliance requirements without relying on code reviews alone to catch misconfigurations. They are most valuable for:
-
-- **Multi-developer teams** where anyone can deploy independently — guardrails prevent a developer from accidentally deploying an internet-exposed database or a queue without a dead-letter queue.
-- **Compliance-regulated organizations** (SOC 2, HIPAA, PCI-DSS) that mandate specific network isolation, data-protection, or encryption controls as baseline requirements.
-- **Platform teams** providing Stacktape to internal customers who shouldn't need to memorize every security baseline to deploy safely.
+- **Multi-developer teams:** catch a missing dead-letter queue or a database set to `internet` access even if a reviewer misses it.
+- **Compliance baselines (SOC 2, HIPAA, PCI-DSS):** enforce network isolation, backups, and deletion protection consistently across projects.
+- **Production protection with flexible dev stages:** scope strict rules (WAF, two instances, termination protection, custom domains) to **Production stages** so dev and preview stages stay cheap and fast.
 
 ## When NOT to use
 
-Skip guardrails in early prototyping or single-developer projects where speed matters more than governance. In early prototypes or solo projects, guardrails may be unnecessary until you have shared production baselines to enforce. You can always enable guardrails later when the team grows or the project reaches production.
+Skip security guardrails during early solo prototyping when speed matters more than policy enforcement. Turn them on once a project has shared production data.
 
 ## Require VPC databases
 
-The `require-vpc-databases` guardrail enforces that, when enabled, relational databases and OpenSearch domains use VPC-only accessibility with no public internet access. DynamoDB does not have an equivalent per-table public accessibility setting and is not checked. Aurora DSQL currently uses its public service endpoint in Stacktape, so a stack containing `dsql-database` fails this guardrail closed until Stacktape supports its PrivateLink lifecycle.
+`require-vpc-databases` requires [relational databases](/resources/databases/relational-database) and [OpenSearch domains](/resources/databases/opensearch) to set `accessibility.accessibilityMode` to `'vpc'` or `'scoping-workloads-in-vpc'` (the default is `'internet'`). DynamoDB and Redis are not checked. [Aurora DSQL](/resources/databases/dsql) currently uses its public service endpoint in Stacktape, so any stack containing `dsql-database` fails this guardrail closed until Stacktape manages its PrivateLink endpoint.
 
-**When to enable:** Enable when every stage in the organization should use private data services. VPC-only databases cannot be reached from the public internet, eliminating an entire class of network-based attack vectors. The tradeoff is that you need a [bastion host](/resources/security/bastion-host) or VPC-connected workloads to access the database for administration and debugging. Guardrails currently apply organization-wide rather than only to production.
+**When to enable:** Use this on production stages or wherever databases need restricted access. For relational databases, the guardrail checks the mode only. It doesn't check `accessibility.whitelistedIps` or require `accessibility.forceDisablePublicIp: true`.
 
-**When the default is fine:** During early development or prototyping, internet-accessible databases are more convenient for local development and ad-hoc queries. The risk is low when the database holds no real data.
+**When the default is fine:** Non-production stages with test data where direct local access is convenient (scope the guardrail to **Production stages** only).
 
-A compliant [relational database](/resources/databases/relational-database) configuration with VPC-only access:
+This [relational database](/resources/databases/relational-database) uses the `vpc` access mode.
 
 
 Example (TypeScript):
@@ -87,15 +81,17 @@ export default defineConfig(() => {
 ```
 
 
-This example configures the database with VPC-only access and no public internet exposure. See the [relational database page](/resources/databases/relational-database) for all supported accessibility modes, engine versions, and instance sizes. See [connecting resources](/configuration/connecting-resources) for how workloads connect to VPC-only databases.
+See [relational databases](/resources/databases/relational-database) for all accessibility modes and [connecting resources](/configuration/connecting-resources) for wiring workloads to private databases.
 
 ## Require deletion protection
 
-The `require-deletion-protection` guardrail requires all [relational databases](/resources/databases/relational-database) and [Aurora DSQL databases](/resources/databases/dsql) to have `deletionProtection` set to `true`. AWS rejects deletion of a protected database — you must explicitly disable protection before removing it.
+`require-deletion-protection` requires every [relational database](/resources/databases/relational-database) and [Aurora DSQL database](/resources/databases/dsql) to have deletion protection enabled. To delete a protected database, first adjust the guardrail and redeploy with protection disabled.
 
-**When to enable:** Enable for any stage where accidental data loss is unacceptable — production, staging with real data, or shared development databases. The tradeoff is minimal: you must explicitly disable deletion protection before intentionally removing a database, which adds one deliberate step to prevent accidents.
+On relational databases, `deletionProtection: true` passes on every stage. With `deletionProtection: 'production'`, Stacktape checks the config's stage type first, then the Console's, then the stage name. An ambiguous name such as `main` defaults to protected. If the setting resolves to `false` on a stage covered by the guardrail, the deploy fails.
 
-**When the default is fine:** Skip for throwaway development stages where the database is recreated frequently and holds no important data.
+**When to enable:** Enable on production stages, or on every stage that holds data you cannot recreate.
+
+**When the default is fine:** Ephemeral dev or preview stages with throwaway test data.
 
 
 Example (TypeScript):
@@ -123,13 +119,11 @@ export default defineConfig(() => {
 ```
 
 
-Setting `deletionProtection: true` satisfies this guardrail. This is an AWS-level safeguard independent of Stacktape. When `require-deletion-protection` is enabled, every relational and DSQL database must set `deletionProtection: true`.
-
 ## Require stack termination protection
 
-The `require-stack-termination-protection` guardrail requires `deploymentConfig.terminationProtection: true`. CloudFormation rejects deletion of a protected stack regardless of whether deletion is attempted through Stacktape, AWS Console, or another AWS client.
+`require-stack-termination-protection` requires `deploymentConfig.terminationProtection: true`. CloudFormation rejects deletion of a protected stack whether someone runs Stacktape, the AWS Console, or the AWS API.
 
-**When to enable:** Enable when deleting the complete stack would cause a serious outage or data-loss event. To intentionally delete it, an administrator must first remove this guardrail, deploy with termination protection disabled, and then delete the stack. This deliberate two-step process is stronger than blocking only the Stacktape `delete` command.
+**When to enable:** Enable on production stages where deleting the stack would cause an outage or data loss. To intentionally delete a protected stack, disable or adjust the guardrail, redeploy with `terminationProtection: false`, and then delete the stack.
 
 ```typescript
 {
@@ -140,24 +134,24 @@ The `require-stack-termination-protection` guardrail requires `deploymentConfig.
 
 ## Require recoverable data stores
 
-The `require-data-backups` guardrail checks the backup controls Stacktape can determine from configuration:
+`require-data-backups` checks the backup settings Stacktape can verify from configuration:
 
 | Resource | Required configuration |
 |---|---|
-| Relational database | `automatedBackupRetentionDays` must not be `0`; an omitted value uses the AWS non-zero default |
-| Aurora DSQL database | Not currently satisfiable: Stacktape cannot configure or verify its separate AWS Backup plan, so the guardrail fails closed |
+| Relational database | `automatedBackupRetentionDays` must not be `0` (omitting it uses the non-zero AWS default) |
+| Aurora DSQL database | Fails closed: Stacktape cannot configure or verify its separate AWS Backup plan yet |
 | DynamoDB table | `enablePointInTimeRecovery: true` |
 | EFS filesystem | `backupEnabled: true` |
 
-**When to enable:** Enable when those resources can contain data that cannot simply be recreated. DynamoDB PITR and EFS backups add storage cost. The guardrail confirms controls that Stacktape can verify; it cannot prove that a restore has been tested or that the retention period meets your recovery objectives. An externally configured DSQL backup plan is not detectable from the stack configuration and therefore does not satisfy the guardrail yet.
+**When to enable:** Enable on production stages or wherever resources hold data you can't recreate. DynamoDB point-in-time recovery and EFS backups add storage cost, and this guardrail verifies configuration only, not that restores have been tested.
 
 ## Require dead-letter queue
 
-The `require-dead-letter-queue` guardrail ensures every [SQS queue](/resources/messaging/sqs-queue) in the stack has a `redrivePolicy` (dead-letter queue) configured. In AWS SQS, a dead-letter queue captures messages that fail processing repeatedly, preventing silent data loss in message-driven architectures. A queue that another queue in the stack names in `redrivePolicy.targetSqsQueueName` is the dead-letter queue itself and needs no `redrivePolicy` of its own, as `deadLetterQueue` in the example below shows. A queue that only queues in other stacks use as their dead-letter queue is not recognized and still needs its own `redrivePolicy`.
+`require-dead-letter-queue` requires every [SQS queue](/resources/messaging/sqs-queue) in the stack to configure a `redrivePolicy`, except queues named in another queue's `redrivePolicy.targetSqsQueueName` in the same stack (like `deadLetterQueue` below). A queue used only as a dead-letter queue by another stack is not recognized and still needs its own `redrivePolicy`.
 
-**When to enable:** Enable when your system processes messages representing real business events — orders, payments, notifications — where losing a message means losing data. Dead-letter queues give you a second chance to inspect and reprocess failed messages instead of having them silently disappear after exhausting retries.
+**When to enable:** Enable when queues carry business events (orders, payments, notifications) that must not disappear after exhausting retries.
 
-**When the default is fine:** Skip for ephemeral or best-effort queues where occasional message loss is acceptable, such as analytics event buffers or non-critical notification streams.
+**When the default is fine:** Best-effort queues where occasional dropped messages are acceptable.
 
 
 Example (TypeScript):
@@ -181,19 +175,15 @@ export default defineConfig(() => {
 ```
 
 
-The `redrivePolicy` specifies which queue receives failed messages and how many receive attempts are allowed before a message is moved there. A `maxReceiveCount` of 3–5 is typical — low enough to catch persistent failures quickly, high enough to tolerate transient errors. See the [SQS queue page](/resources/messaging/sqs-queue) for the full `redrivePolicy` structure. Monitor your dead-letter queue with [alarms](/observability/alarms) to get notified when messages land there.
+After repeated delivery failures, SQS moves the message to the dead-letter queue so you can inspect it. `maxReceiveCount` sets the number of receives before that happens. Attach an [alarm](/observability/alarms) to the dead-letter queue so you know when messages land there.
 
 ## Require WAF
 
-The `require-waf` guardrail requires every directly configured [application load balancer](/resources/networking/application-load-balancer), plus load balancers generated for web and private services, to reference a configured [web application firewall](/resources/security/web-application-firewall). Internally generated load balancers that do not expose a configurable firewall setting are ignored.
+`require-waf` requires every directly configured [application load balancer](/resources/networking/application-load-balancer), and every application load balancer generated for web and private services, to set `useFirewall` referencing a [web application firewall](/resources/security/web-application-firewall). Fixed internal load balancers without a configurable firewall setting (currently self-hosted Convex) are ignored.
 
-**When to enable:** Enable for public-facing applications that handle user input, authentication, or sensitive data. AWS WAF can defend against common web exploits including SQL injection and cross-site scripting. Most production APIs serving public traffic benefit from WAF.
+**When to enable:** Enable on production stages for public-facing APIs handling user input, authentication, or sensitive data.
 
-**When the default is fine:** Skip for internal-only load balancers, development stages, or stages behind a separate security layer. Also consider skipping for very low-traffic applications where the per-request WAF cost isn't justified.
-
-**Cost tradeoff:** AWS WAF charges per rule group and per million requests evaluated. The exact cost depends on the rules you configure and your traffic volume. For high-traffic production APIs, WAF is a standard best practice. For low-traffic internal tools, the cost may not be justified. Check current AWS WAF pricing for your region.
-
-A compliant [application load balancer](/resources/networking/application-load-balancer) configuration with a firewall attached:
+**When the default is fine:** Internal-only services, development stages, or low-traffic internal tools where AWS WAF's per-rule and per-request charges aren't justified.
 
 
 Example (TypeScript):
@@ -214,23 +204,21 @@ export default defineConfig(() => {
 ```
 
 
-The `useFirewall` property references a [web application firewall](/resources/security/web-application-firewall) resource by name. When enabled, `require-waf` checks directly configured load balancers and those generated for web and private services. See the [web application firewall page](/resources/security/web-application-firewall) for WAF rule configuration.
+See the [web application firewall page](/resources/security/web-application-firewall) for configuring WAF rules.
 
 ## Require multiple container instances
 
-The `require-multiple-container-instances` guardrail requires `scaling.minInstances` of at least `2` for web services, private services, worker services, and user-defined multi-container workloads. It prevents a routine task or instance failure from leaving a service with no running copy. Fixed internal workloads, currently self-hosted Convex, are ignored because users cannot change their instance count.
+`require-multiple-container-instances` requires `scaling.minInstances` of at least `2` on web services, private services, worker services, and multi-container workloads. Fixed internal workloads (currently self-hosted Convex) are ignored because their instance count cannot be changed.
 
-**Tradeoff:** Two instances improve instance-level availability but double the minimum compute allocation compared with the default single instance. This rule does not by itself establish a complete availability target; application dependencies and capacity still matter.
+**Tradeoff:** Two instances can keep a service running when one task fails, but both still depend on the same downstream services. Raising the minimum from one to two doubles the minimum compute allocation for identical tasks. Scope this guardrail to **Production stages** to keep a single instance in development.
 
 ## Require custom domain
 
-When enabled, the `require-custom-domain` guardrail requires public-facing [web services](/resources/compute/web-service) and [hosting buckets](/resources/frontend/static-hosting) to have a [custom domain](/resources/networking/custom-domains) configured. This is a delivery and branding standard, not a security boundary.
+`require-custom-domain` requires [web services](/resources/compute/web-service) and [hosting buckets](/resources/frontend/static-hosting) to configure at least one entry in `customDomains`. The guardrail doesn't check which domain you use.
 
-**When to enable:** Enable only when every stage in the organization needs URL stability, branding, and domain ownership. Custom domains give your users a predictable, professional endpoint, but guardrails currently apply organization-wide rather than only to production.
+**When to enable:** Enable on **Production stages** when each web service and hosting bucket needs a custom domain.
 
-**When the default is fine:** Skip for development and staging stages where custom domains add DNS propagation delay and certificate provisioning time without adding value. Auto-generated URLs are perfectly adequate for internal testing.
-
-A compliant [web service](/resources/compute/web-service) configuration with a custom domain:
+**When the default is fine:** Development and preview stages, where auto-generated URLs avoid DNS and certificate setup.
 
 
 Example (TypeScript):
@@ -260,81 +248,71 @@ export default defineConfig(() => {
 ```
 
 
-When enabled, this guardrail requires public-facing web services and hosting buckets to have a custom domain configured. See the [custom domains page](/resources/networking/custom-domains) for custom domain configuration.
+See [custom domains](/resources/networking/custom-domains) for DNS and certificate setup.
 
 ## Database engine restriction
 
-The `database-engine-restriction` guardrail limits which database engine types can be used. You define an `allowedEngines` list — for example, `["postgres", "aurora-postgresql"]`. Database engine types not included in `allowedEngines` are blocked.
+`database-engine-restriction` allows only [relational database](/resources/databases/relational-database) engine identifiers listed in `allowedEngines` (for example, `["postgres", "aurora-postgresql"]`). Any other engine type is blocked.
 
-**When to enable:** Enable when your organization needs to standardize on specific database engine types:
+**When to enable:** Standardize on engines your team operates and has runbooks for, or enforce compliance-approved database technologies.
 
-- **Enforce approved engines** — restrict deployments to engine types your DBA team actively supports and has runbooks for. This reduces operational risk when incidents happen.
-- **Standardize across teams** — prevent teams from deploying database engine types your organization has not approved, keeping the technology stack consistent.
-- **Meet compliance requirements** — some compliance frameworks mandate specific database technologies or encryption capabilities available on certain engine types.
+**When the default is fine:** Small teams exploring different engines where a convention is enough.
 
-**When the default is fine:** Skip when your team is small enough that engine choice is a conversation rather than a policy, or when you're exploring different database technologies and don't want to constrain options prematurely.
-
-This guardrail is also covered on the [database guardrails](/guardrails/databases) page, which includes the related `database-instance-restriction` guardrail for controlling instance sizes.
+See [database guardrails](/guardrails/databases) for this rule alongside `database-instance-restriction`.
 
 ## Resource type restriction (security use)
 
-The `resource-type-restriction` guardrail blocks the resource types listed in its `blockedResourceTypes` property — for example, `["open-search-domain", "redis"]`. For broader deployment governance guardrails and the full property shape, see [deployment guardrails](/guardrails/deployment).
+`resource-type-restriction` blocks any Stacktape resource type listed in `blockedResourceTypes` (for example, `["open-search-domain", "redis"]`). See [deployment guardrails](/guardrails/deployment#resource-type-restriction) for details.
 
 ## Combining security guardrails
 
-Most production organizations enable multiple security guardrails together. A typical production-security baseline combines network isolation, data protection, and web application firewall guardrails:
-
-| Guardrail | What it enforces | Recommended for |
+| Guardrail | What it enforces | Typical scope |
 |-----------|-----------------|-----------------|
-| `require-vpc-databases` | Network isolation for relational databases and OpenSearch; blocks DSQL until PrivateLink is supported | Organizations requiring private access in every stage |
-| `require-stack-termination-protection` | Prevent complete stack deletion | Long-lived production stacks |
-| `require-deletion-protection` | Prevent accidental database removal | All stages with persistent data |
-| `require-data-backups` | Recoverable RDS, DynamoDB, and EFS data; blocks unverifiable DSQL backups | Workloads with non-reproducible data |
-| `require-dead-letter-queue` | Message durability for SQS queues | Event-driven architectures |
-| `require-waf` | Application-layer firewall on application load balancers | Public-facing APIs |
-| `require-multiple-container-instances` | At least two running container copies | Availability-sensitive services |
-| `require-custom-domain` | Stable, branded endpoints | Production web services |
-| `database-engine-restriction` | Approved engine types only | Compliance-regulated teams |
-| `resource-type-restriction` | Block non-approved resource types | Security-sensitive environments |
-
-These guardrails complement each other. VPC databases prevent network-level exposure. WAF adds application-level protection. Stack and database deletion protection stop accidental removal, while backups protect against corruption and accidental writes. Multiple container instances reduce single-task downtime. Custom domains ensure stable endpoints, and engine restrictions enforce your approved technology list.
+| `require-vpc-databases` | VPC access modes for relational databases and OpenSearch. Blocks DSQL until PrivateLink is supported | Production stages (or every stage for regulated orgs) |
+| `require-stack-termination-protection` | CloudFormation termination protection on the stack | Production stages |
+| `require-deletion-protection` | Deletion protection on relational and DSQL databases | Production stages |
+| `require-data-backups` | Automated RDS backups, DynamoDB PITR, EFS backups; blocks unverifiable DSQL backups | Production stages |
+| `require-dead-letter-queue` | `redrivePolicy` on SQS queues | Every stage or production stages |
+| `require-waf` | WAF attached to configurable application load balancers | Production stages |
+| `require-multiple-container-instances` | `scaling.minInstances >= 2` on container services | Production stages |
+| `require-custom-domain` | `customDomains` on web services and hosting buckets | Production stages |
+| `database-engine-restriction` | Approved relational database engines only | Every stage |
+| `resource-type-restriction` | Ban unapproved resource types | Every stage |
 
 
-> **Tip:** Start with `require-vpc-databases`, stack termination protection, and data backups for long-lived production workloads. Add WAF, dead-letter queues, and multiple container instances where their explicit cost and operational tradeoffs match the workload.
+> **Tip:** Start by enabling `require-vpc-databases`, `require-stack-termination-protection`, `require-deletion-protection`, and `require-data-backups` on **Production stages**. Add WAF, dead-letter queues, and multiple container instances where their cost matches the workload.
 
 
 ## Related guardrails
 
-This page covers security and data-protection guardrails. Stacktape includes additional guardrail types for deployment governance and resource limits:
+- **Deployment guardrails:** `stage-restriction`, `region-restriction`, `command-restriction`, and `resource-type-restriction`. See [deployment guardrails](/guardrails/deployment).
+- **Resource limit guardrails:** `function-memory-limit`, `function-timeout-limit`, `container-resource-limit`, and `resource-count-limit`. See [resource limit guardrails](/guardrails/resource-limits).
+- **Database guardrails:** `database-engine-restriction` and `database-instance-restriction`. See [database guardrails](/guardrails/databases).
 
-- **Deployment guardrails** — `stage-restriction`, `region-restriction`, `command-restriction`, and `resource-type-restriction` control where and how stacks can be deployed. See [deployment guardrails](/guardrails/deployment).
-- **Resource limit guardrails** — `function-memory-limit`, `function-timeout-limit`, `container-resource-limit`, and `resource-count-limit` cap the size and count of compute resources. See [resource limit guardrails](/guardrails/resource-limits).
-- **Database guardrails** — `database-engine-restriction` and `database-instance-restriction` control which database engines and instance sizes are allowed. See [database guardrails](/guardrails/databases).
-
-For a high-level overview of all 18 guardrail types, see the [guardrails overview](/guardrails/overview).
+See [guardrails overview](/guardrails/overview) for all 18 guardrails.
 
 ## FAQ
 
 ### What is VPC-only database accessibility?
 
-VPC-only accessibility means the database has no public IP address and can only be reached from within the AWS VPC. Workloads running in the same VPC (such as [Lambda functions](/resources/compute/lambda-function) or [container workloads](/resources/compute/web-service) configured with [`connectTo`](/configuration/connecting-resources)) connect normally. For administration and debugging, use a [bastion host](/resources/security/bastion-host) or the [`bastion tunnel`](/cli/bastion-tunnel) CLI command to create a secure tunnel from your local machine.
+For relational databases, `vpc` allows connections from the VPC. `scoping-workloads-in-vpc` limits access to workloads such as [Lambda functions](/resources/compute/lambda-function) that reference the database through [`connectTo`](/configuration/connecting-resources). Both modes allow additional IPs through `whitelistedIps`. To remove the public IP, set `accessibility.forceDisablePublicIp: true`. For local access, use a [bastion host](/resources/security/bastion-host) with [`stacktape bastion tunnel`](/cli/bastion-tunnel).
 
 ### What does the require-waf guardrail actually protect against?
 
-The guardrail itself only enforces that configurable [application load balancers](/resources/networking/application-load-balancer) reference a [web application firewall](/resources/security/web-application-firewall) — the real protection depends on its rules. AWS WAF inspects incoming HTTP/HTTPS requests and blocks those matching your rules, with common rule sets defending against SQL injection, cross-site scripting (XSS), and bot traffic, plus rate limiting and geographic restrictions.
+The guardrail only verifies that configurable [application load balancers](/resources/networking/application-load-balancer) reference a [web application firewall](/resources/security/web-application-firewall). What gets blocked (SQL injection, XSS, bots, rate limits, geo-blocking) depends on the rules configured on that firewall.
 
 ### Do security guardrails add cost to my AWS bill?
 
-Guardrails are configuration policy checks. Cost planning should focus on the resources you add to satisfy a policy — for example, AWS WAF charges per rule and per request evaluated, and [custom domains](/resources/networking/custom-domains) require DNS configuration. VPC-only databases don't add direct cost, but workloads that need both VPC access and internet access may need additional networking configuration. Evaluate the cost of each required resource when planning which guardrails to enable.
+AWS charges depend on the resources you configure. WAF rules and requests, DynamoDB point-in-time recovery, and EFS backups can all add charges. Running a second container instance also increases the minimum compute allocation.
 
 ### When should I use guardrails instead of code reviews?
 
-Use both — they serve different purposes. Code reviews catch logic errors, design issues, and context-dependent decisions requiring human judgment. Guardrails enforce binary policy requirements (VPC-only databases, deletion protection, dead-letter queues) that reviewers might miss under time pressure. Guardrails are especially valuable as teams grow, because policy enforcement doesn't depend on reviewer vigilance or familiarity with every security baseline.
+Use both. Code reviews catch application logic and design issues; guardrails catch binary configuration rules (VPC access, deletion protection, dead-letter queues) reliably even when a PR is reviewed in a hurry.
 
 ### What is the difference between deletion protection and backups?
 
-Deletion protection and backups protect against different failure modes. Deletion protection, enforced by the `require-deletion-protection` guardrail, prevents the database instance itself from being removed via API calls — it's a safeguard against accidental resource removal. Backups (automated snapshots and point-in-time recovery) protect against data corruption or accidental data changes within a running database. Most production databases benefit from both. See the [relational database page](/resources/databases/relational-database) for backup configuration.
+Deletion protection (`require-deletion-protection`) stops AWS from deleting the database resource itself. Backups (`require-data-backups`) let you recover from corrupted or accidentally overwritten data inside a running database.
 
 ### Can I restrict which database engines my team uses?
 
-Yes. The `database-engine-restriction` guardrail lets you define an `allowedEngines` allowlist of permitted engine type identifiers, such as `["postgres", "aurora-postgresql"]`. Any engine type not in the list is blocked at deploy time. See [database guardrails](/guardrails/databases) for the full database-related guardrail set, including the `database-instance-restriction` guardrail for controlling instance sizes.
+Yes. Configure `database-engine-restriction` with an `allowedEngines` list (for example, `["postgres", "aurora-postgresql"]`). Any other relational database engine is blocked before deploy. See [database guardrails](/guardrails/databases).

@@ -203,7 +203,7 @@ You can change all three on a deployed workflow.
 
 ## Alerts
 
-Every workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They raise incidents in the Stacktape Console like other alarms. To get notified on a channel, define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger and add channels to it; it replaces the built-in one.
+`stacktape deploy` creates two CloudWatch alarms for each workflow by default, one for failed runs and one for timed-out runs. `stacktape dev` skips alarms. When the stack is connected to the Stacktape Console, the built-in alarms can open incidents there. To notify a channel, define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger and add channels to it. It replaces the built-in alarm for that trigger.
 
 AWS doesn't emit the `DurableExecutionFailed` metric for every failed run. So once a minute, your stack also lists the workflow's runs that ended as failed or timed out, and counts them in the `Stacktape/DurableWorkflows` namespace under the minute they ended. Each alarm fires when either the AWS metric or this count sees a run. A run the check finds alerts about two minutes after it ended. A failure that both count is still one alarm and one notification.
 

@@ -1,27 +1,23 @@
 # SNS Events
 
-An SNS event trigger invokes a [Lambda function](/resources/compute/lambda-function) each time a message is published to an [SNS topic](/resources/messaging/sns-topic). SNS (Simple Notification Service) is AWS's pub/sub messaging service — publishers send messages to a topic, and every subscriber receives its own copy. SNS triggers fit fan-out patterns where one event needs to reach multiple independent consumers.
+An SNS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) whenever a message is published to an [SNS topic](/resources/messaging/sns-topic). SNS (Simple Notification Service) is AWS's pub/sub service: publishers send to one topic, and each matching subscription gets its own copy.
 
 ## When to use
 
-SNS event triggers suit scenarios where a single published event needs to fan out to multiple independent processors. A common pattern: an order-placed message publishes to an SNS topic, and separate Lambda functions handle billing, inventory, and email — each receiving its own copy without competing for messages.
-
-Use SNS triggers when:
-
-- **Multiple consumers need the same message.** Each subscriber gets an independent copy. Unlike an [SQS queue](/resources/messaging/sqs-queue), consumers don't compete — they all receive every message.
-- **You want push-based delivery.** SNS pushes messages to your function on publish. There's no polling interval and no batching configuration to tune.
-- **You need to mix subscriber types.** A single SNS topic can deliver to Lambda functions, SQS queues, HTTP endpoints, and email simultaneously. The `SnsIntegration` trigger covers the Lambda subscriber path.
+- **Multiple consumers need the same message.** Unlike an [SQS queue](/resources/messaging/sqs-queue), subscribers do not compete for messages. Publishing one order event can fan out to separate billing, inventory, and email functions at once.
+- **Push delivery without polling.** SNS invokes your function directly on publish with no batching window to tune.
+- **Mixed subscriber types.** One SNS topic can fan out to Lambda functions, SQS queues, HTTP endpoints, and email at the same time. `SnsIntegration` sets up the Lambda subscription.
 
 ## When NOT to use
 
-- **You need message retention or strict delivery guarantees.** SNS is a push-based service without built-in message retention. Configure `onDeliveryFailure` to capture failed deliveries in an SQS queue, but for reliable at-least-once processing with retention and replay, use an [SQS trigger](/resources/triggers/sqs-events).
-- **You need to filter on message body content.** The `filterPolicy` property uses SNS subscription filter policy syntax, which matches on message **attributes** (metadata set by the publisher). For content-based filtering on the event payload itself, use [EventBridge](/resources/triggers/event-bus-events).
-- **You have a single consumer.** With one subscriber, an SQS queue is simpler and gives you batching, retention, and visibility timeout. SNS adds value when you need fan-out.
-- **You need ordered delivery.** Standard SNS topics don't guarantee message order. FIFO SNS topics guarantee order but cannot deliver directly to Lambda functions — only to FIFO SQS queues. For ordered processing, use [Kinesis](/resources/triggers/kinesis-events) or subscribe a FIFO SQS queue to the FIFO topic and use an [SQS trigger](/resources/triggers/sqs-events).
+- **You need message retention or replay.** A standard SNS subscription doesn't let you replay earlier messages. `onDeliveryFailure` captures failed deliveries in an SQS queue, but if you want durable retention and controlled retries, use an [SQS trigger](/resources/triggers/sqs-events).
+- **You need to filter on message body fields.** `filterPolicy` matches on SNS message **attributes**, not the JSON body. For content-based filtering on the payload, use [EventBridge](/resources/triggers/event-bus-events).
+- **You only have one consumer.** An SQS queue is simpler and gives you batching, concurrency limits, and retention.
+- **You need strict ordering.** Standard SNS topics do not guarantee order, and AWS does not allow FIFO SNS topics to invoke Lambda directly (Stacktape rejects `snsTopicName` pointing to a `fifoEnabled` topic). Subscribe FIFO SQS queues to the FIFO topic and attach [SQS triggers](/resources/triggers/sqs-events), or use [Kinesis](/resources/triggers/kinesis-events).
 
 ## Basic example
 
-A Lambda function subscribes to an SNS topic defined in the same stack. Publishing a message to the topic triggers the subscribed function. Every `SnsIntegration` must specify either `snsTopicName` (for a topic in your stack) or `snsTopicArn` (for an external topic).
+Add `SnsIntegration` to `events` with either `snsTopicName` (for a topic in your stack) or `snsTopicArn` (for an existing external topic). Specify exactly one of the two.
 
 
 Example (TypeScript):
@@ -56,9 +52,9 @@ export default defineConfig(() => {
 ```
 
 
-The `snsTopicName` property references an SNS topic by its resource key — here, `notificationTopic`. The `SnsIntegration` trigger connects the Lambda function to the referenced SNS topic, so every published message invokes the function. You can attach multiple functions to the same topic to build a fan-out pattern. The `memory: 256` value is chosen for this small handler example — tune Lambda memory based on your handler's CPU and latency needs. See [Lambda functions](/resources/compute/lambda-function) for memory configuration details.
+Stacktape creates the `AWS::SNS::Subscription` and grants SNS permission to invoke `logNotification`. Attach additional functions to `notificationTopic` to fan out the same messages to multiple consumers.
 
-The handler receives an AWS SNS Lambda event — a `Records` array where each record wraps the published message. The type below shows the typical shape; see the [AWS Lambda with SNS documentation](https://docs.aws.amazon.com/lambda/latest/dg/with-sns.html) for the authoritative event reference:
+The handler receives an SNS event with a `Records` array wrapping the published message (see the [AWS Lambda with SNS documentation](https://docs.aws.amazon.com/lambda/latest/dg/with-sns.html) for the full schema):
 
 ```typescript
 type SNSRecord = {
@@ -77,7 +73,7 @@ export default handler;
 
 ## Filtering messages
 
-SNS filter policies restrict which messages trigger your function based on message attributes. Filtering happens at the SNS subscription level before invocation — your function is never called for non-matching messages, which reduces invocation cost and handler complexity.
+`filterPolicy` filters messages at the SNS subscription before Lambda is invoked, so non-matching messages do not run or bill your function.
 
 
 Example (TypeScript):
@@ -115,17 +111,13 @@ export default defineConfig(() => {
 ```
 
 
-The `filterPolicy` property accepts AWS SNS subscription filter policy syntax. Filters match against **message attributes** — key-value metadata that the publisher attaches to each message, separate from the message body. In the example above, `orderType` and `amount` must be message attributes set by the publisher when calling `Publish`; fields with the same names inside the JSON message body would not match this filter policy. See the [AWS SNS filter policy documentation](https://docs.aws.amazon.com/sns/latest/dg/sns-subscription-filter-policies.html) for the full list of supported operators and JSON shape.
+`filterPolicy` uses [AWS SNS subscription filter policy syntax](https://docs.aws.amazon.com/sns/latest/dg/sns-subscription-filter-policies.html). It matches **message attributes** set by the publisher in the `Publish` call, not fields inside the JSON message body. Here `orderType` and `amount` must be sent as message attributes; matching keys inside `Message` alone will not trigger `highValueHandler`.
 
-When a topic has many subscribers, filter policies let each subscriber receive only the messages it cares about. For example, one function handles premium orders while another handles standard ones — both subscribe to the same topic with different `filterPolicy` values. Without filters, every subscriber receives every message and must discard irrelevant ones in handler code.
-
-
-> **Tip:** If you need to route based on message body content rather than attributes, use an [EventBridge event bus](/resources/triggers/event-bus-events) instead. EventBridge supports content-based pattern matching on event payloads.
-
+If you need to filter on fields inside the payload body, use [EventBridge](/resources/triggers/event-bus-events) instead.
 
 ## Using external topics
 
-To subscribe to an SNS topic not managed by your stack — for example, a topic in another AWS account or a shared infrastructure topic — use `snsTopicArn` instead of `snsTopicName`.
+To subscribe to an existing SNS topic outside this stack (such as a shared or cross-account topic), pass `snsTopicArn` instead of `snsTopicName`:
 
 
 Example (TypeScript):
@@ -156,13 +148,11 @@ export default defineConfig(() => {
 ```
 
 
-Specify either `snsTopicName` for a Stacktape-managed topic or `snsTopicArn` for an existing topic — one of the two is required. For cross-account topics, AWS may require the topic owner to grant subscription permissions in the topic's access policy.
-
-The `snsTopicArn` approach is common in cross-account architectures where a central topic publishes events that multiple independent stacks consume. With `snsTopicArn`, the consuming stack defines its own `SnsIntegration` and optional `filterPolicy` against the existing topic.
+For cross-account topics, the topic owner must allow your AWS account to subscribe in the topic's access policy.
 
 ## Handling delivery failures
 
-SNS attempts to deliver each message to your Lambda function. In rare cases — for example, if the function cannot scale fast enough during a traffic spike — delivery may fail. Configure `onDeliveryFailure` to route failed messages to an SQS queue so they aren't lost.
+`onDeliveryFailure` sends messages to an SQS dead-letter queue when SNS [cannot deliver them](https://docs.aws.amazon.com/sns/latest/dg/sns-dead-letter-queues.html) after any applicable retries. Once Lambda accepts the event, a handler error or timeout won't send it to the subscription's queue.
 
 
 Example (TypeScript):
@@ -201,29 +191,23 @@ export default defineConfig(() => {
 ```
 
 
-The `onDeliveryFailure` destination identifies the failed-message SQS queue with `sqsQueueName` for a queue defined in your Stacktape configuration, or `sqsQueueArn` for a queue ARN.
-
-Use `onDeliveryFailure` for business-critical notifications, audit events, or workflows where a lost delivery needs investigation — you can monitor the queue's depth, set an [alarm](/observability/alarms) on it, and reprocess messages by consuming them from the queue with a separate [SQS-triggered function](/resources/triggers/sqs-events). For disposable notifications or metrics where occasional loss is acceptable, you can skip it. Note that adding a dead-letter queue means an additional SQS queue to monitor and drain.
+Pass exactly one of `sqsQueueName` (a queue in your stack) or `sqsQueueArn` (an existing queue ARN). For an external queue, make sure its policy allows SNS to send messages from the topic. Set an [alarm](/observability/alarms) on the dead-letter queue depth so failed deliveries get noticed, and drain or replay them with an [SQS-triggered function](/resources/triggers/sqs-events).
 
 ## Throughput and invocation behavior
 
-The `SnsIntegrationProps` type does not expose `batchSize` or `maxBatchWindowSeconds`. Unlike [SQS](/resources/triggers/sqs-events) or [Kinesis](/resources/triggers/kinesis-events) triggers, SNS integration does not support batch configuration — design your handler to process one message per invocation.
-
-Publishing messages to the topic drives your function's concurrency. Monitor your function's concurrency and consider configuring reserved concurrency on the [Lambda function](/resources/compute/lambda-function) if you need predictable scaling limits under publish spikes.
-
-If a message fails to be delivered — for example, when the target function cannot scale fast enough — and `onDeliveryFailure` is configured, the message routes to the specified SQS queue. Make your handlers idempotent, since AWS SNS may deliver the same message more than once.
+SNS delivers one message per Lambda invocation and does not support `batchSize` or `maxBatchWindowSeconds`. Set `reservedConcurrency` on the [Lambda function](/resources/compute/lambda-function) to cap parallel executions. Make your handler idempotent because SNS provides at-least-once delivery.
 
 | Property | SNS trigger | SQS trigger | Kinesis trigger |
 |---|---|---|---|
-| Batching | Not configurable | `batchSize` up to 10,000 | `batchSize` up to 10,000 |
+| Batching | Not configurable | Up to 10,000 for standard queues, 10 for FIFO | `batchSize` up to 10,000 |
 | Delivery model | Push (one message per invocation) | Poll-based batches | Poll-based batches |
 | Ordering | Best-effort (standard topics) | FIFO available | Per-shard ordering |
 
 ## FIFO topic restriction
 
-FIFO SNS topics guarantee strict message ordering within a message group. However, AWS SNS FIFO topics cannot deliver to Lambda functions — they can only deliver to FIFO SQS queues. This is an AWS-level constraint, not a Stacktape limitation.
+[FIFO SNS topics](https://docs.aws.amazon.com/sns/latest/dg/fifo-message-delivery.html) can deliver to standard or FIFO SQS queues, but can't invoke Lambda directly. If you pass a Stacktape FIFO topic (`fifoEnabled: true`) in `snsTopicName`, Stacktape fails validation before deploying.
 
-If you need ordered message processing with fan-out, subscribe one or more FIFO SQS queues to the FIFO SNS topic, then use an [SQS trigger](/resources/triggers/sqs-events) on your Lambda function to consume from each queue. This gives you both the fan-out benefit of SNS and the ordering guarantees of FIFO SQS.
+To preserve ordering within each message group, subscribe one or more FIFO SQS queues to the FIFO SNS topic, then consume each queue with an [SQS trigger](/resources/triggers/sqs-events).
 
 ## API Reference
 
@@ -244,24 +228,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use SNS vs SQS as a trigger?
 
-Use [SNS](/resources/messaging/sns-topic) when you need fan-out — one message delivered to multiple independent consumers, each getting its own copy. Use [SQS](/resources/triggers/sqs-events) when you have a single consumer that needs reliable processing with message retention, batching, and visibility timeout. If you need both fan-out AND per-consumer reliability, publish to SNS and subscribe SQS queues to the topic — each queue gets its own message copy with independent retry and retention.
+Use [SNS](/resources/messaging/sns-topic) for fan-out when multiple independent consumers each need a copy of every message. Use [SQS](/resources/triggers/sqs-events) when one consumer needs durable retention, batching, and controlled concurrency. When you need both fan-out and per-consumer queues, publish to SNS and subscribe separate SQS queues.
 
 ### Why doesn't my `filterPolicy` match — the field is in my message?
 
-`filterPolicy` matches on message **attributes** (metadata the publisher attaches when calling `Publish`), not on fields inside the JSON message body. A field named `orderType` in the body will not match a filter policy keyed on `orderType` — the publisher must set it as a message attribute. If you need to route on body content instead, use [EventBridge](/resources/triggers/event-bus-events), which supports content-based pattern matching on the payload.
+`filterPolicy` only inspects SNS message **attributes** sent alongside the message in `Publish`, not fields inside the JSON `Message` body. Either attach the field as a message attribute or switch to [EventBridge](/resources/triggers/event-bus-events) to filter on payload body fields.
 
 ### Why can't I use a FIFO SNS topic to trigger my Lambda function?
 
-This is an AWS-level constraint: FIFO SNS topics can only deliver to FIFO SQS queues, not directly to Lambda functions. To get both ordering and fan-out, subscribe one or more FIFO SQS queues to the FIFO topic, then trigger your function with an [SQS trigger](/resources/triggers/sqs-events) on each queue. Standard SNS topics deliver to Lambda but don't guarantee ordering.
+Lambda can't subscribe directly to a FIFO topic. Subscribe a standard or FIFO SQS queue to the topic and attach an [SQS trigger](/resources/triggers/sqs-events) to your function. Choose FIFO if ordering matters.
 
 ### Does the SNS trigger support batching?
 
-No. `SnsIntegrationProps` does not expose `batchSize` or `maxBatchWindowSeconds` — SNS delivers one message per invocation. Design your handler to process a single message, and make it idempotent, since AWS SNS may deliver the same message more than once. If you need batched processing, use an [SQS](/resources/triggers/sqs-events) or [Kinesis](/resources/triggers/kinesis-events) trigger instead.
+No. SNS invokes Lambda with one message per call. For batched processing, use an [SQS](/resources/triggers/sqs-events) or [Kinesis](/resources/triggers/kinesis-events) trigger.
 
 ### Can I use filter policies with external SNS topics?
 
-Yes — you can set `filterPolicy` on an `SnsIntegration` that uses either `snsTopicName` or `snsTopicArn`. For external or cross-account topics, the topic owner may also need to allow your stack to create the subscription via the topic's access policy.
+Yes. `filterPolicy` works with both `snsTopicName` and `snsTopicArn`. For cross-account topics, the topic's access policy must allow your account to create the subscription.
 
 ### How much does AWS SNS cost?
 
-AWS SNS follows a pay-per-use pricing model. You pay per million requests published, plus per-notification delivery charges that vary by subscriber type (Lambda, SQS, HTTP). The first million SNS requests per month are included in the AWS Free Tier. For Lambda-subscribed topics handling moderate traffic, SNS costs are typically negligible compared to Lambda invocation costs. See the [AWS SNS pricing page](https://aws.amazon.com/sns/pricing/) for current rates.
+You pay per million publish requests plus delivery charges that vary by protocol (Lambda deliveries carry no separate SNS delivery fee beyond publish requests). The first million SNS requests each month are covered by the AWS Free Tier. See [AWS SNS pricing](https://aws.amazon.com/sns/pricing/) for current rates.

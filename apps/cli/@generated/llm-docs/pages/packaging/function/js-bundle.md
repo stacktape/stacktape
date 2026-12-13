@@ -39,7 +39,7 @@ export default defineConfig(() => {
 ```
 
 
-The handler file exports a function that AWS Lambda invokes:
+If your entry file exports `handler` and has no default export, Stacktape also exposes `handler` as the bundle's default export.
 
 ```typescript
 export const handler = async (event: any) => {
@@ -52,11 +52,11 @@ export const handler = async (event: any) => {
 
 ## Entry file
 
-`entryfilePath` points to the file that contains the handler, relative to the Stacktape configuration file. Stacktape bundles the code starting from this file into one output file. Use `dependenciesToExcludeFromBundle` to keep selected packages out of the bundle. They are installed separately in the deployment package, which is often needed for packages with native binaries.
+`entryfilePath` points to the entry file relative to the Stacktape configuration file. Stacktape bundles the file and its imports into one output file. Use `dependenciesToExcludeFromBundle` for packages that should be installed separately in the deployment package instead of bundled (such as APM agents or native add-ons).
 
 ## Handler function
 
-The `handlerFunction` property names the exported function to execute when the Lambda is invoked. Set it when your entry file exports a specifically named handler function.
+`handlerFunction` defaults to `'default'`, so Lambda invokes the bundle's default export. To use a different named export, set `handlerFunction` to its name.
 
 
 Example (TypeScript):
@@ -80,9 +80,9 @@ export default defineConfig(() => {
 ```
 
 
-The `memory` and `timeout` properties in these examples are [`LambdaFunction`](/resources/compute/lambda-function) settings, not packaging options — they are included here for realistic context.
+`memory` and `timeout` are [`LambdaFunction`](/resources/compute/lambda-function) settings, not packaging options.
 
-The handler file would export the named function:
+The matching entry file exports `processOrder`:
 
 ```typescript
 export const processOrder = async (event: any) => {
@@ -93,11 +93,11 @@ export const processOrder = async (event: any) => {
 
 ## Including and excluding files
 
-`includeFiles`, `excludeFiles` and `excludeDependencies` control what goes into the deployment package. Code is bundled starting from the entry file. Use `includeFiles` for runtime files that are not pulled in by the bundler, and `excludeFiles` to remove matched files from the deployment package. These options are useful when your function reads files at runtime that aren't statically imported (templates, configuration files, ML models, data files).
+Use `includeFiles`, `excludeFiles`, and `excludeDependencies` when your function reads files from disk at runtime (templates, config JSON, data files) or when you want to trim unused files or packages from the zip.
 
 ### Including additional files
 
-The `includeFiles` property explicitly includes files matched by glob patterns in the deployment package. Paths are relative to your Stacktape config file. Use this for any file your handler reads at runtime via the filesystem (e.g., `fs.readFile`) rather than through an `import`.
+`includeFiles` adds files matched by glob patterns (relative to your Stacktape config file) to the deployment package. Use it for files read through `fs` rather than `import`.
 
 
 Example (TypeScript):
@@ -123,11 +123,11 @@ export default defineConfig(() => {
 
 ### Excluding files
 
-The `excludeFiles` property explicitly excludes files matched by glob patterns from the deployment package. This is useful when `includeFiles` globs are broader than intended, or when your project tree contains large files (test fixtures, documentation, local data) that would otherwise be included.
+`excludeFiles` removes files matched by glob patterns from the deployment package (for example, test fixtures or docs matched by a broader `includeFiles` glob).
 
 ### Excluding dependencies
 
-The `excludeDependencies` property lists dependencies to exclude from the deployment package. Use it when you know a dependency is not needed at runtime. Smaller packages can reduce cold start times, so exclude dependencies you do not need at runtime.
+`excludeDependencies` omits the named packages from the deployment package. Only list packages your function can run without.
 
 ## Bundling options
 
@@ -149,18 +149,18 @@ The deployment bucket keeps a function's maps as long as it keeps a deployment p
 
 Key options:
 
-- **`nodeVersion`** — major Node.js version used to build the bundle. Supported: 16 to 26. Default: `24`. This does not replace the Lambda resource's `runtime`; set both to matching versions when overriding the default.
-- **`outputModuleFormat`** — `'cjs'` (CommonJS) or `'esm'` (ES Modules, enables top-level `await`). Node.js 24 and later use ESM output; with earlier Node.js versions the default is CommonJS. Edge functions remain CommonJS. Some npm packages don't support ESM, and ESM may produce less readable stack traces.
-- **`tsConfigPath`** — path to your `tsconfig.json`, used to resolve path aliases during bundling.
-- **`emitTsDecoratorMetadata`** — enable for frameworks that rely on TypeScript decorator metadata reflection (NestJS, TypeORM).
-- **`dependenciesToExcludeFromBundle`** — packages treated as external (not bundled into the single output file). They're installed separately in the deployment package. Set the array to `['*']` to exclude all dependencies from the bundle.
-- **`dependenciesToExcludeFromDeploymentPackage`** — removes non-bundled dependencies from the final package. Only applies to dependencies already excluded from the bundle. Set the array to `['*']` to exclude all non-bundled dependencies.
-- **`disableSourceMaps`** — skips source map generation. Error locations then point into the bundled code.
-- **`keepSourceMapsInPackage`** — keeps source maps in the deployment package and maps CloudWatch stack traces. Default: `false`. See [Source maps](#source-maps).
-- **`outputSourceMapsTo`** — also saves complete source maps to a local directory. Useful for external error tracking tools like Sentry or Datadog.
-- **`minify`** — minifies the bundle (whitespace and syntax). Local function and variable names are kept, so stack traces and error messages stay readable. Default: `true`.
-- **`minifyIdentifiers`** — also shortens local variable and function names. Slightly smaller bundle, but the names disappear from stack traces and error messages and change with every build, so Stacktape Console cannot group the same error across deployments. Default: `false`.
-- **`bundleAwsSdk`** — bundles `@aws-sdk/*` from your `node_modules` instead of using the copy the Lambda runtime provides. Enable it when you need a newer SDK than the runtime ships. Default: `false`.
+- **`nodeVersion`:** major Node.js version used to build the bundle (`16` to `26`). When omitted, Stacktape inherits the version from the function's `runtime` (for example `nodejs22.x` targets Node 22) and falls back to `24`. Setting `nodeVersion` does not change the AWS Lambda `runtime`.
+- **`outputModuleFormat`:** `'cjs'` (CommonJS) or `'esm'` (ES Modules, enables top-level `await`). Individual builds use ESM on Node.js 24 and later and default to CommonJS on earlier versions. [Shared builds](#shared-code-between-functions) use ESM. Edge functions use CommonJS. Some npm packages do not support ESM, and ESM stack traces can be less readable.
+- **`tsConfigPath`:** path to your `tsconfig.json`, used to resolve path aliases during bundling.
+- **`emitTsDecoratorMetadata`:** enable for frameworks that rely on TypeScript decorator metadata reflection (NestJS, TypeORM). Disables source maps for that artifact because the decorator transform and bundler cannot compose mappings accurately.
+- **`dependenciesToExcludeFromBundle`:** packages treated as external (installed separately in the deployment package instead of bundled). Set `['*']` to keep all dependencies out of the bundle.
+- **`dependenciesToExcludeFromDeploymentPackage`:** removes non-bundled dependencies from the final package. Applies only to dependencies already excluded from the bundle. Set `['*']` to exclude all non-bundled dependencies.
+- **`disableSourceMaps`:** skips source map generation; error locations then point into the bundled code.
+- **`keepSourceMapsInPackage`:** keeps source maps in the deployment package and maps CloudWatch stack traces. Default: `false`. See [Source maps](#source-maps).
+- **`outputSourceMapsTo`:** saves complete source maps to a local directory for external error trackers such as Sentry or Datadog.
+- **`minify`:** minifies whitespace and syntax while keeping local function and variable names so stack traces stay readable. Default: `true`.
+- **`minifyIdentifiers`:** also shortens local variable and function names. Slightly smaller bundle, but names disappear from stack traces and change on every build, so the Console cannot group the same error across deployments. Default: `false`.
+- **`bundleAwsSdk`:** bundles `@aws-sdk/*` from your `node_modules` instead of relying on the copy in the Lambda runtime. Default: `false`.
 
 
 Example (TypeScript):
@@ -188,15 +188,11 @@ export default defineConfig(() => {
 ```
 
 
-This example sets both `runtime: 'nodejs22.x'` on the Lambda function and `nodeVersion: 22` in its packaging config. The former selects the AWS Lambda runtime; the latter selects the Node.js version the bundle targets. Keep them aligned. Because Node.js 22 otherwise defaults to CommonJS, `outputModuleFormat: 'esm'` explicitly enables ES Module output. Use `dependenciesToExcludeFromBundle` for dependencies you do not want statically bundled — excluded dependencies are installed separately in the deployment package. An APM agent such as `dd-trace` needs this, because it instruments other modules as they load from `node_modules`. Setting `tsConfigPath` lets the bundler resolve TypeScript path aliases during bundling.
-
-
-> **Info:** Use `dependenciesToExcludeFromBundle` for dependencies with native binaries. Excluded dependencies are installed separately in the deployment package rather than being statically bundled. This is the most common fix when a dependency works locally but fails in Lambda with a binary-related error.
-
+Here `runtime: 'nodejs22.x'` selects the AWS Lambda runtime, `nodeVersion: 22` pins the bundle target explicitly (omitting `nodeVersion` would already inherit `22` from `runtime`), and `outputModuleFormat: 'esm'` selects ESM even when the function is built individually. Keep the bundle target aligned with the Lambda runtime. `dependenciesToExcludeFromBundle` installs `dd-trace` separately in `node_modules` so it can instrument modules as they load, and `tsConfigPath` resolves TypeScript path aliases.
 
 ## Build caching
 
-Stacktape caches deployment packages based on a checksum, so unchanged code is not re-packaged. This makes iterative deployments faster when only some functions have changed. Caching works automatically with no configuration needed.
+Stacktape reuses a cached deployment package when its input checksum matches. Pass `--no-cache` to `stacktape deploy` to rebuild.
 
 ## Shared code between functions
 
@@ -208,7 +204,7 @@ Stacktape creates at most three layers, leaving two of Lambda's five layer slots
 
 ### When a function is packaged on its own
 
-A function is packaged individually, without a shared layer, when it uses an option the shared build cannot honor:
+Stacktape builds functions individually in dev mode and when you pass `--no-layer-optimization`. Edge functions are always built individually. These settings also keep a function out of a shared build.
 
 - [tracing](/observability/tracing) is enabled for it (its handler is wrapped at the bundle entry)
 - `outputModuleFormat: 'cjs'`
@@ -264,7 +260,7 @@ Use `js-bundle` for most projects. It handles bundling and artifact creation wit
 
 ### Can I use ES Modules (ESM)?
 
-Yes. Node.js 24 and later use ES Module output automatically. With an earlier Node.js version, set `outputModuleFormat: 'esm'`; ESM also enables top-level `await`. Edge functions remain CommonJS. Some npm packages don't support ESM, and ESM can produce less readable stack traces — test your function after switching to catch compatibility issues.
+Yes. Shared builds and Node.js 24 and later use ES Module output automatically. For an individual build targeting an earlier Node.js version, set `outputModuleFormat: 'esm'` to enable ESM and top-level `await`. Edge functions remain CommonJS. Some npm packages do not support ESM, and ESM can produce less readable stack traces, so test after switching.
 
 ### What is the maximum Lambda deployment package size?
 

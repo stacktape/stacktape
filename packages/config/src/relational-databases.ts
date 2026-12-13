@@ -971,18 +971,15 @@ export interface DatabaseAccessibility {
    *
    * ---
    *
-   * - **`internet`** (default): Anyone with the credentials can connect. Simplest setup, great for development.
-   *   The database is still protected by username/password.
-   * - **`vpc`**: Only your app's resources (and anything in the same VPC) can connect.
-   *   You can also whitelist specific IPs (e.g., your office) using `whitelistedIps`.
-   * - **`scoping-workloads-in-vpc`**: Most restrictive. Only resources that explicitly list this
-   *   database in their `connectTo` can reach it. Best for production.
-   * - **`whitelisted-ips-only`**: Only the IP addresses you list in `whitelistedIps` can connect.
+   * - **`internet`** (default) allows connections from any IPv4 address.
+   * - **`vpc`** allows traffic from the VPC.
+   * - **`scoping-workloads-in-vpc`** allows traffic from workloads that list the database in `connectTo`.
+   * - **`whitelisted-ips-only`** allows traffic only from addresses in `whitelistedIps`.
    *
-   * > Aurora Serverless engines only support `vpc` or `scoping-workloads-in-vpc`.
+   * `whitelistedIps` adds access in every mode. Direct internet access also requires a public IP.
+   * The `require-vpc-databases` guardrail requires `vpc` or `scoping-workloads-in-vpc`, including for Aurora Serverless v2.
    *
- *
- * **Example (YAML):**
+   * **Example (YAML):**
  *
  * ```yaml
  * resources:

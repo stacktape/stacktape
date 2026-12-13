@@ -1,6 +1,6 @@
 # org list
 
-The `org list` command displays all organizations accessible with your current Stacktape API key. Use it to see which organizations you belong to, your role in each, and which one is currently active for CLI operations.
+Lists every Stacktape Console organization accessible to your signed-in user, along with your role, connected AWS account count, and which organization is active for your current CLI session. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
 
 ## Usage
 
@@ -18,7 +18,7 @@ When organizations are found, the command prints a table with the following colu
 | Current | Whether this organization is the active one for your API key |
 | ID | The organization's unique identifier |
 
-No flags are required. The command uses the API key configured via [`stacktape login`](/cli/login) to authenticate and fetch your organization list.
+No flags are required.
 
 ## Output formats
 
@@ -64,7 +64,7 @@ stacktape org list --json
 
 ## Related commands
 
-- [`org create`](/cli/org-create) — create a new organization
-- [`org delete`](/cli/org-delete) — delete the organization of your API key (owner-only, requires no other users or connected AWS accounts)
-- [`whoami`](/cli/info-whoami) — verify your current user, organization, and connected accounts
-- [`login`](/cli/login) — configure your Stacktape API key
+- [`org create`](/cli/org-create): create a new organization.
+- [`org delete`](/cli/org-delete): delete the organization of your API key (requires the Owner role, no other non-service users, and no active connected AWS accounts).
+- [`whoami`](/cli/info-whoami): check your current user, organization, and connected AWS accounts.
+- [`login`](/cli/login): sign in to the Console or switch organizations.

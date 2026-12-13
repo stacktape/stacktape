@@ -431,7 +431,7 @@ The name of the resource parameter.`);
 
 export const env = z.array(z.string()).describe(`#### Environment Variables
 ---
-A list of environment variables for the script, in the format \`name=value\`. To add multiple variables, use this option multiple times.`);
+Repeat this option to add \`NAME=value\` strings to \`cliArgs.env\`. Your config must map them to the script's \`environment\`.`);
 
 export const scriptName = z.string().describe(`#### Script Name
 ---
@@ -545,11 +545,11 @@ Specific ECS task ARN to connect to.`);
 
 export const sqlQuery = z.string().describe(`#### SQL Query
 ---
-SQL query to execute. Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN) are allowed.`);
+One read-only statement starting with SELECT, WITH, VALUES, SHOW, DESCRIBE, DESC, or EXPLAIN.`);
 
 export const queryTimeout = z.number().describe(`#### Query Timeout
 ---
-Maximum time to wait for query execution in milliseconds (default: 30000).`);
+Time in milliseconds to wait for a PostgreSQL query (default 30000). MySQL ignores this option.`);
 
 export const sdkService = z.string().describe(`#### AWS SDK Service
 ---

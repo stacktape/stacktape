@@ -1,8 +1,6 @@
 # query dynamodb
 
-The `query dynamodb` command lets you inspect data in a deployed [DynamoDB table](/resources/databases/dynamodb) directly from the command line. It supports five read-only operations — `sample`, `scan`, `query`, `get`, and `schema` — so you can check table structure, look up items by key, or browse data without leaving the terminal.
-
-Use this command as your first tool when you need to verify data in a deployed DynamoDB table. The command resolves your Stacktape `DynamoDbTable` resource by name and runs read-only operations against the deployed table, so there's no risk of accidental writes.
+Runs five read-only operations (`sample`, `scan`, `query`, `get`, and `schema`) against a deployed [DynamoDB table](/resources/databases/dynamodb). If the stack's read-only debug agent role is missing or cannot be assumed, the command fails without falling back to your AWS credentials.
 
 ## Usage
 
@@ -10,7 +8,7 @@ Use this command as your first tool when you need to verify data in a deployed D
 stacktape query dynamodb <tableName> --stage <stage> --region <region> --operation <operation>
 ```
 
-The resource name argument must match the name of a `DynamoDbTable` resource in your Stacktape configuration. If you omit `--operation`, the command defaults to `sample`. When `--limit` is omitted, the command uses a default limit of 100.
+Pass the name of a deployed `dynamo-db-table` resource. Without a local Stacktape config file, use `--project` to identify the project. `--operation` defaults to `sample` and `--limit` defaults to `100`.
 
 ## CLI reference
 
@@ -43,7 +41,7 @@ The `query dynamodb` command supports five operations. All are read-only.
 
 ### sample
 
-The `sample` operation returns items from the table — useful for a quick sanity check that data exists and looks right. This is the default operation when `--operation` is omitted. Use `--limit` to control how many items are returned.
+Returns a sample of items from the table (up to `--limit`, default 100). This is the default when `--operation` is omitted.
 
 ```bash
 stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation sample
@@ -51,7 +49,7 @@ stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation
 
 ### schema
 
-The `schema` operation returns schema information for the table. Run this first when you're unfamiliar with a table — use the returned metadata to choose values for `--pk`, `--sk`, or `--index`.
+Returns the primary key names and types, the names of key attributes, and secondary index metadata. Use the key names for `--pk` and `--sk` and the index name for `--index`.
 
 ```bash
 stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation schema
@@ -59,7 +57,7 @@ stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation
 
 ### scan
 
-The `scan` operation reads items from the table without filtering by key. Use `--limit` to control how many items are returned (defaults to 100 when omitted). Scans read the table sequentially, so they consume read capacity proportional to the data scanned — keep `--limit` reasonable on large tables.
+Reads items without a key filter, up to `--limit` (default 100). A scan consumes read capacity based on the data it reads, so keep `--limit` modest on large tables.
 
 ```bash
 stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation scan --limit 20
@@ -89,15 +87,11 @@ stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation
 
 ## Programmatic output
 
-The `--agent` flag switches to programmatic output mode. With `--agent`, `query dynamodb` prints the operation result as a JSON object (with `ok`, `resource`, `operation`, and the operation-specific data) for programmatic consumption by scripts or AI coding agents.
+With `--agent`, look for an NDJSON `log` record whose `message` contains JSON with `ok`, `resource`, `operation`, and the operation data. The final `result` record has `data.result` set to `null`.
 
 ```bash
 stacktape query dynamodb ordersTable --stage prod --region eu-west-1 --operation sample --agent
 ```
-
-
-> **Tip:** Run `--operation schema` first on unfamiliar tables. It returns table metadata you need to choose values for `--pk` and `--sk`.
-
 
 ## Examples
 
@@ -113,7 +107,7 @@ Inspect the key schema and indexes before writing a query:
 stacktape query dynamodb usersTable --stage prod --region eu-west-1 --operation schema
 ```
 
-Fetch all items for a specific user:
+Fetch up to 50 items for a specific user:
 
 ```bash
 stacktape query dynamodb usersTable --stage prod --region eu-west-1 --operation query --pk '{"userId": "abc-123"}' --limit 50
@@ -125,7 +119,7 @@ Get a single item by composite key:
 stacktape query dynamodb usersTable --stage prod --region eu-west-1 --operation get --pk '{"userId": "abc-123"}' --sk '{"createdAt": "2025-03-15T10:00:00Z"}'
 ```
 
-Scan for recent items (up to 10):
+Scan up to 10 items:
 
 ```bash
 stacktape query dynamodb eventsTable --stage staging --region us-east-1 --operation scan --limit 10
@@ -133,32 +127,32 @@ stacktape query dynamodb eventsTable --stage staging --region us-east-1 --operat
 
 ## Related commands
 
-- [`query sql`](/cli/query-sql) — run read-only SQL queries against deployed PostgreSQL or MySQL databases.
-- [`query redis`](/cli/query-redis) — inspect keys and values in a deployed Redis cache.
-- [`query opensearch`](/cli/query-opensearch) — search and inspect deployed OpenSearch domains.
+- [`query sql`](/cli/query-sql): run read-only SQL queries against deployed PostgreSQL or MySQL databases.
+- [`query redis`](/cli/query-redis): inspect keys and values in a deployed Redis cache.
+- [`query opensearch`](/cli/query-opensearch): search and inspect deployed OpenSearch domains.
 
 ## FAQ
 
 ### Can I query a global secondary index?
 
-Yes. Pass `--index <indexName>` with the `query` operation. The `--pk` value must match the GSI's partition key, not the table's primary partition key. Run `--operation schema` first to inspect the table metadata before querying.
+Yes. Pass `--index <indexName>` with `--operation query`. The `--pk` attribute must match the GSI's partition key rather than the table's primary partition key. Run `--operation schema` to inspect the index key names.
 
 ### What format does --pk expect?
 
-The `--pk` flag takes a JSON object mapping the key attribute name to its value — for example, `'{"userId": "abc-123"}'`. The attribute name must match the partition key name in the table's schema. The same format applies to `--sk`. If the JSON is malformed, the command returns an error asking for valid JSON objects.
+Pass a JSON object mapping the table or index partition key name to its value, such as `'{"userId": "abc-123"}'`. The same format applies to `--sk`. Malformed JSON or non-object values fail with `CLI_DYNAMODB_KEY_INVALID`.
 
 ### What is the default limit for sample and scan?
 
-When `--limit` is omitted, the command uses a default limit of 100 items, for both `sample` and `scan`. Use `--limit` to request fewer or more items.
+Both `sample` and `scan` default to `100` items when `--limit` is omitted.
 
 ### Is this command safe to run against production tables?
 
-Yes. All five operations are strictly read-only — the command never writes, updates, or deletes items. Be mindful of `scan` on large tables: it consumes DynamoDB read capacity units proportional to the data scanned, which could affect performance if your table's provisioned capacity is low. Use `--limit` to keep scans bounded.
+Yes. All five operations are read-only and run under the stack's read-only debug role. On large tables with provisioned throughput, keep `--limit` bounded when running `scan` because scans consume read capacity proportional to the data scanned.
 
 ### How is this different from aws call, and can I use it on tables not managed by Stacktape?
 
-The [`aws call`](/cli/aws-call) command gives raw AWS SDK access and requires you to construct the full DynamoDB API input (including the physical table name and marshalled attribute values). `query dynamodb` instead resolves your Stacktape resource name to the underlying table and provides higher-level operations like `schema` and `sample`, so you can inspect data without knowing the physical table name or DynamoDB API shape. The trade-off: it only accepts a deployed Stacktape resource whose type is `dynamo-db-table`. For tables outside Stacktape, use [`aws call`](/cli/aws-call) with the DynamoDB SDK commands directly.
+[`aws call`](/cli/aws-call) accepts supported DynamoDB operations with AWS SDK inputs such as the physical table name. `query dynamodb` resolves the Stacktape resource name and adds `schema` and `sample`. Both commands use the stack's debug role, which limits table reads to that stack. For an external table, use the AWS CLI with credentials that can read it.
 
 ### Does this command need a bastion tunnel or VPC access?
 
-No. DynamoDB is a regional AWS service accessible over the public internet — it does not run inside a VPC. No bastion tunnel is needed, unlike VPC-only resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis).
+No. DynamoDB is a regional AWS API reached over HTTPS rather than inside a VPC, so no bastion tunnel is needed.

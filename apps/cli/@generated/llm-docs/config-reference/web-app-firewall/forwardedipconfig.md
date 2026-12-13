@@ -6,7 +6,7 @@ Resource type: `web-app-firewall`
 
 ```typescript
 type ForwardedIPConfig = {
-  /** What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip. */
+  /** How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule. */
   fallbackBehavior: "MATCH" | "NO_MATCH";
   /** HTTP header containing the client IP (e.g., `X-Forwarded-For`). */
   headerName: string;
@@ -18,7 +18,7 @@ type ForwardedIPConfig = {
 - Required: yes
 - Type: `string: "MATCH" | "NO_MATCH"`
 
-What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip.
+How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule.
 
 ### Example 1 (yaml)
 

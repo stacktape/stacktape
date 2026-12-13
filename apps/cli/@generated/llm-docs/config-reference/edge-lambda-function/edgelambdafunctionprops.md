@@ -20,7 +20,7 @@ type EdgeLambdaFunctionProps = {
   memory?: number;
   /** Lambda runtime. Auto-detected from file extension. Edge functions support Node.js and Python only. */
   runtime?: "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9";
-  /** Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s. */
+  /** Timeout in seconds, up to 30 for both viewer and origin events. */
   timeout?: number;
 };
 
@@ -402,7 +402,7 @@ export default defineConfig(() => {
 - Type: `number`
 - Default: `3`
 
-Max execution time in seconds. Viewer events: max 5s. Origin events: max 30s.
+Timeout in seconds, up to 30 for both viewer and origin events.
 
 ### Example 1 (yaml)
 

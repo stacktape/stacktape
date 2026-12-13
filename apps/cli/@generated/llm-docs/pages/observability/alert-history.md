@@ -1,10 +1,8 @@
 # Sent Alerts
 
-**Sent alerts** (under Alerting in the Stacktape Console) lists every alert Stacktape sent to your
-[alert channels](/observability/alert-channels): incidents, deploys and changes covered by a channel's
-[notification rules](/observability/notifications), [alarms](/observability/alarms#notification-targets) from your
-stack configuration, and [budget alerts](/managing-costs/budgets). Use it to check what
-was sent and whether it arrived.
+Open **Alerting → Sent alerts** in the Stacktape Console to check which [channels](/observability/alert-channels) accepted an incident notification, a deploy or change covered by a [notification rule](/observability/notifications), or a [budget alert](/managing-costs/budgets).
+
+For an [alarm](/observability/alarms#notification-targets) or runtime error, look for the notification from the incident it opened or joined. The alarm or error itself doesn't get a row here.
 
 ## Columns
 
@@ -12,11 +10,11 @@ was sent and whether it arrived.
 |---|---|
 | **Time** | When the alert was sent. Hover it for the exact time. |
 | **Alert** | What happened, for example an opened incident or a failed deploy. |
-| **Project / stage** | Where it happened, or "Organization" for organization-wide alerts such as budgets and secret changes. |
+| **Project / stage** | Where it happened, or "Organization" for events such as account-wide budget alerts and secret changes. |
 | **Sent to** | The channels that received it. A channel that did not accept it is shown in red. |
 | **Delivery** | **Sent** when every channel accepted it, **Failed** when none did, **1 of 3 failed** when some did not, and **Sending** while a delivery is in progress. |
 
-An event that no channel receives is not sent, so it does not appear here.
+Events with no delivery attempts don't appear here. Failed deliveries do.
 
 ## Delivery details
 
@@ -29,13 +27,13 @@ the incident.
 
 ## Filters
 
-Filter by **source** (incidents, deploys and changes, budgets) and by **channel**. A channel's page links here already
-filtered to that channel. The old `/notifications/history` address opens this page filtered to deploys and changes.
+Filter by **Alert** (Incident pages, Deploys and changes, Budgets), **Channel**, or **Delivery** (All or Failed). When you select a channel, **Delivery** shows that channel's result. Open the row to check the other channels.
+
+A link from a channel's page selects that channel. A link from an alarm's page can set an **Incident** filter. The old `/notifications/history` address opens this page filtered to deploys and changes.
 
 ## Other history pages
 
-An alarm's own history shows its CloudWatch state changes, and **Budgets → History** shows budget alerts only. Sent
-alerts is the one place that shows everything sent to your channels.
+An alarm's page shows its CloudWatch state changes. The **Sent alerts** section on **Budgets** previews recent budget alerts. To see the full budget history, filter this page by **Budgets**.
 
 ## FAQ
 
@@ -46,8 +44,7 @@ a test once its settings are fixed.
 
 ### Why is an event I expected missing?
 
-Only events a channel receives are sent. Open the channel under **Channels** and check its rules: which events they
-cover and for which projects and stages.
+Open the channel under **Channels** and check which events, projects, and stages its rules cover. Messages sent directly from your AWS account to an inline alarm target don't appear here.
 
 ### Can I see sent alerts from the CLI?
 

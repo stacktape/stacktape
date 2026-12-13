@@ -1,6 +1,6 @@
 # stack list
 
-The `stack list` command lists CloudFormation stacks deployed in a specified AWS region and identifies which ones are Stacktape-managed. It shows each stack's name, status, timestamps, and actual or forecasted spend when budget data is available — giving you a quick inventory of what's running in your account.
+Lists non-deleted CloudFormation stacks in an AWS region and flags which ones are managed by Stacktape. Shows each stack's name, stage, status, timestamps, and monthly spend when AWS Budgets data is available. Works with local AWS credentials; no Stacktape account is required.
 
 ## Usage
 
@@ -27,27 +27,21 @@ stacktape stack list --region eu-west-1
 
 ## What it does
 
-When you run `stack list`, Stacktape queries CloudFormation for all stacks in the specified region (excluding stacks in `DELETE_COMPLETE` state) and enriches the results with spend data when available. Each stack entry includes:
+`stack list` excludes stacks in `DELETE_COMPLETE`. The terminal table lists Stacktape-managed stacks first and sorts each group alphabetically by stack name. It shows actual spend when available. The returned data includes:
 
 - **Stack name** and stack ID
 - **Status** (e.g. `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`)
 - **Creation time** and **last update time**
-- **Whether it's a Stacktape-managed stack** — the `isStacktapeStack` field is derived from the CloudFormation `TemplateDescription` using Stacktape's `isStacktapeStackDescription` helper, which recognizes descriptions set by Stacktape during deployment
+- **Whether Stacktape deployed it** (`isStacktapeStack`, derived from the CloudFormation template description set by Stacktape)
 - **Actual and forecasted spend** (when budget data is available)
-
-This is useful for auditing what's deployed, finding forgotten stacks that are still incurring cost, or verifying a deployment landed in the correct region.
 
 ## Important flags
 
-The only required flag is `--region`, which determines which AWS region to query.
+`--region` is the only required flag. Use `--profile` to pick a local AWS credentials profile, or `--aws-account` to query an AWS account connected in the Stacktape Console.
 
-Use `--profile` to specify which AWS credentials profile to use, or `--aws-account` to target a specific AWS account connected in the Stacktape Console.
+`--stage` and `--project` are accepted by the parser but ignored by `stack list`: the command always lists every non-deleted stack in the selected region and account.
 
-Use `--agent` to get JSON output for programmatic consumption. For `stack list`, agent mode prints the full result as a single pretty-printed JSON array (via `JSON.stringify` with indentation) and disables the interactive terminal UI. This differs from the generic `--agent` flag description in the API reference above, which describes JSONL output — `stack list` uses a JSON array instead.
-
-
-> **Info:** The `--stage` and `--project` flags are accepted by the CLI parser but are not used in the stack-listing logic. The command lists all non-deleted stacks returned for the selected AWS region and account.
-
+With `--agent`, read the stack array from `data.result` in the final NDJSON `result` record. The array keeps CloudFormation's order.
 
 ## Examples
 
@@ -77,6 +71,6 @@ stacktape stack list --region eu-west-1 --aws-account my-production-account
 
 ## Related commands
 
-- [`status`](/cli/info-stack) — get detailed information about a single deployed stack, including outputs and resource list.
-- [`stack history`](/cli/info-operations) — view recent deployment operations and their success/failure status.
-- [`delete`](/cli/delete) — remove a deployed stack from AWS.
+- [`status`](/cli/info-stack): inspect outputs and resources of one deployed stack.
+- [`stack history`](/cli/info-operations): view recent deployment operations and their status.
+- [`delete`](/cli/delete): delete a deployed stack from AWS.

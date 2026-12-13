@@ -1660,7 +1660,7 @@ export interface SqsIntegrationProps {
    *
    * ---
    *
-   * Maximum is 10,000.
+   * The maximum is 10,000 for standard queues and 10 for FIFO queues. Above 10, set `maxBatchWindowSeconds` to at least 1.
    *
    * @default 10
    */
@@ -1681,7 +1681,8 @@ export interface SqsIntegrationProps {
    * Without it, a batch succeeds or fails as a whole. With it, the function returns
    * `{ batchItemFailures: [{ itemIdentifier }] }` with the IDs of the messages it could not process, and only those
    * return to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated
-   * as having processed every message. Batch jobs ignore it.
+   * as having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.
+   * A later job failure cannot return individual messages to the queue.
    *
    * @default false
    */
@@ -1693,7 +1694,8 @@ export interface SqsIntegrationProps {
    *
    * Without it, Lambda scales the function up to its concurrency limit as messages arrive. Set it to protect a
    * database or a third-party API from too many parallel consumers. Messages wait in the queue while the limit is
-   * reached. Between 2 and 1000. Batch jobs ignore it.
+   * reached. Between 2 and 1000. For batch jobs, this limits concurrent invocations of the Lambda that starts jobs.
+   * Jobs can keep running after those invocations finish.
    */
   maximumConcurrency?: number;
 }
@@ -1763,9 +1765,9 @@ export interface KinesisIntegrationProps {
    *
    * ---
    *
-   * Maximum is 10,000.
+   * The maximum is 10,000. If you explicitly set a size above 10, set `maxBatchWindowSeconds` to at least 1.
    *
-   * @default 10
+   * @default 100
    */
   batchSize?: number;
   /**
@@ -1784,11 +1786,11 @@ export interface KinesisIntegrationProps {
    *
    * ---
    *
-   * > **Important:** If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.
+   * If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.
    */
   maximumRetryAttempts?: number;
   /**
-   * #### A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.
+   * #### SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.
    */
   onFailure?: DestinationOnFailure;
   /**
@@ -1804,14 +1806,14 @@ export interface KinesisIntegrationProps {
    */
   bisectBatchOnFunctionError?: boolean;
   /**
-   * #### Lets the function report which records of a batch failed, so only those are retried.
+   * #### Retry from the lowest sequence number the function reports as failed.
    *
    * ---
    *
    * Without it, a batch succeeds or fails as a whole. With it, the function returns
-   * `{ batchItemFailures: [{ itemIdentifier }] }` with the sequence number of the first record it could not process,
-   * and Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns
-   * nothing is treated as having processed every record. Batch jobs ignore it.
+   * `{ batchItemFailures: [{ itemIdentifier }] }` with the sequence numbers of failed records.
+   * Lambda retries every record from the lowest reported sequence number onward, including later successes.
+   * Returning nothing marks the batch as successful. Throwing an error fails the whole batch.
    *
    * @default false
    */
@@ -1821,7 +1823,7 @@ export interface KinesisIntegrationProps {
 
 export interface DestinationOnFailure {
   /**
-   * #### The ARN of the SNS topic or SQS queue for failed batches.
+   * #### The ARN of the SNS topic or SQS queue that receives failure metadata.
    */
   arn: string;
   /**
@@ -1863,7 +1865,7 @@ export interface DynamoDbIntegrationProps {
    *
    * ---
    *
-   * Maximum is 1,000.
+   * The maximum is 10,000. If you explicitly set a size above 10, set `maxBatchWindowSeconds` to at least 1.
    *
    * @default 100
    */
@@ -1884,11 +1886,11 @@ export interface DynamoDbIntegrationProps {
    *
    * ---
    *
-   * > **Important:** If an error occurs, the entire batch is retried, including records that were processed successfully. Your function should be idempotent to handle this.
+   * If the handler throws, the whole batch fails. Keep the handler idempotent because retries can repeat successful work.
    */
   maximumRetryAttempts?: number;
   /**
-   * #### A destination (SQS queue or SNS topic) for batches that fail after all retry attempts.
+   * #### SQS queue or SNS topic that receives metadata about discarded batches. The original records stay in the stream until they expire.
    */
   onFailure?: DestinationOnFailure;
   /**
@@ -1904,14 +1906,14 @@ export interface DynamoDbIntegrationProps {
    */
   bisectBatchOnFunctionError?: boolean;
   /**
-   * #### Lets the function report which records of a batch failed, so only those are retried.
+   * #### Retry from the lowest sequence number the function reports as failed.
    *
    * ---
    *
    * Without it, a batch succeeds or fails as a whole. With it, the function returns
-   * `{ batchItemFailures: [{ itemIdentifier }] }` with the sequence number of the first record it could not process,
-   * and Lambda retries from that record. Turn it on only when the handler returns that shape: a handler that returns
-   * nothing is treated as having processed every record. Batch jobs ignore it.
+   * `{ batchItemFailures: [{ itemIdentifier }] }` with the sequence numbers of failed records.
+   * Lambda retries every record from the lowest reported sequence number onward, including later successes.
+   * Returning nothing marks the batch as successful. Throwing an error fails the whole batch.
    *
    * @default false
    */
@@ -2185,7 +2187,13 @@ export interface AlarmIntegration {
 
 export interface AlarmIntegrationProps {
   /**
-   * #### The name of the alarm (defined in the `alarms` section) that will trigger the function.
+   * #### The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`.
+   *
+   * ---
+   *
+   * Include the child resource for nested alarms, for example `api.loadBalancer.alarms.0`.
+   * For an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,
+   * use `workflowName.alarms.built-in.triggerType`.
    */
   alarmName: string;
   // input?: any;
