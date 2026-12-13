@@ -1,4 +1,11 @@
 ---
+import { decode } from 'html-entities';
 import { Tabs } from '@/components/Mdx/Tabs';
+
+// The tab labels travel on each panel's `data-tab-label`. Reading them here, from the rendered panels, lets the
+// server render the tab strip too, so the page does not move down when the island hydrates.
+const panels = await Astro.slots.render('default');
+const labels = [...panels.matchAll(/class="stp-tab-panel" data-tab-label="([^"]*)"/g)].map((match) => decode(match[1]));
 ---
-<Tabs client:visible><slot /></Tabs>
+
+<Tabs client:visible labels={labels}><Fragment set:html={panels} /></Tabs>

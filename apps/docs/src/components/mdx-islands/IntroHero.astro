@@ -1,0 +1,220 @@
+---
+/*
+ * The Introduction's opening, in the website hero's words and identity: the white headline with the two teal tape
+ * labels saying who it is for, the lead, then the way to start. The page's own <h1> is this headline (DocsLayout leaves
+ * out its title on the home page).
+ *
+ * The content is MDX: a sentence on what the command does, the command (the docs' CodeBlock with its runner tabs, so it
+ * copies, preselects the visitor's installer and is tracked like every other code example), the reassurance, and a short
+ * list of quiet links. It renders without script.
+ */
+type Props = {
+  title: string;
+  labels: [string, string];
+  lead: string;
+  /** The lead's last words, set brighter: what Stacktape does about it. */
+  answer: string;
+};
+
+const { title, labels, lead, answer } = Astro.props;
+---
+
+<section class="intro-hero stp-wide" aria-labelledby="intro-title">
+  <h1 id="intro-title" class="intro-hero__title">
+    <span class="intro-hero__words">{title}</span>
+    <span class="intro-hero__labels">
+      <span class="tape tape--label tape--teal intro-hero__label">{labels[0]}</span>
+      <span class="tape tape--label tape--teal intro-hero__label">{labels[1]}</span>
+    </span>
+  </h1>
+  <p class="intro-hero__lead">{lead} <span>{answer}</span></p>
+  <div class="intro-hero__start">
+    <slot />
+  </div>
+</section>
+
+<style>
+.intro-hero {
+  margin-block-end: 3.25rem;
+}
+
+/* The logo's white word at the page's scale, then who it is for on two labels, the second over the first's edge. */
+.intro-hero__title {
+  margin: 0;
+  color: var(--brand-text);
+  font: 800 clamp(2.25rem, 1.6rem + 2.2vw, 3.25rem) / 1.04 var(--font-heading);
+  letter-spacing: -0.035em;
+}
+
+.intro-hero__words {
+  display: block;
+}
+
+.intro-hero__labels {
+  display: grid;
+  justify-items: start;
+  margin-block-start: 0.4em;
+  font-size: 0.5em;
+}
+
+.intro-hero__label {
+  padding: 0.14em 0.5em 0.2em;
+  font: inherit;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  white-space: nowrap;
+  filter: drop-shadow(0 1px 0.5px rgb(0 0 0 / 50%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 30%));
+}
+
+.intro-hero__label:first-child {
+  margin-inline-start: -0.08em;
+  rotate: -1.6deg;
+  transform-origin: 0 50%;
+}
+
+.intro-hero__label:last-child {
+  margin: -0.1em 0 0 0.85em;
+  rotate: -0.6deg;
+  transform-origin: 0 50%;
+}
+
+.intro-hero__lead {
+  max-inline-size: 34em;
+  margin: 1.5rem 0 0;
+  color: var(--docs-soft);
+  font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.intro-hero__lead span {
+  color: var(--brand-text);
+}
+
+/*
+ * The way to start: what the command does, the command and the reassurance on one card (its surface is the grid's
+ * `::before`, across the first three rows), then the quiet links under it.
+ */
+.intro-hero__start {
+  --start-pad: 1.25rem;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-inline-size: var(--docs-column);
+  margin-block-start: 2rem;
+}
+
+.intro-hero__start::before {
+  z-index: -1;
+  grid-area: 1 / 1 / 4 / 2;
+  content: '';
+  border: 1px solid var(--docs-sheet-border);
+  background: var(--docs-sheet);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+/* Each in the one column: auto-placement would move them beside the surface rather than onto it. */
+.intro-hero__start > :global(*) {
+  grid-column: 1;
+}
+
+.intro-hero__start > :global(p:first-child) {
+  grid-row: 1;
+  margin: 0;
+  padding: 1.125rem var(--start-pad) 0.875rem;
+  color: var(--docs-soft);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.intro-hero__start > :global(.docs-code) {
+  grid-row: 2;
+  margin: 0 var(--start-pad);
+}
+
+.intro-hero__start > :global(p:not(:first-child)) {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 1px 1px;
+  padding: 0.8125rem calc(var(--start-pad) - 1px);
+  border-block-start: 1px solid var(--docs-line);
+  color: var(--docs-soft);
+  font-size: var(--brand-type-sm);
+  line-height: 1.4;
+}
+
+/* The reassurance's check, in the site's teal. */
+.intro-hero__start > :global(p:not(:first-child))::before {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  content: '';
+  background: var(--brand-teal);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='square'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+/* The quiet links: one line under the card. */
+.intro-hero__start > :global(ul) {
+  grid-row: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0.875rem 0 0;
+  list-style: none;
+  font-size: var(--brand-type-sm);
+  line-height: 1.6;
+}
+
+.intro-hero__start > :global(ul > li) {
+  margin: 0;
+  padding: 0;
+}
+
+.intro-hero__start > :global(ul a) {
+  color: var(--docs-soft);
+  text-decoration-color: rgb(255 255 255 / 22%);
+}
+
+.intro-hero__start > :global(ul a:hover) {
+  color: var(--brand-text);
+  text-decoration-color: currentcolor;
+}
+
+@media (max-width: 40rem) {
+  .intro-hero {
+    margin-block-end: 2.5rem;
+  }
+
+  .intro-hero__labels {
+    font-size: 0.56em;
+  }
+
+  .intro-hero__lead {
+    margin-block-start: 1.125rem;
+    font-size: 1rem;
+  }
+
+  .intro-hero__start {
+    --start-pad: 1rem;
+    margin-block-start: 1.5rem;
+  }
+
+  /* The command spans the card, so the seven ways to run it fit one row of a phone. */
+  .intro-hero__start > :global(.docs-code) {
+    margin-inline: 1px;
+  }
+
+  .intro-hero__start > :global(.docs-code) :global(:is(.stp-tab-container, .stacktape-code-block-shell)) {
+    border-inline: 0;
+  }
+
+  .intro-hero__start > :global(.docs-code) :global(.stp-tab-button) {
+    padding-inline: 0.5rem;
+  }
+}
+</style>

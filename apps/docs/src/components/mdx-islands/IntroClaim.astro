@@ -1,0 +1,64 @@
+---
+/*
+ * One of the Introduction's claims (inside `IntroClaims`): the claim as a heading, its proof (the MDX inside), and one
+ * link to the page that shows it. `frame`, when given, is a quieter sentence the claim answers.
+ */
+type Props = {
+  title: string;
+  frame?: string;
+  href: string;
+  link: string;
+};
+
+const { title, frame, href, link } = Astro.props;
+---
+
+<section class="intro-claim">
+  <h2 class="intro-claim__title">
+    {frame && <span>{frame} </span>}{title}
+  </h2>
+  <div class="intro-claim__proof"><slot /></div>
+  <a class="intro-claim__link" href={href}>{link}<span aria-hidden="true"> →</span></a>
+</section>
+
+<style>
+.intro-claim {
+  display: flex;
+  flex-direction: column;
+}
+
+.intro-claim__title {
+  margin: 0 0 0.625rem;
+  color: var(--brand-text);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: var(--brand-tracking-heading);
+}
+
+.intro-claim__title span {
+  color: var(--docs-quiet);
+}
+
+.intro-claim__proof {
+  flex: 1;
+  color: var(--docs-soft);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.intro-claim__proof > :global(p) {
+  margin: 0 0 0.75rem;
+}
+
+.intro-claim__link {
+  align-self: flex-start;
+  color: var(--brand-teal);
+  font-size: var(--brand-type-sm);
+  font-weight: 500;
+}
+
+.intro-claim__link:hover {
+  color: var(--brand-text);
+}
+</style>

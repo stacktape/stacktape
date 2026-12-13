@@ -73,6 +73,9 @@ Stacktape looks at files such as package manifests, Dockerfiles and existing dep
 On **Review**, compare the architecture diagram with your app. You can edit the config, switch from YAML to TypeScript and inspect the CloudFormation template.
 
 
+> Screenshot: The setup wizard's Review step for an Express app: a Postgres database, the Express service and a database access server with their monthly prices, choices for database access and sleeping, the architecture diagram, and an estimate of $64 a month plus usage Caption: Review for an Express app with Postgres: prices per resource, choices for this app, the diagram and the monthly total.
+
+
 The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
 
 Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it keeps it and writes `stacktape.generated.yml` or `stacktape.generated.ts`, replacing any previous generated copy. You can stop here if you only want the config.

@@ -129,12 +129,7 @@ const siteConfig = {
       { order: 11, path: '/using-with-ai', title: 'Using with AI', icon: LuBot },
       { order: 12, path: '/stacktape-console', title: 'Stacktape Console', icon: LuLayoutDashboard },
       { order: 13, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
-    ] satisfies SidebarGroup[],
-    /**
-     * Virtual subgroup paths that default to expanded when a user first lands on the docs site.
-     * Top-level groups use `defaultOpen` on their group entry above.
-     */
-    defaultOpenPaths: ['/resources/compute']
+    ] satisfies SidebarGroup[]
   },
   /** Sidebar of the frozen v3 archive: v3's own groups, in v3's order. */
   v3Sidebar: {

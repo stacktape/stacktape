@@ -1,7 +1,7 @@
 import { kebabCase } from 'change-case';
 import { Fragment } from 'react';
 import propertyTables from '../../../archive/v3/data/property-tables.json';
-import { tokens } from '@/components/Mdx/api-reference/shared';
+import { RequiredPill, tokens } from '@/components/Mdx/api-reference/shared';
 import { v3Html, type V3PageContext } from './v3-html';
 
 type TypeEntry = { name: string; composite: boolean; exactValue?: string | number; isEnum?: boolean };
@@ -145,18 +145,7 @@ export function V3PropertiesTable({
                   </code>
                 </span>
               )}
-              {row.required && (
-                <span
-                  className="rounded-[4px] px-[6px] py-px font-semibold uppercase tracking-[0.4px]"
-                  style={{
-                    color: tokens.text,
-                    background: tokens.requiredBg,
-                    border: `1px solid ${tokens.requiredBorder}`
-                  }}
-                >
-                  Required
-                </span>
-              )}
+              {row.required && <RequiredPill />}
               <span
                 aria-hidden="true"
                 className="transition-transform group-open:rotate-180"

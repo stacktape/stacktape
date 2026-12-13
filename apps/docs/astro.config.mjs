@@ -11,6 +11,7 @@ import { REPO_ROOT } from './src/build/cli-generated-inputs.ts';
 import { generatedRuntimeAssets } from './src/build/generated-runtime-assets.ts';
 import { getGitLastModified } from './src/utils/git-dates.ts';
 import { rehypeDocsLinks } from './src/utils/rehype-docs-links.ts';
+import { rehypeHeadingAnchors } from './src/utils/rehype-heading-anchors.ts';
 import { remarkCodeToComponent } from './src/utils/remark-code-to-component.ts';
 import { remarkDocsTransforms } from './src/utils/remark-docs-transforms.ts';
 import { remarkFixJsxTemplateIndent } from './src/utils/remark-fix-jsx-template-indent.ts';
@@ -43,7 +44,7 @@ export default defineConfig({
     defaultStrategy: 'hover'
   },
   markdown: {
-    // Our own <CodeBlock> island handles syntax highlighting (Shiki + Twoslash in the browser), so
+    // Our own <CodeBlock> component highlights all tabs at build time, so
     // Astro's compile-time Shiki is disabled. Smartquotes would corrupt code and inline text.
     // Astro 7 replaced `markdown.{remarkPlugins,rehypePlugins,gfm,smartypants}` with a single
     // `processor` built via `unified({...})`; the MDX integration inherits the processor's plugins,
@@ -52,13 +53,13 @@ export default defineConfig({
     processor: unified({
       gfm: true,
       smartypants: false,
-      // Astro auto-injects heading ids and collects `headings` (used for the TOC), so no
-      // slug/autolink plugins are needed. remark order matters: fix-jsx-template-indent (restores
+      // Astro injects heading ids and collects `headings` (used for the TOC); rehype-heading-anchors
+      // runs that same step early to add each heading's link to itself. remark order matters: fix-jsx-template-indent (restores
       // verbatim code in `<CodeBlock tabs>` template literals, undoing MDX's multi-line dedent) →
       // v3 archive adaptation (archive pages only) → docs transforms → code-to-component (last, so
       // it converts every resulting code node).
       remarkPlugins: [remarkFixJsxTemplateIndent, remarkV3Archive, remarkDocsTransforms, remarkCodeToComponent],
-      rehypePlugins: [rehypeDocsLinks]
+      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors]
     })
   },
   integrations: [
@@ -83,14 +84,6 @@ export default defineConfig({
       // resolve a second React instance for some islands → "Invalid hook call / more than one copy
       // of React" during SSR.
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime']
-    },
-    optimizeDeps: {
-      // Pre-bundle the heavy code-highlighting deps at server start so Vite does NOT re-optimize
-      // mid-session. A mid-session re-optimization changes the `?v=` hash and 404s Shiki's
-      // already-resolved grammar URLs in `.vite/deps` ("Failed to fetch dynamically imported
-      // module" → yaml/json highlighting breaks after a tab switch). The CodeBlock also preloads
-      // every grammar up front (see SHIKI_LANGS) so none are fetched lazily after that point.
-      include: ['shiki', '@shikijs/twoslash', 'twoslash', 'typescript']
     },
     server: {
       // `src/utils/starter-projects.ts` reads generated metadata from `apps/cli`.

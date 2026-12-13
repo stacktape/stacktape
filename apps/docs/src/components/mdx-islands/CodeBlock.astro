@@ -1,10 +1,9 @@
 ---
-import DocsCodeBlock, { type DocsCodeBlockProps } from '@/components/Mdx/DocsCodeBlock';
+import { renderCodeTabs, type CodeBlockProps } from '@/build/code-block';
+import DocsCodeBlock from '@/components/Mdx/DocsCodeBlock';
 
-// Bridges MDX → the hydrated CodeBlock island. Fenced blocks arrive as base64 (decoded here so the
-// React island gets a verbatim string prop); explicit <CodeBlock tabs={[...]}> passes through.
-const { codeBase64, code: codeProp, ...rest } = Astro.props as DocsCodeBlockProps & { codeBase64?: string };
-const code = codeProp ?? (codeBase64 ? Buffer.from(codeBase64, 'base64').toString('utf-8') : undefined);
+const props = Astro.props as CodeBlockProps;
+const tabs = await renderCodeTabs(props);
 ---
 
-<DocsCodeBlock client:visible code={code} {...rest} />
+<DocsCodeBlock tabs={tabs} configExample={props.configExample} intellisense={props.intellisense} wide={props.wide} />

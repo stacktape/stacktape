@@ -1,26 +1,19 @@
 import config from '@/site-config';
 
+/** The quiet line under every page: who runs the docs, where the product lives, and whether Stacktape is up. */
 export function Footer() {
   return (
-    <footer>
-      <div className="flex items-center max-w-[570px] justify-center gap-[40px] mx-auto my-[12px] max-[720px]:my-[10px]">
-        <p className="text-center max-[720px]:hidden">{config.metadata.copyright}</p>
-        <a
-          href="https://status.stacktape.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Stacktape system status"
-        >
-          <div className="flex items-center gap-[7px]">
-            <div className="w-[8px] h-[8px] bg-[#22c55e] rounded-full animate-status-pulse" />
-            <p>System status</p>
-          </div>
-        </a>
-        <a href="mailto:info@stacktape.com" target="_blank" rel="noopener noreferrer">
-          <p className="text-center">info@stacktape.com</p>
-        </a>
-      </div>
-      <p className="hidden mb-[20px] text-center max-[720px]:block">{config.metadata.copyright}</p>
+    <footer className="docs-footer">
+      <span>{config.metadata.copyright}</span>
+      <a href="https://stacktape.com">stacktape.com</a>
+      <a href="https://github.com/stacktape/stacktape" target="_blank" rel="noopener noreferrer">
+        Open-source CLI (MIT)
+      </a>
+      <a href="mailto:info@stacktape.com">info@stacktape.com</a>
+      <a className="docs-footer__end" href="https://status.stacktape.com" target="_blank" rel="noopener noreferrer">
+        <span aria-hidden className="docs-footer__status brand-round" />
+        System status
+      </a>
     </footer>
   );
 }
