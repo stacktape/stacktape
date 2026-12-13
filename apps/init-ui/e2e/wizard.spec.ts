@@ -577,7 +577,7 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   expect(choice).toEqual({ agentId: 'codex', modelId: 'gpt-6.2-sol' });
 });
 
-test('the analysis fills Review while it reads, then adds what it found without a jump, once', async ({
+test('the analysis fills Review over the project tree while it reads, then adds what it found without a jump, once', async ({
   page,
   startWizard
 }) => {
@@ -585,12 +585,21 @@ test('the analysis fills Review while it reads, then adds what it found without 
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
-  // While the agent reads: who reads and for how long, and grey lines where the rest of the bill will be.
+  // While the agent reads: who reads and for how long, and the project's own tree with the file being read lit.
   await expect(page.locator('.ws-status')).toContainText('Claude Code is analyzing your project');
   await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
-  await expect(page.locator('.rv-waiting')).toBeVisible();
-  // Of an environment file the agent gets the names, never the values.
+  const tree = page.getByRole('tree', { name: 'Project files' });
+  const reading = tree.locator('.ws-tree-row[data-reading]');
+  await expect(reading).toHaveCount(1);
+  await expect(reading).toHaveAttribute('data-path', '.env.example');
+  // Of an environment file the agent gets the names, never the values: the row says so only when pointed at.
+  await expect(reading).toHaveText('.env.example');
+  await expect(reading).toHaveAttribute('title', '.env.example\nreading names only, no values');
   await expect(page.locator('main')).not.toContainText('POSTGRES_URL');
+  // The tree says nothing else: the folder's name on top, and no counts, notes or marks of what was read.
+  await expect(page.locator('.ws-tree-head')).toHaveText('saas-starter');
+  await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
+  await expect(tree).not.toContainText(/reading|\bread\b|→/);
   // What the scan is sure of is on the bill and in the picture, where Review will have it; there is no file yet.
   const line = resourceLine(page, 'Postgres database');
   const node = page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]');
@@ -606,11 +615,27 @@ test('the analysis fills Review while it reads, then adds what it found without 
   });
   const during = await places();
 
-  // Then Review, without a skip.
+  // The tree stays while the analysis adds what it found, standing still: no scanner line, no row lit.
   wizard.release('scan');
+  const reveal = await page.waitForFunction(
+    () => {
+      const workspace = document.querySelector('.ws[data-phase="reveal"]');
+      return workspace === null
+        ? undefined
+        : {
+            tree: workspace.querySelector('.ws-tree-row[data-path]') !== null,
+            beam: workspace.querySelector('.ws-tree-beam') !== null,
+            lit: workspace.querySelector('.ws-tree-row[data-reading]') !== null
+          };
+    },
+    undefined,
+    { polling: 'raf', timeout: 15_000 }
+  );
+  expect(await reveal.jsonValue()).toEqual({ tree: true, beam: false, lit: false });
+  // Then Review, without a skip.
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Go to Review/ })).toHaveCount(0);
-  await expect(page.locator('.rv-waiting')).toHaveCount(0);
+  await expect(page.locator('.ws-tree-window')).toHaveCount(0);
   // What the analysis put on the page is where it was.
   expect(await places()).toEqual(during);
   await expect(page.getByRole('tab')).toHaveText(['Diagram', 'stacktape.yml', 'CloudFormation']);
@@ -626,10 +651,10 @@ test('the analysis fills Review while it reads, then adds what it found without 
   // The reveal plays once: a reload lands on Review.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible();
-  await expect(page.locator('.rv-waiting')).toHaveCount(0);
+  await expect(page.locator('.ws-tree-window')).toHaveCount(0);
 });
 
-test('on a phone the scan is the bill and the picture, and nothing is wider than the phone', async ({
+test('on a phone the scan is the picture, the bill and the tree, and nothing is wider than the phone', async ({
   page,
   startWizard
 }) => {
@@ -639,7 +664,10 @@ test('on a phone the scan is the bill and the picture, and nothing is wider than
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
   await expect(page.getByText('4 found')).toBeVisible();
-  await expect(page.locator('.rv-waiting')).toBeVisible();
+  const tree = page.getByRole('tree', { name: 'Project files' });
+  // The file being read is folded into the last row on a phone's short tree: that row is lit, and only that one.
+  await expect(tree.locator('.ws-tree-row[data-reading]')).toHaveCount(1);
+  await expect(tree.locator('.ws-tree-row[data-reading]')).toHaveAttribute('data-kind', 'more');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
   wizard.release('scan');
@@ -667,7 +695,7 @@ test('skipping the reveal at once leaves the generated file exactly as it is, no
   });
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.locator('.rv-waiting')).toBeVisible();
+  await expect(page.locator('.ws-tree-row').first()).toBeVisible();
   wizard.release('scan');
   await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });

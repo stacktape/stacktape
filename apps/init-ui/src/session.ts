@@ -439,6 +439,9 @@ export type TemplatePreview =
   | { status: 'failed'; config: string; error: string }
   | { status: 'unavailable'; detail: string };
 
+/** The repository's file names, as the CLI lists them for the scan (no dependencies, build output or ignored files). */
+export type RepositoryTree = { files: string[]; truncated: boolean };
+
 /** A request the CLI answered with a refusal. Its message is shown to the customer. */
 export class SessionError extends Error {}
 
@@ -525,6 +528,8 @@ export type Session = {
   setAwsProfile: (profile: string) => Promise<WizardState>;
   /** Removes a secret from the configuration (the variables that read it), or puts it back. */
   dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
+  /** The repository's file names, for the tree the scan draws. Names only. */
+  readTree: () => Promise<RepositoryTree>;
   /**
    * What the project's `.env` sets for the secrets the configuration reads, for "Use the values from .env". Held in
    * memory by the page only; saved only when the user saves them, through `setSecret`.
@@ -842,6 +847,11 @@ export const connect = async (): Promise<Session> => {
       const read = await fetch('/api/template', { headers: { 'x-csrf-token': csrfToken } });
       if (!read.ok) throw new SessionError('The template could not be compiled.');
       return (await read.json()) as TemplatePreview;
+    },
+    readTree: async () => {
+      const read = await fetch('/api/tree', { headers: { 'x-csrf-token': csrfToken } });
+      if (!read.ok) throw new SessionError("Couldn't read the project files. Check your terminal and try again.");
+      return (await read.json()) as RepositoryTree;
     },
     readEnvironmentValues: async () => {
       const read = await fetch('/api/environment-values', { headers: { 'x-csrf-token': csrfToken } });

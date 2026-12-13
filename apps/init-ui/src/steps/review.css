@@ -108,13 +108,17 @@
     transition: opacity 200ms var(--w-ease);
   }
 
-  /* ── The analysis: the same list, over placeholder lines ─────────────────────────────────────── */
+  /* ── The analysis: the same list, over the files being read ──────────────────────────────────── */
 
   .rv-bill[data-scan] {
     overflow: hidden;
   }
 
-  /* A resource found comes in over a placeholder line; past the placeholders, it makes its own room. */
+  .rv-bill[data-scan='running'] {
+    flex: 1;
+  }
+
+  /* A resource found makes its own room, so the files under it slide down. */
   .rv-bill[data-scan] .rv-item {
     animation: rv-found 320ms var(--w-ease) backwards;
   }
@@ -153,65 +157,24 @@
     opacity: 1;
   }
 
-  /*
-   * The placeholder lines: a resource's line without its words, under the list, so the list has its shape before
-   * anything is found. Each line found covers one; the list grows only past the last of them.
-   */
-  .rv-items:has(> .rv-waiting) {
-    position: relative;
-    /* Three lines (WAITING_LINES in ReviewStep.tsx) of a line's least height (.rv-row). */
-    min-height: calc(3 * 56px);
+  .rv-files {
+    display: flex;
+    flex: 1 0 180px;
+    flex-direction: column;
+    min-height: 0;
   }
 
-  .rv-waiting {
+  .rv-bill[data-scan='leaving'] .rv-files {
     position: absolute;
-    inset: 0 0 auto;
-    pointer-events: none;
-  }
-
-  .rv-waiting > .rv-row {
-    background: none;
-  }
-
-  .rv-waiting > .rv-row::after {
-    position: absolute;
-    right: var(--rv-end);
+    right: 0;
     bottom: 0;
-    left: var(--rv-start);
-    border-bottom: 1px solid var(--w-line);
-    content: '';
-  }
-
-  .rv-waiting-name {
-    display: grid;
-    gap: 8px;
-  }
-
-  .rv-waiting-name::before,
-  .rv-waiting-name::after,
-  .rv-waiting-price {
-    height: 10px;
-    background: var(--w-code-fill);
-    content: '';
-  }
-
-  .rv-waiting-name::before {
-    width: min(160px, 60%);
-  }
-
-  .rv-waiting-name::after {
-    width: min(110px, 40%);
-  }
-
-  .rv-waiting-price {
-    width: 48px;
-  }
-
-  .rv-bill[data-scan='leaving'] .rv-waiting {
+    left: 0;
+    z-index: 5;
+    pointer-events: none;
     animation: ws-fade-out 240ms var(--w-ease) forwards;
   }
 
-  /* What was not on screen during the analysis comes in as the placeholders go. */
+  /* What was not on screen during the analysis comes in as the files go. */
   .rv-bill[data-scan='leaving'] :is(.rv-item:has(> .rv-row--plain), .rv-choices > *) {
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
@@ -1243,7 +1206,8 @@
       height: clamp(210px, 32vh, 300px);
     }
 
-    .rv-bill {
+    .rv-bill,
+    .rv-files {
       flex: none;
     }
 

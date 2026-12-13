@@ -7,7 +7,17 @@ import {
 import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode
+} from 'react';
 import { BiErrorCircle } from 'react-icons/bi';
 import { InfoTip } from '../components/InfoTip';
 import { Diagram } from '../components/lazy-diagram';
@@ -208,8 +218,6 @@ const useSteadyList = (
 
 /** How long a found resource's line takes to come in (`rv-found` in `review.css`). */
 const FOUND_MS = 320;
-/** The placeholder lines while the analysis runs: about as many resources as an app has. */
-const WAITING_LINES = 3;
 
 /** The value as it was `ms` ago. */
 const useLater = <T,>(value: T, ms: number): T => {
@@ -260,9 +268,8 @@ const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): num
  * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
  * option. Every setting writes the file, and the picture beside the list follows.
  *
- * The analysis fills the same list (`scan`): placeholder lines in the shape of the bill's, which each resource covers
- * when it is found. When the analysis is over the placeholders give way to the rest of the bill, and the lines stay
- * where they are.
+ * The analysis fills the same list (`scan`): each resource joins it when it is found, over the files being read. When
+ * the analysis is over the files give way to the rest of the bill, and the lines stay where they are.
  */
 export function ReviewBill({
   state,
@@ -290,15 +297,15 @@ export function ReviewBill({
    * into the file until it works again.
    */
   isBroken: boolean;
-  /** The analysis runs, or has just ended and its placeholders fade out. */
-  scan: 'running' | 'leaving' | undefined;
+  /** The files being read, while the analysis runs and while they fade out after it. */
+  scan: { status: 'running' | 'leaving'; files: ReactNode } | undefined;
   /** Whether the analysis has come to this resource. */
   isFound: (resourceName: string) => boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
 }) {
-  const isScanning = scan === 'running';
+  const isScanning = scan?.status === 'running';
   const price =
     state.composition === undefined || state.phase === 'analysing' ? state.draft?.price : state.composition.price;
   const hasNoPrice = state.composition?.priceUnavailable === true;
@@ -465,6 +472,12 @@ export function ReviewBill({
   }, []);
   useSteadyList(focus.selected, list, lines);
 
+  // The files fade out where they are, though the list over them grows at that moment.
+  const files = useRef<HTMLDivElement>(null);
+  const filesTop = useRef(0);
+  useLayoutEffect(() => {
+    if (isScanning && files.current !== null) filesTop.current = files.current.offsetTop;
+  });
   // A resource counts once its line is there to be read.
   const shownCount = useLater(bill.length, FOUND_MS);
   const lastFound = bill.at(-1)?.name;
@@ -481,7 +494,7 @@ export function ReviewBill({
       className="ws-panel rv rv-bill"
       data-more={below === undefined ? undefined : 'true'}
       data-outdated={isBroken ? 'true' : undefined}
-      data-scan={scan}
+      data-scan={scan?.status}
       style={{ ['--rv-more-from' as string]: `${below ?? 0}px` }}
     >
       {isScanning ? (
@@ -517,19 +530,6 @@ export function ReviewBill({
       )}
       <div className="rv-lines" ref={list}>
         <ul aria-label="Resources" className="rv-items">
-          {scan !== undefined && (
-            // Under the lines: each resource found covers one, so the list does not grow until there are more.
-            <li aria-hidden className="rv-waiting">
-              {Array.from({ length: WAITING_LINES }, (_, index) => (
-                <div className="rv-row rv-row--plain" key={index}>
-                  <span />
-                  <span className="rv-tile" />
-                  <span className="rv-waiting-name" />
-                  <span className="rv-waiting-price" />
-                </div>
-              ))}
-            </li>
-          )}
           {bill.map((entry) => (
             <ResourceLine
               entry={entry}
@@ -589,6 +589,11 @@ export function ReviewBill({
           />
         )}
       </div>
+      {scan !== undefined && (
+        <div className="rv-files" ref={files} style={scan.status === 'leaving' ? { top: filesTop.current } : undefined}>
+          {scan.files}
+        </div>
+      )}
     </div>
   );
 }

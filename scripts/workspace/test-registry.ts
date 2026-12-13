@@ -4607,7 +4607,8 @@ export const lanes: readonly Lane[] = [
       'src/stage-sleep.spec.ts',
       'src/steps/review-costs.spec.ts',
       'src/editor/line-diff.spec.ts',
-      'src/workspace/resource-story.spec.ts'
+      'src/workspace/resource-story.spec.ts',
+      'src/workspace/file-tree.spec.ts'
     ],
     tier: 'pr',
     level: 'focused',
@@ -4623,7 +4624,8 @@ export const lanes: readonly Lane[] = [
       'apps/init-ui/src/stage-sleep.spec.ts',
       'apps/init-ui/src/steps/review-costs.spec.ts',
       'apps/init-ui/src/editor/line-diff.spec.ts',
-      'apps/init-ui/src/workspace/resource-story.spec.ts'
+      'apps/init-ui/src/workspace/resource-story.spec.ts',
+      'apps/init-ui/src/workspace/file-tree.spec.ts'
     ],
     requires: [],
     release: 'every-candidate'
@@ -4956,6 +4958,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/server/typescript-edit.spec.ts',
       'apps/init-ui/src/editor/line-diff.spec.ts',
       'apps/init-ui/src/workspace/resource-story.spec.ts',
+      'apps/init-ui/src/workspace/file-tree.spec.ts',
       'apps/init-ui/src/workspace/scan-activity.spec.ts',
       'apps/init-ui/src/components/AnimatedPrice.spec.tsx',
       'apps/init-ui/src/components/RegionPicker.spec.ts',
