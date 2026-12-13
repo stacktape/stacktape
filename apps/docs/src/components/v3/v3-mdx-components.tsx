@@ -4,7 +4,7 @@ import propDescriptions from '../../../archive/v3/data/prop-descriptions.json';
 import rdsEngineVersions from '../../../archive/v3/data/rds-engine-versions.json';
 import referenceableParams from '../../../archive/v3/data/referenceable-params.json';
 import resourceList from '../../../archive/v3/data/resource-list.json';
-import { tokens } from '@/components/Mdx/api-reference/shared';
+import { RequiredPill, tokens } from '@/components/Mdx/api-reference/shared';
 import { Info, Warning } from '@/components/Mdx/Highlighter';
 import { MdxImage } from '@/components/Mdx/Image';
 import { Link } from '@/components/Mdx/Link';
@@ -104,18 +104,7 @@ export function createV3MdxComponents(page: V3PageContext) {
                 {arg.alias ? `${arg.name} (--${arg.alias})` : arg.name}
               </code>
               <span className="flex items-center gap-[8px] text-[11.5px]">
-                {arg.required && (
-                  <span
-                    className="rounded-[4px] px-[6px] py-px font-semibold uppercase tracking-[0.4px]"
-                    style={{
-                      color: tokens.text,
-                      background: tokens.requiredBg,
-                      border: `1px solid ${tokens.requiredBorder}`
-                    }}
-                  >
-                    Required
-                  </span>
-                )}
+                {arg.required && <RequiredPill />}
                 <span
                   aria-hidden="true"
                   className="transition-transform group-open:rotate-180"

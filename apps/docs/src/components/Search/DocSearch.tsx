@@ -15,6 +15,8 @@ const DocSearchComponent: typeof import('@docsearch/react').DocSearch =
  * site does not do. Excluding them from the type and overriding them after the spread means neither
  * a new call site nor a typo can turn either back on.
  */
+const SEARCH_LABELS: DocSearchProps['translations'] = { button: { buttonText: 'Search the docs' } };
+
 export type DocSearchOwnProps = Omit<Partial<DocSearchProps>, 'appId' | 'apiKey' | 'indexName' | 'insights'>;
 
 /**
@@ -26,6 +28,8 @@ export type DocSearchOwnProps = Omit<Partial<DocSearchProps>, 'appId' | 'apiKey'
 export function DocSearch(props: DocSearchOwnProps) {
   return (
     <DocSearchComponent
+      placeholder="Search the docs"
+      translations={SEARCH_LABELS}
       {...props}
       appId={config.algolia.appId}
       indexName={config.algolia.indexName}

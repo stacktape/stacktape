@@ -1,0 +1,26 @@
+/* The brand's self-hosted typefaces as stacktape.com loads them: shown in a fallback first, swapped in when they arrive.
+ * The docs declare the same files with `optional` loading in their own stylesheet. */
+@font-face {
+  font-family: Montserrat;
+  src: url('./fonts/montserrat-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Geist and Geist Mono: the site's text face and its face for code and commands. Headlines keep Montserrat. */
+@font-face {
+  font-family: 'Label Geist';
+  src: url('./fonts/geist-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Label Geist Mono';
+  src: url('./fonts/geist-mono-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}

@@ -2,7 +2,7 @@
  * `<ApiReference />` — recursive tree nav (dominant) + focused leaf detail (sidebar).
  *
  * Layout: dual-pane. The nav IS the schema view — every property and its inline type live in
- * the tree, so the right pane no longer renders a `<CodeBlockNew />` of the containing type
+ * the tree, so the right pane no longer renders a `<DocsCodeBlock />` of the containing type
  * (that just duplicated information already visible in the nav). Instead the right pane is a
  * compact detail card for whichever leaf the user clicked: name, required indicator, type,
  * default, then the full description (short + long markdown).
@@ -30,6 +30,7 @@ import {
   narrowScrollbar,
   tokens,
   unwrapToUnion,
+  RequiredPill,
   type SharedRenderProps
 } from './shared';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
@@ -107,8 +108,8 @@ function NestedPropertyRow({ property, onClick }: { property: ApiProperty; onCli
           :
         </span>
         {property.required && (
-          <span className="text-[10.5px] font-semibold flex-shrink-0 mr-2" style={{ color: tokens.required }}>
-            req
+          <span className="mr-2 flex-shrink-0">
+            <RequiredPill />
           </span>
         )}
         <span className="min-w-0 text-[12.5px]">
@@ -240,11 +241,7 @@ function LeafDetail({ property }: { property: ApiProperty }) {
         <code className="font-mono text-[17px] font-semibold leading-[1.3] break-words" style={{ color: tokens.text }}>
           {property.name}
         </code>
-        {property.required && (
-          <span className="text-[10.5px] font-semibold" style={{ color: tokens.required }}>
-            req
-          </span>
-        )}
+        {property.required && <RequiredPill />}
       </div>
 
       {/* Type + default — plain inline labels, no surrounding box. */}
@@ -339,7 +336,11 @@ function EmptyHint() {
 
 export function ApiReference({ definitionName }: SharedRenderProps) {
   const definition = getDefinition(definitionName);
-  const [selectionPath, setSelectionPath] = useState<SelectionPath>([]);
+  // Open on the first property (required ones sort first), so the right pane is never an empty box.
+  const [selectionPath, setSelectionPath] = useState<SelectionPath>(() => {
+    const first = definition?.properties[0];
+    return first ? [{ kind: 'property', name: first.name }] : [];
+  });
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -362,7 +363,7 @@ export function ApiReference({ definitionName }: SharedRenderProps) {
       >
         <div
           className={clsx(
-            'border-r border-solid max-h-[720px] overflow-y-auto',
+            'stp-api-tree border-r border-solid max-h-[720px] overflow-y-auto',
             'max-[795px]:border-r-0 max-[795px]:border-b max-[795px]:max-h-[380px]',
             narrowScrollbar
           )}

@@ -1,10 +1,9 @@
 /**
  * Recursive tree nav — page-nav UX. Visual language matches the docs sidebar
  * (`Navigation/SidebarNavigation/ContentTreeNode`):
- *   - pill-style rounded rows
+ *   - square rows that fit the pane, long types truncated with an ellipsis
  *   - chevron on the right
- *   - gradient + small left-indicator bar for the active row
- *   - hover with subtle elevation
+ *   - the brand's grey control surface for the active row, a faint fill on hover
  *
  * Behavior — strictly mirrors the page nav. Type names are kept verbatim (no humanization).
  * Discriminator values render with the same string color as the code block.
@@ -17,6 +16,7 @@ import {
   filterProperties,
   getPropertyChildren,
   isDiscriminatedUnion,
+  RequiredPill,
   sortRequiredFirst,
   tokens,
   TypeView,
@@ -101,12 +101,11 @@ function NodeRow({
         type="button"
         onClick={onClick}
         className={clsx(
-          'font-sans relative flex w-auto items-center gap-[8px] min-h-[32px] my-px mx-2 py-[7px] pr-3 rounded-[7px] border-none bg-transparent text-left no-underline cursor-pointer',
-          'transition-[background,box-shadow,color] duration-[140ms] ease-[ease]',
-          "before:content-[''] before:absolute before:left-[6px] before:top-[20%] before:w-[3px] before:h-[60%] before:rounded-[999px] before:bg-[rgba(255,255,255,0.87)] before:transition-opacity before:duration-[150ms] before:ease-[ease]",
-          isActive
-            ? 'before:opacity-100 bg-[linear-gradient(135deg,rgb(60,64,64),rgb(44,47,47))] shadow-[0_4px_12px_rgba(0,0,0,0.45),0_0_0_1px_rgba(190,190,190,0.16),inset_0_1px_0_rgba(255,255,255,0.1)] hover:shadow-[0_5px_14px_rgba(0,0,0,0.49),0_0_0_1px_rgba(220,220,220,0.17),inset_0_1px_0_rgba(255,255,255,0.11)]'
-            : 'before:opacity-0 hover:before:opacity-40 hover:bg-[rgba(255,255,255,0.06)] hover:shadow-[0_6px_14px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)]'
+          // A button sizes to its content unless told otherwise; the row must fit the pane so long types truncate.
+          'font-sans relative flex w-[calc(100%-16px)] items-center gap-[8px] min-h-[32px] my-px mx-2 py-[7px] pr-3 border-none bg-transparent text-left no-underline cursor-pointer',
+          'transition-[background] duration-[120ms] ease-[ease]',
+          // The selected property is the brand's grey control surface, as the selected page is in the sidebar.
+          isActive ? '[background:var(--brand-control)] [box-shadow:var(--brand-edge)]' : 'hover:bg-[var(--docs-hover)]'
         )}
         style={{
           paddingLeft: `${indent}px`,
@@ -150,21 +149,6 @@ function NestedGroup({ isOpen, children }: { isOpen: boolean; children: ReactNod
  * Row labels — use code-block colors so the tree visually agrees with the right-pane code.
  * -------------------------------------------------------------------------------------------- */
 
-function RequiredMark() {
-  // Small uppercase tag in the orange "required" hue. Reads as a label, not punctuation —
-  // less visually noisy than an asterisk while still scannable.
-  return (
-    <span
-      title="Required"
-      aria-label="Required"
-      className="font-sans text-[10.5px] font-semibold leading-none flex-shrink-0"
-      style={{ color: tokens.required }}
-    >
-      req
-    </span>
-  );
-}
-
 function PropertyLabel({ property, showRequired = true }: { property: ApiProperty; showRequired?: boolean }) {
   // The `:` hugs the property name (no gap) so the row reads like an actual TS property
   // declaration. The required tag and type display still get breathing room.
@@ -184,10 +168,10 @@ function PropertyLabel({ property, showRequired = true }: { property: ApiPropert
       </span>
       {showRequired && property.required && (
         <span className="mr-[6px] inline-flex items-center">
-          <RequiredMark />
+          <RequiredPill />
         </span>
       )}
-      <span className="min-w-0 overflow-hidden opacity-90">
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap opacity-90">
         <TypeView typeInfo={property.typeInfo} />
       </span>
     </span>

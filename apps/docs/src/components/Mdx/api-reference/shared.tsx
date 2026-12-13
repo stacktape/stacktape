@@ -12,11 +12,11 @@
 import { kebabCase } from 'change-case';
 import clsx from 'clsx';
 import { Fragment, type ReactNode } from 'react';
-import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
+import { apiReferenceDefinitions, apiReferenceExamples } from 'virtual:stacktape/api-reference-data';
 import { colors, fontFamilyMono } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
-import { CodeBlockNew } from '../CodeBlockNew';
+import DocsCodeBlock from '../DocsCodeBlock';
 
 export const getDefinition = (name: string) => apiReferenceDefinitions[name] || null;
 
@@ -79,34 +79,32 @@ export const sortRequiredFirst = (properties: ApiProperty[]): ApiProperty[] =>
 const sectionAnchorId = (definitionName: string) => `api-ref_${kebabCase(definitionName)}`;
 
 /**
- * Tokens aligned with console-app's `surfaces.ts` / `tokens.ts`. Glassy dark surfaces, stacktape
- * green accent, badge styling that mirrors `Badge` from the console.
+ * The reference's surfaces and accents: the docs' sheet under one hairline, the brand's teal and grey control tape,
+ * square badges. Values are the brand's CSS custom properties, so the panels match code blocks and tables.
  */
 export const tokens = {
-  surface: colors.elementBackground, // rgb(34,40,40)
-  surfaceRaised: 'rgb(36, 42, 42)',
-  surfaceSunken: 'rgba(0, 0, 0, 0.22)',
-  surfaceHover: 'rgba(255, 255, 255, 0.04)',
+  surface: colors.sheet,
+  surfaceRaised: 'var(--docs-popup)',
+  surfaceSunken: 'var(--brand-inset)',
+  surfaceHover: 'var(--docs-hover)',
   surfaceSelected: 'rgba(54, 190, 190, 0.10)',
-  subtleBorder: 'rgba(255, 255, 255, 0.07)',
-  border: 'rgba(255, 255, 255, 0.10)',
+  subtleBorder: 'var(--docs-hair)',
+  border: 'var(--docs-sheet-border)',
   strongerBorder: 'rgba(255, 255, 255, 0.14)',
-  text: colors.fontColorPrimary, // rgba(255,255,255,0.87)
+  text: colors.text,
   mutedText: 'rgba(255, 255, 255, 0.62)',
   dimText: 'rgba(255, 255, 255, 0.42)',
   fadedText: 'rgba(255, 255, 255, 0.30)',
-  brand: colors.brandGreen,
+  brand: colors.brand,
   brandSoft: 'rgba(54, 190, 190, 0.26)',
   brandBg: 'rgba(54, 190, 190, 0.08)',
   brandBgStrong: 'rgba(54, 190, 190, 0.16)',
   brandBorder: 'rgba(54, 190, 190, 0.36)',
   brandBorderStrong: 'rgba(54, 190, 190, 0.9)',
-  required: colors.orange,
-  requiredBg: 'rgba(237, 139, 0, 0.30)',
-  requiredBorder: 'rgba(237, 139, 0, 0.70)',
+  required: colors.required,
   monoFamily: fontFamilyMono,
   /**
-   * Catppuccin Mocha syntax colors — same theme as `CodeBlockNew`'s Shiki output. Use these for
+   * Catppuccin Mocha syntax colors — same theme as `DocsCodeBlock`'s Shiki output. Use these for
    * any inline "code-like" display (type names, discriminator values, property names) so the tree
    * nav and the right-pane code blocks visually agree.
    */
@@ -123,15 +121,13 @@ export const tokens = {
     operator: '#94e2d5', // teal
     punct: 'rgba(205, 214, 244, 0.6)'
   },
-  /** Glassy panel matching console-app's `box`. */
-  panelShadow:
-    '0 2px 8px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.20)',
-  /** Inset (input/sunken) shadow. */
-  insetShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.30), 0 1px 0 rgba(255, 255, 255, 0.05)',
-  /** Active-tab gradient (matches console-app `activeTabCss`). */
-  activeGradient: 'linear-gradient(135deg, rgb(60, 64, 64), rgb(44, 47, 47))',
-  activeShadow:
-    '0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(190, 190, 190, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.10)'
+  /** A panel: the sheet's hairline, drawn as a shadow so it does not change the panel's size. */
+  panelShadow: 'inset 0 0 0 1px var(--docs-sheet-border)',
+  /** An inset well (a field). */
+  insetShadow: 'inset 0 0 0 1px var(--brand-border)',
+  /** The selected item: grey control tape, as in the brand's tabs. */
+  activeGradient: 'var(--brand-control)',
+  activeShadow: 'var(--brand-edge)'
 };
 
 /**
@@ -380,23 +376,23 @@ export function TypeView({ typeInfo, mode = 'inline' }: { typeInfo: ApiTypeInfo;
  * Visual atoms shared by every variant. These mirror `Badge` from console-app.
  * -------------------------------------------------------------------------------------------- */
 
-function RequiredPill({ label = 'required' }: { label?: string }) {
-  return (
-    <span
-      className="font-sans inline-block rounded-[6px] border px-[7px] py-[2px] text-[10.5px] font-semibold leading-[1.2] tracking-[0.4px]"
-      style={{
-        backgroundColor: tokens.requiredBg,
-        color: tokens.text,
-        borderColor: tokens.requiredBorder
-      }}
-    >
-      {label}
-    </span>
-  );
+/** The one required marker of the API, CLI and v3 references (`.stp-required` in global.css). */
+export function RequiredPill({ label = 'required' }: { label?: string }) {
+  return <span className="stp-required">{label}</span>;
 }
 
+// Past this many allowed values (AWS regions, runtimes), the badge names the base type and the values go in a list.
+const MAX_INLINE_ENUM_VALUES = 6;
+const getLongEnumValues = (typeInfo: ApiTypeInfo) =>
+  typeInfo.kind === 'primitive' && (typeInfo.enumValues?.length ?? 0) > MAX_INLINE_ENUM_VALUES
+    ? sortEnumValuesForDisplay(typeInfo.enumValues!)
+    : undefined;
+
 function TypeBadge({ typeInfo, compact = false }: { typeInfo: ApiTypeInfo; compact?: boolean }) {
-  const text = getReadableTypeSummary(typeInfo);
+  const text =
+    getLongEnumValues(typeInfo) && typeInfo.kind === 'primitive'
+      ? typeInfo.types.join(' | ')
+      : getReadableTypeSummary(typeInfo);
   const isRef = unwrapToReferenceName(typeInfo) !== null;
   const isUnion = unwrapToUnion(typeInfo) !== null;
   const accent = isRef || isUnion;
@@ -428,22 +424,33 @@ export function PropertyHeading({
   requiredLabel?: string;
 }) {
   const fontSize = level === 1 ? '18px' : level === 2 ? '15px' : '13.5px';
+  const enumValues = getLongEnumValues(property.typeInfo);
   return (
-    <div className="flex flex-wrap items-center gap-[10px]">
-      <code className="font-mono font-semibold leading-[1.3]" style={{ color: tokens.text, fontSize }}>
-        {property.name}
-      </code>
-      {property.required && <RequiredPill label={requiredLabel} />}
-      <TypeBadge typeInfo={property.typeInfo} />
-      {property.defaultValue !== undefined && (
-        <span className="font-sans text-[11.5px]" style={{ color: tokens.dimText }}>
-          default{' '}
-          <code className="font-mono text-[11.5px]" style={{ color: tokens.mutedText }}>
-            {property.defaultValue}
+    <>
+      <div className="flex flex-wrap items-center gap-[10px]">
+        <code className="font-mono font-semibold leading-[1.3]" style={{ color: tokens.text, fontSize }}>
+          {property.name}
+        </code>
+        {property.required && <RequiredPill label={requiredLabel} />}
+        <TypeBadge typeInfo={property.typeInfo} />
+        {property.defaultValue !== undefined && (
+          <span className="font-sans text-[11.5px]" style={{ color: tokens.dimText }}>
+            default{' '}
+            <code className="font-mono text-[11.5px]" style={{ color: tokens.mutedText }}>
+              {property.defaultValue}
+            </code>
+          </span>
+        )}
+      </div>
+      {enumValues && (
+        <details className="stp-enum-values">
+          <summary>{enumValues.length} allowed values</summary>
+          <code>
+            {enumValues.map((value) => (typeof value === 'string' ? `"${value}"` : String(value))).join(' | ')}
           </code>
-        </span>
+        </details>
       )}
-    </div>
+    </>
   );
 }
 
@@ -466,15 +473,9 @@ export function PropertyDescription({ property, compact = false }: { property: A
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
         />
       )}
-      {property.examples && property.examples.length > 0 && !compact && (
+      {property.exampleIndex !== undefined && !compact && (
         <div className="mt-[10px]">
-          <CodeBlockNew
-            tabs={property.examples.map((example) => ({
-              label: example.lang === 'yaml' ? 'YAML' : 'TypeScript',
-              lang: example.lang,
-              code: example.code
-            }))}
-          />
+          <DocsCodeBlock key={property.exampleIndex} tabs={apiReferenceExamples[property.exampleIndex]} />
         </div>
       )}
     </Fragment>
@@ -507,7 +508,8 @@ export function VariantShellHeader({
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Search properties…"
-          className="w-full rounded-[6px] border-none bg-[rgba(20,26,26,0.7)] px-3 py-[7px] text-[14px] font-sans outline-none shadow-[inset_0_1px_3px_rgba(0,0,0,0.30),0_1px_0_rgba(255,255,255,0.05)] transition-shadow duration-[180ms] ease-[ease] placeholder:text-[14px] placeholder:text-[rgba(255,255,255,0.42)] focus:shadow-[inset_0_1px_3px_rgba(0,0,0,0.30),0_1px_0_rgba(255,255,255,0.05),0_0_0_3px_rgba(54,190,190,0.18)]"
+          aria-label="Search properties"
+          className="stp-input-box w-full px-3 py-[7px] text-[14px] font-sans outline-none placeholder:text-[14px] placeholder:text-fc-light focus-visible:[outline:2px_solid_var(--brand-focus)] focus-visible:[outline-offset:1px]"
           style={{ color: tokens.text }}
         />
       </div>

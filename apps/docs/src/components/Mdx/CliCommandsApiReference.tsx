@@ -54,7 +54,7 @@ export function CliCommandsApiReference({ command }: { command: string }) {
         style={{ borderBottomColor: tokens.subtleBorder, background: tokens.surfaceSunken }}
       >
         <code
-          className="text-[14px] font-semibold"
+          className="font-mono text-[14px] font-semibold"
           style={{ color: tokens.syntax.type, fontFamily: tokens.monoFamily }}
         >
           stacktape {publicName}

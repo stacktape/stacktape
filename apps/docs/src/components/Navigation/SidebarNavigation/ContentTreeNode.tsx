@@ -5,7 +5,7 @@ import { Link } from '@/components/Mdx/Link';
 import { useExpansionToggle, useIsActiveUrl, useIsExpanded } from './expansion-store';
 import type { NavItem } from './navigation-data';
 
-// Layout constants. Rows render as rounded pills with a horizontal gutter; `ROW_OUTER_MARGIN_X`
+// Layout constants. Rows render as full-width rows with a horizontal gutter; `ROW_OUTER_MARGIN_X`
 // is the space between the pill edge and the sidebar edge. Each depth step adds extra left
 // padding so children visually nest under their parent. The chevron lives on the right edge
 // of subsection rows, matching the top-level group header style.
@@ -16,9 +16,9 @@ const DEPTH_STEP = 12;
 // Static row styling lives in the `.stp-nav-row` (+ `.is-active`) class in global.css. Only the
 // per-depth left margin (dynamic) is applied inline.
 const labelBase = 'flex-1 min-w-0 leading-[1.4] truncate select-none';
-const labelSubgroup = clsx(labelBase, 'text-light-gray text-[12px] font-semibold tracking-[0.5px] uppercase');
-const labelLeaf = clsx(labelBase, 'text-fc-primary text-[13.5px] font-normal tracking-[0.02em] normal-case');
-const iconWrapClass = 'shrink-0 inline-flex opacity-[0.85]';
+const labelSubgroup = clsx(labelBase, 'text-[13px] font-medium text-fc-lighter');
+const labelLeaf = clsx(labelBase, 'text-[14px] font-normal');
+const iconWrapClass = 'shrink-0 inline-flex text-fc-light';
 const listItemRowClass = 'list-none block p-0 m-0';
 const listItemInnerListClass = 'relative overflow-hidden min-h-0 p-0 m-0';
 const chevronBaseClass = 'shrink-0 opacity-[0.5] [transition:transform_220ms_ease]';
@@ -82,6 +82,7 @@ function ContentTreeNodeInner({ item, depth }: { item: NavItem; depth: number })
       {hasChildren && (
         <li
           aria-hidden={!isExpanded}
+          inert={!isExpanded}
           className="list-none grid [transition:grid-template-rows_220ms_ease]"
           style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr' }}
         >
