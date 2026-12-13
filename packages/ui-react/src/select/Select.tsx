@@ -4,7 +4,6 @@ import type {
   ClearIndicatorProps,
   ControlProps,
   MenuProps,
-  MenuListProps,
   MultiValueGenericProps,
   SingleValueProps,
   InputActionMeta,
@@ -16,7 +15,7 @@ import type {
 } from 'react-select';
 import ReactSelect, { components, createFilter } from 'react-select';
 import { createContext, useContext, useMemo } from 'react';
-import { BiCheck, BiSearch } from 'react-icons/bi';
+import { BiCheck } from 'react-icons/bi';
 import { useKeyboardFocus } from '../focus/keyboard-focus';
 import { Tooltip } from '../tooltip/Tooltip';
 
@@ -58,6 +57,11 @@ export type SelectProps<Value> = {
   /** Why the select is disabled, shown on hover. A disabled control always says why. */
   disabledReason?: ReactNode;
   loading?: boolean;
+  /**
+   * Whether typing filters the list. By default only a list longer than `FILTER_FROM_OPTIONS` filters: a short one is
+   * quicker to read than to search. `true` filters any list, for a select whose typed text the consumer holds
+   * (`inputValue`); `false` never filters.
+   */
   searchable?: boolean;
   placeholder?: string;
   noOptionsMessage?: ReactNode;
@@ -123,6 +127,9 @@ type SelectPresentation = {
 
 const SelectPresentationContext = createContext<SelectPresentation>({ breakOptionWord: false });
 
+/** A list of more options than this filters as you type; a shorter one only opens. */
+const FILTER_FROM_OPTIONS = 8;
+
 const matchesTerm = createFilter<SelectOption<unknown>>({
   stringify: ({ data, label, value }) => `${data.searchText ?? label} ${value}`
 });
@@ -156,8 +163,7 @@ function SelectControl<Value>(controlProps: ControlProps<SelectOption<Value>, bo
  * The list, with the field's name over it. A list that drops under its field needs no title, so the title is hidden
  * (`.stp-ui-select__sheet-title`) until an application shows it where the list opens as a sheet away from its field (a
  * phone's screen). While the list is filtered, the title says by what: the field that holds the typed text sits under
- * the sheet's dimmed page. The search row mirrors the one real combobox input; the menu's pointer handler focuses
- * that input, and its keystrokes continue to use React Select's option filtering and keyboard navigation.
+ * the sheet's dimmed page. Where the list drops under its field, the field itself shows the typed text.
  */
 function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
   const { label } = useContext(SelectPresentationContext);
@@ -167,33 +173,11 @@ function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
       {label ? (
         <div className="stp-ui-select__sheet-title">
           <span className="stp-ui-select__sheet-label">{label}</span>
-          {query && !menuProps.selectProps.isSearchable ? (
-            <span className="stp-ui-select__sheet-query">“{query}”</span>
-          ) : null}
+          {query ? <span className="stp-ui-select__sheet-query">“{query}”</span> : null}
         </div>
       ) : null}
       {menuProps.children}
     </components.Menu>
-  );
-}
-
-/** The search row belongs inside the actual menu list, including its touch-dismiss boundary. */
-function SelectMenuList<Value>(listProps: MenuListProps<SelectOption<Value>, boolean>) {
-  const query = listProps.selectProps.inputValue;
-  return (
-    <components.MenuList {...listProps}>
-      {listProps.selectProps.isSearchable && (
-        <div
-          className="stp-ui-select__menu-search"
-          aria-hidden="true"
-          onPointerDown={() => document.getElementById(listProps.selectProps.inputId ?? '')?.focus()}
-        >
-          <BiSearch size={16} />
-          <span className={query ? 'stp-ui-select__menu-search-value' : undefined}>{query || 'Search options'}</span>
-        </div>
-      )}
-      {listProps.children}
-    </components.MenuList>
   );
 }
 
@@ -304,7 +288,7 @@ export function Select<Value>({
   placeholder = 'Choose…',
   reserveMessageSpace = true,
   required = false,
-  searchable = true,
+  searchable,
   appearance,
   style,
   tabSelectsValue,
@@ -316,7 +300,6 @@ export function Select<Value>({
       ClearIndicator: SelectClearIndicator<Value>,
       Control: SelectControl<Value>,
       Menu: SelectMenu<Value>,
-      MenuList: SelectMenuList<Value>,
       MultiValueLabel: SelectMultiValueLabel<Value>,
       Option: SelectOptionComponent<Value>,
       SingleValue: SelectSingleValue<Value>
@@ -328,6 +311,7 @@ export function Select<Value>({
     [breakOptionWord, inlineLabel, label, leading, optionHeight]
   );
   const keyboardFocus = useKeyboardFocus();
+  const isSearchable = searchable ?? options.length > FILTER_FROM_OPTIONS;
   const styles = useMemo(
     () =>
       createStyles<Value>({
@@ -340,7 +324,7 @@ export function Select<Value>({
         isKeyboardFocused: keyboardFocus.isKeyboardFocused,
         menuAlignment,
         multiple,
-        searchable
+        searchable: isSearchable
       }),
     [
       appearance,
@@ -354,7 +338,7 @@ export function Select<Value>({
       hideDropdownIndicator,
       keyboardFocus.isKeyboardFocused,
       multiple,
-      searchable
+      isSearchable
     ]
   );
 
@@ -403,7 +387,7 @@ export function Select<Value>({
           isDisabled={disabled || loading}
           isLoading={loading}
           isMulti={multiple}
-          isSearchable={searchable}
+          isSearchable={isSearchable}
           loadingMessage={() => null}
           {...(maxMenuHeight === undefined ? {} : { maxMenuHeight })}
           {...(menuIsOpen === undefined ? {} : { menuIsOpen })}

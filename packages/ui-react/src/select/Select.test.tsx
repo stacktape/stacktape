@@ -10,3 +10,16 @@ test('renders a labelled enhanced select without requiring a browser portal', ()
   expect(markup).toContain('id="region-input"');
   expect(markup).toContain('Europe');
 });
+
+const optionsOf = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ label: `Option ${index}`, value: index }));
+const isTypable = (markup: string) => !/id="pick-input"[^>]*readonly|readonly[^>]*id="pick-input"/u.test(markup);
+
+test('filters as you type only a list longer than eight options, unless told otherwise', () => {
+  expect(isTypable(renderToStaticMarkup(<Select name="pick" options={optionsOf(8)} />))).toBe(false);
+  expect(isTypable(renderToStaticMarkup(<Select name="pick" options={optionsOf(9)} />))).toBe(true);
+  expect(isTypable(renderToStaticMarkup(<Select name="pick" options={optionsOf(2)} searchable />))).toBe(true);
+  expect(isTypable(renderToStaticMarkup(<Select name="pick" options={optionsOf(20)} searchable={false} />))).toBe(
+    false
+  );
+});
