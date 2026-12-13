@@ -1394,35 +1394,6 @@
     display: none;
   }
 
-  .stp-ui-select__menu-search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--stp-control-height, 35px);
-    margin: 4px 8px 8px;
-    padding: 0 10px;
-    border: 1px solid var(--stp-field-border, var(--stp-border-subtle));
-    border-radius: var(--stp-field-radius, var(--stp-radius-large));
-    background: var(--stp-field-background, var(--stp-surface-input));
-    color: var(--stp-text-muted);
-    cursor: text;
-  }
-
-  .stp-ui-select__menu-search > svg {
-    flex: none;
-  }
-
-  .stp-ui-select__menu-search > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .stp-ui-select__menu-search-value {
-    color: var(--stp-text-primary);
-  }
-
   .stp-ui-select__option-content--prominent {
     color: var(--stp-color-brand);
     font-weight: 700;
