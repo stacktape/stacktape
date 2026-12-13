@@ -1,6 +1,5 @@
 /*
- * The offer of a Stacktape account: the last row of the Deploy step's checklist or the end of its summary, and a card
- * after a failed deploy. Quieter than what it sits beside: no brand colour, and its own button never looks like the
+ * The offer of a Stacktape account: the last row of the Deploy step's checklist, and a card after a failed deploy. Quieter than what it sits beside: no brand colour, and its own button never looks like the
  * Deploy button.
  */
 
@@ -44,37 +43,11 @@
     gap: 14px;
   }
 
-  /* ── Under the Deploy button ─────────────────────────────────────────────────────────────── */
-
-  .w-summary-account {
-    padding: 12px 20px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-summary-foot:has(+ .w-summary-account) {
-    padding-bottom: 12px;
-  }
-
-  .w-summary-account .w-check-title {
-    font-size: 13px;
-  }
-
-  .w-account-pitch {
-    margin: 2px 0 8px;
-    color: var(--w-muted);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .w-summary-account {
-    --w-account-small: 11px;
-  }
+  /* ── On the screens after it, until the sign-up is done ──────────────────────────────────── */
 
   .w-account-after {
     --w-account-small: 12px;
   }
-
-  /* ── On the screens after it, until the sign-up is done ──────────────────────────────────── */
 
   .w-run-now > .w-account-after {
     margin-top: 16px;
@@ -173,10 +146,6 @@
     color: var(--w-subtle);
   }
 
-  .w-summary-account .w-account-or {
-    gap: 8px;
-  }
-
   .w-account-way {
     display: inline-flex;
     align-items: center;
@@ -269,7 +238,7 @@
       padding: 14px 16px;
     }
 
-    .w-account:not(.w-summary-account) {
+    .w-account {
       --w-account-small: 12px;
     }
 

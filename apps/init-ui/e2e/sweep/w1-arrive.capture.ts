@@ -1,21 +1,14 @@
 import type { Page } from '@playwright/test';
 import { journey } from './shoot';
-import {
-  analyzeButton,
-  closeOverlay,
-  failRequest,
-  holdRequest,
-  openSelect,
-  pause,
-  pick,
-  skipButton,
-  toReview
-} from './walk';
+import { analyzeButton, closeOverlay, failRequest, holdRequest, openSelect, pause, pick, toReview } from './walk';
 
 const { flow } = journey('w1-arrive');
 
-/** What the replay of the findings is on, where the size shows it. */
-const findingOf = (page: Page) => page.locator('.ws-finding').filter({ visible: true });
+/** The grey lines that wait for the rest of the bill while the analysis runs. */
+const waiting = (page: Page) => page.locator('.rv-waiting').filter({ visible: true });
+
+/** A line of the bill, once the resource is found. */
+const itemOf = (page: Page, name: RegExp | string) => page.locator('.rv-items .rv-item', { hasText: name });
 
 const NEW = 'A new developer, no Stacktape account';
 
@@ -189,54 +182,29 @@ flow(
   { project: 'saas-starter', account: 'signed-out', agents: ['claude-code'], scan: 'paced' },
   async ({ page, start, shoot }) => {
     await start();
-    const status = page.locator('.ws-status-text');
     await shoot({
       title: 'Analyzing, just started',
       note: 'They pressed “Analyze my project” a moment ago. Claude Code is starting to read the repository.',
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await page.locator('.ws-tree-row').first().waitFor();
+        await waiting(page).waitFor();
         await pause(page, 500);
       }
     });
     await shoot({
-      title: 'Analyzing, reading files',
-      note: 'A few seconds in: Claude Code is reading files. (Plays sped up here; a real analysis takes about a minute.)',
+      title: 'Analyzing, two resources found',
+      note: 'A few seconds in: the database and the Next.js site are on the bill and in the diagram, grey lines wait for the rest. (Plays sped up here; a real analysis takes about a minute.)',
       moving: true,
       reach: async () => {
-        await status.filter({ hasText: 'is reading' }).waitFor({ timeout: 15_000 });
+        await itemOf(page, 'Next.js site').waitFor({ timeout: 15_000 });
         await pause(page, 1200);
       }
     });
-    await shoot({
-      title: 'Analyzing, writing down what it found',
-      note: 'The end of the analysis: every file is read and Claude Code is writing down the result.',
-      moving: true,
-      reach: () => status.filter({ hasText: 'finishing the analysis' }).waitFor({ timeout: 20_000 })
-    });
     const workspace = page.locator('.ws');
     await shoot({
-      title: 'Findings, the first one',
-      note: 'The analysis is done. The page replays what it found: the first resource (the database) joins the list and the diagram, next to the line of code that called for it.',
-      moving: true,
-      reach: async () => {
-        await findingOf(page).first().waitFor({ timeout: 20_000 });
-        await pause(page, 350);
-      }
-    });
-    await shoot({
-      title: 'Findings, the second one',
-      note: 'The second finding (the Next.js site). Nothing was pressed; it plays by itself.',
-      moving: true,
-      reach: async () => {
-        await findingOf(page).filter({ hasText: 'Next.js site' }).waitFor({ timeout: 10_000 });
-        await pause(page, 600);
-      }
-    });
-    await shoot({
-      title: 'Findings turning into Review',
-      note: 'The last finding is told; the file tree is giving way to the rest of Review (a quarter of a second into the change).',
+      title: 'Turning into Review',
+      note: 'The analysis is done; the grey lines are giving way to the rest of Review (a quarter of a second into the change).',
       moving: true,
       reach: async () => {
         await workspace.and(page.locator('[data-phase="review"]')).waitFor({ timeout: 20_000 });
@@ -262,7 +230,7 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await page.locator('.ws-tree-row').first().waitFor();
+        await waiting(page).waitFor();
         await pause(page, 20_000);
       }
     });
@@ -273,7 +241,7 @@ flow(
       moving: true,
       reach: async () => {
         await page.reload();
-        await page.locator('.ws-tree-row').first().waitFor();
+        await waiting(page).waitFor();
         await pause(page, 800);
       }
     });
@@ -299,7 +267,7 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await page.locator('.ws-tree-row').first().waitFor();
+        await waiting(page).waitFor();
         await pause(page, 800);
       }
     });
@@ -309,9 +277,7 @@ flow(
       note: 'The last finding of the Go project: its private database needs an access server, so Stacktape adds one that no line of code asked for.',
       moving: true,
       reach: async () => {
-        await findingOf(page)
-          .filter({ hasText: /access server/ })
-          .waitFor({ timeout: 15_000 });
+        await itemOf(page, /access server/i).waitFor({ timeout: 15_000 });
         await pause(page, 500);
       }
     });
@@ -323,26 +289,14 @@ flow(
   { project: 'full-stack-fastapi', account: 'signed-out', agents: ['codex'], scan: 'held' },
   async ({ page, start, shoot }) => {
     const wizard = await start();
-    const releaseTree = await holdRequest(page, '/api/tree*');
-    await shoot({
-      title: 'Analyzing, the file tree not read yet',
-      note: 'They pressed “Analyze my project” and the page has not received the list of files yet (normally a fraction of a second).',
-      sizes: ['desktop', 'phone'],
-      moving: true,
-      reach: async () => {
-        await analyzeButton(page).click();
-        await page.locator('.ws-head').waitFor();
-        await pause(page, 400);
-      }
-    });
-    releaseTree();
     await shoot({
       title: 'Analyzing with Codex',
       note: 'Codex is the only agent installed; a Python and React project. The analysis has just started.',
       sizes: ['desktop', 'phone'],
       moving: true,
       reach: async () => {
-        await page.locator('.ws-tree-row').first().waitFor();
+        await analyzeButton(page).click();
+        await waiting(page).waitFor();
         await pause(page, 1200);
       }
     });
@@ -354,16 +308,6 @@ flow(
       reach: async () => {
         await page.locator('.rv-items .rv-item').nth(2).waitFor({ timeout: 15_000 });
         await pause(page, 450);
-      }
-    });
-    await shoot({
-      title: 'Findings skipped',
-      note: 'They pressed “Skip to review”: a quarter of a second later.',
-      sizes: ['desktop', 'phone'],
-      moving: true,
-      reach: async () => {
-        await skipButton(page).click();
-        await pause(page, 250);
       }
     });
   }

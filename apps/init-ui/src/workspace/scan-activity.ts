@@ -1,7 +1,9 @@
-import { isEnvironmentFile } from './file-tree';
+/** An environment file: the analysis gets the names of the variables in it, never their values (`file-access.ts`). */
+export const isEnvironmentFile = (path: string): boolean =>
+  /^(\.env(\..+)?|\.envrc|.+\.env)$/i.test(path.slice(path.lastIndexOf('/') + 1));
 
 /**
- * What the agent is doing right now, said the way a person would, for the line under the code window: "is reading
+ * What the agent is doing right now, said the way a person would, for the repair steps of a failed deploy: "is reading
  * lib/db/drizzle.ts", "is searching the code for process.env". The label is `<tool> <path or pattern>`, as the agent
  * transport records it; the tool names are ours (the init MCP tools), not words a developer knows.
  */

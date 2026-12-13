@@ -13,7 +13,8 @@ import './run/run.css';
 
 /**
  * A deploy from its start to the live app: one screen, so the picture of the app stays in place while it fills in and
- * is still there, finished, when the app is live. Only the headline over it and the panel beside it change.
+ * is still there, finished, when the app is live. Only the headline across the top and the panel beside the picture
+ * change; the picture and the panel start on one line under the headline.
  */
 export function RunStep({
   state,
@@ -76,32 +77,32 @@ export function RunStep({
         .join(' ')}
       data-deploy-phase={isLive ? undefined : model.current?.id}
     >
+      <header className="w-run-head">
+        {isLive ? (
+          <LiveTitle state={state} update={update} />
+        ) : (
+          <h1 className="w-title">
+            {isStopped
+              ? `${cli('init')} stopped`
+              : deployment.status === 'repairing'
+                ? deployment.repairStep === 'waiting'
+                  ? 'Deploying again'
+                  : 'Checking why it failed'
+                : isRollingBack(model)
+                  ? `Deploy to ${deployment.stage} failed`
+                  : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}
+          </h1>
+        )}
+        <TargetFacts
+          className="w-lede"
+          facts={[
+            identity?.available === true && { label: 'AWS account', value: groupedAccount(identity.accountId) },
+            { label: 'Region', value: deployment.region },
+            { label: 'Stage', value: deployment.stage }
+          ]}
+        />
+      </header>
       <div className="w-pane">
-        <header className="w-run-head">
-          {isLive ? (
-            <LiveTitle state={state} update={update} />
-          ) : (
-            <h1 className="w-title">
-              {isStopped
-                ? `${cli('init')} stopped`
-                : deployment.status === 'repairing'
-                  ? deployment.repairStep === 'waiting'
-                    ? 'Deploying again'
-                    : 'Checking why it failed'
-                  : isRollingBack(model)
-                    ? `Deploy to ${deployment.stage} failed`
-                    : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}
-            </h1>
-          )}
-          <TargetFacts
-            className="w-lede"
-            facts={[
-              identity?.available === true && { label: 'AWS account', value: groupedAccount(identity.accountId) },
-              { label: 'Region', value: deployment.region },
-              { label: 'Stage', value: deployment.stage }
-            ]}
-          />
-        </header>
         <RunParts
           caption={caption}
           isLive={isLive}

@@ -26,11 +26,12 @@
     --w-pane-right: clamp(540px, 50vw, 880px);
   }
 
+  /* Under the title on the first screen, whole: the title scrolls away, the picture stays. */
   .r-run.is-live > .w-pane {
     position: sticky;
     top: calc(var(--w-header-h) + var(--w-gap));
     align-self: start;
-    height: calc(100dvh - var(--w-header-h) - 2 * var(--w-gap));
+    height: calc(100dvh - var(--w-header-h) - 2 * var(--w-gap) - var(--w-run-head-h) - 16px);
   }
 
   .r-live {
@@ -88,6 +89,60 @@
     margin-top: 20px;
   }
 
+  /*
+   * The two next steps that matter most, the Console and the coding agent, in a raised card with their icons in the
+   * brand's colour and a larger title. The rest is a flat, outlined list under them. Their buttons stay secondary, so
+   * Open app is still the strongest.
+   */
+  .w-next.is-lead .w-next-icon:not(.is-done) {
+    background: var(--w-brand-soft);
+    color: var(--w-brand-text);
+  }
+
+  .w-next.is-lead .w-next-row h3 {
+    color: var(--w-text-strong);
+    font-size: 15px;
+  }
+
+  .w-next.is-lead .w-next-head .stp-ui-button {
+    --stp-control-height: 34px;
+    --stp-button-padding-x: 14px;
+  }
+
+  .w-next.is-quiet {
+    border: 1px solid var(--w-line);
+  }
+
+  .w-next.is-quiet .w-next-icon:not(.is-done) {
+    background: none;
+    color: var(--w-subtle);
+  }
+
+  .w-next.is-quiet .w-next-row h3 {
+    font-size: 13px;
+  }
+
+  .w-next.is-quiet .w-next-row p {
+    color: var(--w-subtle);
+  }
+
+  /* Outlined and smaller, so the lead rows' buttons stand above them. */
+  .w-next.is-quiet .w-next-head .stp-ui-button--secondary {
+    --stp-control-height: 30px;
+    --stp-button-padding-x: 10px;
+    --stp-button-secondary-surface: transparent;
+    --stp-button-secondary-shadow: inset 0 0 0 1px var(--w-line-strong);
+    --stp-button-secondary-shadow-hover:
+      inset 0 0 0 1px var(--w-line-strong), inset 0 0 0 100px rgba(255, 255, 255, 0.07);
+    --stp-button-secondary-shadow-active:
+      inset 0 0 0 1px var(--w-line-strong), inset 0 0 0 100px rgba(255, 255, 255, 0.12);
+    font-size: 13px;
+  }
+
+  .w-next.is-lead + .w-next.is-quiet {
+    margin-top: 12px;
+  }
+
   /* All of them are in view on a laptop. */
   @media (min-width: 761px) {
     .r-live .w-live {
@@ -100,6 +155,14 @@
 
     .r-live .w-next-row {
       padding: 12px 20px;
+    }
+
+    .r-live .w-next.is-lead .w-next-row {
+      padding: 16px 20px;
+    }
+
+    .r-live .w-next.is-quiet .w-next-row {
+      padding: 10px 20px;
     }
 
     .r-live .w-next-body {

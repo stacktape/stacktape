@@ -1,14 +1,14 @@
 /*
  * The Analyze → Review workspace.
  *
- * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, with the files being
- * read under it while the analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette (--ws-code-*) is read by
- * the Monaco theme too, so the code window and the editor stay one palette when the brand colours change.
+ * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, filling in while the
+ * analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette
+ * (--ws-code-*) is read by the Monaco theme too, so the editor follows the brand colours.
  */
 
 @layer base {
   :root {
-    /* The code palette: the code window here and the Monaco theme in editor/monaco-setup.ts. */
+    /* The code palette: the editor here and the Monaco theme in editor/monaco-setup.ts. */
     --ws-code-bg: rgb(19, 24, 24);
     --ws-code-text: rgb(203, 210, 210);
     --ws-code-key: rgb(127, 211, 211);
@@ -35,22 +35,8 @@
     --ws-code-added-text: rgba(63, 178, 127, 0.14);
     --ws-code-removed: rgba(229, 115, 122, 0.11);
     --ws-code-removed-text: rgba(229, 115, 122, 0.14);
-    /* One accent ties a finding together: its line of code, what the head row says it is, its key in the file, the
-     * picked node in the diagram. */
+    /* The accent of a picked resource's key in the file. */
     --ws-accent: color-mix(in srgb, var(--w-brand) 15%, transparent);
-    --ws-accent-line: color-mix(in srgb, var(--w-brand) 40%, transparent);
-
-    /* File-type tints, quiet versions of what editors use. */
-    --ws-file-ts: rgb(96, 148, 214);
-    --ws-file-js: rgb(214, 196, 96);
-    --ws-file-json: rgb(196, 168, 92);
-    --ws-file-py: rgb(110, 160, 210);
-    --ws-file-go: rgb(96, 190, 214);
-    --ws-file-yaml: rgb(196, 120, 150);
-    --ws-file-docker: rgb(88, 156, 220);
-    --ws-file-env: rgb(214, 178, 96);
-    --ws-file-prisma: rgb(150, 160, 200);
-    --ws-file-plain: rgb(140, 150, 150);
   }
 }
 
@@ -71,8 +57,8 @@
   }
 
   /* ── The head: what is happening, across both panes ──────────────────────────────────────────── *
-   * The same two lines in every phase, so the panes under it never move: the title, then the file being read, the
-   * finding being written (its code over the code, what it became over the file) or what the app is. */
+   * The same two lines in every phase, so the panes under it never move: the title, then who reads the project and for
+   * how long, or what the app is. */
 
   .ws-head {
     display: grid;
@@ -192,64 +178,6 @@
     box-shadow: var(--w-shadow-rest);
   }
 
-  /* ── The scan: the project's file tree, under the resources found ───────────────────────────── */
-
-  .ws-window {
-    position: relative;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .ws-tree-head {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 12px;
-    height: 40px;
-    padding: 0 var(--rv-x);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .ws-tree-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .ws-tree-title svg {
-    flex: none;
-    color: var(--w-faint);
-  }
-
-  .ws-tree-title-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* The header's end: how many files, read-only and the time so far. */
-  .ws-window-meta {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-    color: var(--w-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
   /* The status line's end: the time so far. */
   .ws-elapsed {
     flex: none;
@@ -257,228 +185,6 @@
     padding-left: 24px;
     color: var(--w-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  .ws-window-body {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    background: var(--ws-code-bg);
-  }
-
-  /* A tree that goes on below the window fades out there rather than stopping mid-row. */
-  .ws-window-more {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 2;
-    height: 40px;
-    background: linear-gradient(to top, var(--ws-code-bg), transparent);
-    pointer-events: none;
-  }
-
-  /* Above the beam: its light passes behind the names, never over them. */
-  .ws-tree {
-    position: relative;
-    z-index: 1;
-    padding: 8px 0;
-    font-size: 13px;
-    line-height: 16px;
-  }
-
-  /* One row per folder, file or count. Children sit one step in, their icons under the folder's name. */
-  .ws-tree-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    box-sizing: border-box;
-    height: 24px;
-    padding: 0 var(--rv-x) 0 calc(var(--rv-x) + var(--ws-depth, 0) * 20px);
-    color: var(--w-muted);
-    white-space: nowrap;
-    transition:
-      opacity 300ms var(--w-ease),
-      background-color 300ms var(--w-ease),
-      color 300ms var(--w-ease);
-    animation: ws-row-in 260ms var(--w-ease) both;
-  }
-
-  .ws-tree-row[data-kind='directory'] {
-    color: var(--w-text);
-    font-weight: 500;
-  }
-
-  .ws-tree-chevron {
-    flex: none;
-    margin-left: -1px;
-    color: var(--w-faint);
-  }
-
-  .ws-tree-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .ws-tree-count {
-    flex: none;
-    color: var(--w-faint);
-    font-size: 12px;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* "+3 more" lines up with the file names above it. */
-  .ws-tree-empty {
-    margin: 0;
-    padding: 6px var(--rv-x);
-    color: var(--w-subtle);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .ws-tree-more {
-    padding-left: 21px;
-    color: var(--w-faint);
-    font-size: 12px;
-  }
-
-  /* What the analysis did: a file it read keeps a check; the one it is reading is lit. */
-  .ws-tree-row[data-mark='read'],
-  .ws-tree-row[data-mark='cited'] {
-    color: var(--w-text);
-  }
-
-  .ws-tree-check {
-    flex: none;
-    margin-left: -2px;
-    color: var(--w-ok);
-    animation: ws-fade-in 300ms var(--w-ease) both;
-  }
-
-  .ws-tree-row[data-mark='cited'] .ws-tree-check {
-    color: var(--w-brand);
-  }
-
-  /* What a cited file became, at the end of its row. */
-  .ws-tree-note {
-    min-width: 0;
-    margin-left: auto;
-    padding-left: 16px;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    animation: ws-fade-in 300ms var(--w-ease) both;
-  }
-
-  .ws-tree-row[data-focus] .ws-tree-note {
-    color: var(--w-text);
-  }
-
-  .ws-tree-row[data-mark='reading'],
-  .ws-tree-window[data-focus] .ws-tree-row[data-focus] {
-    background: var(--ws-accent);
-    box-shadow: inset 2px 0 0 var(--w-brand);
-    color: var(--w-text-strong);
-  }
-
-  .ws-tree-state {
-    min-width: 0;
-    margin-left: auto;
-    padding-left: 16px;
-    overflow: hidden;
-    color: var(--w-brand);
-    font-size: 12px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-  }
-
-  /* The reveal points at one file: the rest steps back, the file lights up, the lines that called for the resource
-   * open right under it. */
-  .ws-tree-window[data-focus] .ws-tree-row {
-    opacity: 0.5;
-  }
-
-  .ws-tree-window[data-focus] .ws-tree-row[data-focus] {
-    opacity: 1;
-  }
-
-  .ws-tree-excerpt {
-    box-sizing: border-box;
-    min-height: 32px;
-    margin: 0 0 8px;
-    padding: 6px var(--rv-x) 6px calc(var(--rv-x) + var(--ws-depth, 0) * 20px + 21px);
-    background: color-mix(in srgb, var(--w-brand) 6%, transparent);
-    box-shadow: inset 2px 0 0 var(--w-brand-line);
-    font-family: var(--w-mono);
-    font-size: 13px;
-    line-height: 20px;
-    animation: ws-excerpt-in 280ms var(--w-ease) both;
-  }
-
-  .ws-tree-excerpt-row {
-    display: flex;
-    gap: 14px;
-    min-width: 0;
-    color: var(--ws-code-text);
-    white-space: pre;
-  }
-
-  .ws-tree-excerpt-number {
-    flex: none;
-    min-width: 3ch;
-    color: var(--ws-code-line-number-active);
-    text-align: right;
-    user-select: none;
-  }
-
-  .ws-tree-excerpt-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .ws-tok-comment {
-    color: var(--ws-code-comment);
-    font-style: italic;
-  }
-
-  .ws-tok-string {
-    color: var(--ws-code-string);
-  }
-
-  .ws-tok-number {
-    color: var(--ws-code-number);
-  }
-
-  .ws-tok-keyword {
-    color: var(--ws-code-keyword);
-  }
-
-  .ws-tok-key {
-    color: var(--ws-code-key);
-  }
-
-  /* The scanner: a light that sweeps down the tree while the project is read. Its front edge is where the light ends:
-   * a line drawn there would go through the names. */
-  .ws-beam {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    z-index: 0;
-    height: 96px;
-    margin-top: -96px;
-    background: linear-gradient(to top, color-mix(in srgb, var(--w-brand) 18%, transparent), transparent);
-    pointer-events: none;
-    will-change: transform;
-  }
-
-  .ws-tree-beam {
-    animation: ws-sweep var(--ws-sweep-ms, 3200ms) cubic-bezier(0.45, 0, 0.55, 1) infinite;
   }
 
   .ws-status {
@@ -495,136 +201,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-
-  .ws-status code {
-    color: var(--w-text);
-    font-family: var(--w-mono);
-    font-size: 13px;
-  }
-
-  /* The finding: its code over the code pane, a leader across the gap, what it became over the file. */
-  .ws-finding {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    grid-template-columns: subgrid;
-    align-items: center;
-    min-width: 0;
-    animation: ws-fade-in 240ms var(--w-ease) both;
-  }
-
-  .ws-finding p {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    margin: 0;
-    font-size: 14px;
-    line-height: 22px;
-    white-space: nowrap;
-  }
-
-  .ws-finding-from {
-    position: relative;
-  }
-
-  .ws-finding .ws-evidence {
-    overflow: hidden;
-  }
-
-  /* The leader runs from the code to the pane's edge and on across the gap, ending in an arrowhead. */
-  .ws-finding-leader {
-    position: relative;
-    flex: 1 0 24px;
-    height: 1px;
-    margin-right: calc(-1 * var(--w-gap) + 6px);
-    background: linear-gradient(90deg, transparent, var(--w-brand-line) 24px);
-  }
-
-  .ws-finding-leader::after {
-    position: absolute;
-    top: -3px;
-    right: -1px;
-    border-top: 3.5px solid transparent;
-    border-bottom: 3.5px solid transparent;
-    border-left: 6px solid var(--w-brand);
-    content: '';
-  }
-
-  .ws-finding-to {
-    padding-left: 2px;
-  }
-
-  .ws-finding-to svg {
-    flex: none;
-  }
-
-  .ws-finding-to strong {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--w-text-strong);
-    font-weight: 600;
-    text-overflow: ellipsis;
-  }
-
-  /* Why a resource is there, in one line: "Postgres driver in package.json:29", or "Added by Stacktape so …". */
-  .ws-evidence {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-    white-space: nowrap;
-  }
-
-  .ws-evidence-says {
-    flex: none;
-    color: var(--w-text-strong);
-    font-weight: 600;
-  }
-
-  .ws-evidence-says code {
-    padding: 0 5px;
-    border-radius: var(--w-radius-chip);
-    background: var(--w-code-fill);
-    font-family: var(--w-mono);
-    font-size: 0.93em;
-    font-weight: 500;
-  }
-
-  .ws-finding .ws-evidence-says code {
-    padding: 0;
-    background: none;
-  }
-
-  .ws-evidence-where {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 13px;
-    text-overflow: ellipsis;
-  }
-
-  .ws-evidence-where code {
-    font-family: var(--w-mono);
-  }
-
-  .ws-evidence-tag {
-    flex: none;
-    padding: 0 7px;
-    border-radius: var(--w-radius-chip);
-    background: var(--w-code-fill);
-    box-shadow: inset 0 0 0 1px var(--w-line-strong);
-    color: var(--w-text);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .ws-evidence-tag + .ws-evidence-says {
-    color: var(--w-text);
-    font-weight: 500;
-    white-space: normal;
   }
 
   .ws-pulse {
@@ -662,50 +238,6 @@
     font-weight: 500;
     line-height: 17px;
     text-align: center;
-  }
-
-  /* One box for every icon, whatever its drawing's size. */
-  .ws-icon-box {
-    display: grid;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    place-items: center;
-  }
-
-  .ws-file-icon {
-    display: inline-flex;
-    flex: none;
-    color: var(--ws-file-plain);
-  }
-
-  .ws-file-icon[data-tint='ts'] {
-    color: var(--ws-file-ts);
-  }
-  .ws-file-icon[data-tint='js'] {
-    color: var(--ws-file-js);
-  }
-  .ws-file-icon[data-tint='json'] {
-    color: var(--ws-file-json);
-  }
-  .ws-file-icon[data-tint='py'] {
-    color: var(--ws-file-py);
-  }
-  .ws-file-icon[data-tint='go'] {
-    color: var(--ws-file-go);
-  }
-  .ws-file-icon[data-tint='yaml'],
-  .ws-file-icon[data-tint='toml'] {
-    color: var(--ws-file-yaml);
-  }
-  .ws-file-icon[data-tint='docker'] {
-    color: var(--ws-file-docker);
-  }
-  .ws-file-icon[data-tint='env'] {
-    color: var(--ws-file-env);
-  }
-  .ws-file-icon[data-tint='prisma'] {
-    color: var(--ws-file-prisma);
   }
 
   /* ── stacktape.yml ───────────────────────────────────────────────────────────────────────────── */
@@ -1314,16 +846,6 @@
     color: var(--w-text);
   }
 
-  .ws-ghost-row {
-    display: block;
-    max-width: calc(100% - 4ch);
-    height: 8px;
-    margin: 6px 0;
-    border-radius: var(--w-radius-chip);
-    background: rgba(255, 255, 255, 0.07);
-    animation: ws-ghost 1.8s ease-in-out infinite alternate both;
-  }
-
   /* A compile's own words, as it wrote them: a line per problem. */
   .ws-cf-error {
     max-width: 60ch;
@@ -1493,32 +1015,9 @@
       overflow-wrap: anywhere;
     }
 
-    /* The finding on two lines, in the room the scan's status had: what was found, then why. */
-    .ws-status,
-    .ws-finding {
+    /* Who reads the project and for how long, on two lines. */
+    .ws-status {
       min-height: 44px;
-    }
-
-    .ws-finding {
-      display: flex;
-      flex-direction: column-reverse;
-      align-items: stretch;
-      justify-content: flex-end;
-    }
-
-    .ws-finding .ws-finding-leader {
-      display: none;
-    }
-
-    .ws-finding .ws-evidence {
-      font-size: 13px;
-    }
-
-    .ws-finding .ws-evidence-says:last-child {
-      flex: 0 1 auto;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     .ws-head-side {
@@ -1556,45 +1055,15 @@
       pointer-events: none;
     }
 
-    .ws-window {
-      flex: none;
-    }
-
     /* The page scrolls, so nothing gives the editor a height: it takes the window's, under the tabs. */
     .ws-editor {
       flex: none;
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
-    /* As many whole rows as fit, in a margin of its own, so a row is never cut at either edge. */
-    .ws-tree-body {
-      flex: none;
-      box-sizing: content-box;
-      height: round(down, clamp(96px, calc(100dvh - var(--w-header-h) - 680px), 360px), 24px);
-      border: solid var(--ws-code-bg);
-      border-width: 8px 0;
-    }
-
-    .ws-tree {
-      padding: 0;
-    }
-
-    .ws-tree-window:not([data-focus]) .ws-window-more {
-      display: none;
-    }
-
     /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
     .ws[data-arrived] :is(.ws-head .ws-summary, .ws-head .ws-receipt, .ws-switch) {
       animation: ws-fade-in 420ms var(--w-ease) backwards;
-    }
-
-    .ws-tree-row {
-      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px);
-    }
-
-    .ws-tree-excerpt {
-      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px + 21px);
-      font-size: 12px;
     }
   }
 
@@ -1682,7 +1151,7 @@
     }
   }
 
-  /* Reduced motion: no beam, nothing slides; final states at once. */
+  /* Reduced motion: nothing slides; final states at once. */
   @media (prefers-reduced-motion: reduce) {
     .ws *,
     .ws::before,
@@ -1690,10 +1159,6 @@
     .ws-bar-slot * {
       animation: none !important;
       transition: none !important;
-    }
-
-    .ws-beam {
-      display: none;
     }
   }
 }
@@ -1704,56 +1169,13 @@
   }
 }
 
-@keyframes ws-ghost {
-  from {
-    opacity: 0.4;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 @keyframes ws-fade-out {
   to {
     opacity: 0;
   }
 }
 
-@keyframes ws-row-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes ws-excerpt-in {
-  from {
-    opacity: 0;
-    max-height: 0;
-  }
-  to {
-    max-height: 80px;
-  }
-}
-
-/* Down the tree and out, then again from the top, while the analysis reads. */
-@keyframes ws-sweep {
-  0% {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  8% {
-    opacity: 1;
-  }
-  86% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(calc(8px + var(--ws-sweep-h, 240px)));
-  }
-}
-
+/* The ring around the dot that says the analysis runs. */
 @keyframes ws-pulse {
   from {
     opacity: 0.8;

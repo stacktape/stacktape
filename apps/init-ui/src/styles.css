@@ -1434,9 +1434,20 @@
 
   /* ── Deploying ─────────────────────────────────────────────────────────────────────────────── */
 
-  /* The same height while it deploys and once it is live, so the picture under it stays where it is. */
+  /*
+   * The title is a row across the page; the picture and the panel beside it start on one line under it. The row has
+   * the same height while it deploys and once it is live, so nothing under it moves.
+   */
+  .w-run {
+    --w-run-head-h: 74px;
+
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
   .w-run-head {
-    min-height: 74px;
+    grid-column: 1 / -1;
+    min-height: var(--w-run-head-h);
   }
 
   .w-run-head .w-lede {
@@ -1974,13 +1985,17 @@
     transition: grid-template-rows 240ms var(--w-ease);
   }
 
-  /* It clips while it moves; 4px of slack keeps the focus rings and shadows at its edges. */
+  /*
+   * It clips while it moves; 4px of slack keeps the focus rings and shadows at its edges. The slack is a clip margin,
+   * not a wider box: a box wider than its column made every scrolling area around it scroll sideways by 4px.
+   */
   .w-expand-inner {
     min-height: 0;
-    margin: -4px;
-    padding: 4px;
+    margin: -4px 0;
+    padding: 4px 0;
     /* Not `hidden`: that can still be scrolled, by focusing a field in it, and the content stays cut off. */
     overflow: clip;
+    overflow-clip-margin: 4px;
     opacity: 0;
     transition: opacity 120ms var(--w-ease);
   }
@@ -2398,6 +2413,11 @@
     }
 
     /* Deploying: the title, then the progress, then a compact picture of it. */
+    .w-run {
+      grid-template-rows: none;
+      row-gap: var(--w-gap);
+    }
+
     .w-run .w-pane {
       display: contents;
     }

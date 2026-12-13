@@ -26,26 +26,14 @@ export type AccountActions = {
   onShown: (screen: AccountBoxScreen) => void;
 };
 
-/** The two versions of the offer on the Deploy step: the last row of its checklist, or under its Deploy button. */
-export type AccountVersion = 'a' | 'b';
-
-/** Which version this browser shows. For choosing between the two; goes away with the one that loses. */
-export const accountVersion = (): AccountVersion => {
-  try {
-    return localStorage.getItem('stacktape-review-account') === 'b' ? 'b' : 'a';
-  } catch {
-    return 'a';
-  }
-};
-
 /** The project whose page showed the box, so that signing up leaves a line in its place and nowhere else. */
 let shownFor: string | undefined;
 
 const TITLE = 'Stacktape account';
 
 /**
- * The offer of a Stacktape account, with the sign-up in it: on the Deploy step (a row of the checklist, or the end of
- * the summary), and as a card after a failed deploy.
+ * The offer of a Stacktape account, with the sign-up in it: as the last row of the Deploy step's checklist, and as a
+ * card after a failed deploy.
  *
  * It is an offer only: nothing on the page waits for it, and every deploy control works the same beside it. The form
  * asks for an email and a password, then for the code Stacktape emails. Google, GitHub and accounts that need more than
@@ -63,7 +51,7 @@ export function AccountBox({
   onShown
 }: AccountActions & {
   state: WizardState;
-  place: 'checklist' | 'summary' | 'failed';
+  place: 'checklist' | 'failed';
   /** The CLI does not answer, or a deploy is starting. */
   isLocked: boolean;
   busy: string | undefined;
@@ -88,7 +76,6 @@ export function AccountBox({
     if (shownFor !== state.projectName) return null;
     const line = <SignedInLine account={account} hasMark={place !== 'checklist'} />;
     if (place === 'failed') return line;
-    if (place === 'summary') return <div className="w-summary-account">{line}</div>;
     return <Section id="account" isOpen={false} label={TITLE} state="ready" summary={line} title={TITLE} />;
   }
 
@@ -98,7 +85,7 @@ export function AccountBox({
       {hasAccount ? 'Create an account' : 'I already have an account'}
     </button>
   );
-  const isSwitchInTitle = place !== 'summary' && !isNarrow;
+  const isSwitchInTitle = !isNarrow;
   const help = (
     <InfoTip about="the Stacktape account">
       Stacktape is free up to $200/month of managed AWS spend. You can create an account later.
@@ -110,7 +97,7 @@ export function AccountBox({
       hasAccount={hasAccount}
       isLocked={isLocked}
       isRechecking={busy === 'recheck'}
-      layout={place === 'summary' ? 'steps' : 'row'}
+      layout="row"
       onRecheck={onRecheck}
       onSignIn={onSignIn}
       signIn={state.signIn}
@@ -145,19 +132,6 @@ export function AccountBox({
         <p className="w-check-meta">{PITCH}</p>
         {form}
       </Section>
-    );
-  }
-  if (place === 'summary') {
-    return (
-      <section aria-label={TITLE} className="w-account w-summary-account">
-        <h2 className="w-check-title">
-          {TITLE}
-          {optional}
-          {help}
-        </h2>
-        <p className="w-account-pitch">{PITCH}</p>
-        {form}
-      </section>
     );
   }
   return (

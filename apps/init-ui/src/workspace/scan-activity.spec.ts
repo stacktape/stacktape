@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isOverdue, scanActivity, scanTime } from './scan-activity';
+import { isEnvironmentFile, isOverdue, scanActivity, scanTime } from './scan-activity';
 
 describe('what the agent is doing', () => {
   it('names the file it reads, and says that of an environment file it gets the names only', () => {
@@ -8,6 +8,15 @@ describe('what the agent is doing', () => {
       text: 'is reading only names in',
       subject: 'api/.env.local'
     });
+  });
+});
+
+describe('environment files', () => {
+  it('knows environment files, whose values the analysis never gets', () => {
+    for (const path of ['.env', 'api/.env.local', '.env.example', 'prod.env', '.envrc']) {
+      expect(isEnvironmentFile(path)).toBe(true);
+    }
+    for (const path of ['src/env.ts', 'environment.yml', '.env/readme.md']) expect(isEnvironmentFile(path)).toBe(false);
   });
 });
 

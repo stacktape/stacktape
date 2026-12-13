@@ -77,6 +77,22 @@ export function LivePanel({
   // A deploy that ran signed in is in the Console already, so it is a way to look at the app, not a next step.
   const isInConsole = (state.consoleConnection?.status ?? 'linked') === 'linked';
   const stageUrl = `${state.consoleUrl ?? 'https://console.stacktape.com'}/projects/${state.projectName}/${deployment.stage}/overview`;
+  // The Console and the coding agent lead the next steps; the rest is a quiet list under them. Turned down, the
+  // Console's line goes to that list.
+  const isConsoleLead = !isInConsole && state.consoleConnection?.status !== 'dismissed';
+  const consoleRow = (
+    <ConsoleOfferCard
+      isLocked={isStopped}
+      isRechecking={busy === 'recheck'}
+      onConnect={() => onConsoleConnection('connect')}
+      onDismiss={() => void onConsoleConnection('dismiss')}
+      onRecheck={onRecheck}
+      onSignIn={onSignIn}
+      stage={deployment.stage}
+      stageUrl={stageUrl}
+      state={state}
+    />
+  );
 
   return (
     <div className="r-live w-enter">
@@ -178,7 +194,22 @@ export function LivePanel({
       </section>
 
       <h2 className="w-next-title">Next steps</h2>
-      <ul className="w-card w-next">
+      {(isConsoleLead || state.codingAgentSetup !== undefined) && (
+        <ul className="w-card w-next is-lead">
+          {isConsoleLead && consoleRow}
+          {state.codingAgentSetup !== undefined && (
+            <CodingAgentRow
+              isBusy={busy === 'coding-agent'}
+              isLocked={isStopped}
+              onConnect={onConnectCodingAgent}
+              setup={state.codingAgentSetup}
+              stage={deployment.stage}
+            />
+          )}
+        </ul>
+      )}
+      <ul className="w-next is-quiet">
+        {!isInConsole && !isConsoleLead && consoleRow}
         {migration !== undefined && (
           <Row
             description={
@@ -256,28 +287,6 @@ export function LivePanel({
             region={deployment.region}
             stage={deployment.stage}
             state={state}
-          />
-        )}
-        {!isInConsole && (
-          <ConsoleOfferCard
-            isLocked={isStopped}
-            isRechecking={busy === 'recheck'}
-            onConnect={() => onConsoleConnection('connect')}
-            onDismiss={() => void onConsoleConnection('dismiss')}
-            onRecheck={onRecheck}
-            onSignIn={onSignIn}
-            stage={deployment.stage}
-            stageUrl={stageUrl}
-            state={state}
-          />
-        )}
-        {state.codingAgentSetup !== undefined && (
-          <CodingAgentRow
-            isBusy={busy === 'coding-agent'}
-            isLocked={isStopped}
-            onConnect={onConnectCodingAgent}
-            setup={state.codingAgentSetup}
-            stage={deployment.stage}
           />
         )}
         <Row

@@ -577,7 +577,7 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   expect(choice).toEqual({ agentId: 'codex', modelId: 'gpt-6.2-sol' });
 });
 
-test('the analysis fills Review while it reads the files, then ties each resource to the line that called for it, once', async ({
+test('the analysis fills Review while it reads, then adds what it found without a jump, once', async ({
   page,
   startWizard
 }) => {
@@ -585,18 +585,12 @@ test('the analysis fills Review while it reads the files, then ties each resourc
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
-  // While the agent reads: the project's real tree (names only), the file it is reading lit, the ones it read checked.
-  const tree = page.getByRole('tree', { name: 'Project files' });
-  await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
-  await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
-  // Of an environment file the agent gets the names, never the values.
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only names in .env.example');
+  // While the agent reads: who reads and for how long, and grey lines where the rest of the bill will be.
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is analyzing your project');
   await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
-  await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
-  // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
-  await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
-  await expect(tree.locator('[data-kind="directory"][aria-expanded="false"]').first()).toContainText(/\d+ files?$/);
-  await expect(tree).not.toContainText('POSTGRES_URL');
+  await expect(page.locator('.rv-waiting')).toBeVisible();
+  // Of an environment file the agent gets the names, never the values.
+  await expect(page.locator('main')).not.toContainText('POSTGRES_URL');
   // What the scan is sure of is on the bill and in the picture, where Review will have it; there is no file yet.
   const line = resourceLine(page, 'Postgres database');
   const node = page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]');
@@ -612,23 +606,11 @@ test('the analysis fills Review while it reads the files, then ties each resourc
   });
   const during = await places();
 
-  // The result is told one resource at a time: the finding across both panes, its file and its line of the bill.
-  wizard.release('scan');
-  const finding = page.locator('.ws-finding');
-  await expect(finding).toContainText('Postgres database', { timeout: 15_000 });
-  // It says what the line shows, in plain words, and where.
-  await expect(finding).toContainText('Postgres driver in package.json:29');
-  await expect(line.locator('.rv-row')).toHaveAttribute('data-hovered', 'true');
-  // The file it came from is lit in the tree with the line right under it, and says what it became so far.
-  const lit = tree.locator('.ws-tree-row[data-focus]');
-  await expect(lit).toHaveAttribute('data-path', 'package.json');
-  await expect(lit).toContainText('Postgres database');
-  await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('"postgres": "^3.4.5"');
   // Then Review, without a skip.
+  wizard.release('scan');
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Go to Review/ })).toHaveCount(0);
-
-  await expect(page.locator('.ws-tree-window')).toHaveCount(0);
+  await expect(page.locator('.rv-waiting')).toHaveCount(0);
   // What the analysis put on the page is where it was.
   expect(await places()).toEqual(during);
   await expect(page.getByRole('tab')).toHaveText(['Diagram', 'stacktape.yml', 'CloudFormation']);
@@ -644,10 +626,10 @@ test('the analysis fills Review while it reads the files, then ties each resourc
   // The reveal plays once: a reload lands on Review.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'saas-starter on AWS' })).toBeVisible();
-  await expect(page.locator('.ws-tree-window')).toHaveCount(0);
+  await expect(page.locator('.rv-waiting')).toHaveCount(0);
 });
 
-test('on a phone the scan is the picture, the bill and the tree, and each finding shows its file and its line', async ({
+test('on a phone the scan is the bill and the picture, and nothing is wider than the phone', async ({
   page,
   startWizard
 }) => {
@@ -656,20 +638,11 @@ test('on a phone the scan is the picture, the bill and the tree, and each findin
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
-  const tree = page.getByRole('tree', { name: 'Project files' });
-  await expect(tree.locator('[data-mark="reading"]')).toContainText('.env');
   await expect(page.getByText('4 found')).toBeVisible();
-
-  wizard.release('scan');
-  const finding = page.locator('.ws-finding');
-  await expect(finding).toContainText('Postgres database', { timeout: 15_000 });
-  await expect(finding).toContainText('Postgres container in compose.yml:4');
-  await expect(tree.locator('.ws-tree-row[data-focus]')).toHaveAttribute('data-path', 'compose.yml');
-  await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('image: postgres:18');
-  // Nothing is wider than the phone.
+  await expect(page.locator('.rv-waiting')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-  await page.getByRole('button', { name: /^Go to Review/ }).click();
+  wizard.release('scan');
   await expect(page.getByRole('heading', { name: 'full-stack-fastapi on AWS' })).toBeVisible({ timeout: 15_000 });
 
   // Review's lines sit under the picture: one opens in place, and closes from its own head.
@@ -694,7 +667,7 @@ test('skipping the reveal at once leaves the generated file exactly as it is, no
   });
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.locator('.ws-tree-row').first()).toBeVisible();
+  await expect(page.locator('.rv-waiting')).toBeVisible();
   wizard.release('scan');
   await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
@@ -1164,12 +1137,10 @@ test('an existing account signs in on the Deploy step; one that needs more than 
   await expect(page.getByText(/^Signed in as dev@acme\.io in Acme\.$/)).toBeVisible({ timeout: 10_000 });
 });
 
-test('under the Deploy button, the sign-up asks for the email, then the password, and can wait until the app is live', async ({
+test('a sign-up whose code is not entered before the deploy can finish while the app deploys and once it is live', async ({
   page,
   startWizard
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => localStorage.setItem('stacktape-review-account', 'b'));
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', deploy: 'held' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
@@ -1177,24 +1148,12 @@ test('under the Deploy button, the sign-up asks for the email, then the password
   await waitForTarget(page);
   await fillSecrets(page);
 
-  const box = page.getByRole('region', { name: 'Deploy summary' }).locator('.w-account');
-  const create = box.getByRole('button', { name: 'Create account', exact: true });
-  await box.getByLabel('Email').fill('ada');
-  await create.click();
-  await expect(box.getByLabel('Email')).toHaveAccessibleDescription('Enter a valid email address.');
+  const box = accountBox(page);
   await box.getByLabel('Email').fill('ada@example.com');
-  await create.click();
-  await expect(box.getByLabel('Choose a password')).toBeFocused();
-  await create.click();
-  await expect(box.getByLabel('Choose a password')).toHaveAccessibleDescription('Choose a password.');
-  await box.getByRole('button', { name: 'Use a different email' }).click();
-  await expect(box.getByLabel('Email')).toHaveValue('ada@example.com');
-  await create.click();
-  await box.getByLabel('Choose a password').fill('a long enough password');
-  await create.click();
+  await box.getByLabel('Password').fill('a long enough password');
+  await box.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(box.getByLabel('Enter the 6-digit code we sent to ada@example.com')).toBeFocused();
 
-  // Deployed before the code came: it can be entered while the app deploys, and once it is live.
   await deployButton(page).click();
   const deploying = page.getByRole('complementary', { name: 'Deploy progress' });
   await expect(deploying.getByLabel('Enter the 6-digit code we sent to ada@example.com')).toBeVisible();
