@@ -154,7 +154,7 @@ export function StarterProjectGallery() {
     <div className="mt-[24px]">
       <div className="flex flex-col gap-[14px] mb-[22px]">
         <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px] rounded-[10px] max-w-[460px]">
-          <LuSearch size={18} color={colors.fontColorLightGray} className="shrink-0" />
+          <LuSearch size={18} color={colors.quiet} className="shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}

@@ -1,7 +1,7 @@
 import { getConsoleUrl } from '@stacktape/analytics/marketing';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { useEffect, useState } from 'react';
-import '../../../brand/controls.css';
+import '@stacktape/design-tokens/brand/controls.css';
 import { WAY_TABS_ID } from './way-tabs-id';
 
 const WAYS = [

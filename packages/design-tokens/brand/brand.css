@@ -1,3 +1,8 @@
+/*
+ * The Stacktape brand: the self-hosted typefaces, the graphite palette, the type and space scale, the tape's clip and
+ * the square-corner rule that stacktape.com and docs.stacktape.com share. A page opts in with `class="brand"` on
+ * <html>. Hand-written, unlike `generated/tokens.css`; the Console's Emotion theme (`styles/tape.ts`) mirrors it.
+ */
 @font-face {
   font-family: Montserrat;
   src: url('./fonts/montserrat-latin.woff2') format('woff2');

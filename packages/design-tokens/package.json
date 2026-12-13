@@ -5,7 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/tokens.ts",
-    "./css": "./generated/tokens.css"
+    "./css": "./generated/tokens.css",
+    "./brand/brand.css": "./brand/brand.css",
+    "./brand/controls.css": "./brand/controls.css",
+    "./brand/tape.css": "./brand/tape.css",
+    "./brand/fonts/*": "./brand/fonts/*"
   },
   "scripts": {
     "dev": "node --watch scripts/generate-css.ts",

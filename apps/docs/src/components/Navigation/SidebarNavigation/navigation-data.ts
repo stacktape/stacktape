@@ -280,3 +280,24 @@ export const computeExpandedState = ({
 
   return expanded;
 };
+
+/**
+ * The sidebar labels above the page at `pathname`, from its group down to its parent: `['Resources', 'Compute']` for
+ * the Lambda function page. The page title area shows them as the page's section. Empty for a page outside the tree.
+ */
+export const getNavigationTrail = (groups: NavGroup[], pathname: string): string[] => {
+  const target = pathname.split('?')[0].replace(/\/$/, '') || '/';
+  const find = (items: NavItem[], trail: string[]): string[] | null => {
+    for (const item of items) {
+      if (item.url === target) return trail;
+      const found = find(item.children, [...trail, item.title]);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const group of groups) {
+    const found = find(group.children, group.title ? [group.title] : []);
+    if (found) return found;
+  }
+  return [];
+};

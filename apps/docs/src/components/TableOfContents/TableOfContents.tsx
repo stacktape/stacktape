@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlignRight } from 'react-feather';
 import clsx from 'clsx';
-import { colors, pageLayout } from '@/styles/variables';
 import type { TableOfContentsItem } from '@/utils/docs-data';
 
 const ROW_HEIGHT = 26;
@@ -169,21 +167,12 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
   }
 
   return (
-    <div
-      className="sticky right-0 w-[305px] min-w-[305px] overflow-y-auto bg-transparent pt-[15px] pr-[10px] pb-0 pl-[15px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[1200px]:hidden"
-      style={{
-        height: `calc(100vh - ${pageLayout.headerHeight}px)`,
-        top: `${pageLayout.headerHeight}px`
-      }}
-    >
-      <p className="ml-[10px] flex items-center gap-[10px] py-[7px] pr-[24px] pl-[5px] text-[12.5px] leading-[1] text-fc-primary">
-        <AlignRight size={15} />
-        <span>Contents</span>
-      </p>
-      <div className="relative mt-[4px]">
+    <nav className="docs-toc" aria-label="On this page">
+      <p className="docs-toc__label">On this page</p>
+      <div className="relative">
         <svg width={svgWidth} height={svgHeight} className="pointer-events-none absolute left-0 top-0 overflow-visible">
           {/* The "rail" — full curve in a muted color. */}
-          <path d={pathD} stroke={colors.borderColorLight} strokeWidth={1} fill="none" />
+          <path d={pathD} style={{ stroke: 'var(--docs-line)' }} strokeWidth={1} fill="none" />
           {/* The "snake" — same path, but stroked with a fixed-length dash positioned via
               stroke-dashoffset. Transitioning the offset moves the visible segment along the
               curve, so the highlight follows every bend in the rail rather than cutting
@@ -191,13 +180,12 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
           {hasActive && (
             <path
               d={pathD}
-              stroke={colors.fontColorPrimary}
+              style={{ stroke: 'var(--brand-teal)' }}
               strokeWidth={2}
-              strokeLinecap="round"
               fill="none"
               strokeDasharray={`${SNAKE_LENGTH} 99999`}
               strokeDashoffset={SNAKE_LENGTH / 2 - activeLen}
-              className="[transition:stroke-dashoffset_320ms_cubic-bezier(0.4,0,0.2,1)]"
+              className="[transition:stroke-dashoffset_240ms_ease-out] motion-reduce:[transition:none]"
             />
           )}
         </svg>
@@ -210,8 +198,8 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
                 <a
                   href={item.href}
                   className={clsx(
-                    'block w-full cursor-pointer truncate pr-[12px] text-[12.5px] leading-[1.2] no-underline transition-[color] duration-[140ms] ease-[ease] hover:text-fc-primary',
-                    isActive ? 'font-medium text-fc-primary' : 'font-normal text-fc-lighter'
+                    'block w-full cursor-pointer truncate text-[13px] leading-[1.2] no-underline transition-[color] duration-[120ms] hover:text-[var(--brand-text)]',
+                    isActive ? 'text-[var(--brand-text)]' : 'text-fc-light'
                   )}
                   style={{ paddingLeft: itemX + TEXT_GAP }}
                 >
@@ -222,7 +210,6 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
           })}
         </ul>
       </div>
-      <div className="h-[20px]" />
-    </div>
+    </nav>
   );
 }

@@ -17,13 +17,11 @@ export function MobileHamburgerNavigation({
 }) {
   const isOpen = useStore($mobileNavOpen);
 
-  const mobileDividerClassName = 'border-none border-t border-t-border-light ml-[26px] mr-[26px]';
-
   return (
     <div className={clsx('hidden basis-full flex-col', isOpen ? 'max-[795px]:!flex' : 'max-[795px]:!hidden')}>
-      <hr className={mobileDividerClassName} />
-      <DocSearch />
-      <hr className={mobileDividerClassName} />
+      <div className="px-[var(--docs-gutter)] pt-[1.25rem] pb-[0.75rem]">
+        <DocSearch placeholder="Search the docs" />
+      </div>
       <SidebarNavigation allDocPages={allDocPages} pathname={pathname} version={version} showOnSm />
     </div>
   );

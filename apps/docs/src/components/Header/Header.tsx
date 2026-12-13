@@ -1,100 +1,72 @@
-import type { CSSProperties } from 'react';
-import clsx from 'clsx';
-import { Menu } from 'react-feather';
-import { BiLogoGithub, BiRightArrowAlt } from 'react-icons/bi';
+import { useStore } from '@nanostores/react';
 import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
-import { IconButton } from '@stacktape/ui-react/icon-button';
-import { toggleMobileNav } from '@/stores/mobile-nav';
-import { Img as Image } from '@/components/Img';
-import { Anchor as Link } from '@/components/Anchor';
-import StacktapeFullLogo from '@/assets/logo-full-dark.svg';
-import StacktapeLogo from '@/assets/logo.svg';
-import { Button } from '@/components/Button/Button';
+import { ButtonLink } from '@stacktape/ui-react/button';
+import { $mobileNavOpen, toggleMobileNav } from '@/stores/mobile-nav';
 import { DocSearch } from '@/components/Search/DocSearch';
 
-function SignUpButton() {
-  return (
-    <Button
-      variant="primary"
-      href={getConsoleUrl({ path: '/sign-up', source: 'docs', placement: 'docs_header' })}
-      width={150}
-      height="35px"
-      // width/height come from props (Button applies them inline). The mobile overrides need `!` so
-      // they beat that inline style.
-      className="text-[0.95rem] max-[650px]:w-full! max-[650px]:h-[34px]! max-[650px]:pt-0 max-[650px]:pr-[13px] max-[650px]:pb-0 max-[650px]:pl-[18px]"
-    >
-      <div className="mx-auto">
-        <span className="flex items-center justify-center gap-[10px]">
-          <span className="pl-[4px]">Sign up</span>
-          <BiRightArrowAlt size={22} />
-        </span>
-      </div>
-    </Button>
-  );
-}
+const GITHUB_URL = 'https://github.com/stacktape/stacktape';
 
-function StarOnGithubButton({ buttonWidth, style }: { buttonWidth?: number; style?: CSSProperties }) {
-  return (
-    <div className="flex items-center" style={{ width: buttonWidth || '100%', ...style }}>
-      <Button
-        variant="secondary"
-        height="38px"
-        width="100%"
-        href="https://github.com/stacktape/stacktape"
-        icon={<BiLogoGithub size={20} />}
-      >
-        <span style={{ paddingRight: '11px' }}>Github</span>
-      </Button>
-    </div>
-  );
-}
-
-function DesktopNavigationItems() {
-  return (
-    <div className="mx-auto flex items-center justify-between max-w-[1580px] max-[795px]:hidden">
-      <Link href="https://stacktape.com">
-        <Image width={205} className="mb-[-3px] ml-[-3px] max-[795px]:hidden" src={StacktapeFullLogo} alt="Stacktape" />
-      </Link>
-      <div className="flex items-center gap-[10px]">
-        <DocSearch />
-        <SignUpButton />
-        <StarOnGithubButton buttonWidth={210} />
-      </div>
-    </div>
-  );
-}
-
-function MobileNavItems() {
-  return (
-    <div className="hidden w-full max-[795px]:flex max-[795px]:justify-between">
-      <Link href="https://stacktape.com">
-        <Image width={52} height={52} src={StacktapeLogo} alt="Stacktape" />
-      </Link>
-      <div className="flex items-center gap-[15px]">
-        <SignUpButton />
-        <IconButton
-          className="m-[2px] hidden max-[795px]:flex"
-          label="Toggle navigation"
-          icon={<Menu size={27} />}
-          onClick={() => toggleMobileNav()}
-        />
-      </div>
-    </div>
-  );
-}
-
+/**
+ * The docs' header: the website's bar (its surface, line, logo and the small "Sign up") with the docs' own needs, the
+ * search field and, on phones, the menu that opens the navigation drawer. The wordmark and its grey "Docs" label lead
+ * to the docs home.
+ */
 export function Header() {
+  const isMenuOpen = useStore($mobileNavOpen);
+
   return (
-    <header
-      {...ctaPlacement('docs_header')}
-      className={clsx(
-        'fixed top-0 left-0 right-0 z-50 h-[54px] w-full px-[20px] max-[795px]:px-[15px]',
-        'bg-bg backdrop-blur-[10px]',
-        'shadow-[0_2px_8px_rgba(0,0,0,0.55),0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(255,255,255,0.04)]'
-      )}
-    >
-      <DesktopNavigationItems />
-      <MobileNavItems />
+    <header {...ctaPlacement('docs_header')} className="docs-header">
+      <div className="docs-header__inner">
+        <a className="docs-home" href="/">
+          <img src="/brand/logo-wordmark.svg" alt="Stacktape" width={132} height={32} />
+          <span className="tape tape--label tape--gray">Docs</span>
+        </a>
+        <div className="docs-header__search">
+          <DocSearch placeholder="Search the docs" />
+        </div>
+        <div className="docs-header__actions">
+          <nav className="docs-header__links" aria-label="Stacktape">
+            <a className="brand-link brand-link--muted" href="https://stacktape.com">
+              stacktape.com
+            </a>
+            <a className="brand-link brand-link--muted" href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
+              GitHub
+            </a>
+            <a
+              className="brand-link brand-link--muted"
+              href={getConsoleUrl({ source: 'docs', placement: 'docs_header' })}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Console
+            </a>
+          </nav>
+          <ButtonLink
+            href={getConsoleUrl({ path: '/sign-up', source: 'docs', placement: 'docs_header' })}
+            variant="primary"
+            className="brand-button"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Sign up
+          </ButtonLink>
+          <button
+            type="button"
+            className="docs-menu-toggle"
+            aria-label="Navigation"
+            aria-expanded={isMenuOpen}
+            onClick={() => toggleMobileNav()}
+          >
+            <svg viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+              {isMenuOpen ? (
+                <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.6" />
+              ) : (
+                <path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.6" />
+              )}
+            </svg>
+          </button>
+        </div>
+      </div>
     </header>
   );
 }

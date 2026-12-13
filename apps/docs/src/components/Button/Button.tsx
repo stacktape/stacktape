@@ -7,9 +7,8 @@ import { ButtonLink } from '@stacktape/ui-react/button';
  * call-to-actions, and the starter-project gallery — navigates somewhere, so the shared package's
  * submit/loading/disabled modes are deliberately absent here.
  *
- * What this wrapper owns is the site's own layout contract: the anchor shrinks to its content unless
- * a call site asks for a width, external destinations open in a new tab, and the horizontal padding
- * is the site's rather than the shared default.
+ * What this wrapper owns is the site's own layout contract: the brand's button look (`brand-button`), the
+ * anchor shrinks to its content unless a call site asks for a size, and external destinations open in a new tab.
  */
 export function Button({
   children,
@@ -18,8 +17,8 @@ export function Button({
   iconPosition = 'start',
   variant,
   className,
-  width = '100%',
-  height = '32.5px'
+  width,
+  height
 }: {
   children: ReactNode;
   href: string;
@@ -35,7 +34,7 @@ export function Button({
   return (
     <span className="block w-fit">
       <ButtonLink
-        className={clsx('stp-doc-button', className)}
+        className={clsx('brand-button stp-doc-button', className)}
         href={href}
         icon={icon}
         iconPosition={iconPosition}

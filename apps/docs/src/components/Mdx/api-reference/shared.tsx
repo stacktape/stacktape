@@ -79,29 +79,29 @@ export const sortRequiredFirst = (properties: ApiProperty[]): ApiProperty[] =>
 const sectionAnchorId = (definitionName: string) => `api-ref_${kebabCase(definitionName)}`;
 
 /**
- * Tokens aligned with console-app's `surfaces.ts` / `tokens.ts`. Glassy dark surfaces, stacktape
- * green accent, badge styling that mirrors `Badge` from the console.
+ * The reference's surfaces and accents: the docs' sheet under one hairline, the brand's teal and grey control tape,
+ * square badges. Values are the brand's CSS custom properties, so the panels match code blocks and tables.
  */
 export const tokens = {
-  surface: colors.elementBackground, // rgb(34,40,40)
-  surfaceRaised: 'rgb(36, 42, 42)',
-  surfaceSunken: 'rgba(0, 0, 0, 0.22)',
-  surfaceHover: 'rgba(255, 255, 255, 0.04)',
+  surface: colors.sheet,
+  surfaceRaised: 'var(--docs-popup)',
+  surfaceSunken: 'var(--brand-inset)',
+  surfaceHover: 'var(--docs-hover)',
   surfaceSelected: 'rgba(54, 190, 190, 0.10)',
-  subtleBorder: 'rgba(255, 255, 255, 0.07)',
-  border: 'rgba(255, 255, 255, 0.10)',
+  subtleBorder: 'var(--docs-hair)',
+  border: 'var(--docs-sheet-border)',
   strongerBorder: 'rgba(255, 255, 255, 0.14)',
-  text: colors.fontColorPrimary, // rgba(255,255,255,0.87)
+  text: colors.text,
   mutedText: 'rgba(255, 255, 255, 0.62)',
   dimText: 'rgba(255, 255, 255, 0.42)',
   fadedText: 'rgba(255, 255, 255, 0.30)',
-  brand: colors.brandGreen,
+  brand: colors.brand,
   brandSoft: 'rgba(54, 190, 190, 0.26)',
   brandBg: 'rgba(54, 190, 190, 0.08)',
   brandBgStrong: 'rgba(54, 190, 190, 0.16)',
   brandBorder: 'rgba(54, 190, 190, 0.36)',
   brandBorderStrong: 'rgba(54, 190, 190, 0.9)',
-  required: colors.orange,
+  required: colors.required,
   requiredBg: 'rgba(237, 139, 0, 0.30)',
   requiredBorder: 'rgba(237, 139, 0, 0.70)',
   monoFamily: fontFamilyMono,
@@ -123,15 +123,13 @@ export const tokens = {
     operator: '#94e2d5', // teal
     punct: 'rgba(205, 214, 244, 0.6)'
   },
-  /** Glassy panel matching console-app's `box`. */
-  panelShadow:
-    '0 2px 8px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.20)',
-  /** Inset (input/sunken) shadow. */
-  insetShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.30), 0 1px 0 rgba(255, 255, 255, 0.05)',
-  /** Active-tab gradient (matches console-app `activeTabCss`). */
-  activeGradient: 'linear-gradient(135deg, rgb(60, 64, 64), rgb(44, 47, 47))',
-  activeShadow:
-    '0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(190, 190, 190, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.10)'
+  /** A panel: the sheet's hairline, drawn as a shadow so it does not change the panel's size. */
+  panelShadow: 'inset 0 0 0 1px var(--docs-sheet-border)',
+  /** An inset well (a field). */
+  insetShadow: 'inset 0 0 0 1px var(--brand-border)',
+  /** The selected item: grey control tape, as in the brand's tabs. */
+  activeGradient: 'var(--brand-control)',
+  activeShadow: 'var(--brand-edge)'
 };
 
 /**

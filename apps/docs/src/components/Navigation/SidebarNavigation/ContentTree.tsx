@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ContentTreeGroup } from './ContentTreeGroup';
 import { createExpansionStore, ExpansionStoreContext } from './expansion-store';
 import { getNavigationTree } from './navigation-data';
-import { VersionSwitcher } from './VersionSwitcher';
+import { OtherVersionLink } from './OtherVersionLink';
 import type { DocsVersion } from '@/site-config';
 import type { DocPage } from '@/utils/docs-data';
 
@@ -53,10 +53,11 @@ export function ContentTree({
   return (
     <ExpansionStoreContext.Provider value={store}>
       <div className="w-full">
-        <VersionSwitcher version={version} pathname={pathname} />
+        {version === 'v3' && <OtherVersionLink version={version} pathname={pathname} />}
         {navigationTree.map((group) => (
           <ContentTreeGroup key={group.id} group={group} />
         ))}
+        {version === 'v4' && <OtherVersionLink version={version} pathname={pathname} />}
       </div>
     </ExpansionStoreContext.Provider>
   );

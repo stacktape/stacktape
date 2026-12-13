@@ -8,37 +8,37 @@
  * `--docsearch-*` overrides below load AFTER Algolia's defaults and win the cascade — otherwise the
  * island's CSS chunk loads last and the modal theme regresses to Algolia's defaults. */
 @import '@docsearch/css/dist/style.css';
-/* The shared Stacktape product-dark foundation: `--stp-*` surfaces, text, borders, interaction,
- * status and AWS-category colours plus radii, focus and motion. The `@theme` block below names them
- * for Tailwind; it does not restate their values. */
+/* The shared Stacktape product-dark foundation (`--stp-*`), used by the shared React controls. */
 @import '@stacktape/design-tokens/css';
 /* Appearance of the shared React controls. It carries its own `stacktape-ui` layer. */
 @import '@stacktape/ui-react/styles.css';
+/* The brand the website shares: self-hosted Montserrat, Geist and Geist Mono, the graphite palette, square corners
+ * under `html.brand`, brand buttons and links, and the tape. */
+@import '@stacktape/design-tokens/brand/controls.css';
+@import '@stacktape/design-tokens/brand/tape.css';
 
 /*
- * Tailwind theme. Every colour that Stacktape frontends agree on is a reference to the shared token;
- * the rest is this site's own theme. These generate Tailwind utilities (e.g. `--color-element` →
- * `bg-element`, `--color-fc-primary` → `text-fc-primary`). Custom max-width breakpoints are NOT
- * registered here — use arbitrary variants `max-[795px]:` for the exact pixel media queries the
- * design uses.
+ * Tailwind theme. The names are the ones the components already use; the values are the brand's. These generate
+ * Tailwind utilities (e.g. `--color-element` → `bg-element`, `--color-fc-primary` → `text-fc-primary`). Custom max-width
+ * breakpoints are NOT registered here — use arbitrary variants `max-[795px]:` for the exact pixel media queries.
  */
 @theme {
-  --color-brand: var(--stp-color-brand);
-  --color-primary: var(--stp-interactive-primary);
-  --color-primary-lighter: var(--stp-interactive-primary-light);
+  --color-brand: var(--brand-teal);
+  --color-primary: var(--brand-primary-bottom);
+  --color-primary-lighter: var(--brand-teal);
   --color-secondary: var(--stp-interactive-accent);
-  --color-page: var(--stp-surface-page);
-  --color-element: var(--stp-surface-element);
-  --color-modal: var(--stp-surface-modal);
-  --color-input: var(--stp-surface-input);
-  --color-border: var(--stp-border-strong);
-  --color-border-light: var(--stp-border-subtle);
-  --color-fc-primary: var(--stp-text-primary);
-  --color-fc-secondary: var(--stp-text-secondary);
-  --color-fc-light: var(--stp-text-subtle);
-  --color-fc-lighter: var(--stp-text-muted);
-  --color-fc-ternary: var(--stp-text-faint);
-  --color-fc-headline: var(--stp-text-headline);
+  --color-page: var(--brand-page);
+  --color-element: var(--docs-sheet);
+  --color-modal: var(--docs-popup);
+  --color-input: var(--brand-inset);
+  --color-border: var(--docs-line);
+  --color-border-light: var(--docs-line);
+  --color-fc-primary: var(--docs-text);
+  --color-fc-secondary: var(--brand-teal);
+  --color-fc-light: var(--docs-quiet);
+  --color-fc-lighter: var(--brand-muted);
+  --color-fc-ternary: var(--docs-quiet);
+  --color-fc-headline: var(--brand-text);
   --color-error: var(--stp-status-error);
   --color-success: var(--stp-status-success);
   --color-aws-compute: var(--stp-aws-category-compute);
@@ -48,56 +48,27 @@
   --color-aws-storage: var(--stp-aws-category-storage);
   --color-aws-network: var(--stp-aws-category-network);
 
-  /* This site's own theme: values no other Stacktape frontend shares. */
-  --color-bg: rgb(28 33 33);
-  --color-darker: rgb(22 27 27);
-  --color-input-hover: rgb(25 31 31);
-  --color-hover: rgb(35 40 40);
-  --color-light-gray: #a6a5a5;
-  --color-gray: #9a9a9a;
-  --color-dark-grey: #2d2d2d;
+  --color-bg: var(--site-header-surface);
+  --color-darker: var(--brand-inset);
+  --color-input-hover: var(--brand-inset);
+  --color-hover: rgb(255 255 255 / 4%);
+  --color-light-gray: var(--brand-muted);
+  --color-gray: var(--brand-subtle);
+  --color-dark-grey: var(--brand-border);
 
-  --font-sans: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'Geist Mono', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--brand-font-body);
+  --font-mono: var(--brand-font-mono);
+  --font-heading: var(--brand-font-heading);
 
-  --animate-hero-glow: hero-glow 7s ease-in-out infinite;
-  --animate-status-pulse: status-pulse 2s infinite;
-  --animate-code-fade-in: code-fade-in 180ms ease-out;
+  --animate-code-fade-in: code-fade-in 160ms ease-out;
   --animate-grow-down: grow-down 125ms ease-in-out;
 
-  @keyframes hero-glow {
-    0%,
-    100% {
-      opacity: 0.55;
-      transform: translate(-50%, 0) scale(1);
-    }
-    50% {
-      opacity: 0.85;
-      transform: translate(-50%, 0) scale(1.08);
-    }
-  }
-  @keyframes status-pulse {
-    0% {
-      opacity: 0.75;
-      transform: scale(1);
-    }
-    50% {
-      opacity: 1;
-      transform: scale(1.35);
-    }
-    100% {
-      opacity: 0.75;
-      transform: scale(1);
-    }
-  }
   @keyframes code-fade-in {
     from {
       opacity: 0;
-      transform: translateY(4px);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
     }
   }
   @keyframes grow-down {
@@ -110,241 +81,164 @@
   }
 }
 
-/* ───────────────────────────── Base / global document styles ─────────────────────────────
- * Ported from src/styles/global.ts `globalCss` + `typographyCss` + the grid background pattern.
- * In @layer base so utility classes on nested React components reliably win over these. */
+/*
+ * This site's own surfaces and text steps on top of the brand palette. The page is the brand's graphite; content
+ * panels (code, tables, callouts, the API reference) sit on a sheet a step above it under one hairline.
+ */
+:root {
+  --docs-text: color-mix(in srgb, var(--brand-text), transparent 12%);
+  --docs-soft: color-mix(in srgb, var(--brand-text), transparent 24%);
+  --docs-quiet: color-mix(in srgb, var(--brand-text), transparent 44%);
+  --docs-faint: color-mix(in srgb, var(--brand-text), transparent 64%);
+  --docs-line: rgb(255 255 255 / 8%);
+  --docs-hair: rgb(255 255 255 / 6%);
+  --docs-sheet: #121818;
+  --docs-sheet-border: rgb(255 255 255 / 9%);
+  --docs-popup: #171d1d;
+  --docs-well: rgb(255 255 255 / 6.5%);
+  --docs-hover: rgb(255 255 255 / 4%);
+  --docs-header: 4.25rem;
+  --docs-gutter: var(--brand-space-5);
+  --docs-frame: 92rem;
+  --docs-sidebar: 17.5rem;
+  --docs-toc: 15rem;
+  --docs-column: 47rem;
+  --docs-main-padding: clamp(1.5rem, 3.5vw, 3.5rem);
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --docs-header: 3.5rem;
+    --docs-gutter: 1.25rem;
+  }
+}
+
+/* ───────────────────────────── Base / global document styles ───────────────────────────── */
 @layer base {
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 70px;
+    scroll-padding-top: calc(var(--docs-header) + 1.5rem);
   }
 
   * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-display: swap;
   }
 
   html,
   body {
-    overflow-anchor: auto;
-    scroll-behavior: smooth;
     min-width: 320px;
-    position: relative;
     scrollbar-width: thin;
-    scrollbar-color: var(--color-fc-light) transparent;
+    scrollbar-color: rgb(255 255 255 / 16%) transparent;
   }
-  /* prettyScrollBar — styles the scrollbars of all descendants of html/body */
-  html ::-webkit-scrollbar,
-  body ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  html ::-webkit-scrollbar-track,
-  body ::-webkit-scrollbar-track {
-    background-color: inherit;
-    border-radius: 10px;
-  }
-  html ::-webkit-scrollbar-thumb,
-  body ::-webkit-scrollbar-thumb {
-    background-color: var(--color-fc-light);
-    border-radius: 10px;
-    border: 2px solid transparent;
-    background-clip: padding-box;
-  }
-  html ::-webkit-scrollbar-thumb:hover,
-  body ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-dark-grey);
-  }
-  html ::-webkit-scrollbar-button,
-  body ::-webkit-scrollbar-button {
-    display: none;
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
   }
 
   body {
-    font-family: var(--font-sans);
-    color: var(--color-brand);
     width: 100%;
-    background-color: var(--color-page);
-    background-image:
-      repeating-linear-gradient(
-        0deg,
-        transparent,
-        transparent 2px,
-        rgba(54, 190, 190, 0.02) 3px,
-        rgba(54, 190, 190, 0.02) 5px
-      ),
-      repeating-linear-gradient(
-        90deg,
-        transparent,
-        transparent 2px,
-        rgba(54, 190, 190, 0.02) 3px,
-        rgba(54, 190, 190, 0.02) 5px
-      );
-    background-attachment: fixed;
-    background-repeat: repeat;
+    color: var(--docs-text);
   }
 
   h1,
   h2,
   h3,
   h4,
-  h5,
-  p,
-  li,
-  a,
-  th,
-  td,
-  input,
-  button,
-  textarea {
-    font-family: var(--font-sans);
-    font-style: normal;
-    font-weight: 500;
-    font-size: 0.925rem;
-    line-height: 1.9;
-    color: var(--color-fc-primary);
-  }
-  @media (max-width: 750px) {
-    h1,
-    h2,
-    h3,
-    h4,
-    h5,
-    p,
-    li,
-    a,
-    th,
-    td,
-    input,
-    button,
-    textarea {
-      font-size: 0.85rem;
-    }
-  }
-  h1 {
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-  h2 {
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  h3 {
-    font-weight: 600;
+  h5 {
+    color: var(--brand-text);
+    font-family: var(--font-heading);
+    font-weight: var(--brand-weight-heading);
+    text-wrap: balance;
   }
 
-  span {
-    text-rendering: optimizeLegibility;
+  button,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+    border: none;
   }
 
   a {
+    color: var(--brand-teal);
     text-decoration: none;
-    color: var(--color-brand);
-    transition: color 200ms ease;
   }
   a:hover {
-    text-decoration: none;
-    color: var(--color-primary-lighter);
+    color: var(--brand-text);
+  }
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
   }
 
   pre {
     border: 0 !important;
     font-family: var(--font-mono);
+    /* Code shows the characters typed: no `=>` arrows or other ligatures. */
+    font-variant-ligatures: none;
   }
 
+  /* Inline code: mono on a quiet well, in the text's own colour. It wraps only where a word would. */
   code {
+    padding: 0.1em 0.36em;
+    background: var(--docs-well);
+    color: var(--brand-text);
     font-family: var(--font-mono);
-    font-size: 0.875em;
-    color: var(--color-brand);
-    background: rgba(54, 190, 190, 0.13);
-    padding: 0px 5px;
-    border-radius: 4px;
-    /* Disable ligatures so `--` doesn't ligate into a single wider glyph overhanging the bg. */
+    font-size: 0.86em;
+    /* `--` must not ligate into one wider glyph. */
     font-variant-ligatures: none;
     font-feature-settings:
       'liga' 0,
       'calt' 0;
-    display: inline-block;
-    vertical-align: baseline;
-    max-width: 100%;
-    word-break: break-all;
-    white-space: normal;
+    overflow-wrap: break-word;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
   pre code {
-    color: inherit;
-    background: none;
     padding: 0;
-    border-radius: 0;
-    border: none;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+  }
+  a code {
+    color: inherit;
   }
 
   img {
-    padding: 10px 0px;
     max-width: 100%;
   }
 
-  .highlight-wrapper {
-    margin: 16px 0;
-    padding: 14px 16px;
-    border-left: 4px solid #ed8b00;
-    color: var(--color-bg);
-    background-color: #fbe9d0;
-    align-items: center;
-    display: flex;
-    border-radius: 6px;
-    box-shadow: 0 2px 8px rgba(237, 139, 0, 0.15);
-  }
-  .highlight-wrapper * {
-    color: var(--color-bg);
-  }
-  .highlight-wrapper code {
-    font-family: var(--font-mono);
-  }
-
-  *:focus {
-    outline: none;
-  }
-  *:focus-visible {
-    outline: none;
-  }
-
-  input:-webkit-autofill {
-    -webkit-text-fill-color: var(--color-fc-primary);
-    background: transparent;
-  }
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus,
   input:-webkit-autofill:active {
+    -webkit-text-fill-color: var(--docs-text);
     box-shadow: 0 0 0 30px var(--color-input) inset;
     transition:
       background-color 600000s 0s,
       color 600000s 0s;
   }
-
-  button,
-  input {
-    background-color: transparent;
-    border: none;
-  }
-  a,
-  button {
-    text-decoration: none;
-    -webkit-tap-highlight-color: transparent;
-    cursor: pointer;
-  }
 }
 
 /* ───────────────────────────── View transitions (unlayered) ─────────────────────────────
- * Ported verbatim from globalCss. Drives the #main-content cross-fade under <ClientRouter />. */
+ * The #main-content cross-fade under <ClientRouter />. */
 #main-content {
   view-transition-name: main-content;
 }
 ::view-transition-old(main-content),
 ::view-transition-new(main-content) {
-  animation-duration: 200ms;
+  animation-duration: 160ms;
   animation-timing-function: ease-out;
   animation-fill-mode: both;
 }
@@ -354,38 +248,10 @@
 ::view-transition-new(main-content) {
   animation-name: quick-fade-in;
 }
-#main-content.view-transition-loading {
-  position: relative;
-}
-#main-content.view-transition-loading::before {
-  content: '';
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  width: 12px;
-  height: 12px;
-  border: 1px solid rgba(34, 186, 181, 0.3);
-  border-top: 1px solid rgb(34, 186, 181);
-  border-radius: 50%;
-  animation: loading-spinner 0.4s linear infinite;
-  z-index: 100;
-}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(main-content),
   ::view-transition-new(main-content) {
-    animation-duration: 150ms !important;
-  }
-  #main-content.view-transition-loading::before {
     animation: none;
-    opacity: 0.7;
-  }
-}
-@keyframes loading-spinner {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
   }
 }
 @keyframes quick-fade-out {
@@ -405,479 +271,342 @@
   }
 }
 
-/* ───────────────────────────── Tippy tooltips (unlayered) ─────────────────────────────
- * Ported from src/components/Tooltip/tippy-styles.ts `tippyTooltipStyle`. */
-.tippy-content {
-  background: var(--color-bg) !important;
-  border-radius: 6px !important;
-  word-break: normal;
-}
-.tippy-content * {
-  font-size: 0.85rem;
-}
-.tippy-content p {
-  line-height: 1.5;
-}
-.tippy-content a {
-  font-weight: bold;
-  line-height: 1.5;
-}
-.tippy-content code {
-  color: #b7b7b7;
-  border: 1px solid #b7b7b7;
-  border-radius: 4px;
-  padding: 0px 3px;
-}
-.tippy-content hr {
-  margin: 4px 0px;
-}
-.tippy-content ul {
-  margin-bottom: 10px;
-  padding-left: 15px;
-}
-.tippy-box {
-  background-color: var(--color-bg);
-  outline: 1px solid var(--color-border) !important;
-  box-shadow:
-    3px 3px 5px rgb(20, 20, 20, 1),
-    -3px -3px 11px rgb(22, 26, 26);
-  border-radius: 6px !important;
-}
-.tippy-box[data-placement^='bottom'] > .tippy-arrow::before {
-  border: 1px solid var(--color-border) !important;
-  top: -8px !important;
-  left: -4px !important;
-  width: 12px !important;
-  height: 12px !important;
-  transform: rotate(45deg) !important;
-  background: var(--color-bg);
-}
-.tippy-box[data-placement^='right'] > .tippy-arrow::before {
-  border: 1px solid var(--color-border) !important;
-  top: 7px !important;
-  left: -8px !important;
-  width: 12px !important;
-  height: 12px !important;
-  transform: rotate(45deg) !important;
-  background: var(--color-bg);
-}
-.tippy-box[data-placement^='left'] > .tippy-arrow::before {
-  border: 1px solid var(--color-border) !important;
-  top: -3px !important;
-  left: 8px !important;
-  width: 12px !important;
-  height: 12px !important;
-  transform: rotate(45deg) !important;
-  background: var(--color-bg);
-}
-.tippy-box[data-placement^='top'] > .tippy-arrow::before {
-  border: 1px solid var(--color-border) !important;
-  left: 5px !important;
-  width: 12px !important;
-  height: 12px !important;
-  transform: rotate(45deg) !important;
-  background: var(--color-bg);
-}
-
 /* ───────────────────────────── Rendered MDX prose (.mdx-content) ─────────────────────────────
- * Ported from src/components/GlobalStyles.tsx `mdxContentCss`. The MDX body renders as native HTML
- * styled by these selectors (zero per-element runtime styling). In @layer base so utilities win. */
+ * The MDX body renders as native HTML styled by these selectors. In @layer base so utilities win. Geist at a reading
+ * size, Montserrat headings in clear steps, square quiet list markers. */
 @layer base {
   .mdx-content {
     flex: 1;
+    color: var(--docs-soft);
+    font-size: 1rem;
+    line-height: 1.7;
+    overflow-wrap: break-word;
   }
-  .mdx-content section {
-    margin: 2px 0;
+  .mdx-content :is(p, ul, ol, blockquote, dl) {
+    margin-block: 0 1.125rem;
   }
-  .mdx-content ul,
-  .mdx-content ol {
-    margin: 18px 0;
-    padding: 0 0 0 24px;
-    list-style: none;
+  .mdx-content > :first-child {
+    margin-block-start: 0;
   }
-  @media (max-width: 795px) {
-    .mdx-content ul,
-    .mdx-content ol {
-      padding: 0 0 0 20px;
-    }
+  .mdx-content strong {
+    color: var(--brand-text);
+    font-weight: 600;
   }
-  .mdx-content ul li {
+  .mdx-content em {
+    font-style: italic;
+  }
+
+  /* Links inside running text. Component links (buttons, cards, the pager) keep their own look. */
+  .mdx-content :is(p, li, td, dd, blockquote, .stp-callout__body) a:not(.stp-ui-button) {
+    color: var(--brand-teal);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand-teal), transparent 55%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+  }
+  .mdx-content :is(p, li, td, dd, blockquote, .stp-callout__body) a:not(.stp-ui-button):hover {
+    color: var(--brand-text);
+    text-decoration-color: currentcolor;
+  }
+
+  .mdx-content :is(h1, h2, h3, h4) {
     position: relative;
-    margin: 10px 0;
-    padding-left: 0px;
-    line-height: 1.8;
-  }
-  .mdx-content ul li::before {
-    content: '';
-    position: absolute;
-    left: -16px;
-    top: 14px;
-    width: 4px;
-    height: 4px;
-    background-color: var(--color-light-gray);
-    border-radius: 50%;
-    transform: translateY(-50%);
-  }
-  .mdx-content ol li::before {
-    content: counter(list-counter) '.' !important;
-    position: absolute;
-    left: -24px;
-    top: 14px;
-    color: var(--color-light-gray);
-    font-size: 14px;
-    font-weight: 500;
-    min-width: 20px;
-    text-align: left;
-    transform: translateY(-50%);
-    width: auto !important;
-    height: auto !important;
-    background-color: transparent !important;
-    border-radius: 0 !important;
-  }
-  .mdx-content ol li {
-    position: relative;
-    margin: 10px 0;
-    padding-left: 0px;
-    line-height: 1.8;
-    counter-increment: list-counter;
-  }
-  .mdx-content ol {
-    counter-reset: list-counter;
-  }
-  .mdx-content ul ul,
-  .mdx-content ol ol,
-  .mdx-content ul ol,
-  .mdx-content ol ul {
-    margin: 6px 0;
-    padding-left: 24px;
-  }
-  .mdx-content ul ul li::before {
-    background-color: var(--color-fc-ternary);
-    width: 3px;
-    height: 3px;
-  }
-  .mdx-content ol ol li::before,
-  .mdx-content ul ol li::before {
-    color: var(--color-fc-ternary) !important;
-    font-size: 13px !important;
-  }
-  .mdx-content li:last-child {
-    margin-bottom: 0;
-  }
-  .mdx-content li:first-child {
-    margin-top: 0;
-  }
-  @media (max-width: 795px) {
-    .mdx-content ul li::before {
-      left: -14px;
-    }
-    .mdx-content ol li::before {
-      left: -20px;
-    }
-  }
-  .mdx-content li p {
-    margin: 8px 0;
-  }
-  .mdx-content li p:first-child {
-    margin-top: 0;
-  }
-  .mdx-content li p:last-child {
-    margin-bottom: 0;
-  }
-  .mdx-content p {
-    margin: 10px 0px;
-    font-size: 0.925rem;
+    color: var(--brand-text);
+    font-family: var(--font-heading);
+    scroll-margin-top: calc(var(--docs-header) + 1.5rem);
   }
   .mdx-content h1 {
-    color: #0ba29d;
-    font-size: 28px;
+    margin-block: 3.5rem 1rem;
+    font-size: 1.875rem;
     font-weight: 700;
-    line-height: 1.4;
-    margin-bottom: 23px;
-    text-shadow: 2px 2px var(--color-darker);
-    margin-top: 72px;
-  }
-  @media (max-width: 795px) {
-    .mdx-content h1 {
-      font-size: 25px;
-      margin-top: 52px;
-    }
+    line-height: 1.2;
+    letter-spacing: -0.032em;
   }
   .mdx-content h2 {
-    font-size: 24.5px;
+    margin-block: 3.25rem 1rem;
+    font-size: 1.5625rem;
     font-weight: 700;
-    line-height: 1.4;
-    margin-bottom: 20px;
-    text-shadow: 2px 2px var(--color-darker);
-    margin-top: 60px;
-  }
-  @media (max-width: 795px) {
-    .mdx-content h2 {
-      font-size: 20px;
-      margin-top: 42px;
-    }
+    line-height: 1.25;
+    letter-spacing: -0.03em;
   }
   .mdx-content h3 {
-    font-size: 20px;
+    margin-block: 2.5rem 0.75rem;
+    font-size: 1.1875rem;
     font-weight: 600;
-    line-height: 1.4;
-    margin-bottom: 20px;
-    margin-top: 40px;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
   }
   .mdx-content h4 {
-    text-decoration: underline;
-    font-size: 16px;
-    font-weight: 500;
+    margin-block: 2rem 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
     line-height: 1.4;
-    margin-bottom: 10px;
-    margin-top: 17px;
+    letter-spacing: -0.012em;
   }
-  /* rehype-autolink-headings (behavior: 'wrap') wraps heading text in a self-link. */
-  .mdx-content h1 a,
-  .mdx-content h2 a,
-  .mdx-content h3 a,
-  .mdx-content h4 a {
-    color: inherit;
+  .mdx-content :is(h2, h3, h4) code {
+    font-size: 0.84em;
+    font-weight: 500;
+  }
+  @media (max-width: 40rem) {
+    .mdx-content h2 {
+      margin-block-start: 2.75rem;
+      font-size: 1.375rem;
+    }
+    .mdx-content h3 {
+      font-size: 1.125rem;
+    }
+  }
+
+  /* A heading's link to itself (rehype-heading-anchors), shown on hover and focus. */
+  .mdx-content .heading-anchor {
+    margin-inline-start: 0.4em;
+    color: var(--docs-faint);
+    font-weight: 500;
     text-decoration: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
   }
+  .mdx-content .heading-anchor::after {
+    content: '#';
+  }
+  .mdx-content :is(h2, h3, h4):hover .heading-anchor,
+  .mdx-content .heading-anchor:focus-visible {
+    opacity: 1;
+  }
+  .mdx-content .heading-anchor:hover {
+    color: var(--brand-teal);
+  }
+  @media (hover: none) {
+    .mdx-content .heading-anchor {
+      display: none;
+    }
+  }
+
+  .mdx-content :is(ul, ol) {
+    padding-inline-start: 1.375rem;
+  }
+  .mdx-content ul {
+    list-style: square;
+  }
+  .mdx-content ol {
+    list-style: decimal;
+  }
+  .mdx-content li::marker {
+    color: var(--docs-faint);
+  }
+  .mdx-content ol > li::marker {
+    color: var(--docs-quiet);
+    font-family: var(--font-mono);
+    font-size: 0.8125em;
+  }
+  .mdx-content li {
+    padding-inline-start: 0.25rem;
+  }
+  .mdx-content li + li,
+  .mdx-content li > :is(ul, ol) {
+    margin-block: 0.5rem 0;
+  }
+  .mdx-content li > p {
+    margin-block: 0 0.5rem;
+  }
+  .mdx-content li > p:last-child {
+    margin-block-end: 0;
+  }
+
   .mdx-content blockquote {
-    margin-bottom: 35px;
-    margin-top: -24px;
+    padding-inline-start: 1.25rem;
+    border-inline-start: 2px solid var(--docs-sheet-border);
+    color: var(--docs-quiet);
   }
-  .mdx-content blockquote p {
-    color: #9b9999;
-    text-align: center;
-    font-size: 14px;
+  .mdx-content hr {
+    margin-block: 2.5rem;
+    border: 0;
+    border-block-start: 1px solid var(--docs-line);
   }
+
   /* Tabs island: before hydration show only the first/active panel. The hydrated Tabs sets inline
      `display` per panel, which overrides this rule. */
   .mdx-content .stp-tab-panel ~ .stp-tab-panel {
     display: none;
   }
   .mdx-content img {
-    box-shadow: none !important;
     width: 100%;
     height: auto;
   }
 }
 
-/* ───────────────────────────── Algolia DocSearch theme (unlayered) ─────────────────────────────
- * Ported from src/components/Search/DocSearch.tsx `docSearchCustomStyles`. */
+/* ───────────────────────────── Algolia DocSearch (unlayered) ─────────────────────────────
+ * The header's search field and the search dialog, on the brand's surfaces. Square, like everything else. */
 :root {
-  --docsearch-primary-color: rgb(34, 136, 132);
-  --docsearch-highlight-color: rgb(34, 136, 132);
-  --docsearch-text-color: rgba(255, 255, 255, 0.87);
-  --docsearch-muted-color: rgba(255, 255, 255, 0.87);
-  --docsearch-searchbox-focus-background: rgb(20, 26, 26);
-  --docsearch-searchbox-background: rgb(20, 26, 26);
-  --docsearch-searchbox-shadow: inset 0 0 0 1px rgb(8, 13, 13);
-  --docsearch-container-background: rgba(0, 0, 0, 0.8);
-  --docsearch-modal-background: rgb(28, 33, 33);
-  --docsearch-modal-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  --docsearch-hit-color: rgba(255, 255, 255, 0.87);
-  --docsearch-hit-active-color: rgba(255, 255, 255, 0.87);
-  --docsearch-hit-background: rgb(34, 40, 40);
-  --docsearch-hit-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --docsearch-footer-background: rgb(22, 27, 27);
-  --docsearch-footer-shadow: 0 -1px 0 rgb(8, 13, 13);
-  --docsearch-key-gradient: linear-gradient(to bottom, rgb(34, 40, 40), rgb(22, 27, 27));
-  --docsearch-key-shadow:
-    inset 0 -2px 0 0 rgb(8, 13, 13), inset 0 0 1px 1px rgb(8, 13, 13), 0 2px 2px 0 rgba(0, 0, 0, 0.3);
-  --docsearch-logo-color: rgba(255, 255, 255, 0.87);
-  --docsearch-scrollbar-track: rgb(28, 33, 33);
-  --docsearch-scrollbar-thumb: rgb(140, 140, 140);
+  --docsearch-primary-color: var(--brand-teal);
+  --docsearch-highlight-color: var(--brand-teal);
+  --docsearch-text-color: var(--docs-text);
+  --docsearch-muted-color: var(--docs-quiet);
+  --docsearch-icon-color: var(--docs-quiet);
+  --docsearch-container-background: rgb(5 8 8 / 72%);
+  --docsearch-modal-background: var(--docs-popup);
+  --docsearch-modal-shadow: var(--brand-shadow-menu);
+  --docsearch-searchbox-background: var(--brand-inset);
+  --docsearch-searchbox-focus-background: var(--brand-inset);
+  --docsearch-searchbox-shadow: inset 0 0 0 1px var(--brand-teal);
+  --docsearch-hit-color: var(--docs-text);
+  --docsearch-hit-active-color: var(--brand-on-teal);
+  --docsearch-hit-background: var(--docs-sheet);
+  --docsearch-hit-shadow: inset 0 0 0 1px var(--docs-hair);
+  --docsearch-footer-background: var(--docs-sheet);
+  --docsearch-footer-shadow: inset 0 1px 0 var(--docs-line);
+  --docsearch-key-gradient: var(--brand-control);
+  --docsearch-key-shadow: var(--brand-edge);
+  --docsearch-key-pressed-shadow: var(--brand-edge);
+  --docsearch-logo-color: var(--docs-quiet);
+  --docsearch-scrollbar-track: transparent;
+  --docsearch-scrollbar-thumb: rgb(255 255 255 / 16%);
 }
-.DocSearch * {
-  font-family: var(--font-sans) !important;
+.DocSearch {
+  font-family: var(--font-sans);
 }
+/* The header's field: an inset well under a hairline, wide enough to read as the way into the docs. */
 .DocSearch-Button {
-  width: 300px !important;
-  height: 38px !important;
-  background: var(--color-input) !important;
-  border: none !important;
-  border-radius: 8px !important;
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.3),
-    0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 0 1px rgba(255, 255, 255, 0.05) !important;
-  margin: 0 !important;
-  padding: 0 8px 0 12px !important;
-  transition:
-    background 180ms ease,
-    box-shadow 180ms ease !important;
-  font-family: var(--font-sans) !important;
-  backdrop-filter: blur(10px);
+  width: 100%;
+  height: 2.375rem;
+  margin: 0;
+  padding: 0 0.5rem 0 0.75rem;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-inset);
+  box-shadow: none;
+  color: var(--docs-quiet);
+  transition: border-color 120ms ease;
 }
-.DocSearch-Button:hover {
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.31),
-    0 1px 0 rgba(255, 255, 255, 0.055),
-    0 0 0 1px rgba(255, 255, 255, 0.08) !important;
-}
+.DocSearch-Button:hover,
+.DocSearch-Button:active,
 .DocSearch-Button:focus {
-  outline: none !important;
-  box-shadow:
-    inset 0 1px 4px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 0 3px rgba(110, 116, 116, 0.12) !important;
+  border-color: color-mix(in srgb, var(--brand-text), transparent 72%);
+  background: var(--brand-inset);
+  box-shadow: none;
+  color: var(--docs-text);
 }
-@media (max-width: 750px) {
-  .DocSearch-Button {
-    width: calc(100% - 40px) !important;
-    margin: 20px 20px 20px 20px !important;
-  }
+.DocSearch-Button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 1px;
 }
 .DocSearch-Button-Container {
-  display: flex !important;
-  align-items: center !important;
+  display: flex;
+  align-items: center;
 }
 .DocSearch-Search-Icon {
-  color: rgba(255, 255, 255, 0.87) !important;
-  width: 16px !important;
-  height: 16px !important;
-}
-.DocSearch-Reset {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-Reset:hover {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-Close {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-Close:hover {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-LoadingIndicator svg {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-MagnifierLabel {
-  color: rgba(255, 255, 255, 0.87) !important;
-}
-.DocSearch-Label {
-  font-size: 0.9rem !important;
+  width: 15px;
+  height: 15px;
+  color: currentcolor;
 }
 .DocSearch-Button-Placeholder {
-  color: rgb(160, 160, 160) !important;
-  font-size: 0.9rem !important;
-  padding: 0 8px !important;
+  padding: 0 0.625rem;
+  color: var(--docs-quiet);
+  font-size: var(--brand-type-sm);
 }
 .DocSearch-Button-Keys {
-  display: flex !important;
-  align-items: center !important;
-  gap: 4px !important;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: auto;
 }
 .DocSearch-Button-Key {
-  background: rgb(22, 27, 27) !important;
-  border: none !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 1px 2px rgba(0, 0, 0, 0.4) !important;
-  border-radius: 5px !important;
-  color: rgb(160, 160, 160) !important;
-  font-size: 0.85rem !important;
-  padding: 2px 6px !important;
-  min-width: 20px !important;
-  text-align: center;
+  top: 0;
+  width: auto;
+  min-width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  padding: 0 0.3125rem;
+  border: 1px solid var(--brand-border);
+  background: transparent;
+  box-shadow: none;
+  color: var(--docs-quiet);
+  font: 500 0.6875rem / 1 var(--font-mono);
+}
+.DocSearch-Button-Key--pressed {
+  transform: none;
+  box-shadow: none;
 }
 .DocSearch-Modal {
-  font-family: var(--font-sans) !important;
+  border: 1px solid var(--docs-sheet-border);
 }
 .DocSearch-SearchBar {
-  background-color: var(--color-input) !important;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 4.5px !important;
+  padding: 0.75rem 0.75rem 0;
 }
 .DocSearch-Form {
-  background: var(--color-input) !important;
-  border: none !important;
-  border-radius: 8px !important;
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.3),
-    0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 0 1px rgba(255, 255, 255, 0.05) !important;
-  margin-bottom: 12px !important;
+  height: 3rem;
+  border: 0;
 }
 .DocSearch-Input {
-  background-color: transparent !important;
-  color: rgba(255, 255, 255, 0.87) !important;
-  font-family: var(--font-sans) !important;
+  color: var(--brand-text);
+  font-size: 1rem;
 }
 .DocSearch-Input::placeholder {
-  color: rgb(160, 160, 160) !important;
+  color: var(--docs-quiet);
+}
+.DocSearch-Hit-source {
+  background: var(--docs-popup);
+  color: var(--docs-quiet);
+  font-size: var(--brand-type-xs);
+  font-weight: 500;
+  letter-spacing: 0;
 }
 .DocSearch-Hit {
-  border-radius: 4px !important;
-  margin: 2px 0 !important;
+  padding-bottom: 0.25rem;
 }
-.DocSearch-Hit[aria-selected='true'] {
-  background-color: var(--color-primary) !important;
+.DocSearch-Hit a {
+  box-shadow: var(--docsearch-hit-shadow);
 }
-.DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-Container {
-  background-color: transparent !important;
+.DocSearch-Hit[aria-selected='true'] a {
+  background: var(--brand-primary);
+  box-shadow: var(--brand-edge-primary);
 }
-.DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-Title {
-  color: rgba(255, 255, 255, 0.87) !important;
+.DocSearch-Hit-title {
+  font-size: var(--brand-type-sm);
+  font-weight: 500;
 }
-.DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-Path {
-  color: rgb(160, 160, 160) !important;
+.DocSearch-Hit-path {
+  color: var(--docs-quiet);
+  font-size: var(--brand-type-xs);
+}
+.DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-path {
+  color: color-mix(in srgb, var(--brand-on-teal), transparent 25%);
 }
 .DocSearch-Hit-Container {
-  background: var(--color-element) !important;
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
-  border-radius: 7px !important;
-  padding: 12px !important;
-}
-.DocSearch-Hit-Title {
-  color: rgba(255, 255, 255, 0.87) !important;
-  font-family: var(--font-sans) !important;
-  font-size: 0.925rem !important;
-}
-.DocSearch-Hit-Path {
-  color: rgb(160, 160, 160) !important;
-  font-family: var(--font-sans) !important;
-  font-size: 0.85rem !important;
+  height: 3.25rem;
 }
 .DocSearch-Cancel {
-  color: rgb(160, 160, 160) !important;
-  font-family: var(--font-sans) !important;
-}
-.DocSearch-Cancel:hover {
-  color: rgba(255, 255, 255, 0.87) !important;
+  color: var(--docs-quiet);
 }
 .DocSearch-Footer {
-  background-color: rgb(22, 27, 27) !important;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 0 0 4.5px 4.5px !important;
+  border-top: 0;
 }
-.DocSearch-Commands .DocSearch-Commands-Key {
-  background-color: var(--color-element) !important;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 3px !important;
-  color: rgb(160, 160, 160) !important;
+.DocSearch-Commands-Key {
+  border: 1px solid var(--brand-border);
+  background: transparent;
+  box-shadow: none;
+  color: var(--docs-quiet);
+}
+.DocSearch-Logo svg path,
+.DocSearch-Logo svg rect {
+  fill: currentcolor;
 }
 
 /* ───────────────────────────── Shiki / Twoslash code blocks (unlayered) ─────────────────────────────
- * Ported from src/components/Mdx/CodeBlockNew.tsx <Global> block + the per-line styles that were
- * applied via the inner element's css prop. Targets Shiki/Twoslash-generated DOM, so it must be
- * plain global CSS, not utilities. */
+ * Targets the Shiki/Twoslash DOM that CodeBlockNew.tsx renders, so it must be plain global CSS. The syntax colours
+ * are the Catppuccin theme the highlighter uses; the frame, the hover popup and the highlighted line are the brand's. */
 .stacktape-code-block.twoslash {
-  --twoslash-border-color: rgba(147, 153, 178, 0.24);
-  --twoslash-underline-color: #89b4fa;
+  --twoslash-border-color: rgb(255 255 255 / 10%);
+  --twoslash-underline-color: rgb(255 255 255 / 32%);
   --twoslash-highlighted-border: rgba(245, 194, 231, 0.32);
   --twoslash-highlighted-bg: rgba(245, 194, 231, 0.12);
-  --twoslash-popup-bg: rgba(30, 30, 46, 0.96);
+  --twoslash-popup-bg: var(--docs-popup);
   --twoslash-popup-color: #cdd6f4;
-  --twoslash-popup-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
-  --twoslash-docs-color: #a6adc8;
-  --twoslash-docs-font: inherit;
+  --twoslash-popup-shadow: var(--brand-shadow-menu);
+  --twoslash-docs-color: var(--docs-soft);
+  --twoslash-docs-font: var(--font-sans);
   --twoslash-code-font: var(--font-mono);
   --twoslash-code-bg: rgba(255, 255, 255, 0.08);
-  --twoslash-link-color: #89b4fa;
+  --twoslash-link-color: var(--brand-teal);
   --twoslash-matched-color: #f5e0dc;
   --twoslash-unmatched-color: #7f849c;
   --twoslash-cursor-color: rgba(137, 180, 250, 0.45);
@@ -957,7 +686,7 @@
   padding: 0;
   font-size: 15px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--brand-text);
 }
 .stacktape-code-block.twoslash .twoslash-popup-docs h4,
 .stacktape-code-block.twoslash .twoslash-popup-docs h5,
@@ -966,7 +695,7 @@
   padding: 0;
   font-size: 14px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--brand-text);
 }
 .stacktape-code-block.twoslash .twoslash-popup-docs p {
   margin: 0 0 6px 0;
@@ -1009,7 +738,7 @@
   margin: 0 0 6px 0;
   padding-left: 10px;
   border-left: 3px solid var(--twoslash-border-color);
-  color: #a8a8a8;
+  color: var(--docs-quiet);
 }
 .stacktape-code-block.twoslash .twoslash-popup-docs pre {
   background: var(--twoslash-code-bg);
@@ -1027,7 +756,7 @@
   font-size: inherit;
 }
 .stacktape-code-block.twoslash .twoslash-popup-docs strong {
-  color: #ffffff;
+  color: var(--brand-text);
   font-weight: 600;
 }
 .stacktape-code-block.twoslash .twoslash-popup-error {
@@ -1159,13 +888,8 @@
     'calt' 0;
 }
 .stacktape-code-block.twoslash .stacktape-shiki-pre .stacktape-highlighted-line {
-  background: linear-gradient(
-    90deg,
-    rgba(137, 180, 250, 0.18) 0%,
-    rgba(137, 180, 250, 0.08) 55%,
-    rgba(0, 0, 0, 0) 100%
-  );
-  border-left: 2px solid rgba(137, 180, 250, 0.8);
+  background: color-mix(in srgb, var(--brand-teal), transparent 90%);
+  box-shadow: inset 2px 0 0 var(--brand-teal);
 }
 .stacktape-code-block.twoslash .stacktape-shiki-pre .stacktape-focus-placeholder-line {
   color: var(--color-fc-light);
@@ -1179,36 +903,136 @@
     'calt' 0;
 }
 
-/* ───────────────────────────── Page shell (DocsLayout.astro) ───────────────────────────── */
+/* ───────────────────────────── Page shell (DocsLayout.astro) ─────────────────────────────
+ * One frame holds the sidebar, the reading column and the table of contents. The header uses the same three columns,
+ * so the logo sits over the sidebar and the search field starts where the text starts. */
+.docs-header {
+  position: fixed;
+  z-index: 50;
+  inset: 0 0 auto;
+  height: var(--docs-header);
+  background: var(--site-header-surface);
+  border-block-end: 1px solid var(--site-bar-line);
+}
+.docs-header__inner {
+  display: grid;
+  grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) var(--docs-toc);
+  align-items: center;
+  width: 100%;
+  max-width: var(--docs-frame);
+  height: 100%;
+  margin-inline: auto;
+  padding-inline: var(--docs-gutter);
+  font-size: var(--brand-type-sm);
+  white-space: nowrap;
+}
+.docs-home {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--brand-text);
+  text-decoration: none;
+}
+.docs-home:hover {
+  color: var(--brand-text);
+}
+.docs-home img {
+  display: block;
+}
+.docs-home .tape {
+  font-size: var(--brand-type-xs);
+}
+.docs-header__search {
+  padding-inline: var(--docs-main-padding);
+}
+.docs-header__search > * {
+  max-width: var(--docs-column);
+  margin-inline: auto;
+}
+.docs-header__search .DocSearch-Button {
+  max-width: 24rem;
+}
+/* Wider than the table of contents below it: it reaches left into the empty end of the search column. */
+.docs-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--brand-space-5);
+  justify-self: end;
+}
+.docs-header__links {
+  display: flex;
+  align-items: center;
+  gap: var(--brand-space-5);
+}
+.docs-header__links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+/* "Sign up" stays in view down every page, so it is a size smaller than a page's own buttons, as on the website. */
+.docs-header .brand-button {
+  --stp-control-height: 2.25rem;
+  --stp-button-padding-x: 0.875rem;
+  flex: none;
+  font-size: 0.8125rem;
+}
+.docs-menu-toggle {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-inline-end: -0.5rem;
+  color: var(--brand-text);
+}
+@media (max-width: 1200px) {
+  .docs-header__inner {
+    grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) auto;
+  }
+  .docs-header__links a:first-child {
+    display: none;
+  }
+}
+@media (max-width: 795px) {
+  .docs-header__inner {
+    display: flex;
+    gap: var(--brand-space-3);
+  }
+  .docs-header__actions {
+    gap: var(--brand-space-2);
+  }
+  .docs-header__search,
+  .docs-header__links {
+    display: none;
+  }
+  .docs-home {
+    margin-inline-end: auto;
+  }
+  .docs-menu-toggle {
+    display: grid;
+  }
+}
+
 .page-wrapper {
-  margin: 54px auto 0 auto;
   display: flex;
   justify-content: center;
   width: 100%;
-  max-width: 1580px;
+  max-width: var(--docs-frame);
+  margin: var(--docs-header) auto 0;
 }
 #main-content {
-  width: 100%;
-  padding: 30px 30px 0px 45px;
-  overflow-x: hidden;
+  flex: 1;
+  min-width: 0;
+  padding: 2.75rem var(--docs-main-padding) 0;
 }
-.page-title {
-  font-weight: 500;
-  font-size: 26px;
-  color: rgba(255, 255, 255, 0.87);
-  line-height: 1.5;
-  border-left: 4px solid rgb(54, 190, 190);
-  padding-left: 15px;
-  margin: 0px 0px 25px 2px;
+#main-content > * {
+  max-width: var(--docs-column);
+  margin-inline: auto;
 }
 @media (max-width: 795px) {
-  .page-title {
-    font-size: 24px;
-  }
-}
-@media (max-width: 720px) {
   #main-content {
-    padding: 25px 17.5px 0px 20px;
+    padding: 1.75rem var(--docs-gutter) 0;
   }
 }
 /* The mobile drawer hides the main column; the drawer itself sets the attribute. */
@@ -1216,317 +1040,481 @@ html[data-mobile-nav-open] #main-content {
   display: none;
 }
 
-/* ───────────────────────────── Reusable component classes ─────────────────────────────
- * Mirror the shared style objects in variables.ts (box, clickableBoxStyle, inputBoxStyle, tab
- * styles, iconButtonStyle) and the sidebar row / Landing Step patterns. Plain CSS classes, so there
- * is no style runtime in the bundle. */
-@layer components {
-  /* `typographyCss` — base prose typography for elements that don't inherit it (e.g. <div>s). */
-  .stp-typography {
-    font-family: var(--font-sans);
-    font-style: normal;
-    font-weight: 500;
-    font-size: 0.925rem;
-    line-height: 1.9;
-    color: var(--color-fc-primary);
+.page-head {
+  margin-block-end: 2rem;
+}
+.page-eyebrow {
+  margin-block-end: 0.625rem;
+  color: var(--docs-quiet);
+  font-size: var(--brand-type-sm);
+  font-weight: 500;
+}
+.page-title {
+  color: var(--brand-text);
+  font-family: var(--font-heading);
+  font-size: clamp(1.875rem, 1.5rem + 1.1vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: var(--brand-tracking-heading);
+  text-wrap: balance;
+}
+
+/* ───────────────────────────── Sidebar ───────────────────────────── */
+.docs-sidebar {
+  position: sticky;
+  top: var(--docs-header);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--docs-sidebar);
+  height: calc(100vh - var(--docs-header));
+  overflow-x: hidden;
+}
+.docs-sidebar__scroller {
+  width: 100%;
+  padding: 1.5rem 0.25rem 2rem calc(var(--docs-gutter) - 1.125rem);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--docs-line);
+  scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
+}
+.docs-sidebar__scroller:hover {
+  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+}
+@media (max-width: 795px) {
+  .docs-sidebar {
+    position: relative;
+    top: auto;
+    width: 100%;
+    height: auto;
   }
-  @media (max-width: 750px) {
-    .stp-typography {
-      font-size: 0.85rem;
+  .docs-sidebar__scroller {
+    padding: 0.5rem 0 1.5rem calc(var(--docs-gutter) - 1.125rem);
+    border-inline-end: 0;
+  }
+}
+
+/* A top-level group: a Montserrat label with its icon, not a row of capitals. */
+.stp-nav-group-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: calc(100% - 1rem);
+  min-height: 2.125rem;
+  margin: 0 0.5rem 0.125rem;
+  padding: 0.375rem 0.625rem;
+  color: var(--brand-text);
+  font-family: var(--font-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+}
+.stp-nav-group-header svg {
+  flex: none;
+  color: var(--docs-quiet);
+}
+.stp-nav-group-header:hover {
+  background: var(--docs-hover);
+}
+
+/* A page or a branch. Applied to both an <a> (leaf page) and a <button> (expandable branch). The per-depth left margin
+ * is set inline. The open page is a piece of grey label tape. */
+.stp-nav-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: auto;
+  min-height: 2rem;
+  padding: 0.3125rem 0.75rem 0.3125rem 0.625rem;
+  color: var(--docs-soft);
+  font-family: var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.stp-nav-row:hover {
+  color: var(--brand-text);
+}
+.stp-nav-row:not(.is-active):hover {
+  background: var(--docs-hover);
+}
+.stp-nav-row.is-active {
+  --brand-tooth: 3px;
+  color: var(--brand-text);
+}
+.stp-nav-row.is-active::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
+  clip-path: var(--brand-tape-clip);
+  content: '';
+}
+
+/* The one way between v4 and the v3 archive: quiet at the bottom of the v4 tree, first in the v3 tree. */
+.stp-version-link {
+  display: block;
+  margin: 1.5rem 0.5rem 0;
+  padding: 0.75rem 0.625rem 0;
+  border-block-start: 1px solid var(--docs-line);
+  color: var(--docs-quiet);
+  font-size: var(--brand-type-xs);
+}
+.stp-version-link:hover {
+  color: var(--brand-text);
+}
+.stp-version-link--back {
+  margin: 0 0.5rem 1.25rem;
+  padding: 0 0.625rem 0.75rem;
+  border-block: 0 1px solid var(--docs-line);
+  color: var(--docs-soft);
+  font-size: var(--brand-type-sm);
+}
+
+/* ───────────────────────────── Footer and previous/next ───────────────────────────── */
+.docs-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-block-start: 4.5rem;
+  padding-block: 1.5rem 2.5rem;
+  border-block-start: 1px solid var(--docs-line);
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+}
+.docs-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  color: var(--docs-quiet);
+}
+.docs-footer a:hover {
+  color: var(--brand-text);
+}
+.docs-footer__status {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: #3fb27f;
+}
+.docs-footer__end {
+  margin-inline-start: auto;
+}
+
+.docs-pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-block: 3rem 0;
+}
+.docs-pager__link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--docs-sheet-border);
+  color: var(--brand-text);
+  text-decoration: none;
+  transition: border-color 120ms ease;
+}
+.docs-pager__link:hover {
+  border-color: color-mix(in srgb, var(--brand-text), transparent 70%);
+  color: var(--brand-text);
+}
+.docs-pager__link--next {
+  grid-column: 2;
+  text-align: right;
+}
+.docs-pager__label {
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+}
+.docs-pager__title {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+@media (max-width: 40rem) {
+  .docs-pager {
+    grid-template-columns: 1fr;
+  }
+  .docs-pager__link--next {
+    grid-column: 1;
+  }
+}
+
+/* ───────────────────────────── Table of contents ───────────────────────────── */
+.docs-toc {
+  position: sticky;
+  top: var(--docs-header);
+  flex: none;
+  width: var(--docs-toc);
+  height: calc(100vh - var(--docs-header));
+  padding: 2.875rem var(--docs-gutter) 2rem 0.5rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.docs-toc::-webkit-scrollbar {
+  display: none;
+}
+.docs-toc__label {
+  margin: 0 0 0.75rem 0.75rem;
+  color: var(--brand-text);
+  font-family: var(--font-heading);
+  font-size: var(--brand-type-xs);
+  font-weight: 600;
+}
+@media (max-width: 1200px) {
+  .docs-toc {
+    display: none;
+  }
+}
+
+/* ───────────────────────────── Reusable component classes ───────────────────────────── */
+@layer components {
+  /* Base prose typography for elements that don't inherit it (e.g. <div>s in components). */
+  .stp-typography {
+    color: var(--docs-soft);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.65;
+  }
+
+  .stp-doc-link {
+    font-weight: 500;
+  }
+
+  /* A callout: a sheet under a hairline, with a small square in its kind's colour before its name. */
+  .stp-callout {
+    margin-block: 1.75rem;
+    padding: 0.875rem 1.125rem 1rem;
+    border: 1px solid var(--docs-sheet-border);
+    background: var(--docs-sheet);
+    color: var(--docs-soft);
+    font-size: 0.9375rem;
+    line-height: 1.65;
+  }
+  .stp-callout--info {
+    --callout-accent: var(--brand-muted);
+  }
+  .stp-callout--tip {
+    --callout-accent: var(--brand-teal);
+  }
+  .stp-callout--warning {
+    --callout-accent: #ed8b00;
+  }
+  .stp-callout--error {
+    --callout-accent: #eb6161;
+  }
+  .stp-callout__title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-end: 0.25rem;
+    color: var(--brand-text);
+    font: 600 0.8125rem / 1.4 var(--font-heading);
+  }
+  .stp-callout__title::before {
+    flex: none;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    background: var(--callout-accent);
+    content: '';
+  }
+  .stp-callout__body > :is(p, ul, ol) {
+    margin-block: 0 0.625rem;
+  }
+  .stp-callout__body > :last-child {
+    margin-block-end: 0;
+  }
+
+  /* Tables: a sheet of rows under hairlines with quiet column names. Wide tables scroll inside themselves; inline code
+   * in a cell never breaks inside a word. */
+  .stp-table {
+    margin-block: 1.75rem;
+    overflow-x: auto;
+    border: 1px solid var(--docs-sheet-border);
+    background: var(--docs-sheet);
+    scrollbar-color: rgb(255 255 255 / 16%) transparent;
+    scrollbar-width: thin;
+  }
+  .stp-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  .stp-table :is(th, td) {
+    padding: 0.6875rem 1rem;
+    text-align: start;
+    vertical-align: top;
+  }
+  .stp-table th {
+    border-block-end: 1px solid var(--docs-line);
+    color: var(--docs-quiet);
+    font-size: var(--brand-type-xs);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .stp-table tbody tr + tr > td {
+    border-block-start: 1px solid var(--docs-hair);
+  }
+  .stp-table td {
+    color: var(--docs-soft);
+  }
+  .stp-table td:first-child {
+    color: var(--brand-text);
+  }
+  .stp-table td code {
+    white-space: nowrap;
+  }
+  @media (max-width: 40rem) {
+    .stp-table :is(th, td) {
+      padding-inline: 0.75rem;
+    }
+    .stp-table table {
+      font-size: 0.875rem;
     }
   }
 
-  /* Mdx <Link> base (teal inline link). Defined before `.stp-nav-row` so the sidebar row class,
-   * which the same component also receives, wins on the conflicting `color`. */
-  .stp-doc-link {
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  @media (max-width: 500px) {
-    .stp-doc-link {
-      white-space: normal;
-    }
+  /* A raised panel: the sheet under a hairline. */
+  .stp-box {
+    border: 1px solid var(--docs-sheet-border);
+    background: var(--docs-sheet);
   }
 
   .stp-doc-tabs {
-    --stp-tabs-border: rgba(255, 255, 255, 0.1);
-    --stp-tab-padding-x: 16px;
-    --stp-tab-font-size: 14px;
-    --stp-tab-font-weight: 400;
-    --stp-tab-text: var(--color-fc-ternary);
-    --stp-tab-text-active: var(--color-fc-primary);
-    --stp-tab-border-active: var(--color-primary);
+    --stp-tabs-border: var(--docs-line);
+    --stp-tab-padding-x: 0.875rem;
+    --stp-tab-font-size: var(--brand-type-sm);
+    --stp-tab-font-weight: 500;
+    --stp-tab-text: var(--docs-quiet);
+    --stp-tab-text-active: var(--brand-text);
+    --stp-tab-border-active: var(--brand-teal);
 
-    margin-bottom: 12px;
+    margin-bottom: 1rem;
   }
 
-  /* `box` */
-  .stp-box {
-    border: none;
-    box-shadow:
-      0 2px 8px rgba(0, 0, 0, 0.75),
-      0 0 0 1px rgba(255, 255, 255, 0.1),
-      inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    border-radius: 8px;
-    background: var(--color-element);
-    backdrop-filter: blur(10px);
-  }
-
-  /* The surface, variants and press behaviour of every button now come from
-   * `@stacktape/ui-react/styles.css`. What stays here is the horizontal padding this site uses,
-   * which is narrower than the shared default; it sits in `components` so a call site's utility
-   * classes still win. */
+  /* The surface, variants and press behaviour of every button come from the brand controls (`brand-button`). */
   .stp-doc-button {
-    padding: 0px 10px 0px 14px;
-  }
-  .stp-doc-button.stp-ui-button--plain * {
-    font-weight: bold;
+    padding-inline: var(--brand-space-4);
   }
 
-  /* `clickableBoxStyle` */
   .stp-clickable-box {
-    background: var(--color-element);
-    box-shadow:
-      0 2px 8px rgba(0, 0, 0, 0.75),
-      0 0 0 1px rgba(255, 255, 255, 0.1),
-      inset 0 1px 0 rgba(255, 255, 255, 0.15);
-    border: none;
-    border-radius: 8px;
+    border: 1px solid var(--docs-sheet-border);
+    background: var(--docs-sheet);
     cursor: pointer;
-    transition:
-      all 250ms ease,
-      transform 150ms ease;
+    transition: border-color 120ms ease;
   }
   .stp-clickable-box:hover {
-    box-shadow:
-      0 3px 8px rgba(0, 0, 0, 0.55),
-      0 0 0 1px rgba(255, 255, 255, 0.12),
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      0 0 0 1px rgba(90, 96, 96, 0.18),
-      inset 0 1px 0 rgba(140, 146, 146, 0.16),
-      inset 0 0 0 1px rgba(90, 96, 96, 0.14);
-  }
-  .stp-clickable-box:active {
-    transform: scale(0.993);
+    border-color: color-mix(in srgb, var(--brand-text), transparent 70%);
   }
 
-  /* `inputBoxStyle` */
   .stp-input-box {
-    background: var(--color-input);
-    border: none;
-    box-shadow:
-      inset 0 1px 3px rgba(0, 0, 0, 0.3),
-      0 1px 0 rgba(255, 255, 255, 0.05);
-    transition:
-      background 180ms ease,
-      box-shadow 180ms ease,
-      border 180ms ease,
-      transform 160ms ease;
-    backdrop-filter: blur(10px);
+    border: 1px solid var(--brand-border);
+    background: var(--brand-inset);
+    transition: border-color 120ms ease;
   }
   .stp-input-box:hover {
-    box-shadow:
-      inset 0 1px 4px rgba(0, 0, 0, 0.35),
-      0 1px 0 rgba(255, 255, 255, 0.07);
+    border-color: color-mix(in srgb, var(--brand-text), transparent 72%);
   }
-  .stp-input-box:has(input:focus),
-  .stp-input-box:has(textarea:focus) {
-    box-shadow:
-      inset 0 1px 4px rgba(0, 0, 0, 0.4),
-      0 1px 0 rgba(255, 255, 255, 0.08),
-      0 0 0 3px rgba(110, 116, 116, 0.12);
+  .stp-input-box:has(input:focus-visible),
+  .stp-input-box:has(textarea:focus-visible) {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 1px;
   }
 
-  /* `tabContainerStyle` */
-  /* Tabs wrap onto further rows rather than overflowing a narrow code block. */
+  /*
+   * Code-block tabs (CodeBlockNew): the brand's tape tabs. A dark well; the selected piece is grey label tape with its
+   * teeth, and it slides to the clicked tab once the island hydrates. Before hydration the active button draws the same
+   * piece itself, so nothing changes when the island takes over.
+   */
   .stp-tab-container {
+    --brand-tooth: 3px;
     position: relative;
     display: inline-flex;
     flex-wrap: wrap;
-    max-width: 100%;
     align-items: center;
-    gap: 3px;
-    padding: 3px;
-    background: rgba(0, 0, 0, 0.25);
-    border-radius: 8px;
-    box-shadow:
-      inset 0 1px 3px rgba(0, 0, 0, 0.3),
-      0 1px 0 rgba(255, 255, 255, 0.05);
-    backdrop-filter: blur(10px);
+    max-width: 100%;
+    padding: 0.1875rem;
+    background: var(--brand-inset);
+    box-shadow: inset 0 0 0 1px var(--docs-hair);
   }
-
-  /* `tabButtonStyle` (+ `.is-active` color override used by the code-block tab switcher) */
   .stp-tab-button {
     position: relative;
-    font-size: 12.5px;
-    line-height: 1.2;
-    font-weight: 600;
-    padding: 7px 10px;
-    border-radius: 6px;
-    color: rgba(190, 190, 190, 0.8);
-    border: none;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 0.375rem;
+    padding: 0.375rem 0.75rem;
+    color: var(--docs-quiet);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
     background: transparent;
     cursor: pointer;
-    transition: color 250ms ease;
-    z-index: 1;
-    outline: none;
-    white-space: nowrap;
+    transition: color 120ms ease;
   }
-  .stp-tab-button:hover {
-    color: rgba(220, 220, 220, 0.95);
-  }
+  .stp-tab-button:hover,
   .stp-tab-button.is-active,
   .stp-tab-button.is-active:hover {
-    color: var(--color-fc-primary);
+    color: var(--brand-text);
   }
-
-  /* Sliding active pill. Once the island hydrates it measures the active button and slides here with
-   * a springy ease. Before hydration (and where JS never runs) the indicator is hidden and the active
-   * button shows an identical static pill instead — so SSR never renders a bare, unpadded-looking tab. */
+  .stp-tab-button:focus-visible {
+    outline-offset: -2px;
+  }
+  .stp-tab-indicator,
+  .stp-tab-container:not(.is-hydrated) .stp-tab-button.is-active::before {
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    clip-path: var(--brand-tape-clip);
+  }
   .stp-tab-indicator {
     position: absolute;
     z-index: 0;
-    border-radius: 6px;
-    background: linear-gradient(135deg, rgb(60, 64, 64), rgb(44, 47, 47));
-    box-shadow:
-      0 4px 12px rgba(0, 0, 0, 0.45),
-      0 0 0 1px rgba(190, 190, 190, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
     transition:
-      left 350ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      top 350ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      width 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
-    will-change: left, top, width;
+      left 200ms ease-out,
+      top 200ms ease-out,
+      width 200ms ease-out;
     pointer-events: none;
   }
   .stp-tab-container:not(.is-hydrated) .stp-tab-indicator {
     display: none;
   }
-  .stp-tab-container:not(.is-hydrated) .stp-tab-button.is-active {
-    background: linear-gradient(135deg, rgb(60, 64, 64), rgb(44, 47, 47));
-    box-shadow:
-      0 4px 12px rgba(0, 0, 0, 0.45),
-      0 0 0 1px rgba(190, 190, 190, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  .stp-tab-container:not(.is-hydrated) .stp-tab-button.is-active::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: '';
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stp-tab-indicator {
+      transition: none;
+    }
   }
 
-  /* `prettyScrollBar` for individual scroll containers (sidebar inner, code-block shell). */
-  .stp-pretty-scrollbar {
+  /* Thin scrollbars for individual scroll containers (code-block shell, API reference panes). */
+  .stp-pretty-scrollbar,
+  .stp-api-narrow-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-fc-light) transparent;
-  }
-  .stp-pretty-scrollbar ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  .stp-pretty-scrollbar ::-webkit-scrollbar-track {
-    background-color: inherit;
-    border-radius: 10px;
-  }
-  .stp-pretty-scrollbar ::-webkit-scrollbar-thumb {
-    background-color: var(--color-fc-light);
-    border-radius: 10px;
-    border: 2px solid transparent;
-    background-clip: padding-box;
-  }
-  .stp-pretty-scrollbar ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-dark-grey);
-  }
-  .stp-pretty-scrollbar ::-webkit-scrollbar-button {
-    display: none;
+    scrollbar-color: rgb(255 255 255 / 16%) transparent;
   }
 
-  /* Sidebar item row (ContentTreeNode). The per-depth left margin is set inline via `style`. */
-  /* Applied to both an <a> (leaf page) and a <button> (expandable branch), so it resets the
-   * button chrome and forces the full-width block layout a <div> used to give for free. */
-  .stp-nav-row {
-    font-family: var(--font-sans);
-    width: auto;
-    background: transparent;
-    border: none;
-    text-align: left;
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-    padding: 7px 12px 7px 10px;
-    border-radius: 7px;
-    color: var(--color-fc-primary);
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      background 140ms ease,
-      box-shadow 140ms ease,
-      color 140ms ease;
-  }
-  .stp-nav-row:not(.is-active):hover {
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow:
-      0 6px 14px rgba(0, 0, 0, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  }
-  .stp-nav-row.is-active {
-    background: linear-gradient(135deg, rgb(60, 64, 64), rgb(44, 47, 47));
-    box-shadow:
-      0 4px 12px rgba(0, 0, 0, 0.45),
-      0 0 0 1px rgba(190, 190, 190, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  }
-  .stp-nav-row.is-active:hover {
-    box-shadow:
-      0 5px 14px rgba(0, 0, 0, 0.49),
-      0 0 0 1px rgba(220, 220, 220, 0.17),
-      inset 0 1px 0 rgba(255, 255, 255, 0.11);
-  }
-
-  /* Sidebar group header (ContentTreeGroup). */
-  .stp-nav-group-header {
-    font-family: var(--font-sans);
-    width: auto;
-    background: transparent;
-    border: none;
-    text-align: left;
-    margin: 1px 8px 3px;
-    padding: 8px 12px;
-    min-height: 32px;
-    border-radius: 7px;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.3;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    position: relative;
-    color: var(--color-fc-lighter);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    user-select: none;
-    transition:
-      background 140ms ease,
-      box-shadow 140ms ease,
-      color 140ms ease;
-  }
-  .stp-nav-group-header:hover {
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow:
-      0 6px 14px rgba(0, 0, 0, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    color: var(--color-fc-primary);
-  }
-
-  /* `gradientText()` brand accent (Landing). */
+  /* The landing page's accent words: the brand's teal. */
   .stp-gradient-text {
-    background: linear-gradient(120deg, #7fe8d4 0%, rgb(54 190 190) 42%, #4aa6dc 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    color: transparent;
+    color: var(--brand-teal);
   }
 
   /* Landing <Steps>/<Step> — CSS counter numbering + last-connector hiding (children are opaque
@@ -1548,29 +1536,5 @@ html[data-mobile-nav-open] #main-content {
   }
   .stp-step-number::before {
     content: counter(stp-step);
-  }
-
-  /* api-reference narrow scrollbar (← `narrowScrollbar`). Applied to the scroll container
-   * itself (not descendants). Thin transparent track, muted thumb. */
-  .stp-api-narrow-scrollbar {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
-  }
-  .stp-api-narrow-scrollbar::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
-  }
-  .stp-api-narrow-scrollbar::-webkit-scrollbar-track {
-    background-color: transparent;
-  }
-  .stp-api-narrow-scrollbar::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.18);
-    border-radius: 999px;
-  }
-  .stp-api-narrow-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.32);
-  }
-  .stp-api-narrow-scrollbar::-webkit-scrollbar-button {
-    display: none;
   }
 }

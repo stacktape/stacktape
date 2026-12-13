@@ -100,22 +100,15 @@ export function SidebarNavigation({
 }) {
   return (
     <nav
-      className={clsx(
-        'flex flex-col sticky top-[54px] left-0 right-0 h-[calc(100vh-54px)] w-[295px] min-w-[295px] overflow-x-hidden',
-        'max-[795px]:top-[unset] max-[795px]:w-full max-[795px]:h-auto max-[795px]:border-r-0 max-[795px]:relative',
-        showOnSm ? 'max-[795px]:block' : 'max-[795px]:hidden'
-      )}
+      aria-label="Documentation"
+      className={clsx('docs-sidebar', showOnSm ? 'max-[795px]:block' : 'max-[795px]:hidden')}
     >
       {/* `auto` reserves no space when content fits; `scroll` always reserved a track even when
           there was nothing to scroll, and the legacy `overlay`-on-hover swap caused the scrollbar
           to disappear when you tried to grab it. `data-stp-sidebar-scroller` is the hook the
           module-level scroll-persistence listeners above use to save/restore this offset. */}
-      <div
-        data-stp-sidebar-scroller
-        className="stp-pretty-scrollbar block self-end w-full m-0 pt-5 overflow-y-auto border-r border-r-border-light [align-content:right] [-webkit-overflow-scrolling:touch] max-[795px]:w-full max-[795px]:bg-[unset] max-[795px]:px-3 max-[795px]:animate-grow-down"
-      >
+      <div data-stp-sidebar-scroller className="docs-sidebar__scroller">
         <ContentTree allDocPages={allDocPages} pathname={pathname} version={version} />
-        <div className="h-[25px]" />
       </div>
     </nav>
   );

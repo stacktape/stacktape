@@ -1,4 +1,4 @@
-@import './tokens.css';
+@import './brand.css';
 
 .brand-button.stp-ui-button {
   --stp-button-radius: var(--brand-radius);

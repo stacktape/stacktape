@@ -11,6 +11,7 @@ import { REPO_ROOT } from './src/build/cli-generated-inputs.ts';
 import { generatedRuntimeAssets } from './src/build/generated-runtime-assets.ts';
 import { getGitLastModified } from './src/utils/git-dates.ts';
 import { rehypeDocsLinks } from './src/utils/rehype-docs-links.ts';
+import { rehypeHeadingAnchors } from './src/utils/rehype-heading-anchors.ts';
 import { remarkCodeToComponent } from './src/utils/remark-code-to-component.ts';
 import { remarkDocsTransforms } from './src/utils/remark-docs-transforms.ts';
 import { remarkFixJsxTemplateIndent } from './src/utils/remark-fix-jsx-template-indent.ts';
@@ -52,13 +53,13 @@ export default defineConfig({
     processor: unified({
       gfm: true,
       smartypants: false,
-      // Astro auto-injects heading ids and collects `headings` (used for the TOC), so no
-      // slug/autolink plugins are needed. remark order matters: fix-jsx-template-indent (restores
+      // Astro injects heading ids and collects `headings` (used for the TOC); rehype-heading-anchors
+      // runs that same step early to add each heading's link to itself. remark order matters: fix-jsx-template-indent (restores
       // verbatim code in `<CodeBlock tabs>` template literals, undoing MDX's multi-line dedent) →
       // v3 archive adaptation (archive pages only) → docs transforms → code-to-component (last, so
       // it converts every resulting code node).
       remarkPlugins: [remarkFixJsxTemplateIndent, remarkV3Archive, remarkDocsTransforms, remarkCodeToComponent],
-      rehypePlugins: [rehypeDocsLinks]
+      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors]
     })
   },
   integrations: [

@@ -6,11 +6,13 @@ import { SITE_NAME, type DocsSeo } from '@/utils/seo';
 import type { DocPage, TableOfContentsItem } from '@/utils/docs-data';
 import { Header } from '@/components/Header/Header';
 import { Footer } from '@/components/Footer/Footer';
-import { Divider } from '@/components/Mdx/Divider';
 import { SidebarNavigation } from '@/components/Navigation/SidebarNavigation/Sidebar';
 import { MobileHamburgerNavigation } from '@/components/Navigation/MobileHamburgerNavigation/MobileHamburgerNavigation';
 import { TableOfContents } from '@/components/TableOfContents/TableOfContents';
 import PostHogAnalytics from '@/components/PostHogAnalytics.astro';
+import { getNavigationTrail, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
+import bodyFont from '@stacktape/design-tokens/brand/fonts/geist-latin.woff2?url';
+import headingFont from '@stacktape/design-tokens/brand/fonts/montserrat-latin.woff2?url';
 
 type Props = {
   title: string;
@@ -26,6 +28,8 @@ const { title, seo, allDocPages, tableOfContents, currentPath, version = 'v4' } 
 // Separate persistence names per version: a v4 sidebar must never survive onto a v3 page or back.
 const persistSuffix = version === 'v4' ? '' : `-${version}`;
 const isHome = currentPath === '/';
+// The page's section, named as the sidebar names it, above the title.
+const sectionTrail = getNavigationTrail(getNavigationTree(allDocPages, version), currentPath);
 
 // The navigation islands below carry explicit `transition:persist` names. Without them Astro
 // auto-generates names from element order, which can mismatch across pages (different island
@@ -101,7 +105,7 @@ const siteJsonLd = isHome ? [
 ---
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="brand">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -126,16 +130,14 @@ const siteJsonLd = isHome ? [
     <meta name="twitter:title" content={seo.title} />
     <meta name="twitter:description" content={seo.description} />
 
-    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/brand/icon-180.png" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap"
-    />
+    <!-- The typefaces are self-hosted (@stacktape/design-tokens/brand). Loading the text and heading faces first means
+         the first paint already uses them, so the page does not reflow when they arrive. -->
+    <link rel="preload" href={bodyFont} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
 
     {siteJsonLd.map((node) => <script type="application/ld+json" set:html={JSON.stringify(node)} />)}
     {pageJsonLd.map((node) => <script type="application/ld+json" set:html={JSON.stringify(node)} />)}
@@ -165,9 +167,11 @@ const siteJsonLd = isHome ? [
       />
       <main id="main-content">
         <slot name="before-title" />
-        <h1 class="page-title">{title}</h1>
+        <header class="page-head">
+          {sectionTrail.length > 0 && <p class="page-eyebrow">{sectionTrail.join(' / ')}</p>}
+          <h1 class="page-title">{title}</h1>
+        </header>
         <article class="mdx-content"><slot /></article>
-        <Divider style={{ marginTop: '55px' }} />
         <Footer />
       </main>
       <TableOfContents client:idle tableOfContents={tableOfContents} />

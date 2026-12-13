@@ -29,7 +29,7 @@ function FileNodeComponent({ node, isLast, depth }: { node: FileNode; isLast: bo
       <div
         className={clsx(
           'flex items-center py-1 text-[0.875rem] font-mono relative',
-          isFolder ? 'text-primary' : 'text-fc-primary',
+          isFolder ? 'text-[var(--brand-text)]' : 'text-fc-primary',
           depth > 0 && 'before:absolute before:left-[-20px] before:text-light-gray',
           depth > 0 && (isLast ? "before:content-['└─']" : "before:content-['├─']")
         )}
@@ -41,7 +41,7 @@ function FileNodeComponent({ node, isLast, depth }: { node: FileNode; isLast: bo
         )}
       </div>
       {node.children && node.children.length > 0 && (
-        <div className="border-l ml-2" style={{ borderLeftColor: `${colors.lightGray}33` }}>
+        <div className="border-l ml-2" style={{ borderLeftColor: colors.line }}>
           {node.children.map((child, index) => (
             <FileNodeComponent
               key={child.name}
@@ -58,7 +58,7 @@ function FileNodeComponent({ node, isLast, depth }: { node: FileNode; isLast: bo
 
 export function ProjectStructure({ files }: { files: FileNode[] }) {
   return (
-    <div className="my-6 px-5 py-4 bg-element rounded-[8px] shadow-[0_2px_8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.05)]">
+    <div className="stp-box my-6 px-5 py-4">
       {files.map((file, index) => (
         <FileNodeComponent key={file.name} node={file} isLast={index === files.length - 1} depth={0} />
       ))}
@@ -78,15 +78,15 @@ export function FlowDiagram({ steps }: { steps: FlowStep[] }) {
       {steps.map((step, index) => (
         <div key={step.title} className="flex items-stretch">
           <div className="flex flex-col items-center mr-4">
-            <div className="w-8 h-8 rounded-full bg-primary text-darker flex items-center justify-center font-sans font-bold text-[14px] shrink-0">
+            <div className="w-[30px] h-[30px] bg-[var(--brand-control)] shadow-[var(--brand-edge)] text-[var(--brand-text)] flex items-center justify-center font-mono font-medium text-[13px] shrink-0">
               {step.icon || index + 1}
             </div>
             {index < steps.length - 1 && (
-              <div className="w-[2px] flex-1 min-h-[20px]" style={{ backgroundColor: `${colors.primary}33` }} />
+              <div className="w-px flex-1 min-h-[20px]" style={{ backgroundColor: colors.line }} />
             )}
           </div>
           <div className={index < steps.length - 1 ? 'pb-5' : undefined}>
-            <p className="font-semibold text-fc-primary mb-1">{step.title}</p>
+            <p className="font-heading font-semibold tracking-[-0.015em] text-[var(--brand-text)] mb-1">{step.title}</p>
             {step.description && <p className="text-light-gray text-[0.875rem]">{step.description}</p>}
           </div>
         </div>

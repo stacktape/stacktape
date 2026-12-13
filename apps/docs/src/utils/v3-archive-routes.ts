@@ -1,6 +1,6 @@
 /**
  * Browser-safe routing data for the frozen Stacktape v3 documentation served under `/v3/`: the
- * v3 ↔ v4 page map used by the banner and the version switcher, and the redirects from old v3 URLs.
+ * v3 ↔ v4 page map used by the banner and the sidebar's version link, and the redirects from old v3 URLs.
  */
 
 export const V3_BASE = '/v3';
@@ -14,8 +14,8 @@ export const v3Url = (v3Path: string) => (v3Path === '/' ? `${V3_BASE}/` : `${V3
 export const isV3Path = (pathname: string) => pathname === V3_BASE || pathname.startsWith(`${V3_BASE}/`);
 
 /**
- * The v4 page that covers the same topic as a v3 page, keyed by v3 path. The banner and the version
- * switcher use it; pages without an entry point to the v4 home page instead.
+ * The v4 page that covers the same topic as a v3 page, keyed by v3 path. The banner and the sidebar's
+ * version link use it; pages without an entry point to the v4 home page instead.
  */
 export const V3_TO_V4: Record<string, string> = {
   '/': '/',
@@ -115,7 +115,7 @@ export const V3_REDIRECTS_TO_V4: Record<string, string> = Object.fromEntries(
 /** The v4 page for a v3 page, or `undefined` when v4 has no page on the same topic. */
 export const v4EquivalentOf = (v3Path: string): string | undefined => V3_TO_V4[v3Path.replace(/\/$/, '') || '/'];
 
-/** The v3 page for a v4 URL, for the switcher on v4 pages. The first v3 page listed wins. */
+/** The v3 page for a v4 URL, for the sidebar's version link on v4 pages. The first v3 page listed wins. */
 export const v3EquivalentOf = (v4Url: string): string | undefined => {
   const normalized = `${v4Url.replace(/\/$/, '')}/`;
   const match = Object.entries(V3_TO_V4).find(([, v4]) => v4 === normalized);
