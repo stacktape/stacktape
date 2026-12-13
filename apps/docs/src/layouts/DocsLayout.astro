@@ -137,6 +137,11 @@ const siteJsonLd = isHome ? [
       href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap"
     />
 
+    <script>
+    import { setupCodeBlocks } from '@/components/Mdx/code-block-client';
+      setupCodeBlocks();
+    </script>
+
     {siteJsonLd.map((node) => <script type="application/ld+json" set:html={JSON.stringify(node)} />)}
     {pageJsonLd.map((node) => <script type="application/ld+json" set:html={JSON.stringify(node)} />)}
 
@@ -147,7 +152,7 @@ const siteJsonLd = isHome ? [
   <body>
     <Header client:load transition:persist="docs-header" />
 
-    <div class="page-wrapper">
+    <div class="page-wrapper" data-has-toc={tableOfContents.some((item) => item.level > 1) || undefined}>
       <MobileHamburgerNavigation
         client:load
         transition:persist={`docs-mobile-nav${persistSuffix}`}

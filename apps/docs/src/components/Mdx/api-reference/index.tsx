@@ -2,7 +2,7 @@
  * `<ApiReference />` — recursive tree nav (dominant) + focused leaf detail (sidebar).
  *
  * Layout: dual-pane. The nav IS the schema view — every property and its inline type live in
- * the tree, so the right pane no longer renders a `<CodeBlockNew />` of the containing type
+ * the tree, so the right pane no longer renders a `<DocsCodeBlock />` of the containing type
  * (that just duplicated information already visible in the nav). Instead the right pane is a
  * compact detail card for whichever leaf the user clicked: name, required indicator, type,
  * default, then the full description (short + long markdown).

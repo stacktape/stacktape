@@ -1,4 +1,5 @@
-import { fileURLToPath } from 'node:url';
+import { findPackageJSON } from 'node:module';
+import { dirname, resolve } from 'node:path';
 
 /**
  * Every artifact this application consumes from `apps/cli`, named in one place.
@@ -10,9 +11,11 @@ import { fileURLToPath } from 'node:url';
  * fall back to a published package or the network.
  */
 
-const fromRepoRoot = (relativePath: string) => fileURLToPath(new URL(`../../../../${relativePath}`, import.meta.url));
-
-export const REPO_ROOT = fromRepoRoot('');
+// Astro also executes this module in dist/.prerender/chunks, one level deeper than src/build.
+const manifest = findPackageJSON('./', import.meta.url);
+if (!manifest) throw new Error('Cannot locate the documentation package.');
+export const REPO_ROOT = resolve(dirname(manifest), '../..');
+const fromRepoRoot = (relativePath: string) => resolve(REPO_ROOT, relativePath);
 
 /**
  * Normalized API reference — definitions, properties, union branches, defaults, descriptions and

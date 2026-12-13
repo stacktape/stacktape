@@ -35,6 +35,8 @@ export type ApiProperty = {
   inheritedFrom?: string;
   /** Working YAML + TypeScript examples (with `[!code focus-*]` markers) for this property. */
   examples?: ApiPropertyExample[];
+  /** The docs build replaces examples with a reference to their pre-highlighted tabs. */
+  exampleIndex?: number;
 };
 
 type ApiDefinition = {

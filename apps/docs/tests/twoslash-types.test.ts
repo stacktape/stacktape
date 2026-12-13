@@ -1,61 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import { createTwoslasher } from 'twoslash';
+import { renderCodeTabs } from '../src/build/code-block.ts';
 import { CLI_STACKTAPE_DECLARATIONS_DIR } from '../src/build/cli-generated-inputs.ts';
-import { typescriptLibDir } from '../src/build/generated-runtime-assets.ts';
-import {
-  loadTwoslashFsMap,
-  STACKTAPE_TYPES_ROUTE,
-  TS_LIB_ROUTE,
-  TWOSLASH_COMPILER_OPTIONS
-} from '../src/components/Mdx/twoslash-types.ts';
-
-/**
- * The documentation's in-browser Twoslash must genuinely resolve `import ... from 'stacktape'`
- * against the declarations this checkout produces.
- *
- * Production renders with `noErrorValidation: true` so a reader never sees a red block; that makes
- * error suppression useless as evidence. This test therefore runs the real `createTwoslasher` with
- * error validation ON, so an unresolved module (TS2307) fails here even though it would be invisible
- * on the site. It also asserts a real hover type, which only exists if the declarations were loaded.
- *
- * `fetch` is stubbed to serve the same two routes the build serves, from the same local files, and to
- * reject every other URL — so the test also proves the loader needs no network.
- */
-
-const realFetch = globalThis.fetch;
-const rejectedUrls: string[] = [];
-
-const respond = (path: string) => {
-  try {
-    return new Response(readFileSync(path, 'utf8'), { status: 200 });
-  } catch {
-    return new Response('', { status: 404 });
-  }
-};
-
-before(() => {
-  const libDir = typescriptLibDir();
-
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.startsWith(`${STACKTAPE_TYPES_ROUTE}/`)) {
-      return respond(join(CLI_STACKTAPE_DECLARATIONS_DIR, url.slice(STACKTAPE_TYPES_ROUTE.length + 1)));
-    }
-    if (url.startsWith(`${TS_LIB_ROUTE}/`)) {
-      return respond(join(libDir, url.slice(TS_LIB_ROUTE.length + 1)));
-    }
-
-    rejectedUrls.push(url);
-    throw new Error(`The documentation Twoslash runtime must not reach the network: ${url}`);
-  }) as typeof fetch;
-});
-
-after(() => {
-  globalThis.fetch = realFetch;
-});
+import { loadTwoslashFsMap, twoslashFiles, TWOSLASH_COMPILER_OPTIONS } from '../src/build/twoslash-types.ts';
 
 test('the virtual filesystem places the stacktape package where TypeScript resolves it', async () => {
   const fsMap = await loadTwoslashFsMap();
@@ -70,7 +19,10 @@ test('the virtual filesystem places the stacktape package where TypeScript resol
     'no virtual file may use a file:// URL key'
   );
   assert.ok(fsMap.has('/lib.es5.d.ts'), 'the standard library must be at the virtual filesystem root');
-  assert.deepEqual(rejectedUrls, [], 'the loader must only request its own two same-origin routes');
+  for (const { route, sourcePath, virtualPath } of twoslashFiles()) {
+    assert.equal(fsMap.get(virtualPath), readFileSync(sourcePath, 'utf8'), route);
+    if (route.startsWith('/stacktape/')) assert.ok(sourcePath.startsWith(CLI_STACKTAPE_DECLARATIONS_DIR));
+  }
 });
 
 test('a documentation sample really type-checks against the local stacktape declarations', async () => {
@@ -89,11 +41,72 @@ test('a documentation sample really type-checks against the local stacktape decl
     'the sample must compile cleanly against the local declarations'
   );
 
-  const hover = result.nodes.find((node) => node.type === 'hover' && node.target === 'defineConfig');
+  const hover = result.hovers.find((node) => node.target === 'defineConfig');
   assert.ok(hover, 'Twoslash must report a hover for the imported `defineConfig`');
-  assert.match(
-    (hover as { text: string }).text,
-    /defineConfig/,
-    'the hover must carry a real signature, not an unresolved `any`'
+  assert.match(hover.text, /defineConfig/, 'the hover must carry a real signature, not an unresolved `any`');
+});
+
+test('the first HTML includes highlighted TypeScript and YAML with documentation on the focused property', async () => {
+  const tabs = await renderCodeTabs({
+    lang: 'yml',
+    stacktapeConfig: true,
+    codeBase64: Buffer.from(
+      [
+        'resources:',
+        '  example:',
+        '    type: function',
+        '    properties:',
+        '      # stp-focus',
+        '      memory: 512 # [!code highlight]',
+        '      # stp-end-focus'
+      ].join('\n')
+    ).toString('base64')
+  });
+  assert.deepEqual(
+    tabs.map((tab) => tab.label),
+    ['TypeScript', 'YAML']
   );
+  for (const { html, code, popups } of tabs) {
+    assert.match(html, /<pre class="shiki /);
+    const hover = html.match(/data-hover="(\d+)"[^>]*>memory<\/span>/);
+    assert.ok(hover, 'memory must be a hover target in each language');
+    assert.match(popups[Number(hover[1])], /Memory in MB/);
+    assert.doesNotMatch(code, /\[!code|stp-(?:end-)?focus/);
+  }
+  assert.match(tabs[0].code, /new LambdaFunction/);
+  assert.match(tabs[1].html, /stacktape-highlighted-line/);
+  assert.doesNotMatch(tabs[1].html, /resources/);
+  assert.match(tabs[1].code, /resources:/);
+});
+
+test('collapsed TypeScript keeps its imports for type resolution and its full source for copying', async () => {
+  const [tab] = await renderCodeTabs({
+    intellisense: true,
+    tabs: [
+      {
+        label: 'stacktape.ts',
+        lang: 'ts',
+        code: [
+          "import { LambdaFunction } from 'stacktape';",
+          'new LambdaFunction({',
+          '  memory: 512, // [!code focus] // [!code highlight]',
+          '  environment: {},',
+          '  // [!code focus-start]',
+          '  timeout: 15',
+          '  // [!code focus-end]',
+          '});'
+        ].join('\n')
+      }
+    ]
+  });
+  assert.equal(tab.label, 'TypeScript');
+  assert.match(tab.html, /stacktape-highlighted-line/);
+  assert.match(tab.html, /stacktape-focus-placeholder-line/);
+  assert.equal(tab.html.replace(/<[^>]*>/g, ''), 'memory: 512,...timeout: 15');
+  assert.doesNotMatch(tab.html, /environment|import/);
+  assert.match(tab.code, /import .*LambdaFunction[\s\S]+environment/);
+  assert.doesNotMatch(tab.code, /\[!code|\.\.\./);
+  assert.equal(tab.popups.length, 2);
+  assert.match(tab.popups[0], /Memory in MB/);
+  assert.match(tab.popups[1], /Max execution time/);
 });

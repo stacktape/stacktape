@@ -12,11 +12,11 @@
 import { kebabCase } from 'change-case';
 import clsx from 'clsx';
 import { Fragment, type ReactNode } from 'react';
-import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
+import { apiReferenceDefinitions, apiReferenceExamples } from 'virtual:stacktape/api-reference-data';
 import { colors, fontFamilyMono } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
-import { CodeBlockNew } from '../CodeBlockNew';
+import DocsCodeBlock from '../DocsCodeBlock';
 
 export const getDefinition = (name: string) => apiReferenceDefinitions[name] || null;
 
@@ -106,7 +106,7 @@ export const tokens = {
   requiredBorder: 'rgba(237, 139, 0, 0.70)',
   monoFamily: fontFamilyMono,
   /**
-   * Catppuccin Mocha syntax colors — same theme as `CodeBlockNew`'s Shiki output. Use these for
+   * Catppuccin Mocha syntax colors — same theme as `DocsCodeBlock`'s Shiki output. Use these for
    * any inline "code-like" display (type names, discriminator values, property names) so the tree
    * nav and the right-pane code blocks visually agree.
    */
@@ -466,15 +466,9 @@ export function PropertyDescription({ property, compact = false }: { property: A
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
         />
       )}
-      {property.examples && property.examples.length > 0 && !compact && (
+      {property.exampleIndex !== undefined && !compact && (
         <div className="mt-[10px]">
-          <CodeBlockNew
-            tabs={property.examples.map((example) => ({
-              label: example.lang === 'yaml' ? 'YAML' : 'TypeScript',
-              lang: example.lang,
-              code: example.code
-            }))}
-          />
+          <DocsCodeBlock key={property.exampleIndex} tabs={apiReferenceExamples[property.exampleIndex]} />
         </div>
       )}
     </Fragment>

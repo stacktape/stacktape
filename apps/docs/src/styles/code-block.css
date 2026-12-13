@@ -1,0 +1,162 @@
+/* Documentation code examples and the popup attached to the document body. */
+.docs-code,
+.twoslash-popup-container {
+  --code-font: var(--font-mono);
+  --code-accent: #89b4fa;
+  --code-highlight: rgb(137 180 250 / 14%);
+  --code-popup-bg: #1e1e2e;
+  --code-popup-border: rgb(147 153 178 / 32%);
+  --code-popup-text: #cdd6f4;
+  --code-popup-inline: rgb(255 255 255 / 8%);
+  --code-popup-font: var(--font-sans);
+}
+
+.docs-code {
+  min-width: 0;
+  margin: 25px 0 30px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.docs-code .stp-tab-container {
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.docs-code .stp-tab-button:focus-visible,
+.docs-code [data-hover]:focus-visible {
+  outline: 2px solid var(--code-accent);
+  outline-offset: 2px;
+}
+
+/* Stack the panels so switching tabs (including OS detection) never moves the next paragraph. */
+.stacktape-code-block-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.stacktape-code-block-shell .copy-button {
+  grid-area: 1 / 2;
+  margin: 8px 10px 0 0;
+}
+.docs-code .copy-button[aria-label='Code copied'] svg:first-child,
+.docs-code .copy-button:not([aria-label='Code copied']) svg:last-child {
+  display: none;
+}
+@media (pointer: coarse) {
+  .stacktape-code-block-shell .copy-button {
+    margin: 5px 6px 0 0;
+    --stp-control-height: 40px;
+  }
+}
+.stacktape-code-block {
+  grid-area: 1 / 1;
+  overflow-x: auto;
+  padding: 14px 0;
+}
+.stacktape-code-block[aria-hidden='true'] {
+  visibility: hidden;
+}
+.stacktape-code-block .shiki {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+}
+.stacktape-code-block .shiki code {
+  display: block;
+  font: inherit;
+  font-family: var(--code-font);
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+.stacktape-code-block .line {
+  display: block;
+  padding: 0 18px;
+  line-height: 1.75;
+  min-height: 1.75em;
+}
+.stacktape-code-block .stacktape-highlighted-line {
+  background: var(--code-highlight);
+  box-shadow: inset 2px 0 var(--code-accent);
+}
+.stacktape-focus-placeholder-line {
+  color: var(--color-fc-light);
+}
+.stacktape-code-block [data-hover] {
+  cursor: help;
+  text-decoration: underline dotted var(--code-accent);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.stacktape-code-block [aria-describedby] {
+  background: var(--code-highlight);
+}
+@media (hover: hover) {
+  .stacktape-code-block:not(:hover, :focus-within) [data-hover] {
+    text-decoration-color: transparent;
+  }
+}
+
+.twoslash-popup-container {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 9999;
+  width: max-content;
+  max-width: min(34rem, 100vw - 20px);
+  max-height: min(360px, 100vh - 20px);
+  overflow: auto;
+  padding: 13px 16px;
+  color: var(--code-popup-text);
+  background: var(--code-popup-bg);
+  border: 1px solid var(--code-popup-border);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 40%);
+  font: 400 14px/1.55 var(--code-popup-font);
+  overflow-wrap: anywhere;
+}
+.twoslash-popup-container :is(p, li, a) {
+  font: inherit;
+  color: inherit;
+}
+.twoslash-popup-container :is(h1, h2, h3, h4, h5, h6, strong) {
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-fc-primary);
+}
+.twoslash-popup-container > * + * {
+  margin-top: 0.65em;
+}
+.twoslash-popup-container :is(ul, ol) {
+  padding-left: 1.25em;
+}
+.twoslash-popup-container ul {
+  list-style: disc;
+}
+.twoslash-popup-container ol {
+  list-style: decimal;
+}
+.twoslash-popup-container hr {
+  border-top: 1px solid var(--code-popup-border);
+}
+.twoslash-popup-container code {
+  display: inline;
+  font: 0.92em/1.55 var(--code-font);
+  background: var(--code-popup-inline);
+  color: inherit;
+  word-break: normal;
+  padding: 1px 4px;
+}
+.twoslash-popup-container pre {
+  background: var(--code-popup-inline);
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.twoslash-popup-container pre code,
+.twoslash-popup-container > code {
+  white-space: pre-wrap;
+  padding: 0;
+  background: none;
+}
+.twoslash-popup-container a {
+  color: var(--code-accent);
+  text-decoration: underline;
+}
