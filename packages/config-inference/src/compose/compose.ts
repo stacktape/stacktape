@@ -394,9 +394,11 @@ export const hasOpenPort = (service: ServiceFact): boolean => {
   if (!service.exposesHttp || service.port !== undefined) return false;
   const { resourceType } = classifyService(service);
   if (resourceType !== 'web-service' && resourceType !== 'private-service') return false;
-  const notes = new Set((service.listenerNotes ?? []).map((note) => note.kind));
-  if (notes.has('unread-port')) return true;
-  if (notes.has('port-variable') || service.javascriptRuntime === 'bun') return false;
+  const notes = service.listenerNotes ?? [];
+  if (notes.some((note) => note.kind === 'unread-port')) return true;
+  // A Vite or test config that reads `PORT` says nothing about the deployed server.
+  const followsPort = notes.some((note) => note.kind === 'port-variable' && !TOOLING_FILE.test(note.path));
+  if (followsPort || service.javascriptRuntime === 'bun') return false;
   if (service.containerImage !== undefined || service.dockerfile !== undefined) return true;
   const start = service.startCommand ?? pythonStartCommand(service);
   if (start === undefined) {

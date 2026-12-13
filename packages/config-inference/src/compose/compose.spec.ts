@@ -133,6 +133,7 @@ describe('hasOpenPort', () => {
     ['a Next.js app, which Stacktape does not run as a container', { framework: 'nextjs' }, false],
     ['a worker', { exposesHttp: false }, false],
     ['code that reads PORT', { listenerNotes: [{ kind: 'port-variable', path: 'src/config.js' }] }, false],
+    ['a build tool that reads PORT', { listenerNotes: [{ kind: 'port-variable', path: 'vite.config.ts' }] }, true],
     ['a start command that passes $PORT', { startCommand: 'uvicorn main:app --port $PORT' }, false],
     ['gunicorn, which binds PORT by itself', { startCommand: 'gunicorn app:app' }, false],
     [
