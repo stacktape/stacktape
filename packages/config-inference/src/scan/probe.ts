@@ -24,7 +24,7 @@ import type {
 } from '../facts/project-facts';
 import type { EnvironmentVariableUse, ServiceFactInput } from '../facts/service';
 import type { Uncertainty } from '../facts/uncertainty';
-import type { ReadSourceFileOptions, SourceRead } from './read-source';
+import type { SourceRead } from './read-source';
 
 export type ProbeContext = {
   /** Absolute path to the repository root. */
@@ -32,7 +32,7 @@ export type ProbeContext = {
   /** Every file the access policy permits, repository-relative and POSIX. */
   files: readonly string[];
   /** Policy-respecting read: environment files come back as names, credentials never come back. */
-  read: (repoRelativePath: string, options?: ReadSourceFileOptions) => Promise<SourceRead>;
+  read: (repoRelativePath: string) => Promise<SourceRead>;
   /**
    * Unfiltered read, including environment values.
    *
@@ -166,14 +166,7 @@ export const citeFirstMatchOnly = (
 };
 
 /** Read a file's text through the policy-respecting reader, or undefined if it is not plain content. */
-export const readText = async (
-  context: ProbeContext,
-  path: string,
-  options: { fullFile?: boolean } = {}
-): Promise<string | undefined> => {
-  const result = await context.read(
-    path,
-    options.fullFile ? { startLine: 1, endLine: Number.MAX_SAFE_INTEGER } : undefined
-  );
+export const readText = async (context: ProbeContext, path: string): Promise<string | undefined> => {
+  const result = await context.read(path);
   return result.kind === 'contents' ? result.contents : undefined;
 };

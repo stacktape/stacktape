@@ -62,6 +62,25 @@ describe('environment-usage enrichment', () => {
     ]);
   });
 
+  it.each([
+    ['process.env.PORT', 'app.listen(config.port);', 'export const config = { port: process.env.PORT };', true],
+    ['a destructured PORT', 'app.listen(port);', 'export const { PORT: port = 4000 } = process.env;', true],
+    ['an env schema', 'app.listen(env.PORT);', 'export const env = cleanEnv(process.env, {\n  PORT: port()\n});', true],
+    ['a constant named PORT', 'app.listen(PORT + offset);', 'export const PORT = 4000;', false],
+    ['another variable', 'app.listen(config.port);', 'export const config = { port: process.env.APP_PORT };', false]
+  ])('notes that a server listens on PORT when it reads %s', async (_name, server, config, follows) => {
+    root = await makeRepo({
+      'package.json': JSON.stringify({ name: 'api', dependencies: { express: '5.0.0' } }),
+      'src/server.js': `import './config.js';\nconst app = express();\n${server}\n`,
+      'src/config.js': `${config}\n`
+    });
+    const { facts } = await assembleCandidateFacts({ root, probes: [manifestProbe, serverEntrypointProbe] });
+    const notes = (facts.services[0]?.listenerNotes ?? []).filter((note) => note.kind === 'port-variable');
+    expect(notes).toEqual(follows ? [{ kind: 'port-variable', path: 'src/config.js' }] : []);
+    // `PORT` itself stays out of the variables: Stacktape sets it.
+    expect(facts.services[0]?.environmentVariables.map((variable) => variable.name)).not.toContain('PORT');
+  });
+
   it('recognizes JS bindings, aliases and defaults without matching examples, assignments or partial names', async () => {
     root = await makeRepo({
       'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node server.js' } }),

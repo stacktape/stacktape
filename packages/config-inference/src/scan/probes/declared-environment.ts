@@ -2,16 +2,32 @@ import type { EnvironmentVariableUse } from '../../facts/service';
 
 const SECRETISH_NAME = /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|CREDENTIAL|_KEY$/;
 
-/**
- * Settings whose values are operational configuration by convention, not credentials or user
- * data. This is intentionally an allow-list: a vague `VALUE=...` still stays names-only.
- */
-const SAFE_LITERAL_NAME =
-  /^(?:NODE_ENV|RAILS_ENV|RACK_ENV|APP_ENV|ENVIRONMENT|DENO_ENV|LOG_LEVEL|RUST_LOG|DEBUG|TRACE|HOST|RAILS_LOG_TO_STDOUT|RAILS_SERVE_STATIC_FILES|PHX_SERVER|PROCESS_TYPE|USE_S3_STORAGE|AWS_FORCE_PATH_STYLE|DJANGO_DEBUG|DRY_RUN|SPRING_PROFILES_ACTIVE|[A-Z0-9_]*(?:PORT|CONCURRENCY|WORKERS?|THREADS?|ENABLED|DISABLED|REGION|STAGE|PROFILE|MODE|INTERVAL(?:_(?:MS|SECONDS|SECS|MINUTES))?|TIMEOUT(?:_(?:MS|SECONDS|SECS|MINUTES))?|RETENTION(?:_(?:DAYS|HOURS|MINUTES))?|MAX_RETRIES|RETRIES|BATCH_SIZE|PREFETCH_COUNT|LIMIT|SIZE(?:_MB)?|CHANCE))$/;
+/** Names of credentials that `SECRETISH_NAME`, which also decides a variable's role, does not cover. */
+const CREDENTIAL_NAME = /PASS|PWD|SALT|DSN|LICEN[CS]E/;
 
-/** Reduce a manifest scalar to a safe environment literal, or retain no value at all. */
+/** Values that are not settings to carry over to AWS. */
+const NOT_A_SETTING: readonly RegExp[] = [
+  // A credential: a URL with a user in it, or one long opaque token.
+  /:\/\/[^/\s@]+@/,
+  /^[A-Za-z0-9+/_=-]{32,}$/,
+  // A placeholder the developer was meant to replace.
+  /[<>]/,
+  // An address on the developer's machine, inside the Compose network (`http://jaeger:4317`, `jaeger:4317`), or on
+  // the platform the project is leaving.
+  /\b(?:localhost|127\.0\.0\.1|host\.docker\.internal)\b/,
+  /:\/\/[^/.:\s]+(?::\d+)?(?:\/|$)/,
+  /^[A-Za-z][\w-]*:\d+$/,
+  /\.(?:herokuapp\.com|onrender\.com|fly\.dev|railway\.app|vercel\.app)\b/i
+];
+
+/**
+ * The value a committed deployment file gives a variable, when it is an ordinary setting.
+ *
+ * The file is already in the repository, so writing `LOG_CHANNEL=stderr` into the config reveals nothing, and it
+ * saves the user from creating a secret for it. A credential stays a secret, and a local address stays a question.
+ */
 export const safeDeclaredLiteral = (name: string, value: unknown): string | undefined => {
-  if (!SAFE_LITERAL_NAME.test(name) || SECRETISH_NAME.test(name)) return undefined;
+  if (SECRETISH_NAME.test(name) || CREDENTIAL_NAME.test(name.toUpperCase())) return undefined;
   if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return undefined;
   let literal = String(value).trim();
   // Compose frequently states a configurable value as `${NAME:-production}`. The fallback is the
@@ -23,7 +39,8 @@ export const safeDeclaredLiteral = (name: string, value: unknown): string | unde
     literal.length > 200 ||
     /[\r\n]/.test(literal) ||
     literal.includes(String.fromCharCode(0)) ||
-    literal.includes('${')
+    literal.includes('${') ||
+    NOT_A_SETTING.some((pattern) => pattern.test(literal))
   )
     return undefined;
   return literal;

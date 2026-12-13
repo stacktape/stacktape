@@ -200,7 +200,7 @@ export const cdkProbe: Probe = {
     for (const file of candidates) {
       if (filesRead >= MAX_FILES_READ) break;
       // oxlint-disable-next-line no-await-in-loop -- bounded by MAX_FILES_READ, order is identity.
-      const raw = await readText(context, file, { fullFile: true });
+      const raw = await readText(context, file);
       if (raw === undefined || !raw.includes('aws-cdk-lib')) continue;
       filesRead += 1;
       rawByFile.set(file, raw);

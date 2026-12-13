@@ -927,20 +927,17 @@ export type CandidateFactsResult = {
   truncated: boolean;
 };
 
-/** Share bounded source reads between concurrent probes and later enrichment, only for this scan. */
+/** Every probe and the later enrichment share one read of each file, for this scan only. */
 export const createProbeContext = (root: string, files: readonly string[]): ProbeContext => {
   const sources = new Map<string, Promise<SourceRead>>();
   let remainingCharacters = 16_000_000;
   return {
     root,
     files,
-    read: (path, options) => {
-      if (options?.startLine !== 1 || options.endLine !== Number.MAX_SAFE_INTEGER) {
-        return readSourceFile(root, path, options);
-      }
+    read: (path) => {
       const cached = sources.get(path);
       if (cached) return cached;
-      const pending = readSourceFile(root, path, options).then((result) => {
+      const pending = readSourceFile(root, path).then((result) => {
         if (result.kind !== 'contents' || result.contents.length > remainingCharacters) sources.delete(path);
         else remainingCharacters -= result.contents.length;
         return result;
@@ -1096,13 +1093,12 @@ export const assembleCandidateFacts = async ({
     dependencies.map((dependency) => [dependency, [...dependency.consumedBy]] as const)
   );
 
-  const readSource = (path: string) => context.read(path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER });
   const readWhole = async (path: string) => {
     if (!listing.files.includes(path)) return undefined;
-    const result = await readSource(path);
+    const result = await context.read(path);
     return result.kind === 'contents' ? result.contents : undefined;
   };
-  await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: readSource });
+  await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: context.read });
 
   const preferredKinds = new Set(outputs.flatMap((output) => output.preferredDependencyKinds ?? []));
   const preferredDatabaseKinds = [...preferredKinds].filter((kind) => DATABASE_KINDS.has(kind));
@@ -1170,7 +1166,7 @@ export const assembleCandidateFacts = async ({
     for (const dependency of dependencies) {
       dependency.consumedBy = [...(consumersBeforeUsage.get(dependency) ?? [])];
     }
-    await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: readSource });
+    await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: context.read });
   }
 
   await markStaticNuxtOutput({ services, files: listing.files, read: readWhole });
@@ -1191,7 +1187,7 @@ export const assembleCandidateFacts = async ({
     files: listing.files,
     dependencies,
     packageManager,
-    read: readSource
+    read: context.read
   });
 
   const uncertainties = new Map<string, Uncertainty>();
@@ -1261,6 +1257,30 @@ export const assembleCandidateFacts = async ({
     if (owners.length !== 1) continue;
     const key = `${owners[0]!.name}:${migration.tool}`;
     if (!migrationsByKey.has(key)) migrationsByKey.set(key, { ...migration, serviceName: owners[0]!.name });
+  }
+  // A workspace package that is not deployed (`packages/db`) holds the schema of the service that uses the database.
+  // With one such service the migrations are its own, run from that package. With several, nothing says which one
+  // migrates, and a migration without a service can be neither composed nor shown.
+  const deployed = new Set(services.map((service) => service.name));
+  const databaseUsers = [
+    ...new Set(
+      dependencies
+        .filter((dependency) => DATABASE_KINDS.has(dependency.kind))
+        .flatMap((dependency) => dependency.consumedBy)
+        .filter((name) => deployed.has(name))
+    )
+  ];
+  const strayMigrations = [...migrationsByKey].filter(([, migration]) => !deployed.has(migration.serviceName));
+  for (const [key, migration] of strayMigrations) {
+    migrationsByKey.delete(key);
+    const manifest = migration.evidence[0]?.file;
+    const owner = databaseUsers.length === 1 ? databaseUsers[0] : undefined;
+    if (owner === undefined || manifest === undefined || migrationsByKey.has(`${owner}:${migration.tool}`)) continue;
+    migrationsByKey.set(`${owner}:${migration.tool}`, {
+      ...migration,
+      serviceName: owner,
+      directory: migration.directory ?? posix.dirname(manifest)
+    });
   }
   await markMigrationsRunElsewhere(context, migrationsByKey.values(), services);
   const migrations = [...migrationsByKey.values()];

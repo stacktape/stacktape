@@ -456,6 +456,13 @@ const collectFromFile = (
 const DATABASE_KINDS: ReadonlySet<DependencyKind> = new Set(['postgres', 'mysql', 'mssql', 'mongodb', 'sqlite']);
 
 /**
+ * `PORT` read as a setting: `process.env.PORT`, `env.PORT` from a typed env module, `os.Getenv("PORT")`,
+ * `ENV.fetch("PORT")`, the `PORT:` key of an env schema, or `const { PORT = 3000 } = process.env`. A constant
+ * (`const PORT = 3000`) is not a read.
+ */
+const PORT_READ = /[.'"`]PORT\b|^\s*PORT\s*:|\bPORT\b[^{}]*\}\s*=\s*(?:process|Bun)\.env\b/m;
+
+/**
  * Name the dependency a variable belongs to, only when exactly one candidate exists.
  *
  * The unambiguity guard is inherited from the previous generation of this pipeline, where it
@@ -637,6 +644,14 @@ export const enrichEnvironmentUsage = async ({
       // Two functions importing one data module read it once.
       if (!observedFiles.has(file)) observeItemKeys(contents, itemKeys);
       observedFiles.add(file);
+    }
+    // A server that listens on `PORT` gets its port from Stacktape. YAML is deployment data, not the program.
+    const portReader = sources.find(({ file, contents }) => !/\.ya?ml$/.test(file) && PORT_READ.test(contents));
+    if (portReader !== undefined) {
+      for (const service of unit.services) {
+        if (!service.exposesHttp || service.listenerNotes?.some((note) => note.kind === 'port-variable')) continue;
+        service.listenerNotes = [...(service.listenerNotes ?? []), { kind: 'port-variable', path: portReader.file }];
+      }
     }
     // The same source files, read for the other thing the composer needs from them.
     if (presignMethods.size > 0) {

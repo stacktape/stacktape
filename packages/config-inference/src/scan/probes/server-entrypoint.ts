@@ -16,7 +16,7 @@ const javaServiceExposesHttp = async (root: string, context: ProbeContext): Prom
     const path = root === '.' ? name : posix.join(root, name);
     if (!context.files.includes(path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- there is at most one build manifest in ordinary modules.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw !== undefined && /spring-boot-starter-(?:web|webflux)|quarkus-(?:rest|resteasy|vertx-http)/i.test(raw)) {
       return true;
     }
@@ -427,10 +427,29 @@ const javascriptListenPort = (path: string, raw: string, code: string): ListenPo
       ? unreadAt(path, raw, initializer.index)
       : undefined;
   }
+  // `Deno.serve(app.fetch)` names no port, so Deno listens on 8000 whatever `PORT` says.
+  const denoServe = /\bDeno\.serve\(/.exec(code);
+  if (denoServe !== null) {
+    const call = sliceBalanced(code, denoServe.index + denoServe[0].length - 1);
+    if (call !== undefined && !/\bport\b/.test(call))
+      return portAt(path, raw, String(DENO_DEFAULT_PORT), denoServe.index);
+  }
   const expression =
     /\.listen\(\s*([^,)]*)/.exec(code) ??
     /(?:\.listen|\bBun\.serve|\bDeno\.serve|\bserve)\(\s*\{[^}]*?\bport\s*:\s*([^,}\n]*)/.exec(code);
   return expression !== null && fixesUnreadPort(expression[1]!) ? unreadAt(path, raw, expression.index) : undefined;
+};
+
+const DENO_DEFAULT_PORT = 8000;
+
+/** The text from the opening parenthesis at `open` to its matching one, in code with strings blanked. */
+const sliceBalanced = (code: string, open: number): string | undefined => {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === '(') depth += 1;
+    else if (code[index] === ')' && --depth === 0) return code.slice(open, index + 1);
+  }
+  return undefined;
 };
 
 const GO_LISTEN_CALL = String.raw`(?:ListenAndServe(?:TLS)?|\.Run|\.Start|\.Listen)\(\s*`;
@@ -480,7 +499,7 @@ const springBootPort = async (
     const path = posix.join(root === '.' ? '' : root, 'src/main/resources', name);
     if (!context.files.includes(path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- at most three small files per Spring module.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw === undefined) continue;
     const declared = name.endsWith('.properties')
       ? /^\s*server\.port\s*[=:]\s*(\S+)/m.exec(raw)
@@ -537,7 +556,7 @@ export const serverEntrypointProbe: Probe = {
     const sources: Array<{ path: string; raw: string; code: string }> = [];
     for (const path of candidates) {
       // oxlint-disable-next-line no-await-in-loop -- policy-controlled reads, one at a time.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw !== undefined) sources.push({ path, raw, code: maskFile(path, raw, 'blank') });
     }
     const files = new Set(context.files);

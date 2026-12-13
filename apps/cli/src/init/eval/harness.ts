@@ -116,6 +116,19 @@ const writeFixture = async (files: Record<string, string>): Promise<string> => {
   return root;
 };
 
+/** Run `use` against a fixture repository written to a temporary directory, then remove it. */
+export const withFixture = async <Result>(
+  files: Record<string, string>,
+  use: (root: string) => Promise<Result>
+): Promise<Result> => {
+  const root = await writeFixture(files);
+  try {
+    return await use(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+};
+
 const scoreResult = (evalCase: EvalCase, result: GreenfieldResult): EvalScore => {
   const failures: EvalFailure[] = [];
   const { expect: expected } = evalCase;
@@ -261,16 +274,12 @@ const scoreResult = (evalCase: EvalCase, result: GreenfieldResult): EvalScore =>
  * `runAgent` is omitted for the baseline and supplied as a replay runner for a recorded provider, so
  * the same harness scores both without a second code path.
  */
-export const runEvalCase = async (evalCase: EvalCase, runAgent?: AgentRunner): Promise<EvalScore> => {
-  const root = await writeFixture(evalCase.files);
-  try {
+export const runEvalCase = async (evalCase: EvalCase, runAgent?: AgentRunner): Promise<EvalScore> =>
+  withFixture(evalCase.files, async (root) => {
     const result = await runGreenfieldMission({
       repositoryRoot: root,
       projectName: 'eval',
       ...(runAgent === undefined ? {} : { runAgent })
     });
     return scoreResult(evalCase, result);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-};
+  });

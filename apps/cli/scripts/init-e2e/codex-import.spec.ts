@@ -26,7 +26,7 @@ const files = () => ({
     dependencies: { express: '5.1.0' }
   }),
   'src/config.js':
-    "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;\nmodule.exports = { port: Number(PORT), token: PAYMENTS_API_TOKEN };\n",
+    "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;\nmodule.exports = { port: Number(APP_PORT), token: PAYMENTS_API_TOKEN };\n",
   'src/server.js':
     "const app = require('express')();\nconst config = require('./config');\napp.get('/', (_req, res) => res.send('ok'));\napp.listen(config.port);\n",
   '.env': 'PAYMENTS_API_TOKEN=codex-import-secret-canary\n'
@@ -46,7 +46,7 @@ const submission = {
           name: 'PAYMENTS_API_TOKEN',
           role: 'third-party-secret',
           evidence: [
-            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;" }
+            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;" }
           ]
         }
       ],
@@ -55,7 +55,7 @@ const submission = {
           field: 'port',
           file: 'src/config.js',
           line: 1,
-          quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+          quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
         }
       ]
     }
@@ -116,7 +116,7 @@ test('Codex repairs refused facts and completes init with only cited contributio
     results.find((entry) => entry.tool === 'read_file' && entry.arguments.path === 'src/config.js')?.result
   ).toMatchObject({
     path: 'src/config.js',
-    content: expect.stringContaining("const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;")
+    content: expect.stringContaining("const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;")
   });
   expect(
     results

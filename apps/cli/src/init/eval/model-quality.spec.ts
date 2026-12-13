@@ -20,7 +20,7 @@ const submission = agentSubmissionSchema.parse({
           field: 'port',
           file: 'src/config.js',
           line: 1,
-          quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+          quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
         }
       ],
       environmentVariables: [
@@ -28,7 +28,7 @@ const submission = agentSubmissionSchema.parse({
           name: 'PAYMENTS_API_TOKEN',
           role: 'third-party-secret',
           evidence: [
-            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;" }
+            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;" }
           ]
         }
       ]

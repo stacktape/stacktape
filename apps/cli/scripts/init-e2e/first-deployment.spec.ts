@@ -73,9 +73,9 @@ const ordersApi = (id: string) => ({
     2
   )}\n`,
   'src/config.js': [
-    "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;",
+    "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;",
     '',
-    'module.exports = { port: Number(PORT), paymentsToken: PAYMENTS_API_TOKEN };',
+    'module.exports = { port: Number(APP_PORT), paymentsToken: PAYMENTS_API_TOKEN };',
     ''
   ].join('\n'),
   'src/server.js': [
@@ -116,7 +116,7 @@ const ordersAgentTranscript = (serviceName: string): AgentScript => ({
                   {
                     file: 'src/config.js',
                     line: 1,
-                    quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+                    quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
                   }
                 ]
               }
@@ -126,7 +126,7 @@ const ordersAgentTranscript = (serviceName: string): AgentScript => ({
                 field: 'port',
                 file: 'src/config.js',
                 line: 1,
-                quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+                quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
               }
             ]
           }

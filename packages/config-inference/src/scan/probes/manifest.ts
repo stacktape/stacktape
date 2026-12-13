@@ -155,7 +155,7 @@ const viteOutput = async (
   const prefix = manifest.directory === '.' ? '' : `${manifest.directory}/`;
   const config = VITE_CONFIGS.map((name) => `${prefix}${name}`).find((path) => context.files.includes(path));
   if (config === undefined) return { outputDirectory: 'dist' };
-  const raw = await readText(context, config, { fullFile: true });
+  const raw = await readText(context, config);
   if (raw === undefined) return { outputDirectory: 'dist' };
   const code = maskFile(config, raw, 'keep');
   // Keys are found with strings blanked, so `"old config: {outDir: 'legacy'}"` is no key; values are read from `code`,
@@ -360,7 +360,7 @@ const oneShotScript = async (
   if (file === undefined) return undefined;
   const path = manifest.directory === '.' ? file : `${manifest.directory}/${file}`;
   if (!context.files.includes(path)) return undefined;
-  const raw = await readText(context, path, { fullFile: true });
+  const raw = await readText(context, path);
   if (raw === undefined || KEEPS_RUNNING.test(raw)) return undefined;
   const evidence = citeFirstMatchOnly(path, raw, ONE_SHOT_STATEMENT, 'executionModel');
   // Which queue the code does not say. The comment beside the code, or the README line about this package, can say
@@ -410,7 +410,7 @@ const startFileWithoutServer = async (
   if (file === undefined) return undefined;
   const path = manifest.directory === '.' ? file : `${manifest.directory}/${file}`;
   if (!context.files.includes(path)) return undefined;
-  const raw = await readText(context, path, { fullFile: true });
+  const raw = await readText(context, path);
   if (raw === undefined) return undefined;
   const code = maskFile(path, raw, 'blank');
   // Something has to keep the process running (a timer, loop, consumer or subscription): a file that only reads its

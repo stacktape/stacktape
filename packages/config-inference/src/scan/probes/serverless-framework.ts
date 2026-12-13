@@ -809,7 +809,7 @@ export const serverlessFrameworkProbe: Probe = {
     const keptEntrypoints = new Set<string>();
     for (const file of manifests) {
       // oxlint-disable-next-line no-await-in-loop -- a handful of manifests, read in listing order.
-      const raw = await readText(context, file, { fullFile: true });
+      const raw = await readText(context, file);
       if (raw === undefined) continue;
       let parsed: unknown;
       try {

@@ -7,7 +7,7 @@ import {
 } from '../facts/project-facts';
 import type { ServiceFactInput } from '../facts/service';
 import { classifyService } from './classify';
-import { composeConfig } from './compose';
+import { composeConfig, hasOpenPort } from './compose';
 import { hasSeparateSite, stageSleepChoiceIn } from './stage-sleep';
 
 const service = (overrides: Partial<ServiceFactInput> = {}): ServiceFactInput => ({
@@ -120,6 +120,51 @@ describe('classifyService', () => {
     });
 
     expect(classifyService(parsed.services[0]!).resourceType).toBe('function');
+  });
+});
+
+describe('hasOpenPort', () => {
+  const open = (overrides: Partial<ServiceFactInput>) =>
+    hasOpenPort(facts({ services: [service({ port: undefined, ...overrides })] }).services[0]!);
+
+  it.each<[string, Partial<ServiceFactInput>, boolean]>([
+    ['a port the scan read', { port: 4000 }, false],
+    ['a server whose start command says nothing about its port', {}, true],
+    ['a Next.js app, which Stacktape does not run as a container', { framework: 'nextjs' }, false],
+    ['a worker', { exposesHttp: false }, false],
+    ['code that reads PORT', { listenerNotes: [{ kind: 'port-variable', path: 'src/config.js' }] }, false],
+    ['a start command that passes $PORT', { startCommand: 'uvicorn main:app --port $PORT' }, false],
+    ['gunicorn, which binds PORT by itself', { startCommand: 'gunicorn app:app' }, false],
+    [
+      'gunicorn bound to an address it reads elsewhere',
+      { startCommand: 'gunicorn --bind unix:app.sock app:app' },
+      true
+    ],
+    ['a Bun server', { javascriptRuntime: 'bun', startCommand: undefined, containerEntrypoint: 'src/index.ts' }, false],
+    [
+      'a Flask app the config starts with gunicorn on $PORT',
+      { language: 'python', framework: 'flask', startCommand: undefined, containerEntrypoint: 'app.py:app' },
+      false
+    ],
+    ['a PHP app behind the buildpack web server', { language: 'php', startCommand: undefined }, false],
+    ['a Dockerfile with no EXPOSE', { language: 'php', startCommand: undefined, dockerfile: 'Dockerfile' }, true],
+    [
+      'a Dockerfile whose code reads PORT',
+      { dockerfile: 'Dockerfile', listenerNotes: [{ kind: 'port-variable', path: 'main.go' }] },
+      false
+    ],
+    [
+      'a listener that computes its port',
+      {
+        listenerNotes: [
+          { kind: 'unread-port', path: 'src/server.js' },
+          { kind: 'port-variable', path: 'src/server.js' }
+        ]
+      },
+      true
+    ]
+  ])('for %s', (_name, overrides, expected) => {
+    expect(open(overrides)).toBe(expected);
   });
 });
 

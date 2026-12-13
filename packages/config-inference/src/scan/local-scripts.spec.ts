@@ -53,7 +53,7 @@ describe('local scripts', () => {
       files: Object.keys(files),
       dependencies: [database],
       packageManager: 'pnpm',
-      read: (path) => readSourceFile(root, path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER })
+      read: (path) => readSourceFile(root, path)
     });
 
     expect(

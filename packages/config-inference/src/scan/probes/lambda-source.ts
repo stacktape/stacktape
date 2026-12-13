@@ -849,7 +849,7 @@ const javaHandler = async (
     JAVA_BUILD_FILES.has(inDirectory(file, directory) ?? '')
   );
   if (module === undefined) return 'no-build-file';
-  const build = await readText(context, module.manifest, { fullFile: true });
+  const build = await readText(context, module.manifest);
   return {
     family: compiledEventFamily(match[2]),
     functionHandler: `${match[1]}::handleRequest`,
@@ -876,7 +876,7 @@ const dotnetHandler = async (
     (inDirectory(file, directory) ?? '').endsWith('.csproj')
   );
   if (module === undefined) return 'no-build-file';
-  const project = await readText(context, module.manifest, { fullFile: true });
+  const project = await readText(context, module.manifest);
   const assembly =
     /<AssemblyName>\s*([\w.]+)\s*<\/AssemblyName>/.exec(project ?? '')?.[1] ??
     posix.basename(module.manifest).replace(/\.csproj$/, '');
@@ -1015,7 +1015,7 @@ export const lambdaSourceProbe: Probe = {
     );
     for (const path of conventional) {
       // oxlint-disable-next-line no-await-in-loop -- each candidate is small and reads are policy controlled.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw !== undefined) notePublisher(path, raw);
       if (raw === undefined) continue;
       // Exports are read from code alone: a commented-out handler, or one quoted in a tutorial string, is not one.
@@ -1070,7 +1070,7 @@ export const lambdaSourceProbe: Probe = {
     const elsewhere = application.filter((path) => bounded.has(path));
     for (const path of elsewhere) {
       // oxlint-disable-next-line no-await-in-loop -- bounded, policy-controlled reads in a stable order.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw === undefined) continue;
       notePublisher(path, raw);
       const code = maskFile(path, raw, 'blank');
@@ -1120,7 +1120,7 @@ export const lambdaSourceProbe: Probe = {
       .slice(0, MAX_TYPED_CANDIDATES);
     for (const path of compiledCandidates) {
       // oxlint-disable-next-line no-await-in-loop -- bounded, policy-controlled reads in a stable order.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw === undefined) continue;
       if (path.endsWith('.java') || path.endsWith('.cs')) {
         // oxlint-disable-next-line no-await-in-loop -- the build file read belongs to this candidate.
