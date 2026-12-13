@@ -214,6 +214,11 @@
   a code {
     color: inherit;
   }
+  /* Code a component sets itself (the API and CLI references mark it with `font-mono`) is mono text, not a well. */
+  code.font-mono {
+    padding: 0;
+    background: none;
+  }
 
   img {
     max-width: 100%;
@@ -916,7 +921,10 @@
 }
 .docs-header__inner {
   display: grid;
-  grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) var(--docs-toc);
+  /* The page's columns, less the header's own gutter on each side. */
+  grid-template-columns:
+    calc(var(--docs-sidebar) - var(--docs-gutter)) minmax(0, 1fr)
+    calc(var(--docs-toc) - var(--docs-gutter));
   align-items: center;
   width: 100%;
   max-width: var(--docs-frame);
@@ -988,7 +996,7 @@
 }
 @media (max-width: 1200px) {
   .docs-header__inner {
-    grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) auto;
+    grid-template-columns: calc(var(--docs-sidebar) - var(--docs-gutter)) minmax(0, 1fr) auto;
   }
   .docs-header__links a:first-child {
     display: none;
@@ -1014,24 +1022,35 @@
   }
 }
 
+/* Fixed tracks, not a flex row: the browser paints a long page before it has parsed the table of contents at its end,
+ * and the reading column must already be where it stays. */
 .page-wrapper {
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) var(--docs-toc);
   width: 100%;
   max-width: var(--docs-frame);
   margin: var(--docs-header) auto 0;
 }
 #main-content {
-  flex: 1;
+  grid-column: 2;
   min-width: 0;
   padding: 2.75rem var(--docs-main-padding) 0;
+}
+@media (max-width: 1200px) {
+  .page-wrapper {
+    grid-template-columns: var(--docs-sidebar) minmax(0, 1fr);
+  }
 }
 #main-content > * {
   max-width: var(--docs-column);
   margin-inline: auto;
 }
 @media (max-width: 795px) {
+  .page-wrapper {
+    grid-template-columns: minmax(0, 1fr);
+  }
   #main-content {
+    grid-column: 1;
     padding: 1.75rem var(--docs-gutter) 0;
   }
 }
@@ -1063,9 +1082,10 @@ html[data-mobile-nav-open] #main-content {
 .docs-sidebar {
   position: sticky;
   top: var(--docs-header);
+  grid-column: 1;
+  align-self: start;
   display: flex;
   flex-direction: column;
-  flex: none;
   width: var(--docs-sidebar);
   height: calc(100vh - var(--docs-header));
   overflow-x: hidden;
@@ -1081,12 +1101,26 @@ html[data-mobile-nav-open] #main-content {
 .docs-sidebar__scroller:hover {
   scrollbar-color: rgb(255 255 255 / 14%) transparent;
 }
+/* On a phone the sidebar lives only in the menu drawer (MobileHamburgerNavigation). */
+.docs-sidebar--drawer {
+  display: none;
+}
 @media (max-width: 795px) {
   .docs-sidebar {
+    display: none;
+  }
+  .docs-sidebar.docs-sidebar--drawer {
     position: relative;
     top: auto;
+    display: block;
     width: 100%;
     height: auto;
+  }
+  .DocSearch-Button-Keys {
+    display: none;
+  }
+  .DocSearch-Button-Placeholder {
+    display: block;
   }
   .docs-sidebar__scroller {
     padding: 0.5rem 0 1.5rem calc(var(--docs-gutter) - 1.125rem);
@@ -1257,7 +1291,9 @@ html[data-mobile-nav-open] #main-content {
 .docs-toc {
   position: sticky;
   top: var(--docs-header);
-  flex: none;
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
   width: var(--docs-toc);
   height: calc(100vh - var(--docs-header));
   padding: 2.875rem var(--docs-gutter) 2rem 0.5rem;

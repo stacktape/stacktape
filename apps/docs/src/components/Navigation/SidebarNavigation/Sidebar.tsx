@@ -99,10 +99,7 @@ export function SidebarNavigation({
   version?: DocsVersion;
 }) {
   return (
-    <nav
-      aria-label="Documentation"
-      className={clsx('docs-sidebar', showOnSm ? 'max-[795px]:block' : 'max-[795px]:hidden')}
-    >
+    <nav aria-label="Documentation" className={clsx('docs-sidebar', showOnSm && 'docs-sidebar--drawer')}>
       {/* `auto` reserves no space when content fits; `scroll` always reserved a track even when
           there was nothing to scroll, and the legacy `overlay`-on-hover swap caused the scrollbar
           to disappear when you tried to grab it. `data-stp-sidebar-scroller` is the hook the

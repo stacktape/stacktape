@@ -22,7 +22,9 @@ export function Header() {
           <span className="tape tape--label tape--gray">Docs</span>
         </a>
         <div className="docs-header__search">
-          <DocSearch placeholder="Search the docs" />
+          <div>
+            <DocSearch />
+          </div>
         </div>
         <div className="docs-header__actions">
           <nav className="docs-header__links" aria-label="Stacktape">

@@ -162,8 +162,9 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
   const hasActive = activeIdx >= 0 && cumLen[activeIdx] !== undefined;
   const activeLen = hasActive ? cumLen[activeIdx] : 0;
 
+  // An empty column keeps the reading column where it is on every other page.
   if (tableOfContents.length === 0) {
-    return null;
+    return <div className="docs-toc" aria-hidden />;
   }
 
   return (

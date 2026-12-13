@@ -73,16 +73,17 @@ const matchesQuery = (p: Project, query: string) => {
 
 const chipClassName = (active: boolean) =>
   clsx(
-    'inline-flex items-center gap-[6px] py-[5px] px-[12px] rounded-[999px] text-[0.82rem] font-medium cursor-pointer whitespace-nowrap border-none [transition:all_200ms_ease]',
+    'inline-flex items-center gap-[6px] py-[5px] px-[12px] text-[0.82rem] font-medium cursor-pointer whitespace-nowrap [transition:color_120ms_ease]',
+    // The chosen category is a piece of grey label tape, as the brand's selected tab is.
     active
-      ? 'text-fc-primary [background:linear-gradient(135deg,rgb(12,95,95),rgb(27,109,103))] [box-shadow:0_4px_12px_rgba(0,0,0,0.4),0_0_0_1px_rgba(81,231,236,0.45),inset_0_1px_0_rgba(43,232,239,0.35)]'
-      : 'text-fc-lighter bg-element [box-shadow:0_2px_8px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.12)] hover:text-fc-primary'
+      ? 'text-[var(--brand-text)] [background:var(--brand-control)] [box-shadow:var(--brand-edge)] [--brand-tooth:3px] [clip-path:var(--brand-tape-clip)]'
+      : 'text-fc-lighter [box-shadow:inset_0_0_0_1px_var(--docs-line)] hover:text-[var(--brand-text)]'
   );
 
 function StarterCard({ project }: { project: Project }) {
   const [iconOk, setIconOk] = useState(true);
   return (
-    <div className="stp-box flex flex-col h-full py-[16px] px-[18px] [transition:transform_200ms_ease,box-shadow_200ms_ease] hover:[transform:translateY(-3px)] hover:[box-shadow:0_8px_20px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.12),inset_0_1px_0_rgba(255,255,255,0.22)]">
+    <div className="stp-box flex flex-col h-full py-[16px] px-[18px]">
       <div className="flex items-center gap-[11px] mb-[8px]">
         {iconOk ? (
           <Image
@@ -96,11 +97,11 @@ function StarterCard({ project }: { project: Project }) {
             onError={() => setIconOk(false)}
           />
         ) : (
-          <span className="w-[26px] h-[26px] shrink-0 flex items-center justify-center rounded-[6px] text-brand [background:rgba(0,0,0,0.25)] [box-shadow:inset_0_0_0_1px_rgba(255,255,255,0.08)]">
+          <span className="w-[26px] h-[26px] shrink-0 flex items-center justify-center text-brand [background:var(--docs-well)]">
             <LuPackage size={15} />
           </span>
         )}
-        <h3 className="text-[1.02rem] leading-[1.25] m-0">{project.name}</h3>
+        <h3 className="text-[1rem] font-semibold tracking-[-0.015em] leading-[1.25] m-0">{project.name}</h3>
       </div>
 
       <p className="text-fc-lighter text-[0.88rem] leading-[1.5] mt-0 mr-0 mb-[12px] ml-0 [display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden">
@@ -111,7 +112,7 @@ function StarterCard({ project }: { project: Project }) {
         {project.tags.slice(0, 5).map((tag) => (
           <span
             key={tag}
-            className="text-[0.72rem] font-medium text-fc-light py-[2px] px-[8px] rounded-[6px] [background:rgba(0,0,0,0.22)] [box-shadow:inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+            className="text-[0.72rem] font-medium text-fc-light py-[2px] px-[8px] [background:var(--docs-well)]"
           >
             {tag}
           </span>
@@ -119,9 +120,7 @@ function StarterCard({ project }: { project: Project }) {
       </div>
 
       <div className="flex gap-[10px] mt-auto items-center justify-end">
-        <code className="mr-auto text-[0.8rem] break-all">
-          npx stacktape init --starter-id {project.starterProjectId}
-        </code>
+        <code className="mr-auto text-[0.8rem]">npx stacktape init --starter-id {project.starterProjectId}</code>
         <Button
           icon={<BiLogoGithub size={18} />}
           iconPosition="end"
@@ -153,7 +152,7 @@ export function StarterProjectGallery() {
   return (
     <div className="mt-[24px]">
       <div className="flex flex-col gap-[14px] mb-[22px]">
-        <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px] rounded-[10px] max-w-[460px]">
+        <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px] max-w-[460px]">
           <LuSearch size={18} color={colors.quiet} className="shrink-0" />
           <input
             value={query}

@@ -18,9 +18,9 @@ export function MobileHamburgerNavigation({
   const isOpen = useStore($mobileNavOpen);
 
   return (
-    <div className={clsx('hidden basis-full flex-col', isOpen ? 'max-[795px]:!flex' : 'max-[795px]:!hidden')}>
+    <div className={clsx('col-span-full hidden flex-col', isOpen ? 'max-[795px]:!flex' : 'max-[795px]:!hidden')}>
       <div className="px-[var(--docs-gutter)] pt-[1.25rem] pb-[0.75rem]">
-        <DocSearch placeholder="Search the docs" />
+        <DocSearch />
       </div>
       <SidebarNavigation allDocPages={allDocPages} pathname={pathname} version={version} showOnSm />
     </div>
