@@ -1,5 +1,20 @@
-import { describe, expect, it } from 'bun:test';
-import { deletionProtectedResources, secretCommand, stackCommand } from './deploy-commands';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { cli, deletionProtectedResources, secretCommand, setCliCommand, stackCommand } from './deploy-commands';
+
+beforeEach(() => setCliCommand('stacktape'));
+
+describe('commands typed the way init was started', () => {
+  afterEach(() => setCliCommand('stacktape'));
+
+  it('prints every command with the program that started init', () => {
+    setCliCommand('npx stacktape');
+    expect(cli('init')).toBe('npx stacktape init');
+    expect(secretCommand('API_KEY', 'eu-west-1')).toBe('npx stacktape secret set API_KEY --region eu-west-1');
+    expect(
+      stackCommand('delete', { configPath: 'stacktape.yml', projectName: 'api', stage: 'dev', region: 'eu-west-1' })
+    ).toBe('npx stacktape delete --config stacktape.yml --project api --stage dev --region eu-west-1');
+  });
+});
 
 describe('stackCommand', () => {
   it('makes every stack target explicit for deploy and delete', () => {

@@ -1,0 +1,227 @@
+---
+import Card from '../rail/Card.astro';
+import { INCIDENT } from './data';
+
+/*
+ * The incident's message in Slack, cut down: three signals held together by one bar, the release that was live, and
+ * the rollback, which asks before it starts. The bar and the status are the page's red; the button that confirms the
+ * rollback is the picture's teal.
+ *
+ * While the card plays, the signals arrive one after the other and join into the one message, then the release and
+ * the rollback's question follow.
+ */
+const { release, rollback, signals } = INCIDENT;
+const summary = `Message from ${INCIDENT.sender} in Slack channel ${INCIDENT.channel}: open incident on ${INCIDENT.stack}. Signals: ${signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}. ${rollback.asks} ${rollback.version}? ${rollback.by}. Buttons: ${rollback.confirm}, ${rollback.cancel}.`;
+---
+
+<Card point="p3" title={INCIDENT.title} line={INCIDENT.line} motion={2800}>
+  <div class="ic rail-sheet" role="img" aria-label={summary}>
+    <div class="ic__message">
+      <img class="ic__avatar" src="/brand/logo-icon.svg" alt="" width="32" height="32" loading="lazy" />
+      <p class="ic__from">
+        <b>{INCIDENT.sender}</b>
+        <i>APP</i>
+        <span>{INCIDENT.sent}</span>
+        <span class="ic__channel">#{INCIDENT.channel}</span>
+      </p>
+      <p class="ic__heading"><b>{INCIDENT.status}</b>{INCIDENT.stack}</p>
+      <ul class="ic__signals">
+        {
+          signals.map((signal, at) => (
+            <li style={`--ic-at: ${at}`}>
+              <b>{signal.name}</b>
+              <span>{signal.evidence}</span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="ic__release">
+        {release.label}
+        <b>{release.version}</b>
+        <span class="rail-mono">{release.commit}</span>
+      </p>
+      <p class="ic__ask">
+        <span>{rollback.asks} <b>{rollback.version}</b>?</span>
+        <small>{rollback.by}</small>
+      </p>
+      <p class="ic__buttons">
+        <span class="ic__confirm">{rollback.confirm}</span>
+        <span>{rollback.cancel}</span>
+      </p>
+    </div>
+  </div>
+</Card>
+
+<style>
+  .ic i {
+    font-style: normal;
+  }
+
+  /* A Slack message: the sender's picture beside the sender, then everything else across the sheet. */
+  .ic__message {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    column-gap: 0.625rem;
+    padding: 0.8125rem 0.875rem 0.875rem;
+  }
+
+  .ic__message > :not(.ic__avatar, .ic__from, .ic__heading) {
+    grid-column: 1 / -1;
+  }
+
+  .ic__avatar {
+    grid-row: 1 / span 2;
+    inline-size: 2rem;
+    block-size: 2rem;
+    /* The icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+    scale: 1.2;
+  }
+
+  .ic__from {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    color: var(--home-faint);
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  .ic__from b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .ic__from i {
+    padding: 0.08em 0.3em;
+    background: rgb(255 255 255 / 9%);
+    color: var(--home-quiet);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    translate: 0 -0.08em;
+  }
+
+  /* The channel the message is in. */
+  .ic__channel {
+    margin-inline-start: auto;
+    color: var(--home-quiet);
+  }
+
+  .ic__heading {
+    color: var(--home-soft);
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .ic__heading b {
+    margin-inline-end: 0.4375rem;
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  /* Three signals, one incident: a bar down their side holds them together. */
+  .ic__signals {
+    margin-block-start: 0.625rem;
+    padding-inline-start: 0.6875rem;
+    border-inline-start: 2px solid var(--home-bad);
+  }
+
+  .ic__signals li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--home-quiet);
+    line-height: 1.3125rem;
+    white-space: nowrap;
+  }
+
+  .ic__signals b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .ic__release {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    margin-block-start: 0.5rem;
+    color: var(--home-quiet);
+  }
+
+  .ic__release b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  /* The rollback asks first, inside the message. */
+  .ic__ask {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-block-start: 0.625rem;
+    padding-block-start: 0.5625rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--brand-text);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ic__ask small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  /* Slack's buttons, not tape. */
+  .ic__buttons {
+    display: flex;
+    gap: 0.4375rem;
+    margin-block-start: 0.5rem;
+  }
+
+  .ic__buttons span {
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--rail-border-lit);
+    color: var(--home-soft);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .ic__buttons .ic__confirm {
+    border-color: var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+    color: var(--brand-text);
+  }
+
+  /* A phone: the channel and who asked for the rollback go. */
+  @container rail-stage (max-width: 19.5rem) {
+    .ic__ask small,
+    .ic__channel {
+      display: none;
+    }
+  }
+
+  /* The signals arrive one after the other, then the release and the rollback's question. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .ic__signals li {
+      animation: ic-arrive 0.35s calc(var(--ic-at) * 0.45s + 0.25s) both;
+    }
+
+    :global(.rail-card[data-play]) .ic__release {
+      animation: ic-arrive 0.35s 1.6s both;
+    }
+
+    :global(.rail-card[data-play]) :is(.ic__ask, .ic__buttons) {
+      animation: ic-arrive 0.35s 2.05s both;
+    }
+  }
+
+  @keyframes ic-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.375rem;
+    }
+  }
+</style>

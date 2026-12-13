@@ -25,7 +25,7 @@ A Stacktape SvelteKitWeb resource is not the best fit when the app does not need
 
 ## Basic example
 
-A minimal Stacktape SvelteKitWeb config points Stacktape at the directory containing `svelte.config.js`. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
+A minimal Stacktape SvelteKitWeb config points Stacktape at the SvelteKit app's directory, the one with its `package.json` and Vite config. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
 
 
 Example (TypeScript):
@@ -48,7 +48,19 @@ The `frontend` resource builds the SvelteKit app from `./apps/web`, uses S3 for 
 
 Stacktape's Lambda packaging requires `@sveltejs/adapter-node`. The `@sveltejs/adapter-auto` used by the standard
 scaffold does not emit the `build/handler.js` server output Stacktape deploys. Install the Node adapter and select it in
-the SvelteKit app:
+the SvelteKit app. SvelteKit 3 takes its options in the Vite config:
+
+```js title="vite.config.js"
+import adapter from "@sveltejs/adapter-node";
+import { sveltekit } from "@sveltejs/kit/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [sveltekit({ adapter: adapter() })],
+});
+```
+
+SvelteKit 2 reads them from `svelte.config.js`:
 
 ```js title="svelte.config.js"
 import adapter from "@sveltejs/adapter-node";
@@ -65,7 +77,7 @@ server output is missing.
 
 ## Project directory
 
-The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain `svelte.config.js`; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
+The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain the app's `package.json` and Vite config; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
 
 Keep `appDirectory` boring. Most teams should set it once and leave it alone. If your repository has multiple frontend apps, define one frontend resource per app so each Stacktape resource has a clear build directory, custom domain set, and runtime configuration.
 
@@ -211,7 +223,7 @@ Use SvelteKitWeb when you want Stacktape to deploy the SvelteKit SSR app through
 
 ### How do I configure SvelteKitWeb in a monorepo?
 
-Set `appDirectory` to the directory containing the SvelteKit app's `svelte.config.js`, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
+Set `appDirectory` to the SvelteKit app's directory, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
 
 ## Referenceable parameters
 
@@ -223,6 +235,22 @@ These values can be referenced with `$ResourceParam("<<resource-name>>", "<<para
 | --- | --- | --- |
 | `url` | Website URL | `$ResourceParam("<<resource-name>>", "url")` |
 
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_app/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 

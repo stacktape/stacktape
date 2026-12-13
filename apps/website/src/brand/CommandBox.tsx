@@ -3,6 +3,7 @@ import { detectInstallPlatform } from '@stacktape/ui-react/install-platform';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { MorphIcon } from 'morphicons/react';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { trackCopiedCode } from '../analytics';
 import './command-box.css';
 import './controls.css';
 import { COPY_ICON, copyCommand } from './copy-command';
@@ -120,6 +121,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
       message,
       duration
     } = await copyCommand(command, fieldRef.current?.querySelector('[data-cmd]'));
+    if (next === 'copied') trackCopiedCode({ code: command, element: fieldRef.current });
     setState(next);
     setStatus(message);
     window.clearTimeout(timer.current);
@@ -147,7 +149,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
         className="brand-tabs brand-command__tabs"
         onValueChange={switchTo}
         size="small"
-        // The operating systems form an unnamed group after a divider: their installers need no Node.js.
+        // The operating systems form an unnamed group after a divider: their installers need no Node.js or uv.
         tabs={COMMANDS.map((tab) => ({
           value: tab.id,
           label: tab.label,
@@ -166,7 +168,7 @@ export function CommandBox({ label = 'Install', hint = false, id, preselect = tr
       >
         <CommandWords command={command} powershell={entry.id === 'windows'} />
         <Button
-          aria-label={`Copy: ${command}`}
+          aria-label={`Copy ${command}`}
           className="brand-button brand-command__copy"
           icon={
             <span className="brand-command__icon" data-copy-state={state}>

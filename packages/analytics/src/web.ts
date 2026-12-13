@@ -7,7 +7,12 @@ type CapturedWebEvent = {
   properties?: Record<string, unknown>;
 };
 
-export const getCookielessPostHogConfig = ({
+/**
+ * posthog-js settings for the website and the docs. They keep the visitor's anonymous ID the way the Console does: in
+ * PostHog's cookie on the parent domain. The Console therefore reads the same ID, and a sign-up there joins the
+ * visitor's earlier page views on the sites. Anonymous visitors get no person profile.
+ */
+export const getPublicSitePostHogConfig = ({
   apiHost,
   app,
   capturePageview,
@@ -21,9 +26,9 @@ export const getCookielessPostHogConfig = ({
   api_host: apiHost,
   ui_host: POSTHOG_UI_HOST,
   defaults: '2026-05-30' as const,
-  person_profiles: 'never' as const,
-  cookieless_mode: 'always' as const,
-  persistence: 'memory' as const,
+  person_profiles: 'identified_only' as const,
+  cross_subdomain_cookie: true,
+  persistence: 'localStorage+cookie' as const,
   autocapture: false,
   capture_pageview: capturePageview,
   capture_pageleave: true,

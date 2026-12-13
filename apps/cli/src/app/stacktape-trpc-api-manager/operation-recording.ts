@@ -123,8 +123,11 @@ export const recordWorkflowVersions = async (workflowVersions: WorkflowVersions)
 export const recordSecurityReport = async ({
   findings,
   exposure,
+  resourceSizes,
   inventory
-}: Pick<SecurityPostureAssessment, 'findings' | 'exposure'> & { inventory?: SecurityInventoryPointer }) => {
+}: Pick<SecurityPostureAssessment, 'findings' | 'exposure' | 'resourceSizes'> & {
+  inventory?: SecurityInventoryPointer;
+}) => {
   return stacktapeTrpcApiManager.apiClient.recordSecurityReport({
     invocationId: globalStateManager.invocationId,
     catalogVersion: SECURITY_RULE_CATALOG_VERSION,
@@ -133,6 +136,7 @@ export const recordSecurityReport = async ({
     // The Console stores the severity this stage reports; the production one is for the CLI's own output.
     findings: findings.map(({ productionSeverity: _productionSeverity, ...finding }) => finding),
     exposure,
+    resourceSizes,
     ...(inventory ? { inventory } : {})
   });
 };

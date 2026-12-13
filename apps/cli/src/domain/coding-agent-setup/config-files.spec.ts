@@ -180,7 +180,7 @@ describe('Codex config.toml', () => {
 
     await expect(
       upsertCodexServer({ path, name: 'stacktape', command: 'stacktape', args: ['mcp'], env: {} })
-    ).rejects.toThrow('does not edit automatically');
+    ).rejects.toThrow('automatically because of its format');
     expect(await readFile(path, 'utf-8')).toBe(original);
   });
 

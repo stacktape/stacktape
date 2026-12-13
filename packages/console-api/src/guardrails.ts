@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isProductionStageName, type StageType } from './stages.js';
 
 const nonEmptyString = z.string().trim().min(1).max(200);
 const nonEmptyStringList = z.array(nonEmptyString).min(1).max(100);
@@ -17,6 +18,14 @@ export const GUARDRAIL_COMMANDS = [
   'cf:rollback'
 ] as const;
 
+/**
+ * The stages a guardrail stops deploys of. Absent means every stage, which is also what a CLI that does not know the
+ * scope enforces.
+ */
+export const GUARDRAIL_SCOPES = ['EVERY_STAGE', 'PRODUCTION_STAGES'] as const;
+export type GuardrailScope = (typeof GUARDRAIL_SCOPES)[number];
+const scoped = { scope: z.enum(GUARDRAIL_SCOPES).optional() };
+
 const booleanGuardrailPropertiesSchema = z.object({ enabled: z.boolean().optional() }).strict();
 
 /**
@@ -30,29 +39,35 @@ export const guardrailDefinitionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('region-restriction'),
+    ...scoped,
     properties: z.object({ allowedRegions: nonEmptyStringList.optional() }).strict()
   }),
   z.object({
     type: z.literal('command-restriction'),
+    ...scoped,
     properties: z.object({ blockedCommands: nonEmptyStringList.optional() }).strict()
   }),
   z.object({
     type: z.literal('resource-type-restriction'),
+    ...scoped,
     properties: z.object({ blockedResourceTypes: nonEmptyStringList.optional() }).strict()
   }),
-  z.object({ type: z.literal('require-vpc-databases'), properties: booleanGuardrailPropertiesSchema }),
-  z.object({ type: z.literal('require-deletion-protection'), properties: booleanGuardrailPropertiesSchema }),
-  z.object({ type: z.literal('require-dead-letter-queue'), properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-vpc-databases'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-deletion-protection'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-dead-letter-queue'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
   z.object({
     type: z.literal('function-memory-limit'),
+    ...scoped,
     properties: z.object({ maxMemoryMB: z.number().int().min(128).max(10_240).optional() }).strict()
   }),
   z.object({
     type: z.literal('function-timeout-limit'),
+    ...scoped,
     properties: z.object({ maxTimeoutSeconds: z.number().int().min(1).max(900).optional() }).strict()
   }),
   z.object({
     type: z.literal('container-resource-limit'),
+    ...scoped,
     properties: z
       .object({
         maxCpu: z.number().positive().max(192).optional(),
@@ -62,10 +77,12 @@ export const guardrailDefinitionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('database-engine-restriction'),
+    ...scoped,
     properties: z.object({ allowedEngines: nonEmptyStringList.optional() }).strict()
   }),
   z.object({
     type: z.literal('database-instance-restriction'),
+    ...scoped,
     properties: z
       .object({
         allowedInstanceSizes: nonEmptyStringList.optional(),
@@ -74,25 +91,56 @@ export const guardrailDefinitionSchema = z.discriminatedUnion('type', [
       })
       .strict()
   }),
-  z.object({ type: z.literal('require-waf'), properties: booleanGuardrailPropertiesSchema }),
-  z.object({ type: z.literal('require-custom-domain'), properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-waf'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-custom-domain'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
   z.object({
     type: z.literal('resource-count-limit'),
+    ...scoped,
     properties: z.object({ maxResources: z.number().int().positive().max(10_000).optional() }).strict()
   }),
   z.object({
     type: z.literal('require-stack-termination-protection'),
+    ...scoped,
     properties: booleanGuardrailPropertiesSchema
   }),
-  z.object({ type: z.literal('require-data-backups'), properties: booleanGuardrailPropertiesSchema }),
+  z.object({ type: z.literal('require-data-backups'), ...scoped, properties: booleanGuardrailPropertiesSchema }),
   z.object({
     type: z.literal('require-multiple-container-instances'),
+    ...scoped,
     properties: booleanGuardrailPropertiesSchema
   })
 ]);
 
 export type GuardrailDefinition = z.infer<typeof guardrailDefinitionSchema>;
 export type GuardrailType = GuardrailDefinition['type'];
+
+/** Stage restriction names its stages itself, so it has no scope. */
+export const guardrailScope = (guardrail: GuardrailDefinition): GuardrailScope =>
+  ('scope' in guardrail && guardrail.scope) || 'EVERY_STAGE';
+
+/**
+ * Whether a guardrail that stops only production stages stops this one. The Console and the CLI both decide with this.
+ *
+ * A config that says `production` decides it, whether that is the config at hand or the one the stage last deployed:
+ * a rollback or a delete without a config, or a deploy of a config that stopped saying so, is still held to it. Then
+ * the type chosen in the Console decides, then the stage's name. A config that says `non-production` does not lift a
+ * guardrail: guardrails bind the people who write that config.
+ */
+export const isProductionForGuardrails = ({
+  stageName,
+  configStageType,
+  deployedStageType,
+  consoleStageType
+}: {
+  stageName: string;
+  configStageType?: StageType | null;
+  /** What the config of the stage's last successful deploy said, as the Console recorded it. */
+  deployedStageType?: StageType | null;
+  consoleStageType?: StageType | null;
+}): boolean =>
+  configStageType === 'production' ||
+  deployedStageType === 'production' ||
+  (consoleStageType ? consoleStageType === 'production' : isProductionStageName(stageName));
 
 /**
  * The name of each guardrail as people see it: on the Console's Guardrails page, on security findings, and in the CLI

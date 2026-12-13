@@ -9,6 +9,35 @@ export const POSTHOG_PRODUCTION_PROJECT_TOKEN = 'phc_FZgbDY1hF9qM8u2qg2Y9Q0j65qn
 export const getPostHogIngestionHost = (environment: string) =>
   environment === 'production' ? POSTHOG_API_HOST : POSTHOG_DIRECT_API_HOST;
 
+/**
+ * Where a public site (the website or the docs) reports to, or `null` when it must not report: only production builds
+ * on the site's own host do, and any other build only to a project token given to it explicitly.
+ */
+export const getPublicSitePostHog = ({
+  hostname,
+  productionHosts,
+  isProductionBuild,
+  explicitToken,
+  explicitHost,
+  explicitEnvironment
+}: {
+  hostname: string;
+  productionHosts: string[];
+  isProductionBuild: boolean;
+  explicitToken?: string | undefined;
+  explicitHost?: string | undefined;
+  explicitEnvironment?: string | undefined;
+}) => {
+  const isProductionHost = productionHosts.includes(hostname);
+  if (!explicitToken && !(isProductionBuild && isProductionHost)) return null;
+  const environment = explicitEnvironment || (isProductionHost ? 'production' : 'preview');
+  return {
+    token: explicitToken || POSTHOG_PRODUCTION_PROJECT_TOKEN,
+    apiHost: explicitHost || getPostHogIngestionHost(environment),
+    environment
+  };
+};
+
 export const getPostHogEnvironment = ({
   explicitEnvironment,
   version,

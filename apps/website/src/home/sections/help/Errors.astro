@@ -1,0 +1,153 @@
+---
+import Card from '../rail/Card.astro';
+import { ERRORS } from './help';
+
+/*
+ * A terminal with a deploy that fails on a typo in the config, printed the way the CLI prints it: the kind of error,
+ * the file and the resource, the line with what is wrong, the hint with the right word, and the two lines of the file
+ * around it. The output runs off the stage.
+ *
+ * The error's label is the page's red; the hint is the picture's one teal thing. While the card plays, the command
+ * is typed and the error prints line by line, the hint last.
+ */
+const { problem, hint, frame } = ERRORS;
+const summary = `${ERRORS.command}: ${ERRORS.label}. Config at ${ERRORS.file} is invalid. Resource ${ERRORS.resource}, line ${ERRORS.lineNumber}: ${problem.says} ${problem.what}. ${hint.says} ${hint.what}?`;
+---
+
+<Card point="a3" title={ERRORS.title} line={ERRORS.line} motion={2800} fade="bottom">
+  <div class="er rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar"><span class="er__dots"><i></i><i></i><i></i></span></p>
+    <div class="er__out rail-mono">
+      <p class="er__command"><i>$</i><span style={`--er-chars: ${ERRORS.command.length}`}>{ERRORS.command}</span></p>
+      <p class="er__label" style="--er-at: 0">[x] {ERRORS.label}</p>
+      <p style="--er-at: 1">Config at <b>{ERRORS.file}</b> is invalid.</p>
+      <p style="--er-at: 2">
+        Resource <b>{ERRORS.resource}</b>, line {ERRORS.lineNumber}:<br />
+        {problem.says} <b>{problem.what}</b>
+      </p>
+      <p class="er__hint" style="--er-at: 4">{hint.says} <b>{hint.what}</b>?</p>
+      <p class="er__frame" style="--er-at: 3">
+        {
+          frame.map(({ number, code, wrong }) => (
+            <span class:list={[wrong && 'er__wrong']}>
+              <i>{wrong ? '>' : ''}</i>
+              {number} | {code}
+            </span>
+          ))
+        }
+      </p>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.er) {
+    --rail-fade: 2rem;
+  }
+
+  .er {
+    background: var(--home-well);
+  }
+
+  .er__dots {
+    display: flex;
+    gap: 0.375rem;
+  }
+
+  .er__dots i {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: rgb(255 255 255 / 14%);
+  }
+
+  .er__out {
+    display: grid;
+    gap: 0.4375rem;
+    padding: 0.875rem 1rem 1.25rem;
+    color: var(--home-quiet);
+    line-height: 1.5;
+  }
+
+  .er i {
+    font-style: normal;
+  }
+
+  .er b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  .er__command {
+    display: flex;
+    gap: 0.5625rem;
+    color: var(--brand-text);
+  }
+
+  .er__command i {
+    color: var(--home-faint);
+  }
+
+  .er__label {
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  /* The hint: the right word for the wrong one. */
+  .er__hint {
+    padding: 0.25rem 0.625rem;
+    background: var(--rail-teal-ground);
+    box-shadow: inset 2px 0 var(--brand-teal);
+    color: var(--brand-text);
+  }
+
+  .er__hint b {
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  /* The lines of the config around the error, the wrong one marked. */
+  .er__frame {
+    display: grid;
+    white-space: pre;
+  }
+
+  .er__frame i {
+    display: inline-block;
+    inline-size: 1rem;
+  }
+
+  .er__frame .er__wrong {
+    color: var(--brand-text);
+  }
+
+  /* The command is typed and the error prints line by line, the hint last. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .er__command span {
+      animation: er-type 0.5s 0.15s steps(var(--er-chars)) both;
+    }
+
+    :global(.rail-card[data-play]) .er__out > [style] {
+      animation: er-print 0.2s calc(var(--er-at) * 0.22s + 0.9s) both;
+    }
+
+    :global(.rail-card[data-play]) .er__out > .er__hint {
+      animation: er-print 0.35s 2s both;
+    }
+  }
+
+  @keyframes er-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes er-print {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

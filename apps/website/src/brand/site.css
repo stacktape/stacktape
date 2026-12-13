@@ -1,12 +1,22 @@
 @import './controls.css';
 
+/* The room between the window's edge and the page's frame, on every page. */
+:root {
+  --site-gutter: var(--brand-space-5);
+}
+
 .site-frame {
-  width: min(var(--site-width, 76rem), calc(100% - 2 * var(--site-gutter, var(--brand-space-5))));
+  width: min(var(--site-width, 76rem), calc(100% - 2 * var(--site-gutter)));
   margin-inline: auto;
 }
 
+/* The header and the footer are as wide as the home page's frame on every page, so the logo never moves. */
+.site-frame--bar {
+  --site-width: 88rem;
+}
+
 @media (max-width: 40rem) {
-  .site-frame {
-    --site-gutter: var(--brand-space-4);
+  :root {
+    --site-gutter: 1.25rem;
   }
 }

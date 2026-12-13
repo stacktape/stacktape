@@ -1,0 +1,249 @@
+---
+import Card from '../rail/Card.astro';
+import { TOOLS } from './agents';
+
+/*
+ * The section's lead: the Stacktape server as a coding agent lists it, with its six tools by name and what each is
+ * for. Beside the list, one call and all of what it returns: four fields of typed JSON. The tool that was called is
+ * the picture's one teal thing.
+ *
+ * While the card plays, the agent lists the tools one by one, calls one, and the result is printed line by line.
+ *
+ * As a standard card (a narrow window) the list stands alone, and on a phone the names lose their common prefix.
+ */
+const { tools, result } = TOOLS;
+const summary = `${TOOLS.server}, ${TOOLS.kind}, ${TOOLS.count}: ${tools
+  .map(({ name, does }) => `${TOOLS.prefix}${name} ${does}`)
+  .join(', ')}. ${TOOLS.prefix}${TOOLS.called} ${TOOLS.call} returns ${result
+  .map(({ key, value }) => `${key} ${value}`)
+  .join(', ')}. ${TOOLS.cap}.`;
+---
+
+<Card point="p1" title={TOOLS.title} line={TOOLS.line} wide motion={2600}>
+  <div class="tl rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <span><b class="rail-mono">{TOOLS.server}</b> · {TOOLS.kind}</span>
+      <span>{TOOLS.count}</span>
+    </p>
+    <ul class="tl__tools">
+      {
+        tools.map((tool, at) => (
+          <li class:list={[tool.name === TOOLS.called && 'tl__called']} style={`--tl-at: ${at}`}>
+            <code class="rail-mono">
+              <i>{TOOLS.prefix}</i>
+              {tool.name}
+            </code>
+            <span>{tool.does}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="tl__result rail-mono">
+      <p class="tl__call">
+        <b>{`${TOOLS.prefix}${TOOLS.called}`}</b>
+        {TOOLS.call}
+      </p>
+      <ol>
+        <li>{'{'}</li>
+        {
+          result.map(({ key, value }, at) => (
+            <li class="tl__field" style={`--tl-at: ${at}`}>
+              <i>"{key}"</i>: {value}
+              {at < result.length - 1 ? ',' : ''}
+            </li>
+          ))
+        }
+        <li>{'}'}</li>
+      </ol>
+      <p class="tl__cap">{TOOLS.cap}</p>
+    </div>
+  </div>
+</Card>
+
+<style>
+  /* The agent's window: its bar, then the list of tools beside one call's result. */
+  .tl {
+    display: grid;
+    grid-template-columns: minmax(0, 23.5rem) minmax(0, 1fr);
+  }
+
+  .tl > .rail-sheet__bar {
+    grid-column: 1 / -1;
+  }
+
+  .tl .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* A tool: its name in the mono face, bright after the grey prefix, and what it is for. */
+  .tl__tools li {
+    display: grid;
+    grid-template-columns: 8.75rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.75rem;
+    block-size: 2rem;
+    padding-inline: 0.875rem;
+    color: var(--ag-quiet);
+  }
+
+  .tl__tools li + li {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .tl__tools code {
+    color: var(--brand-text);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .tl__tools i {
+    color: var(--ag-faint);
+    font-style: normal;
+    font-weight: 400;
+  }
+
+  .tl__tools span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The tool that was called, lit up to the edge of its result. */
+  .tl__tools .tl__called {
+    background: var(--rail-teal-ground);
+    box-shadow: inset -2px 0 var(--brand-teal);
+    color: var(--brand-text);
+  }
+
+  /* The result, in a well: the call, the four fields it returns, and the most a result can hold. */
+  .tl__result {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    border-inline-start: 1px solid var(--rail-hair);
+    background: #0f1414;
+    color: var(--ag-soft);
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .tl__call {
+    padding: 0.6875rem 1rem 0.5625rem;
+    color: var(--ag-quiet);
+  }
+
+  .tl__call b {
+    margin-inline-end: 0.5em;
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .tl__result ol {
+    padding-inline: 1rem;
+  }
+
+  .tl__field {
+    padding-inline-start: 1.25rem;
+    color: var(--brand-text);
+  }
+
+  .tl__field i {
+    color: var(--ag-quiet);
+    font-style: normal;
+  }
+
+  .tl .tl__cap {
+    padding: 0.5625rem 1rem 0.625rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--ag-quiet);
+    font: 0.75rem / 1.4 var(--home-font);
+  }
+
+  /* The standard card: the list alone. */
+  @container rail-stage (max-width: 40rem) {
+    .tl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tl__result {
+      display: none;
+    }
+
+    .tl__tools li {
+      grid-template-columns: 8.5rem minmax(0, 1fr);
+      column-gap: 0.625rem;
+      padding-inline: 0.75rem;
+    }
+
+    .tl__tools span {
+      font-size: 0.75rem;
+    }
+
+    .tl__tools .tl__called {
+      background: none;
+      box-shadow: none;
+      color: var(--ag-quiet);
+    }
+  }
+
+  /* A phone: the names without the prefix they share. */
+  @container rail-stage (max-width: 18rem) {
+    .tl__tools li {
+      grid-template-columns: 4.25rem minmax(0, 1fr);
+      font-size: 0.75rem;
+    }
+
+    .tl__tools i {
+      display: none;
+    }
+  }
+
+  /* The agent lists the tools, calls one, and the result is printed line by line. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .tl__tools li {
+      animation: tl-list 0.3s calc(var(--tl-at) * 0.1s + 0.15s) both;
+    }
+
+    :global(.rail-card[data-play]) .tl__tools .tl__called {
+      animation:
+        tl-list 0.3s calc(var(--tl-at) * 0.1s + 0.15s) both,
+        tl-call 0.3s 1.05s both;
+    }
+
+    :global(.rail-card[data-play]) .tl__call {
+      animation: tl-print 0.25s 1.05s both;
+    }
+
+    :global(.rail-card[data-play]) .tl__result li {
+      animation: tl-print 0.2s 1.4s both;
+    }
+
+    :global(.rail-card[data-play]) .tl__result .tl__field {
+      animation-delay: calc(var(--tl-at) * 0.14s + 1.5s);
+    }
+
+    :global(.rail-card[data-play]) .tl__result li:last-child {
+      animation-delay: 2.05s;
+    }
+  }
+
+  @keyframes tl-list {
+    from {
+      opacity: 0;
+      translate: 0 0.25rem;
+    }
+  }
+
+  @keyframes tl-call {
+    from {
+      background: none;
+      box-shadow: inset -2px 0 transparent;
+    }
+  }
+
+  @keyframes tl-print {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

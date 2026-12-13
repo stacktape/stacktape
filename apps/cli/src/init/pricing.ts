@@ -16,9 +16,12 @@
  */
 
 import type { StacktapeConfig } from '@stacktape/config';
+import { SLEEP_WHEN_UNUSED, stageSleepChoiceIn } from '@stacktape/config-inference/compose/stage-sleep';
+import { planSleepOfConfig, stoppedMonthlyUsdOf, stoppingKeysOf } from '@stacktape/cost/sleep-plan';
 import type { PriceSummary } from '@stacktape/pricing/summary';
 import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from '@domain-services/stacktape-features/names';
 import { parseYaml } from '@utils/yaml';
 
 /**
@@ -44,6 +47,45 @@ export type PriceEstimate = {
    * by answer: `+$15/mo`, `-$4/mo`, or `Same price`. Only for answers that could be priced.
    */
   options?: Record<string, Record<string, string>>;
+  /** Each resource's fixed monthly amount, by name, for the share each takes of the total. Absent when unpriced. */
+  resourceFlat?: Record<string, number>;
+  /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+  resourceUpTo?: Record<string, number>;
+  /** What each resource's price is made of, as the estimator lists it: the instance, its storage, requests. */
+  lines?: Record<string, CostLine[]>;
+  /**
+   * For each resource's priced settings, what each option would cost: the resource's own fixed monthly amount and
+   * the whole stack's, keyed by resource, setting and the option's value as text.
+   */
+  settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
+  /**
+   * The configuration as a stage that sleeps when unused, whether or not it does. Absent when a visit could not wake
+   * it, or when it has another `sleep` of its own.
+   */
+  sleep?: StageSleepPrice;
+};
+
+export type StageSleepPrice = {
+  /** Each resource's fixed monthly amount if the stage slept all month: what keeps billing. */
+  resourceFlat: Record<string, number>;
+  /** What that month costs less than one the stage is awake for. */
+  savesMonthly: number;
+  /** How many databases stop with the containers. */
+  databases: number;
+};
+
+/** One product of a resource's price: "RDS-instance-db.t4g.micro-postgres" at $11.68 a month. */
+export type CostLine = {
+  /** The estimator's product name, which the page turns into words. */
+  name: string;
+  priceModel: string;
+  /** The fixed monthly amount, for a flat-priced product. */
+  monthly?: number;
+  /** The rate, for a product billed by use: `0.2` per `1M requests`. */
+  rate?: number;
+  unit?: string;
+  /** How many units the configuration asks for (two instances, 20 GB). */
+  quantity?: number;
 };
 
 /**
@@ -55,7 +97,7 @@ export type PriceEstimate = {
 export const DEFAULT_PRICING_REGION = 'eu-west-1';
 
 /** The per-resource label for a resource the estimator has no price for. */
-export const PRICE_UNAVAILABLE = 'Price unavailable';
+export const PRICE_UNAVAILABLE = 'Estimate unavailable';
 
 /**
  * The estimate of a rendered configuration, priced locally, or nothing when it cannot be priced.
@@ -80,7 +122,7 @@ export const estimateConfigYaml = async (
 
 /**
  * Each resource's label: its fixed AWS cost (and its maximum when it scales), `pay-per-use`, the company that bills it,
- * or `Price unavailable`. Resources with nothing to say are left out.
+ * or `Estimate unavailable`. Resources with nothing to say are left out.
  */
 export const resourceCostLabels = (summary: PriceSummary): Record<string, string> => {
   const labels: Record<string, string> = {};
@@ -117,17 +159,87 @@ export const estimateMonthlyCost = async (
 ): Promise<PriceEstimate | undefined> => {
   const priced = await estimate(configYaml, region).catch(() => undefined);
   if (!priced) return undefined;
-  const { summary } = priced;
+  const { summary, estimate: products } = priced;
   const unpricedFixed = summary.unpriced
     .filter(({ alwaysBills }) => alwaysBills)
     .map(({ resourceName, reason }) => `${resourceName}: ${reason}`)
     .toSorted();
+  // The page's breakdown of one resource: the amounts are the summary's, so they add up to `flatMonthly`.
+  const fixedByResource = new Map<string, number>(
+    summary.fixed.resources.map((fixed) => [fixed.resourceName, fixed.monthlyUsd])
+  );
+  const resourceUpTo: Record<string, number> = {};
+  for (const { resourceName, upToMonthlyUsd } of summary.fixed.resources) {
+    if (upToMonthlyUsd !== undefined) resourceUpTo[resourceName] = upToMonthlyUsd;
+  }
+  const fixedUnknown = new Set(
+    summary.unpriced.filter(({ fixedCostUnknown }) => fixedCostUnknown).map(({ resourceName }) => resourceName)
+  );
+  const resourceFlat: Record<string, number> = {};
+  const lines: Record<string, CostLine[]> = {};
+  for (const name of Object.keys(products.resourcesBreakdown)) {
+    const { priceInfo } = products.resourcesBreakdown[name]!;
+    if (!fixedUnknown.has(name)) resourceFlat[name] = fixedByResource.get(name) ?? 0;
+    lines[name] = priceInfo.costBreakdown.flatMap((item): CostLine[] =>
+      item.unsupportedProduct === true
+        ? []
+        : [
+            {
+              name: item.name,
+              priceModel: item.priceModel,
+              ...(typeof item.pricePerMonth === 'number' ? { monthly: item.pricePerMonth } : {}),
+              ...(typeof item.pricePerUnit === 'number' ? { rate: item.pricePerUnit } : {}),
+              ...(typeof item.unit === 'string' ? { unit: item.unit } : {}),
+              ...(typeof item.multiplier === 'number' ? { quantity: item.multiplier } : {})
+            }
+          ]
+    );
+  }
+  const sleep = REGIONS_WITHOUT_DURABLE_FUNCTIONS.includes(region)
+    ? undefined
+    : stageSleepPrice({ config: parseYaml(configYaml), estimate: products, resourceFlat });
   return {
     monthly: monthlyCostLabel(summary),
     byResource: resourceCostLabels(summary),
     region,
+    resourceFlat,
+    ...(Object.keys(resourceUpTo).length ? { resourceUpTo } : {}),
+    lines,
     flatMonthly: summary.fixed.monthlyUsd,
-    ...(unpricedFixed.length ? { unpricedFixed } : {})
+    ...(unpricedFixed.length ? { unpricedFixed } : {}),
+    ...(sleep === undefined ? {} : { sleep })
+  };
+};
+
+/**
+ * What the configuration would cost asleep, with the plan and the prices a deploy uses. Containers, databases and the
+ * rest stop together, so it is one price for the whole stage. A visit wakes only a web service the sleep stopped: a
+ * request to a function never reaches the waker, and what that function connects to keeps running.
+ */
+const stageSleepPrice = ({
+  config,
+  estimate,
+  resourceFlat
+}: {
+  config: StacktapeConfig;
+  estimate: ConfigPriceEstimate['estimate'];
+  resourceFlat: Record<string, number>;
+}): StageSleepPrice | undefined => {
+  if (stageSleepChoiceIn(config) === undefined) return undefined;
+  const plan = planSleepOfConfig({ ...config, stackConfig: { ...config.stackConfig, sleep: SLEEP_WHEN_UNUSED } });
+  if (plan === undefined || !plan.services.some((name) => config.resources[name]?.type === 'web-service')) {
+    return undefined;
+  }
+  const stopping = stoppingKeysOf(plan);
+  return {
+    resourceFlat: Object.fromEntries(
+      Object.entries(resourceFlat).map(([name, monthly]) => [
+        name,
+        stopping.has(name) ? Math.max(0, monthly - stoppedMonthlyUsdOf({ estimate, stopping: [name] })) : monthly
+      ])
+    ),
+    savesMonthly: stoppedMonthlyUsdOf({ estimate, stopping }),
+    databases: plan.databases.length
   };
 };
 

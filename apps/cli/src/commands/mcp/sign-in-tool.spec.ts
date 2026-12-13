@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { afterEach, expect, test } from 'bun:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import {
@@ -234,7 +235,7 @@ test('an account in several organizations is signed in to the one the user chose
   expect(choose).toMatchObject({ ok: true, code: 'SIGN_IN_CHOOSE_ORGANIZATION' });
   expect(choose.data?.signIn?.organizations).toEqual([
     { id: 'org_acme', name: 'Acme' },
-    { id: 'org_personal', name: 'Default organization' }
+    { id: 'org_personal', name: 'Personal organization' }
   ]);
   expect(choose.nextActions?.join(' ')).toContain('Do not choose for them');
 
@@ -254,7 +255,7 @@ test('an account in several organizations is signed in to the one the user chose
     server.api.calls.filter(({ procedure }) => procedure === 'exchangeTokenForApiKey').map(({ input }) => input)
   ).toEqual([
     { sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true },
-    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_acme' }
+    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_acme', machineName: hostname() }
   ]);
   expectNoSecrets(server.outputs);
 });

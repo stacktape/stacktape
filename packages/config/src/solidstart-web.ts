@@ -13,7 +13,7 @@ export interface SolidStartWeb {
 
 export interface SolidStartWebProps extends ResourceAccessProps {
   /**
-   * #### Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace.
+   * #### Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace.
    *
    *
    * ---
@@ -53,7 +53,7 @@ export interface SolidStartWebProps extends ResourceAccessProps {
    */
   appDirectory?: string;
   /**
-   * #### Override the default `vinxi build` command.
+   * #### Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
    *
    * ---
    *
@@ -289,7 +289,7 @@ export interface SolidStartWebProps extends ResourceAccessProps {
    */
   useFirewall?: string;
   /**
-   * #### Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+   * #### Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
    *
    * ---
    *

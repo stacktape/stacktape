@@ -16,8 +16,8 @@ import {
   loadTargetStackContext,
   loadUserCredentials
 } from '../_utils/initialization';
-import { getLogGroupInfoForStacktapeResource } from '../_utils/logs';
 import { buildInfrequentAccessSnapshotQuery, mapInsightsRowsToLogEvents } from './infrequent-access';
+import { parseStackInfoResources, resolveLogGroup } from './log-group';
 
 const toLogEventsOutput = ({
   events,
@@ -90,12 +90,20 @@ export const commandLogs = async () => {
     startTime = new Date(endTime.getTime() - 3600000); // Default: 1 hour ago
   }
 
-  const logGroupName = getLogGroupInfoForStacktapeResource({
-    stackName: stackContext.stackName,
+  const { logGroupName, functionName, otherFunctionNames } = resolveLogGroup({
+    stackInfoResources: parseStackInfoResources(stackManager.existingStackDetails),
     stackResources: stackManager.existingStackResources,
+    stackName: stackContext.stackName,
     resourceName,
     containerName: container
-  }).PhysicalResourceId;
+  });
+  if (functionName && otherFunctionNames.length && tuiManager.mode === 'tty' && !raw) {
+    tuiManager.info(
+      `Showing the logs of ${tuiManager.makeBold(functionName)}. ${tuiManager.makeBold(resourceName)} also has ${otherFunctionNames
+        .map((name) => tuiManager.makeBold(name))
+        .join(', ')}.`
+    );
+  }
 
   // Use CloudWatch Logs Insights query if provided
   if (query) {

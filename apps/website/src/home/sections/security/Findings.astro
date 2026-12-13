@@ -1,0 +1,191 @@
+---
+import Card from '../rail/Card.astro';
+import { FINDINGS } from './security';
+
+/*
+ * Two findings from the Console's list, one under the other. The first is the secret: where it is, the variable, and
+ * the edit that fixes it, with the value covered. The second is a bucket that anyone can read, and it runs off the
+ * stage.
+ *
+ * A finding's severity is the page's red; the line that fixes the secret is the picture's one teal thing. While the
+ * card plays, the findings arrive and the fix is written in.
+ */
+const { secret, exposed } = FINDINGS;
+/** The rest of the secret's value, covered. */
+const COVER = '•'.repeat(10);
+const summary = `${secret.severity}, ${secret.where}: ${secret.title}. ${secret.variable} is set in plain text. The fix is ${secret.fix}. ${exposed.severity}, ${exposed.where}: ${exposed.title}. ${exposed.reach}.`;
+---
+
+<Card point="p3" title={FINDINGS.title} line={FINDINGS.line} motion={2400} fade="bottom">
+  <div class="fd" role="img" aria-label={summary}>
+    <div class="fd__finding rail-sheet">
+      <p class="fd__head">
+        <span class="fd__severity">{secret.severity}</span>
+        <b class="rail-mono">{secret.where}</b>
+      </p>
+      <p class="fd__title">{secret.title}</p>
+      <p class="fd__edit rail-mono">
+        <span class="fd__variable">{secret.variable}:</span>
+        <span class="fd__was"><i>-</i>{secret.prefix}{COVER}</span>
+        <span class="fd__fix"><i>+</i><b style={`--fd-chars: ${secret.fix.length}`}>{secret.fix}</b></span>
+      </p>
+    </div>
+    <div class="fd__finding fd__finding--next rail-sheet">
+      <p class="fd__head">
+        <span class="fd__severity fd__severity--medium">{exposed.severity}</span>
+        <b class="rail-mono">{exposed.where}</b>
+      </p>
+      <p class="fd__title">{exposed.title}</p>
+      <p class="fd__reach">{exposed.reach}</p>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.fd) {
+    --rail-fade: 3rem;
+  }
+
+  .fd {
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  .fd__finding {
+    padding: 0.75rem 0.875rem 0.875rem;
+  }
+
+  /* How bad a finding is, and the resource it is on. */
+  .fd__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .fd__severity {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--home-bad);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .fd__severity::before {
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    content: '';
+    background: currentColor;
+  }
+
+  .fd__severity--medium {
+    color: var(--home-soft);
+  }
+
+  .fd__head b {
+    color: var(--home-quiet);
+    font-weight: 400;
+  }
+
+  .fd__title {
+    margin-block-start: 0.25rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  /* The edit: the variable, the value it has, and the reference that replaces it. */
+  .fd__edit {
+    display: grid;
+    margin-block-start: 0.625rem;
+    border: 1px solid var(--rail-hair);
+    background: var(--home-well);
+    line-height: 1.7;
+    white-space: nowrap;
+  }
+
+  .fd__edit span {
+    padding-inline: 0.625rem;
+    overflow: hidden;
+  }
+
+  .fd__variable {
+    padding-block-start: 0.25rem;
+    color: var(--home-quiet);
+  }
+
+  .fd i {
+    display: inline-block;
+    inline-size: 1.125rem;
+    font-style: normal;
+    opacity: 0.7;
+  }
+
+  .fd__was {
+    color: var(--home-quiet);
+  }
+
+  .fd__fix {
+    padding-block-end: 0.125rem;
+    background: var(--rail-teal-ground);
+    box-shadow: inset 2px 0 var(--brand-teal);
+    color: var(--brand-text);
+  }
+
+  .fd__fix b {
+    display: inline-block;
+    font-weight: 400;
+  }
+
+  .fd__reach {
+    margin-block-start: 0.25rem;
+    color: var(--home-quiet);
+  }
+
+  /* The findings arrive one after the other, and the fix is written in. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .fd__finding {
+      animation: fd-arrive 0.4s 0.1s both;
+    }
+
+    :global(.rail-card[data-play]) .fd__finding--next {
+      animation-delay: 1.7s;
+    }
+
+    :global(.rail-card[data-play]) .fd__fix {
+      animation: fd-mark 0.25s 0.75s both;
+    }
+
+    :global(.rail-card[data-play]) .fd__fix b {
+      animation: fd-write 0.7s 0.85s steps(var(--fd-chars)) both;
+    }
+  }
+
+  @keyframes fd-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+  }
+
+  @keyframes fd-mark {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fd-write {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+</style>

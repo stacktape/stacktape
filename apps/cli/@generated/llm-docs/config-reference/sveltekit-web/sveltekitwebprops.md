@@ -8,7 +8,7 @@ Resource type: `sveltekit-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SvelteKitWebProps = {
-  /** Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace. */
+  /** Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace. */
   appDirectory?: string;
   /** Override the default `vite build` command. */
   buildCommand?: string;
@@ -46,7 +46,7 @@ type SvelteKitWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace.
+Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace.
 
 ### Example 1 (yaml)
 

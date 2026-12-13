@@ -1,0 +1,246 @@
+---
+import Card from '../rail/Card.astro';
+import { PREVIEWS } from './deployments';
+
+/*
+ * A pull request's conversation, cut down to what happens to its preview: Stacktape deploys it, it sleeps for most of
+ * its life, the pull request is merged, and Stacktape's last comment says what the preview cost. A line down the left
+ * joins the events, as in a pull request, and only that comment carries the sender's picture.
+ *
+ * The hours the preview was awake are the picture's teal, on a track of its whole life, as in the costs section's
+ * week. The amount is the brightest thing. It is the Console's projection, and the comment calls it an estimate.
+ *
+ * While the card plays, the conversation happens: the events arrive in order and the awake hours fill in.
+ */
+const { pullRequest, author, stage, deployed, slept, merged, receipt } = PREVIEWS;
+const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${author} ${deployed.does} ${stage}, at ${deployed.url}. ${slept.says}. ${merged.who} ${merged.does}. ${author} comments: ${receipt.label}, ${receipt.amount}.`;
+---
+
+<Card point="p3" title={PREVIEWS.title} line={PREVIEWS.line} motion={3000}>
+  <div class="pv" role="img" aria-label={summary}>
+    <p class="pv__pr">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M4 5.5v5M2.25 2h3.5v3.5h-3.5zM2.25 10.5h3.5V14h-3.5zM10.25 10.5h3.5V14h-3.5zM12 10.5V6.25A2.25 2.25 0 0 0 9.75 4H8" />
+      </svg>
+      <b>{pullRequest.title}</b>
+      <span>#{pullRequest.number}</span>
+      <small class="rail-mono">{pullRequest.repository}</small>
+    </p>
+    <ol class="pv__events">
+      <li class="pv__event" style="--pv-at: 0">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M8 11V3.5M5 6.5l3-3 3 3M3.5 13h9" />
+          </svg>
+        </i>
+        <p>
+          <b>{author}</b>
+          {deployed.does}
+          <span class="rail-mono">{stage}</span>
+          <time>{deployed.when}</time>
+        </p>
+        <p class="pv__url rail-mono">{deployed.url}</p>
+      </li>
+      <li class="pv__event pv__event--slept" style="--pv-at: 1">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M12.5 9.5A5 5 0 0 1 6.5 3.5 5 5 0 1 0 12.5 9.5Z" />
+          </svg>
+        </i>
+        <p>{slept.says}</p>
+        <span class="pv__hours" style={`--pv-hours: ${slept.hours}`}>
+          {slept.awake.map(({ from, to }, at) => <i style={`--pv-from: ${from}; --pv-to: ${to}; --pv-nth: ${at}`} />)}
+        </span>
+      </li>
+      <li class="pv__event" style="--pv-at: 2">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M4.5 4.5v7M4.5 4.5c0 4 2.5 5 6 5M3 2.5h3v3H3zM3 10.5h3v3H3zM10 8h3v3h-3z" />
+          </svg>
+        </i>
+        <p>
+          <b>{merged.who}</b>
+          {merged.does}
+          <time>{merged.when}</time>
+        </p>
+      </li>
+      <li class="pv__event pv__event--receipt" style="--pv-at: 3">
+        <img class="pv__node" src="/brand/logo-icon.svg" alt="" width="20" height="20" loading="lazy" />
+        <p class="pv__receipt rail-sheet">
+          <span>{receipt.label}</span>
+          <b>{receipt.amount}</b>
+        </p>
+      </li>
+    </ol>
+  </div>
+</Card>
+
+<style>
+  /* Whose conversation it is. */
+  .pv__pr {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--home-quiet);
+    white-space: nowrap;
+  }
+
+  .pv svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+  }
+
+  .pv__pr b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .pv__pr small {
+    margin-inline-start: auto;
+    color: var(--home-faint);
+  }
+
+  /* The events, each beside its mark on the conversation's line. */
+  .pv__events {
+    --pv-node: 1.25rem;
+    display: grid;
+    gap: 0.8125rem;
+    margin-block-start: 0.875rem;
+  }
+
+  .pv__event {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--pv-node) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.625rem;
+    color: var(--home-soft);
+  }
+
+  .pv__event > :not(.pv__node) {
+    grid-column: 2;
+  }
+
+  .pv__event + .pv__event::before {
+    position: absolute;
+    inset-block: calc(-0.8125rem - 50%) 50%;
+    inset-inline-start: calc(var(--pv-node) / 2 - 0.5px);
+    border-inline-start: 1px solid var(--rail-border-lit);
+    content: '';
+  }
+
+  .pv__node {
+    position: relative;
+    display: grid;
+    grid-row: 1;
+    place-items: center;
+    inline-size: var(--pv-node);
+    block-size: var(--pv-node);
+    border: 1px solid var(--rail-sheet-border);
+    background: var(--rail-surface);
+    color: var(--home-quiet);
+  }
+
+  /* The logo's icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+  img.pv__node {
+    border: 0;
+    object-fit: cover;
+  }
+
+  .pv__event p {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3125rem;
+    white-space: nowrap;
+  }
+
+  .pv__event b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .pv__event p span {
+    color: var(--brand-text);
+  }
+
+  .pv__event time {
+    margin-inline-start: auto;
+    color: var(--home-faint);
+    font-size: 0.75rem;
+  }
+
+  .pv__event .pv__url {
+    color: var(--home-quiet);
+    line-height: 1.3;
+  }
+
+  /* The preview's whole life as a track, with the hours it was awake filled in. */
+  .pv__hours {
+    position: relative;
+    block-size: 0.5rem;
+    margin-block-start: 0.375rem;
+    background: rgb(255 255 255 / 6%);
+  }
+
+  .pv__hours i {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--pv-from) / var(--pv-hours) * 100%);
+    inline-size: calc((var(--pv-to) - var(--pv-from)) / var(--pv-hours) * 100%);
+    background: #1f8f8f;
+    transform-origin: 0 50%;
+  }
+
+  /* Stacktape's last comment: what the preview cost. */
+  .pv__event .pv__receipt {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.125rem 0.75rem;
+    padding: 0.5625rem 0.75rem 0.625rem;
+    white-space: normal;
+  }
+
+  .pv__event .pv__receipt span {
+    color: var(--home-soft);
+  }
+
+  .pv__event .pv__receipt b {
+    font: 700 1.0625rem / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  /* A phone: the repository goes, and the pull request keeps its title and number. */
+  @container rail-stage (max-width: 19.5rem) {
+    .pv__pr small {
+      display: none;
+    }
+  }
+
+  /* The conversation happens: the events arrive in order, and the awake hours fill in. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .pv__event {
+      animation: pv-arrive 0.35s calc(var(--pv-at) * 0.6s + 0.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .pv__hours i {
+      animation: pv-fill 0.3s calc(var(--pv-nth) * 0.2s + 0.9s) both;
+    }
+  }
+
+  @keyframes pv-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.375rem;
+    }
+  }
+
+  @keyframes pv-fill {
+    from {
+      scale: 0 1;
+    }
+  }
+</style>

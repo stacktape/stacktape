@@ -1,0 +1,97 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import '../scale.css';
+import '../section.css';
+import DevBox from './DevBox.astro';
+import { HEADLINE, OPENER } from './local-dev';
+import PublicUrl from './PublicUrl.astro';
+import Rebuild from './Rebuild.astro';
+import Remote from './Remote.astro';
+import Split from './Split.astro';
+import Tunnel from './Tunnel.astro';
+
+/*
+ * The home page's local development section, in the language of the label hero: a quiet dark page and the logo's
+ * tape. Its sizes come from the page's shared scale (`sections/scale.css`). Every word and sample value is in
+ * `local-dev.ts`.
+ *
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: a laptop beside the corner of an AWS account, two small windows
+ * of watch mode and a database reset, a machine with its two states and prices, a webhook's address over the laptop it
+ * leads to, a switch for each database, and a terminal over a database client.
+ *
+ * Teal tape appears once, on the claim the headline ends in. Inside the cards teal marks only the one thing a card is
+ * about.
+ */
+---
+
+
+<section class="ld home-section" id="local-dev" aria-labelledby="ld-title">
+  <div class="ld__frame">
+    <header class="ld__head">
+      <h2 id="ld-title" class="ld__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.4} class="ld__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="ld__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped}`}>
+    <Split />
+    <Rebuild />
+    <DevBox />
+    <PublicUrl />
+    <Remote />
+    <Tunnel />
+  </Rail>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
+  .ld {
+    --ld-soft: var(--home-soft);
+    --ld-quiet: var(--home-quiet);
+    --ld-faint: var(--home-faint);
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+</style>
+
+<style>
+  .ld__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
+  .ld__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .ld :global(.ld__claim) {
+    margin-inline: 0.14em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .ld__opener {
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
+    color: var(--ld-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ld__opener span {
+    color: var(--brand-text);
+  }
+
+  .ld__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

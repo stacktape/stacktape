@@ -1,0 +1,203 @@
+---
+import Card from '../rail/Card.astro';
+import Laptop from './Laptop.astro';
+import { PUBLIC_URL } from './local-dev';
+
+/*
+ * A route from top to bottom. On top, the place a webhook's address is pasted once: the provider's endpoint setting,
+ * with the public URL in its field. The field is the picture's one teal thing, and the URL is longer than the field,
+ * so it fades out. Under it, the lead picture's laptop, small, with the local service the request lands on.
+ *
+ * While the card plays, a request leaves the address, travels down the line and is answered on the laptop.
+ */
+const { url, target, request } = PUBLIC_URL;
+const summary = `${PUBLIC_URL.sender}, ${PUBLIC_URL.what.toLowerCase()}: ${url.scheme}${url.host}. ${PUBLIC_URL.fixed}. Requests reach ${target.name} at ${target.address} on your machine: ${request.line}, ${request.status}.`;
+---
+
+<Card point="p4" title={PUBLIC_URL.title} line={PUBLIC_URL.line} motion={2400}>
+  <div class="pu" role="img" aria-label={summary}>
+    <div class="rail-sheet">
+      <p class="rail-sheet__bar">
+        <span><b>{PUBLIC_URL.sender}</b> · {PUBLIC_URL.what}</span>
+        <span>{PUBLIC_URL.fixed}</span>
+      </p>
+      <p class="pu__field">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <path d="M3.5 7.25h9v6h-9zM5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25" />
+        </svg>
+        <span class="rail-mono"><i>{url.scheme}</i>{url.host}</span>
+      </p>
+    </div>
+    <i class="pu__line"></i>
+    <Laptop class="pu__laptop">
+      <p class="pu__local rail-mono">
+        <b>{target.name}</b>
+        <span>{target.address}</span>
+      </p>
+      <p class="pu__request rail-mono">
+        <span>{request.line}</span>
+        <b>{request.status}</b>
+      </p>
+    </Laptop>
+  </div>
+</Card>
+
+<style>
+  .pu {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .pu > .rail-sheet {
+    justify-self: stretch;
+    min-inline-size: 0;
+  }
+
+  .pu .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* The address, in the field it was pasted into. It is longer than the field and fades out at its end. */
+  .pu__field {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    margin: 0.75rem 0.875rem 0.875rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+  }
+
+  .pu__field svg {
+    flex: none;
+    fill: none;
+    stroke: var(--ld-soft);
+    stroke-width: 1.25;
+  }
+
+  .pu__field span {
+    flex: 1;
+    overflow: hidden;
+    color: var(--brand-text);
+    white-space: nowrap;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent);
+  }
+
+  .pu__field i {
+    color: var(--ld-quiet);
+    font-style: normal;
+  }
+
+  /* The line down to the laptop, with an arrowhead where it arrives. */
+  .pu__line {
+    position: relative;
+    inline-size: 1px;
+    block-size: 1.875rem;
+    background: var(--rail-border-lit);
+  }
+
+  .pu__line::after {
+    position: absolute;
+    inset-block-end: 1px;
+    inset-inline-start: 50%;
+    inline-size: 5px;
+    block-size: 5px;
+    border: solid color-mix(in srgb, var(--brand-text), transparent 40%);
+    border-width: 0 1px 1px 0;
+    content: '';
+    translate: -50% 0;
+    rotate: 45deg;
+  }
+
+  /* The request on its way, while the card plays. */
+  .pu__line::before {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: -2px;
+    inline-size: 5px;
+    block-size: 5px;
+    background: var(--brand-text);
+    content: '';
+    opacity: 0;
+  }
+
+  /* Where the request lands: the local service, and the request it answered. */
+  .pu :global(.pu__laptop) {
+    --ld-laptop-bezel: 0.25rem;
+    --ld-laptop-base: 0.5rem;
+    inline-size: min(100%, 17rem);
+  }
+
+  .pu :is(.pu__local, .pu__request) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    block-size: 1.875rem;
+    padding-inline: 0.75rem;
+    color: var(--ld-quiet);
+    white-space: nowrap;
+  }
+
+  .pu__local {
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .pu__local b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .pu__request span {
+    overflow: hidden;
+    color: var(--ld-soft);
+    text-overflow: ellipsis;
+  }
+
+  .pu__request b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* A request leaves the address, travels down the line and is answered on the laptop. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .pu__field {
+      animation: pu-called 0.5s 0.25s both;
+    }
+
+    :global(.rail-card[data-play]) .pu__line::before {
+      animation: pu-travel 0.7s 0.6s ease-in;
+    }
+
+    :global(.rail-card[data-play]) .pu__request {
+      animation: pu-answered 0.35s 1.35s both;
+    }
+  }
+
+  @keyframes pu-called {
+    from {
+      border-color: var(--brand-teal);
+      background: color-mix(in srgb, var(--brand-teal), transparent 72%);
+    }
+  }
+
+  @keyframes pu-travel {
+    from {
+      opacity: 1;
+      translate: 0 0;
+    }
+
+    to {
+      opacity: 1;
+      translate: 0 1.5rem;
+    }
+  }
+
+  @keyframes pu-answered {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

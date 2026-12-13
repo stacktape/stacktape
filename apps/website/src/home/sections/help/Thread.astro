@@ -1,0 +1,337 @@
+---
+import { codeParts } from '../../code-text';
+import Card from '../rail/Card.astro';
+import { THREAD } from './help';
+
+/*
+ * The section's lead: a fragment of the team's Slack, the same workspace as in the costs section, with the channel it
+ * shares with Stacktape open. A developer's question, a rule that says how long the answer took, and the answer of a
+ * Stacktape engineer with the config edit that fixes it. The answer runs off the stage.
+ *
+ * The time between the two messages is the picture's one teal thing. While the card plays, the question is there
+ * first, the engineer is seen typing, and the answer arrives.
+ *
+ * As a standard card (a narrow window) the workspace's channel list goes.
+ */
+const { question, answer } = THREAD;
+const summary = `The Slack channel ${THREAD.channel}, shared with Stacktape (${THREAD.plans} plans). ${question.name}, ${question.time}: ${question.text} ${THREAD.gap}, ${answer.name}, ${answer.role}, ${answer.time}: ${answer.text.replaceAll('`', '')} ${answer.diff.map(({ text }) => text.trim()).join(' ')}`;
+---
+
+<Card point="p1" title={THREAD.title} line={THREAD.line} wide motion={3000} fade="bottom">
+  <div class="th rail-sheet" role="img" aria-label={summary}>
+    <ul class="th__channels">
+      <li class="th__workspace">{THREAD.workspace}</li>
+      {
+        THREAD.channels.map((channel) => (
+          <li class:list={[channel === THREAD.channel && 'th__open']}>
+            <i>#</i>
+            {channel}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="th__channel">
+      <p class="rail-sheet__bar">
+        <b><i>#</i>{THREAD.channel}</b>
+        <span class="th__plans">{THREAD.plans} plans</span>
+      </p>
+      <div class="th__message">
+        <i class="th__face">{question.initial}</i>
+        <p class="th__from"><b>{question.name}</b><span>{question.time}</span></p>
+        <p class="th__text">{question.text}</p>
+      </div>
+      <p class="th__gap">
+        <span>{THREAD.gap}</span>
+        <span class="th__typing"><i></i><i></i><i></i></span>
+      </p>
+      <div class="th__message th__message--answer">
+        <i class="th__face">{answer.initial}</i>
+        <p class="th__from"><b>{answer.name}</b><i>{answer.role}</i><span>{answer.time}</span></p>
+        <p class="th__text">
+          {codeParts(answer.text).map(({ part, code }) => (code ? <code>{part}</code> : part))}
+        </p>
+        <p class="th__edit rail-mono">
+          {answer.diff.map((row) => <span class:list={['sign' in row && 'th__cut']}>{row.text}</span>)}
+        </p>
+      </div>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.th) {
+    --rail-fade: 2.5rem;
+  }
+
+  /* Slack's window: the workspace's channels, then the open one. It runs off the stage's lower edge. */
+  .th {
+    display: flex;
+    min-block-size: 16rem;
+  }
+
+  .th i {
+    font-style: normal;
+  }
+
+  .th__channels {
+    flex: none;
+    inline-size: 11.5rem;
+    padding: 0.5rem;
+    border-inline-end: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 14%);
+    color: var(--home-quiet);
+  }
+
+  .th__channels li {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .th__channels .th__workspace {
+    padding-block-end: 0.625rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .th :is(.th__channels, .rail-sheet__bar) > * > i {
+    margin-inline-end: 0.375rem;
+    opacity: 0.6;
+  }
+
+  .th__channels .th__open {
+    background: rgb(255 255 255 / 7%);
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .th__channel {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .th .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  /* Where the bar has no room for the plans beside the channel's name, they stand under it. */
+  .th .rail-sheet__bar {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 0.3125rem;
+  }
+
+  /* A message: the sender's initial, then the name and time over what was said. */
+  .th__message {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    column-gap: 0.6875rem;
+    padding: 0.75rem 1rem 0 0.875rem;
+  }
+
+  .th__message > :not(.th__face) {
+    grid-column: 2;
+  }
+
+  .th__face {
+    grid-row: 1 / span 2;
+    display: grid;
+    place-items: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    background: rgb(255 255 255 / 10%);
+    color: var(--home-soft);
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+
+  .th__from {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    color: var(--home-faint);
+    font-size: 0.75rem;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .th__from b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .th__from i {
+    padding: 0.08em 0.35em;
+    background: rgb(255 255 255 / 9%);
+    color: var(--home-quiet);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    translate: 0 -0.08em;
+  }
+
+  .th__text {
+    max-inline-size: 34em;
+    color: var(--home-soft);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .th__text code {
+    color: var(--brand-text);
+    font: 0.8125rem var(--home-mono);
+  }
+
+  /* The rule between the two messages: how long the answer took. */
+  .th__gap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin-block-start: 0.75rem;
+    padding-inline: 0.875rem 1rem;
+    color: var(--brand-teal);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .th__gap > :first-child {
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+  }
+
+  .th__gap::before,
+  .th__gap::after {
+    flex: 1;
+    block-size: 1px;
+    content: '';
+    background: var(--rail-hair);
+  }
+
+  .th__gap::before {
+    flex: 0 0 2rem;
+    margin-inline-end: -0.625rem;
+  }
+
+  .th__gap::after {
+    margin-inline-start: -0.625rem;
+  }
+
+  /* The engineer typing: there only while the card plays. */
+  .th__typing {
+    position: absolute;
+    inset-block-start: 2.125rem;
+    inset-inline-start: 3.5625rem;
+    display: flex;
+    gap: 0.1875rem;
+    opacity: 0;
+  }
+
+  .th__typing i {
+    inline-size: 0.3125rem;
+    block-size: 0.3125rem;
+    background: var(--home-quiet);
+  }
+
+  /* The config edit the answer ends with: a line of context, and the line to remove. */
+  .th__edit {
+    display: grid;
+    margin-block: 0.5rem 1rem;
+    padding-block: 0.3125rem;
+    border: 1px solid var(--rail-hair);
+    background: var(--home-well);
+    color: var(--home-quiet);
+    line-height: 1.6;
+    white-space: pre;
+  }
+
+  .th__edit span {
+    padding-inline: 1.75rem 0.75rem;
+  }
+
+  .th__edit .th__cut {
+    position: relative;
+    background: rgb(255 255 255 / 6%);
+    color: var(--home-soft);
+    text-decoration: line-through;
+    text-decoration-color: rgb(255 255 255 / 45%);
+  }
+
+  .th__cut::before {
+    position: absolute;
+    inset-inline-start: 0.75rem;
+    content: '-';
+  }
+
+  /* A standard card: the open channel alone. */
+  @container rail-stage (max-width: 40rem) {
+    .th__channels {
+      display: none;
+    }
+
+    .th__message {
+      padding-inline: 0.75rem;
+    }
+  }
+
+  /* The question is there, the engineer types, and the answer arrives. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .th__gap > :first-child,
+    :global(.rail-card[data-play]) .th__message--answer {
+      animation: th-arrive 0.4s 1.9s both;
+    }
+
+    :global(.rail-card[data-play]) .th__gap::before,
+    :global(.rail-card[data-play]) .th__gap::after {
+      animation: th-rule 0.4s 1.9s both;
+    }
+
+    :global(.rail-card[data-play]) .th__typing {
+      animation: th-types 1.6s 0.3s both;
+    }
+
+    :global(.rail-card[data-play]) .th__typing i {
+      animation: th-dot 0.6s 0.3s 3;
+    }
+
+    :global(.rail-card[data-play]) .th__typing i:nth-child(2) {
+      animation-delay: 0.45s;
+    }
+
+    :global(.rail-card[data-play]) .th__typing i:nth-child(3) {
+      animation-delay: 0.6s;
+    }
+  }
+
+  @keyframes th-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.375rem;
+    }
+  }
+
+  @keyframes th-rule {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes th-types {
+    10%,
+    90% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes th-dot {
+    40% {
+      background: var(--brand-text);
+      translate: 0 -0.125rem;
+    }
+  }
+</style>

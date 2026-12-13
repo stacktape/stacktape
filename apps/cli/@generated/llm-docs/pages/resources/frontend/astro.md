@@ -43,8 +43,8 @@ resources: { site }
 
 Use `appDirectory` when `astro.config.mjs` lives outside the default `.` app directory, such as an Astro workspace in a monorepo. Use `buildCommand` only when the project should not run the default Astro build command, for example when a package manager script wraps the build.
 
-Stacktape's Astro resource requires Astro's Node adapter in middleware mode; the default static Astro scaffold does not
-produce the server entrypoint used by the Lambda wrapper. Install `@astrojs/node`, then configure the app itself:
+Stacktape's Astro resource needs Astro's Node adapter, in `middleware` or `standalone` mode. Install `@astrojs/node`,
+then configure the app itself:
 
 ```js title="astro.config.mjs"
 import node from "@astrojs/node";
@@ -56,8 +56,35 @@ export default defineConfig({
 });
 ```
 
-Packaging fails early with an actionable error when the adapter is not declared, instead of producing an unusable
-Lambda artifact. Static Astro projects should use the hosting-bucket path described above.
+`output: "static"` with some on-demand routes (`export const prerender = false`) works too: prerendered pages are
+served from S3 and the on-demand routes from the Lambda function. Packaging fails early with an actionable error when
+the adapter is not declared, instead of producing an unusable Lambda artifact. Fully static Astro projects should use
+the hosting-bucket path described above.
+
+### How requests are served
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_astro/` are uploaded to S3 and
+  cached by CloudFront. A request for `/about` is served from `about/index.html` (or `about.html` with
+  `build.format: "file"`), as the page was built. The Lambda function is not invoked for them.
+- **On-demand routes** — everything else, and every request other than `GET` or `HEAD` (form posts, Actions), goes to
+  the Lambda function. When an on-demand route shares a directory with prerendered pages, CloudFront asks S3 first and
+  falls back to the function. On paths that use your own cache policy, only files come from S3 and pages are
+  rendered by the function.
+- **Responses stream** — the function streams HTML as Astro renders it, so a response can exceed Lambda's 6 MB limit.
+  An app deployed before streaming existed switches over in its next deployment; requests that arrive in the few
+  seconds between the function update and the function URL update can fail.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured. This keeps the firewall and CDN settings from being bypassed.
+
+`Astro.url` uses the viewer's host only for hosts listed in Astro's
+[`security.allowedDomains`](https://docs.astro.build/en/reference/configuration-reference/#securityalloweddomains);
+for other hosts Astro falls back to `localhost`. List your domains there when pages build absolute URLs from
+`Astro.url`.
+
+The Lambda package contains only what the server output imports at run time, plus the prerendered error pages and the
+source images the `/_image` endpoint reads. Build tools such as Vite, Rolldown and esbuild are left out even when an
+integration depends on them.
 
 ## Project directory
 
@@ -84,7 +111,7 @@ return { resources: { site } };
 
 ## Server Lambda
 
-The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`. The source exposes memory, timeout, VPC joining, and logging controls. Default memory is `1024` MB, default timeout is `30` seconds, and the timeout cannot exceed `30` seconds.
+The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`: memory, timeout, Node.js runtime, reserved concurrency, VPC joining and logging. Default memory is `1024` MB, default timeout is `30` seconds, the timeout cannot exceed `30` seconds, and the default runtime is `nodejs24.x`.
 
 
 Example (TypeScript):
@@ -96,7 +123,9 @@ export default defineConfig(() => {
   const site = new AstroWeb({
     serverLambda: {
       memory: 2048,
-      timeout: 20
+      timeout: 20,
+      runtime: 'nodejs24.x',
+      reservedConcurrency: 50
     }
   });
 
@@ -104,6 +133,9 @@ return { resources: { site } };
 });
 ```
 
+
+`reservedConcurrency` caps how many requests the function handles at once, which also caps what a traffic spike can
+cost. Requests above the cap are throttled with `429`.
 
 Increase `memory` when SSR routes do meaningful server-side work, because Lambda CPU scales with memory and the source notes that `1,769` MB corresponds to `1` vCPU. Lowering `timeout` can fail slow requests earlier; leave it at the default `30` seconds when routes may need the full allowed execution window.
 
@@ -162,6 +194,12 @@ return { resources: { firewall, site } };
 });
 ```
 
+
+Set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId` to attach your own CloudFront
+response headers policy, for example one with a `Content-Security-Policy`. On custom domains the CDN accepts TLS 1.2
+or newer (`TLSv1.2_2021`). The distribution's own `*.cloudfront.net` address uses CloudFront's default certificate,
+whose TLS policy can't be changed.
 
 The `fileOptions` array sets custom HTTP headers for static files whose path matches an `includePattern` glob (for example, `assets/**`). Each entry accepts `includePattern`, an optional `excludePattern`, and a `headers` array of key-value pairs. Use `fileOptions` to set `Cache-Control` or other headers on fingerprinted build assets. For SSR route caching and path-specific CDN cache behavior, use the separate `cdn` property. See the API reference below for the exact shape of each entry.
 
@@ -268,10 +306,10 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `cdn` | no | `SsrWebCdnConfig` | - |
 | `connectTo` | no | `Array<string>` | - |
 | `customDomains` | no | `Array<DomainConfiguration>` | - |
-| `dev` | no | `AstroWebDevConfig` | - |
+| `dev` | no | `SsrWebDevConfig` | - |
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `fileOptions` | no | `Array<DirectoryUploadFilter>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
-| `serverLambda` | no | `AstroWebServerLambdaConfig` | - |
+| `serverLambda` | no | `SsrWebServerLambdaConfig` | - |
 | `useFirewall` | no | `string` | - |

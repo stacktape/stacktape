@@ -29,9 +29,10 @@ test('loading blocks activation, announces the busy state and keeps the accessib
 
   expect(markup).toContain('disabled=""');
   expect(markup).toContain('aria-busy="true"');
-  // The label is hidden visually, not removed, so screen readers still announce the control.
+  // The label stays beside the dots: dots alone read as a `…` menu.
   expect(markup).toContain('Deploy');
   expect(markup).toContain('stp-ui-button__content--busy');
+  expect(markup.indexOf('stp-ui-spinner')).toBeLessThan(markup.indexOf('Deploy'));
   // The dots are decoration; the button already carries the busy state.
   expect(markup).toContain('aria-hidden="true"');
 });

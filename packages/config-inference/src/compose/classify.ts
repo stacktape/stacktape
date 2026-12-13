@@ -75,7 +75,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.functionEntrypoint !== undefined) {
     return {
       resourceType: 'function',
-      reason: 'This exports an invocation handler, so it runs on demand and costs nothing while idle.',
+      reason: 'This code exports a handler, so it runs only when called and costs nothing while idle.',
       evidence: evidenceFor(service, ['functionEntrypoint'])
     };
   }
@@ -91,7 +91,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (frameworkResource !== undefined) {
     return {
       resourceType: frameworkResource,
-      reason: `Stacktape has first-class support for ${FRAMEWORK_NAMES[service.framework ?? ''] ?? service.framework}, which handles its build output, routing and caching for you.`,
+      reason: `Stacktape has first-class support for ${FRAMEWORK_NAMES[service.framework ?? ''] ?? service.framework}, covering its build output, routing, and caching.`,
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -103,8 +103,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
       resourceType: 'hosting-bucket',
       reason:
         service.buildCommand === undefined
-          ? 'These are static files with no server, so they are served from storage and a CDN rather than a container.'
-          : 'This builds to static files and runs no server, so it is served from storage and a CDN rather than a container.',
+          ? 'This folder has static files and no server, so it can be served from storage through a CDN.'
+          : 'This builds to static files with no server, so it can be served from storage through a CDN.',
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -114,8 +114,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
       resourceType: 'batch-job',
       reason:
         service.executionModel === 'scheduled'
-          ? `This runs on a schedule (${service.schedule ?? 'unspecified'}) rather than continuously, so it only costs anything while it runs.`
-          : 'This runs once and exits, so it does not need anything kept alive.',
+          ? `This job runs on a schedule (${service.schedule ?? 'unspecified'}) and stops when done, so you only pay while it runs.`
+          : 'This job runs to completion and exits, so nothing stays running between runs.',
       evidence: evidenceFor(service, ['schedule', 'executionModel'])
     };
   }
@@ -123,7 +123,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (!service.exposesHttp) {
     return {
       resourceType: 'worker-service',
-      reason: 'This runs continuously without serving HTTP, so it needs no address and no load balancer.',
+      reason:
+        "This worker runs continuously and takes no HTTP requests, so it doesn't need a public address or load balancer.",
       evidence: evidenceFor(service, ['executionModel'])
     };
   }
@@ -132,7 +133,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.internalOnly === true) {
     return {
       resourceType: 'private-service',
-      reason: 'Only your other services call this, so it gets an address inside the stack and no public load balancer.',
+      reason: 'Only your other services call this, so it stays private inside your stack with no public address.',
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -140,7 +141,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.longLivedConnections !== 'none') {
     return {
       resourceType: 'web-service',
-      reason: `This holds ${service.longLivedConnections === 'websocket' ? 'WebSocket' : 'streaming'} connections open, so it runs as a container behind an Application Load Balancer, which keeps them open. A load balancer is billed by the hour, plus usage (LCUs) and its public IPv4 addresses, rather than per request.`,
+      reason: `This service holds ${service.longLivedConnections === 'websocket' ? 'WebSocket' : 'streaming'} connections open, so it runs behind a load balancer. AWS bills the load balancer by the hour instead of per request.`,
       evidence: evidenceFor(service, ['longLivedConnections'])
     };
   }
@@ -148,14 +149,14 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.writesLocalFilesystem !== undefined) {
     return {
       resourceType: 'web-service',
-      reason: 'This writes to local disk, so it runs in a container where that is possible.',
+      reason: 'This service writes to local disk, so it runs in a container.',
       evidence: evidenceFor(service, ['writesLocalFilesystem'])
     };
   }
 
   return {
     resourceType: 'web-service',
-    reason: 'A container runs this exactly as your own start command does, with no changes to your code.',
+    reason: 'This service runs your start command in a container with no code changes.',
     evidence: service.evidence.slice(0, 2)
   };
 };

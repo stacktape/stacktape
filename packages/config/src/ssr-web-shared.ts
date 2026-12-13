@@ -7,7 +7,7 @@ import type { LambdaFunctionLogging } from './functions';
 /**
  * Server Lambda configuration shared by all SSR web resources
  */
-export interface SsrWebServerLambdaConfig {
+export interface SsrWebServerLambdaConfig extends SsrWebServerLambdaRuntimeConfig {
   /**
    * #### Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
    *
@@ -216,6 +216,96 @@ export interface SsrWebServerLambdaConfig {
   logging?: LambdaFunctionLogging;
 }
 
+
+/**
+ * Runtime and scaling of the server function, shared by all SSR web resources including Next.js
+ */
+export interface SsrWebServerLambdaRuntimeConfig {
+  /**
+   * #### Node.js version of the server function.
+   *
+   * ---
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   webApp:
+   *     type: nuxt-web
+   *     properties:
+   *       appDirectory: .
+   *       serverLambda:
+   *         # stp-focus
+   *         runtime: nodejs26.x
+   *         # stp-end-focus
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { NuxtWeb, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const webApp = new NuxtWeb({
+   *     appDirectory: '.',
+   *     serverLambda: {
+   *       // stp-focus
+   *       runtime: 'nodejs26.x'
+   *       // stp-end-focus
+   *     }
+   *   });
+   *
+   *   return { resources: { webApp } };
+   * });
+   * ```
+   *
+   * @default "nodejs24.x"
+   */
+  runtime?: 'nodejs22.x' | 'nodejs24.x' | 'nodejs26.x';
+  /**
+   * #### Maximum number of server function instances that can run at the same time.
+   *
+   * ---
+   *
+   * Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit
+   * also reserves that many instances from the account's concurrency quota, so other functions can't use them.
+   * Leave it unset to scale up to the account limit.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   webApp:
+   *     type: nuxt-web
+   *     properties:
+   *       appDirectory: .
+   *       serverLambda:
+   *         # stp-focus
+   *         reservedConcurrency: 25
+   *         # stp-end-focus
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { NuxtWeb, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const webApp = new NuxtWeb({
+   *     appDirectory: '.',
+   *     serverLambda: {
+   *       // stp-focus
+   *       reservedConcurrency: 25
+   *       // stp-end-focus
+   *     }
+   *   });
+   *
+   *   return { resources: { webApp } };
+   * });
+   * ```
+   */
+  reservedConcurrency?: number;
+}
 
 /**
  * Dev server configuration shared by all SSR web resources
@@ -473,6 +563,95 @@ export interface SsrWebCdnConfig {
    * ```
    */
   pathCachingOverrides?: SsrWebPathCachingOverride[];
+  /**
+   * #### Add common security headers to every response.
+   *
+   * ---
+   *
+   * Attaches the AWS managed `SecurityHeadersPolicy` to the CDN: `Strict-Transport-Security` (one year),
+   * `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`
+   * and `X-XSS-Protection: 1; mode=block`. Headers your app already sets are kept. `X-Frame-Options` stops other sites
+   * from embedding your pages in a frame. Use `responseHeadersPolicyId` instead for your own policy, for example one
+   * with a `Content-Security-Policy`.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   webApp:
+   *     type: nuxt-web
+   *     properties:
+   *       appDirectory: .
+   *       cdn:
+   *         # stp-focus
+   *         securityHeaders: true
+   *         # stp-end-focus
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { NuxtWeb, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const webApp = new NuxtWeb({
+   *     appDirectory: '.',
+   *     cdn: {
+   *       // stp-focus
+   *       securityHeaders: true
+   *       // stp-end-focus
+   *     }
+   *   });
+   *
+   *   return { resources: { webApp } };
+   * });
+   * ```
+   *
+   * @default false
+   */
+  securityHeaders?: boolean;
+  /**
+   * #### ID of a CloudFront response headers policy to attach to every response.
+   *
+   * ---
+   *
+   * Use a policy you created, or an AWS managed policy such as `e61eb60c-9c35-4d20-a928-2b84e02af89c`
+   * (`CORS-and-SecurityHeadersPolicy`). Can't be combined with `securityHeaders`.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   webApp:
+   *     type: nuxt-web
+   *     properties:
+   *       appDirectory: .
+   *       cdn:
+   *         # stp-focus
+   *         responseHeadersPolicyId: e61eb60c-9c35-4d20-a928-2b84e02af89c
+   *         # stp-end-focus
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { NuxtWeb, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const webApp = new NuxtWeb({
+   *     appDirectory: '.',
+   *     cdn: {
+   *       // stp-focus
+   *       responseHeadersPolicyId: 'e61eb60c-9c35-4d20-a928-2b84e02af89c'
+   *       // stp-end-focus
+   *     }
+   *   });
+   *
+   *   return { resources: { webApp } };
+   * });
+   * ```
+   */
+  responseHeadersPolicyId?: string;
 }
 
 

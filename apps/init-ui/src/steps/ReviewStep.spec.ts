@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../session';
-import { deploymentPreferenceKeysFor, summarise } from './ReviewStep';
+import { deploymentPreferenceKeysFor, resourceTitle, summarise } from './review-model';
 
 const state = ({
   services,
@@ -61,6 +61,17 @@ describe('the review summary', () => {
     ).toBe('An Express app with a background worker.');
   });
 
+  it('stops naming a database the file no longer has', () => {
+    const scanned = state({
+      services: [service({ framework: 'fastapi' })],
+      dependencies: [{ name: 'database', kind: 'postgres', consumedBy: ['app'], source: 'probe', evidence: [] }]
+    });
+    expect(summarise(scanned, { resources: { app: { type: 'web-service' } } })).toBe('A FastAPI app.');
+    expect(
+      summarise(scanned, { resources: { app: { type: 'web-service' }, db: { type: 'relational-database' } } })
+    ).toBe('A FastAPI app, using a Postgres database.');
+  });
+
   it('describes a function-only import without pretending it contains services', () => {
     expect(
       summarise(
@@ -86,5 +97,21 @@ describe('conditional infrastructure preferences', () => {
       'dataProtection',
       'databaseAccess'
     ]);
+  });
+});
+
+describe('resource names in the workspace and on the diagram', () => {
+  it.each([
+    [{ type: 'relational-database', properties: { engine: { type: 'postgres' } } }, undefined, 'Postgres database'],
+    [{ type: 'nextjs-web', properties: {} }, 'Next.js', 'Next.js site'],
+    [{ type: 'hosting-bucket', properties: {} }, 'React', 'React site'],
+    [{ type: 'hosting-bucket', properties: {} }, undefined, 'Static site'],
+    [{ type: 'web-service', properties: {} }, 'FastAPI', 'FastAPI service'],
+    [{ type: 'web-service', properties: {} }, undefined, 'Web service'],
+    [{ type: 'worker-service', properties: {} }, 'Go', 'Go worker'],
+    [{ type: 'bastion', properties: {} }, undefined, 'Database access server'],
+    [{ type: 'bucket', properties: {} }, undefined, 'Storage bucket']
+  ])('names %j built with %p as %p', (resource, technology, name) => {
+    expect(resourceTitle(resource, technology)).toBe(name);
   });
 });

@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import Logo from './Logo.astro';
 import './site.css';
 
@@ -10,11 +11,11 @@ const columns = [
   {
     label: 'Product',
     links: [
-      ['How it works', '/#designs'],
+      ['AWS infrastructure', '/#infrastructure'],
       ['Pricing', '/pricing'],
       ['Starter projects', `${docs}/getting-started/starter-projects`],
-      ['Changelog', `${github}/releases`],
-      ['Console', 'https://console.stacktape.com']
+      ['Release notes', `${github}/releases`],
+      ['Console', getConsoleUrl({ source: 'website', placement: 'footer' })]
     ]
   },
   {
@@ -24,7 +25,7 @@ const columns = [
       ['Resources', `${docs}/configuration/resources`],
       ['Packaging', `${docs}/packaging/overview`],
       ['CI/CD', `${docs}/ci-cd-and-gitops/overview`],
-      ['Monitoring', `${docs}/observability/overview`],
+      ['Observability', `${docs}/observability/overview`],
       ['Guardrails', `${docs}/guardrails/overview`],
       ['Costs', `${docs}/managing-costs/overview`],
       ['Using with AI', `${docs}/using-with-ai/overview`]
@@ -50,8 +51,8 @@ const columns = [
 ];
 ---
 
-<footer class="brand-footer">
-  <div class="site-frame">
+<footer class="brand-footer" {...ctaPlacement('footer')}>
+  <div class="site-frame site-frame--bar">
     <div class="footer-main">
       <a class="home" href="/" aria-label="Stacktape home"><Logo alt="" /></a>
       <nav aria-label="Footer">
@@ -83,10 +84,11 @@ const columns = [
 <style>
   .brand-footer {
     padding-block: var(--brand-space-7) var(--brand-space-5);
-    border-block-start: 1px solid var(--brand-border);
-    background: var(--brand-page);
+    /* A page whose own surface differs from the site's sets these, as the home page does (`home/page.css`). */
+    border-block-start: 1px solid var(--site-bar-line, var(--brand-border));
+    background: var(--site-footer-surface, var(--brand-page));
     color: var(--brand-muted);
-    font: var(--brand-type-sm) / var(--brand-leading-body) var(--brand-font-body);
+    font: var(--brand-type-sm) / var(--brand-leading-body) var(--site-bar-font, var(--brand-font-body));
   }
 
   .footer-main {
@@ -127,7 +129,7 @@ const columns = [
     flex-wrap: wrap;
     gap: var(--brand-space-2) var(--brand-space-5);
     padding-block-start: var(--brand-space-5);
-    border-block-start: 1px solid var(--brand-border);
+    border-block-start: 1px solid var(--site-bar-line, var(--brand-border));
   }
 
   .footer-end a:last-child {
@@ -141,69 +143,60 @@ const columns = [
     }
   }
 
-  @media (max-width: 36rem) {
-    nav {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      row-gap: var(--brand-space-6);
-    }
-
-    .footer-end a:last-child {
-      margin-inline-start: 0;
-    }
-  }
+  /* A phone: two columns of the short lists, and the closing line as a grid of two. */
   @media (max-width: 40rem) {
-    :global(.s-b) .brand-footer {
+    .brand-footer {
       padding-block: var(--brand-space-6) var(--brand-space-5);
-      font-size: var(--home-caption);
+      font-size: 0.8125rem;
     }
 
-    :global(.s-b) .footer-main {
+    .footer-main {
       gap: var(--brand-space-5);
       padding-block-end: var(--brand-space-5);
     }
 
-    :global(.s-b) nav {
+    nav {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-areas: 'product company' 'docs legal';
       gap: var(--brand-space-4) var(--brand-space-5);
     }
 
-    :global(.s-b) nav p {
+    nav p {
       margin-block-end: var(--brand-space-2);
     }
 
-    :global(.s-b) nav ul {
+    nav ul {
       gap: var(--brand-space-1);
     }
 
-    :global(.s-b) [data-column='Product'] {
+    [data-column='Product'] {
       grid-area: product;
     }
 
-    :global(.s-b) [data-column='Docs'] {
+    [data-column='Docs'] {
       grid-area: docs;
     }
 
-    :global(.s-b) [data-column='Company'] {
+    [data-column='Company'] {
       grid-area: company;
     }
 
-    :global(.s-b) [data-column='Legal'] {
+    [data-column='Legal'] {
       grid-area: legal;
     }
 
-    :global(.s-b) .footer-wide {
+    .footer-wide {
       display: none;
     }
 
-    :global(.s-b) .footer-end {
+    .footer-end {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--brand-space-2) var(--brand-space-5);
       padding-top: var(--brand-space-4);
     }
 
-    :global(.s-b) .footer-end a:last-child {
+    .footer-end a:last-child {
       margin-inline-start: 0;
     }
   }

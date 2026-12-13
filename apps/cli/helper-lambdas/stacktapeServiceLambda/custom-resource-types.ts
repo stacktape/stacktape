@@ -44,6 +44,8 @@ type ServiceLambdaResolverReturnValue = {
   // repeated attempts are limited to 4 - it is expected that you are polling as long as possible within lambda (~15 min) - after fourth attempt you must return anyways since (see below)
   // note that there is 1 hour timeout during which Cloudformation expects the response from CustomResource
   chainInvocation?: boolean;
+  /** Hides `data` in CloudFormation's output, such as `describe-stack-events` and the console. */
+  noEcho?: boolean;
   /** Passed to the next invocation of a chain. */
   chainState?: Record<string, unknown>;
 };
@@ -219,7 +221,13 @@ export type StpServiceCustomResourceReleaseCommandProps = {
   run: { attemptId: string } | 'if-target-changed' | 'never';
 };
 
+/** A random secret generated when the resource is created. `purpose` only names it. */
+export type StpServiceCustomResourceGeneratedSecretProps = {
+  purpose: string;
+};
+
 export type StpServiceCustomResourceProperties = {
+  generatedSecret?: StpServiceCustomResourceGeneratedSecretProps;
   releaseCommand?: StpServiceCustomResourceReleaseCommandProps;
   sqsQueue?: StpServiceCustomResourceSqsQueueProps;
   sqsQueuePolicy?: StpServiceCustomResourceSqsQueuePolicyProps;

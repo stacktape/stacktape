@@ -1,0 +1,192 @@
+---
+import Card from '../rail/Card.astro';
+import { LOCKS } from './security';
+
+/*
+ * A delete dialog in the AWS console: the question, its two buttons, and under them AWS's answer. The delete is
+ * refused, and the two locks that refuse it are listed: one on the stack, one on its database.
+ *
+ * The refusal is the page's red and the locks are the picture's teal. While the card plays, a pointer presses the
+ * delete button, and the refusal and its locks follow.
+ */
+const { ask, actions, locks } = LOCKS;
+const summary = `${LOCKS.where}: ${ask.before} ${ask.stack}${ask.after} ${LOCKS.refused}. ${locks.map(({ what, lock }) => `${what}: ${lock.toLowerCase()}`).join(', ')}.`;
+---
+
+<Card point="a3" title={LOCKS.title} line={LOCKS.line} motion={2600}>
+  <div class="lk rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">{LOCKS.where}</p>
+    <p class="lk__ask">{ask.before} <b class="rail-mono">{ask.stack}</b>{ask.after}</p>
+    <p class="lk__actions">
+      <span>{actions.cancel}</span>
+      <span class="lk__confirm">
+        {actions.confirm}
+        <svg class="lk__pointer" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M3 2l9.5 5.5-4.2 1.1L6 13z"></path>
+        </svg>
+      </span>
+    </p>
+    <div class="lk__answer">
+      <p class="lk__refused">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8"></path>
+        </svg>
+        {LOCKS.refused}
+      </p>
+      <ul>
+        {
+          locks.map(({ kind, lock }, at) => (
+            <li style={`--lk-at: ${at}`}>
+              <svg class="rail-mark" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M4 7.5h8v6H4zM5.75 7.5V5a2.25 2.25 0 0 1 4.5 0v2.5" />
+              </svg>
+              <b>{lock}</b>
+              <small>{kind}</small>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</Card>
+
+<style>
+  .lk__ask {
+    padding: 1rem 1rem 0;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  .lk__ask b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  /* The dialog's two buttons, the one that deletes at the end. */
+  .lk__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem 1rem;
+  }
+
+  .lk__actions span {
+    position: relative;
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid var(--rail-border-lit);
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  .lk__actions .lk__confirm {
+    border-color: color-mix(in srgb, var(--home-bad), transparent 45%);
+    color: var(--home-bad);
+  }
+
+  /* The pointer that presses the button: there only while the card plays. */
+  .lk__pointer {
+    position: absolute;
+    inset-block-start: 55%;
+    inset-inline-start: 62%;
+    fill: var(--brand-text);
+    stroke: #0c1010;
+    stroke-width: 1;
+    opacity: 0;
+  }
+
+  /* AWS's answer: the refusal, then the lock on the stack and the lock on its database. */
+  .lk__answer {
+    padding-block-end: 0.5rem;
+    border-block-start: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 16%);
+  }
+
+  .lk__refused {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    padding: 0.625rem 1rem 0.375rem;
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  .lk__refused svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: square;
+    stroke-width: 1.75;
+  }
+
+  .lk__answer li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3125rem 1rem;
+    color: var(--brand-text);
+  }
+
+  .lk__answer b {
+    flex: 1;
+    font-weight: 500;
+  }
+
+  .lk__answer small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* The pointer comes to the button and presses it; the refusal and its locks follow. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .lk__pointer {
+      animation: lk-point 1.5s 0.1s both;
+    }
+
+    :global(.rail-card[data-play]) .lk__confirm {
+      animation: lk-press 0.3s 0.95s both;
+    }
+
+    :global(.rail-card[data-play]) .lk__refused {
+      animation: lk-answer 0.3s 1.3s both;
+    }
+
+    :global(.rail-card[data-play]) .lk__answer li {
+      animation: lk-answer 0.3s calc(var(--lk-at) * 0.3s + 1.65s) both;
+    }
+  }
+
+  @keyframes lk-point {
+    0% {
+      opacity: 0;
+      translate: -3.5rem 2.25rem;
+    }
+
+    25%,
+    80% {
+      opacity: 1;
+    }
+
+    55%,
+    100% {
+      translate: 0 0;
+    }
+
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes lk-press {
+    50% {
+      background: color-mix(in srgb, var(--home-bad), transparent 72%);
+      scale: 0.97;
+    }
+  }
+
+  @keyframes lk-answer {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

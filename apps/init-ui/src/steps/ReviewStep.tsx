@@ -1,795 +1,757 @@
 import type { StacktapeConfig } from '@stacktape/config';
+import {
+  settingsForResource,
+  type SettingChange,
+  type SettingValue
+} from '@stacktape/config-inference/compose/resource-settings';
+import { STAGE_SLEEP_DECISION } from '@stacktape/config-inference/compose/stage-sleep';
 import { DEPLOYMENT_TOOL_LABELS } from '@stacktape/config-inference/facts/existing-deployment';
-import { lazy, Suspense, useState } from 'react';
-import { Alert } from '@stacktape/ui-react/alert';
-import { Button } from '@stacktape/ui-react/button';
-import { ConfigEditor, type ConfigEditorViewId } from '@stacktape/ui-react/config-editor';
-import '@stacktape/ui-react/config-editor.css';
-import type {
-  DeploymentPreferenceChange,
-  DeploymentPreferenceKey,
-  DeploymentPreferences
-} from '@stacktape/config-inference/compose/preferences';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { SelectionCard, SelectionCardGroup } from '@stacktape/ui-react/selection-card';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import type { WizardState } from '../session';
-import { DecisionRow } from '../components/DecisionRow';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode
+} from 'react';
+import { BiErrorCircle } from 'react-icons/bi';
+import { InfoTip } from '../components/InfoTip';
+import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
-import { Row, RowList } from '../components/RowList';
-import { Evidence } from '../components/Evidence';
-import { GapList } from '../components/GapList';
-import { gapsToList } from '../gaps';
-import { requiredSecretVariables } from '@stacktape/config-inference/compose/required-secrets';
+import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
+import { resourceOrder } from '../part-names';
+import type { WizardState } from '../session';
+import { fileSleepOf } from '../stage-sleep';
+import type { ResourceStory } from '../workspace/resource-story';
+import { billOrder, estimateOf, optionPrice } from './review-costs';
+import {
+  exposureOf,
+  filenameFor,
+  NOT_CREATED_KINDS,
+  plainList,
+  PUBLIC_DATABASE_ABOUT,
+  resourceTitle
+} from './review-model';
+import {
+  ChoicesSection,
+  OPENING_MS,
+  OtherLines,
+  ResourceLine,
+  TotalDetails,
+  type Choice,
+  type ExternalEntry,
+  type ResourceEntry
+} from './ReviewBill';
+import { ResourceSettings, SettingRow } from './ReviewSettings';
+import './review.css';
 
-/** Heavy on purpose, light on arrival: the diagram and its icon catalogue load after the page. */
-const Diagram = lazy(() => import('../components/Diagram'));
+type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
+type Dependency = NonNullable<WizardState['facts']>['dependencies'][number];
 
-type PreferenceOption<Key extends DeploymentPreferenceKey> = {
-  value: DeploymentPreferences[Key];
-  title: string;
-  description: string;
-  meta: string;
+/**
+ * How far the picture may grow past its own size to fill its frame. A wizard's picture has a handful of resources,
+ * and on a large screen it would otherwise sit small in the middle of an empty canvas.
+ */
+const MAX_FIT_SCALE = 1.5;
+
+const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
+  amqp: 'RabbitMQ',
+  nats: 'NATS',
+  kafka: 'Kafka',
+  email: 'Email service'
 };
 
-const PREFERENCE_COPY: {
-  [Key in DeploymentPreferenceKey]: {
-    title: string;
-    description: string;
-    options: PreferenceOption<Key>[];
-  };
-} = {
-  capacity: {
-    title: 'How much traffic should it be ready for?',
-    description: 'Sets starting sizes for always-on apps, databases, and caches. You can resize them later.',
-    options: [
-      {
-        value: 'economical',
-        title: 'Start small',
-        description: 'The smallest useful sizes. Best for a trial, side project, or development environment.',
-        meta: 'Lowest fixed cost'
-      },
-      {
-        value: 'balanced',
-        title: 'Ready for traffic',
-        description: 'Middle starting sizes, with space for always-on apps to add copies when they get busy.',
-        meta: 'Balanced'
-      },
-      {
-        value: 'performance',
-        title: 'More headroom',
-        description: 'Larger always-on app, database, and cache sizes for workloads expecting sustained traffic.',
-        meta: 'Highest fixed cost'
-      }
-    ]
-  },
-  availability: {
-    title: 'What should happen when one machine fails?',
-    description: 'Redundancy costs more because AWS keeps another copy ready.',
-    options: [
-      {
-        value: 'single',
-        title: 'Restart it',
-        description: 'One app copy and one database location. A failure can cause a short interruption.',
-        meta: 'Lower cost'
-      },
-      {
-        value: 'redundant',
-        title: 'Stay online',
-        description: 'Two copies of container apps and a standby SQL database in another location, when those exist.',
-        meta: 'About twice the app and database cost'
-      }
-    ]
-  },
-  dataProtection: {
-    title: 'How much history should your data keep?',
-    description: 'Accidental database deletion is blocked either way. This controls backup and file-version history.',
-    options: [
-      {
-        value: 'lean',
-        title: 'Short history',
-        description: 'One day of database backups and no old file versions. Good for data you can recreate.',
-        meta: 'Less storage'
-      },
-      {
-        value: 'protected',
-        title: 'Keep recovery copies',
-        description: 'A week of database backups, and old versions of files in managed storage.',
-        meta: 'More recovery history'
-      }
-    ]
-  },
-  databaseAccess: {
-    title: 'Who should be able to reach the SQL database?',
-    description:
-      'A database without a public address is safer. Some app types then need extra setup to reach other services.',
-    options: [
-      {
-        value: 'private',
-        title: 'Only this private network',
-        description:
-          'No public address. Adds one small server (a bastion) that your local tools and migrations connect through.',
-        meta: 'Adds a small server'
-      },
-      {
-        value: 'public',
-        title: 'Internet reachable',
-        description:
-          'Reachable from the internet, protected by a generated password. The simplest setup for serverless apps.',
-        meta: 'No extra server'
-      }
-    ]
-  }
+/** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
+const LOOKED_AT = new Set<string>();
+
+/** The region a hand-edited file declares at its top level, when it says one plainly. */
+const regionIn = (yaml: string | undefined): string | undefined =>
+  yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
+
+/** The picture's "public" mark under the pointer, when it is on one. */
+const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
+  event.target instanceof Element ? event.target.closest('[data-iso-kind="public-badge"]') : null;
+
+/** What the bill and the picture have open, point at and bring into view, so that each follows the other. */
+export type ReviewFocus = {
+  /** The resource whose settings are open. */
+  selected: string | undefined;
+  /** Opens a resource, or closes it when it is the open one. */
+  select: (resourceName: string) => void;
+  /** The resource under the pointer, on the bill or in the picture. */
+  hovered: string | undefined;
+  hover: (resourceName: string | undefined) => void;
+  /** The setting a click on the picture's "public" mark points at. */
+  marked: { resource: string; setting: string } | undefined;
+  mark: (setting: { resource: string; setting: string }) => void;
 };
 
-function PreferenceCards<Key extends DeploymentPreferenceKey>({
-  preference,
-  value,
-  recommended,
-  isBusy,
+/** Every resource with its name and settings, in the order each screen lists them. */
+const useEntries = (
+  state: WizardState,
+  resources: Resources,
+  stories: Readonly<Record<string, ResourceStory>>
+): ResourceEntry[] => {
+  const context = useMemo(() => ({ engineVersions: state.engineVersions ?? {} }), [state.engineVersions]);
+  return useMemo(
+    () =>
+      resourceOrder(resources).map(([name, resource]) => ({
+        name,
+        resource,
+        title: stories[name]?.plainName ?? resourceTitle(resource),
+        settings: settingsForResource(resource, context)
+      })),
+    [resources, stories, context]
+  );
+};
+
+/** The variables a dependency was found by: "RABBITMQ_URL". */
+const variablesOf = (dependency: Dependency | undefined): string[] => [
+  ...new Set((dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? []))
+];
+
+/** What the app needs and the deploy doesn't create: what it keeps where it is, and what is bought elsewhere. */
+const externalEntries = (state: WizardState): ExternalEntry[] => {
+  const dependencies = state.facts?.dependencies ?? [];
+  // What the app keeps where it is (its Neon database, say) is part of the app, and no part of this deploy.
+  const kept = (state.facts?.decisions ?? []).flatMap((decision): ExternalEntry[] => {
+    const label = keptDependencyLabel(decision);
+    if (label === undefined) return [];
+    return [
+      {
+        name: `kept:${decision.id}`,
+        label,
+        variables: variablesOf(dependencies.find((entry) => entry.name === decision.parameters.dependencyName)),
+        about: DECISION_COPY[decision.kind]?.detail(decision.parameters, decision.chosen)
+      }
+    ];
+  });
+  const notCreated = dependencies
+    .filter((dependency) => NOT_CREATED_KINDS.has(dependency.kind))
+    .map((dependency) => ({
+      name: dependency.name,
+      label: EXTERNAL_LABELS[dependency.kind] ?? dependency.name,
+      variables: variablesOf(dependency),
+      about: state.composition?.gaps.find((entry) => entry.subject === dependency.name)?.message
+    }));
+  return [...kept, ...notCreated];
+};
+
+/** Dearest first, as first priced; a setting changed later moves no line. */
+const useBill = (entries: readonly ResourceEntry[], price: NonNullable<WizardState['composition']>['price']) => {
+  const priced = useRef<readonly string[]>([]);
+  return useMemo(() => {
+    const bill = billOrder(
+      entries.map((entry) => entry.name),
+      (name) => price?.resourceFlat?.[name],
+      priced.current
+    );
+    priced.current = bill.priced;
+    return bill.order.map((name) => entries.find((entry) => entry.name === name)!);
+  }, [entries, price]);
+};
+
+/**
+ * What scrolls the bill: its own list beside the picture; the page, under its sticky header, where they stack.
+ * `rest`: how far under its top a line just opened comes to rest. Where they stack, a line with room under it stays,
+ * and the whole picture with it; any other goes to the top, for a picture cut by the header says nothing.
+ */
+const scrollerOf = (list: HTMLElement) =>
+  getComputedStyle(list).overflowY === 'auto'
+    ? {
+        top: () => list.getBoundingClientRect().top,
+        rest: (from: number) => Math.min(from, (list.closest('.ws-left') ?? list).clientHeight * 0.3),
+        by: (distance: number) => list.scrollBy({ top: distance, behavior: 'instant' })
+      }
+    : {
+        top: () => document.querySelector('.w-top')?.getBoundingClientRect().bottom ?? 0,
+        rest: (from: number) => (from < window.innerHeight * 0.45 ? from : 0),
+        by: (distance: number) => window.scrollBy({ top: distance, behavior: 'instant' })
+      };
+
+/**
+ * Keeps the line that was opened or closed where the reader is looking while lines grow and shrink above and below
+ * it: a line opened stays where it was pressed, or comes up when little room is left under it; one opened from the
+ * picture comes into view; one closed by the head that stayed at the top of the list comes to rest there.
+ */
+const useSteadyList = (
+  selected: string | undefined,
+  list: { current: HTMLElement | null },
+  lines: { current: Map<string, HTMLButtonElement> }
+) => {
+  const previous = useRef(selected);
+  useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = selected;
+    const name = selected ?? was;
+    const item = name === undefined || was === selected ? undefined : lines.current.get(name)?.closest('li');
+    if (item === undefined || item === null || list.current === null) return;
+    const scroller = scrollerOf(list.current);
+    const placeOf = () => item.getBoundingClientRect().top - scroller.top();
+    const from = placeOf();
+    const to = selected === undefined ? Math.max(0, from) : Math.max(0, scroller.rest(from));
+    if (selected === undefined && from >= 0) return;
+    const started = performance.now();
+    let frame = 0;
+    const stop = () => cancelAnimationFrame(frame);
+    const tick = () => {
+      const progress = Math.min(1, (performance.now() - started) / OPENING_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      scroller.by(placeOf() - (from + (to - from) * eased));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    // The reader's own scrolling wins.
+    window.addEventListener('wheel', stop, { passive: true, once: true });
+    window.addEventListener('touchmove', stop, { passive: true, once: true });
+    return () => {
+      stop();
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+    };
+  }, [selected, list, lines]);
+};
+
+/** How long a found resource's line takes to come in (`rv-found` in `review.css`). */
+const FOUND_MS = 320;
+
+/** The value as it was `ms` ago. */
+const useLater = <T,>(value: T, ms: number): T => {
+  const [later, setLater] = useState(value);
+  useEffect(() => {
+    // Never cancelled by the next change: each one shows in its turn.
+    setTimeout(() => setLater(value), ms);
+  }, [value, ms]);
+  return later;
+};
+
+/**
+ * How far over the list's lower edge what is cut off there fades out, or undefined with nothing more below. That is
+ * over the choices' head while it is stuck to the edge.
+ */
+const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): number | undefined => {
+  const [from, setFrom] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    const measure = () => {
+      const isMore = element.scrollHeight - element.clientHeight - element.scrollTop > 1;
+      const head = element.querySelector<HTMLElement>('.rv-choices-head[data-check]');
+      const isStuck =
+        head !== null &&
+        getComputedStyle(head).position === 'sticky' &&
+        Math.abs(head.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom) < 1;
+      setFrom(isMore ? (isStuck ? head.offsetHeight : 0) : undefined);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const part of [element, ...element.querySelectorAll(':scope > *, .rv-choices > *')]) observer.observe(part);
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
+  }, [list, parts]);
+  return from;
+};
+
+/**
+ * Review's left side: what gets created and what it costs, as one list that reads like a bill. Its total is in the bar
+ * under it (`ReviewTotal`).
+ *
+ * Where it runs, a line per resource (dearest first), what else the price holds, and the choices for this app with what
+ * each option changes the price by. The list is also where the setup is changed: a resource's line
+ * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
+ * option. Every setting writes the file, and the picture beside the list follows.
+ *
+ * The analysis fills the same list (`scan`): each resource joins it when it is found, over the files being read. When
+ * the analysis is over the files give way to the rest of the bill, and the lines stay where they are.
+ */
+export function ReviewBill({
+  state,
+  resources,
+  stories,
+  focus,
+  busy,
   isLocked,
-  priceDeltas,
-  onChange
+  isBroken,
+  scan,
+  isFound,
+  onSetting,
+  onDecision,
+  onRegion
 }: {
-  preference: Key;
-  value: DeploymentPreferences[Key];
-  recommended: DeploymentPreferences[Key];
-  isBusy: boolean;
+  state: WizardState;
+  /** What the file declares now: the edited text when it parses, the composition otherwise. */
+  resources: Resources;
+  stories: Readonly<Record<string, ResourceStory>>;
+  focus: ReviewFocus;
+  busy: string | undefined;
   isLocked: boolean;
-  /** What switching to each other option changes the monthly price by, once priced. */
-  priceDeltas: Record<string, string> | undefined;
-  onChange: (change: DeploymentPreferenceChange) => void;
+  /**
+   * The file has a problem: the list still shows the last one that worked. It says so once, dims, and writes nothing
+   * into the file until it works again.
+   */
+  isBroken: boolean;
+  /** The files being read, while the analysis runs and while they fade out after it. */
+  scan: { status: 'running' | 'leaving'; files: ReactNode } | undefined;
+  /** Whether the analysis has come to this resource. */
+  isFound: (resourceName: string) => boolean;
+  onSetting: (change: SettingChange) => void;
+  onDecision: (id: string, value: string) => void;
+  onRegion: (region: string) => void;
 }) {
-  const copy = PREFERENCE_COPY[preference];
-  const values = copy.options.map((option) => option.value);
-  const choose = (next: string) => {
-    if (isBusy || isLocked) return;
-    onChange({ key: preference, value: next as DeploymentPreferences[Key] } as DeploymentPreferenceChange);
+  const isScanning = scan?.status === 'running';
+  const price =
+    state.composition === undefined || state.phase === 'analysing' ? state.draft?.price : state.composition.price;
+  const hasNoPrice = state.composition?.priceUnavailable === true;
+  const filename = filenameFor(
+    state.configEdit?.typescript === undefined ? 'yaml' : 'typescript',
+    state.existingConfig !== undefined
+  );
+
+  // A value just picked shows at once; the file the CLI sends back says it for real a moment later (or not, refused).
+  // A change that was refused, or never arrived, leaves the control on what the file says.
+  const [pending, setPending] = useState<Record<string, Record<string, SettingValue>>>({});
+  useEffect(() => {
+    if (busy === undefined) setPending({});
+  }, [state, busy]);
+  const changeSetting = (resource: string, setting: string, value: SettingValue) => {
+    setPending((current) => ({ ...current, [resource]: { ...current[resource], [setting]: value } }));
+    onSetting({ resource, setting, value });
   };
+
+  const entries = useEntries(state, resources, stories);
+  const bill = useBill(entries, price).filter((entry) => isFound(entry.name));
+  const estimate = useMemo(
+    () =>
+      estimateOf(
+        state,
+        entries.map((entry) => entry.name)
+      ),
+    [state, entries]
+  );
+  const external = useMemo(() => externalEntries(state), [state]);
+  const existing = state.facts?.existingDeployments ?? [];
+  const tools = plainList(
+    existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
+  );
+
+  // Review is read-only for three different reasons, and says which one it is.
+  const deployStatus = state.deployment?.status;
+  const lockedReason = isLocked
+    ? deployStatus === 'succeeded'
+      ? 'Read-only because this stack is deployed'
+      : deployStatus === 'running' || deployStatus === 'repairing'
+        ? 'Read-only while the deploy is running'
+        : 'Read-only because stacktape init disconnected'
+    : isBroken
+      ? `Fix ${filename} to edit`
+      : undefined;
+  const setByCode = state.configEdit?.lockedSettings ?? {};
+
+  // ── The choices ──────────────────────────────────────────────────────────────────────────────────────────────────
+  // A choice is looked at once its control was used, whichever answer was given: its mark and its count go away.
+  const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set(LOOKED_AT));
+  const onLooked = useCallback((id: string) => {
+    if (LOOKED_AT.has(id)) return;
+    LOOKED_AT.add(id);
+    setLooked(new Set(LOOKED_AT));
+  }, []);
+
+  // The database's address, the one choice every app with a database has: also in the database's own settings.
+  const database = entries.find(
+    (entry) =>
+      entry.resource.type === 'relational-database' && entry.settings.some((setting) => setting.id === 'access')
+  );
+  const accessSetting = database?.settings.find((setting) => setting.id === 'access');
+  const access =
+    database === undefined || accessSetting === undefined
+      ? undefined
+      : { database, setting: { ...accessSetting, label: 'Database reachable from' } };
+  const accessValue =
+    access === undefined ? undefined : (pending[access.database.name]?.access ?? access.setting.value);
+  const accessReason =
+    access === undefined || setByCode[access.database.name]?.includes('access') !== true
+      ? undefined
+      : `Set by code in ${filename}`;
+  // A function moved into the private network loses its way out to public APIs: said where the choice is made.
+  const accessNote =
+    accessValue === 'private' && state.composition?.gaps.some((gap) => gap.subject.endsWith('.vpc-internet-access'))
+      ? "Functions using this database join the private network and can't reach the public internet directly"
+      : undefined;
+
+  const decisionsOff =
+    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
+  const choices: Choice[] = [
+    ...(access === undefined || exposureOf(access.database.resource) === undefined
+      ? []
+      : [
+          {
+            id: 'database-access',
+            label: access.setting.label,
+            about: access.setting.about,
+            isFlagged: false,
+            options: access.setting.options.map((option) => ({
+              value: String(option.value),
+              label: option.label,
+              help: option.disabledReason ?? option.detail,
+              price:
+                option.value === accessValue
+                  ? undefined
+                  : optionPrice(price, access.database.name, access.setting, option.value)?.text,
+              isDisabled: option.disabledReason !== undefined
+            })),
+            value: String(accessValue),
+            isDisabled:
+              lockedReason !== undefined || accessReason !== undefined || access.setting.disabledReason !== undefined,
+            note: access.setting.disabledReason ?? accessReason ?? accessNote,
+            onChange: (next: string) => {
+              const option = access.setting.options.find((candidate) => String(candidate.value) === next);
+              if (option !== undefined) changeSetting(access.database.name, 'access', option.value);
+            }
+          }
+        ]),
+    // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
+    // control to show it in.
+    ...(state.facts?.decisions ?? [])
+      .filter(
+        (decision) =>
+          DECISION_COPY[decision.kind] !== undefined &&
+          decision.alternatives.length > 1 &&
+          decision.alternatives.includes(decision.chosen)
+      )
+      // The ones worth checking first; within each half, what changes the list of resources before how one is built.
+      .toSorted(
+        (left, right) =>
+          Number(right.notable) - Number(left.notable) || consequenceRank(left.kind) - consequenceRank(right.kind)
+      )
+      .map((decision): Choice => {
+        const copy = DECISION_COPY[decision.kind]!;
+        return {
+          id: decision.id,
+          label: copy.label(decision.parameters),
+          about: copy.detail(decision.parameters, decision.chosen),
+          isFlagged: decision.notable && !looked.has(decision.id),
+          options: decision.alternatives.map((value) => ({
+            value,
+            label: copy.option(value, decision.parameters),
+            help: copy.consequence?.(value, decision.parameters),
+            price:
+              decision.kind === STAGE_SLEEP_DECISION && value === 'on' && estimate?.asleepText !== undefined
+                ? `${estimate.asleepText}/mo asleep`
+                : undefined
+          })),
+          value: decision.chosen,
+          isDisabled: decisionsOff,
+          onChange: (next) => onDecision(decision.id, next),
+          onUse: decision.notable ? () => onLooked(decision.id) : undefined
+        };
+      })
+  ];
+
+  const list = useRef<HTMLDivElement>(null);
+  const showFirstToCheck = () => {
+    // The first choice still to look at, lit, with the keyboard on its control.
+    const choice = list.current?.querySelector<HTMLElement>('.rv-choice[data-flagged]');
+    if (choice === null || choice === undefined) return;
+    choice.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    choice.removeAttribute('data-marked');
+    requestAnimationFrame(() => choice.setAttribute('data-marked', 'true'));
+    choice.querySelector<HTMLElement>('input:checked, [role="combobox"]')?.focus({ preventScroll: true });
+  };
+
+  const lines = useRef(new Map<string, HTMLButtonElement>());
+  const lineRef = useCallback((name: string, element: HTMLButtonElement | null) => {
+    if (element === null) lines.current.delete(name);
+    else lines.current.set(name, element);
+  }, []);
+  useSteadyList(focus.selected, list, lines);
+
+  // The files fade out where they are, though the list over them grows at that moment.
+  const files = useRef<HTMLDivElement>(null);
+  const filesTop = useRef(0);
+  useLayoutEffect(() => {
+    if (isScanning && files.current !== null) filesTop.current = files.current.offsetTop;
+  });
+  // A resource counts once its line is there to be read.
+  const shownCount = useLater(bill.length, FOUND_MS);
+  const lastFound = bill.at(-1)?.name;
+  // The resource being told is in view, however long the list, and so is the last one found.
+  useEffect(() => {
+    const name = focus.hovered ?? lastFound;
+    if (!isScanning || name === undefined) return;
+    lines.current.get(name)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [isScanning, focus.hovered, lastFound, shownCount]);
+  const below = useMoreBelow(list, bill.length + choices.length);
+
   return (
-    <div className="flex flex-col gap-2">
-      <div>
-        <h4 className="wizard-question">{copy.title}</h4>
-        <p className="wizard-question-lede">{copy.description}</p>
-      </div>
-      {/* One row per option: the title and the flag on one line, the consequence under it, the price
-          difference at the right where it can be compared down the column. The selected row says so
-          with its ring; a label repeating that was the third statement of one fact. */}
-      <SelectionCardGroup
-        ariaLabel={copy.title}
-        className="wizard-choice-rows"
-        direction="column"
-        onValueChange={choose}
-        value={value}
-        values={values}
-      >
-        {copy.options.map((option) => (
-          <SelectionCard
-            description={option.description}
-            isDisabled={isBusy || (isLocked && option.value !== value)}
-            isRecommended={option.value === recommended}
-            isSelected={option.value === value}
-            key={option.value}
-            onSelect={choose}
-            title={option.title}
-            value={option.value}
-            {...(option.value === value
-              ? {}
-              : { meta: priceDeltas === undefined ? option.meta : (priceDeltas[option.value] ?? option.meta) })}
+    <div
+      className="ws-panel rv rv-bill"
+      data-more={below === undefined ? undefined : 'true'}
+      data-outdated={isBroken ? 'true' : undefined}
+      data-scan={scan?.status}
+      style={{ ['--rv-more-from' as string]: `${below ?? 0}px` }}
+    >
+      {isScanning ? (
+        <div className="rv-place">
+          <span className="rv-place-name">AWS resources</span>
+          <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>
+        </div>
+      ) : (
+        <div className="rv-place">
+          <span className="rv-place-name">
+            Region
+            <InfoTip about="region">
+              This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
+            </InfoTip>
+          </span>
+          <div className="rv-place-control">
+            <RegionPicker
+              hideLabel
+              isDisabled={lockedReason !== undefined}
+              onChange={onRegion}
+              // A hand-edited file says its own region; the select shows what the file says.
+              value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+              width="100%"
+            />
+          </div>
+        </div>
+      )}
+      {lockedReason !== undefined && !isScanning && (
+        <output className="rv-locked">
+          <BiErrorCircle aria-hidden size={15} />
+          {lockedReason}
+        </output>
+      )}
+      <div className="rv-lines" ref={list}>
+        <ul aria-label="Resources" className="rv-items">
+          {bill.map((entry) => (
+            <ResourceLine
+              entry={entry}
+              hasNoPrice={hasNoPrice}
+              isOpen={entry.name === focus.selected}
+              isPointedAt={entry.name === focus.hovered}
+              isStatic={isScanning}
+              key={entry.name}
+              lineRef={lineRef}
+              onPointAt={(isPointing) => focus.hover(isPointing ? entry.name : undefined)}
+              onToggle={() => focus.select(entry.name)}
+              price={price}
+            >
+              <ResourceSettings
+                filename={filename}
+                hasNoPrice={hasNoPrice}
+                isLocked={lockedReason !== undefined}
+                markedSetting={focus.marked?.resource === entry.name ? focus.marked.setting : undefined}
+                name={entry.name}
+                onSetting={(setting, value) => changeSetting(entry.name, setting, value)}
+                pending={pending[entry.name] ?? {}}
+                price={price}
+                related={
+                  // The access server exists because of the database's network: the choice that removes it is here too.
+                  entry.resource.type === 'bastion' && access !== undefined ? (
+                    <section aria-label="Database" className="rv-group">
+                      <h3 className="rv-group-title">Database</h3>
+                      <SettingRow
+                        disabled={lockedReason !== undefined}
+                        hasNoPrice={hasNoPrice}
+                        note={accessNote}
+                        onChange={(value) => changeSetting(access.database.name, 'access', value)}
+                        price={price}
+                        reason={accessReason}
+                        resourceName={access.database.name}
+                        setting={access.setting}
+                        value={accessValue ?? access.setting.value}
+                      />
+                    </section>
+                  ) : undefined
+                }
+                resource={entry.resource}
+                setByCode={setByCode[entry.name] ?? []}
+                settings={entry.settings}
+              />
+            </ResourceLine>
+          ))}
+          {!isScanning && (
+            <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+          )}
+        </ul>
+        {!isScanning && (
+          <ChoicesSection
+            choices={choices}
+            onCheck={showFirstToCheck}
+            toCheck={choices.filter((choice) => choice.isFlagged).length}
           />
-        ))}
-      </SelectionCardGroup>
+        )}
+      </div>
+      {scan !== undefined && (
+        <div className="rv-files" ref={files} style={scan.status === 'leaving' ? { top: filesTop.current } : undefined}>
+          {scan.files}
+        </div>
+      )}
     </div>
   );
 }
 
-/** The product rule: never ask about a setting that changes none of this app's resources. */
-export const deploymentPreferenceKeysFor = (types: Iterable<string>): DeploymentPreferenceKey[] => {
-  const resourceTypes = new Set(types);
-  return [
-    ...(['web-service', 'worker-service', 'private-service', 'batch-job', 'relational-database', 'redis'].some((type) =>
-      resourceTypes.has(type)
-    )
-      ? (['capacity'] as const)
-      : []),
-    ...(['web-service', 'worker-service', 'private-service', 'relational-database'].some((type) =>
-      resourceTypes.has(type)
-    )
-      ? (['availability'] as const)
-      : []),
-    ...(['relational-database', 'bucket'].some((type) => resourceTypes.has(type)) ? (['dataProtection'] as const) : []),
-    ...(resourceTypes.has('relational-database') ? (['databaseAccess'] as const) : [])
-  ];
-};
-
-/** "Database has less..." inside a sentence: "the database has less...". */
-const lowerFirst = (sentence: string): string => sentence.charAt(0).toLowerCase() + sentence.slice(1);
-
-const plainList = (items: readonly string[]): string =>
-  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-
-/** Says what deploying will still need, when something is missing; silent when everything is set up. */
-const saveFootnote = (state: WizardState): string | undefined =>
-  state.awsIdentity !== undefined && state.awsIdentity.available !== true
-    ? 'Saving needs nothing else. Deploying needs AWS credentials on this machine; the next step helps with that.'
-    : undefined;
-
-/** What the file will be called, given the format and whether the project already has one. */
-const filenameFor = (format: 'yaml' | 'typescript', hasExisting: boolean): string =>
-  `stacktape${hasExisting ? '.generated' : ''}.${format === 'typescript' ? 'ts' : 'yml'}`;
-
-/**
- * One plain sentence saying what was found, before any panel or tab.
- *
- * This is the answer to the question the user actually arrived with — "what did it find?" — and it
- * has to survive being the only thing they read.
- */
-const TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
-  astro: 'Astro',
-  django: 'Django',
-  fiber: 'Fiber',
-  flask: 'Flask',
-  gin: 'Gin',
-  go: 'Go',
-  hono: 'Hono',
-  laravel: 'Laravel',
-  nuxt: 'Nuxt',
-  php: 'PHP',
-  python: 'Python',
-  rails: 'Rails',
-  ruby: 'Ruby',
-  rust: 'Rust',
-  sveltekit: 'SvelteKit',
-  vue: 'Vue',
-  fastify: 'Fastify',
-  fastapi: 'FastAPI',
-  nextjs: 'Next.js',
-  nestjs: 'NestJS',
-  express: 'Express',
-  react: 'React',
-  remix: 'Remix',
-  javascript: 'JavaScript',
-  typescript: 'TypeScript'
-};
-
-const technologyOf = (service: { framework?: string; language?: string } | undefined): string | undefined => {
-  const raw = service?.framework ?? service?.language;
-  return raw === undefined || raw === 'unknown' ? undefined : (TECHNOLOGY_LABELS[raw.toLowerCase()] ?? raw);
-};
-
-const named = (
-  service: { framework?: string; language?: string } | undefined,
-  noun: 'app' | 'site' = 'app'
-): string => {
-  const technology = technologyOf(service);
-  if (technology === undefined) return `an ${noun}`;
-  const article = /^[aeiou]/i.test(technology) ? 'an' : 'a';
-  return `${article} ${technology} ${noun}`;
-};
-
-/** Exported only so the sentence users rely on can be tested without mounting the diagram. */
-export const summarise = (state: WizardState): string => {
-  const services = state.facts?.services ?? [];
-  const dependencies = state.facts?.dependencies ?? [];
-
-  const web = services.find((service) => service.exposesHttp);
-  const nonWeb = services.filter((service) => !service.exposesHttp);
-  const staticSites = nonWeb.filter((service) => service.servesStaticAssets !== undefined);
-  const workers = nonWeb.filter(
-    (service) => service.servesStaticAssets === undefined && service.executionModel === 'long-running'
-  );
-  const functions = nonWeb.filter((service) => service.executionModel === 'per-request');
-  const scheduled = nonWeb.filter((service) => service.executionModel === 'scheduled');
-
-  const companionPhrases = [
-    ...(staticSites.length === 0
-      ? []
-      : [staticSites.length === 1 ? named(staticSites[0], 'site') : `${staticSites.length} static sites`]),
-    ...(workers.length === 0
-      ? []
-      : [workers.length === 1 ? 'a background worker' : `${workers.length} background workers`]),
-    ...(functions.length === 0
-      ? []
-      : [functions.length === 1 ? 'a serverless function' : `${functions.length} serverless functions`]),
-    ...(scheduled.length === 0
-      ? []
-      : [scheduled.length === 1 ? 'a scheduled job' : `${scheduled.length} scheduled jobs`])
-  ];
-
-  const appPhrase =
-    services.length === 0
-      ? 'nothing that runs'
-      : services.length === 1
-        ? staticSites.length === 1
-          ? named(services[0], 'site')
-          : functions.length === 1
-            ? 'a serverless function'
-            : scheduled.length === 1
-              ? 'a scheduled job'
-              : named(services[0])
-        : web !== undefined &&
-            nonWeb.length === staticSites.length + workers.length + functions.length + scheduled.length
-          ? `${named(web)} with ${plainList(companionPhrases)}`
-          : functions.length === services.length
-            ? `${functions.length} serverless functions`
-            : `${services.length} services`;
-  const opening = appPhrase.charAt(0).toUpperCase() + appPhrase.slice(1);
-
-  const DEPENDENCY_PHRASES: Record<string, string> = {
-    postgres: 'a Postgres database',
-    mysql: 'a MySQL database',
-    mssql: 'a SQL Server database',
-    mongodb: 'a MongoDB database',
-    redis: 'a Redis cache',
-    'object-storage': 'file storage',
-    dynamodb: 'a DynamoDB table',
-    queue: 'a queue',
-    search: 'a search index',
-    email: 'email sending',
-    kafka: 'an event stream',
-    sqlite: 'a SQLite database',
-    amqp: 'a RabbitMQ broker',
-    nats: 'a NATS server',
-    topic: 'a notification topic',
-    'event-bus': 'an event bus',
-    'websocket-api': 'a WebSocket API',
-    'state-machine': 'a Step Functions workflow',
-    'user-pool': 'a Cognito user pool'
-  };
-  // Composition creates nothing for these kinds (see composeDependency), so the sentence that says
-  // what will exist on AWS cannot list them as part of it; they get their own sentence instead.
-  const created = dependencies.filter((entry) => !NOT_CREATED_KINDS.has(entry.kind));
-  const external = dependencies.filter((entry) => NOT_CREATED_KINDS.has(entry.kind));
-  const phrase = (entries: typeof dependencies) => entries.map((entry) => DEPENDENCY_PHRASES[entry.kind] ?? entry.kind);
-  const list = created.length === 0 ? '' : `, using ${plainList(phrase(created))}`;
-  const elsewhere =
-    external.length === 0 ? '' : ` It also needs ${plainList(phrase(external))}, which Stacktape does not create.`;
-
-  return `${opening}${list}.${elsewhere}`;
-};
-
-/** Dependency kinds `composeDependency` answers with `unsupported`. */
-const NOT_CREATED_KINDS = new Set(['email', 'kafka', 'nats', 'amqp']);
-
-/**
- * The Review step: here is your app on AWS — look at it, adjust it, take it.
- *
- * Rebuilt around showing rather than describing. The centrepiece is the shared config editor frame
- * with three ways of looking at the same thing: a picture (the isometric diagram Console uses), the
- * list of what will exist and why, and the actual file that will be written. The format choice is
- * no longer its own section of cards — it is a toggle on the file view, decided by looking at the
- * file, which is the only place the choice means anything.
- */
-export function ReviewStep({
+/** What the total in the bar opens to; nothing while there is no estimate. */
+export function ReviewTotal({
   state,
-  onWrite,
-  onChangeDecision,
-  onChangePreference,
-  onRestart,
-  onRegionChange,
-  busy,
-  lock
+  resources,
+  stories
 }: {
   state: WizardState;
-  onWrite: (format: 'yaml' | 'typescript') => void;
-  /** Picks the region the file declares. The file preview and the price follow it. */
-  onRegionChange: (region: string) => void;
-  onChangeDecision: (id: string, value: string) => void;
-  onChangePreference: (change: DeploymentPreferenceChange) => void;
-  /** Reads the project again with the given agent, for when nothing was found without one. */
-  onRestart: (agentId: string) => void;
-  /** Which action is in flight. Decisions use their own id, so only the row being changed spins. */
-  busy: string | undefined;
-  /**
-   * Why the review can be read but not changed: a deploy is reading the saved file, or the page has
-   * lost the CLI that would apply a change.
-   */
-  lock?: 'deploying' | 'disconnected' | undefined;
+  resources: Resources;
+  stories: Readonly<Record<string, ResourceStory>>;
 }) {
-  const isLocked = lock !== undefined;
-  const [view, setView] = useState<ConfigEditorViewId>('diagram');
-  const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
-  const [showAll, setShowAll] = useState(false);
-
-  const resources = Object.entries(state.composition?.resources ?? {});
-  const existingDeployments = state.facts?.existingDeployments ?? [];
-  // The alert about another platform already says this; repeating it under "Before you deploy" made
-  // one fact look like two things to do.
-  const gaps = gapsToList(state.composition?.gaps ?? [], existingDeployments);
-  const secretVariables = requiredSecretVariables(state.composition?.resources ?? {});
-  const unsetSettings = state.composition?.unsetSettings ?? [];
-  const severalServices = new Set(unsetSettings.map((setting) => setting.resourceName)).size > 1;
-  const decisions = state.facts?.decisions ?? [];
-  // With nothing notable, a "Show 1 smaller one" link under an empty list hides the only content.
-  const notable = decisions.some((decision) => decision.notable)
-    ? decisions.filter((decision) => decision.notable)
-    : decisions;
-  const rest = decisions.filter((decision) => !notable.includes(decision));
-  const price = state.composition?.price;
-  const configText = state.composition?.configText;
-  const filename = filenameFor(format, state.existingConfig !== undefined);
-  const written = state.configFile !== undefined;
-  const preferences = state.preferences;
-  const recommendedPreferences = state.recommendedPreferences ?? preferences;
-  const inertChoices = new Set(state.composition?.inertChoices ?? []);
-  const preferenceKeys = deploymentPreferenceKeysFor(resources.map(([, resource]) => resource.type)).filter(
-    (key) => !inertChoices.has(key)
+  const entries = useEntries(state, resources, stories);
+  const external = externalEntries(state);
+  const estimate = estimateOf(
+    state,
+    entries.map((entry) => entry.name)
   );
-  // What each alarm watches, in the words the file gives it, so "monitoring" is not read as more than it is.
-  const automaticAlarms = resources.flatMap(([, resource]) => {
-    const alarms = resource.properties.alarms;
-    return Array.isArray(alarms)
-      ? alarms.map((alarm: { description?: unknown }) =>
-          typeof alarm.description === 'string' ? alarm.description : 'A production problem'
-        )
-      : [];
-  });
+  if (estimate === undefined) return null;
+  return (
+    <TotalDetails
+      entries={entries}
+      estimate={estimate}
+      isSleeping={fileSleepOf(state) !== undefined}
+      notIncluded={external.length === 0 ? undefined : plainList(external.map((entry) => entry.label))}
+      price={state.composition?.price}
+    />
+  );
+}
 
-  if (resources.length === 0) {
-    const usedAgent = state.choice !== undefined && state.choice.agentId !== 'none';
-    const agent = (state.agents ?? []).find((option) => option.id !== 'none');
-    return (
-      <div className="flex flex-col gap-5">
-        <p className="wizard-summary">
-          No server, worker or website was found
-          {state.repositoryPath === undefined ? (
-            ''
-          ) : (
-            <>
-              {' '}
-              in <span className="wizard-code">{state.repositoryPath}</span>
-            </>
-          )}
-          , so there is no configuration to save.
-        </p>
-        <p className="m-0 max-w-[var(--wizard-measure)] text-[var(--stp-text-muted)]">
-          If your app lives in a subdirectory, run <span className="wizard-code">stacktape init</span> there.
-          {usedAgent
-            ? ''
-            : agent !== undefined
-              ? ` If it is here, read it again with ${agent.label}: an agent reads source code, not only manifests and Dockerfiles.`
-              : ' If it is here, install a coding agent such as Claude Code or Codex and run it again: an agent reads source code, not only manifests and Dockerfiles.'}
-        </p>
-        {!usedAgent && agent !== undefined && (
-          <div>
-            <Button isLoading={busy === 'start'} onClick={() => onRestart(agent.id)} variant="primary">
-              Analyze again with {agent.label}
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
+/**
+ * The picture of the same setup: pointing at a node lights its line of the bill and the other way round, and a click
+ * on it opens its line. While the analysis runs, a resource is drawn once it is found, where it will stay.
+ */
+export function ReviewPicture({
+  state,
+  resources,
+  stories,
+  focus,
+  isFound,
+  isBroken
+}: {
+  state: WizardState;
+  resources: Resources;
+  stories: Readonly<Record<string, ResourceStory>>;
+  focus: ReviewFocus;
+  /** Whether the analysis has come to this resource; undefined once it has come to all of them. */
+  isFound: ((resourceName: string) => boolean) | undefined;
+  /** The file has a problem: the picture is of the last one that worked. */
+  isBroken: boolean;
+}) {
+  const entries = useEntries(state, resources, stories);
+  const filename = filenameFor(
+    state.configEdit?.typescript === undefined ? 'yaml' : 'typescript',
+    state.existingConfig !== undefined
+  );
+  // One object per file: a new one is a new picture, and the diagram forgets what the pointer was on.
+  const config = useMemo(() => ({ resources }) as unknown as StacktapeConfig, [resources]);
+  // The picture names each resource the way this page does ("Postgres database"), its key in the file under it.
+  const titleKey = JSON.stringify(entries.map((entry) => [entry.name, entry.title]));
+  const titles = useMemo(
+    () => Object.fromEntries(JSON.parse(titleKey) as Array<[string, string]>) as Record<string, string>,
+    [titleKey]
+  );
 
-  const sourceText = format === 'typescript' ? configText?.typescript : configText?.yaml;
-  const decidedRows = notable.length + (showAll ? rest.length : 0) + automaticAlarms.length;
+  const progress =
+    isFound === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.keys(resources).map((name) => [name, isFound(name) ? ('ready' as const) : ('hidden' as const)])
+        );
+
+  // A click on the "public" mark opens the database at the setting behind it, whatever was open before.
+  const badgePress = useRef<string | undefined>(undefined);
+  const [badgeTip, setBadgeTip] = useState<{ left: number; top: number } | undefined>(undefined);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const selectFromPicture = (name: string) => {
+    const onBadge = badgePress.current === name;
+    badgePress.current = undefined;
+    if (onBadge) focus.mark({ resource: name, setting: 'access' });
+    else focus.select(name);
+  };
 
   return (
-    <div className="flex flex-col gap-8">
-      {isLocked && (
-        <p className="wizard-locked-note">
-          {lock === 'disconnected'
-            ? 'These choices are locked until the page reconnects.'
-            : 'The deploy is using the saved file, so these choices are locked until it finishes.'}
-        </p>
-      )}
-
-      {/* The one sentence, with the price, then the price's terms in one line under it. */}
-      <div className="flex flex-col gap-2">
-        <p className="wizard-summary">
-          {summarise(state)}
-          {price !== undefined && (
-            <>
-              {' '}
-              About <strong className="whitespace-nowrap">{price.monthly}</strong> to run.
-            </>
-          )}
-        </p>
-        {price === undefined && state.composition?.priceUnavailable === true && (
-          <p className="wizard-total-cost">
-            The monthly price could not be estimated right now. Nothing else depends on it: the file and the deploy work
-            the same.
-          </p>
-        )}
-        {price !== undefined && (
-          <p className="wizard-total-cost">
-            At AWS list prices in <span className="whitespace-nowrap">{price.region}</span>. The fixed part is what
-            always-on resources cost; traffic, storage and requests are billed by use on top.
-          </p>
-        )}
-      </div>
-
-      {existingDeployments.length > 0 && (
-        <Alert
-          tone="info"
-          title={`We found ${plainList(
-            existingDeployments.map(
-              ({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool
-            )
-          )} already in this project`}
-        >
-          {existingDeployments.some((deployment) => deployment.managesAws) ? (
-            <>
-              Those files may describe resources that are already running. This Stacktape configuration is separate: it
-              does not import, change or delete anything they own. A database in this file is a new one, separate from
-              any database those files manage, and it starts empty. Move the data yourself.
-            </>
-          ) : (
-            <>
-              Saving this file does not change that platform. If you deploy, Stacktape creates a separate copy of the
-              application on AWS; anything already running on the other platform stays untouched.
-            </>
-          )}
-        </Alert>
-      )}
-
-      {/* Said before the file name first appears (the third tab), not at the end of the band. */}
-      {state.existingConfig !== undefined && !written && (
-        <p className="wizard-total-cost">
-          This project already has <span className="wizard-code">{state.existingConfig}</span>, which stays exactly as
-          it is. The new file is written beside it as <span className="wizard-code">{filename}</span>.
-        </p>
-      )}
-
-      <div className="wizard-editor" data-view={view}>
-        <ConfigEditor
-          activeView={view}
-          onActiveViewChange={setView}
-          views={[
-            { id: 'diagram', label: 'Diagram', description: 'Your infrastructure, as a picture' },
-            { id: 'tree', label: 'What & why', description: 'Each resource, with the code that led to it' },
-            { id: 'source', label: filename, shortLabel: 'File', description: 'The file that will be saved' }
-          ]}
-          {...(view === 'source'
-            ? {
-                actions: (
-                  <fieldset aria-label="Configuration format" className="wizard-format-toggle">
-                    <button aria-pressed={format === 'yaml'} onClick={() => setFormat('yaml')} type="button">
-                      YAML
-                    </button>
-                    <button
-                      aria-pressed={format === 'typescript'}
-                      onClick={() => setFormat('typescript')}
-                      type="button"
-                    >
-                      TypeScript
-                    </button>
-                  </fieldset>
-                )
-              }
-            : {})}
-        >
-          {view === 'diagram' && (
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center">
-                  <Spinner />
-                </div>
-              }
-            >
-              <Diagram
-                ariaLabel="Diagram of the infrastructure this configuration creates"
-                // The composed resources are the real configuration schema — the same objects the
-                // file is rendered from — so the cast states a fact the type system cannot see
-                // across the package boundary.
-                config={{ resources: state.composition?.resources } as unknown as StacktapeConfig}
-                style={{ width: '100%', height: '100%' }}
-              />
-            </Suspense>
-          )}
-
-          {view === 'tree' && (
-            <div className="wizard-resources p-4">
-              {resources.map(([name, resource]) => {
-                const provenance = state.composition?.provenance[name];
-                const cost = price?.byResource[name];
-                return (
-                  <article className="wizard-resource" key={name}>
-                    <ResourceIcon className="wizard-resource-icon" resourceType={resource.type} size={24} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex w-full items-baseline gap-3">
-                        <h3 className="wizard-resource-name">{name}</h3>
-                        <span className="wizard-code text-[var(--stp-text-subtle)]">{resource.type}</span>
-                        {cost !== undefined && <span className="wizard-resource-cost">{cost}</span>}
-                      </div>
-                      {provenance !== undefined && (
-                        <>
-                          <p className="wizard-resource-reason">{provenance.reason}</p>
-                          <Evidence citations={provenance.evidence} label="Where we saw this" />
-                        </>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+    <section aria-label="Diagram" className="rv-diagram" data-outdated={isBroken ? 'true' : undefined}>
+      <div
+        className="rv-diagram-canvas"
+        onPointerDownCapture={(event) => {
+          badgePress.current = publicBadgeAt(event)?.closest('[data-iso-id]')?.getAttribute('data-iso-id') ?? undefined;
+        }}
+        onPointerLeave={() => setBadgeTip(undefined)}
+        onPointerMove={(event) => {
+          const badge = publicBadgeAt(event);
+          const canvas = canvasRef.current;
+          if (badge === null || canvas === null) {
+            if (badgeTip !== undefined) setBadgeTip(undefined);
+            return;
+          }
+          if (badgeTip !== undefined) return;
+          const box = badge.getBoundingClientRect();
+          const frame = canvas.getBoundingClientRect();
+          setBadgeTip({ left: box.left + box.width / 2 - frame.left, top: box.bottom - frame.top + 8 });
+        }}
+        ref={canvasRef}
+      >
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner />
             </div>
-          )}
-
-          {view === 'source' &&
-            (sourceText === undefined ? (
-              <div className="flex h-full items-center justify-center gap-3 text-[var(--stp-text-subtle)]">
-                <Spinner /> Formatting…
-              </div>
-            ) : (
-              <pre className="wizard-source">{sourceText}</pre>
-            ))}
-        </ConfigEditor>
-      </div>
-
-      {decidedRows > 0 && (
-        <RowList
-          label="Decided for you"
-          lede={`Your code did not say, so we picked.${isLocked || decisions.length === 0 ? '' : ' Change one and the file follows.'}`}
-          {...(rest.length > 0
-            ? {
-                footer: (
-                  <button className="wizard-disclosure" onClick={() => setShowAll(!showAll)} type="button">
-                    {showAll ? 'Hide' : `Show ${rest.length} smaller ${rest.length === 1 ? 'one' : 'ones'}`}
-                  </button>
-                )
-              }
-            : {})}
+          }
         >
-          {notable.map((decision) => (
-            <DecisionRow
-              decision={decision}
-              isBusy={busy === decision.id}
-              isLocked={isLocked}
-              key={decision.id}
-              onChange={(value) => onChangeDecision(decision.id, value)}
-            />
-          ))}
-          {showAll &&
-            rest.map((decision) => (
-              <DecisionRow
-                decision={decision}
-                isBusy={busy === decision.id}
-                isLocked={isLocked}
-                key={decision.id}
-                onChange={(value) => onChangeDecision(decision.id, value)}
-              />
-            ))}
-          {automaticAlarms.length > 0 && (
-            <Row
-              description={
-                automaticAlarms.length === 1
-                  ? `It fires when the ${lowerFirst(automaticAlarms[0]!)}, ignoring a single noisy sample. It is a CloudWatch alarm in your AWS account; the Stacktape Console can send it to Slack or email.`
-                  : 'Each ignores a single noisy sample. They are CloudWatch alarms in your AWS account; the Stacktape Console can send them to Slack or email.'
-              }
-              title={
-                automaticAlarms.length === 1
-                  ? 'One alarm watches the app'
-                  : `${automaticAlarms.length} alarms watch the app`
-              }
-            >
-              {automaticAlarms.length > 1 && (
-                <ul className="wizard-plain-list">
-                  {automaticAlarms.map((description, index) => (
-                    // oxlint-disable-next-line react/no-array-index-key -- two resources can have the same alarm.
-                    <li key={index}>{description}</li>
-                  ))}
-                </ul>
-              )}
-            </Row>
-          )}
-        </RowList>
-      )}
-
-      {preferences !== undefined && recommendedPreferences !== undefined && preferenceKeys.length > 0 && (
-        <section aria-label="Important choices">
-          <h3 className="wizard-section-heading m-0">Important choices</h3>
-          <p className="wizard-lede mt-1 mb-4">
-            Your code cannot decide these. Switch one and the file and price follow.
+          <Diagram
+            ariaLabel={'Diagram of the proposed AWS resources'}
+            config={config}
+            emptyState={
+              <p className="rv-diagram-empty">Your AWS setup appears here as Stacktape reads your project.</p>
+            }
+            // The bill says what each resource is; the picture only points.
+            focusDimming="soft"
+            framePadding={16}
+            hint=""
+            hoveredResource={focus.hovered ?? null}
+            // A wizard's picture has a handful of resources: no layer switches, and laid out as compactly as it
+            // can be, then grown to fill its frame.
+            layerChoices={[]}
+            layout="shown-layers"
+            maxFitScale={MAX_FIT_SCALE}
+            minLabelSize={12}
+            onHoverResource={(name) => focus.hover(name ?? undefined)}
+            onSelectResource={selectFromPicture}
+            resourceProgress={progress}
+            resourceTitles={titles}
+            // The page scrolls under the pointer; the picture zooms with Ctrl and its own buttons.
+            scrollGesture="page"
+            // The database access server is drawn reaching the private database it is there for.
+            bastionTunnels
+            selectedResource={focus.selected ?? null}
+            // The ring keeps clear of the names, which are longer here than in Console.
+            selectionMark="tile"
+            style={{ width: '100%', height: '100%' }}
+            volumeMounts
+          />
+        </Suspense>
+        {badgeTip !== undefined && (
+          <p className="rv-badge-tip" role="tooltip" style={{ left: badgeTip.left, top: badgeTip.top }}>
+            {PUBLIC_DATABASE_ABOUT}
           </p>
-          <div className="flex flex-col gap-6">
-            {preferenceKeys.map((preference) => (
-              <PreferenceCards
-                isBusy={busy === `preference-${preference}`}
-                isLocked={isLocked}
-                key={preference}
-                priceDeltas={price?.options?.[preference]}
-                onChange={onChangePreference}
-                preference={preference}
-                recommended={recommendedPreferences[preference]}
-                value={preferences[preference]}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {(secretVariables.length > 0 || unsetSettings.length > 0 || gaps.length > 0) && (
-        <RowList label="Before you deploy">
-          {secretVariables.length > 0 && (
-            <Row
-              description={`Your app reads ${secretVariables.length === 1 ? 'it' : 'them'} from Stacktape secrets, so the values never go in the file. Each secret has the variable's name in lowercase; the Deploy step gives you the command that creates it.`}
-              title={
-                secretVariables.length === 1
-                  ? 'One secret only you have'
-                  : `${secretVariables.length} secrets only you have`
-              }
-            >
-              <ul className="wizard-variable-list">
-                {secretVariables.map((name) => (
-                  <li key={name}>
-                    <code className="wizard-code">{name}</code>
-                  </li>
-                ))}
-              </ul>
-            </Row>
-          )}
-          {unsetSettings.length > 0 && (
-            <Row
-              description={
-                <>
-                  Your code reads {unsetSettings.length === 1 ? 'this' : 'these'} with no fallback. If your app needs{' '}
-                  {unsetSettings.length === 1 ? 'it' : 'one'} to start, add it under{' '}
-                  <span className="wizard-code">environment</span> in{' '}
-                  <span className="wizard-code">{written ? (state.configFile?.filename ?? filename) : filename}</span>{' '}
-                  {written ? 'before deploying' : 'once it is saved'}.
-                </>
-              }
-              title={
-                unsetSettings.length === 1
-                  ? 'One setting nothing sets yet'
-                  : `${unsetSettings.length} settings nothing sets yet`
-              }
-            >
-              <ul className="wizard-setting-list">
-                {unsetSettings.map((setting) => (
-                  <li key={`${setting.resourceName}-${setting.variableName}`}>
-                    <code className="wizard-code">{setting.variableName}</code>
-                    <span className="wizard-setting-where">
-                      {severalServices ? `${setting.resourceName}, ` : ''}
-                      {setting.evidence[0] === undefined
-                        ? 'read in your code'
-                        : `read in ${setting.evidence[0].file}:${setting.evidence[0].line}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Row>
-          )}
-          {gaps.length > 0 && (
-            <Row title={gaps.length === 1 ? 'One more thing' : `${gaps.length} more things`}>
-              <GapList gaps={gaps} />
-            </Row>
-          )}
-        </RowList>
-      )}
-
-      {isLocked ? null : written ? (
-        <p className="m-0 text-[0.9rem] text-[var(--stp-text-muted)]">
-          Saved <span className="wizard-code text-[var(--stp-text-primary)]">{state.configFile?.filename}</span> to your
-          project.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <RegionPicker onChange={onRegionChange} value={state.region ?? 'eu-west-1'} />
-            <span className="text-[0.82rem] text-[var(--stp-text-subtle)]">
-              Saved in the file as <span className="wizard-code">region</span>. Commands in this project deploy there.
-              Pick the region closest to your users.
-            </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <Button
-              disabled={busy !== undefined}
-              isLoading={busy === 'write'}
-              onClick={() => onWrite(format)}
-              variant="primary"
-            >
-              Save {filename} &amp; continue
-            </Button>
-            <span className="text-[0.9rem] text-[var(--stp-text-subtle)]">
-              Puts the file in your project. Deploying stays optional.
-            </span>
-          </div>
-          {saveFootnote(state) !== undefined && (
-            <p className="m-0 text-[0.82rem] text-[var(--stp-text-subtle)]">{saveFootnote(state)}</p>
-          )}
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+      {isBroken ? (
+        <output className="rv-diagram-hint">
+          <BiErrorCircle aria-hidden size={14} />
+          Showing last valid {filename}
+        </output>
+      ) : null}
+    </section>
   );
 }

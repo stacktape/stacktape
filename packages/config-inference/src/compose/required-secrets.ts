@@ -18,6 +18,16 @@ const GENERATED_PATHS: readonly RegExp[] = [
 ];
 
 export const requiredSecrets = (resources: Record<string, unknown>): string[] => {
+  const { names, generated } = referencedSecrets(resources);
+  return [...names].filter((name) => !generated.has(name)).toSorted();
+};
+
+/** The database passwords the deploy generates and stores. */
+export const generatedSecrets = (resources: Record<string, unknown>): string[] => [
+  ...referencedSecrets(resources).generated
+];
+
+const referencedSecrets = (resources: Record<string, unknown>) => {
   const names = new Set<string>();
   // A generated secret stays generated wherever else it is referenced (an app reading the database password from
   // its environment), the same way the deploy's preflight classifies it by name.
@@ -37,7 +47,25 @@ export const requiredSecrets = (resources: Record<string, unknown>): string[] =>
     }
   };
   visit(resources, '');
-  return [...names].filter((name) => !generated.has(name)).toSorted();
+  return { names, generated };
+};
+
+/** Each secret a deploy will ask for with the environment variable a resource reads it as, once per pair. */
+export const requiredSecretUses = (resources: Record<string, unknown>): Array<{ secret: string; variable: string }> => {
+  const secrets = new Set(requiredSecrets(resources));
+  const uses = new Map<string, { secret: string; variable: string }>();
+  for (const resource of Object.values(resources)) {
+    const environment = (resource as { properties?: { environment?: unknown } } | null)?.properties?.environment;
+    if (!Array.isArray(environment)) continue;
+    for (const entry of environment as Array<{ name?: unknown; value?: unknown }>) {
+      if (typeof entry.name !== 'string' || typeof entry.value !== 'string') continue;
+      for (const match of entry.value.matchAll(SECRET_REFERENCE)) {
+        const secret = match[1]!;
+        if (secrets.has(secret)) uses.set(`${secret}|${entry.name}`, { secret, variable: entry.name });
+      }
+    }
+  }
+  return [...uses.values()];
 };
 
 /**
@@ -45,20 +73,8 @@ export const requiredSecrets = (resources: Record<string, unknown>): string[] =>
  * A secret referenced outside an `environment` list keeps its own name.
  */
 export const requiredSecretVariables = (resources: Record<string, unknown>): string[] => {
-  const secrets = new Set(requiredSecrets(resources));
-  const variables = new Set<string>();
-  const covered = new Set<string>();
-  for (const resource of Object.values(resources)) {
-    const environment = (resource as { properties?: { environment?: unknown } }).properties?.environment;
-    if (!Array.isArray(environment)) continue;
-    for (const entry of environment as Array<{ name?: unknown; value?: unknown }>) {
-      if (typeof entry.name !== 'string' || typeof entry.value !== 'string') continue;
-      for (const match of entry.value.matchAll(SECRET_REFERENCE)) {
-        if (!secrets.has(match[1]!)) continue;
-        variables.add(entry.name);
-        covered.add(match[1]!);
-      }
-    }
-  }
-  return [...[...variables].toSorted(), ...[...secrets].filter((name) => !covered.has(name))];
+  const uses = requiredSecretUses(resources);
+  const variables = new Set(uses.map((use) => use.variable));
+  const covered = new Set(uses.map((use) => use.secret));
+  return [...[...variables].toSorted(), ...requiredSecrets(resources).filter((name) => !covered.has(name))];
 };

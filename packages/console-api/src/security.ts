@@ -220,6 +220,18 @@ export const securityExposureEntrySchema = z.object({
 });
 
 /**
+ * The largest value among the stack's functions and containers of each size a limit guardrail checks. A size is absent
+ * when the stack has no such resource.
+ */
+export const securityResourceSizesSchema = z.object({
+  functionMemoryMB: z.number().positive().optional(),
+  functionTimeoutSeconds: z.number().positive().optional(),
+  containerMemoryMB: z.number().positive().optional(),
+  containerCpu: z.number().positive().optional()
+});
+export type SecurityResourceSizes = z.infer<typeof securityResourceSizesSchema>;
+
+/**
  * Where the deployment's dependency inventory lives. The CycloneDX file itself stays in the customer's deployment
  * bucket; the Console reads it through the account connection when it grades packages against known vulnerabilities,
  * and stores only what it finds.
@@ -259,6 +271,8 @@ export const recordSecurityReportInputSchema = z.object({
     .max(2),
   findings: z.array(securityReportFindingSchema).max(1000),
   exposure: z.array(securityExposureEntrySchema).max(1000).default([]),
+  /** Absent from CLIs that do not report it. */
+  resourceSizes: securityResourceSizesSchema.optional(),
   /** The deployment's dependency inventory, when the CLI could produce one. */
   inventory: securityInventoryPointerSchema.optional()
 });

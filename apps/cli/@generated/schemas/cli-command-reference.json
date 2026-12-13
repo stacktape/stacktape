@@ -1328,7 +1328,7 @@
       },
       {
         "name": "noBrowser",
-        "description": "#### No Browser\n---\nIf `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port.",
+        "description": "#### No Browser\n---\nPrint the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -4406,7 +4406,7 @@
       },
       {
         "name": "codingAgent",
-        "description": "#### Coding Agent\n---\nWhich installed coding agent analyses the project. The agent reads your code using your own subscription; your code is never sent to Stacktape.\n- **auto** (default): use the best agent found on this machine.\n- **claude-code** / **codex**: use that agent specifically, and fail if it is not installed.\n- **none**: skip the agent entirely and rely on static analysis alone. Faster and free, but finds less.",
+        "description": "#### Coding Agent\n---\nCoding agent to use if local analysis needs help. It runs on your own subscription and sends read files to Anthropic or OpenAI, never to Stacktape.\n- **`auto`** (default): use an installed coding agent if local analysis needs help.\n- **`claude-code`** / **`codex`**: use that agent, and fail if it isn't installed.\n- **`none`**: skip coding agents and analyze project files locally only.",
         "required": false,
         "allowedTypes": [
           "string"
@@ -4421,7 +4421,7 @@
       },
       {
         "name": "configFormat",
-        "description": "#### Config Format\n---\nFormat (language) used for the generated config. Options are typescript or yaml.",
+        "description": "#### Config Format\n---\nConfiguration file format: `typescript` (`stacktape.ts`) or `yaml` (`stacktape.yml`).",
         "required": false,
         "allowedTypes": [
           "string"
@@ -4434,7 +4434,7 @@
       },
       {
         "name": "headless",
-        "description": "#### Headless\n---\nIf `true`, runs `init` entirely in the terminal instead of opening the browser wizard. Use this over SSH, in a container, or in CI. Questions that cannot be answered from the command line are reported rather than asked, and the configuration is still written.",
+        "description": "#### Headless\n---\nRun in the terminal without opening the browser, for CI, containers, or coding agents. It asks no questions, chooses defaults and lists them, saves the config, and deploys nothing.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -4453,7 +4453,7 @@
       },
       {
         "name": "infrastructureType",
-        "description": "#### Infrastructure Type\n---\nHow much infrastructure `init` creates for you. It sets every size and safety setting in the generated configuration, and it is the one thing reading your code cannot tell us.\n- **low-cost**: one small copy of everything. For trying this out, a side project, or staging.\n- **standard** (default): room for real traffic, a week of backups, and deletion protection on your database.\n- **production**: two copies of your app so one failure changes nothing, and a standby database in a second datacentre.",
+        "description": "#### Infrastructure Type\n---\nSets server and database sizes, copy count, and backup retention. Without this flag, `init` picks sizes based on your project.\n- **`low-cost`**: smallest server and database sizes, one copy, and 1 day of backups.\n- **`standard`**: medium sizes, one copy that scales up to three, and 7 days of backups.\n- **`production`**: larger sizes, at least two copies, a standby database, and 14 days of backups.",
         "required": false,
         "allowedTypes": [
           "string"
@@ -4467,7 +4467,7 @@
       },
       {
         "name": "initializeProjectTo",
-        "description": "#### Initialize Project To\n---\nThe directory where the starter project should be initialized. If the directory is not empty, its contents will be deleted.",
+        "description": "#### Initialize Project To\n---\nFolder for the starter project. If it isn't empty, `init` asks before deleting everything inside, including hidden files.",
         "required": false,
         "allowedTypes": [
           "string"
@@ -4490,7 +4490,7 @@
       },
       {
         "name": "noBrowser",
-        "description": "#### No Browser\n---\nIf `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port.",
+        "description": "#### No Browser\n---\nPrint the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -4517,7 +4517,7 @@
       },
       {
         "name": "starterId",
-        "description": "#### Starter ID\n---\nThe identifier of the starter project to initialize.",
+        "description": "#### Starter ID\n---\nID of the starter project to download.",
         "required": false,
         "allowedTypes": [
           "string"
@@ -4526,7 +4526,7 @@
       },
       {
         "name": "starterProject",
-        "description": "#### Starter Project\n---\nIf `true`, initializes from a starter project template instead of running the default wizard flow.",
+        "description": "#### Starter Project\n---\nDownload a starter project instead of analyzing the current folder.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -4583,7 +4583,7 @@
       },
       {
         "name": "noBrowser",
-        "description": "#### No Browser\n---\nIf `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port.",
+        "description": "#### No Browser\n---\nPrint the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser.",
         "required": false,
         "allowedTypes": [
           "boolean"

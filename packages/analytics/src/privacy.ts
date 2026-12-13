@@ -35,6 +35,12 @@ export const redactErrorTelemetryText = (value: string) =>
 const isPostHogProjectToken = (key: string, value: unknown) =>
   key === 'token' && typeof value === 'string' && /^phc_[A-Za-z0-9]+$/.test(value);
 
+/**
+ * posthog-js marks the docs' and the website's events with this flag. Its name contains "cookie", and PostHog refuses
+ * an event whose flag is masked: HTTP 400, "event submitted with invalid cookieless mode".
+ */
+const isCookielessModeFlag = (key: string, value: unknown) => key === '$cookieless_mode' && typeof value === 'boolean';
+
 const sanitizeValue = (value: unknown, redactText: (value: string) => string, seen: WeakSet<object>): unknown => {
   if (typeof value === 'string') return redactText(value);
   if (value === null || typeof value !== 'object') return value;
@@ -46,7 +52,7 @@ const sanitizeValue = (value: unknown, redactText: (value: string) => string, se
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      isPostHogProjectToken(key, item)
+      isPostHogProjectToken(key, item) || isCookielessModeFlag(key, item)
         ? item
         : SENSITIVE_PROPERTY_KEY.test(key)
           ? '[REDACTED]'

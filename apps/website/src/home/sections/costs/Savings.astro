@@ -1,0 +1,289 @@
+---
+import Card from '../rail/Card.astro';
+import { SAVINGS } from './section2';
+
+/*
+ * The section's lead: a fragment of the team's Slack, with the weekly savings report in its costs channel. Each finding
+ * says what to change and on which stage; what it saves a month stands beside it, and those amounts are the picture's
+ * only teal. Every amount is its own estimate, so the message shows no sum, and its one link opens the Console.
+ *
+ * While the card plays, the message arrives: its findings come in one after the other.
+ *
+ * As a standard card (a narrow window) the workspace's channel list goes and each amount stands under its finding.
+ */
+/** A slash after a placeholder in the template below would end this frontmatter for Astro's parser. */
+const PER_MONTH = '/month';
+const summary = `Slack message from ${SAVINGS.sender} in #${SAVINGS.channel}: ${SAVINGS.heading}. ${SAVINGS.findings
+  .map(({ title, stage, monthly }) => `${title}, ${stage}: estimated $${monthly}${PER_MONTH}`)
+  .join('. ')}.`;
+---
+
+<Card point="p1" title={SAVINGS.title} line={SAVINGS.line} wide motion={2000} fade="bottom">
+  <div class="sv rail-sheet" role="img" aria-label={summary}>
+    <div class="sv__side">
+      <p class="sv__workspace">{SAVINGS.workspace}</p>
+      <ul>
+        {
+          SAVINGS.channels.map((channel) => (
+            <li class:list={[channel === SAVINGS.channel && 'sv__here']}>
+              <i>#</i>
+              {channel}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="sv__main">
+      <p class="rail-sheet__bar">
+        <b><i>#</i>{SAVINGS.channel}</b>
+      </p>
+      <div class="sv__message">
+        <img class="sv__avatar" src="/brand/logo-icon.svg" alt="" width="36" height="36" loading="lazy" />
+        <p class="sv__from">
+          <b>{SAVINGS.sender}</b>
+          <i>APP</i>
+          <span>{SAVINGS.sent}</span>
+        </p>
+        <p class="sv__heading">{SAVINGS.heading}</p>
+        <ol class="sv__findings">
+          {
+            SAVINGS.findings.map((finding, at) => (
+              <li class="sv__finding" style={`--sv-at: ${at}`}>
+                <p class="sv__title">{finding.title}</p>
+                <p class="sv__stage">{finding.stage}</p>
+                <p class="sv__amount">
+                  Estimated <b>${finding.monthly}</b>/month
+                </p>
+              </li>
+            ))
+          }
+        </ol>
+        <p class="sv__link">
+          {SAVINGS.link}
+          <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+            <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
+          </svg>
+        </p>
+      </div>
+    </div>
+  </div>
+</Card>
+
+<style>
+  /* Slack's window: the workspace's channels, then the open channel. It runs off the stage's lower edge. */
+  .sv {
+    display: grid;
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+    min-block-size: 16rem;
+  }
+
+  .sv__side {
+    padding: 0.5625rem 0.5rem;
+    border-inline-end: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 14%);
+  }
+
+  .sv__workspace {
+    padding: 0 0.5rem 0.625rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .sv__side li {
+    padding: 0.25rem 0.5rem;
+    color: var(--s2-quiet);
+  }
+
+  .sv i {
+    font-style: normal;
+  }
+
+  .sv :is(.sv__side li, .rail-sheet__bar) i {
+    margin-inline-end: 0.375rem;
+    opacity: 0.6;
+  }
+
+  .sv__side .sv__here {
+    background: rgb(255 255 255 / 7%);
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .sv .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  /* A Slack message: the sender's picture, then everything else in the column beside it. */
+  .sv__message {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+    padding: 0.875rem 1.125rem 0 0.875rem;
+  }
+
+  .sv__message > :not(.sv__avatar) {
+    grid-column: 2;
+  }
+
+  .sv__avatar {
+    grid-row: 1 / span 2;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    /* The icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+    scale: 1.2;
+  }
+
+  .sv__from {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    color: var(--s2-faint);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .sv__from b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .sv__from i {
+    padding: 0.08em 0.3em;
+    background: rgb(255 255 255 / 9%);
+    color: var(--s2-quiet);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    translate: 0 -0.08em;
+  }
+
+  .sv__heading {
+    color: var(--s2-soft);
+    line-height: 1.5;
+  }
+
+  /* A finding: what to change and where, with what it saves beside both. */
+  .sv__findings {
+    margin-block-start: 0.5rem;
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .sv__finding {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 1.5rem;
+    padding-block: 0.5625rem;
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .sv__title {
+    color: var(--brand-text);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  .sv__stage {
+    grid-column: 1;
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* The saving is good news, so it is teal. */
+  .sv__amount {
+    grid-area: 1 / 2 / span 2;
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .sv__amount b {
+    margin-inline: 0.15em;
+    color: var(--brand-teal);
+    font: 700 1.25rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .sv__link {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    padding-block: 0.625rem;
+    color: var(--s2-soft);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  /* A standard card: the open channel alone, and each saving under its finding. */
+  @container rail-stage (max-width: 30rem) {
+    .sv {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sv__side {
+      display: none;
+    }
+
+    .sv__message {
+      grid-template-columns: 2rem minmax(0, 1fr);
+      column-gap: 0.625rem;
+      padding-inline: 0.875rem;
+    }
+
+    .sv__avatar {
+      inline-size: 2rem;
+      block-size: 2rem;
+    }
+
+    .sv__message > :is(.sv__heading, .sv__findings, .sv__link) {
+      grid-column: 1 / -1;
+    }
+
+    .sv__heading {
+      margin-block-start: 0.5rem;
+    }
+
+    .sv__finding {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sv__stage {
+      display: none;
+    }
+
+    .sv__amount {
+      grid-area: auto;
+      margin-block-start: 0.1875rem;
+    }
+
+    .sv__amount b {
+      font-size: 1.0625rem;
+    }
+  }
+
+  /* The message arrives: its findings come in one after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .sv__message > :is(.sv__avatar, .sv__from, .sv__heading) {
+      animation: sv-arrive 0.35s 0.15s both;
+    }
+
+    :global(.rail-card[data-play]) .sv__finding {
+      animation: sv-arrive 0.4s calc(var(--sv-at) * 0.55s + 0.55s) both;
+    }
+
+    :global(.rail-card[data-play]) .sv__link {
+      animation: sv-arrive 0.35s 1.6s both;
+    }
+  }
+
+  @keyframes sv-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+  }
+</style>

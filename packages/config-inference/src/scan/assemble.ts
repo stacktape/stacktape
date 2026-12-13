@@ -1126,7 +1126,7 @@ export const assembleCandidateFacts = async ({
           blocksDeploy: true,
           evidence: weakGenericDatabases.flatMap((dependency) => dependency.evidence).slice(0, MAX_EVIDENCE_PER_FACT),
           source: 'probe',
-          environmentVariableName: 'the application database configuration',
+          environmentVariableName: 'a database address',
           candidates,
           recommended: selectedDatabaseKind
         });

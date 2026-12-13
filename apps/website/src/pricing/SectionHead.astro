@@ -1,0 +1,57 @@
+---
+import Label from '../home/sections/infrastructure/Label.astro';
+
+/*
+ * A section's head, as the home page's sections set it: a large headline with one word or phrase on a piece of the
+ * logo's teal tape, and under it an opener with a soft half and a bright half.
+ */
+type Props = {
+  id: string;
+  title: { before?: string; taped: string; after?: string };
+  opener: { frame: string; claim: string };
+};
+
+const { id, title, opener } = Astro.props;
+---
+
+<header class="pr-head">
+  <h2 {id} class="pr-head__title">
+    {title.before}
+    <Label tone="teal" tilt={-1.4} class="pr-head__claim">{title.taped}</Label>
+    {title.after}
+  </h2>
+  <p class="pr-head__opener">{opener.frame} <span>{opener.claim}</span></p>
+</header>
+
+<style>
+  .pr-head {
+    margin-block-end: var(--home-head-gap);
+  }
+
+  .pr-head__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .pr-head :global(.pr-head__claim) {
+    margin-inline: 0.12em 0.14em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .pr-head__opener {
+    max-inline-size: 36em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .pr-head__opener span {
+    color: var(--brand-text);
+  }
+</style>

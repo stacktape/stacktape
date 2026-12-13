@@ -1,0 +1,95 @@
+---
+import '../scale.css';
+import '../section.css';
+import Rail from '../rail/Rail.astro';
+import Extend from './Extend.astro';
+import HeavyLifting from './HeavyLifting.astro';
+import Import from './Import.astro';
+import Label from './Label.astro';
+import Proposal from './Proposal.astro';
+import Workflow from './Workflow.astro';
+import { HEADLINE, OPENER } from './section1';
+
+/*
+ * The home page's first section, in the label hero's language (`heroes/label/Hero.astro`): a quiet dark page and dark
+ * surfaces. Its sizes come from the sections' shared scale (`../scale.css`). Every word and number is in `section1.ts`.
+ *
+ * The head, then the section's five points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: the stack the wizard proposes with its prices, a checked list, a
+ * config file over the template it changes, a deployment file beside what it becomes, and the steps of a workflow run.
+ *
+ * The section is calm on purpose. Teal tape is used once, on the headline's first word. Inside the cards teal marks
+ * only the one thing a card is about.
+ */
+---
+
+<section class="s1 home-section" id="infrastructure" aria-labelledby="s1-title">
+  <div class="s1__frame">
+    <header class="s1__head">
+      <h2 id="s1-title" class="s1__title">
+        <Label tone="teal" tilt={-1.6} class="s1__claim">{HEADLINE.taped}</Label>
+        {HEADLINE.plain}
+      </h2>
+      <p class="s1__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`}>
+    <Proposal />
+    <HeavyLifting />
+    <Extend />
+    <Import />
+    <Workflow />
+  </Rail>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
+  .s1 {
+    --s1-mono: var(--home-mono);
+    --s1-soft: var(--home-soft);
+    --s1-quiet: var(--home-quiet);
+    --s1-faint: var(--home-faint);
+    padding-block: var(--home-section-pad);
+  }
+</style>
+
+<style>
+  .s1__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white word, with the claim on a piece of the logo's tape beside it, as in the logo itself. */
+  .s1__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.038em;
+  }
+
+  .s1 .s1__claim {
+    margin-inline: -0.06em 0.14em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+    transform-origin: 0 50%;
+  }
+
+  /* The opener sits directly under the headline, in the hero lead's voice: the frame soft, the claim bright. */
+  .s1__opener {
+    max-inline-size: 40em;
+    margin-block-start: clamp(0.875rem, 1.4cqi, 1.125rem);
+    color: var(--s1-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .s1__opener span {
+    color: var(--brand-text);
+  }
+
+  .s1__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

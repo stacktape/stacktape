@@ -57,6 +57,9 @@ export const ensureDevCliArtifacts = async () => {
  * with supported AWS reads on MiniStack. The guard answers only services MiniStack lacks and refuses Stacktape calls. Throws with a redacted output tail when the CLI
  * fails, when it attempted a blocked network call, or when its result contract is incomplete.
  */
+/** The stage every packaging run here uses. Local image names include it. */
+export const PACKAGING_STAGE = 'qualification';
+
 export const packageWithSourceCli = async ({
   label,
   projectName,
@@ -183,7 +186,7 @@ export const packageWithSourceCli = async ({
         '--projectName',
         projectName,
         '--stage',
-        'qualification',
+        PACKAGING_STAGE,
         '--region',
         'eu-west-1',
         '--agent',

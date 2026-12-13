@@ -74,6 +74,7 @@ export function TextField(props: TextFieldProps) {
             {...(controlProps as ComponentPropsWithRef<'textarea'>)}
             {...focusHandlers}
             aria-describedby={describedBy}
+            aria-invalid={controlProps['aria-invalid'] ?? (message && messageTone === 'error' ? true : undefined)}
             className={className}
             id={inputId}
           />
@@ -82,6 +83,7 @@ export function TextField(props: TextFieldProps) {
             {...(controlProps as ComponentPropsWithRef<'input'>)}
             {...focusHandlers}
             aria-describedby={describedBy}
+            aria-invalid={controlProps['aria-invalid'] ?? (message && messageTone === 'error' ? true : undefined)}
             className={className}
             id={inputId}
           />

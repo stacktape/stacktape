@@ -8,6 +8,7 @@ import {
 import type { ServiceFactInput } from '../facts/service';
 import { classifyService } from './classify';
 import { composeConfig } from './compose';
+import { hasSeparateSite, stageSleepChoiceIn } from './stage-sleep';
 
 const service = (overrides: Partial<ServiceFactInput> = {}): ServiceFactInput => ({
   name: 'web',
@@ -453,7 +454,7 @@ describe('composeConfig', () => {
 
     expect(config.resources.web?.properties.alarms).toEqual([
       {
-        description: 'Web service p95 latency stays above 5 seconds',
+        description: 'Slowest 5% of web service requests take over 5 seconds',
         trigger: {
           type: 'http-api-gateway-latency',
           properties: { thresholdMilliseconds: 5000, statistic: 'p95' }
@@ -464,7 +465,7 @@ describe('composeConfig', () => {
     ]);
     expect(config.resources.mainDatabase?.properties.alarms).toEqual([
       {
-        description: 'Database has less than 2 GiB of free storage',
+        description: 'Database has less than 2 GB of free storage',
         trigger: {
           type: 'database-free-storage',
           properties: { thresholdMB: 2048 }
@@ -541,7 +542,7 @@ describe('composeConfig', () => {
     expect(gaps).toContainEqual(
       expect.objectContaining({
         subject: 'mainDatabase.address',
-        message: expect.stringContaining('does not read a configurable address')
+        message: expect.stringContaining("doesn't read a configurable address")
       })
     );
     expect(gaps).toContainEqual(
@@ -689,7 +690,7 @@ describe('composeConfig', () => {
       { name: 'LOG_LEVEL', value: "$Secret('log_level')" }
     ]);
     expect(gaps.find((gap) => gap.subject === 'web.LOG_LEVEL')?.message).toContain(
-      'set the log_level Stacktape secret'
+      'Set the log_level secret before you deploy.'
     );
   });
 
@@ -744,7 +745,7 @@ describe('composeConfig', () => {
     });
 
     expect(config.resources).toEqual({});
-    expect(gaps.find((gap) => gap.subject === 'pulumi')?.message).toContain('orphaned queues');
+    expect(gaps.find((gap) => gap.subject === 'pulumi')?.message).toContain('skipped guessing unused queues');
   });
 
   it('groups deployment-file values into one understandable action', () => {
@@ -981,7 +982,7 @@ describe('composeConfig', () => {
         chosen: 'accept-ephemeral',
         alternatives: ['accept-ephemeral']
       });
-      expect(gaps.find((gap) => gap.subject === 'localDatabase.ephemeral')?.message).toContain('cannot mount a disk');
+      expect(gaps.find((gap) => gap.subject === 'localDatabase.ephemeral')?.message).toContain("can't mount a disk");
     });
 
     it('turns a SQLite file only the agent reported into the same single decision', () => {
@@ -1734,6 +1735,44 @@ describe('composing detected migrations into deploy hooks', () => {
     });
   });
 
+  it('runs a Next.js site migration as its release command only when that is the choice', () => {
+    const withTiming = (decisions: Record<string, string>) =>
+      composeConfig({
+        decisions,
+        facts: facts({
+          services: [service({ ...webWithDatabaseUrl, framework: 'nextjs', path: 'apps/site' })],
+          dependencies: [database],
+          migrations: [
+            { serviceName: 'web', tool: 'drizzle', command: 'npx drizzle-kit migrate', runsAt: 'unknown', evidence: [] }
+          ],
+          uncertainties: [
+            {
+              kind: 'migration-timing-unknown',
+              id: 'migration-timing:web',
+              blocksDeploy: false,
+              evidence: [],
+              source: 'probe',
+              serviceName: 'web',
+              command: 'npx drizzle-kit migrate',
+              recommended: 'deploy-hook'
+            }
+          ]
+        })
+      });
+
+    // Its image needs Docker to build, so it is never assumed: the default stays the script after the deploy.
+    const byDefault = withTiming({}).config;
+    expect(byDefault.resources.web?.type).toBe('nextjs-web');
+    expect(byDefault.resources.web?.properties.releaseCommand).toBeUndefined();
+    expect(byDefault.hooks?.afterDeploy).toEqual([{ scriptName: 'migrateDatabase' }]);
+
+    // Chosen, it runs from the project root in the project image, and no script or hook is left.
+    const chosen = withTiming({ 'migration-timing:web': 'release-command' }).config;
+    expect(chosen.resources.web?.properties.releaseCommand).toBe('cd apps/site && npx drizzle-kit migrate');
+    expect(chosen.scripts).toBeUndefined();
+    expect(chosen.hooks).toBeUndefined();
+  });
+
   it('respects the migration-timing decision in both directions', () => {
     const withTiming = (decisions: Record<string, string>) =>
       composeConfig({
@@ -1771,5 +1810,47 @@ describe('composing detected migrations into deploy hooks', () => {
     expect(
       withTiming({ 'migration-timing:web': 'manual' }).config.resources.web?.properties.releaseCommand
     ).toBeUndefined();
+  });
+});
+
+const choice = (sleep?: unknown) => stageSleepChoiceIn({ stackConfig: { sleep } });
+
+describe('"Sleep when unused"', () => {
+  const composed = (decisions: Record<string, string>, overrides: Partial<ServiceFactInput> = {}) =>
+    composeConfig({ projectName: 'shop', decisions, facts: facts({ services: [service(overrides)] }) }).config;
+
+  it('goes above the resources when it is on, and is not there otherwise', () => {
+    const on = composed({ 'stage-sleep': 'on' });
+    expect(on.stackConfig).toEqual({ sleep: { whenIdle: true } });
+    expect(Object.keys(on)).toEqual(['projectName', 'stackConfig', 'resources']);
+    expect(composed({})).not.toHaveProperty('stackConfig');
+    expect(composed({ 'stage-sleep': 'off' })).not.toHaveProperty('stackConfig');
+  });
+
+  it('is left out when no container is there for a visit to wake', () => {
+    expect(composed({ 'stage-sleep': 'on' }, { exposesHttp: false, port: undefined })).not.toHaveProperty(
+      'stackConfig'
+    );
+    expect(composed({ 'stage-sleep': 'on' }, { framework: 'nextjs' })).not.toHaveProperty('stackConfig');
+  });
+
+  it('knows a site that loads while the containers sleep', () => {
+    expect(
+      [{ type: 'hosting-bucket' }, { type: 'nextjs-web' }, { type: 'web-service' }, null].map((resource) =>
+        hasSeparateSite({ resource })
+      )
+    ).toEqual([true, true, false, false]);
+    expect(hasSeparateSite(undefined)).toBe(false);
+  });
+
+  it('reads a file as off, on, or neither', () => {
+    expect(stageSleepChoiceIn({ resources: {} })).toBe('off');
+    expect(stageSleepChoiceIn(null)).toBe('off');
+    expect([choice(false), choice({ whenIdle: true })]).toEqual(['off', 'on']);
+    expect([{ whenIdle: { afterMinutes: 10 } }, { whenIdle: true, keepAwake: ['db'] }, {}].map(choice)).toEqual([
+      undefined,
+      undefined,
+      undefined
+    ]);
   });
 });

@@ -451,7 +451,10 @@ describe('the AWS SAM probe', () => {
       // The API's own Auth adds a key; the global DefaultAuthorizer still applies.
       { type: 'http', method: 'get', path: '/admin', authorization: 'aws-iam' },
       // A parameter without a default could be anything, so the subscription is not created unfiltered.
-      { type: 'unmapped', sourceType: 'objects in the files bucket that match a key filter init cannot resolve' },
+      {
+        type: 'unmapped',
+        sourceType: "objects in the files bucket that match a key filter Stacktape couldn't resolve"
+      },
       {
         type: 'object-storage',
         dependencyName: 'files',
@@ -459,7 +462,10 @@ describe('the AWS SAM probe', () => {
         keyPrefix: 'incoming/'
       },
       { type: 'topic', dependencyName: 'orders', filterPolicy: { kind: ['paid'] } },
-      { type: 'unmapped', sourceType: 'messages from the orders topic that match a FilterPolicy init cannot resolve' }
+      {
+        type: 'unmapped',
+        sourceType: "messages from the orders topic that match a FilterPolicy Stacktape couldn't resolve"
+      }
     ]);
   });
 

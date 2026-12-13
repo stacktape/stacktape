@@ -1,0 +1,273 @@
+---
+import Card from '../rail/Card.astro';
+import { CHECKS } from './data';
+
+/*
+ * Two monitors of the same minute. On top the uptime check of `/health`: one row, up, with the picture's teal. Under
+ * it the scheduled Playwright test of the checkout: its steps beside the page its browser saw, three steps ticked
+ * and the last one failed, with the page's error in the page's red.
+ *
+ * While the card plays, the test runs: the steps are ticked in order, the button on the page is pressed, and the
+ * error appears as the last step fails.
+ */
+const { uptime, test } = CHECKS;
+const { page } = test;
+const MARKS = { passed: 'M3 8.5l3.2 3.2L13 4.8', failed: 'M4 4l8 8M12 4l-8 8' };
+const failedAt = test.steps.length - 1;
+const summary = `At the same minute, ${uptime.target} returns ${uptime.status}, ${uptime.fact.toLowerCase()}. ${test.name}, ${test.kind}, ${test.verdict.toLowerCase()} at ${test.steps[failedAt]}. The browser shows: ${page.banner}.`;
+---
+
+<Card point="p4" title={CHECKS.title} line={CHECKS.line} motion={3200}>
+  <div class="ck" role="img" aria-label={summary}>
+    <p class="ck__up rail-sheet">
+      <i></i>
+      <b class="rail-mono">{uptime.target}</b>
+      <span>{uptime.status}</span>
+      <small>{uptime.fact}</small>
+    </p>
+    <div class="ck__test rail-sheet">
+      <p class="rail-sheet__bar">
+        <span><b class="rail-mono">{test.name}</b><span class="ck__kind"> · {test.kind}</span></span>
+        <span class="ck__verdict">{test.verdict}</span>
+      </p>
+      <ol class="ck__steps">
+        {
+          test.steps.map((step, at) => (
+            <li class:list={[at === failedAt && 'ck__step--failed']} style={`--ck-at: ${at}`}>
+              <svg class="rail-mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d={at === failedAt ? MARKS.failed : MARKS.passed} />
+              </svg>
+              {step}
+            </li>
+          ))
+        }
+      </ol>
+      <div class="ck__page">
+        <p class="ck__address rail-mono">{page.address}</p>
+        {
+          page.items.map((item) => (
+            <p class="ck__item">
+              <span>{item.name}</span>
+              <span>{item.price}</span>
+            </p>
+          ))
+        }
+        <p class="ck__item ck__item--total"><span>Total</span><span>{page.total}</span></p>
+        <p class="ck__banner">{page.banner}</p>
+        <p class="ck__button">{page.button}</p>
+      </div>
+    </div>
+  </div>
+</Card>
+
+<style>
+  .ck {
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  /* The uptime check: up. */
+  .ck__up {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    padding: 0.5625rem 0.875rem;
+    color: var(--brand-text);
+    white-space: nowrap;
+  }
+
+  .ck__up i {
+    flex: none;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: var(--brand-teal);
+  }
+
+  .ck__up b {
+    font-weight: 500;
+  }
+
+  .ck__up span {
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  .ck__up small {
+    margin-inline-start: auto;
+    color: var(--home-soft);
+    font-size: 0.75rem;
+  }
+
+  /* The browser test: its steps on the left, what its browser saw on the right. */
+  .ck__test {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9.5rem;
+  }
+
+  .ck__test .rail-sheet__bar {
+    grid-column: 1 / -1;
+  }
+
+  .ck__test .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .ck__test .ck__verdict {
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  .ck__steps {
+    padding: 0.5rem 0.875rem;
+  }
+
+  .ck__steps li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.25rem;
+    color: var(--home-soft);
+    white-space: nowrap;
+  }
+
+  .ck__steps .ck__step--failed {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .ck__step--failed :global(.rail-mark) {
+    stroke: var(--home-bad);
+  }
+
+  /* The page the browser saw: a small dark page with its address on top, the error its only colour. */
+  .ck__page {
+    display: grid;
+    align-content: start;
+    gap: 0.125rem;
+    margin: 0.625rem 0.75rem 0.75rem 0;
+    padding: 0 0.5rem 0.5rem;
+    border: 1px solid var(--rail-sheet-border);
+    background: #0f1414;
+    color: var(--home-quiet);
+    font-size: 0.5625rem;
+    line-height: 1.45;
+  }
+
+  .ck__address {
+    margin-inline: -0.5rem;
+    padding: 0.1875rem 0.5rem;
+    border-block-end: 1px solid var(--rail-hair);
+    overflow: hidden;
+    color: var(--home-faint);
+    font-size: 0.5rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ck__item {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .ck__address + .ck__item {
+    margin-block-start: 0.25rem;
+  }
+
+  .ck__item--total {
+    padding-block-start: 0.125rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--home-soft);
+    font-weight: 600;
+  }
+
+  .ck__banner {
+    margin-block-start: 0.1875rem;
+    padding: 0.1875rem 0.3125rem;
+    border-inline-start: 2px solid var(--home-bad);
+    background: color-mix(in srgb, var(--home-bad), transparent 86%);
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  .ck__button {
+    padding: 0.1875rem;
+    background: rgb(255 255 255 / 14%);
+    color: var(--brand-text);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  /* A phone: the test's name and verdict; how it runs goes. */
+  @container rail-stage (max-width: 19.5rem) {
+    .ck {
+      gap: 0.5rem;
+    }
+
+    .ck__up {
+      padding-block: 0.4375rem;
+    }
+
+    .ck__kind {
+      display: none;
+    }
+
+    .ck__test {
+      grid-template-columns: minmax(0, 1fr) 8rem;
+    }
+
+    .ck__steps {
+      padding-inline: 0.75rem 0.5rem;
+    }
+
+    .ck__page {
+      margin-inline-end: 0.625rem;
+    }
+  }
+
+  /* The test runs: its steps in order, the press on the button, then the error and the failed step. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .ck__steps li {
+      animation: ck-step 0.3s calc(var(--ck-at) * 0.5s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .ck__steps :global(.rail-mark) {
+      stroke-dasharray: 24;
+      animation: ck-tick 0.3s calc(var(--ck-at) * 0.5s + 0.4s) both;
+    }
+
+    :global(.rail-card[data-play]) .ck__step--failed :global(.rail-mark),
+    :global(.rail-card[data-play]) :is(.ck__banner, .ck__verdict) {
+      animation: ck-show 0.3s 2.4s both;
+    }
+
+    :global(.rail-card[data-play]) .ck__button {
+      animation: ck-press 0.45s 1.9s both;
+    }
+  }
+
+  @keyframes ck-step {
+    from {
+      color: var(--home-faint);
+    }
+  }
+
+  @keyframes ck-tick {
+    from {
+      stroke-dashoffset: 24;
+    }
+  }
+
+  @keyframes ck-show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ck-press {
+    40% {
+      background: rgb(255 255 255 / 34%);
+      scale: 0.96;
+    }
+  }
+</style>

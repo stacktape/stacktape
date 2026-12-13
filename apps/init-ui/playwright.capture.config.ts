@@ -5,6 +5,7 @@ import config from './playwright.config';
 export default {
   ...config,
   testMatch: '**/*.capture.ts',
+  testIgnore: '**/sweep/**',
   workers: 1,
   retries: 0
 };

@@ -18,6 +18,11 @@ export type DialogProps = {
    * Escape nor a click outside closes it.
    */
   dismissible?: boolean;
+  /**
+   * `dialog` for one whose fields are choices to look over, not a form to fill in (a sheet of filters): the dialog
+   * itself takes the focus, so it opens without a field in focus and, on a phone, without the keyboard.
+   */
+  initialFocus?: 'first-field' | 'dialog';
   ariaLabel?: string;
   className?: string;
   overlayClassName?: string;
@@ -30,6 +35,8 @@ export type DialogProps = {
 /** Controls a person types into or picks from; the first one gets the focus when the dialog opens. */
 const fieldSelector =
   'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)';
+/** A picker of a fixed list: a `Select` without search renders its input with `inputmode="none"`. */
+const fixedPickerSelector = '[inputmode="none"]';
 const focusableSelector =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /** How long a dialog counts as opening: its fade-in (`--stp-motion-duration-base`) and the frames its fields settle in. */
@@ -50,6 +57,7 @@ export function Dialog({
   className,
   closeOnOverlayClick = true,
   dismissible = true,
+  initialFocus = 'first-field',
   onClose,
   onOpenChange,
   open,
@@ -167,9 +175,15 @@ export function Dialog({
     const focusFrame = requestAnimationFrame(() => {
       const dialog = dialogRef.current;
       // The first field of a form, so typing can start at once. A dialog without one focuses itself: focusing its
-      // first button, tab or close "x" would open it with a focus ring on something nobody chose. Tab then reaches the
+      // first button, tab or close "x" would open it with a focus ring on something nobody chose. So does one whose
+      // first field is a picker of a fixed list, which already shows a chosen value; a field further down is not
+      // taken instead, because focusing it would scroll a long dialog past what comes first. Tab then reaches the
       // first control.
-      (dialog?.querySelector<HTMLElement>(`.stp-ui-dialog__body :is(${fieldSelector})`) ?? dialog)?.focus();
+      const firstField =
+        initialFocus === 'first-field'
+          ? dialog?.querySelector<HTMLElement>(`.stp-ui-dialog__body :is(${fieldSelector})`)
+          : null;
+      (firstField && !firstField.matches(fixedPickerSelector) ? firstField : dialog)?.focus();
     });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !isInnermostRef.current()) return;
@@ -212,7 +226,8 @@ export function Dialog({
       document.removeEventListener('focusin', handleFocusIn);
       if (previouslyFocusedRef.current?.isConnected) previouslyFocusedRef.current.focus();
     };
-  }, [open]);
+    // `initialFocus` is fixed for a call site; it is listed only because the effect reads it.
+  }, [open, initialFocus]);
 
   if (!open || typeof document === 'undefined') return null;
 

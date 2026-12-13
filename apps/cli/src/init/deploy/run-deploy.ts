@@ -395,7 +395,7 @@ export const startDeploy = ({
 
   const finished = new Promise<number>((resolveFinished) => {
     child.on('error', (error) => {
-      onLine(`Could not start the deploy: ${error.message}`);
+      onLine(`Couldn't start the deploy: ${error.message}`);
       resolveFinished(1);
     });
     child.on('close', (code) => resolveFinished(code ?? 1));

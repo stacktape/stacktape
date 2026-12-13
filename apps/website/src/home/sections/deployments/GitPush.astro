@@ -1,0 +1,186 @@
+---
+import Card from '../rail/Card.astro';
+import { GIT_PUSH } from './deployments';
+
+/*
+ * One push and what it built: the command on top, then the repository with the time from the push to live, then the
+ * project's five services, ticked where the runner built them and dimmed where it left them alone. The list runs off
+ * the stage, so its last row fades out.
+ *
+ * The ticks are the picture's teal and the time its brightest thing. While the card plays, the command is typed, the
+ * changed services are built one after the other, and the seconds run up to the time.
+ */
+const { command, repository, branch, live, services } = GIT_PUSH;
+const MARKS = { built: 'M3 8.5l3.2 3.2L13 4.8', same: 'M4 8h8' };
+const built = services.filter(({ changed }) => changed);
+const summary = `${command} to ${repository}: ${built.map(({ name }) => name).join(', ')} are built, ${services
+  .filter(({ changed }) => !changed)
+  .map(({ name }) => name)
+  .join(' and ')} are unchanged. ${live.says} ${live.seconds} seconds.`;
+---
+
+<Card point="p2" title={GIT_PUSH.title} line={GIT_PUSH.line} motion={3200} fade="bottom">
+  <div class="gp rail-sheet" role="img" aria-label={summary}>
+    <p class="gp__command rail-mono"><i>$</i><span>{command}</span></p>
+    <p class="rail-sheet__bar">
+      <span><b class="rail-mono">{repository}</b> · {branch}</span>
+      <span class="gp__live">
+        <i>{live.says}</i>
+        <b><span class="rail-count" style={`--gp-seconds: ${live.seconds}`}>{live.seconds}</span> s</b>
+      </span>
+    </p>
+    <ul>
+      {
+        services.map((service, at) => (
+          <li class:list={['gp__service', !service.changed && 'gp__service--same']} style={`--gp-at: ${at}`}>
+            <svg class="rail-mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d={service.changed ? MARKS.built : MARKS.same} />
+            </svg>
+            <span class="rail-mono">{service.name}</span>
+            <small>{service.changed ? GIT_PUSH.built : GIT_PUSH.skipped}</small>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.gp) {
+    --rail-fade: 2.5rem;
+  }
+
+  /* The push, as it was typed: a line of a terminal sunk into the sheet's top. */
+  .gp__command {
+    display: flex;
+    gap: 0.625rem;
+    padding: 0.5625rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 22%);
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .gp__command i {
+    color: var(--home-faint);
+    font-style: normal;
+  }
+
+  .gp .rail-sheet__bar b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  /* From the push to live. */
+  .gp__live {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    color: var(--home-soft);
+  }
+
+  .gp__live i {
+    font-style: normal;
+  }
+
+  .gp__live b {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .gp ul {
+    padding: 0.25rem 0.875rem;
+  }
+
+  /* A service: built, or left as it was. */
+  .gp__service {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    padding-block: 0.4375rem;
+    color: var(--brand-text);
+  }
+
+  .gp__service + .gp__service {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .gp__service small {
+    color: var(--home-soft);
+    font-size: 0.75rem;
+  }
+
+  .gp__service--same,
+  .gp__service--same small {
+    color: var(--home-faint);
+  }
+
+  .gp__service--same :global(.rail-mark) {
+    stroke: var(--home-faint);
+  }
+
+  /* The command is typed, the changed services are built in turn, and the seconds run up. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .gp__command span {
+      animation: gp-type 0.55s 0.15s steps(20) both;
+    }
+
+    :global(.rail-card[data-play]) .gp__service:not(.gp__service--same) {
+      animation: gp-build 0.3s calc(var(--gp-at) * 0.55s + 1s) both;
+    }
+
+    :global(.rail-card[data-play]) .gp__service:not(.gp__service--same) :global(.rail-mark) {
+      stroke-dasharray: 16;
+      animation: gp-tick 0.3s calc(var(--gp-at) * 0.55s + 1.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .gp__live :global(.rail-count) {
+      animation: gp-count 2s 0.75s linear both;
+    }
+
+    :global(.rail-card[data-play]) .gp__live i {
+      animation: gp-live 0.3s 2.75s both;
+    }
+  }
+
+  @keyframes gp-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes gp-build {
+    from {
+      opacity: 0.3;
+    }
+  }
+
+  @keyframes gp-tick {
+    from {
+      stroke-dashoffset: 16;
+    }
+  }
+
+  @keyframes gp-count {
+    from {
+      --rail-count: 0;
+    }
+
+    to {
+      --rail-count: var(--gp-seconds);
+    }
+  }
+
+  @keyframes gp-live {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

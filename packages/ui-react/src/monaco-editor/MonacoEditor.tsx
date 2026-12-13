@@ -70,6 +70,22 @@ export type MonacoEditorProps = {
   ref?: Ref<MonacoEditorHandle>;
 };
 
+/** Shared code-plane colours. The host supplies its surface so Monaco's canvas and sticky lines match the code. */
+export function monacoSurfaceColors(background: string, tone: 'dark' | 'light' = 'dark') {
+  const slider = tone === 'dark' ? '#ffffff' : '#000000';
+  return {
+    'editor.background': background,
+    'editorGutter.background': background,
+    'editor.foldBackground': '#00000000',
+    'editorStickyScroll.background': background,
+    'minimap.background': background,
+    'minimap.foregroundOpacity': '#000000ff',
+    'minimapSlider.background': `${slider}24`,
+    'minimapSlider.hoverBackground': `${slider}38`,
+    'minimapSlider.activeBackground': `${slider}50`
+  };
+}
+
 const BASE_OPTIONS: MonacoEditorOptions = {
   automaticLayout: true,
   tabSize: 2

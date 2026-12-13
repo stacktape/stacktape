@@ -1,0 +1,186 @@
+---
+import Card from '../rail/Card.astro';
+import { REQUESTS } from './help';
+
+/*
+ * The roadmap as a numbered queue. First in it is the customer's request, with where it was asked and that it
+ * shipped. The work it went ahead of follows as plain bars, and the queue runs off the stage.
+ *
+ * "Shipped" is the picture's one teal thing. While the card plays, the request comes in at the end of the queue,
+ * moves to its front, and ships.
+ */
+const { request, planned } = REQUESTS;
+const summary = `${REQUESTS.label} (${REQUESTS.plans} plans). First: ${request.title}, ${request.from.toLowerCase()}, ${request.state.toLowerCase()}. Then ${planned.length} planned items.`;
+---
+
+<Card point="p2" title={REQUESTS.title} line={REQUESTS.line} motion={2800} fade="bottom">
+  <div class="rq rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <b>{REQUESTS.label}</b>
+      <span>{REQUESTS.plans}</span>
+    </p>
+    <ol style={`--rq-behind: ${planned.length}`}>
+      <li class="rq__request">
+        <p>
+          <b>{request.title}</b>
+          <small>{request.from}</small>
+        </p>
+        <span class="rq__state">
+          <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M3 8.5l3.2 3.2L13 4.8"></path>
+          </svg>
+          {request.state}
+        </span>
+      </li>
+      {
+        planned.map(({ width }) => (
+          <li class="rq__planned">
+            <i style={`--rq-width: ${width}`} />
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.rq) {
+    --rail-fade: 2.75rem;
+  }
+
+  .rq .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* The queue: a number and a row to each piece of work, all rows one height so that they can change places. */
+  .rq ol {
+    --rq-row: 3.25rem;
+    counter-reset: rq;
+  }
+
+  .rq li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    block-size: var(--rq-row);
+    padding-inline: 2.5rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    counter-increment: rq;
+  }
+
+  .rq li::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0.875rem;
+    display: flex;
+    align-items: center;
+    color: var(--home-faint);
+    content: counter(rq);
+    font-size: 0.75rem;
+  }
+
+  /* The customer's request: what it is and where it was asked, and that it shipped. */
+  .rq__request {
+    background: rgb(255 255 255 / 4%);
+  }
+
+  .rq__request p {
+    display: grid;
+    min-inline-size: 0;
+  }
+
+  .rq__request b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .rq__request :is(b, small) {
+    white-space: nowrap;
+  }
+
+  .rq__request small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: the request and, under it, that it shipped. */
+  @container rail-stage (max-width: 19rem) {
+    .rq .rq__request {
+      flex-direction: column;
+      align-items: start;
+      justify-content: center;
+      gap: 0.125rem;
+    }
+
+    .rq__request small {
+      display: none;
+    }
+  }
+
+  .rq__state {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  /* Planned work: a bar where its name would be. */
+  .rq__planned i {
+    inline-size: calc(var(--rq-width) * 100%);
+    block-size: 0.5rem;
+    background: rgb(255 255 255 / 8%);
+  }
+
+  /* The request comes in last, moves to the front of the queue, and ships. Only what a row holds moves: the numbers
+     stay where they are. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rq__request {
+      animation: rq-ground 0.5s 0.9s both;
+    }
+
+    :global(.rail-card[data-play]) .rq__request p {
+      animation: rq-front 0.9s 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .rq__planned i {
+      animation: rq-back 0.9s 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .rq__state {
+      animation: rq-ship 0.35s 1.9s both;
+    }
+  }
+
+  @keyframes rq-ground {
+    from {
+      background: none;
+    }
+  }
+
+  @keyframes rq-front {
+    from {
+      translate: 0 calc(var(--rq-behind) * var(--rq-row));
+    }
+  }
+
+  @keyframes rq-back {
+    from {
+      translate: 0 calc(-1 * var(--rq-row));
+    }
+
+    /* The planned work dims while the request passes over it. */
+    45% {
+      opacity: 0.15;
+    }
+  }
+
+  @keyframes rq-ship {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

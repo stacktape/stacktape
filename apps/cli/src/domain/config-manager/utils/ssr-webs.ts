@@ -16,6 +16,7 @@ import type {
   EdgeFunctionsConfig
 } from '@stacktape/config/cdn';
 import type { SsrWebPathCachingOverride } from '@stacktape/config/ssr-web-shared';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -36,6 +37,9 @@ export const validateSsrWebConfig = ({ resource, workingDir }: { resource: SsrWe
       stpResourceName: resource.name,
       resolvedPath: absoluteAppDirectory
     });
+  }
+  if (resource.cdn?.securityHeaders && resource.cdn.responseHeadersPolicyId) {
+    throw configErrors.responseHeadersPolicyConflict({ stpResourceName: resource.name });
   }
 };
 
@@ -105,16 +109,40 @@ export type SingleLambdaSsrWebType = SsrWebResource['type'];
  * It is load-bearing three times over — as the CDN route served straight from the bucket instead of the server
  * Lambda, and as the include/exclude pair that gives those hashed files immutable cache headers while everything else
  * revalidates. Changing an entry changes which requests reach the server function, so these are framework facts, not
- * preferences. `solidstart-web` and `tanstack-web` really do share `_build`: both are Vite defaults.
+ * preferences. SolidStart keeps its assets in `_build`; TanStack Start, which builds with plain Vite, in `assets`.
  */
+/** Frameworks deployed through Nitro's AWS Lambda preset, whose handler returns a buffered result. */
+const NITRO_RESOURCE_TYPES = new Set<SingleLambdaSsrWebType>(['nuxt-web', 'solidstart-web', 'tanstack-web']);
+
 const HASHED_ASSET_DIRECTORY_BY_TYPE = {
   'astro-web': '_astro',
   'nuxt-web': '_nuxt',
   'sveltekit-web': '_app',
   'solidstart-web': '_build',
-  'tanstack-web': '_build',
+  'tanstack-web': 'assets',
   'remix-web': 'assets'
 } satisfies Record<SingleLambdaSsrWebType, string>;
+
+const VINXI_APP_CONFIG_FILES = ['app.config.ts', 'app.config.mts', 'app.config.js', 'app.config.mjs'];
+
+/**
+ * SolidStart 1 and TanStack Start before its move to plain Vite build with Vinxi from an `app.config.*` file. Current
+ * versions configure Vite directly.
+ */
+export const usesVinxiAppConfig = (appDirectoryPath: string) =>
+  VINXI_APP_CONFIG_FILES.some((fileName) => existsSync(join(appDirectoryPath, fileName)));
+
+/** The directory of the content-hashed files a framework builds; TanStack Start on Vinxi wrote them to `_build`. */
+export const getSsrWebHashedAssetDirectory = ({
+  resourceType,
+  appDirectoryPath
+}: {
+  resourceType: SingleLambdaSsrWebType;
+  appDirectoryPath: string;
+}) =>
+  resourceType === 'tanstack-web' && usesVinxiAppConfig(appDirectoryPath)
+    ? '_build'
+    : HASHED_ASSET_DIRECTORY_BY_TYPE[resourceType];
 
 /**
  * Builds the two resources one of the six single-server-Lambda SSR frameworks brings with it: the bucket its static
@@ -150,7 +178,10 @@ export const buildSsrWebNestedResources = ({
 
   const bucket = getNestedResourceIdentity(ssrWeb, 'bucket');
   const serverFunction = getNestedResourceIdentity(ssrWeb, 'serverFunction');
-  const hashedAssetDirectory = HASHED_ASSET_DIRECTORY_BY_TYPE[resourceType];
+  const hashedAssetDirectory = getSsrWebHashedAssetDirectory({
+    resourceType,
+    appDirectoryPath: join(stackContext.workingDir, ssrWeb.appDirectory || '.')
+  });
 
   const serverCachingOptions: CdnCachingOptions = {
     cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
@@ -277,7 +308,11 @@ export const buildSsrWebNestedResources = ({
       memory: serverLambda?.memory || 1024,
       joinDefaultVpc: serverLambda?.joinDefaultVpc,
       timeout: serverLambda?.timeout || 30,
-      runtime: 'nodejs22.x',
+      runtime: serverLambda?.runtime || 'nodejs24.x',
+      reservedConcurrency: serverLambda?.reservedConcurrency,
+      // The Node HTTP and Fetch wrappers stream responses (HTML streaming, bodies over 6 MB). Nitro's AWS Lambda
+      // preset returns a buffered result.
+      url: { enabled: true, responseStreamEnabled: !NITRO_RESOURCE_TYPES.has(resourceType) },
       cdn: cdnConfiguration
     }
   };

@@ -1,0 +1,264 @@
+---
+import Card from '../rail/Card.astro';
+import { seconds, SPEED } from './deployments';
+
+/*
+ * The section's lead: the measured time of a code change, to a container on the left and to 25 functions on the
+ * right, against every tool that was measured, fastest first. Both charts share one scale, so a bar on the left
+ * compares with a bar on the right. Stacktape's row is the bright one and its bar the only teal. Under the charts, one
+ * quiet line says when the times were measured and links to the method and the raw data.
+ *
+ * While the card plays, the deploys race: every bar grows at the same speed, so the shortest is done first, and a
+ * time shows when its bar arrives.
+ *
+ * As a standard card (a narrow window) the container's chart stands over the functions' chart, in tighter rows, and
+ * the row's stages are a little taller, so that both charts and the source are in view.
+ */
+const { charts, source } = SPEED;
+const ceiling = Math.max(...charts.flatMap(({ rows }) => rows.map((row) => row.seconds)));
+/** How long one measured second takes while the card plays, in seconds. */
+const PACE = 0.034;
+const summaryOf = ({ name, what, note, rows }: (typeof charts)[number]) =>
+  `${name}, ${what}. Seconds until new code is live: ${rows
+    .map((row) => `${row.name}${row.own && note ? ` ${note}` : ''} ${seconds(row.seconds)}`)
+    .join(', ')}.`;
+---
+
+<Card point="p1" title={SPEED.title} line={SPEED.line} wide motion={3000}>
+  <div class="spd rail-sheet">
+    {
+      charts.map((chart) => (
+        <div class="spd__chart" role="img" aria-label={summaryOf(chart)}>
+          <p class="spd__head">
+            <b>{chart.name}</b>
+            <span>{chart.what}</span>
+            <span class="spd__brief">{chart.brief}</span>
+          </p>
+          <ol>
+            {chart.rows.map((row) => (
+              <li
+                class:list={['spd__row', row.own && 'spd__row--own']}
+                style={`--spd-share: ${(row.seconds / ceiling).toFixed(4)}; --spd-time: ${(row.seconds * PACE).toFixed(2)}s`}
+              >
+                <span class="spd__name">{row.name}</span>
+                <span class="spd__track">
+                  <i class="spd__bar" />
+                  <span class="spd__value">
+                    <b>{seconds(row.seconds)}</b> s{row.own && chart.note ? <small>{chart.note}</small> : null}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))
+    }
+    <p class="spd__source">
+      {source.text}
+      <a href={source.href} rel="noopener">
+        {source.link}
+        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true">
+          <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
+        </svg>
+      </a>
+    </p>
+  </div>
+</Card>
+
+<style>
+  /* One sheet: the two charts side by side with a hairline between them, and the source under both. */
+  .spd {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .spd__chart {
+    padding: 0.8125rem 1.125rem 0.75rem;
+  }
+
+  .spd__chart + .spd__chart {
+    border-inline-start: 1px solid var(--rail-hair);
+  }
+
+  /* What was deployed: its kind, and what exactly. */
+  .spd__head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-block-end: 0.375rem;
+    overflow: hidden;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .spd__head b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .spd__brief {
+    display: none;
+  }
+
+  /* A tool's row: its name, then its bar on the line every bar starts on, and its seconds after the bar. */
+  .spd__row {
+    display: grid;
+    grid-template-columns: 5.375rem minmax(0, 1fr);
+    align-items: center;
+    block-size: 1.75rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .spd__track {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    block-size: 100%;
+    border-inline-start: 1px solid var(--rail-border-lit);
+  }
+
+  /* A bar is as long as its seconds, and leaves room after the longest one for its number. */
+  .spd__bar {
+    flex: none;
+    inline-size: calc((100% - 3.25rem) * var(--spd-share));
+    block-size: 0.5rem;
+    background: #3a4343;
+    transform-origin: 0 50%;
+  }
+
+  .spd__value b {
+    font-weight: 400;
+  }
+
+  /* Stacktape's row: its name bright, its bar teal, its seconds the chart's one figure. */
+  .spd__row--own .spd__name {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .spd__row--own .spd__bar {
+    background: var(--brand-teal);
+  }
+
+  .spd__row--own .spd__value {
+    color: var(--home-soft);
+  }
+
+  .spd__row--own .spd__value b {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  /* The condition Stacktape's container time was measured under. */
+  .spd__value small {
+    margin-inline-start: 0.5rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .spd__source {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 0.5rem;
+    padding: 0.4375rem 1.125rem 0.5rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .spd__source a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--home-soft);
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 22%);
+    text-underline-offset: 0.2em;
+  }
+
+  .spd__source a:hover {
+    color: var(--brand-text);
+    text-decoration-color: currentColor;
+  }
+
+  /* Where the card is a standard one, the charts need a taller stage. The whole row gets it, so its titles line up. */
+  @media (max-width: 64rem) {
+    :global(.rail):has(.spd) {
+      --rail-stage: 20.5rem;
+    }
+  }
+
+  /* The standard card: one chart over the other, in tighter rows. */
+  @container rail-stage (max-width: 36rem) {
+    .spd {
+      grid-template-columns: minmax(0, 1fr);
+      overflow: clip;
+    }
+
+    .spd__chart {
+      padding: 0.4375rem 0.875rem 0.375rem;
+    }
+
+    .spd__head {
+      margin-block-end: 0.125rem;
+    }
+
+    .spd__chart + .spd__chart {
+      border-block-start: 1px solid var(--rail-hair);
+      border-inline-start: 0;
+    }
+
+    .spd__row {
+      block-size: 1.125rem;
+    }
+
+    .spd__source {
+      flex-wrap: wrap;
+      gap: 0 0.5rem;
+      padding-inline: 0.875rem;
+    }
+
+    .spd__head span {
+      display: none;
+    }
+
+    .spd__head .spd__brief {
+      display: inline;
+    }
+  }
+
+  /* A small phone: the names stand closer to the bars, so Stacktape's condition fits after its seconds. */
+  @container rail-stage (max-width: 16rem) {
+    .spd__row {
+      grid-template-columns: 4.875rem minmax(0, 1fr);
+    }
+  }
+
+  /* The deploys race: every bar grows at the same speed, and a time shows when its bar arrives. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .spd__bar {
+      animation: spd-grow var(--spd-time) 0.2s linear both;
+    }
+
+    :global(.rail-card[data-play]) .spd__value {
+      animation: spd-show 0.25s calc(var(--spd-time) + 0.2s) both;
+    }
+  }
+
+  @keyframes spd-grow {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes spd-show {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

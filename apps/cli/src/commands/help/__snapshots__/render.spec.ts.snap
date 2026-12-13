@@ -18,7 +18,7 @@ Daily:
   rollback                  Rolls back the stack to a previous deployment version.
   package                   Packages your compute resources and prepares them for deployment.
   diff                      Shows a preview of the changes that will be made to your stack if you deploy the current configuration.
-  init                      Initializes a new Stacktape project and guides you through deployment.
+  init                      Reads your project, saves a Stacktape config, and optionally deploys it to AWS.
   status                    Displays detailed information about a deployed stack including outputs and resources.
 
 Debug:

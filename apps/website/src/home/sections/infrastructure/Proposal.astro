@@ -1,0 +1,274 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import Card from '../rail/Card.astro';
+import './diagram.css';
+import diagramSource from './diagram.svg?raw';
+import { PROPOSAL, RESOURCES } from './section1';
+
+/*
+ * The section's lead: a fragment of the setup wizard's review of acme-shop. On the left the estimate and a row for each
+ * resource with the file it was detected in; on the right the stack's diagram (`diagram.css` says how it was rendered
+ * and how each price is computed), cropped to the services and their stores and running off the card's edge.
+ *
+ * The picture is grey except the diagram's own colours, which are toned down. While the card plays, the resources
+ * arrive one by one, in the diagram and in the list, and the estimate adds up to its total.
+ *
+ * As a standard card (a narrow window) the window keeps the estimate and its rows, without the diagram.
+ */
+/** The diagram was drawn when the sample's database was named `database`; the page now calls it `mainDb`. */
+const diagram = diagramSource.replaceAll('>database</', '>mainDb</');
+const summary = `The setup wizard proposes ${RESOURCES.length} resources for ${PROPOSAL.project}: ${RESOURCES.map(({ title }) => title).join(', ')}. The estimate is $${PROPOSAL.monthly} a month plus usage.`;
+/** The estimate after each priced row, for the count that runs up to the total. */
+const sums = RESOURCES.map((_, index) => RESOURCES.slice(0, index + 1).reduce((sum, { monthly }) => sum + monthly, 0));
+---
+
+<Card point="p1" title={PROPOSAL.title} line={PROPOSAL.line} wide motion={2600} fade="bottom">
+  <div class="pp rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <span><b class="rail-mono">stacktape init</b> · {PROPOSAL.project}</span>
+      <span class="pp__prices">AWS list prices in {PROPOSAL.region}</span>
+    </p>
+    <div class="pp__bill" style={sums.map((sum, index) => `--pp-sum-${index}: ${sum}`).join('; ')}>
+      <p class="pp__total">
+        <b>$<span class="rail-count">{PROPOSAL.monthly}</span></b> /month + usage
+      </p>
+      <ul>
+        {
+          RESOURCES.map((row, index) => (
+            <li class="pp__row" style={`--pp-at: ${index}`}>
+              <span class="pp__tile">
+                <ResourceIcon resourceType={row.type} size={15} />
+              </span>
+              <span class="pp__what">
+                <strong>{row.title}</strong>
+                <small class="rail-mono">{row.where}</small>
+              </span>
+              <span class="pp__cost">{row.monthly ? <b>${row.monthly}</b> : 'Pay per use'}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="pp__diagram" inert>
+      <div class="pp__canvas">
+        <div class="stp-diagram" set:html={diagram} />
+      </div>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.pp) {
+    --rail-fade: 2.75rem;
+  }
+
+  /* The wizard's window: its bar, then the estimate beside the diagram. It runs off the stage's lower edge. */
+  .pp {
+    display: grid;
+    grid-template-columns: 19.5rem minmax(0, 1fr);
+    grid-template-rows: auto 16rem;
+  }
+
+  .pp > .rail-sheet__bar {
+    grid-column: 1 / -1;
+  }
+
+  .pp .rail-sheet__bar b {
+    color: var(--s1-soft);
+    font-weight: 500;
+  }
+
+  .pp__bill {
+    padding: 0.875rem 1rem 0;
+    border-inline-end: 1px solid var(--rail-hair);
+  }
+
+  /* The estimate: plain figures a step above the rows. */
+  .pp__total {
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.2;
+  }
+
+  .pp__total b {
+    margin-inline-end: 0.125rem;
+    color: var(--brand-text);
+    font: 700 1.5rem / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .pp__bill ul {
+    margin-block-start: 0.625rem;
+  }
+
+  /* A row: the resource's icon, its name over the file it was found in, and its price. */
+  .pp__row {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    padding-block: 0.375rem;
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .pp__tile {
+    display: grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    border: 1px solid var(--rail-sheet-border);
+    filter: grayscale(1) brightness(1.5);
+  }
+
+  .pp__what {
+    display: grid;
+    min-inline-size: 0;
+  }
+
+  .pp__what strong {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .pp__what small {
+    overflow: hidden;
+    color: var(--s1-faint);
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pp__cost {
+    color: var(--s1-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .pp__cost b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  /* The diagram on a well in the window, larger than its room: the services and their stores are in view. */
+  .pp__diagram {
+    position: relative;
+    overflow: hidden;
+    background: #0f1414;
+  }
+
+  .pp__canvas {
+    position: absolute;
+    inset-block-start: -1.375rem;
+    inset-inline-start: -10.25rem;
+    inline-size: 39rem;
+    aspect-ratio: 946 / 485;
+    filter: saturate(0.38);
+  }
+
+  /* The picture sits on the well, without the Console's own canvas colour behind it. */
+  .pp__canvas > :global(:first-child) {
+    position: absolute;
+    inset: 0;
+    background: none;
+  }
+
+  /* A resource's name is enough here; what kind of thing it is stands in the list. */
+  .pp__canvas :global([data-iso-kind='type-label']) {
+    display: none;
+  }
+
+  .pp__canvas :global(text) {
+    font-size: 17px;
+  }
+
+  /* The standard card: the window's estimate and rows fill it, and the diagram goes. */
+  @container rail-stage (max-width: 40rem) {
+    .pp {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pp__bill {
+      border-inline-end: 0;
+    }
+
+    .pp__diagram,
+    .pp__prices {
+      display: none;
+    }
+  }
+
+  /* The resources arrive one by one, in the list and in the diagram, and the estimate adds up. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .pp__row {
+      animation: pp-row 0.4s calc(var(--pp-at) * 0.28s + 0.15s) both;
+    }
+
+    :global(.rail-card[data-play]) .pp__bill :global(.rail-count) {
+      animation: pp-sum 2s 0.15s linear both;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global([data-iso-kind='node']) {
+      animation: pp-node 0.45s 1.15s both;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global([data-iso-id='api']) {
+      animation-delay: 0.15s;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global([data-iso-id='database']) {
+      animation-delay: 0.43s;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global([data-iso-id='worker']) {
+      animation-delay: 0.71s;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global([data-iso-id='cache']) {
+      animation-delay: 0.99s;
+    }
+
+    :global(.rail-card[data-play]) .pp__canvas :global(:is([data-iso-kind^='connector'], [data-iso-kind='replica-badge'], .stp-diagram__motion)) {
+      animation: pp-node 0.6s 1.7s both;
+    }
+  }
+
+  @keyframes pp-row {
+    from {
+      opacity: 0;
+      translate: 0 0.375rem;
+    }
+  }
+
+  @keyframes pp-node {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes pp-sum {
+    from {
+      --rail-count: 0;
+    }
+
+    14% {
+      --rail-count: var(--pp-sum-0);
+    }
+
+    28% {
+      --rail-count: var(--pp-sum-1);
+    }
+
+    42% {
+      --rail-count: var(--pp-sum-2);
+    }
+
+    56%,
+    to {
+      --rail-count: var(--pp-sum-3);
+    }
+  }
+</style>

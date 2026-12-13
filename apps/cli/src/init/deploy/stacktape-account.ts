@@ -110,7 +110,12 @@ export const runCliForResult = ({
     });
 
     child.on('error', (error) => settle({ ok: false, message: error.message }));
-    child.on('close', () => settle({ ok: false, message: 'The command ended without an answer.' }));
+    child.on('close', () =>
+      settle({
+        ok: false,
+        message: "Couldn't reach your Stacktape account. Check your internet connection and try again."
+      })
+    );
   });
 };
 
@@ -120,7 +125,7 @@ export const resolveStacktapeAccount = async ({
   const result = await runCliForResult({
     args: ['info:whoami'],
     timeoutMs,
-    timeoutMessage: 'Could not check the Stacktape account in time.'
+    timeoutMessage: "Couldn't check your Stacktape account because it timed out. Try again in a moment."
   });
   return result.ok
     ? { signedIn: true, detail: result.message, ...identityFrom(result.data) }
@@ -141,7 +146,7 @@ export const connectConsole = async ({ timeoutMs = 10 * 60_000 }: { timeoutMs?: 
   const result = await runCliForResult({
     args: ['connect'],
     timeoutMs,
-    timeoutMessage: 'Connecting took too long. Run stacktape connect in a terminal to finish.'
+    timeoutMessage: "Couldn't confirm the connection in 10 minutes. Run stacktape connect in your terminal to finish."
   });
   return { ok: result.ok, detail: result.message };
 };

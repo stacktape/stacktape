@@ -20,8 +20,10 @@ export type PersistedState = {
     /** API keys are scoped to the control-plane endpoint that issued them. */
     apiKeysByEndpoint?: Record<string, string>;
   };
-  /** The one-time notice about anonymous usage telemetry was shown on this machine. */
-  telemetryNoticeShown?: boolean;
+  /** The newest version of the notice about anonymous usage telemetry shown on this machine (`TELEMETRY_NOTICE_VERSION`). */
+  telemetryNoticeVersion?: number;
+  /** The Console users this install's ID was linked to in telemetry, so each is linked once. */
+  telemetryLinkedUserIds?: string[];
 };
 
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';

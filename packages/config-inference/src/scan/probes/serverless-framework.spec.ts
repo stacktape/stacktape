@@ -141,7 +141,7 @@ describe('the serverless framework probe', () => {
       { type: 'unmapped', reason: 'disabled', sourceType: 'the event from the jobQueue queue' },
       {
         type: 'unmapped',
-        sourceType: 'messages from the jobQueue queue that match its filterPatterns, which Stacktape cannot filter'
+        sourceType: "messages from the jobQueue queue that match its filterPatterns, which Stacktape can't filter"
       },
       { type: 'unmapped', sourceType: 'the schedule cron(0 9 * * ? *) with the Europe/Bratislava time zone' },
       // A variable init cannot resolve may be on or off; the schedule is left out and the import gap names it.
@@ -199,7 +199,10 @@ describe('the serverless framework probe', () => {
 
     const { facts } = await assembleCandidateFacts({ root, probes: [serverlessFrameworkProbe] });
     expect(facts.services[0]?.functionTriggers).toEqual([
-      { type: 'unmapped', sourceType: 'objects in the storageBucket bucket that match key rules init cannot resolve' },
+      {
+        type: 'unmapped',
+        sourceType: "objects in the storageBucket bucket that match key rules Stacktape couldn't resolve"
+      },
       {
         type: 'object-storage',
         dependencyName: 'storageBucket',
@@ -209,9 +212,9 @@ describe('the serverless framework probe', () => {
       },
       {
         type: 'unmapped',
-        sourceType: 'messages from the notificationsTopic topic that match a filterPolicy init cannot resolve'
+        sourceType: "messages from the notificationsTopic topic that match a filterPolicy Stacktape couldn't resolve"
       },
-      { type: 'unmapped', sourceType: 'the schedule rate(1 hour) with an input init cannot resolve' }
+      { type: 'unmapped', sourceType: "the schedule rate(1 hour) with an input Stacktape couldn't resolve" }
     ]);
   });
 

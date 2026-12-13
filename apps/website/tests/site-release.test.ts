@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { redirectFunctionCode } from '../src/build/redirects.ts';
@@ -73,8 +73,61 @@ test('the former README and benchmarks addresses redirect to the homepage', () =
   }
 });
 
+const pages = () =>
+  readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.html'))
+    .map((path) => ({ path, html: readFileSync(join(directory, path), 'utf8') }))
+    // Astro's redirect pages only refresh to another address.
+    .filter(({ html }) => !html.includes('http-equiv="refresh"'));
+
+/** The code a page loads at once: its script files and everything they import statically, so not `import()`. */
+const eagerCode = (html: string) => {
+  const files = [...html.matchAll(/<script\b[^>]*?src="(\/[^"]+)"/g)].map(([, src]) => join(directory, src ?? ''));
+  for (const file of files) {
+    const code = readFileSync(file, 'utf8');
+    for (const [, path] of code.matchAll(/(?:from|import)\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      const imported = join(dirname(file), path ?? '');
+      if (!files.includes(imported)) files.push(imported);
+    }
+  }
+  return [html, ...files.map((file) => readFileSync(file, 'utf8'))].join('\n');
+};
+
+test('every page starts PostHog once it has loaded, without loading it up front, and none starts Plausible', () => {
+  for (const { path, html } of pages()) {
+    const code = eagerCode(html);
+    assert.doesNotMatch(code, /plausible/i, path);
+    assert.match(code, /form-submissions\.stacktape\.com/, path);
+    assert.match(code, /requestIdleCallback/, path);
+    // Only posthog-js names this event. It is 270 kB, so it must stay in a chunk the page imports when idle.
+    assert.doesNotMatch(code, /\$pageleave/, path);
+  }
+});
+
+test('every link to the Console says which part of the website it stands in', () => {
+  for (const { path, html } of pages()) {
+    const links = [...html.matchAll(/href="(https:\/\/console\.stacktape\.com[^"]*)"/g)].map(([, href]) => href ?? '');
+    for (const href of links) {
+      assert.match(href, /\/(?:sign-up)?\?utm_source=website&(?:amp;|#38;)?utm_content=[a-z_]+$/, `${path}: ${href}`);
+    }
+  }
+  const home = readFileSync(join(directory, 'index.html'), 'utf8');
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_hero/);
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=home_closing/);
+  assert.match(home, /sign-up\?utm_source=website&(?:amp;|#38;)?utm_content=header/);
+});
+
+test('the home page is indexable and has the places the header and footer link to', () => {
+  const html = readFileSync(join(directory, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="canonical" href="https:\/\/stacktape\.com\/">/);
+  assert.doesNotMatch(html, /<meta name="robots"/);
+  const inPage = [...html.matchAll(/href="\/?#([a-z-]+)"/g)].map(([, id]) => id);
+  assert.ok(inPage.includes('infrastructure'), inPage.join(', '));
+  for (const id of inPage) assert.match(html, new RegExp(` id="${id}"`), id);
+});
+
 test('the release excludes studies and publishes crawlable site files', () => {
-  for (const excluded of ['d', 'hire', 'lens', 'session', 'sheet', 'stack', 'status', 'studies']) {
+  for (const excluded of ['d', 'hire', 'lens', 'preview', 'session', 'sheet', 'stack', 'status', 'studies']) {
     assert.ok(!existsSync(join(directory, excluded)), excluded);
     assert.ok(!existsSync(join(directory, `${excluded}.html`)), excluded);
   }
@@ -82,7 +135,7 @@ test('the release excludes studies and publishes crawlable site files', () => {
   for (const page of ['/', '/pricing', '/blog', '/privacy-policy', '/terms-of-use']) {
     assert.match(sitemap, new RegExp(`<loc>https://stacktape\\.com${page === '/' ? '/' : page + '/?'}<\\/loc>`));
   }
-  assert.doesNotMatch(sitemap, /\/(?:d|hire|lens|session|sheet|stack|status|studies|404)(?:\/|<)/);
+  assert.doesNotMatch(sitemap, /\/(?:d|hire|lens|preview|session|sheet|stack|status|studies|404)(?:\/|<)/);
   assert.match(readFileSync(join(directory, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/stacktape\.com\/sitemap\.xml/);
   assert.match(readFileSync(join(directory, '404.html'), 'utf8'), /Page not found/);
 });
@@ -97,6 +150,7 @@ test('the release publishes auth.md, which sends agents to the CLI sign-in', () 
 
 const blogPage = (slug: string) => readFileSync(join(directory, 'blog', slug, 'index.html'), 'utf8');
 const DRAFTS = ['stacktape-v4', 'kitchen-sink'];
+const PUBLISHED = ['stacktape-4-2-0'];
 const LEGACY = ['ecs-enhanced-deployment', 'why-i-do-not-use-load-balancer'];
 
 test('blog posts keep their URLs, and drafts are reachable but hidden from search, the index, the feed and the sitemap', () => {
@@ -112,6 +166,11 @@ test('blog posts keep their URLs, and drafts are reachable but hidden from searc
     assert.doesNotMatch(feed, new RegExp(`/blog/${slug}/`), slug);
     assert.doesNotMatch(sitemap, new RegExp(`/blog/${slug}/`), slug);
   }
+  for (const slug of PUBLISHED) {
+    assert.match(index, new RegExp(`href="/blog/${slug}"`), slug);
+    assert.match(feed, new RegExp(`/blog/${slug}/`), slug);
+    assert.match(sitemap, new RegExp(`/blog/${slug}/`), slug);
+  }
   // Newest first: the August 2024 post before the February one.
   assert.ok(index.indexOf(`/blog/${LEGACY[1]}`) < index.indexOf(`/blog/${LEGACY[0]}`));
   assert.match(
@@ -124,16 +183,16 @@ test('the feed lists the published posts with absolute links, dates and authors'
   const feed = readFileSync(join(directory, 'blog', 'rss.xml'), 'utf8');
   assert.match(feed, /^<\?xml version="1\.0" encoding="UTF-8"\?><rss version="2\.0"/);
   const items = [...feed.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, item]) => item ?? '');
-  assert.equal(items.length, LEGACY.length);
+  assert.equal(items.length, PUBLISHED.length + LEGACY.length);
   for (const item of items) {
     assert.match(item, /<link>https:\/\/stacktape\.com\/blog\/[a-z0-9-]+\/<\/link>/);
     assert.match(item, /<pubDate>\w{3}, \d{2} \w{3} \d{4} 00:00:00 GMT<\/pubDate>/);
-    assert.match(item, /<dc:creator>Šimon Obetko<\/dc:creator>/);
+    assert.match(item, /<dc:creator>(?:Matúš Čongrády|Šimon Obetko)<\/dc:creator>/);
   }
 });
 
 test('every post has its own 1200 × 630 Open Graph image, and other pages keep the shared one', () => {
-  for (const slug of [...LEGACY, ...DRAFTS]) {
+  for (const slug of [...PUBLISHED, ...LEGACY, ...DRAFTS]) {
     const png = readFileSync(join(directory, 'blog', slug, 'og.png'));
     assert.equal(png.subarray(1, 4).toString(), 'PNG', slug);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], slug);

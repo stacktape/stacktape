@@ -11,7 +11,7 @@
     "media:record": "node media/scripts/record.ts",
     "media:record:all": "node media/scripts/record.ts --all",
     "preview": "astro preview --port 9002",
-    "test": "node --test tests/site-release.test.ts",
+    "test": "node --test tests/pricing-fee.test.ts tests/site-release.test.ts",
     "typecheck": "astro check"
   },
   "dependencies": {
@@ -20,10 +20,12 @@
     "@astrojs/rss": "4.0.19",
     "@resvg/resvg-js": "2.6.2",
     "@shikijs/transformers": "4.3.1",
+    "@stacktape/analytics": "workspace:*",
     "@stacktape/design-tokens": "workspace:*",
     "@stacktape/ui-react": "workspace:*",
     "astro": "catalog:",
     "morphicons": "2.0.0",
+    "posthog-js": "1.422.5",
     "react": "catalog:",
     "react-dom": "catalog:",
     "satori": "0.63.2",

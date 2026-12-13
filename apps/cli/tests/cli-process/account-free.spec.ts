@@ -315,7 +315,7 @@ test('Console commands say they need sign-in and why, without contacting the API
 
 /** Records PostHog requests: the event properties each one carries. */
 const startPostHogFake = async () => {
-  const events: { event: string; properties: Record<string, unknown> }[] = [];
+  const events: { event: string; distinct_id: string; properties: Record<string, unknown> }[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -333,7 +333,12 @@ const startPostHogFake = async () => {
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('The PostHog fake did not bind a TCP port.');
-  return { host: `http://127.0.0.1:${address.port}`, events };
+  /** Waits until the CLI's reports have arrived, then returns and forgets them. */
+  const takeEvents = async (count: number) => {
+    for (let attempt = 0; attempt < 50 && events.length < count; attempt++) await Bun.sleep(100);
+    return events.splice(0);
+  };
+  return { host: `http://127.0.0.1:${address.port}`, events, takeEvents };
 };
 
 test('connect on an account already connected finds the stacks deployed since and reports them', async () => {
@@ -424,12 +429,18 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
   await Bun.sleep(1000);
   expect(posthog.events).toEqual([]);
 
-  const first = await runCli({ ...versionArgs, environment: telemetry, output: ['--outputFormat', 'plain'] });
+  const readable = { environment: telemetry, output: ['--outputFormat', 'plain'] };
+  // An install that saw the notice of an older CLI sees the current one before anything is sent.
+  const stateFile = join(home, '.stacktape', 'persisted-state.json');
+  const state = JSON.parse(await readFile(stateFile, 'utf8')) as Record<string, unknown>;
+  await writeFile(stateFile, JSON.stringify({ ...state, telemetryNoticeShown: true }));
+  const first = await runCli({ ...versionArgs, ...readable });
   expect(first.output).toContain('Stacktape sends anonymous usage data');
-  for (let attempt = 0; attempt < 50 && !posthog.events.length; attempt++) await Bun.sleep(100);
-  expect(posthog.events).toHaveLength(1);
-  const [{ event, properties }] = posthog.events;
+  const versionEvents = await posthog.takeEvents(1);
+  expect(versionEvents).toHaveLength(1);
+  const [{ event, distinct_id, properties }] = versionEvents;
   expect(event).toBe('cli_command_completed');
+  expect(distinct_id).toBe(state.systemId as string);
   const sent = Object.keys(properties).filter((key) => !key.startsWith('$'));
   expect(sent.toSorted()).toEqual(
     [
@@ -437,8 +448,11 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
       'app_version',
       'arch',
       'command',
+      'duration_ms',
       'environment',
+      'invocation_id',
       'is_ci',
+      'is_tty',
       'outcome',
       'platform',
       'schema_version',
@@ -449,8 +463,91 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
   // PostHog derives the country and city from the sender's IP address before it discards the address.
   expect(properties).not.toHaveProperty('$geoip_disable');
 
-  // Shown once per machine.
-  const second = await runCli({ ...versionArgs, environment: telemetry, output: ['--outputFormat', 'plain'] });
-  expect(second.output).not.toContain('Stacktape sends anonymous usage data');
+  // Shown once per machine. The AWS fake refuses the deploy after the config was loaded.
+  const deploy = await runCli({
+    ...versionArgs,
+    ...readable,
+    args: ['deploy', '--projectName', 'starter', '--stage', 'private-stage', '--region', 'eu-west-1']
+  });
+  expect(deploy.exitCode).not.toBe(0);
+  expect(deploy.output).not.toContain('Stacktape sends anonymous usage data');
+  const [deployed] = await posthog.takeEvents(1);
+  expect(deployed!.properties).toMatchObject({
+    command: 'deploy',
+    outcome: 'error',
+    error_category: expect.any(String),
+    resource_types: ['dynamo-db-table', 'function', 'http-api-gateway'],
+    resource_count: expect.any(Number)
+  });
+  for (const value of [ACCOUNT, 'private-stage', 'starter', home]) {
+    expect(JSON.stringify(deployed)).not.toContain(value);
+  }
   expect(api.connections).toEqual([]);
+});
+
+test('signing in links the install ID to the user once, and never in CI', async () => {
+  const aws = await startAwsFake();
+  const posthog = await startPostHogFake();
+  const { home, project } = await createProject();
+  const api = await startControlPlaneFake({
+    projectName: 'starter',
+    awsAccountId: ACCOUNT,
+    existingStacks: { projects: [], skippedRegions: [] }
+  });
+  cleanups.push(api.close);
+  const run = (cliHome: string, args: string[], environment: Record<string, string> = {}) =>
+    runCli({
+      home: cliHome,
+      cwd: project,
+      args,
+      output: ['--outputFormat', 'plain'],
+      apiEndpoint: api.endpoint,
+      awsEndpoint: aws.endpoint,
+      environment: {
+        STP_DISABLE_TELEMETRY: '0',
+        STACKTAPE_CREDENTIAL_STORE: 'file',
+        POSTHOG_PROJECT_TOKEN: 'account-free-spec',
+        POSTHOG_HOST: posthog.host,
+        CI: '',
+        ...environment
+      }
+    });
+  const eventNames = (events: { event: string }[]) => events.map(({ event }) => event).toSorted();
+
+  // Used without an account first, so there is an install ID to link.
+  await run(home, ['version']);
+  const [anonymous] = await posthog.takeEvents(1);
+  const installId = anonymous!.distinct_id;
+
+  // `connect` with a key the CLI did not have before, as after the sign-in inside it.
+  const apiKey = { STACKTAPE_API_KEY: 'stp-cli-process-link' };
+  const connect = await run(home, ['connect'], apiKey);
+  expect(connect.exitCode, connect.output).toBe(0);
+  const connected = await posthog.takeEvents(3);
+  expect(eventNames(connected)).toEqual(['$create_alias', '$identify', 'cli_command_completed']);
+  expect(connected.every(({ distinct_id }) => distinct_id === 'user-cli-process')).toBe(true);
+  expect(connected.find(({ event }) => event === '$create_alias')!.properties).toMatchObject({
+    distinct_id: 'user-cli-process',
+    alias: installId
+  });
+
+  // Every later command that loads the same user, login included, finds the install already linked.
+  const login = await run(home, ['login', '--apiKey', 'stp-cli-process-link']);
+  expect(login.exitCode, login.output).toBe(0);
+  expect(eventNames(await posthog.takeEvents(1))).toEqual(['cli_command_completed']);
+  await run(home, ['whoami'], apiKey);
+  expect(eventNames(await posthog.takeEvents(1))).toEqual(['cli_command_completed']);
+
+  // In CI every run can be a new install: none of them is linked, not even by `login`.
+  const ci = await createProject();
+  const ciLogin = await run(ci.home, ['login', '--apiKey', 'stp-cli-process-link'], { CI: 'true' });
+  expect(ciLogin.exitCode, ciLogin.output).toBe(0);
+  const ciEvents = await posthog.takeEvents(1);
+  expect(eventNames(ciEvents)).toEqual(['cli_command_completed']);
+  expect(ciEvents[0]!.properties).toMatchObject({ command: 'login', is_ci: true });
+
+  // Outside CI, `login` links a machine that has not been linked yet.
+  const fresh = await createProject();
+  await run(fresh.home, ['login', '--apiKey', 'stp-cli-process-link']);
+  expect(eventNames(await posthog.takeEvents(3))).toEqual(['$create_alias', '$identify', 'cli_command_completed']);
 });

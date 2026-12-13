@@ -1,0 +1,1775 @@
+/*
+ * The Analyze → Review workspace.
+ *
+ * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, with the files being
+ * read under it while the analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette (--ws-code-*) is read by
+ * the Monaco theme too, so the code window and the editor stay one palette when the brand colours change.
+ */
+
+@layer base {
+  :root {
+    /* The code palette: the code window here and the Monaco theme in editor/monaco-setup.ts. */
+    --ws-code-bg: rgb(19, 24, 24);
+    --ws-code-text: rgb(203, 210, 210);
+    --ws-code-key: rgb(127, 211, 211);
+    --ws-code-string: rgb(201, 185, 138);
+    --ws-code-number: rgb(181, 206, 168);
+    --ws-code-keyword: rgb(143, 184, 240);
+    --ws-code-comment: rgb(128, 139, 139);
+    /* Legible beside the code (about 3.5:1), still a step behind it. */
+    --ws-code-line-number: rgb(100, 112, 112);
+    --ws-code-line-number-active: rgb(154, 164, 164);
+    --ws-code-line-active: rgb(28, 35, 35);
+    --ws-code-selection: rgba(54, 190, 190, 0.25);
+    --ws-code-guide: rgb(36, 44, 44);
+    /* A resource's name and price after its key line: present, quieter than any code. */
+    --ws-code-label: rgb(142, 154, 154);
+    --ws-code-punctuation: rgb(138, 150, 150);
+    --ws-code-error: rgb(229, 115, 122);
+    --ws-code-warning: rgb(216, 180, 95);
+    --ws-code-popup: rgb(34, 41, 41);
+    --ws-code-popup-border: rgb(56, 66, 66);
+    --ws-code-popup-selected: rgb(43, 58, 58);
+    --ws-code-scrollbar: rgba(255, 255, 255, 0.08);
+    --ws-code-added: rgba(63, 178, 127, 0.12);
+    --ws-code-added-text: rgba(63, 178, 127, 0.14);
+    --ws-code-removed: rgba(229, 115, 122, 0.11);
+    --ws-code-removed-text: rgba(229, 115, 122, 0.14);
+    /* One accent ties a finding together: its line of code, what the head row says it is, its key in the file, the
+     * picked node in the diagram. */
+    --ws-accent: color-mix(in srgb, var(--w-brand) 15%, transparent);
+    --ws-accent-line: color-mix(in srgb, var(--w-brand) 40%, transparent);
+
+    /* File-type tints, quiet versions of what editors use. */
+    --ws-file-ts: rgb(96, 148, 214);
+    --ws-file-js: rgb(214, 196, 96);
+    --ws-file-json: rgb(196, 168, 92);
+    --ws-file-py: rgb(110, 160, 210);
+    --ws-file-go: rgb(96, 190, 214);
+    --ws-file-yaml: rgb(196, 120, 150);
+    --ws-file-docker: rgb(88, 156, 220);
+    --ws-file-env: rgb(214, 178, 96);
+    --ws-file-prisma: rgb(150, 160, 200);
+    --ws-file-plain: rgb(140, 150, 150);
+  }
+}
+
+@layer components {
+  /* The frame's workspace page (.w-main.is-workspace) sizes and pads it, and leaves room for the bottom bar. */
+  .ws {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, clamp(440px, 45%, 720px)) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 16px var(--w-gap);
+    min-height: 0;
+  }
+
+  .ws-left[hidden],
+  .ws-editor[hidden] {
+    display: none !important;
+  }
+
+  /* ── The head: what is happening, across both panes ──────────────────────────────────────────── *
+   * The same two lines in every phase, so the panes under it never move: the title, then the file being read, the
+   * finding being written (its code over the code, what it became over the file) or what the app is. */
+
+  .ws-head {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    grid-template-rows: 34px 24px;
+    row-gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* The title has the whole row, except beside the reveal's Skip. */
+  .ws-head > .ws-title {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ws-head-line {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+    margin: 0;
+  }
+
+  /* Review's two lines have the whole width, whatever the panes under them are. */
+  .ws-head[data-phase='review'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--w-gap);
+  }
+
+  .ws-head-side {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    margin: 0;
+  }
+
+  /* The scan's Stop and the reveal's Skip, at the same place. The one that was there stays at the end. */
+  .ws-head-actions {
+    display: flex;
+    flex-direction: row-reverse;
+    grid-column: 2;
+    grid-row: 1;
+    gap: 12px;
+    justify-self: end;
+    min-width: 0;
+  }
+
+  /* A button without a box ends where its text does, and is not cut to the room that takes away. */
+  .ws-head-actions > .stp-ui-button--plain {
+    max-width: none;
+    margin-right: -4px;
+  }
+
+  .ws-head-actions kbd {
+    margin-left: 5px;
+  }
+
+  .ws-head:has(.ws-head-actions) > .ws-title {
+    grid-column: 1;
+  }
+
+  .ws-head[data-phase='scan'] > .ws-title,
+  .ws-head[data-phase='reveal'] > .ws-title {
+    animation: ws-fade-in 260ms var(--w-ease) both;
+  }
+
+  .ws-left {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* While the file has a problem, the price is the last file's that worked: it steps back, as the picture does. */
+  .ws-bar-slot .w-bar-amount {
+    transition: opacity 200ms var(--w-ease);
+  }
+
+  .ws-bar-slot[data-stale] .w-bar-amount {
+    opacity: 0.5;
+  }
+
+  /* The bar spans the window; on one wider than the panes, what is in it lines up with them. */
+  .ws-bar-slot .w-bar-inner {
+    max-width: calc(var(--w-wide) + 2 * var(--w-gutter));
+    margin: 0 auto;
+  }
+
+  /* "Fix line 12 to continue", beside the button it holds back. */
+  .ws-fix {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--w-error);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--w-error) 45%, transparent);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .ws-fix:hover {
+    text-decoration-color: currentcolor;
+  }
+
+  .ws-panel {
+    box-sizing: border-box;
+    border-radius: var(--w-radius);
+    background: var(--w-panel-fill);
+    box-shadow: var(--w-shadow-rest);
+  }
+
+  /* ── The scan: the project's file tree, under the resources found ───────────────────────────── */
+
+  .ws-window {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ws-tree-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    height: 40px;
+    padding: 0 var(--rv-x);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .ws-tree-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ws-tree-title svg {
+    flex: none;
+    color: var(--w-faint);
+  }
+
+  .ws-tree-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The header's end: how many files, read-only and the time so far. */
+  .ws-window-meta {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    color: var(--w-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* The status line's end: the time so far. */
+  .ws-elapsed {
+    flex: none;
+    margin-left: auto;
+    padding-left: 24px;
+    color: var(--w-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-window-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ws-code-bg);
+  }
+
+  /* A tree that goes on below the window fades out there rather than stopping mid-row. */
+  .ws-window-more {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    height: 40px;
+    background: linear-gradient(to top, var(--ws-code-bg), transparent);
+    pointer-events: none;
+  }
+
+  /* Above the beam: its light passes behind the names, never over them. */
+  .ws-tree {
+    position: relative;
+    z-index: 1;
+    padding: 8px 0;
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  /* One row per folder, file or count. Children sit one step in, their icons under the folder's name. */
+  .ws-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: 24px;
+    padding: 0 var(--rv-x) 0 calc(var(--rv-x) + var(--ws-depth, 0) * 20px);
+    color: var(--w-muted);
+    white-space: nowrap;
+    transition:
+      opacity 300ms var(--w-ease),
+      background-color 300ms var(--w-ease),
+      color 300ms var(--w-ease);
+    animation: ws-row-in 260ms var(--w-ease) both;
+  }
+
+  .ws-tree-row[data-kind='directory'] {
+    color: var(--w-text);
+    font-weight: 500;
+  }
+
+  .ws-tree-chevron {
+    flex: none;
+    margin-left: -1px;
+    color: var(--w-faint);
+  }
+
+  .ws-tree-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ws-tree-count {
+    flex: none;
+    color: var(--w-faint);
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* "+3 more" lines up with the file names above it. */
+  .ws-tree-empty {
+    margin: 0;
+    padding: 6px var(--rv-x);
+    color: var(--w-subtle);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .ws-tree-more {
+    padding-left: 21px;
+    color: var(--w-faint);
+    font-size: 12px;
+  }
+
+  /* What the analysis did: a file it read keeps a check; the one it is reading is lit. */
+  .ws-tree-row[data-mark='read'],
+  .ws-tree-row[data-mark='cited'] {
+    color: var(--w-text);
+  }
+
+  .ws-tree-check {
+    flex: none;
+    margin-left: -2px;
+    color: var(--w-ok);
+    animation: ws-fade-in 300ms var(--w-ease) both;
+  }
+
+  .ws-tree-row[data-mark='cited'] .ws-tree-check {
+    color: var(--w-brand);
+  }
+
+  /* What a cited file became, at the end of its row. */
+  .ws-tree-note {
+    min-width: 0;
+    margin-left: auto;
+    padding-left: 16px;
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    animation: ws-fade-in 300ms var(--w-ease) both;
+  }
+
+  .ws-tree-row[data-focus] .ws-tree-note {
+    color: var(--w-text);
+  }
+
+  .ws-tree-row[data-mark='reading'],
+  .ws-tree-window[data-focus] .ws-tree-row[data-focus] {
+    background: var(--ws-accent);
+    box-shadow: inset 2px 0 0 var(--w-brand);
+    color: var(--w-text-strong);
+  }
+
+  .ws-tree-state {
+    min-width: 0;
+    margin-left: auto;
+    padding-left: 16px;
+    overflow: hidden;
+    color: var(--w-brand);
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  /* The reveal points at one file: the rest steps back, the file lights up, the lines that called for the resource
+   * open right under it. */
+  .ws-tree-window[data-focus] .ws-tree-row {
+    opacity: 0.5;
+  }
+
+  .ws-tree-window[data-focus] .ws-tree-row[data-focus] {
+    opacity: 1;
+  }
+
+  .ws-tree-excerpt {
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: 0 0 8px;
+    padding: 6px var(--rv-x) 6px calc(var(--rv-x) + var(--ws-depth, 0) * 20px + 21px);
+    background: color-mix(in srgb, var(--w-brand) 6%, transparent);
+    box-shadow: inset 2px 0 0 var(--w-brand-line);
+    font-family: var(--w-mono);
+    font-size: 13px;
+    line-height: 20px;
+    animation: ws-excerpt-in 280ms var(--w-ease) both;
+  }
+
+  .ws-tree-excerpt-row {
+    display: flex;
+    gap: 14px;
+    min-width: 0;
+    color: var(--ws-code-text);
+    white-space: pre;
+  }
+
+  .ws-tree-excerpt-number {
+    flex: none;
+    min-width: 3ch;
+    color: var(--ws-code-line-number-active);
+    text-align: right;
+    user-select: none;
+  }
+
+  .ws-tree-excerpt-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ws-tok-comment {
+    color: var(--ws-code-comment);
+    font-style: italic;
+  }
+
+  .ws-tok-string {
+    color: var(--ws-code-string);
+  }
+
+  .ws-tok-number {
+    color: var(--ws-code-number);
+  }
+
+  .ws-tok-keyword {
+    color: var(--ws-code-keyword);
+  }
+
+  .ws-tok-key {
+    color: var(--ws-code-key);
+  }
+
+  /* The scanner: a light that sweeps down the tree while the project is read. Its front edge is where the light ends:
+   * a line drawn there would go through the names. */
+  .ws-beam {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 0;
+    height: 96px;
+    margin-top: -96px;
+    background: linear-gradient(to top, color-mix(in srgb, var(--w-brand) 18%, transparent), transparent);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ws-tree-beam {
+    animation: ws-sweep var(--ws-sweep-ms, 3200ms) cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .ws-status {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .ws-status-text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ws-status code {
+    color: var(--w-text);
+    font-family: var(--w-mono);
+    font-size: 13px;
+  }
+
+  /* The finding: its code over the code pane, a leader across the gap, what it became over the file. */
+  .ws-finding {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-width: 0;
+    animation: ws-fade-in 240ms var(--w-ease) both;
+  }
+
+  .ws-finding p {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    line-height: 22px;
+    white-space: nowrap;
+  }
+
+  .ws-finding-from {
+    position: relative;
+  }
+
+  .ws-finding .ws-evidence {
+    overflow: hidden;
+  }
+
+  /* The leader runs from the code to the pane's edge and on across the gap, ending in an arrowhead. */
+  .ws-finding-leader {
+    position: relative;
+    flex: 1 0 24px;
+    height: 1px;
+    margin-right: calc(-1 * var(--w-gap) + 6px);
+    background: linear-gradient(90deg, transparent, var(--w-brand-line) 24px);
+  }
+
+  .ws-finding-leader::after {
+    position: absolute;
+    top: -3px;
+    right: -1px;
+    border-top: 3.5px solid transparent;
+    border-bottom: 3.5px solid transparent;
+    border-left: 6px solid var(--w-brand);
+    content: '';
+  }
+
+  .ws-finding-to {
+    padding-left: 2px;
+  }
+
+  .ws-finding-to svg {
+    flex: none;
+  }
+
+  .ws-finding-to strong {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  /* Why a resource is there, in one line: "Postgres driver in package.json:29", or "Added by Stacktape so …". */
+  .ws-evidence {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .ws-evidence-says {
+    flex: none;
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .ws-evidence-says code {
+    padding: 0 5px;
+    border-radius: var(--w-radius-chip);
+    background: var(--w-code-fill);
+    font-family: var(--w-mono);
+    font-size: 0.93em;
+    font-weight: 500;
+  }
+
+  .ws-finding .ws-evidence-says code {
+    padding: 0;
+    background: none;
+  }
+
+  .ws-evidence-where {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+
+  .ws-evidence-where code {
+    font-family: var(--w-mono);
+  }
+
+  .ws-evidence-tag {
+    flex: none;
+    padding: 0 7px;
+    border-radius: var(--w-radius-chip);
+    background: var(--w-code-fill);
+    box-shadow: inset 0 0 0 1px var(--w-line-strong);
+    color: var(--w-text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .ws-evidence-tag + .ws-evidence-says {
+    color: var(--w-text);
+    font-weight: 500;
+    white-space: normal;
+  }
+
+  .ws-pulse {
+    position: relative;
+    display: inline-block;
+    margin: 0 12px 1px 4px;
+    vertical-align: middle;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--w-brand);
+  }
+
+  .ws-pulse::after {
+    position: absolute;
+    inset: -4px;
+    border: 1px solid var(--w-brand);
+    border-radius: 50%;
+    content: '';
+    animation: ws-pulse 1.6s ease-out infinite;
+  }
+
+  .ws kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: var(--w-radius-chip);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow:
+      inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+      0 0 0 1px var(--w-line-strong);
+    color: var(--w-muted);
+    font-family: var(--w-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 17px;
+    text-align: center;
+  }
+
+  /* One box for every icon, whatever its drawing's size. */
+  .ws-icon-box {
+    display: grid;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+  }
+
+  .ws-file-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--ws-file-plain);
+  }
+
+  .ws-file-icon[data-tint='ts'] {
+    color: var(--ws-file-ts);
+  }
+  .ws-file-icon[data-tint='js'] {
+    color: var(--ws-file-js);
+  }
+  .ws-file-icon[data-tint='json'] {
+    color: var(--ws-file-json);
+  }
+  .ws-file-icon[data-tint='py'] {
+    color: var(--ws-file-py);
+  }
+  .ws-file-icon[data-tint='go'] {
+    color: var(--ws-file-go);
+  }
+  .ws-file-icon[data-tint='yaml'],
+  .ws-file-icon[data-tint='toml'] {
+    color: var(--ws-file-yaml);
+  }
+  .ws-file-icon[data-tint='docker'] {
+    color: var(--ws-file-docker);
+  }
+  .ws-file-icon[data-tint='env'] {
+    color: var(--ws-file-env);
+  }
+  .ws-file-icon[data-tint='prisma'] {
+    color: var(--ws-file-prisma);
+  }
+
+  /* ── stacktape.yml ───────────────────────────────────────────────────────────────────────────── */
+
+  .ws-editor {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    container: ws-editor / inline-size;
+  }
+
+  /* Review's picture, over the file under one head. Both stay drawn; the tabs say which of the two shows. */
+  .ws-picture {
+    position: absolute;
+    inset: 48px 0 0;
+    z-index: 3;
+    display: flex;
+    background: var(--ws-code-bg);
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .ws-editor[data-view]:not([data-view='diagram']) .ws-picture {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 160ms var(--w-ease),
+      visibility 0s linear 160ms;
+  }
+
+  /* Covered, the file is out of reach of the keyboard too. */
+  .ws-editor[data-view='diagram'] :is(.ws-editor-body, .ws-editor-status) {
+    visibility: hidden;
+  }
+
+  /* After the analysis the file and its template join the picture's tab. */
+  .ws[data-arrived] .ws-editor-tabs .stp-ui-tab:not(:first-of-type) {
+    animation: ws-fade-in 420ms var(--w-ease) backwards;
+  }
+
+  .ws-editor-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid var(--w-line);
+  }
+
+  .ws-badge {
+    padding: 2px 8px;
+    border-radius: var(--w-radius-chip);
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  /* What is done with the file or its template: a row of its own over it, under the views' tabs. */
+  .ws-editor-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--w-line);
+  }
+
+  .ws-editor-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--ws-code-bg);
+    /* Monaco's own layers stay under the picture. */
+    isolation: isolate;
+  }
+
+  .ws-editor-pane {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .ws-editor-pane[hidden] {
+    display: none;
+  }
+
+  /* ── The head on Review: the picture, the file and its template as tabs ──────────────────────── */
+
+  .ws-editor-head:has(> .ws-editor-tabs) {
+    padding: 0 12px;
+  }
+
+  .ws-editor-tabs {
+    flex: 0 1 auto;
+    align-self: stretch;
+    min-width: 0;
+    --stp-tab-height: 48px;
+    --stp-tab-padding-x: 8px;
+    --stp-tab-gap: 8px;
+    --stp-tab-font-size: 14px;
+  }
+
+  .ws-editor-tabs .stp-ui-tabs__list {
+    align-items: stretch;
+    height: 100%;
+    gap: 6px;
+    border-bottom: 0;
+  }
+
+  .ws-editor-tabs .stp-ui-tab {
+    color: var(--w-subtle);
+  }
+
+  /* Of the three names only the file's gives way. */
+  .ws-editor-tabs .stp-ui-tab:not(:nth-of-type(2)) {
+    flex: none;
+  }
+
+  .ws-editor-tabs .stp-ui-tab--active {
+    color: var(--w-text);
+  }
+
+  /* The file's tab carries a dot while its text is the user's own, as an editor marks a changed file. */
+  .ws-editor-edited-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-radius: 50%;
+    background: var(--w-warn);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--w-warn) 45%, transparent);
+  }
+
+  .ws-editor-edited-dot[data-broken] {
+    background: var(--w-error);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--w-error) 45%, transparent);
+  }
+
+  .ws-editor-format {
+    flex: none;
+    --stp-tab-height: 26px;
+    --stp-tab-padding-x: 9px;
+    --stp-tab-font-size: 12px;
+  }
+
+  .ws-editor-icon-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--w-radius-small);
+    background: transparent;
+    color: var(--w-subtle);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background 140ms var(--w-ease),
+      color 140ms var(--w-ease);
+  }
+
+  .ws-editor-icon-button:hover:not(:disabled) {
+    background: var(--w-hover);
+    color: var(--w-text);
+  }
+
+  .ws-editor-icon-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .ws-editor-icon-button:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: 1px;
+  }
+
+  /* ── Under the code: what is wrong with the file, then whether it works and what to do with edits ── */
+
+  .ws-editor-status {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    border-top: 1px solid var(--w-line);
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .ws-status-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 8px 0 16px;
+    white-space: nowrap;
+  }
+
+  .ws-status-main {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .ws-status-main:empty {
+    display: none;
+  }
+
+  .ws-statusbar-ok,
+  .ws-statusbar-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .ws-statusbar-note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A line of text only (the template's): a block, so a long one ends in an ellipsis. */
+  span.ws-statusbar-note:not(:has(.stp-ui-spinner)) {
+    display: block;
+  }
+
+  .ws-statusbar-ok svg {
+    color: var(--w-ok);
+  }
+
+  .ws-statusbar-note .stp-ui-spinner {
+    width: 12px;
+    height: 12px;
+  }
+
+  .ws-status-edited {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-muted);
+    text-overflow: ellipsis;
+  }
+
+  .ws-status-actions {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+  }
+
+  /* Alone in its line, it starts where the line's text does. */
+  .ws-status-main:empty + .ws-status-actions {
+    margin-left: -10px;
+  }
+
+  .ws-status-button {
+    min-height: 28px;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    color: var(--w-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms var(--w-ease);
+  }
+
+  .ws-status-button:hover,
+  .ws-status-button[aria-pressed='true'] {
+    background: var(--w-hover);
+  }
+
+  .ws-status-button:focus-visible,
+  .ws-problem button:focus-visible,
+  .ws-fix:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: -2px;
+  }
+
+  /* The problem, whole: its line, what is wrong, and the way there. */
+  .ws-problem {
+    --ws-problem-color: var(--w-warn);
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0;
+    border-bottom: 1px solid var(--w-line);
+    background: color-mix(in srgb, var(--ws-problem-color) 8%, transparent);
+    color: var(--w-text);
+    font-size: 13px;
+    line-height: 18px;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  p.ws-problem {
+    gap: 9px;
+    padding: 9px 16px;
+  }
+
+  .ws-problem[data-tone='error'] {
+    --ws-problem-color: var(--w-error);
+  }
+
+  /* The text has changed since: what it said before steps back until there is an answer. */
+  .ws-problem[data-checking] {
+    opacity: 0.5;
+  }
+
+  .ws-problem svg {
+    flex: none;
+    margin-top: 1.5px;
+    color: var(--ws-problem-color);
+  }
+
+  .ws-problem-go {
+    display: flex;
+    flex: 1;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 9px 8px 9px 16px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .ws-problem-go:hover {
+    background: color-mix(in srgb, var(--ws-problem-color) 7%, transparent);
+  }
+
+  .ws-problem-go:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .ws-problem-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ws-problem-text strong {
+    margin-right: 4px;
+    color: var(--ws-problem-color);
+    font-weight: 600;
+  }
+
+  .ws-problem-next {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 0 10px 0 12px;
+    border: 0;
+    background: none;
+    color: var(--w-muted);
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ws-problem-next svg {
+    margin-top: 0;
+    color: inherit;
+  }
+
+  .ws-problem-next:hover {
+    color: var(--w-text);
+  }
+
+  .ws-statusbar-hints {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 14px;
+    margin-left: auto;
+    padding-right: 8px;
+    color: var(--w-faint);
+  }
+
+  .ws-statusbar-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .ws-statusbar-hint kbd {
+    min-width: 0;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    line-height: 18px;
+  }
+
+  .ws-statusbar-hint kbd + kbd {
+    margin-left: 1px;
+  }
+
+  .ws-statusbar-hint kbd:last-of-type {
+    margin-right: 3px;
+  }
+
+  /* A finger needs more than a mouse. */
+  @media (hover: none), (max-width: 760px) {
+    .ws-status-row {
+      min-height: 48px;
+      padding-right: 4px;
+    }
+
+    .ws-status-button {
+      min-height: 44px;
+      padding: 0 12px;
+      font-size: 13px;
+    }
+
+    .ws-problem-go,
+    p.ws-problem {
+      padding-top: 13px;
+      padding-bottom: 13px;
+    }
+
+    .ws-problem-next {
+      min-width: 64px;
+    }
+
+    .ws-editor-icon-button {
+      height: 44px;
+      min-width: 44px;
+    }
+
+    .ws-status-main:empty + .ws-status-actions {
+      margin-left: -12px;
+    }
+
+    .ws-editor-head,
+    .ws-editor-tools {
+      height: 56px;
+    }
+
+    .ws-editor-format {
+      --stp-tab-height: 38px;
+      --stp-tab-padding-x: 14px;
+    }
+  }
+
+  /* Narrow panels keep what the file's state is and drop the hints first. */
+  @container ws-editor (max-width: 440px) {
+    .ws-statusbar-hint {
+      display: none;
+    }
+
+    .ws-statusbar-readonly,
+    .ws-status-wide {
+      display: none;
+    }
+
+    /* "Show changes" and "Discard edits" say it too, and need the room. */
+    .ws-status-row:has(.ws-status-button[aria-pressed]) .ws-status-edited {
+      display: none;
+    }
+  }
+
+  /* ── In the code: labels after a resource's key, headings between the template's groups ───────── */
+
+  /* On its own ground, apart from the line's text: a note on the file, not a value in it. */
+  .monaco-editor .ws-editor-label {
+    margin-left: 14px;
+    padding: 1px 6px;
+    background: rgb(255 255 255 / 6%);
+    /* Monaco colours a line's tokens outside the layers. */
+    color: var(--ws-code-label) !important;
+    font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
+    font-size: 11.5px;
+    font-style: normal;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+  }
+
+  .ws-editor-section {
+    display: flex;
+    align-items: flex-end;
+    box-sizing: border-box;
+    padding: 0 16px 6px 0;
+  }
+
+  .ws-cf-section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px dashed var(--w-line-strong);
+    color: var(--w-subtle);
+    font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .ws-cf-section strong {
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .ws-cf-section-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Narrow: the icon says which kind it is, and the name and the count keep their room. */
+  @container ws-editor (max-width: 420px) {
+    .ws-cf-section-name {
+      display: none;
+    }
+  }
+
+  .ws-cf-section-count {
+    flex: none;
+    margin-left: auto;
+    color: var(--w-faint);
+  }
+
+  .ws-cf-section > svg,
+  .ws-cf-section > strong {
+    flex: none;
+  }
+
+  /* ── The CloudFormation template ──────────────────────────────────────────────────────────────── */
+
+  .ws-cf {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  /* Which part of the template is shown: a select over it, where the file's format switch is. As wide as what it
+   * shows. */
+  .ws-cf-select {
+    --stp-control-height: 30px;
+    flex: 0 1 auto;
+    min-width: 148px;
+    max-width: 340px;
+    font-size: 12.5px;
+  }
+
+  .ws-cf-value {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    max-width: 100%;
+  }
+
+  .ws-cf-value-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .ws-cf-value-count {
+    flex: none;
+    color: var(--w-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-cf-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .ws-cf-empty {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 24px;
+    color: var(--w-muted);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .ws-cf-empty strong {
+    color: var(--w-text);
+  }
+
+  .ws-ghost-row {
+    display: block;
+    max-width: calc(100% - 4ch);
+    height: 8px;
+    margin: 6px 0;
+    border-radius: var(--w-radius-chip);
+    background: rgba(255, 255, 255, 0.07);
+    animation: ws-ghost 1.8s ease-in-out infinite alternate both;
+  }
+
+  /* A compile's own words, as it wrote them: a line per problem. */
+  .ws-cf-error {
+    max-width: 60ch;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: pre-line;
+  }
+
+  .ws-editor-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 100%;
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
+  .ws-textbutton {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--w-text);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--w-line-strong);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .ws-textbutton:hover {
+    color: var(--w-brand);
+  }
+
+  /* Monaco decorations: a setting's change, a picked resource. */
+  .monaco-editor .ws-editor-flash-gutter,
+  .monaco-editor .ws-editor-picked-gutter {
+    left: 3px !important;
+    width: 3px !important;
+    border-radius: var(--w-radius-chip);
+    background: var(--w-brand);
+    transition: opacity 600ms var(--w-ease);
+  }
+
+  .monaco-editor .ws-editor-flash {
+    animation: ws-flash 1.8s ease-out both;
+  }
+
+  .monaco-editor .ws-editor-flash-gutter {
+    animation: ws-fade-out 1.8s ease-in both;
+  }
+
+  /* The picked resource's key carries the finding's accent; the rest of its block a quieter one. */
+  .monaco-editor .ws-editor-key {
+    background: var(--ws-accent);
+  }
+
+  .monaco-editor .ws-editor-picked {
+    background: color-mix(in srgb, var(--w-brand) 5%, transparent);
+  }
+
+  .monaco-editor .ws-editor-picked-gutter.is-quiet {
+    opacity: 0.4;
+  }
+
+  /* ── Review: title, diagram, settings ────────────────────────────────────────────────────────── */
+
+  /* The frame's .w-title type; a long project name wraps rather than losing "on AWS". */
+  .ws-title {
+    margin: 0;
+    color: var(--w-text-strong);
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 34px;
+    overflow-wrap: anywhere;
+  }
+
+  .ws-summary {
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ws-receipt {
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 22px;
+    white-space: nowrap;
+  }
+
+  .ws-review-note {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .ws-external-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ws-external-list li {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+  }
+
+  .ws-external-list strong {
+    font-weight: 600;
+  }
+
+  .ws-external-list code {
+    padding: 1px 6px;
+    border-radius: var(--w-radius-chip);
+    background: var(--w-code-fill);
+    color: var(--w-text);
+    font-family: var(--w-mono);
+    font-size: 12px;
+  }
+
+  .ws-external-icon {
+    color: var(--w-muted);
+  }
+
+  /* ── The bar ─────────────────────────────────────────────────────────────────────────────────── */
+
+  .ws-bar-slot {
+    display: contents;
+  }
+
+  /* ── Narrow screens: one column that scrolls ─────────────────────────────────────────────────── */
+
+  /* The same width as the frame's: the workspace stacks and scrolls like a page. */
+  @media (max-width: 1020px) {
+    .ws {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .ws-head {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
+
+    .ws-head > .ws-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    /* The finding on two lines, in the room the scan's status had: what was found, then why. */
+    .ws-status,
+    .ws-finding {
+      min-height: 44px;
+    }
+
+    .ws-finding {
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: stretch;
+      justify-content: flex-end;
+    }
+
+    .ws-finding .ws-finding-leader {
+      display: none;
+    }
+
+    .ws-finding .ws-evidence {
+      font-size: 13px;
+    }
+
+    .ws-finding .ws-evidence-says:last-child {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ws-head-side {
+      align-self: flex-start;
+    }
+
+    .ws-head[data-phase='review'] .ws-summary {
+      white-space: normal;
+    }
+
+    .ws-switch {
+      flex: none;
+      --stp-tab-height: 44px;
+    }
+
+    /* Three names on a phone: each takes its own width, not a third. */
+    .ws-switch .stp-ui-tab {
+      flex: 1 1 auto;
+    }
+
+    .ws-left {
+      flex: none;
+      gap: 12px;
+    }
+
+    /* The page goes on under the bar: what is cut there fades out, except the choices' head, which stops at it. */
+    .ws:not(:has(.rv-choices-head[data-check])) ~ .ws-bar-slot .w-bar::before {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 1px);
+      left: 0;
+      height: 24px;
+      background: linear-gradient(to top, var(--w-page), transparent);
+      content: '';
+      pointer-events: none;
+    }
+
+    .ws-window {
+      flex: none;
+    }
+
+    /* The page scrolls, so nothing gives the editor a height: it takes the window's, under the tabs. */
+    .ws-editor {
+      flex: none;
+      height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
+    }
+
+    /* As many whole rows as fit, in a margin of its own, so a row is never cut at either edge. */
+    .ws-tree-body {
+      flex: none;
+      box-sizing: content-box;
+      height: round(down, clamp(96px, calc(100dvh - var(--w-header-h) - 680px), 360px), 24px);
+      border: solid var(--ws-code-bg);
+      border-width: 8px 0;
+    }
+
+    .ws-tree {
+      padding: 0;
+    }
+
+    .ws-tree-window:not([data-focus]) .ws-window-more {
+      display: none;
+    }
+
+    /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
+    .ws[data-arrived] :is(.ws-head .ws-summary, .ws-head .ws-receipt, .ws-switch) {
+      animation: ws-fade-in 420ms var(--w-ease) backwards;
+    }
+
+    .ws-tree-row {
+      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px);
+    }
+
+    .ws-tree-excerpt {
+      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px + 21px);
+      font-size: 12px;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .ws-switch {
+      --stp-tab-font-size: 12px;
+      --stp-tab-padding-x: 3px;
+      --stp-tab-gap: 4px;
+    }
+  }
+
+  /* Phones: labels above their controls, one line of status. */
+  @media (max-width: 760px) {
+    .ws-title {
+      font-size: 24px;
+      line-height: 30px;
+    }
+
+    /* What is read on one line, and the time under it: a longer name moves nothing. */
+    .ws-status {
+      flex-wrap: wrap;
+    }
+
+    .ws-status .ws-pulse {
+      flex: none;
+    }
+
+    .ws-status-text {
+      flex: 1;
+    }
+
+    .ws-elapsed {
+      flex-basis: 100%;
+      margin-left: 0;
+      padding-left: 23px;
+    }
+
+    /* The amount with its words wrapped beside it and the button, over what the button does. */
+    .ws-bar-slot .w-bar-inner:has(.w-bar-note) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
+    }
+
+    .ws-bar-slot .w-bar-opener > .w-bar-amount {
+      gap: 4px;
+    }
+
+    .ws-bar-slot .w-bar-end:has(.w-bar-note) {
+      display: contents;
+    }
+
+    .ws-bar-slot .w-bar-note {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      text-align: left;
+    }
+
+    /* The button keeps the width its words need, also while it is busy; the amount's words wrap in what is left, so
+       the help mark is never under the button. */
+    .ws-bar-slot .w-bar-inner {
+      flex-wrap: nowrap;
+    }
+
+    .ws-bar-slot .w-bar-price {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    .ws-bar-slot .w-bar-end {
+      flex: none;
+    }
+
+    .ws-bar-slot .w-bar-amount,
+    .ws-bar-slot .w-bar-figure {
+      align-items: center;
+      white-space: normal;
+    }
+
+    /* Two lines, "/month estimated" over "AWS cost + usage", the help mark right after them. */
+    .ws-bar-slot .w-bar-amount small {
+      max-width: 9.4em;
+      font-size: 12px;
+      line-height: 15px;
+    }
+  }
+
+  /* Reduced motion: no beam, nothing slides; final states at once. */
+  @media (prefers-reduced-motion: reduce) {
+    .ws *,
+    .ws::before,
+    .ws::after,
+    .ws-bar-slot * {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    .ws-beam {
+      display: none;
+    }
+  }
+}
+
+@keyframes ws-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ws-ghost {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ws-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ws-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ws-excerpt-in {
+  from {
+    opacity: 0;
+    max-height: 0;
+  }
+  to {
+    max-height: 80px;
+  }
+}
+
+/* Down the tree and out, then again from the top, while the analysis reads. */
+@keyframes ws-sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  8% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(8px + var(--ws-sweep-h, 240px)));
+  }
+}
+
+@keyframes ws-pulse {
+  from {
+    opacity: 0.8;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes ws-flash {
+  from {
+    background: color-mix(in srgb, var(--w-brand) 26%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}

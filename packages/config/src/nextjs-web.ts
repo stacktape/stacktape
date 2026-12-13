@@ -1,7 +1,7 @@
 import type { DomainConfiguration, EnvironmentVar, ReleaseCommand, ResourceAccessProps, ResourceOverrides } from './shared';
 import type { DirectoryUploadFilter } from './buckets';
 import type { LambdaFunctionLogging } from './functions';
-import type { SsrWebCdnConfig } from './ssr-web-shared';
+import type { SsrWebCdnConfig, SsrWebServerLambdaRuntimeConfig } from './ssr-web-shared';
 /**
  * #### Deploy a Next.js app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN.
  *
@@ -592,7 +592,7 @@ export interface NextjsWebProps extends ResourceAccessProps {
 }
 
 
-export interface NextjsServerLambdaProperties {
+export interface NextjsServerLambdaProperties extends SsrWebServerLambdaRuntimeConfig {
   /**
    * #### Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
    *

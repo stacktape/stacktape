@@ -59,7 +59,8 @@ pages that read AWS say that their access does not include the account. Owners a
 
 1. Open **Members** and click **Invite members**.
 2. Enter one or more email addresses, separated by commas or new lines (up to 20 at once).
-3. Choose a role. For a Developer or Viewer, choose their projects and AWS accounts.
+3. Choose a role. A Developer or Viewer gets all projects, including ones created later, unless you choose **Only
+   some**. Choose their AWS accounts too.
 4. Click **Send invitations**.
 
 Someone who already has a Stacktape account becomes a member at once. Anyone else gets an email and appears under
@@ -70,8 +71,8 @@ An invitation works for 14 days after its email last went out. **Resend invitati
 14 days again; an expired invitation can be resent the same way. **Copy invite link** copies the sign-up link to
 share another way; it only works for the invited address. **Cancel invitation** stops the link from working.
 
-Personal organizations have exactly one member. To work with others, create a team organization; team organizations
-have no member limit.
+A personal organization has only you in it. When you invite someone, Stacktape asks for your team's name and turns it
+into a team organization, which has no member limit. Its projects, AWS accounts, API keys and billing stay.
 
 With [single sign-on](/stacktape-console/single-sign-on), people from your company's email domains can also join
 without an invitation, by signing in through your identity provider or being added by your directory.
@@ -88,8 +89,8 @@ once. Organization keys cannot create organizations or connect AI subscriptions,
 
 ## Requiring two-factor sign-in
 
-Owners and Admins can require two-factor sign-in with **Require** in the Two-factor sign-in row. Members must then sign
-in with a passkey, Google, GitHub, single sign-on, or a password with an authenticator app; a password alone is not
+Owners and Admins can require two-factor sign-in with **Require for everyone** on the **Organization settings** page,
+which opens from the organization menu at the top. Members must then sign in with a passkey, Google, GitHub, single sign-on, or a password with an authenticator app; a password alone is not
 enough. The confirmation lists the members who sign in with a password only. After that, those members see only a
 screen that sends them to [Account Settings](/stacktape-console/account-settings) to add an authenticator app or a
 passkey; the rest of the organization opens again as soon as they sign in that way. API keys, including the CLI and CI,
@@ -135,7 +136,7 @@ the accounts their projects had deployed to; an account their projects never use
 
 ### Invite members is disabled
 
-Either your role cannot invite (only Owners and Admins can), or this is a personal organization.
+Your role cannot invite. Only Owners and Admins can.
 
 ### An invitation shows Expired
 

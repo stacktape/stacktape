@@ -18,7 +18,6 @@ export function Button({
   iconPosition = 'start',
   variant,
   className,
-  onClick,
   width = '100%',
   height = '32.5px'
 }: {
@@ -28,7 +27,6 @@ export function Button({
   iconPosition?: 'start' | 'end';
   variant: 'primary' | 'secondary' | 'plain';
   className?: string;
-  onClick?: () => void;
   width?: CSSProperties['width'];
   height?: CSSProperties['height'];
 }) {
@@ -41,7 +39,6 @@ export function Button({
         href={href}
         icon={icon}
         iconPosition={iconPosition}
-        onClick={onClick}
         style={{ width, height }}
         variant={variant}
         {...(isExternal && { target: '_blank', rel: 'noopener noreferrer' })}

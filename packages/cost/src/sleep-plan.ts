@@ -539,7 +539,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
 };
 
 /** The estimate's keys of what the plan stops: services, databases, bastions and the stack's NAT instances. */
-const stoppingKeysOf = (plan: SleepPlan) =>
+export const stoppingKeysOf = (plan: SleepPlan) =>
   new Set([
     ...plan.services,
     ...plan.databases.map(({ resourceName }) => resourceName),

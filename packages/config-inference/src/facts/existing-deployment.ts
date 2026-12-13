@@ -73,10 +73,10 @@ export type ExistingDeploymentFact = z.infer<typeof existingDeploymentSchema>;
 
 /** How the tool is named when we say it out loud, which is not always how its files are named. */
 export const DEPLOYMENT_TOOL_LABELS: Record<DeploymentTool, string> = {
-  'serverless-framework': 'the Serverless Framework',
+  'serverless-framework': 'Serverless Framework',
   sst: 'SST',
   terraform: 'Terraform',
-  'aws-cdk': 'the AWS CDK',
+  'aws-cdk': 'AWS CDK',
   'aws-sam': 'AWS SAM',
   pulumi: 'Pulumi',
   heroku: 'Heroku',

@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { buildOperationsCli } from '../../scripts/operations/cli-process';
 import {
   developerIdentity,
@@ -168,7 +169,7 @@ test('login prints the address and code, waits for approval, and stores a CLI se
   expect(device.polls).toHaveLength(4);
   expect(exchangeCalls(api)).toEqual([
     { sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true },
-    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations' }
+    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations', machineName: hostname() }
   ]);
   expect(await storedKey(home, api.endpoint)).toBe(LOOPBACK_API_KEY);
   if (process.platform !== 'win32') {
@@ -228,15 +229,19 @@ test('a user in several organizations chooses one in the terminal', async () => 
   await waitFor('How would you like to sign in?');
   child.terminal!.write('\r');
   await waitFor('Select the organization you want to use.');
-  // The generated personal organization reads as "Default organization", as in the Console.
-  await waitFor('Default organization');
+  // The generated personal organization reads as "Personal organization", as in the Console.
+  await waitFor('Personal organization');
   child.terminal!.write('\x1b[B');
   await Bun.sleep(100);
   child.terminal!.write('\r');
 
   expect(await child.exited, stripAnsi(screen)).toBe(0);
   expect(stripAnsi(screen)).toContain('Login successful!');
-  expect(exchangeCalls(api).at(-1)).toEqual({ sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations' });
+  expect(exchangeCalls(api).at(-1)).toEqual({
+    sessionToken: LOOPBACK_SESSION_TOKEN,
+    organizationId: 'org_operations',
+    machineName: hostname()
+  });
   expect(await storedKey(home, api.endpoint)).toBe(LOOPBACK_API_KEY);
   expect(screen).not.toContain(LOOPBACK_SESSION_TOKEN);
 }, 120_000);
@@ -255,7 +260,7 @@ test('without a terminal, a user in several organizations is told to name one, a
 
   expect(refused.exitCode, refused.output).not.toBe(0);
   expect(refused.output.replace(/\s+/g, ' ')).toContain(
-    'Run stacktape login again with --organization-id set to one of: Default organization (org_personal), Operations Org (org_operations).'
+    'Run stacktape login again with --organization-id set to one of: Personal organization (org_personal), Operations Org (org_operations).'
   );
   expect(exchangeCalls(first.api)).toEqual([{ sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true }]);
   expect(await storedKey(home, first.api.endpoint)).toBeUndefined();
@@ -270,7 +275,8 @@ test('without a terminal, a user in several organizations is told to name one, a
   expect(signedIn.output).toContain('Login successful!');
   expect(exchangeCalls(second.api).at(-1)).toEqual({
     sessionToken: LOOPBACK_SESSION_TOKEN,
-    organizationId: 'org_operations'
+    organizationId: 'org_operations',
+    machineName: hostname()
   });
   expect(await storedKey(home, second.api.endpoint)).toBe(LOOPBACK_API_KEY);
 }, 120_000);

@@ -1,33 +1,30 @@
 ---
 /**
- * Where a feature lives and whether it is finished. Put the badges on their own line under the feature's heading.
+ * Where a feature lives and whether it is finished: a piece of grey tape, as the home page marks a fact. Put the
+ * badges on their own line under the feature's heading.
  *
  *   <Badge of="cli" /> <Badge of="preview" />
  */
-import Tape from '../../brand/Tape.astro';
+import Label from '../../home/sections/infrastructure/Label.astro';
 
 type Props = { of: 'cli' | 'console' | 'preview' };
 
-const BADGES = {
-  cli: { label: 'Open-source CLI', tone: 'teal' },
-  console: { label: 'Console', tone: 'gray' },
-  preview: { label: 'Preview', tone: 'gray' }
-} as const;
-const badge = BADGES[Astro.props.of];
-if (!badge) throw new Error(`Badge "of" must be cli, console or preview, not "${Astro.props.of}".`);
+const BADGES = { cli: 'Open-source CLI', console: 'Console', preview: 'Preview' } as const;
+const label = BADGES[Astro.props.of];
+if (!label) throw new Error(`Badge "of" must be cli, console or preview, not "${Astro.props.of}".`);
 ---
 
-<Tape class:list={['post-badge', `post-badge--${Astro.props.of}`]} tone={badge.tone}>{badge.label}</Tape>
+<Label class:list={['post-badge', `post-badge--${Astro.props.of}`]}>{label}</Label>
 
 <style>
   /* Badges sit on their own line under a heading; the bottom margin keeps the next paragraph off them. */
   :global(.post-badge) {
-    margin: 0 var(--brand-space-1) var(--brand-space-4) 0;
-    vertical-align: 0.1em;
-    font-size: var(--brand-type-xs);
+    margin: 0 0.375rem 1.125rem 0;
+    font-size: 0.75rem;
   }
 
+  /* Not finished yet: the one badge that is not white on grey. */
   :global(.post-badge--preview) {
-    color: #ed8b00;
+    color: #f0a13a;
   }
 </style>

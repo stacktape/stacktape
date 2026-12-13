@@ -10,7 +10,14 @@ import { resolveDynamoDbTable } from '../dynamo-db-tables';
 import { resolveEdgeLambdaFunction } from '../edge-lambda-functions';
 import { resolveFunction } from '../functions';
 import { resolveSqsQueue } from '../sqs-queues';
-import { getWebsiteUrlParams } from '../_utils/ssr-web-shared';
+import {
+  addOriginVerificationToFunction,
+  applyWebDistributionSettings,
+  ensureCdnOriginSecret,
+  getResourceDistributions,
+  getResponseHeadersPolicyId,
+  getWebsiteUrlParams
+} from '../_utils/ssr-web-shared';
 import {
   getAssetReplacerResource,
   getAssetReplacerTemplateOverride,
@@ -87,6 +94,22 @@ export const resolveNextjsWebs = async () => {
 
     // the revalidation data is part of the insert function's artifact, which is NOT known before packaging
     templateManager.addFinalTemplateOverrideFn(getDynamoInsertTemplateOverride(nextjsWeb));
+
+    // CloudFront sends the stack's origin secret to the server and image function URLs, which reject requests without
+    // it. The edge server function has no URL.
+    ensureCdnOriginSecret();
+    const verifiedFunctionNames = [serverFunction?.name, imageFunction.name].filter((name): name is string => !!name);
+    const responseHeadersPolicyId = getResponseHeadersPolicyId(nextjsWeb.cdn);
+    templateManager.addFinalTemplateOverrideFn(async (template) => {
+      applyWebDistributionSettings({
+        distributions: getResourceDistributions(template, nextjsWeb.name),
+        verifiedFunctionNames,
+        responseHeadersPolicyId
+      });
+      verifiedFunctionNames.forEach((name) =>
+        addOriginVerificationToFunction({ template, lambdaCfLogicalName: cfLogicalNames.lambda(name) })
+      );
+    });
 
     const resource = calculatedStackOverviewManager.getStpResource({ nameChain: nextjsWeb.nameChain });
     const cdnResource = resource._nestedResources.serverFunction || resource._nestedResources.bucket;

@@ -164,7 +164,7 @@ const claudeAddCommand = (server: ServerCommand) =>
   `claude mcp add --scope user ${SERVER_NAME} -e STACKTAPE_MCP_CLIENT_NAME=claude-code -- ${commandLine(server)}`;
 const requireClaude = () => {
   const claude = checkExecutableInPath('claude');
-  if (!claude) throw new Error('The `claude` command is not on your PATH, so Claude Code cannot be configured.');
+  if (!claude) throw new Error("Couldn't set up Claude Code because the `claude` command isn't on your PATH.");
   return claude;
 };
 

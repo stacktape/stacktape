@@ -1,0 +1,148 @@
+---
+import Card from '../rail/Card.astro';
+import { BILL } from './ownership';
+
+/*
+ * Two invoices for one month, one lying on the other: AWS's on top, addressed to the team itself, and Stacktape's
+ * under it, which runs off the stage. An invoice names who sends it and who it bills, then its lines and its total.
+ *
+ * "Credits apply" on AWS's invoice is the picture's one teal thing. The card has no animation: an invoice is read,
+ * not played.
+ */
+const summary = BILL.invoices
+  .map(
+    ({ from, rows, total }) =>
+      `Invoice from ${from} to ${BILL.to}, ${BILL.month}: ${rows.map(({ what, amount, mark }) => `${what} ${amount ?? mark}`).join(', ')}. Total ${total}.`
+  )
+  .join(' ');
+---
+
+<Card point="p2" title={BILL.title} line={BILL.line} fade="bottom">
+  <div class="iv" role="img" aria-label={summary}>
+    {
+      BILL.invoices.map(({ from, rows, total }) => (
+        <div class="iv__invoice rail-sheet">
+          <p class="iv__head">
+            <span>
+              <b>{from}</b> invoice
+            </span>
+            <span>Billed to {BILL.to}</span>
+          </p>
+          <ul>
+            {rows.map(({ what, amount, mark }) => (
+              <li>
+                <span>{what}</span>
+                {mark ? (
+                  <b class="iv__mark">
+                    <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                      <path d="M3 8.5l3.2 3.2L13 4.8" />
+                    </svg>
+                    {mark}
+                  </b>
+                ) : (
+                  <b>{amount}</b>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p class="iv__total">
+            <span>Total, {BILL.month}</span>
+            <b>{total}</b>
+          </p>
+        </div>
+      ))
+    }
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.iv) {
+    --rail-fade: 2.25rem;
+  }
+
+  /* The second invoice lies under the first, a little to the right, and runs off the stage. */
+  .iv {
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  .iv__invoice + .iv__invoice {
+    margin-inline: 0.875rem -0.875rem;
+    box-shadow: none;
+  }
+
+  /* Who sends the invoice and who it bills. */
+  .iv__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5625rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .iv__head b {
+    margin-inline-end: 0.125rem;
+    color: var(--brand-text);
+    font: 700 0.9375rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  /* A line of the invoice: what is charged, and the amount or what applies to it. */
+  .iv__invoice ul {
+    padding: 0.4375rem 0.875rem 0.5rem;
+  }
+
+  .iv__invoice li,
+  .iv__total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .iv__invoice li {
+    padding-block: 0.1875rem;
+    color: var(--home-soft);
+    white-space: nowrap;
+  }
+
+  /* A phone: the invoice's lines a step smaller, so that a line and its amount stay on one row. */
+  @container rail-stage (max-width: 19rem) {
+    .iv__invoice li {
+      gap: 0.5rem;
+      font-size: 0.75rem;
+    }
+  }
+
+  .iv__invoice li b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .iv__invoice li .iv__mark {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--brand-teal);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .iv__total {
+    margin-inline: 0.875rem;
+    padding-block: 0.5rem 0.625rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .iv__total b {
+    color: var(--brand-text);
+    font: 700 1.125rem / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+</style>

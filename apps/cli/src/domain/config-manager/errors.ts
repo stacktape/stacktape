@@ -492,6 +492,15 @@ export const configErrors = {
         'The appDirectory path is relative to the directory containing your Stacktape config file. If your config is already inside the app directory, use "." (the default) instead.'
     });
   },
+  responseHeadersPolicyConflict({ stpResourceName }: { stpResourceName: string }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_RESPONSE_HEADERS_POLICY_CONFLICT',
+      message: `Error in ${inlineCode(stpResourceName)} resource: ${inlineCode('cdn.securityHeaders')} and ${inlineCode('cdn.responseHeadersPolicyId')} can't be used together.`,
+      hints:
+        'Remove securityHeaders to use your own policy, or remove responseHeadersPolicyId to use the AWS managed SecurityHeadersPolicy.'
+    });
+  },
   nextjsProjectMissing({
     directoryPath,
     stpResourceName
@@ -635,6 +644,13 @@ export const configErrors = {
       category: 'CONFIG_VALIDATION',
       code: 'CONFIG_NEXTJS_EDGE_VPC_CONFLICT',
       message: `Error in ${inlineCode('nextjs-web')} ${inlineCode(stpResourceName)}. You cannot use ${inlineCode('joinDefaultVpc')} property when using edge lambda.`
+    });
+  },
+  nextjsEdgeServerLambdaConflict({ stpResourceName, setting }: { stpResourceName: string; setting: string }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_NEXTJS_EDGE_SERVER_LAMBDA_CONFLICT',
+      message: `Error in ${inlineCode('nextjs-web')} ${inlineCode(stpResourceName)}. Lambda@Edge doesn't support ${inlineCode(setting)}: remove it or ${inlineCode('useEdgeLambda')}.`
     });
   },
   warmPoolMixedInstanceTypes({

@@ -2,9 +2,8 @@ import type { CSSProperties } from 'react';
 import clsx from 'clsx';
 import { Menu } from 'react-feather';
 import { BiLogoGithub, BiRightArrowAlt } from 'react-icons/bi';
-import { ANALYTICS_EVENTS } from '@stacktape/analytics/events';
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { IconButton } from '@stacktape/ui-react/icon-button';
-import { trackMarketingAnalyticsEvent } from '@/utils/analytics';
 import { toggleMobileNav } from '@/stores/mobile-nav';
 import { Img as Image } from '@/components/Img';
 import { Anchor as Link } from '@/components/Anchor';
@@ -17,15 +16,9 @@ function SignUpButton() {
   return (
     <Button
       variant="primary"
-      href="https://console.stacktape.com/sign-up"
+      href={getConsoleUrl({ path: '/sign-up', source: 'docs', placement: 'docs_header' })}
       width={150}
       height="35px"
-      onClick={() =>
-        trackMarketingAnalyticsEvent(ANALYTICS_EVENTS.marketingCtaClicked, {
-          cta: 'sign_up',
-          placement: 'docs_header'
-        })
-      }
       // width/height come from props (Button applies them inline). The mobile overrides need `!` so
       // they beat that inline style.
       className="text-[0.95rem] max-[650px]:w-full! max-[650px]:h-[34px]! max-[650px]:pt-0 max-[650px]:pr-[13px] max-[650px]:pb-0 max-[650px]:pl-[18px]"
@@ -48,12 +41,6 @@ function StarOnGithubButton({ buttonWidth, style }: { buttonWidth?: number; styl
         height="38px"
         width="100%"
         href="https://github.com/stacktape/stacktape"
-        onClick={() =>
-          trackMarketingAnalyticsEvent(ANALYTICS_EVENTS.marketingCtaClicked, {
-            cta: 'github',
-            placement: 'docs_header'
-          })
-        }
         icon={<BiLogoGithub size={20} />}
       >
         <span style={{ paddingRight: '11px' }}>Github</span>
@@ -99,6 +86,7 @@ function MobileNavItems() {
 export function Header() {
   return (
     <header
+      {...ctaPlacement('docs_header')}
       className={clsx(
         'fixed top-0 left-0 right-0 z-50 h-[54px] w-full px-[20px] max-[795px]:px-[15px]',
         'bg-bg backdrop-blur-[10px]',

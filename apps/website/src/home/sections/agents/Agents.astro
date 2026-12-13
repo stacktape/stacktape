@@ -1,0 +1,96 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import '../scale.css';
+import '../section.css';
+import Add from './Add.astro';
+import { HEADLINE, OPENER } from './agents';
+import Docs from './Docs.astro';
+import Gates from './Gates.astro';
+import Loop from './Loop.astro';
+import Tools from './Tools.astro';
+import Worktrees from './Worktrees.astro';
+
+/*
+ * The home page's "Built for coding agents" section, in the language of the label hero: a quiet dark page and dark
+ * surfaces. Sizes and spacing come from the sections' shared scale (`../scale.css`). Every word and sample value is in
+ * `agents.ts`.
+ *
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: an agent's list of tools beside one call's result, a transcript of
+ * an agent run, a confirmation form, an entry of a reference, the agents found on a machine, and two worktrees with a
+ * line between them.
+ *
+ * The logo's teal tape appears once, on the headline. Inside the cards teal marks only the one thing a card is about.
+ */
+---
+
+
+<section class="ag home-section" id="agents" aria-labelledby="ag-title">
+  <div class="ag__frame">
+    <header class="ag__head">
+      <h2 id="ag-title" class="ag__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.5} class="ag__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="ag__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped}`}>
+    <Tools />
+    <Loop />
+    <Gates />
+    <Docs />
+    <Add />
+    <Worktrees />
+  </Rail>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
+  .ag {
+    --ag-soft: var(--home-soft);
+    --ag-quiet: var(--home-quiet);
+    --ag-faint: var(--home-faint);
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+</style>
+
+<style>
+  .ag__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with who the section is for on the section's one piece of teal tape. */
+  .ag__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .ag :global(.ag__claim) {
+    margin-inline: 0.14em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .ag__opener {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--ag-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ag__opener span {
+    color: var(--brand-text);
+  }
+
+  .ag__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

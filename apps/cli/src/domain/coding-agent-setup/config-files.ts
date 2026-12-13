@@ -49,7 +49,9 @@ const parseJsonc = (path: string, text: string): unknown => {
   const value = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length > 0) {
     const first = errors[0];
-    throw new Error(`${path} is not valid JSON (${printParseErrorCode(first.error)} at offset ${first.offset}).`);
+    throw new Error(
+      `${path} isn't valid JSON: ${printParseErrorCode(first.error)} at offset ${first.offset}. Fix the file and try again.`
+    );
   }
   return value;
 };
@@ -135,7 +137,9 @@ const parseToml = (path: string, text: string): Record<string, unknown> => {
   try {
     return Bun.TOML.parse(text) as Record<string, unknown>;
   } catch (error) {
-    throw new Error(`${path} is not valid TOML (${error instanceof Error ? error.message : String(error)}).`);
+    throw new Error(
+      `${path} isn't valid TOML: ${error instanceof Error ? error.message : String(error)}. Fix the file and try again.`
+    );
   }
 };
 
@@ -240,7 +244,7 @@ const finishToml = (lines: string[], newline: string) => {
 
 const cannotEditSafely = (path: string) =>
   new Error(
-    `${path} defines the Stacktape server in a form Stacktape does not edit automatically (for example an inline table).`
+    `Couldn't edit the Stacktape entry in ${path} automatically because of its format. Update it in that file instead.`
   );
 
 /** Codex's `~/.codex/config.toml`, for when the `codex` command is not available to do this itself. */

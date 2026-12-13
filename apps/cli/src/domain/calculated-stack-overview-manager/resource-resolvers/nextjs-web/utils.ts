@@ -16,7 +16,10 @@ import { deploymentArtifactManager } from '@domain-services/deployment-artifact-
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { fsPaths } from 'src/config/runtime-paths';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER } from '@stacktape/packaging/web/constants';
+import {
+  EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER,
+  SSR_ORIGINAL_URI_HEADER
+} from '@stacktape/packaging/web/constants';
 import { getCfEnvironment, transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
 import {
   getResolvedConnectToEnvironmentVariables,
@@ -35,8 +38,14 @@ export const getHostHeaderRewriteCloudfrontFunction = (nextjsWeb: StpNextjsWeb) 
       calculatedStackOverviewManager.context.region
     ),
     AutoPublish: true,
-    FunctionCode:
-      '\nfunction handler(event) {\n  var request = event.request;\n  request.headers["x-forwarded-host"] = request.headers.host;\n  \n  return request;\n}',
+    // The server wrapper restores a path from x-stacktape-original-uri, which only the SSR web routing function sets.
+    FunctionCode: `function handler(event) {
+  var request = event.request;
+  request.headers['x-forwarded-host'] = request.headers.host;
+  delete request.headers['${SSR_ORIGINAL_URI_HEADER}'];
+  return request;
+}
+`,
     FunctionConfig: {
       Comment: nextjsWeb.name,
       Runtime: 'cloudfront-js-1.0'

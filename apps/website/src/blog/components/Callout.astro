@@ -21,11 +21,14 @@ if (!(kind in TITLES)) throw new Error(`Callout kind must be note, warning or li
 </aside>
 
 <style>
+  /* An aside a step above the page. A small square before its title says which kind it is. */
   .callout {
-    margin-block: var(--brand-space-5);
-    padding: var(--brand-space-4) var(--brand-space-5);
-    border-inline-start: 2px solid var(--callout-accent);
-    background: var(--brand-surface);
+    margin-block: 1.875rem;
+    padding: 1.125rem 1.25rem 1.25rem;
+    border: 1px solid var(--page-card-border);
+    background: var(--page-card);
+    font-size: 1.0625rem;
+    line-height: 1.6;
   }
 
   .callout--note {
@@ -37,29 +40,39 @@ if (!(kind in TITLES)) throw new Error(`Callout kind must be note, warning or li
   }
 
   .callout--limits {
-    --callout-accent: var(--brand-subtle);
+    --callout-accent: var(--home-quiet);
   }
 
   /* `.callout` twice: the post's own paragraph and list margins would otherwise win. */
   .callout .callout__title {
-    margin: 0 0 var(--brand-space-2);
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    margin: 0 0 0.5rem;
     color: var(--brand-text);
-    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+    font: 600 0.875rem / 1.4 var(--brand-font-heading);
   }
 
-  .callout .callout__body :global(:where(p, ul, ol)) {
-    margin-block-end: var(--brand-space-3);
+  .callout .callout__title::before {
+    flex: none;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    background: var(--callout-accent);
+    content: '';
   }
 
-  .callout .callout__body :global(li + li) {
-    margin-block-start: var(--brand-space-1);
+  .callout .callout__body :global(:is(p, ul, ol)) {
+    margin-block-end: 0.75rem;
   }
 
   .callout .callout__body > :global(:last-child) {
     margin-block-end: 0;
   }
 
-  .callout__body :global(:not(pre) > code) {
-    background: var(--brand-inset);
+  @media (max-width: 40rem) {
+    .callout {
+      padding: 1rem 1rem 1.125rem;
+      font-size: 1rem;
+    }
   }
 </style>

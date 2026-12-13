@@ -292,11 +292,11 @@ describe('composed configuration conforms to the Stacktape schema', () => {
     ]);
     expect(result.gaps.map((gap) => gap.subject)).toEqual(expect.arrayContaining(['admin.trigger']));
     expect(result.gaps.find((gap) => gap.subject === 'thumbnails.volume')?.message).toBe(
-      'thumbnails mounts ../outside of the files volume at /escape, a path outside the volume, so we did not mount it. Before deploying, give it a subpath inside the volume.'
+      "Stacktape didn't mount the files volume on thumbnails. Mounting ../outside at /escape points outside the volume. Change it to a subpath inside the volume before you deploy."
     );
     expect(result.gaps.filter((gap) => gap.subject === 'admin.trigger').map((gap) => gap.message)).toEqual([
-      'admin serves the HTTP route GET /me, which serverless.yml protects with the "jwt" authorizer. Stacktape cannot reproduce that protection, so we left the route out rather than make it public. Before deploying, add it back to the function\'s http-api-gateway events with a Stacktape authorizer (cognito, lambda or aws-iam).',
-      "Your deployment files disable the event from the jobQueue queue for admin, so we left it out and it does not start running. Add it to the function's events when you want it on."
+      '`admin` serves the HTTP route GET /me, which serverless.yml protects with the "jwt" authorizer. Stacktape can\'t reproduce that protection, so it left the route out instead of making it public. Before deploying, add the route to its `http-api-gateway` events with a `cognito`, `lambda`, or `aws-iam` authorizer.',
+      "Your deployment files disable the event from the jobQueue queue for `admin`. Stacktape left it out so it won't start running on AWS. Add it to the function's `events` when you want to enable it."
     ]);
   });
 
@@ -445,9 +445,9 @@ describe('composed configuration conforms to the Stacktape schema', () => {
     const messages = result.gaps.map((gap) => gap.message);
     expect(messages).toEqual(
       expect.arrayContaining([
-        'template.yaml: init left `Gateway` out because it did not carry `Auth.ResourcePolicy`: without it the route would accept callers your source refuses. Before deploying, add it to the configuration with an equivalent setting, or leave it out on purpose.',
-        'template.yaml: init did not carry `TimeToLiveSpecification` of `Sessions`. Before deploying, set the Stacktape equivalent, or confirm the app works without it.',
-        'template.yaml declares `Role` and `LogGroup`, which init did not import from it. Before deploying, check that the configuration has what the app needs from them.'
+        "`Gateway` from template.yaml won't be deployed because Stacktape couldn't convert `Auth.ResourcePolicy`: without it, the route would accept requests your original file blocks. Add it to your config with an equivalent setting before you deploy if you need it.",
+        "`TimeToLiveSpecification` on `Sessions` in template.yaml won't apply on AWS. Add the equivalent setting to your config before you deploy if your app needs it.",
+        "`Role` and `LogGroup` from template.yaml won't be deployed. Add them to your config before you deploy if your app needs them on AWS."
       ])
     );
     // The import gap names the setting; the event left out because of it needs no second message.
@@ -1087,7 +1087,7 @@ describe('composed configuration conforms to the Stacktape schema', () => {
       {
         subject: 'refundWorkflow.definition',
         message:
-          "Your code starts refundWorkflow, a Step Functions workflow, but init cannot tell which states it runs. Its definition is a Pass placeholder; replace it with your workflow's states before deploying."
+          "`refundWorkflow` has a placeholder Step Functions definition. Your code starts this workflow, but Stacktape couldn't tell which states it runs, so it added a `Pass` placeholder. Replace it with your workflow states before deploying."
       }
     ]);
   });
@@ -1124,7 +1124,7 @@ describe('composed configuration conforms to the Stacktape schema', () => {
     expectValid(result.config);
     // One item for the workflow instead of a "no event invokes it" item for each function.
     expect(result.gaps.map((gap) => gap.subject)).toEqual(['approvalWorkflow.definition']);
-    expect(result.gaps[0]!.message).toContain('may be its Task states: score, audit.');
+    expect(result.gaps[0]!.message).toContain('may be its `Task` states: score, audit.');
   });
 
   it('a function URL a browser calls gets CORS, says it is public, and a directly invoked function says how to wire it', () => {
@@ -1179,12 +1179,12 @@ describe('composed configuration conforms to the Stacktape schema', () => {
     const { resources } = result.config;
     expect(resources.stats?.properties.url).toEqual({ enabled: true, cors: { enabled: true } });
     expect(resources.report?.properties.url).toEqual({ enabled: true });
-    expect(result.provenance.stats?.reason).toContain('Its function URL is public (authMode NONE)');
+    expect(result.provenance.stats?.reason).toContain('Its URL is public, so anyone with the address can call it.');
     expect(result.gaps).toEqual([
       {
         subject: 'send-email',
         message:
-          "Your code invokes send-email directly with the Lambda Invoke API. Before deploying, give the workload that calls it connectTo: [sendEmail] and pass it the function's ARN with $ResourceParam('sendEmail', 'arn')."
+          "Your code calls `send-email` directly with the Lambda Invoke API. Before deploying, add `connectTo: [sendEmail]` to the calling resource and pass the function ARN with `$ResourceParam('sendEmail', 'arn')`."
       }
     ]);
   });
@@ -1304,12 +1304,12 @@ describe('composed configuration conforms to the Stacktape schema', () => {
       {
         subject: 'quote.route',
         message:
-          'quote reads the path parameter sku, but init could not tell its route, so it takes every request on /{proxy+} and that parameter arrives empty. Before deploying, set its http-api-gateway event to the route that defines {sku}.'
+          "`quote` reads the path parameter sku, which will arrive empty. Stacktape couldn't find its exact route, so it matches all requests on `/{proxy+}`. Before deploying, update its `http-api-gateway` event to the route that defines {sku}."
       },
       {
         subject: 'functions/tax/src/main/java/com/acme/tax/TaxHandler.java',
         message:
-          "TaxHandler is in package com.acme.tax, but Stacktape currently builds a Java handler from the class's folder: tax.TaxHandler::handleRequest. Lambda cannot load that class, so every invocation fails. Until Stacktape builds the handler from the package, put TaxHandler in package tax."
+          "`TaxHandler` is in package com.acme.tax, so Lambda can't load it. Stacktape currently builds Java handlers from the folder name (`tax.TaxHandler::handleRequest`), so every invocation fails. Put `TaxHandler` in package `tax` until Stacktape builds the handler from the package."
       }
     ]);
   });
@@ -1378,12 +1378,12 @@ describe('composed configuration conforms to the Stacktape schema', () => {
       {
         subject: 'mainTable.primaryKey',
         message:
-          "Your code writes items with id and expiresAt to mainTable, but no request names the table's key. Its partition key is the placeholder pk, which these items do not have, so DynamoDB rejects every write. Before deploying, set primaryKey.partitionKey to whichever of id or expiresAt identifies an item."
+          "DynamoDB will reject writes to mainTable until you set its partition key. Stacktape set it to the placeholder pk, which your items don't have. Your code writes id and expiresAt, so set primaryKey.partitionKey to whichever of id or expiresAt identifies each item before you deploy."
       },
       {
         subject: 'jobQueue.consumers',
         message:
-          "billing and audit both consume jobQueue, so each message reaches only one of them. If each consumer must receive every message, give each its own queue subscribed to notificationsTopic before deploying. For billing: add billingQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point billing's sqs event at billingQueue, and add billingQueueSubscription to cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('billingQueue', 'arn') } }. Do the same for audit. Add RawMessageDelivery: true to a subscription only if its handler parses the published message from the record body rather than SNS's envelope. README.md line 3 names billingQueue and auditQueue in a sentence about a topic. Leave it as is only if they share the work on purpose."
+          "billing and audit both read from jobQueue, so each message goes to only one of them. If every consumer needs every message, give each one its own queue subscribed to notificationsTopic before you deploy. For billing, add billingQueue as an sqs-queue with policyStatements: [{ Effect: Allow, Principal: { Service: sns.amazonaws.com }, Action: [sqs:SendMessage], Condition: { ArnEquals: { aws:SourceArn: $ResourceParam('notificationsTopic', 'arn') } } }], point billing's sqs event to billingQueue, and add billingQueueSubscription under cloudformationResources as { Type: AWS::SNS::Subscription, Properties: { Protocol: sqs, TopicArn: $ResourceParam('notificationsTopic', 'arn'), Endpoint: $ResourceParam('billingQueue', 'arn') } }. Repeat this for audit. Only add RawMessageDelivery: true if the handler reads the message directly from the record body instead of the SNS envelope. README.md line 3 mentions billingQueue and auditQueue alongside a topic. Leave this as is if they are meant to share the work."
       }
     ]);
   });

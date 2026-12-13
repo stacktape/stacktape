@@ -1,0 +1,151 @@
+---
+import Card from '../rail/Card.astro';
+import { WORKFLOW } from './section1';
+
+/*
+ * One run of a durable workflow as a list of its steps, joined by a line: two steps done, a wait in progress, a step
+ * that has not started. The wait is the picture's one teal thing: nothing runs and nothing is billed while it lasts.
+ *
+ * While the card plays, the run advances from its first step to the wait.
+ */
+const { name, run, steps } = WORKFLOW;
+const GLYPHS = { done: 'M3 8.5l3.2 3.2L13 4.8', waiting: 'M6 4.5v7M10 4.5v7', next: '' };
+const summary = `${name}, ${run.toLowerCase()}: ${steps.map((step) => `${step.name}, ${step.state === 'done' ? `done in ${step.note}` : step.note.toLowerCase()}`).join('; ')}.`;
+---
+
+<Card point="a4" title={WORKFLOW.title} line={WORKFLOW.line} motion={2400} fade="bottom">
+  <div class="wf rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <b class="rail-mono">{name}</b>
+      <span>{run}</span>
+    </p>
+    <ol>
+      {
+        steps.map((step, at) => (
+          <li class={`wf__step wf__step--${step.state}`} style={`--wf-at: ${at}`}>
+            <i class="wf__node">
+              <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <path d={GLYPHS[step.state]} />
+              </svg>
+            </i>
+            <span class="rail-mono">{step.name}</span>
+            <small>{step.note}</small>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</Card>
+
+<style>
+  .wf .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .wf ol {
+    padding: 0.5rem 1rem;
+  }
+
+  /* A step: its node on the run's line, its name, and how it went. */
+  .wf__step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 0.6875rem;
+    color: var(--s1-soft);
+  }
+
+  .wf__step small {
+    color: var(--s1-quiet);
+    font-size: 0.75rem;
+  }
+
+  .wf__node {
+    display: grid;
+    place-items: center;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+  }
+
+  /* The run's line, from each node to the next: drawn where the run has been, dashed where it has not. */
+  .wf__step + .wf__step::before {
+    position: absolute;
+    inset-block-end: calc(50% + 0.625rem);
+    inset-inline-start: calc(0.625rem - 0.5px);
+    block-size: calc(100% - 1.25rem);
+    border-inline-start: 1px solid var(--rail-teal-line);
+    content: '';
+  }
+
+  .wf__step--done span {
+    color: var(--brand-text);
+  }
+
+  /* The wait: on, and costing nothing. */
+  .wf__step--waiting span {
+    color: var(--brand-text);
+  }
+
+  .wf__step--waiting small {
+    color: var(--brand-teal);
+    font-weight: 500;
+  }
+
+  .wf__step--waiting .wf__node {
+    border-color: var(--brand-teal);
+  }
+
+  .wf__step--next {
+    color: var(--s1-quiet);
+  }
+
+  .wf__step--next .wf__node {
+    border-color: var(--rail-sheet-border);
+    background: none;
+  }
+
+  .wf__step.wf__step--next::before {
+    border-inline-start: 1px dashed var(--rail-border-lit);
+  }
+
+  /* The run advances from its first step to the wait. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .wf__step:not(.wf__step--next) .wf__node {
+      animation: wf-reach 0.3s calc(var(--wf-at) * 0.6s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .wf__step:not(.wf__step--next) :is(span, small) {
+      animation: wf-say 0.3s calc(var(--wf-at) * 0.6s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .wf__step:not(.wf__step--next)::before {
+      transform-origin: 0 0;
+      animation: wf-line 0.3s calc(var(--wf-at) * 0.6s) both;
+    }
+  }
+
+  @keyframes wf-reach {
+    from {
+      border-color: var(--rail-sheet-border);
+      background: none;
+      stroke-opacity: 0;
+    }
+  }
+
+  @keyframes wf-say {
+    from {
+      opacity: 0.3;
+    }
+  }
+
+  @keyframes wf-line {
+    from {
+      scale: 1 0;
+    }
+  }
+</style>

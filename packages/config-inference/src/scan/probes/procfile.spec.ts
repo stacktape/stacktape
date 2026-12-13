@@ -312,7 +312,7 @@ describe('the Procfile probe', () => {
       {
         subject: 'api.migrations',
         message:
-          'api depends on Alembic, but nothing we found runs "alembic upgrade head". Set it as api\'s releaseCommand, or run it at the start of api\'s start command.'
+          'api uses Alembic, but nothing in your project runs "alembic upgrade head". Set it as releaseCommand on api, or run it at the start of api\'s start command.'
       }
     ]);
   });

@@ -36,8 +36,8 @@ export type ButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children'> &
   ButtonAppearance &
   ButtonContentProps & {
     /**
-     * Blocks activation, marks the control busy and swaps the label for the loading indicator. The
-     * label stays in the accessibility tree and keeps the control's width, so nothing reflows.
+     * Blocks activation, marks the control busy and shows the loading indicator in the icon's place, or
+     * before the label when there is no icon. The label stays: dots alone read as a `…` menu.
      */
     isLoading?: boolean | undefined;
   };
@@ -113,16 +113,17 @@ export function ButtonContent({
 }: ButtonContentProps & { isLoading?: boolean | undefined }) {
   // The icon carries no spacing of its own — `stp-ui-button__content` gaps it away from the label —
   // so which side it sits on is decided entirely by the order it is rendered in.
-  const iconElement = icon ? <span className="stp-ui-button__icon">{icon}</span> : null;
+  const iconElement = isLoading ? (
+    <Spinner className="stp-ui-button__spinner" />
+  ) : icon ? (
+    <span className="stp-ui-button__icon">{icon}</span>
+  ) : null;
 
   return (
-    <>
-      <span className={isLoading ? 'stp-ui-button__content stp-ui-button__content--busy' : 'stp-ui-button__content'}>
-        {iconPosition === 'end' ? null : iconElement}
-        <span className="stp-ui-button__label">{children}</span>
-        {iconPosition === 'end' ? iconElement : null}
-      </span>
-      {isLoading ? <Spinner className="stp-ui-button__spinner" /> : null}
-    </>
+    <span className={isLoading ? 'stp-ui-button__content stp-ui-button__content--busy' : 'stp-ui-button__content'}>
+      {iconPosition === 'end' ? null : iconElement}
+      <span className="stp-ui-button__label">{children}</span>
+      {iconPosition === 'end' ? iconElement : null}
+    </span>
   );
 }

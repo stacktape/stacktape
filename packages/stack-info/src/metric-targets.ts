@@ -141,7 +141,16 @@ export const getMetricTargets = ({
         addTarget('cloudfront', physicalIdOf('AWS::CloudFront::Distribution'));
         break;
       case 'nextjs-web':
-      case 'ssr-web':
+        addTarget('cloudfront', physicalIdOf('AWS::CloudFront::Distribution'));
+        break;
+      // The single server function is the only Lambda function of these webs.
+      case 'astro-web':
+      case 'nuxt-web':
+      case 'sveltekit-web':
+      case 'solidstart-web':
+      case 'tanstack-web':
+      case 'remix-web':
+        addTarget('lambda', physicalIdOf('AWS::Lambda::Function'));
         addTarget('cloudfront', physicalIdOf('AWS::CloudFront::Distribution'));
         break;
       case 'bucket':

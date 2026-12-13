@@ -375,7 +375,7 @@ const CASES: EvalCase[] = [
     },
     expect: {
       resources: { fixtureApp: 'hosting-bucket' },
-      gapsInclude: ['vite.config.js decides where the build writes']
+      gapsInclude: ["Stacktape couldn't read the build output folder in vite.config.js"]
     }
   },
   {
@@ -574,9 +574,9 @@ const DOGFOOD_CASES: EvalCase[] = [
         { resource: 'ledger', path: 'packaging', value: undefined }
       ],
       gapsInclude: [
-        'functions/image/Dockerfile builds a container-image Lambda function',
+        '`image` will deploy as a zip archive instead of `functions/image/Dockerfile`',
         // Two backends, the me function and the API: which one API_URL means is the user's call.
-        'reads API_URL, an address nothing in the configuration sets'
+        "reads API_URL, which isn't set in your config"
       ]
     }
   },
@@ -612,7 +612,7 @@ const DOGFOOD_CASES: EvalCase[] = [
         // Neither ID is rewired to a new pool, and neither becomes a secret.
         { resource: 'reviewApp', path: 'environment', value: undefined }
       ],
-      gapsInclude: ['Nothing in the repository creates that pool', 'set AUTH_CLIENT_ID and AUTH_POOL_ID']
+      gapsInclude: ['Nothing in this repository creates that pool', 'Set AUTH_CLIENT_ID and AUTH_POOL_ID']
     }
   },
   {
@@ -624,7 +624,7 @@ const DOGFOOD_CASES: EvalCase[] = [
         { resource: 'me', path: 'events.0.properties.path', value: '/{proxy+}' },
         { resource: 'me', path: 'events.0.properties.authorizer', value: undefined }
       ],
-      gapsInclude: ['me reads the claims of a JWT authorizer']
+      gapsInclude: ['`me` has no authorizer yet', 'The function reads JWT claims']
     }
   },
   {
@@ -697,7 +697,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     expect: {
       serviceEnvironment: [{ resource: 'web', name: 'ACCOUNTS_URL', value: "$ResourceParam('accounts', 'url')" }],
       resourceProperties: [{ resource: 'web', path: 'environment.1', value: undefined }],
-      gapsInclude: ['web reads API_URL, an address nothing in the configuration sets']
+      gapsInclude: ["web reads API_URL, which isn't set in your config"]
     }
   },
   {
@@ -709,7 +709,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     },
     expect: {
       resourceProperties: [{ resource: 'lambda', path: 'packaging', value: undefined }],
-      gapsInclude: ['lambda/Dockerfile builds a container-image Lambda function', 'init created nothing for it']
+      gapsInclude: ["`lambda/Dockerfile` builds a container-image Lambda function that wasn't added"]
     }
   },
   {
@@ -724,7 +724,7 @@ const DOGFOOD_CASES: EvalCase[] = [
         "export async function load() { return fetch(process.env.BILLING_URL + '/invoices'); }"
       )
     },
-    expect: { gapsInclude: ['reads BILLING_URL, an address nothing in the configuration sets'] }
+    expect: { gapsInclude: ["reads BILLING_URL, which isn't set in your config"] }
   },
   {
     name: "r2au O09: API_URL binds to the project's one backend when no other variable names it",
@@ -765,7 +765,7 @@ const DOGFOOD_CASES: EvalCase[] = [
       'billing/package.json': packageJson({ name: 'billing', scripts: { start: 'node server.mjs' } }),
       'billing/server.mjs': "import http from 'node:http';\nhttp.createServer((q, r) => r.end()).listen(3001);\n"
     },
-    expect: { gapsInclude: ['reads API_URL, an address nothing in the configuration sets'] }
+    expect: { gapsInclude: ["reads API_URL, which isn't set in your config"] }
   },
   {
     name: 'r2au O11: Amplify sign-in with a defineAuth pool creates no pool and says why and what to add',
@@ -785,8 +785,8 @@ const DOGFOOD_CASES: EvalCase[] = [
       resources: { auditApp: 'web-service' },
       onlyResources: true,
       gapsInclude: [
-        'amplify/auth/resource.ts line 1 declares a pool with defineAuth',
-        'Stacktape does not reuse a pool Amplify deployed and does not move its users to a new one',
+        'amplify/auth/resource.ts line 1 defines a pool with defineAuth',
+        "Stacktape won't reuse an Amplify user pool or move its users",
         "add userPool: { type: user-auth-pool, properties: { allowEmailAsUserName: true } } and pass $ResourceParam('userPool', 'id')"
       ]
     }
@@ -810,7 +810,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     expect: {
       resources: { auditApp: 'web-service' },
       onlyResources: true,
-      gapsInclude: ['Nothing in the repository creates that pool, so it is probably an existing one']
+      gapsInclude: ['Nothing in this repository creates that pool, so it likely already exists with users']
     }
   },
   {
@@ -946,7 +946,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     expect: {
       dependencyKinds: ['redis'],
       resources: { cache: 'redis' },
-      gapsInclude: ['project/settings.py line 2 sets CHANNEL_LAYERS to a fixed Redis address']
+      gapsInclude: ['project/settings.py line 2 hardcodes the Redis address in CHANNEL_LAYERS']
     }
   },
   {
@@ -967,7 +967,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     },
     expect: {
       resources: { cache: 'redis' },
-      gapsExclude: ['fixed Redis address', 'does not read a configurable address']
+      gapsExclude: ['hardcodes the Redis address', "doesn't read a configurable address"]
     }
   },
   {
@@ -988,7 +988,7 @@ const DOGFOOD_CASES: EvalCase[] = [
     },
     expect: {
       resources: { handler: 'function', mainTable: 'dynamo-db-table' },
-      gapsInclude: ['handler reads the path parameters tenant, id, but init could not tell its route']
+      gapsInclude: ['`handler` reads the path parameters tenant, id, which will arrive empty']
     }
   },
   {
@@ -1108,7 +1108,7 @@ const REVIEW_CASES: EvalCase[] = [
           value: [{ name: 'ME_URL', value: "$ResourceParam('httpApiGateway', 'url')" }]
         }
       ],
-      gapsInclude: ['dashboard-web reads API_URL, an address nothing in the configuration sets']
+      gapsInclude: ["dashboard-web reads API_URL, which isn't set in your config"]
     }
   },
   {
@@ -1139,7 +1139,7 @@ const REVIEW_CASES: EvalCase[] = [
           value: [{ name: 'ME_URL', value: "$ResourceParam('httpApiGateway', 'url')" }]
         }
       ],
-      gapsInclude: ['dashboard-web reads API_URL, an address nothing in the configuration sets']
+      gapsInclude: ["dashboard-web reads API_URL, which isn't set in your config"]
     }
   },
   {
@@ -1193,7 +1193,7 @@ const REVIEW_CASES: EvalCase[] = [
       resources: { loginApp: 'web-service' },
       onlyResources: true,
       resourceProperties: [{ resource: 'loginApp', path: 'connectTo', value: undefined }],
-      gapsInclude: ['Stacktape does not reuse a pool Amplify deployed']
+      gapsInclude: ["Stacktape won't reuse an Amplify user pool"]
     }
   },
   {
@@ -1222,7 +1222,7 @@ const REVIEW_CASES: EvalCase[] = [
         { resource: 'jobQueue', path: 'redrivePolicy', value: undefined }
       ],
       gapsInclude: [
-        'README.md line 5 mentions a dead-letter queue after 2 failed receives. init does not add one from README text, and the line does not say which queue it means'
+        "README.md line 5 mentions a dead-letter queue after 2 failed attempts. Stacktape doesn't create queues from README text, and that line doesn't name which queue"
       ]
     }
   },
@@ -1241,7 +1241,7 @@ const REVIEW_CASES: EvalCase[] = [
       onlyResources: true,
       configAbsent: ['cloudformationResources'],
       resourceProperties: PARCEL_MAIN_WIRING,
-      gapsInclude: ['audit and billing both consume jobQueue, so each message reaches only one of them']
+      gapsInclude: ['audit and billing both read from jobQueue, so each message goes to only one of them']
     }
   },
   {
@@ -1261,7 +1261,7 @@ const REVIEW_CASES: EvalCase[] = [
       onlyResources: true,
       configAbsent: ['cloudformationResources'],
       resourceProperties: PARCEL_MAIN_WIRING,
-      gapsInclude: ['Add RawMessageDelivery: true to a subscription only if its handler parses the published message']
+      gapsInclude: ['Only add RawMessageDelivery: true if the handler reads the message directly from the record body']
     }
   },
   {

@@ -1,0 +1,29 @@
+/*
+ * The home page's frame: what `pages/index.astro` sets around its hero and sections, beyond the site's own colours and
+ * typefaces (`brand/tokens.css`).
+ */
+.home-page {
+  /* A wider frame than the site's default 76rem. */
+  --site-width: 88rem;
+  scroll-padding-top: 5rem;
+}
+
+@media (width > 40rem) {
+  .home-page .home-phone {
+    display: none !important;
+  }
+}
+
+@media (max-width: 40rem) {
+  .home-page {
+    --home-caption: 0.8125rem;
+  }
+
+  html.home-page {
+    scroll-padding-top: 3.5rem;
+  }
+
+  .home-page .home-wide {
+    display: none !important;
+  }
+}

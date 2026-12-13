@@ -304,13 +304,13 @@ describe('the messaging-calls probe', () => {
       expect.objectContaining({
         subject: 'shop.JOBS_QUEUE_URL',
         message: expect.stringContaining(
-          "add an sqs-queue, list it in connectTo on shop and set JOBS_QUEUE_URL to $ResourceParam('<queue name>', 'url')"
+          "add an sqs-queue, list it in connectTo on shop, and set JOBS_QUEUE_URL to $ResourceParam('<queue name>', 'url')"
         )
       }),
       {
         subject: 'shop.ORDERS_TOPIC_ARN',
         message:
-          "ORDERS_TOPIC_ARN names an SNS topic, but no publish call in the code takes its target from it, so init created none. If the app owns it, add an sns-topic, list it in connectTo on shop and set ORDERS_TOPIC_ARN to $ResourceParam('<topic name>', 'arn'). If it belongs to another project, set ORDERS_TOPIC_ARN to its address. Do this before deploying."
+          "Stacktape didn't create an SNS topic for ORDERS_TOPIC_ARN. No publish call in your code uses it as a target. Before you deploy, add an sns-topic, list it in connectTo on shop, and set ORDERS_TOPIC_ARN to $ResourceParam('<topic name>', 'arn') if this app owns it. If another project owns it, set ORDERS_TOPIC_ARN to its address."
       },
       expect.objectContaining({ subject: 'shop.REFUNDS_TOPIC_ARN' })
     ]);

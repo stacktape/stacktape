@@ -336,6 +336,18 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, middleware, ISR, or Next.js image optimization at runtime. Use the Next.js resource when runtime Next.js behavior is part of the product. Static hosting is simpler and usually has fewer moving parts.
 
+## Request routing and security
+
+- **The functions only answer the CDN** — CloudFront sends a secret header that the server and image functions check,
+  so requests sent straight to their function URLs get `403`. The secret is generated per stack at the first
+  deployment; nothing needs to be configured.
+- **Streaming** — with `streamingEnabled`, the server function URL streams responses.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version of the regional server function
+  (default `nodejs24.x`), and `serverLambda.reservedConcurrency` caps how many requests it handles at once.
+
 ## API Reference
 
 

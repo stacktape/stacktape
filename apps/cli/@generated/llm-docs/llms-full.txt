@@ -750,9 +750,9 @@ writes.
 
 The provider connection must allow these writes:
 
-- **GitHub:** the app needs read and write access to repository Contents, Pull requests and Commit statuses. When
-  Stacktape asks for new permissions, a GitHub account owner must approve them on the existing installation. Until
-  then, the connection shows **Needs attention** with a **Reconnect** action.
+- **GitHub:** the app needs read and write access to repository Contents and Pull requests. If your installation
+  hasn't approved them yet, a GitHub account owner must approve them on the existing installation. Until then, the
+  connection shows **Needs attention** with a **Reconnect** action.
 - **GitLab:** the group connection's `api` scope covers the branch, commit and merge request. The read-only deploy
   token is used only for cloning. Reconnect the group if its access has expired or been revoked.
 - **Bitbucket:** the app needs read and write access to repositories and pull requests. When the app's permissions
@@ -2741,7 +2741,7 @@ Run [`stacktape logout`](/cli/logout). Nothing you deployed changes. To remove t
 | --- | --- | --- | --- | --- |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
-| `--no-browser` | no | `boolean` | No Browser — If `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port. | - |
+| `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser. | - |
 | `--organization-id` | no | `string` | Organization ID — The ID of the Stacktape organization. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
@@ -3788,14 +3788,14 @@ stages. It covers these errors:
 
 ## Free plan cost limit
 
-Deploys pause when a Free organization’s managed AWS costs for the current calendar month (UTC) are above $200
+Deploys pause when a Free organization’s managed AWS spend for the current calendar month (UTC) is above $200
 and its grace period no longer applies. The one-time grace lasts up to seven days and applies only in the UTC month it starts. The CLI stops before changing your stack and prints a
 `Free Plan Limit Reached` error with this month’s costs, the limit and the link to upgrade.
 
 ```text
 [x] Free Plan Limit Reached
 
-Deploys are paused. This organization is on the Free plan, and the AWS costs Stacktape manages for it are
+Deploys are paused. This organization is on the Free plan, and its managed AWS spend is
 $242.17 in October 2026 (UTC), above the plan's limit of $200 a month.
 ```
 
@@ -4323,7 +4323,7 @@ Agent mode (`--agent`) runs dev mode as a detached daemon with an HTTP server fo
 
 Dev mode deploys and updates a dev stack in your AWS account, so it follows the same
 [Free plan cost limit](/stacktape-console/billing-and-subscription#free-plan-cost-limit) as
-[`stacktape deploy`](/cli/deploy#free-plan-cost-limit). When a Free organization's managed AWS costs this month are
+[`stacktape deploy`](/cli/deploy#free-plan-cost-limit). When a Free organization's managed AWS spend this month is
 above $200 and the grace period no longer applies, dev mode stops before it creates or deploys anything and prints the costs and the upgrade link. Upgrading
 to the Flexible plan lifts the limit immediately. Running infrastructure is not affected, and
 [`dev stop`](/cli/dev-stop) and [`delete`](/cli/delete) keep working.
@@ -5598,7 +5598,7 @@ the generated configuration does not leave your machine either.
 To be precise about where your code goes: an agent works the way it always does — it sends the file
 contents it chooses to read to its own model provider, under the account you already have with it, with
 read-only tools (it cannot run scripts or install anything). If you would rather no AI read the code at
-all, pick **Files only** — the built-in scanner reads manifests locally and sends no code anywhere.
+all, pick **Stacktape, without AI** — the built-in scanner reads manifests locally and sends no code anywhere.
 
 ## Usage
 
@@ -5607,8 +5607,12 @@ stacktape init
 ```
 
 Run it in the directory of the project you want to deploy. The command prints a `http://127.0.0.1:…`
-address and opens it; the wizard runs there and the terminal keeps the session alive until you close it
-with Ctrl+C.
+address and opens it. Keep the terminal open while you use the wizard, and press Ctrl+C when you are done.
+
+Ctrl+C prints where you left off: the file that was saved, the command that deploys it, or the address of
+the app. It doesn't undo anything on AWS. If you press it during a deploy, AWS finishes what it already
+started, and secrets that were saved stay. The terminal then prints a link to the stack and, for a new
+stack, the command that removes it.
 
 ## What happens, in order
 
@@ -5625,15 +5629,14 @@ The wizard has four steps:
 3. **Review.** Every resource, with the reason it exists, the line of your code behind it, and what it
    costs — a real monthly estimate per resource and in total, priced on your machine from the AWS list
    prices bundled with the CLI, which are as old as your CLI version. Anything the code could not settle
-   was decided for you, listed under "Decided for you", and
-   can be changed with one click — the
+   was decided for you, listed under "Decided for you", and can be changed with one click — the
    configuration is rebuilt from your choice, and the price updates with it. Nothing blocks. You choose
-   YAML or TypeScript, and the file is written when you click **Save … & continue**.
+   YAML or TypeScript, and the file is written.
 4. **Deploy.** No Stacktape account is needed: without one, the wizard deploys with your local AWS
-   credentials. The first click, **Check exact AWS target**, is read-only:
+   credentials. The first click is read-only:
    a short-lived CLI process resolves the same AWS credentials or connected AWS account that deploy will use,
-   then shows the exact account, region and stack name. You separately confirm **Create new stack** or
-   **Update existing stack**. Foreign, mismatched and unsafe stacks are blocked. The
+   then shows the exact account, region and stack name. You separately confirm creating a new stack or
+   updating a specific existing Stacktape stack. Foreign, mismatched and unsafe stacks are blocked. The
    deploy child checks that target again before it creates secrets or changes AWS, then reports progress,
    warnings and typed HTTPS URLs. This step is optional and clearly marked as the one that costs money.
    If you are signed in and your Stacktape organization has multiple connected AWS accounts and no saved default, start with
@@ -5644,26 +5647,19 @@ The wizard has four steps:
    configuration is rebuilt, and the deploy runs again. At most twice, and never for problems with the
    AWS account itself.
 
-The Deploy step also has an optional **Try it on this machine first** check. With your explicit click
-(**Build and start it here**), the wizard builds and starts supported services in Docker. Building may
-download dependencies and run their install hooks. The started app receives placeholder settings and
-has no network. Every result says whether the service passed, failed, was inconclusive, or could not be
-checked. A proven startup failure holds the deploy until you fix it or explicitly set the result aside;
-a skipped check is never shown as a pass.
-
 ## Who reads your code
 
 `init` drives a coding agent that is already installed and already paid for — your subscription, your
 machine. It never sends your code to Stacktape.
 
-The preview has no Stacktape-hosted AI fallback. If neither local agent is available, the **No agent**
+The preview has no Stacktape-hosted AI fallback. If neither local agent is available, the **Without AI**
 mode below performs deterministic file analysis instead of uploading source or snippets elsewhere.
 
 | Agent | How it is used |
 |---|---|
 | **Claude Code** | Every built-in tool is switched off; the only tools it has are the ones Stacktape gives it, all read-only. You can pick the model. |
 | **Codex** | Runs read-only in a scratch working directory, because its patch tool cannot be disabled. |
-| **No agent** | Reads package manifests, Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, supported IaC declarations, lockfiles, environment-variable names, and whatever already deploys the project. Free, instant, and leans on defaults more often. |
+| **Without AI** | Reads package manifests, Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, supported IaC declarations, lockfiles, environment-variable names, and whatever already deploys the project. Free, instant, and leans on defaults more often. |
 
 An imported deployment file describes what the project expects; it does not give `init` access to
 the provider account or prove that the deployment is currently running. The Review step says when it
@@ -5688,10 +5684,11 @@ stacktape init --coding-agent none          # static analysis only
 
 ### `--headless`
 
-Runs init in the terminal instead of opening a browser. Use it over SSH, in a container, or in CI. It
-reads the project, prints the resources, what was decided for you and the monthly estimate, and writes
-the configuration. Nothing prompts, and it doesn't deploy. Init also runs this way on its own in CI and
-on Linux without a display.
+Runs init in the terminal instead of opening a browser. Use it in a container or in CI. It reads the
+project, prints the resources with their price, what was decided for you and the secrets the deploy needs,
+writes the configuration, and prints the command that deploys it. Nothing prompts, and it doesn't deploy.
+Init also runs this way on its own in CI and on Linux without a display. If there is nothing to deploy, it
+writes no file and fails.
 
 ```bash
 stacktape init --headless
@@ -5700,7 +5697,8 @@ stacktape init --headless
 ### `--no-browser`
 
 Starts the wizard and prints its address without opening anything. Use it when the browser you want is not
-this machine's default, or when the port is forwarded from somewhere else.
+this machine's default, or over SSH: init then also prints the command that forwards the wizard's port to
+your own computer.
 
 ```bash
 stacktape init --no-browser
@@ -5708,14 +5706,12 @@ stacktape init --no-browser
 
 ### `--infrastructure-type`
 
-How much infrastructure to create: `low-cost`, `standard` (the default), or `production`. It sets every
-size and safety setting in the generated configuration, and it is the only thing reading your code
-cannot tell us.
+Sets server and database sizes, copy count, and backup retention. Without this flag, `init` picks sizes
+based on your project.
 
-- **low-cost** — one small copy of everything. Trying it out, a side project, staging.
-- **standard** — room for real traffic, a week of backups, deletion protection on your database.
-- **production** — two copies of your app so one failure changes nothing, and a standby database in a
-  second datacentre.
+- **`low-cost`**: smallest server and database sizes, one copy, and 1 day of backups.
+- **`standard`**: medium sizes, one copy that scales up to three, and 7 days of backups.
+- **`production`**: larger sizes, at least two copies, a standby database, and 14 days of backups.
 
 ```bash
 stacktape init --infrastructure-type production
@@ -5754,13 +5750,13 @@ stacktape init --starter-id expressjs-api-postgres
 Where a starter project's files are placed.
 
 
-> **Warning:** If the directory is not empty, the CLI warns and asks `Continue?`. Answering yes deletes its contents.
-Point it at a new or empty directory.
+> **Warning:** If the directory is not empty, the CLI warns and asks `Delete all files and continue?`. Answering yes deletes
+its contents. Point it at a new or empty directory.
 
 
 ## Existing and generated configuration files
 
-Init preserves `stacktape.yml`, `stacktape.yaml` and `stacktape.ts`. When one exists, it writes `stacktape.generated.yml` or `.ts` beside it, replacing any previous file at that generated path. Review or save edits to an existing generated file before rerunning init. For a TypeScript config in a project with `package.json`, init also adds or updates the `stacktape` dependency to match the CLI and prints the install command; it does not run the package manager. Deploy the generated config with `--config`, or merge it yourself:
+Init preserves `stacktape.yml`, `stacktape.yaml`, `stacktape.ts` and `stacktape.js`. When one exists, it writes `stacktape.generated.yml` or `.ts` beside it, replacing any previous file at that generated path. Review or save edits to an existing generated file before rerunning init. For a TypeScript config in a project with `package.json`, init also adds or updates the `stacktape` dependency to match the CLI and prints the install command; it does not run the package manager. Deploy the generated config with `--config`, or merge it yourself:
 
 ```bash
 stacktape deploy \
@@ -5769,10 +5765,6 @@ stacktape deploy \
   --stage dev \
   --region eu-west-1
 ```
-
-Init doesn't detect an existing `stacktape.js`. It writes a new `stacktape.yml` or `stacktape.ts` next to it, and
-commands then stop because the directory has two config files. Move or delete the old file, or pass `--config` every
-time.
 
 ## Examples
 
@@ -5799,7 +5791,7 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 ### Does my code leave my machine?
 
 If you choose Claude Code or Codex, that local agent sends the file contents it selects to its own
-model provider under your account, just as it normally does. If you choose **Files only**, no AI
+model provider under your account, just as it normally does. If you choose **Stacktape, without AI**, no AI
 provider receives code either. Stacktape receives no source code and no configuration: the Review
 step's prices are computed on your machine.
 
@@ -5811,8 +5803,6 @@ Besides the agent, init makes these network requests:
 - **Stacktape, only when this machine is signed in.** The wizard asks Stacktape which user and
   organization the machine is signed in as. A signed-in deploy goes through your Stacktape organization,
   as `stacktape deploy` does. Signing in or connecting the Console from the wizard contacts Stacktape too.
-- **Package registries, only if you click Try it on this machine first.** The Docker image build may
-  download your project's dependencies; see [What does “Try it here first” run?](#what-does-try-it-here-first-run)
 
 Stacktape does receive anonymous outcome statistics — which frameworks were detected, whether the
 deploy succeeded, how long the analysis took — so we can see where generation fails and fix it. Set
@@ -5843,20 +5833,12 @@ access. You can connect it there or later with `stacktape connect`, or skip it. 
 already signed in, the wizard deploys through your Stacktape organization and links to the stage in
 the Console.
 
-### What does “Try it here first” run?
-
-The check is called **Try it on this machine first** in the Deploy step. Only after you click it, `init` runs your project's build and start commands using disposable Docker
-images and containers. The image build may access the network to download dependencies and may run
-package-manager install hooks from the project. The started application receives throwaway values
-instead of your secrets and has no network access. This is not supported for every packaging and
-resource type yet: the wizard labels each service **Passed**, **Failed**, **Inconclusive**, or **Not
-checked** and never presents a skipped check as proof. Docker is optional; if it is missing, your
-generated file is unaffected and the wizard says that AWS would be the first full run.
-
 ### How do I run init non-interactively, in CI or from an AI coding agent?
 
-`--headless`, optionally with `--agent` for JSONL output. Nothing prompts: everything the code cannot
-answer is decided, and the terminal prints what was decided.
+`--headless`, or `--agent` for JSONL output. Nothing prompts: everything the code cannot answer is decided,
+and the terminal prints what was decided. With `--agent`, the final `result` event carries the file that was
+written, the resources with their prices, the commands that set the secrets the deploy needs, and the
+command that deploys it.
 
 ### Why does it barely ask me anything?
 
@@ -5868,7 +5850,7 @@ resources and monthly estimate on the Review step.
 ### Which agent should I choose?
 
 Whichever you already have. Claude Code and Codex both produce a better result than static analysis,
-because they read the code rather than pattern-matching over it. If you have neither, "Files only" still
+because they read the code rather than pattern-matching over it. If you have neither, "Stacktape, without AI" still
 produces a working configuration — it just falls back to defaults more often.
 
 ### What happens when the deploy fails?
@@ -5879,7 +5861,7 @@ If it could be about the code, the same agent that read your project reads it ag
 error in hand, corrects what we believed, and the deploy runs again with the rebuilt configuration.
 The wizard names exactly which resources the repair rewrote, and the file in your project is always
 the version that deployed. It stops after two repairs and shows the real error rather than looping.
-If you chose "Files only", nothing is ever handed to an agent — the deploy just fails, plainly.
+If you chose "Stacktape, without AI", nothing is ever handed to an agent — the deploy just fails, plainly.
 
 ### Does init deploy anything?
 
@@ -5912,7 +5894,7 @@ In interactive mode (the default), the command asks how you want to sign in:
 - **Sign in with the browser** (recommended). The CLI prints an address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, or create an account. Check that the Console shows the same code as your terminal, then approve. The CLI continues by itself. Never approve a code that someone else sent you.
 - **Enter API key manually**. Paste an API key created in the [Stacktape Console](/stacktape-console/api-keys).
 
-Over SSH, in a container or on a machine without a browser, the browser sign-in still works: open the printed address on any device. Pass `--no-browser` to only print it. If your account belongs to several organizations, the CLI asks which one this machine works in. Without a terminal to ask in, as when an AI coding agent runs the command, it lists the organizations with their IDs instead; run it again with `--organization-id <id>`. After successful authentication, Stacktape displays your user name and organization.
+Over SSH, in a container or on a machine without a browser, the browser sign-in still works: open the printed address on any device. Pass `--no-browser` to only print it. If your account belongs to several organizations, choose the one this machine works in on the page that approves the sign-in, or name it up front with `--organization-id <id>`. After successful authentication, Stacktape displays your user name and organization.
 
 For CI/CD, prefer setting `STACKTAPE_API_KEY` as a masked secret in the runner environment. If you need an explicit login step, pass the key from the CI secret variable. Never paste an API key into an AI chat, issue tracker, shell transcript, or log.
 
@@ -5966,7 +5948,7 @@ stacktape login --api-key "$STACKTAPE_API_KEY" --agent
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
-| `--no-browser` | no | `boolean` | No Browser — If `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port. | - |
+| `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser. | - |
 | `--organization-id` | no | `string` | Organization ID — The ID of the Stacktape organization. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
@@ -6263,6 +6245,13 @@ In Insights mode with `--agent`, the log record's JSON message payload includes 
 ## How log group resolution works
 
 The command initializes the deployed stack and resolves the CloudWatch log group for the resource name you pass as the first argument. The optional `--container` flag is forwarded to the resolver so it can target the intended container when the resource has multiple containers.
+
+For a web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`), the resource name shows the logs of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction` and `web.revalidationFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too. When a `nextjs-web` resource has other functions, the command names them before the logs.
+
+```bash
+stacktape logs web --stage prod --region eu-west-1
+stacktape logs web.imageFunction --stage prod --region eu-west-1
+```
 
 The resolver works with compute resources that write to CloudWatch Logs. For container resources with multiple containers, pass `--container` so the resolver can identify the correct log group.
 
@@ -6616,14 +6605,20 @@ The command sends a CloudWatch `GetMetricData` query with the chosen statistic a
 
 ## Supported resource types and metrics
 
-The `metrics` command supports four resource types. Each type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
+Each supported resource type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
 
 | Resource type | Metrics |
 |---|---|
 | Lambda function (`function`) | `Invocations`, `Errors`, `Duration`, `Throttles`, `ConcurrentExecutions` |
-| Multi-container workload (`multi-container-workload`) | `CPUUtilization`, `MemoryUtilization` |
+| Web, private and worker services, multi-container workloads | `CPUUtilization`, `MemoryUtilization` |
 | Relational database (`relational-database`) | `CPUUtilization`, `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency`, `WriteLatency` |
-| HTTP API Gateway (`http-api-gateway`) | `Count`, `4XXError`, `5XXError`, `Latency`, `IntegrationLatency` |
+| HTTP API Gateway (`http-api-gateway`) | `Count`, `4xx`, `5xx`, `Latency`, `IntegrationLatency` |
+
+A web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`) shows the Lambda metrics of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too.
+
+```bash
+stacktape metrics web Invocations --stage prod --region eu-west-1 --stat Sum
+```
 
 For a supported resource type, passing an invalid metric name returns an error with a remediation line such as `Available metrics: ...` listing the valid metric names. For an unsupported resource type, the error lists the supported resource-type keys instead.
 
@@ -6714,7 +6709,7 @@ stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 
 ### What resource types support metrics?
 
-The `stacktape metrics` command supports four deployed resource types: `function` (Lambda functions), `multi-container-workload`, `relational-database`, and `http-api-gateway`. If you pass a resource whose deployed type is not one of these, the command returns an error listing the supported type keys. Other Stacktape resource types such as [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), and [worker services](/resources/compute/worker-service) are not currently listed in the command's metric configuration.
+The `stacktape metrics` command supports `function` (Lambda functions), [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), `multi-container-workload`, `relational-database`, and `http-api-gateway`. Web framework resources such as `nextjs-web` and `astro-web` show the metrics of their server function. If you pass a resource of another type, the command returns an error listing the supported type keys.
 
 ### What is the default time range and aggregation period?
 
@@ -8923,10 +8918,11 @@ stacktape synth --stage dev --region eu-west-1 --out ./infra/template.yaml
 
 ### --out
 
-Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling.
+Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling. A path ending in `.json` gets a JSON template; any other path gets YAML.
 
 ```bash
 stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.yaml
+stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.json
 ```
 
 ### --config
@@ -9003,7 +8999,7 @@ Stacktape needs both values before synthesis so it can resolve a concrete stack 
 
 ### Can I feed the synthesized template into CloudFormation linting or policy tools?
 
-Yes — that is a primary use case. The output is a finalized CloudFormation YAML template, so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
+Yes — that is a primary use case. The output is a finalized CloudFormation template (YAML, or JSON with `--out template.json`), so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
 
 ### When should I use synth vs validate vs diff?
 
@@ -17751,14 +17747,15 @@ Yes. Use [`stacktape diff`](/cli/diff) to see the CloudFormation change set with
 
 ### What does the CLI send to Stacktape?
 
-Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, time zone, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
+Without an account, the CLI sends only anonymous usage data: for example the command name, how long it took, whether it succeeded, the types of resources you deploy, the CLI version, your operating system and a random installation ID. It never sends names, configuration or error messages. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
-- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label.
+- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label. For `deploy` and `dev`, it sends the types of resources in your config, such as `web-service`, and how many there are.
+- **When `stacktape init` ends:** the [same outcome statistics](/getting-started/open-source-cli#telemetry) as without an account.
 - **When a command fails:** the error code, its category and, for errors about AWS, your stack or the CLI itself, the error message you saw, masked as described below. Messages of errors in your configuration, code, hooks or builds are not sent, because they quote your files and command output. This tells us what went wrong, not only that something did.
 - **When the CLI crashes:** the error type, message and stack trace, the command, the names of the options you used, your operating system, CPU architecture and where it ran. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
-- **Identity:** a random ID of your machine. After `stacktape login`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user.
+- **Identity:** a random ID of your machine. After you sign in, for example with `stacktape login` or `stacktape connect`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user. Outside CI, the anonymous data this machine sent before you signed in is linked to your user too.
 
 Before an error message or a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU. With or without an account, PostHog adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
@@ -18090,18 +18087,34 @@ A hint never opens a browser or asks a question. It appears only in an interacti
 
 ## Telemetry
 
-Without an account, the CLI sends anonymous usage data, so we can see which commands fail and fix them. The first time you run the CLI, it tells you what it sends and how to turn it off, before it sends anything.
+Without an account, the CLI sends anonymous usage data, so we can see which commands fail and where people get stuck. The first time you run the CLI, it tells you what it sends and how to turn it off, before it sends anything. If a new version sends more, the CLI tells you again first.
 
-It sends only these fields:
+After every command, it sends only these fields:
 
 - the command name
-- whether the command succeeded, and the error code or class if it failed
-- the CLI version, operating system and CPU architecture
+- how long the command took
+- whether the command succeeded, and the error code and category if it failed
+- for `deploy` and `dev`, the types of resources in your config, such as `web-service` or `function`, and how many resources there are
+- the CLI version, the kind of build it is, operating system and CPU architecture
 - your time zone, such as `Europe/Prague`
-- whether it runs in CI
-- a random installation ID
+- whether it runs in a terminal and whether it runs in CI
+- which coding agent started it, such as `claude-code`, and which hosted workspace it runs in, such as `codespaces`
+- a random installation ID and a random ID of the run
+- whether it runs on one of Stacktape's own machines
 
-It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages.
+When `stacktape init` ends, it also sends how the session went:
+
+- how far it got, such as whether the config was written or the deploy worked, and the error code of a failed deploy
+- the types of frameworks, dependencies, existing deployment tools and resources it found or suggested, such as `express` or `postgres`
+- how many services, decisions, open questions and changed answers there were
+- the options you chose: coding agent, capacity, availability, data protection and database access
+- how long the analysis and the deploy took, and whether repairs and the local try-out worked
+
+When the CLI prints a hint about the Console, it sends which hint it was.
+
+It never sends project, stack, stage, resource or AWS account names or IDs, file paths, configuration contents, or error messages.
+
+The data is anonymous until you sign in. If you later run `stacktape login` or `stacktape connect` on the same machine, the data this installation sent before is linked to your Stacktape user.
 
 Our analytics service, [PostHog](https://posthog.com), adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
@@ -39553,8 +39566,8 @@ resources: { site }
 
 Use `appDirectory` when `astro.config.mjs` lives outside the default `.` app directory, such as an Astro workspace in a monorepo. Use `buildCommand` only when the project should not run the default Astro build command, for example when a package manager script wraps the build.
 
-Stacktape's Astro resource requires Astro's Node adapter in middleware mode; the default static Astro scaffold does not
-produce the server entrypoint used by the Lambda wrapper. Install `@astrojs/node`, then configure the app itself:
+Stacktape's Astro resource needs Astro's Node adapter, in `middleware` or `standalone` mode. Install `@astrojs/node`,
+then configure the app itself:
 
 ```js title="astro.config.mjs"
 import node from "@astrojs/node";
@@ -39566,8 +39579,35 @@ export default defineConfig({
 });
 ```
 
-Packaging fails early with an actionable error when the adapter is not declared, instead of producing an unusable
-Lambda artifact. Static Astro projects should use the hosting-bucket path described above.
+`output: "static"` with some on-demand routes (`export const prerender = false`) works too: prerendered pages are
+served from S3 and the on-demand routes from the Lambda function. Packaging fails early with an actionable error when
+the adapter is not declared, instead of producing an unusable Lambda artifact. Fully static Astro projects should use
+the hosting-bucket path described above.
+
+### How requests are served
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_astro/` are uploaded to S3 and
+  cached by CloudFront. A request for `/about` is served from `about/index.html` (or `about.html` with
+  `build.format: "file"`), as the page was built. The Lambda function is not invoked for them.
+- **On-demand routes** — everything else, and every request other than `GET` or `HEAD` (form posts, Actions), goes to
+  the Lambda function. When an on-demand route shares a directory with prerendered pages, CloudFront asks S3 first and
+  falls back to the function. On paths that use your own cache policy, only files come from S3 and pages are
+  rendered by the function.
+- **Responses stream** — the function streams HTML as Astro renders it, so a response can exceed Lambda's 6 MB limit.
+  An app deployed before streaming existed switches over in its next deployment; requests that arrive in the few
+  seconds between the function update and the function URL update can fail.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured. This keeps the firewall and CDN settings from being bypassed.
+
+`Astro.url` uses the viewer's host only for hosts listed in Astro's
+[`security.allowedDomains`](https://docs.astro.build/en/reference/configuration-reference/#securityalloweddomains);
+for other hosts Astro falls back to `localhost`. List your domains there when pages build absolute URLs from
+`Astro.url`.
+
+The Lambda package contains only what the server output imports at run time, plus the prerendered error pages and the
+source images the `/_image` endpoint reads. Build tools such as Vite, Rolldown and esbuild are left out even when an
+integration depends on them.
 
 ## Project directory
 
@@ -39594,7 +39634,7 @@ return { resources: { site } };
 
 ## Server Lambda
 
-The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`. The source exposes memory, timeout, VPC joining, and logging controls. Default memory is `1024` MB, default timeout is `30` seconds, and the timeout cannot exceed `30` seconds.
+The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`: memory, timeout, Node.js runtime, reserved concurrency, VPC joining and logging. Default memory is `1024` MB, default timeout is `30` seconds, the timeout cannot exceed `30` seconds, and the default runtime is `nodejs24.x`.
 
 
 Example (TypeScript):
@@ -39606,7 +39646,9 @@ export default defineConfig(() => {
   const site = new AstroWeb({
     serverLambda: {
       memory: 2048,
-      timeout: 20
+      timeout: 20,
+      runtime: 'nodejs24.x',
+      reservedConcurrency: 50
     }
   });
 
@@ -39614,6 +39656,9 @@ return { resources: { site } };
 });
 ```
 
+
+`reservedConcurrency` caps how many requests the function handles at once, which also caps what a traffic spike can
+cost. Requests above the cap are throttled with `429`.
 
 Increase `memory` when SSR routes do meaningful server-side work, because Lambda CPU scales with memory and the source notes that `1,769` MB corresponds to `1` vCPU. Lowering `timeout` can fail slow requests earlier; leave it at the default `30` seconds when routes may need the full allowed execution window.
 
@@ -39672,6 +39717,12 @@ return { resources: { firewall, site } };
 });
 ```
 
+
+Set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId` to attach your own CloudFront
+response headers policy, for example one with a `Content-Security-Policy`. On custom domains the CDN accepts TLS 1.2
+or newer (`TLSv1.2_2021`). The distribution's own `*.cloudfront.net` address uses CloudFront's default certificate,
+whose TLS policy can't be changed.
 
 The `fileOptions` array sets custom HTTP headers for static files whose path matches an `includePattern` glob (for example, `assets/**`). Each entry accepts `includePattern`, an optional `excludePattern`, and a `headers` array of key-value pairs. Use `fileOptions` to set `Cache-Control` or other headers on fingerprinted build assets. For SSR route caching and path-specific CDN cache behavior, use the separate `cdn` property. See the API reference below for the exact shape of each entry.
 
@@ -39778,12 +39829,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `cdn` | no | `SsrWebCdnConfig` | - |
 | `connectTo` | no | `Array<string>` | - |
 | `customDomains` | no | `Array<DomainConfiguration>` | - |
-| `dev` | no | `AstroWebDevConfig` | - |
+| `dev` | no | `SsrWebDevConfig` | - |
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `fileOptions` | no | `Array<DirectoryUploadFilter>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
-| `serverLambda` | no | `AstroWebServerLambdaConfig` | - |
+| `serverLambda` | no | `SsrWebServerLambdaConfig` | - |
 | `useFirewall` | no | `string` | - |
 
 ---
@@ -40129,6 +40180,18 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, middleware, ISR, or Next.js image optimization at runtime. Use the Next.js resource when runtime Next.js behavior is part of the product. Static hosting is simpler and usually has fewer moving parts.
 
+## Request routing and security
+
+- **The functions only answer the CDN** — CloudFront sends a secret header that the server and image functions check,
+  so requests sent straight to their function URLs get `403`. The secret is generated per stack at the first
+  deployment; nothing needs to be configured.
+- **Streaming** — with `streamingEnabled`, the server function URL streams responses.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version of the regional server function
+  (default `nodejs24.x`), and `serverLambda.reservedConcurrency` caps how many requests it handles at once.
+
 ## API Reference
 
 
@@ -40445,6 +40508,21 @@ Use [static hosting](/resources/frontend/static-hosting) with `hostingContentTyp
 
 By default the Nuxt SSR Lambda is not in your VPC, so it cannot reach VPC-protected resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis). Set `joinDefaultVpc: true` in `serverLambda` to let it connect (use `connectTo` to also grant IAM permissions and open resource-side access). Note that joining a VPC can affect the function's direct internet access — see the [Lambda function](/resources/compute/lambda-function) page for the tradeoffs.
 
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_nuxt/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+
 ## API Reference
 
 
@@ -40709,7 +40787,7 @@ Yes. Set `useFirewall` to the name of a [web application firewall](/resources/se
 
 ### Does the Remix resource expose edge Lambda or response streaming options?
 
-The Remix resource is Lambda-based SSR behind CloudFront, and its config surface does not expose edge Lambda or response streaming configuration. If you need direct control over a custom server process — for example, to run a streaming server — use a [web-service](/resources/compute/web-service) with a container.
+The Remix resource is Lambda-based SSR behind CloudFront. Responses always stream, so there is no streaming setting, and there is no edge Lambda option. If you need direct control over a custom server process, use a [web-service](/resources/compute/web-service) with a container.
 
 ### How much does hosting Remix on Lambda and CloudFront cost?
 
@@ -40718,6 +40796,22 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 ### When should I use static hosting instead of the Remix resource?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, loaders, actions, or server-side data fetching. Static hosting has no Lambda cost and fewer moving parts. Use the Remix resource when runtime Remix behavior — loaders, actions, server rendering — is part of the product.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -40748,12 +40842,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 Source: `apps/docs/content/resources/frontend/solidstart.mdx`
 Route: `/resources/frontend/solidstart`
 
-A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the directory containing `app.config.ts`, and Stacktape handles the Vinxi build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
+A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the app's directory, and Stacktape handles the build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
 
 ## When to use
 
 - **Server-rendered apps** — dashboards, portals, and content sites that need dynamic pages instead of only static files
-- **SolidStart monorepos** — set `appDirectory` to the workspace containing `app.config.ts`, rather than the repository root
+- **SolidStart monorepos** — set `appDirectory` to the SolidStart workspace, rather than the repository root
 - **SSR without manual wiring** — SolidStart apps that need SSR can use the dedicated SolidStart resource instead of manually wiring a Lambda function, S3 bucket, and CloudFront CDN
 
 ## When NOT to use
@@ -40765,7 +40859,7 @@ A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda,
 
 ## Basic example
 
-The smallest useful SolidStart config points Stacktape at the directory containing `app.config.ts`. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
+The smallest useful SolidStart config points Stacktape at the SolidStart app's directory. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
 
 
 Example (TypeScript):
@@ -40784,13 +40878,13 @@ export default defineConfig(() => {
 ```
 
 
-`appDirectory` defaults to `"."` and must point to the directory containing `app.config.ts`. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
+`appDirectory` defaults to `"."` and must point to the SolidStart app's directory. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
 
 ## Build and dev
 
-Stacktape runs `vinxi build` from `appDirectory` by default. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when a standard Vinxi build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `vite build` from `appDirectory` by default. SolidStart 1 apps, which have an `app.config.ts` and build with Vinxi, get `vinxi build` instead. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when the standard build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
 
-`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vinxi dev`.
+`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vite dev` (`vinxi dev` for SolidStart 1).
 
 
 Example (TypeScript):
@@ -41004,7 +41098,7 @@ Prefer `connectTo` for Stacktape-managed resources because it handles both permi
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing `app.config.ts`. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vinxi build` is not the command you want Stacktape to run.
+Set `appDirectory` to the SolidStart app's directory. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vite build` is not the command you want Stacktape to run.
 
 ### Can I use a custom domain with SolidStart?
 
@@ -41025,6 +41119,21 @@ Use [static hosting](/resources/frontend/static-hosting) when the site builds to
 ### When should I use a web service instead of the SolidStart resource?
 
 Use a [web-service](/resources/compute/web-service) when you need a persistent HTTP server, long-running WebSocket connections, or a framework not modeled by the frontend resources. Web services run in containers and offer more control over the server process. The SolidStart resource is purpose-built for the standard SolidStart build output and manages SSR, static assets, and CloudFront CDN without requiring a container.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -41376,7 +41485,7 @@ A Stacktape SvelteKitWeb resource is not the best fit when the app does not need
 
 ## Basic example
 
-A minimal Stacktape SvelteKitWeb config points Stacktape at the directory containing `svelte.config.js`. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
+A minimal Stacktape SvelteKitWeb config points Stacktape at the SvelteKit app's directory, the one with its `package.json` and Vite config. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
 
 
 Example (TypeScript):
@@ -41399,7 +41508,19 @@ The `frontend` resource builds the SvelteKit app from `./apps/web`, uses S3 for 
 
 Stacktape's Lambda packaging requires `@sveltejs/adapter-node`. The `@sveltejs/adapter-auto` used by the standard
 scaffold does not emit the `build/handler.js` server output Stacktape deploys. Install the Node adapter and select it in
-the SvelteKit app:
+the SvelteKit app. SvelteKit 3 takes its options in the Vite config:
+
+```js title="vite.config.js"
+import adapter from "@sveltejs/adapter-node";
+import { sveltekit } from "@sveltejs/kit/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [sveltekit({ adapter: adapter() })],
+});
+```
+
+SvelteKit 2 reads them from `svelte.config.js`:
 
 ```js title="svelte.config.js"
 import adapter from "@sveltejs/adapter-node";
@@ -41416,7 +41537,7 @@ server output is missing.
 
 ## Project directory
 
-The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain `svelte.config.js`; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
+The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain the app's `package.json` and Vite config; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
 
 Keep `appDirectory` boring. Most teams should set it once and leave it alone. If your repository has multiple frontend apps, define one frontend resource per app so each Stacktape resource has a clear build directory, custom domain set, and runtime configuration.
 
@@ -41562,7 +41683,7 @@ Use SvelteKitWeb when you want Stacktape to deploy the SvelteKit SSR app through
 
 ### How do I configure SvelteKitWeb in a monorepo?
 
-Set `appDirectory` to the directory containing the SvelteKit app's `svelte.config.js`, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
+Set `appDirectory` to the SvelteKit app's directory, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
 
 ## Referenceable parameters
 
@@ -41574,6 +41695,22 @@ These values can be referenced with `$ResourceParam("<<resource-name>>", "<<para
 | --- | --- | --- |
 | `url` | Website URL | `$ResourceParam("<<resource-name>>", "url")` |
 
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_app/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -41608,12 +41745,12 @@ A Stacktape TanStack Start resource deploys a TanStack Start SSR app on AWS Lamb
 
 ## When to use
 
-The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the directory containing `app.config.ts`, and Stacktape wires the SSR function, static asset bucket, and CDN.
+The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the app's directory, and Stacktape wires the SSR function, static asset bucket, and CDN.
 
 Common use cases:
 
-- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR via Vinxi and Nitro
-- **TanStack Start in a monorepo** — set `appDirectory` to the workspace containing `app.config.ts` rather than the repository root
+- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR through Nitro
+- **TanStack Start in a monorepo** — set `appDirectory` to the TanStack Start workspace rather than the repository root
 - **SSR apps that need CDN, custom domains, or WAF protection** — configure all three on a single resource
 
 ## When NOT to use
@@ -41625,7 +41762,7 @@ Common use cases:
 
 ## Basic example
 
-The smallest useful TanStack Start config points Stacktape at the app directory containing `app.config.ts`. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
+The smallest useful TanStack Start config points Stacktape at the TanStack Start app's directory. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
 
 
 Example (TypeScript):
@@ -41644,11 +41781,11 @@ export default defineConfig(() => {
 ```
 
 
-Stacktape runs `vinxi build` by default, deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
+Stacktape runs `vite build` by default (`vinxi build` for older apps that still have an `app.config.ts`), deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
 
 ## Build and dev
 
-The `buildCommand` property overrides the default `vinxi build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when a normal Vinxi build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
+The `buildCommand` property overrides the default `vite build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when the normal build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
 
 
 Example (TypeScript):
@@ -41666,7 +41803,7 @@ export default defineConfig(() => {
 ```
 
 
-The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vinxi dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
+The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vite dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
 
 ## Server Lambda
 
@@ -41839,7 +41976,7 @@ A Stacktape TanStack Start resource uses CloudFront CDN to serve the app. Its do
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing your `app.config.ts` file. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vinxi build` from this directory unless you override `buildCommand`.
+Set `appDirectory` to the TanStack Start app's directory. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vite build` from this directory unless you override `buildCommand`.
 
 ### How do I connect a database to a TanStack Start app?
 
@@ -41853,9 +41990,40 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 The SSR function runs on AWS Lambda, so the first request after a period of inactivity incurs a cold start. Cold start duration depends on bundle size and memory allocation. Increasing `serverLambda.memory` reduces initialization time because AWS Lambda allocates CPU proportionally. CloudFront caching also reduces cold start frequency by serving cached SSR responses from the edge instead of invoking the Lambda. See [Lambda functions](/resources/compute/lambda-function) for more on cold start behavior.
 
+### How do I prerender pages?
+
+Prerender with Nitro's `prerender` option. TanStack Start's own `prerender` option fails with the AWS Lambda build
+preset that Stacktape sets (`Failed to fetch /`).
+
+```ts title="vite.config.ts"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [tanstackStart(), nitro({ prerender: { routes: ["/", "/about"] } }), viteReact()],
+});
+```
+
 ### When should I use static hosting instead of TanStack Start?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -52636,7 +52804,7 @@ The Stacktape CLI is open source and free, and it works without a Stacktape acco
 
 ## What this part of the Console does
 
-The billing and subscription area covers two Console pages. The **Subscription Plans** page is where you choose or change your plan. The **Billing** page shows billing details, an invoices list, and a Paddle checkout container. Users with the VIEWER role are redirected away from both pages. On the Subscription Plans page, the **Upgrade now** and **Downgrade to FREE** buttons appear only when the current user has the `org:manage-billing` permission. Payment management controls on the Billing page appear only when you have the `org:manage-billing` permission.
+The billing and subscription area covers two Console pages. The **Subscription Plans** page is where you choose or change your plan. The **Billing** page shows billing details, an invoices list, and a Paddle checkout container. Users with the VIEWER role are redirected away from both pages. On the Subscription Plans page, the **Upgrade now** and **Downgrade to Free** buttons appear only when the current user has the `org:manage-billing` permission. Payment management controls on the Billing page appear only when you have the `org:manage-billing` permission.
 
 ## Subscription plans
 
@@ -52703,7 +52871,7 @@ The Enterprise plan runs a single-tenant Console in your own AWS account and reg
 
 A Free organization can deploy while its managed AWS spend for the current calendar month (UTC) is $200 or less.
 
-- **What counts.** The same managed AWS costs the Flexible fee is based on: the costs of the resources in Stacktape-managed
+- **What counts.** The same managed AWS spend the Flexible fee is based on: the costs of the resources in Stacktape-managed
   stacks, summed over all AWS accounts connected to the organization, from the AWS billing data Stacktape reads. Other
   resources in your AWS accounts do not count. The Costs page shows the same numbers.
 - **Grace, once per organization.** The first time the organization is over the limit, Stacktape emails its Owners and
@@ -52756,7 +52924,9 @@ Payment management controls appear only when you have the `org:manage-billing` p
 
 ### Downgrading to the Free plan
 
-Open the Subscription Plans page. Under the Free plan card, click **Downgrade to FREE**. The button calls the Console's cancellation flow and refreshes your organization data on success. The Free plan card lists unlimited team members and up to $200 a month of managed AWS spend. If this month's managed spend is already above $200, the [Free plan cost limit](#free-plan-cost-limit) applies right after the downgrade.
+Open the Subscription Plans page. Under the Free plan card, click **Downgrade to Free**. Your organization stays on Flexible until the end of the month (UTC), then moves to Free. Until then, the page shows the date and an **Undo downgrade** button.
+
+After a downgrade, your last month on Flexible is still charged on the 7th of the next month. If you downgrade on 15 December, your organization moves to Free on 1 January, and Stacktape charges December's fee on 7 January. From 1 January, the [Free plan cost limit](#free-plan-cost-limit) applies.
 
 ### Viewing current plan status
 
@@ -52767,7 +52937,7 @@ The Subscription Plans page shows which plan is currently active. The Free and F
 Billing access is gated in two ways:
 
 - **VIEWER redirect** — Users with the VIEWER role are redirected away from both the Billing and Subscription Plans pages.
-- **`org:manage-billing`** — The **Upgrade now** and **Downgrade to FREE** buttons on the Subscription Plans page appear only when the current user has this permission. Payment management controls on the Billing page appear only when you have this permission. Users without this permission can still view billing and subscription pages (except Viewers).
+- **`org:manage-billing`** — The **Upgrade now** and **Downgrade to Free** buttons on the Subscription Plans page appear only when the current user has this permission. Payment management controls on the Billing page appear only when you have this permission. Users without this permission can still view billing and subscription pages (except Viewers).
 
 For details on permissions and how to change a user's role, see [team and access control](/stacktape-console/team-and-access-control).
 
@@ -52803,9 +52973,9 @@ On the Subscription Plans page, the Free plan displays a "Currently active" indi
 
 The CLI is open source and free. The Console charges based on the AWS costs of the stacks it manages — not per seat, per deployment, or per request. The Free plan covers up to $200 a month of managed AWS spend with no fee. The Flexible plan charges one rate on the whole month's managed AWS spend: 29% up to $1,000, falling to 19% above $25,000. For example, $1,000 of AWS costs $290. Enterprise pricing is custom.
 
-### What counts as "managed AWS costs"?
+### What counts as "managed AWS spend"?
 
-Managed AWS costs are costs for AWS infrastructure that Stacktape manages through your stacks. Stacktape does not charge for other AWS resources in your account that exist outside Stacktape-managed stacks.
+Managed AWS spend is what AWS charges for AWS infrastructure that Stacktape manages through your stacks. Stacktape does not charge for other AWS resources in your account that exist outside Stacktape-managed stacks.
 
 ### Who can manage billing in my organization?
 
@@ -52817,7 +52987,7 @@ The first time, deploys keep working for 7 days, and Owners and Admins are told 
 
 ### Can I downgrade from Flexible to Free?
 
-Yes. Open the Subscription Plans page and click **Downgrade to FREE** under the Free plan card. This calls the Console's cancellation flow and refreshes your organization data on success. You need the `org:manage-billing` permission to see the button.
+Yes. Open the Subscription Plans page and click **Downgrade to Free** under the Free plan card. Your organization moves to Free at the end of the month (UTC), and Stacktape charges that month's fee on the 7th of the next one. See [Downgrading to the Free plan](#downgrading-to-the-free-plan). You need the `org:manage-billing` permission.
 
 ### How do I get Enterprise pricing?
 
@@ -52993,37 +53163,40 @@ The Console complements the [Stacktape CLI](/cli/deploy), which is open source a
 
 ## Console navigation
 
-The sidebar starts with Overview and Incidents, followed by five groups. Some items appear only when your role has the required permission; see [Permission-gated navigation](#permission-gated-navigation). Incidents, Error tracking, Posture, Vulnerabilities and Alarms show a count badge when there is something to look at.
+The sidebar starts with Projects, Incidents and Activity, followed by six groups. Some items appear only when your role has the required permission; see [Permission-gated navigation](#permission-gated-navigation). Incidents, Error tracking, Security and Alarms show a count badge when there is something to look at.
 
 | Group | Pages | What it covers |
 |---|---|---|
-| **Top** | Overview, Incidents | Default dashboard and the [incident](/observability/incidents) queue |
-| **Organization** | Projects, Runners, Activity, Members, Audit log, Single sign-on, Costs | Projects and stages, the EC2 runners that run Git deploys and GitHub Actions jobs, CLI operation history, [members and roles](/stacktape-console/team-and-access-control), the [audit log](/stacktape-console/audit-log), [single sign-on and SCIM](/stacktape-console/single-sign-on), [cost tracking](/managing-costs/dashboards) |
-| **Observability** | Logs, Metrics, Traces, Uptime, Synthetics, Error tracking | [Logs](/observability/logs), [metrics](/observability/metrics), [traces](/observability/tracing), [uptime checks](/observability/uptime-checks), [synthetic tests](/observability/synthetic-tests), [runtime errors](/observability/error-tracking) |
-| **Security** | Overview, Posture, Vulnerabilities, Exposure, Guardrails | Security score per stack, configuration findings, vulnerable packages, what the internet can reach, [guardrails](/guardrails/overview) |
-| **Alerting** | Channels, Sent alerts, Alarms, Budgets | [Alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), [sent alerts](/observability/alert-history), [alarm state](/observability/alarms), [budgets](/managing-costs/budgets) and the alerts they sent |
-| **Configuration** | Secrets, SSM parameters, AWS accounts, Domains | [Secrets](/configuration/secrets), SSM parameters, [AWS account connections](/stacktape-console/connecting-your-aws-account), [custom domains](/resources/networking/custom-domains) |
+| **Top** | Projects, Incidents, Activity | Projects and stages, the [incident](/observability/incidents) queue and CLI operation history |
+| **Observability** | Logs, Metrics, Traces, Workflows, Error tracking, Uptime, Synthetics | [Logs](/observability/logs), [metrics](/observability/metrics), [traces](/observability/tracing), workflow runs, [runtime errors](/observability/error-tracking), [uptime checks](/observability/uptime-checks) and [synthetic tests](/observability/synthetic-tests) |
+| **Costs** | AWS spend, Savings, Budgets, Billing | [Cost tracking](/managing-costs/dashboards), savings, [budgets](/managing-costs/budgets) and Stacktape billing |
+| **Alerting** | Alarms, Channels, Sent alerts | [Alarm state](/observability/alarms), [alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), and [sent alerts](/observability/alert-history) |
+| **Security** | Overview, Exposure, Guardrails, Settings | Security score per stack, configuration findings, vulnerable packages, what the internet can reach and [guardrails](/guardrails/overview) |
+| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains), [secrets](/configuration/secrets) and SSM parameters |
+| **Organization** | Members, API keys, Audit log | [Members and roles](/stacktape-console/team-and-access-control), API keys and the [audit log](/stacktape-console/audit-log) |
 
-The profile menu in the header opens Account (your account settings), API keys, Subscription plans, Billing, Third-party providers and Git connections.
+The organization menu opens **Organization settings**. Owners can also open its [Single sign-on](/stacktape-console/single-sign-on) section from Members or Find. It does not have a separate sidebar item.
 
-## The Overview route
+The account menu in the header opens your account settings and lets you sign out. Subscription plans are reached from Billing.
 
-The Overview page (`/overview`) is the Console's default route for the selected organization. Use the sidebar to open the detailed pages, such as Projects, Incidents, Costs or Error tracking.
+## The Projects page
+
+Projects is the organization's home page. Links to `/overview` still open the same page. Use the sidebar to open other pages, such as Incidents, Costs or Error tracking.
 
 ## Getting started
 
 This walkthrough covers the path from first login to viewing a deployed stage.
 
-1. **Sign in.** The Console opens on the Overview page (`/overview`).
+1. **Sign in.** The Console opens on Projects.
 2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the profile menu and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
-4. **View your stage.** Open **Projects** in the Organization group and select your project to see its stages and deployment activity.
+3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the Configuration group and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
+4. **View your stage.** Open **Projects** at the top of the sidebar and select your project to see its stages and deployment activity.
 
 ## Common tasks
 
 ### Viewing deployment activity
 
-Open **Activity** in the Organization group. The page lists Stacktape CLI operations across your organization, so you can see who ran deploys, deletes, scripts, bucket syncs and other recorded commands.
+Open **Activity** at the top of the sidebar. The page lists Stacktape CLI operations across your organization, so you can see who ran deploys, deletes, scripts, bucket syncs and other recorded commands.
 
 For each recorded operation, the CLI sends the command, the project, stage, region and AWS account, the Git branch, commit and repository URL, the Stacktape version, timing and the result. It also sends the flags that name the target and change how the command runs, such as `--stage`, `--region`, `--config`, `--full`, `--auto-rollback`, `--no-cache`, `--target-version`, `--script-name`, `--resource-name` and `--bucket-id`. Flags whose value is free-form input are never sent: `--docker-args`, script `--env` values, commands, SDK inputs, secret values and API keys stay on your machine or CI runner.
 
@@ -53033,7 +53206,7 @@ Open **Secrets** in the Configuration group to manage sensitive values stored in
 
 ### Managing SSM parameters
 
-Open **SSM parameters** in the Configuration group to manage values stored in AWS Systems Manager Parameter Store. Use parameters for non-sensitive configuration your workloads need at runtime, such as feature flags or endpoint URLs. Click **New parameter** to add one. The page requires the `ssm-params:view` permission.
+Open **Parameters** in the Configuration group to manage values stored in AWS Systems Manager Parameter Store. Use parameters for non-sensitive configuration your workloads need at runtime, such as feature flags or endpoint URLs. Click **New parameter** to add one. The page requires the `ssm-params:view` permission.
 
 ### Setting up alarms
 
@@ -53051,7 +53224,7 @@ Open **Members** in the Organization group and click **Invite member**. Each mem
 
 ### Setting budgets
 
-Open **Budgets** in the Alerting group and click **New budget**. Each budget monitors one connected AWS account for the calendar month. Stacktape creates the AWS budget when you save it and removes it when you delete the budget. The **Alerts sent** section on the same page lists the budget alerts that were sent. See [Budgets](/managing-costs/budgets).
+Open **Budgets** in the Costs group and click **New budget**. Each budget monitors one connected AWS account for the calendar month. Stacktape creates the AWS budget when you save it and removes it when you delete the budget. The **Alerts sent** section on the same page lists the budget alerts that were sent. See [Budgets](/managing-costs/budgets).
 
 ### Configuring alert channels and notification rules
 
@@ -53066,17 +53239,17 @@ The Console uses role-based access control. Sidebar items are hidden when your r
 | Incidents | `incidents:view` |
 | Members | `members:view` |
 | Audit log | `audit-log:view` (Owners and Admins) |
-| Single sign-on | `sso:manage` (Owners only) |
+| Single sign-on section (Organization settings) | `sso:manage` (Owners only) |
 | Costs | `org:view-billing` |
 | Error tracking | `issues:view` |
-| Security group (Overview, Posture, Vulnerabilities, Exposure, Guardrails) | `security:view` |
+| Security group (Overview, Exposure, Guardrails, Settings) | `security:view` |
 | Alarms | `org:manage-alarms` |
 | Budgets | `org:manage-budgets` |
 | Secrets | `secrets:view` |
-| SSM parameters | `ssm-params:view` |
+| Parameters | `ssm-params:view` |
 | Domains | `domains:manage` |
 
-Overview, Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
+Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
 
 
 > **Warning:** If a sidebar item is missing, your role may not include the required permission. Ask your organization's owner or admin to adjust your access. See [Team and access control](/stacktape-console/team-and-access-control) for role details.
@@ -53571,14 +53744,15 @@ Single sign-on lets your team sign in to Stacktape through your company's identi
 Google Workspace, or any SAML 2.0 or OIDC provider. With SCIM, your directory also adds and removes members, so
 disabling someone in the directory removes them from your Stacktape organization.
 
-An organization Owner sets it up on the **Single sign-on** page in the Organization group of the sidebar. The page has
-five steps, in this order: email domains, identity provider, test sign-in, access, and SCIM.
+An organization Owner sets it up under **Single sign-on** on the **Organization settings** page, which opens from the
+organization menu at the top. Owners can also open the section directly from Members or Find. The section has five steps, in this order: email domains, identity provider, test
+sign-in, access, and SCIM.
 
 ## Before you start
 
-- **Plan.** Single sign-on and SCIM are part of the Flexible and Enterprise plans. On the Free plan the page shows an
+- **Plan.** Single sign-on and SCIM are part of the Flexible and Enterprise plans. On the Free plan the section shows an
   upgrade prompt. See [Billing and subscription](/stacktape-console/billing-and-subscription).
-- **Role.** Only Owners can see and change the page. Admins do not see it.
+- **Role.** Only Owners can see and change the section. Admins do not see it.
 - **Access you need.** You must be able to add a DNS record for your company's email domain, and to create an
   application in your identity provider.
 
@@ -53685,7 +53859,7 @@ domain.
 
 1. Under **3. Test sign-in**, click **Test sign-in**.
 2. Sign in at your identity provider as any person from a verified domain. Finish within 10 minutes.
-3. You return to the Single sign-on page, still signed in as yourself.
+3. You return to Organization settings, still signed in as yourself.
 
 **Last test** shows **Succeeded** or **Failed**. It shows what the provider sent (name, email, groups and attribute
 names) or the exact error. You cannot require single sign-on until a test has succeeded.
@@ -53858,7 +54032,8 @@ pages that read AWS say that their access does not include the account. Owners a
 
 1. Open **Members** and click **Invite members**.
 2. Enter one or more email addresses, separated by commas or new lines (up to 20 at once).
-3. Choose a role. For a Developer or Viewer, choose their projects and AWS accounts.
+3. Choose a role. A Developer or Viewer gets all projects, including ones created later, unless you choose **Only
+   some**. Choose their AWS accounts too.
 4. Click **Send invitations**.
 
 Someone who already has a Stacktape account becomes a member at once. Anyone else gets an email and appears under
@@ -53869,8 +54044,8 @@ An invitation works for 14 days after its email last went out. **Resend invitati
 14 days again; an expired invitation can be resent the same way. **Copy invite link** copies the sign-up link to
 share another way; it only works for the invited address. **Cancel invitation** stops the link from working.
 
-Personal organizations have exactly one member. To work with others, create a team organization; team organizations
-have no member limit.
+A personal organization has only you in it. When you invite someone, Stacktape asks for your team's name and turns it
+into a team organization, which has no member limit. Its projects, AWS accounts, API keys and billing stay.
 
 With [single sign-on](/stacktape-console/single-sign-on), people from your company's email domains can also join
 without an invitation, by signing in through your identity provider or being added by your directory.
@@ -53887,8 +54062,8 @@ once. Organization keys cannot create organizations or connect AI subscriptions,
 
 ## Requiring two-factor sign-in
 
-Owners and Admins can require two-factor sign-in with **Require** in the Two-factor sign-in row. Members must then sign
-in with a passkey, Google, GitHub, single sign-on, or a password with an authenticator app; a password alone is not
+Owners and Admins can require two-factor sign-in with **Require for everyone** on the **Organization settings** page,
+which opens from the organization menu at the top. Members must then sign in with a passkey, Google, GitHub, single sign-on, or a password with an authenticator app; a password alone is not
 enough. The confirmation lists the members who sign in with a password only. After that, those members see only a
 screen that sends them to [Account Settings](/stacktape-console/account-settings) to add an authenticator app or a
 passkey; the rest of the organization opens again as soon as they sign in that way. API keys, including the CLI and CI,
@@ -53934,7 +54109,7 @@ the accounts their projects had deployed to; an account their projects never use
 
 ### Invite members is disabled
 
-Either your role cannot invite (only Owners and Admins can), or this is a personal organization.
+Your role cannot invite. Only Owners and Admins can.
 
 ### An invitation shows Expired
 
@@ -64979,94 +65154,6 @@ export default defineConfig(() => {
 
 ---
 
-# AstroWebDevConfig API Reference
-
-Source: `packages/config/src/astro-web.ts`
-Route: `/config-reference/astro-web`
-
-Resource type: `astro-web`
-
-## TypeScript definition
-
-```typescript
-type AstroWebDevConfig = {
-  /** Override the default `astro dev` command (e.g., `npm run dev`). */
-  command?: string;
-  /** Working directory for the dev command, relative to project root. */
-  workingDirectory?: string;
-};
-```
-
-## Property: `command`
-
-- Required: no
-- Type: `string`
-
-Override the default `astro dev` command (e.g., `npm run dev`).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      dev:
-        command: npm run dev
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    dev: {
-      command: 'npm run dev'
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `workingDirectory`
-
-- Required: no
-- Type: `string`
-
-Working directory for the dev command, relative to project root.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      dev:
-        command: astro dev
-        workingDirectory: packages/storefront
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    dev: {
-      command: 'astro dev',
-      workingDirectory: 'packages/storefront'
-    }
-  });
-  return { resources: { web } };
-});
-```
-
----
-
 # AstroWebProps API Reference
 
 Source: `packages/config/src/astro-web.ts`
@@ -65077,7 +65164,7 @@ Resource type: `astro-web`
 ## TypeScript definition
 
 ```typescript
-import type { AstroWebDevConfig, AstroWebServerLambdaConfig, DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';
+import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type AstroWebProps = {
   /** Directory containing your `astro.config.mjs`. For monorepos, point to the Astro workspace. */
@@ -65091,7 +65178,7 @@ type AstroWebProps = {
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
   /** Dev server config for `stacktape dev`. Defaults to `astro dev`. */
-  dev?: AstroWebDevConfig;
+  dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
   /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */
@@ -65101,7 +65188,7 @@ type AstroWebProps = {
   /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */
   releaseCommand?: AstroWebReleaseCommand;
   /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */
-  serverLambda?: AstroWebServerLambdaConfig;
+  serverLambda?: SsrWebServerLambdaConfig;
   /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */
   useFirewall?: string;
 };
@@ -65363,7 +65450,7 @@ export default defineConfig(() => {
 ## Property: `dev`
 
 - Required: no
-- Type: `AstroWebDevConfig`
+- Type: `SsrWebDevConfig`
 
 Dev server config for `stacktape dev`. Defaults to `astro dev`.
 
@@ -65576,7 +65663,7 @@ Choices:
 ## Property: `serverLambda`
 
 - Required: no
-- Type: `AstroWebServerLambdaConfig`
+- Type: `SsrWebServerLambdaConfig`
 
 Customize the SSR Lambda function (memory, timeout, VPC, logging).
 
@@ -65640,186 +65727,6 @@ export default defineConfig(() => {
     useFirewall: 'storefrontFirewall'
   });
   return { resources: { storefrontFirewall, web } };
-});
-```
-
----
-
-# AstroWebServerLambdaConfig API Reference
-
-Source: `packages/config/src/astro-web.ts`
-Route: `/config-reference/astro-web`
-
-Resource type: `astro-web`
-
-## TypeScript definition
-
-```typescript
-import type { LambdaFunctionLogging } from 'stacktape';
-
-type AstroWebServerLambdaConfig = {
-  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */
-  joinDefaultVpc?: boolean;
-  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */
-  logging?: LambdaFunctionLogging;
-  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
-  memory?: number;
-  /** Max execution time in seconds. Max: 30. */
-  timeout?: number;
-};
-```
-
-## Property: `joinDefaultVpc`
-
-- Required: no
-- Type: `boolean`
-
-Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('redis', 'password')
-      engine:
-        type: valkey-serverless
-  web:
-    type: astro-web
-    properties:
-      connectTo:
-        - cache
-      serverLambda:
-        joinDefaultVpc: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
-  });
-  const web = new AstroWeb({
-    connectTo: ['cache'],
-    serverLambda: {
-      joinDefaultVpc: true
-    }
-  });
-  return { resources: { cache, web } };
-});
-```
-
-## Property: `logging`
-
-- Required: no
-- Type: `LambdaFunctionLogging`
-
-Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        logging:
-          retentionDays: 90
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      logging: {
-        retentionDays: 90
-      }
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `memory`
-
-- Required: no
-- Type: `number`
-- Default: `1024`
-
-Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        memory: 3008
-        timeout: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      memory: 3008,
-      timeout: 30
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `timeout`
-
-- Required: no
-- Type: `number`
-- Default: `30`
-
-Max execution time in seconds. Max: 30.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        memory: 1024
-        timeout: 25
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      memory: 1024,
-      timeout: 25
-    }
-  });
-  return { resources: { web } };
 });
 ```
 
@@ -109843,6 +109750,10 @@ type NextjsServerLambdaProperties = {
   logging?: LambdaFunctionLogging;
   /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
   memory?: number;
+  /** Maximum number of server function instances that can run at the same time. */
+  reservedConcurrency?: number;
+  /** Node.js version of the server function. */
+  runtime?: "nodejs22.x" | "nodejs24.x" | "nodejs26.x";
   /** Max execution time in seconds. Max: 30. */
   timeout?: number;
 };
@@ -109980,6 +109891,83 @@ export default defineConfig(() => {
     }
   });
   return { resources: { web } };
+});
+```
+
+## Property: `reservedConcurrency`
+
+- Required: no
+- Type: `number`
+
+Maximum number of server function instances that can run at the same time.
+
+Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit
+also reserves that many instances from the account's concurrency quota, so other functions can't use them.
+Leave it unset to scale up to the account limit.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        reservedConcurrency: 25
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      reservedConcurrency: 25
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `runtime`
+
+- Required: no
+- Type: `string: "nodejs22.x" | "nodejs24.x" | "nodejs26.x"`
+- Default: `nodejs24.x`
+
+Node.js version of the server function.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        runtime: nodejs26.x
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      runtime: 'nodejs26.x'
+    }
+  });
+
+  return { resources: { webApp } };
 });
 ```
 
@@ -121032,9 +121020,9 @@ Resource type: `solidstart-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SolidStartWebProps = {
-  /** Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace. */
+  /** Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace. */
   appDirectory?: string;
-  /** Override the default `vinxi build` command. */
+  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */
   buildCommand?: string;
   /** CDN cache controls for SSR routes and specific path patterns. */
   cdn?: SsrWebCdnConfig;
@@ -121042,7 +121030,7 @@ type SolidStartWebProps = {
   connectTo?: Array<string>;
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
-  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */
+  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */
   dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
@@ -121070,7 +121058,7 @@ type SolidStartWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace.
+Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace.
 
 ### Example 1 (yaml)
 
@@ -121104,7 +121092,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Override the default `vinxi build` command.
+Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -121325,7 +121313,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `SsrWebDevConfig`
 
-Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -123457,6 +123445,10 @@ type SsrWebCdnConfig = {
   disableInvalidationAfterDeploy?: boolean;
   /** Override caching for specific CDN path patterns. */
   pathCachingOverrides?: Array<SsrWebPathCachingOverride>;
+  /** ID of a CloudFront response headers policy to attach to every response. */
+  responseHeadersPolicyId?: string;
+  /** Add common security headers to every response. */
+  securityHeaders?: boolean;
 };
 ```
 
@@ -123607,6 +123599,88 @@ export default defineConfig(() => {
           cachingOptions: { cacheMethods: ['GET', 'HEAD', 'OPTIONS'], defaultTTL: 30 }
         }
       ]
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `responseHeadersPolicyId`
+
+- Required: no
+- Type: `string`
+
+ID of a CloudFront response headers policy to attach to every response.
+
+Use a policy you created, or an AWS managed policy such as `e61eb60c-9c35-4d20-a928-2b84e02af89c`
+(`CORS-and-SecurityHeadersPolicy`). Can't be combined with `securityHeaders`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        responseHeadersPolicyId: e61eb60c-9c35-4d20-a928-2b84e02af89c
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      responseHeadersPolicyId: 'e61eb60c-9c35-4d20-a928-2b84e02af89c'
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `securityHeaders`
+
+- Required: no
+- Type: `boolean`
+- Default: `false`
+
+Add common security headers to every response.
+
+Attaches the AWS managed `SecurityHeadersPolicy` to the CDN: `Strict-Transport-Security` (one year),
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`
+and `X-XSS-Protection: 1; mode=block`. Headers your app already sets are kept. `X-Frame-Options` stops other sites
+from embedding your pages in a frame. Use `responseHeadersPolicyId` instead for your own policy, for example one
+with a `Content-Security-Policy`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        securityHeaders: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      securityHeaders: true
     }
   });
 
@@ -123858,6 +123932,10 @@ type SsrWebServerLambdaConfig = {
   logging?: LambdaFunctionLogging;
   /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
   memory?: number;
+  /** Maximum number of server function instances that can run at the same time. */
+  reservedConcurrency?: number;
+  /** Node.js version of the server function. */
+  runtime?: "nodejs22.x" | "nodejs24.x" | "nodejs26.x";
   /** Max execution time in seconds. Max: 30. */
   timeout?: number;
 };
@@ -124007,6 +124085,83 @@ export default defineConfig(() => {
     serverLambda: {
       memory: 2048,
       timeout: 20
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `reservedConcurrency`
+
+- Required: no
+- Type: `number`
+
+Maximum number of server function instances that can run at the same time.
+
+Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit
+also reserves that many instances from the account's concurrency quota, so other functions can't use them.
+Leave it unset to scale up to the account limit.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        reservedConcurrency: 25
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      reservedConcurrency: 25
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `runtime`
+
+- Required: no
+- Type: `string: "nodejs22.x" | "nodejs24.x" | "nodejs26.x"`
+- Default: `nodejs24.x`
+
+Node.js version of the server function.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        runtime: nodejs26.x
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      runtime: 'nodejs26.x'
     }
   });
 
@@ -125471,7 +125626,7 @@ Resource type: `sveltekit-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SvelteKitWebProps = {
-  /** Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace. */
+  /** Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace. */
   appDirectory?: string;
   /** Override the default `vite build` command. */
   buildCommand?: string;
@@ -125509,7 +125664,7 @@ type SvelteKitWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace.
+Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace.
 
 ### Example 1 (yaml)
 
@@ -126679,9 +126834,9 @@ Resource type: `tanstack-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type TanStackWebProps = {
-  /** Directory containing your `app.config.ts`. For monorepos, point to the TanStack Start workspace. */
+  /** Directory of your TanStack Start app, the one with its `package.json` and Vite config. For monorepos, point to the TanStack Start workspace. */
   appDirectory?: string;
-  /** Override the default `vinxi build` command. */
+  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */
   buildCommand?: string;
   /** CDN cache controls for SSR routes and specific path patterns. */
   cdn?: SsrWebCdnConfig;
@@ -126689,7 +126844,7 @@ type TanStackWebProps = {
   connectTo?: Array<string>;
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
-  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */
+  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */
   dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
@@ -126717,7 +126872,7 @@ type TanStackWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `app.config.ts`. For monorepos, point to the TanStack Start workspace.
+Directory of your TanStack Start app, the one with its `package.json` and Vite config. For monorepos, point to the TanStack Start workspace.
 
 ### Example 1 (yaml)
 
@@ -126753,7 +126908,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Override the default `vinxi build` command.
+Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -126971,7 +127126,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `SsrWebDevConfig`
 
-Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 

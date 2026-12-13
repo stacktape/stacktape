@@ -1,0 +1,86 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import '../scale.css';
+import '../section.css';
+import Errors from './Errors.astro';
+import Requests from './Requests.astro';
+import Starters from './Starters.astro';
+import Thread from './Thread.astro';
+import { HEADLINE, OPENER } from './help';
+
+/*
+ * The home page's support section, in the language of the label hero and at the sections' shared scale
+ * (`../scale.css`). Every word and number is in `help.ts`.
+ *
+ * The head, then the section's four points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a question and its answer in Slack, a roadmap as a queue, an
+ * error in a terminal, and a gallery of projects to start from.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: the minutes to the
+ * answer, the request that shipped, the hint, the project picked.
+ */
+---
+
+<section class="hlp home-section" id="help" aria-labelledby="hlp-title">
+  <div class="hlp__frame">
+    <header class="hlp__head">
+      <h2 id="hlp-title" class="hlp__title">
+        {HEADLINE.plain}
+        <Label tone="teal" tilt={-1.4} class="hlp__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="hlp__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.plain} ${HEADLINE.taped}`}>
+    <Thread />
+    <Requests />
+    <Errors />
+    <Starters />
+  </Rail>
+</section>
+
+<style is:global>
+  .hlp {
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+</style>
+
+<style>
+  .hlp__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
+  .hlp__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .hlp :global(.hlp__claim) {
+    margin-inline: 0.1em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .hlp__opener {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .hlp__opener span {
+    color: var(--brand-text);
+  }
+
+  .hlp__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

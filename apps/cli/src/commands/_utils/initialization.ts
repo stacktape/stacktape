@@ -1,4 +1,4 @@
-import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
+import { consoleStageTypeOf, deployedStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
 import { PREVIEW_ENV, readPreviewContext } from '@domain-services/config-manager/utils/preview-defaults';
 import {
   recordStackOperationStart as reportStackOperationStart,
@@ -143,6 +143,12 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     // and the stage name.
     consoleStageType: () =>
       consoleStageTypeOf({
+        projects: globalStateManager.projects,
+        projectName: stackContext.projectName,
+        stage: stackContext.stage
+      }),
+    deployedStageType: () =>
+      deployedStageTypeOf({
         projects: globalStateManager.projects,
         projectName: stackContext.projectName,
         stage: stackContext.stage

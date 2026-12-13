@@ -1,0 +1,187 @@
+---
+import Card from '../rail/Card.astro';
+import { SLEEP } from './section2';
+
+/*
+ * One week of the staging stage as a small calendar: seven rows, Monday to Sunday, each a track for the 24 hours of
+ * that day. The hours the stage is awake are filled in teal; the rest of the track is the stage asleep. Monday names
+ * both, so the calendar needs no legend, and Saturday's short block says what woke the stage.
+ *
+ * Four hours are named under the tracks: the start and end of the day, and the two the working day runs between.
+ * While the card plays, the week passes: each day's awake hours fill in from left to right.
+ */
+const HOURS = 24;
+---
+
+<Card point="p2" title={SLEEP.title} line={SLEEP.line} motion={1900}>
+  <div class="sl rail-sheet" role="img" aria-label={`One week of the ${SLEEP.stage} stage. ${SLEEP.summary}`}>
+    <p class="rail-sheet__bar">
+      <span><b>{SLEEP.stage}</b><span class="sl__range"> · {SLEEP.range}</span></span>
+      <span>{`${SLEEP.asleep} ${SLEEP.share}`}</span>
+    </p>
+    <ol class="sl__week" style={`--sl-hours: ${HOURS}`}>
+      {
+        SLEEP.days.map((day, index) => (
+          <li class="sl__day" style={`--sl-at: ${index}`}>
+            <span class="sl__name">{day.name}</span>
+            <span class="sl__track">
+              {index === 0 ? <span class="sl__asleep">{SLEEP.asleep}</span> : null}
+              {day.awake ? (
+                <span
+                  class:list={['sl__awake', day.visit && 'sl__awake--visit']}
+                  style={`--sl-from: ${day.awake.from}; --sl-to: ${day.awake.to}`}
+                >
+                  {index === 0 || day.visit ? <span>{day.visit ? SLEEP.visit : SLEEP.awake}</span> : null}
+                </span>
+              ) : null}
+            </span>
+          </li>
+        ))
+      }
+      <li class="sl__scale">
+        {
+          SLEEP.marks.map(({ hour, label }) => (
+            <span
+              class:list={[hour === 0 && 'sl__mark--first', hour === HOURS && 'sl__mark--last']}
+              style={`--sl-at: ${hour}`}
+            >
+              {label}
+            </span>
+          ))
+        }
+      </li>
+    </ol>
+  </div>
+</Card>
+
+<style>
+  .sl .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .sl .rail-sheet__bar span:last-child {
+    color: var(--s2-soft);
+  }
+
+  /* A phone: the stage and how long it slept; the week's dates go. */
+  @container rail-stage (max-width: 22.5rem) {
+    .sl__range {
+      display: none;
+    }
+  }
+
+  /* Seven rows: the day's name, then its 24 hours from left to right. */
+  .sl__week {
+    --sl-name: 2.25rem;
+    display: grid;
+    row-gap: 0.3125rem;
+    padding: 0.8125rem 0.875rem 0.6875rem;
+  }
+
+  .sl__day {
+    display: grid;
+    grid-template-columns: var(--sl-name) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .sl__name {
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+    line-height: 1;
+  }
+
+  /* A day asleep: an empty track. */
+  .sl__track {
+    position: relative;
+    block-size: 1.125rem;
+    background: rgb(255 255 255 / 4.5%);
+  }
+
+  /* The hours awake, filled in from the first to the last. */
+  .sl__awake {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--sl-from) / var(--sl-hours) * 100%);
+    inline-size: calc((var(--sl-to) - var(--sl-from)) / var(--sl-hours) * 100%);
+    background: var(--s2-on);
+    transform-origin: 0 50%;
+  }
+
+  /* Monday names its two states, each on its own part of the track. */
+  .sl__awake span,
+  .sl__asleep {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0.4375rem;
+    display: flex;
+    align-items: center;
+    font-size: 0.6875rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .sl__awake span {
+    color: var(--brand-on-teal);
+    font-weight: 600;
+  }
+
+  .sl__asleep {
+    color: var(--s2-quiet);
+  }
+
+  /* A short block has no room for its words, which stand after it on the track. */
+  .sl__awake--visit span {
+    inset-inline-start: calc(100% + 0.4375rem);
+    color: var(--s2-soft);
+    font-weight: 400;
+  }
+
+  /* The four named hours, each under its place on the tracks. */
+  .sl__scale {
+    position: relative;
+    block-size: 0.75rem;
+    margin-block-start: 0.125rem;
+    margin-inline-start: var(--sl-name);
+    color: var(--s2-quiet);
+    font-size: 0.6875rem;
+    line-height: 0.75rem;
+  }
+
+  .sl__scale span {
+    position: absolute;
+    inset-inline-start: calc(var(--sl-at) / var(--sl-hours) * 100%);
+    translate: -50% 0;
+  }
+
+  .sl__scale .sl__mark--first {
+    translate: 0 0;
+  }
+
+  .sl__scale .sl__mark--last {
+    translate: -100% 0;
+  }
+
+  /* The week passes: each day's awake hours fill in from left to right, a day after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .sl__awake {
+      animation: sl-fill 0.55s calc(var(--sl-at) * 0.16s + 0.15s) cubic-bezier(0.3, 0.6, 0.3, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .sl__awake span {
+      animation: sl-say 0.3s calc(var(--sl-at) * 0.16s + 0.6s) both;
+    }
+  }
+
+  @keyframes sl-fill {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes sl-say {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

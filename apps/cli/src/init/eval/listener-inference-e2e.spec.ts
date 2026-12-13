@@ -191,7 +191,7 @@ const PORT_CASES: EvalCase[] = [
     expect: {
       resources: { auditApp: 'web-service' },
       resourceProperties: [{ resource: 'auditApp', path: 'port', value: undefined }],
-      gapsInclude: ['server.js sets the port auditApp listens on with an expression init could not read']
+      gapsInclude: ["Stacktape couldn't read the port for auditApp in server.js"]
     }
   },
   {
@@ -346,7 +346,7 @@ const PROCESS_CASES: EvalCase[] = [
     },
     expect: {
       resources: { auditApp: 'worker-service' },
-      gapsInclude: ['src/main.ts starts auditApp as a NestJS microservice that accepts TCP or gRPC connections']
+      gapsInclude: ['src/main.ts starts auditApp as a NestJS TCP or gRPC microservice']
     }
   },
   {
@@ -409,9 +409,7 @@ const PROCESS_CASES: EvalCase[] = [
     },
     expect: {
       resources: { auditApp: 'worker-service' },
-      gapsInclude: [
-        'auditApp depends on an HTTP framework, but server.js, which its start script runs, starts no HTTP server'
-      ]
+      gapsInclude: ['auditApp is configured as a worker-service because server.js starts no HTTP server']
     }
   },
   {
@@ -513,7 +511,7 @@ const VITE_CASES: EvalCase[] = [
     files: viteFiles(lines("const build = { outDir: 'site' };", 'export default { build };')),
     expect: {
       resources: { frontend: 'hosting-bucket' },
-      gapsInclude: ['vite.config.js decides where the build writes']
+      gapsInclude: ["Stacktape couldn't read the build output folder in vite.config.js"]
     }
   }
 ];

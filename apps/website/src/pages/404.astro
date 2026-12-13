@@ -1,16 +1,18 @@
 ---
 /** The CDN serves this for any path that does not exist (see `errorDocument` in stacktape.yml). */
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { ButtonLink } from '@stacktape/ui-react/button';
 import Tape from '../brand/Tape.astro';
 import PlainPage from '../components/PlainPage.astro';
 ---
 
-<PlainPage noindex title="Page not found" description="This page does not exist.">
+<PlainPage noindex title="Page not found" description="This page doesn't exist.">
   <Tape slot="eyebrow" tone="gray">404</Tape>
-  <div class="recovery">
-    <ButtonLink href="/" variant="primary" className="brand-button">Back to the homepage</ButtonLink>
-    <a href="https://docs.stacktape.com">Docs</a>
-    <a href="https://console.stacktape.com">Console</a>
+  <div slot="intro" class="recovery" {...ctaPlacement('not_found')}>
+    <ButtonLink href="/" variant="primary" className="brand-button">Go to the home page</ButtonLink>
+    <span>
+      or open the <a href="https://docs.stacktape.com">docs</a> or the <a href={getConsoleUrl({ source: 'website', placement: 'not_found' })}>Console</a>
+    </span>
   </div>
 </PlainPage>
 
@@ -19,6 +21,8 @@ import PlainPage from '../components/PlainPage.astro';
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--brand-space-4);
+    gap: var(--brand-space-3) var(--brand-space-5);
+    margin-block-start: var(--brand-space-4);
+    color: color-mix(in srgb, var(--brand-text), transparent 46%);
   }
 </style>

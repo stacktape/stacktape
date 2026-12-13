@@ -73,10 +73,22 @@ export const getRunContextProperties = (environment: Environment = process.env) 
     is_tty: Boolean(process.stdout.isTTY),
     ...(ciProvider ? { ci_provider: ciProvider } : {}),
     ...(agent ? { agent } : {}),
-    ...(hostKind ? { host_kind: hostKind } : {}),
-    ...(isInternalRun(environment) ? { internal: true } : {})
+    ...(hostKind ? { host_kind: hostKind } : {})
   };
 };
+
+let configResourceTypes: string[] | undefined;
+
+/** Called with each configuration that passed validation, so every type is one Stacktape defines. */
+export const recordConfigResources = (resources: Record<string, { type: string }> | undefined) => {
+  configResourceTypes = resources && Object.values(resources).map(({ type }) => type);
+};
+
+/** What `deploy` and `dev` ran on: the resource types in their config and how many resources it has, never a name. */
+export const getConfigResourceProperties = (command: string) =>
+  configResourceTypes && ['deploy', 'dev'].includes(command)
+    ? { resource_types: [...new Set(configResourceTypes)].toSorted(), resource_count: configResourceTypes.length }
+    : {};
 
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
 const ERROR_MESSAGE_LIMIT = 1000;

@@ -2205,7 +2205,7 @@
             }
           ],
           "ViewerCertificate": {
-            "MinimumProtocolVersion": "TLSv1.2_2018",
+            "MinimumProtocolVersion": "TLSv1.2_2021",
             "AcmCertificateArn": {
               "Fn::GetAtt": ["StpDefaultDomainCertCustomResource", "usEast1CertArn"]
             },

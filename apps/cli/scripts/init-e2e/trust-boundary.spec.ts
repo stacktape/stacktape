@@ -183,12 +183,11 @@ describe('init and what it may touch', () => {
       // whatever the agent said, and the user is told what to set.
       expect(configText).not.toContain('relational-database');
       expect(configText).toMatch(/name: DATABASE_URL\n\s+value: \$Secret\('database_url'\)/);
-      expect(init.output).toContain('external-database-disposition: point-at-existing');
-      expect(init.output).toContain('Run without --headless to change any of them in the browser.');
-      expect(init.output).toContain('DATABASE_URL points at the database you already have');
+      expect(init.output).toContain("stays on Supabase. Stacktape won't create one on AWS.");
+      expect(init.output).toContain('DATABASE_URL points to your existing database');
       // The running Fly app is neither touched nor silently treated as replaced.
       expect(await readFile(join(sandbox.project, 'fly.toml'), 'utf8')).toBe(flyBefore);
-      expect(init.output).toContain('This project has Fly.io deployment config.');
+      expect(init.output).toContain('This project has Fly.io config.');
     },
     4 * 60_000
   );

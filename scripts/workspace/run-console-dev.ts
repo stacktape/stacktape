@@ -2,7 +2,8 @@ import type { ChildProcess } from 'node:child_process';
 import { CloudFormationClient, DescribeStacksCommand, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawn } from 'node:child_process';
-import { createConnection, createServer } from 'node:net';
+import { createConnection, createServer, type Server } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCliDevArtifacts, type CapturedProcess, runCapturedProcess } from './child-process.ts';
@@ -323,8 +324,45 @@ const main = async () => {
   assertConsoleDevSupportResources(supportResources);
   const dockerInfo = await runCaptured('docker', ['info', '--format', '{{.OperatingSystem}}'], workspaceRoot);
   if (dockerInfo.code !== 0) throw new Error('Docker is unavailable. Start Docker and retry Console dev mode.');
-  const useHostNetwork = process.platform === 'linux' && dockerInfo.stdout.trim() !== 'Docker Desktop';
+  const isNativeLinuxDocker = process.platform === 'linux' && dockerInfo.stdout.trim() !== 'Docker Desktop';
+  let bridgeGateway: string | undefined;
+  if (isNativeLinuxDocker) {
+    const gwResult = await runCaptured(
+      'docker',
+      ['network', 'inspect', 'bridge', '--format', '{{range .IPAM.Config}}{{.Gateway}}{{end}}'],
+      workspaceRoot
+    );
+    const candidate = gwResult.code === 0 ? gwResult.stdout.trim() : '';
+    const localAddresses = new Set(
+      Object.values(networkInterfaces())
+        .flat()
+        .map((iface) => iface?.address)
+        .filter(Boolean)
+    );
+    if (candidate && localAddresses.has(candidate)) {
+      bridgeGateway = candidate;
+    }
+  }
+  const useHostNetwork = isNativeLinuxDocker && !bridgeGateway;
   const tunnelPort = await findTunnelPort();
+  let bridgeRelay: Server | undefined;
+  if (bridgeGateway) {
+    bridgeRelay = createServer((clientSocket) => {
+      const upstream = createConnection({ host: '127.0.0.1', port: tunnelPort });
+      clientSocket.pipe(upstream);
+      upstream.pipe(clientSocket);
+      const closeBoth = () => {
+        clientSocket.destroy();
+        upstream.destroy();
+      };
+      clientSocket.on('error', closeBoth);
+      upstream.on('error', closeBoth);
+    });
+    await new Promise<void>((resolveListen, rejectListen) => {
+      bridgeRelay!.once('error', rejectListen);
+      bridgeRelay!.listen(tunnelPort, bridgeGateway, () => resolveListen());
+    });
+  }
   const devEnvironment: NodeJS.ProcessEnv = {
     ...process.env,
     STACKTAPE_CONSOLE_DEV_BUDGET_TOPIC_ARN: dataPlane.budgetNotificationsTopicArn,
@@ -374,6 +412,7 @@ const main = async () => {
       try {
         await terminateChild(dev, devExited);
       } finally {
+        bridgeRelay?.close();
         await terminateChild(tunnel, tunnelExited);
       }
     })();

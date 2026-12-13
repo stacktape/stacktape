@@ -1,0 +1,171 @@
+---
+import Card from '../rail/Card.astro';
+import { SPOT } from './section2';
+
+/*
+ * Where each stage's tasks run, as rows of blocks: a block is one running task. A solid grey block is on on-demand
+ * capacity, a teal one is on Spot, and the two are named once in the sheet's bar. Production has one on-demand block
+ * first; the staging and preview rows are Spot only.
+ *
+ * While the card plays, AWS takes two of production's Spot tasks back and returns them. The on-demand block does not
+ * move: that is what keeps production up.
+ */
+const summary = SPOT.stages
+  .map(
+    ({ name, onDemand, spot, note }) =>
+      `${name}: ${onDemand ? `${onDemand} container on-demand, ${spot} on Spot` : `${spot} containers on Spot`}. ${note}`
+  )
+  .join('. ');
+---
+
+<Card point="p4" title={SPOT.title} line={SPOT.line} motion={2600}>
+  <div class="sp rail-sheet" role="img" aria-label={`${summary}. ${SPOT.kinds.spot}.`}>
+    <p class="sp__kinds rail-sheet__bar">
+      <span><i class="sp__task"></i>{SPOT.kinds.onDemand}</span>
+      <span><i class="sp__task sp__task--spot"></i>{SPOT.kinds.spot}</span>
+    </p>
+    <ul>
+      {
+        SPOT.stages.map((stage) => (
+          <li class="sp__stage">
+            <span class="sp__what">
+              <b class="rail-mono">{stage.name}</b>
+              <small>{stage.note}</small>
+            </span>
+            <span class="sp__tasks">
+              {Array.from({ length: stage.onDemand }, () => (
+                <i class="sp__task" />
+              ))}
+              {Array.from({ length: stage.spot }, (_, index) => (
+                <i
+                  class:list={['sp__task sp__task--spot', index >= stage.spot - stage.reclaimed && 'sp__task--taken']}
+                  style={`--sp-at: ${index}`}
+                />
+              ))}
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Card>
+
+<style>
+  /* The sheet takes the stage's height, less a gap above the title, and its three stages share it. */
+  .sp {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    block-size: calc(100% - 0.75rem);
+  }
+
+  .sp ul {
+    display: grid;
+    grid-auto-rows: 1fr;
+  }
+
+  /* The two kinds of block, named once. */
+  .sp__kinds {
+    justify-content: start;
+    gap: 1.25rem;
+    color: var(--s2-soft);
+  }
+
+  .sp__kinds span {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+  }
+
+  .sp__kinds .sp__task {
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+  }
+
+  /* A stage: its name over one reason, and its tasks. */
+  .sp__stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.875rem;
+  }
+
+  .sp__stage + .sp__stage {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .sp__what {
+    display: grid;
+    gap: 0.125rem;
+    min-inline-size: 0;
+  }
+
+  .sp__what b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .sp__what small {
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+
+  .sp__tasks {
+    display: grid;
+    grid-template-columns: repeat(4, 2rem);
+    gap: 0.25rem;
+  }
+
+  /*
+   * A task on on-demand capacity is the solid grey block: it is always there. A task on Spot is the cheaper one, so it
+   * is teal, and only tinted, because AWS can take it back.
+   */
+  .sp__task {
+    block-size: 1.75rem;
+    border: 1px solid transparent;
+    background: #3d4646;
+  }
+
+  .sp__task--spot {
+    border-color: var(--rail-teal-line);
+    background: color-mix(in srgb, var(--brand-teal), transparent 80%);
+  }
+
+  /* A phone: smaller blocks, so a stage's reason keeps its room. */
+  @container rail-stage (max-width: 22.5rem) {
+    .sp__stage {
+      padding: 0.5rem 0.75rem;
+    }
+
+    .sp__tasks {
+      grid-template-columns: repeat(4, 1.5rem);
+    }
+
+    .sp__task {
+      block-size: 1.5rem;
+    }
+  }
+
+  /* AWS takes two of production's Spot tasks back, one after the other, and returns them. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .sp__task--taken {
+      animation: sp-taken 2.1s calc(var(--sp-at) * -0.18s + 0.6s) both;
+    }
+  }
+
+  @keyframes sp-taken {
+    0%,
+    100% {
+      border-color: var(--rail-teal-line);
+      background: color-mix(in srgb, var(--brand-teal), transparent 80%);
+    }
+
+    14%,
+    62% {
+      border-color: var(--rail-border-lit);
+      border-style: dashed;
+      background: transparent;
+    }
+  }
+</style>

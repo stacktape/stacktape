@@ -1,0 +1,184 @@
+---
+/**
+ * One chart of the benchmark, drawn the way the home page draws its deploy times (`home/sections/deployments/
+ * Speed.astro`): a row per tool from the fastest or smallest down, every bar starting on one line, the value after its
+ * bar. Stacktape's row is the bright one and its bar the only teal. The values are text, so they read without a
+ * pointer and without the bars.
+ *
+ * `stacked` sets a row's name over its bar: for names too long to stand beside it, and for charts that stand five in
+ * a row and need the whole width for their bars.
+ */
+import type { BenchmarkChart } from './benchmark';
+
+type Props = { chart: BenchmarkChart; stacked?: boolean };
+
+const { chart, stacked = false } = Astro.props;
+---
+
+<div class:list={['bch', stacked && 'bch--stacked', chart.rows.some((row) => row.note) && 'bch--notes']}>
+  <h3 class="bch__title">{chart.title}</h3>
+  <ol>
+    {
+      chart.rows.map((row) => (
+        <li class:list={['bch__row', row.own && 'bch__row--own']} style={`--bch-share: ${row.share.toFixed(4)}`}>
+          <span class="bch__name">
+            <span>{row.name}</span>
+            {row.base && <small>{row.base}</small>}
+          </span>
+          <span class="bch__track">
+            <i class="bch__bar" />
+            <span class="bch__value">
+              <b>{row.figure}</b> {row.unit}
+              {row.note && <small>{row.note}</small>}
+            </span>
+          </span>
+        </li>
+      ))
+    }
+  </ol>
+</div>
+
+<style>
+  .bch {
+    /* The room a tool's name takes beside its bar, and the room a value takes after the longest bar. */
+    --bch-name: 8.25rem;
+    --bch-value: 4rem;
+    min-inline-size: 0;
+    padding: 0.875rem 1.125rem 0.9375rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bch--notes {
+    --bch-value: 10rem;
+  }
+
+  /* What was measured. */
+  .bch__title {
+    margin-block-end: 0.4375rem;
+    color: var(--brand-text);
+    font: 600 0.8125rem / 1.4 var(--home-font);
+  }
+
+  /* A tool's row: its name, then its bar on the line every bar starts on, and its value after the bar. */
+  .bch__row {
+    display: grid;
+    grid-template-columns: var(--bch-name) minmax(0, 1fr);
+    align-items: center;
+    min-block-size: 1.75rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .bch__name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+
+  /* A container build's base image, after its name. */
+  .bch__name small {
+    color: var(--home-quiet);
+    font-size: inherit;
+    font-weight: 400;
+  }
+
+  .bch__track {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: 0.5rem;
+    border-inline-start: 1px solid var(--page-lit);
+    white-space: nowrap;
+  }
+
+  /* A bar is as long as its value, and leaves room after the longest one for its number. */
+  .bch__bar {
+    flex: none;
+    inline-size: max(2px, (100% - var(--bch-value)) * var(--bch-share));
+    block-size: 0.5rem;
+    background: #3a4343;
+    transform-origin: 0 50%;
+  }
+
+  .bch__value b {
+    font-weight: 400;
+  }
+
+  /* What a rebuild pushed, after its time. */
+  .bch__value small {
+    margin-inline-start: 0.375rem;
+    color: var(--home-quiet);
+    font-size: inherit;
+  }
+
+  /* Stacktape's row: its name bright, its bar teal, its value the chart's one figure. */
+  .bch__row--own .bch__name {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .bch__row--own .bch__bar {
+    background: var(--brand-teal);
+  }
+
+  .bch__row--own .bch__value {
+    color: var(--home-soft);
+  }
+
+  .bch__row--own .bch__value b {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  /* A name over its bar, a tone brighter than what follows it. */
+  .bch--stacked .bch__row:not(.bch__row--own) .bch__name {
+    color: var(--home-soft);
+  }
+
+  .bch--stacked .bch__row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 0.3125rem;
+  }
+
+  .bch--stacked .bch__track {
+    block-size: 1.375rem;
+    margin-block-start: 0.25rem;
+  }
+
+  /*
+   * While its card plays, the tools race: every bar of a chart grows at one speed, so the shortest is done first, and
+   * a value shows when its bar arrives. `Result.astro` plays a card once, when it comes into view, and has it wait
+   * until then.
+   */
+  @media (prefers-reduced-motion: no-preference) {
+    :global([data-bres-wait]) .bch__bar {
+      scale: 0 1;
+    }
+
+    :global([data-bres-wait]) .bch__value {
+      opacity: 0;
+    }
+
+    :global([data-bres-play]) .bch__bar {
+      animation: bch-grow calc(var(--bch-share) * 1.5s) 0.15s linear both;
+    }
+
+    :global([data-bres-play]) .bch__value {
+      animation: bch-show 0.25s calc(var(--bch-share) * 1.5s + 0.15s) both;
+    }
+  }
+
+  @keyframes bch-grow {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes bch-show {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

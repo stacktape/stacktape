@@ -1,0 +1,182 @@
+---
+import Card from '../rail/Card.astro';
+import { GATES } from './agents';
+
+/*
+ * A delete that an agent asked for, and where it ends: the form the person's own client shows, redrawn with the
+ * server's words. The call's line says it waits for you, and that is the picture's one teal thing. In the form the box
+ * is not ticked: only the person can tick it.
+ *
+ * While the card plays, the agent's call arrives, starts to wait, and the form opens.
+ */
+const { form } = GATES;
+const summary = `${GATES.tool} ${GATES.command}: ${GATES.waits.toLowerCase()}. ${form.message}. ${form.target}. ${form.field}, not ticked. ${form.decline} or ${form.accept}.`;
+---
+
+<Card point="p3" title={GATES.title} line={GATES.line} motion={2200}>
+  <div class="gt" role="img" aria-label={summary}>
+    <p class="gt__call rail-mono">
+      <span><b>{GATES.tool}</b> {GATES.command}</span>
+      <span class="gt__waits">
+        <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M6 4.5v7M10 4.5v7" />
+        </svg>
+        {GATES.waits}
+      </span>
+    </p>
+    <div class="gt__form rail-sheet">
+      <p class="gt__message">{form.message}</p>
+      <p class="gt__target rail-mono">{form.target}</p>
+      <p class="gt__field">
+        <i></i>
+        {form.field}
+      </p>
+      <p class="gt__buttons">
+        <span>{form.decline}</span>
+        <span>{form.accept}</span>
+      </p>
+    </div>
+  </div>
+</Card>
+
+<style>
+  .gt {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem;
+  }
+
+  /* The agent's call, in a well: which tool, which command, and that it waits. */
+  .gt__call {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5625rem 0.875rem;
+    border: 1px solid var(--rail-hair);
+    background: #0b0f0f;
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--ag-soft);
+    white-space: nowrap;
+  }
+
+  .gt__call b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .gt__waits {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--brand-teal);
+    font: 500 0.75rem var(--home-font);
+  }
+
+  /* What the person sees: the form their agent's client shows. */
+  .gt__form {
+    padding: 0.9375rem 1rem 1rem;
+  }
+
+  .gt .gt__message {
+    color: var(--brand-text);
+    font-weight: 600;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  .gt .gt__target {
+    margin-block-start: 0.25rem;
+    overflow: hidden;
+    color: var(--ag-quiet);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gt .gt__field {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    margin-block-start: 0.875rem;
+    color: var(--ag-soft);
+  }
+
+  /* The box only the person can tick. */
+  .gt__field i {
+    flex: none;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    border: 1px solid rgb(255 255 255 / 34%);
+    background: rgb(0 0 0 / 30%);
+  }
+
+  .gt .gt__buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-block-start: 0.875rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .gt__buttons span {
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid var(--rail-sheet-border);
+    color: var(--ag-soft);
+  }
+
+  .gt__buttons span + span {
+    border-color: var(--rail-border-lit);
+    background: rgb(255 255 255 / 7%);
+    color: var(--brand-text);
+  }
+
+  /* A phone: the call in smaller type so its line holds, and a tighter form whose target takes two rows. */
+  @container rail-stage (max-width: 18rem) {
+    .gt__call {
+      padding-inline: 0.75rem;
+      font-size: 0.6875rem;
+    }
+
+    .gt__form {
+      padding: 0.75rem 0.875rem 0.8125rem;
+    }
+
+    .gt .gt__target {
+      white-space: normal;
+    }
+
+    .gt .gt__field,
+    .gt .gt__buttons {
+      margin-block-start: 0.6875rem;
+    }
+  }
+
+  /* The agent's call arrives, starts to wait, and the form opens. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .gt__call > :first-child {
+      animation: gt-show 0.3s 0.15s both;
+    }
+
+    :global(.rail-card[data-play]) .gt__waits {
+      animation: gt-show 0.3s 0.75s both;
+    }
+
+    :global(.rail-card[data-play]) .gt__form {
+      animation: gt-open 0.4s 1.15s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    }
+  }
+
+  @keyframes gt-show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes gt-open {
+    from {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+  }
+</style>

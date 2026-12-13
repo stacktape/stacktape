@@ -345,6 +345,52 @@ describe('configuration runtime contract', () => {
     expect(manager.functions.map(({ name }) => name)).toEqual(['secondFunction']);
   });
 
+  test('holds a stage to the guardrails for production stages by what the Console knows of it', async () => {
+    type StageTypes = { console?: 'production' | 'non-production'; deployed?: 'production' | 'non-production' };
+    const blocks = async (
+      stage: string,
+      types: StageTypes,
+      { configStageType, hasConfig = true }: { configStageType?: 'non-production'; hasConfig?: boolean } = {}
+    ) => {
+      const manager = new ConfigManager();
+      const context: ConfigManagerInitContext = {
+        ...getInitContext({
+          accountId: '555555555555',
+          stage,
+          stackName: `guarded-project-${stage}`,
+          presetConfig: {
+            ...singleFunctionConfig({ projectName: 'guarded-project', resourceName: 'guarded' }),
+            ...(configStageType && { stackConfig: { stageType: configStageType } })
+          }
+        }),
+        consoleStageType: () => types.console,
+        deployedStageType: () => types.deployed
+      };
+      await manager.init({ configRequired: hasConfig, context });
+      manager.globalConfigGuardrails = [
+        {
+          type: 'command-restriction',
+          scope: 'PRODUCTION_STAGES',
+          properties: { blockedCommands: [context.stack.command] }
+        }
+      ];
+      try {
+        manager.validateGuardrails({ hasConfig });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    expect(await blocks('acme', {})).toBe(false);
+    expect(await blocks('acme', { console: 'production' })).toBe(true);
+    expect(await blocks('live', { console: 'non-production' })).toBe(false);
+    // The last deploy said production. The config at hand no longer does, or there is none, as for a delete.
+    expect(await blocks('acme', { deployed: 'production' })).toBe(true);
+    expect(await blocks('acme', { deployed: 'production' }, { configStageType: 'non-production' })).toBe(true);
+    expect(await blocks('acme', { deployed: 'production' }, { hasConfig: false })).toBe(true);
+    expect(await blocks('acme', { deployed: 'production', console: 'non-production' })).toBe(true);
+  });
+
   test('publishes nothing when initialization fails and initializes normally on a retry', async () => {
     const manager = new ConfigManager();
 

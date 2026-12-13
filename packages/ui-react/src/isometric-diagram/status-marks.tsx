@@ -154,7 +154,10 @@ export function NodeStatusPill({
   // The count of further statuses survives truncation; the text gives way.
   const suffix = status.more > 0 ? ` +${status.more}` : '';
   const text = truncate(status.text, getStatusTextBudget(node) - suffix.length) + suffix;
-  const width = text.length * STATUS_CHAR_PX + STATUS_PILL_CHROME_PX - 4;
+  // The average character, and the extra of the wide ones: "Removing…" ran into its icon.
+  const textWidth =
+    text.length * STATUS_CHAR_PX + (text.match(/[mwMW…]/g)?.length ?? 0) * 4.5 + (text.match(/\p{Lu}/gu)?.length ?? 0);
+  const width = textWidth + STATUS_PILL_CHROME_PX - 4;
   const top = tip.y + STATUS_PILL_TOP_PX;
   const left = tip.x - width / 2;
   const middle = top + STATUS_PILL_HEIGHT_PX / 2;
@@ -174,7 +177,7 @@ export function NodeStatusPill({
       />
       <ToneIcon tone={status.tone} cx={left + 10} cy={middle} r={4.6} />
       <text
-        x={left + 18 + (text.length * STATUS_CHAR_PX) / 2}
+        x={left + 18 + textWidth / 2}
         y={middle + 0.5}
         textAnchor="middle"
         dominantBaseline="central"

@@ -88,7 +88,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A script that runs each time the stack deploys.',
     facts: [
       'Typical uses are database migrations, seed data and smoke tests.',
-      'It runs as a function, and a failure can stop the deployment.'
+      'It runs as a function, and a failure can stop the deploy.'
     ]
   },
   bastion: {
@@ -121,7 +121,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'An in-memory store for data you need very fast.',
     facts: [
       'Typical uses are caching, sessions, rate limits, queues and pub/sub.',
-      'It runs inside your VPC, and clients keep a connection open to it.'
+      'It runs in your private network (VPC), and clients keep a connection open.'
     ]
   },
   'upstash-redis': {
@@ -137,7 +137,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A MongoDB database that MongoDB Atlas hosts.',
     facts: [
       'It runs in Atlas, outside your AWS account.',
-      'Its accessibility mode decides who can connect: the internet, listed IP addresses, or only your VPC.'
+      'Its accessibility mode sets who can connect: the internet, listed IPs or only your private network (VPC).'
     ]
   },
   'dsql-database': {
@@ -164,7 +164,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
   'hosting-bucket': {
     name: 'Hosting Bucket',
     summary: 'A static website, served from locations near your users.',
-    facts: ['The files sit in a bucket, and a CDN delivers them worldwide.']
+    facts: ['The files sit in an S3 bucket, and a CDN delivers them worldwide.']
   },
   'efs-filesystem': {
     name: 'EFS Filesystem',
@@ -251,7 +251,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A Kafka cluster that AWS runs for you.',
     facts: [
       'Producers add records to topics. Consumers read them in order, at their own pace.',
-      'It runs inside your VPC, and clients sign in with AWS permissions.',
+      'It runs in your private network (VPC), and clients sign in with AWS permissions.',
       'A function can read a topic directly, and capacity follows the load.'
     ]
   },
@@ -303,7 +303,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     name: 'Custom Resource',
     summary: 'A function that manages something CloudFormation cannot manage itself.',
     facts: [
-      'CloudFormation calls it during a deployment to create, update or delete that thing.',
+      'CloudFormation calls it during a deploy to create, update or delete it.',
       'It never runs for user traffic.'
     ]
   },
@@ -320,7 +320,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A Convex backend that runs in your own AWS account.',
     facts: [
       'It is one container behind its own load balancer.',
-      'Its data is in a Postgres database and its files are in buckets.',
+      'Its data is in a PostgreSQL database and its files are in S3 buckets.',
       'Your app and the Convex dashboard reach it over HTTPS.'
     ]
   },
@@ -329,7 +329,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'Runs an AI agent from your container image.',
     facts: [
       'Each session gets its own isolated environment, and AWS adds more as sessions arrive.',
-      'It joins the VPC only when it connects to something that lives there, such as a database.'
+      'It joins your private network (VPC) only when connecting to something inside it, like a database.'
     ]
   },
   'agentcore-memory': {
@@ -353,7 +353,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A web browser that an agent can drive.',
     facts: [
       'The agent can open pages, click and fill in forms in an isolated session.',
-      'Sessions can be recorded to a bucket.'
+      'Sessions can be recorded to an S3 bucket.'
     ]
   },
   'agentcore-code-interpreter': {
@@ -434,20 +434,20 @@ export const ZONE_EXPLANATIONS: Record<string, DiagramExplanation> = {
 export const GROUP_EXPLANATION: Record<string, DiagramExplanation> = {
   function: {
     name: 'Function group',
-    summary: 'Functions that play the same role, drawn as one stack.',
+    summary: 'Functions that play the same role, drawn as one group.',
     facts: [
       'The same things start them, and they sit in the same place on the network.',
       'Each one is still its own function, with its own code, permissions and scaling.',
-      'Expand the stack to see them one by one.'
+      'Expand the group to see them one by one.'
     ]
   },
   'batch-job': {
     name: 'Batch job group',
-    summary: 'Batch jobs that play the same role, drawn as one stack.',
+    summary: 'Batch jobs that play the same role, drawn as one group.',
     facts: [
       'The same things start them, and they sit in the same place on the network.',
       'Each one is still its own job, with its own container and resources.',
-      'Expand the stack to see them one by one.'
+      'Expand the group to see them one by one.'
     ]
   }
 };

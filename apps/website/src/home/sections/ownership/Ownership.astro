@@ -1,0 +1,88 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import '../scale.css';
+import '../section.css';
+import Bill from './Bill.astro';
+import Boundary from './Boundary.astro';
+import Path from './Path.astro';
+import Pipeline from './Pipeline.astro';
+import Runs from './Runs.astro';
+import { HEADLINE, OPENER } from './ownership';
+
+/*
+ * The home page's ownership section, in the language of the label hero and at the sections' shared scale
+ * (`../scale.css`). Every word and number is in `ownership.ts`.
+ *
+ * The head, then the section's five points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: an app's status with the Console switched off, two invoices,
+ * three commands in a terminal, the log of a CI job, and a list of what stays and what goes.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: still serving,
+ * credits, nothing redeployed, steps that passed, what stays.
+ */
+---
+
+<section class="own home-section" id="ownership" aria-labelledby="own-title">
+  <div class="own__frame">
+    <header class="own__head">
+      <h2 id="own-title" class="own__title">
+        {HEADLINE.plain}
+        <Label tone="teal" tilt={-1.3} class="own__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="own__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.plain} ${HEADLINE.taped}`}>
+    <Runs />
+    <Bill />
+    <Path />
+    <Pipeline />
+    <Boundary />
+  </Rail>
+</section>
+
+<style is:global>
+  .own {
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+</style>
+
+<style>
+  .own__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
+  .own__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .own :global(.own__claim) {
+    margin-inline: 0.1em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .own__opener {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .own__opener span {
+    color: var(--brand-text);
+  }
+
+  .own__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

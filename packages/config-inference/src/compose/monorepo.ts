@@ -96,7 +96,7 @@ export const monorepoPackaging = (
     },
     ...(commands.partialBuild && service.buildCommand !== undefined
       ? {
-          caveat: `${service.name} is built from the repository root so its workspace imports resolve, but the build command only builds ${pkg} itself. If packages it imports need their own build step, extend the packaging buildCommand to build them too.`
+          caveat: `The build command for ${service.name} only builds ${pkg}. Stacktape builds it from the repository root so workspace imports resolve. If workspace packages it imports need their own build step, update the packaging buildCommand to build them too.`
         }
       : {})
   };

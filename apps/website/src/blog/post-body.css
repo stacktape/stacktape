@@ -1,0 +1,434 @@
+/*
+ * A post's own text: everything Markdown and the legacy HTML posts put inside `.post-body`. Geist at a reading size
+ * in a column of about seventy characters, Montserrat headings in clear steps, and code, tables and asides on the
+ * rail's surfaces under hairlines. Wide code and wide tables scroll inside themselves; the page never does.
+ *
+ * Every rule names the post as well (`.post .post-body`), so it is stronger than the sections' reset of margins and
+ * list styles (`home/sections/section.css`) wherever the two meet.
+ */
+.post-body {
+  --post-gap: 1.5rem;
+  /* How far a box (code, a table, an aside, a figure) reaches past the column on each side: its own padding and
+     border, so the words inside it start on the column's edge. */
+  --post-bleed: 1.3125rem;
+  color: var(--home-soft);
+  font-size: 1.1875rem;
+  line-height: 1.68;
+  overflow-wrap: break-word;
+}
+
+.post .post-body :is(p, ul, ol, blockquote, dl) {
+  margin-block-end: var(--post-gap);
+}
+
+.post .post-body > :is(.code, .post-table, .callout, .figure, .video) {
+  margin-inline: calc(-1 * var(--post-bleed));
+}
+
+.post .post-body > :first-child {
+  margin-block-start: 0;
+}
+
+.post .post-body > :last-child {
+  margin-block-end: 0;
+}
+
+/* ── Headings ─────────────────────────────────────────────────────────────────────────────── */
+
+.post .post-body :is(h2, h3, h4) {
+  position: relative;
+  color: var(--brand-text);
+  font-family: var(--brand-font-heading);
+  text-wrap: balance;
+  scroll-margin-block-start: 6rem;
+}
+
+.post .post-body h2 {
+  margin-block: clamp(3rem, 6vw, 4.25rem) 1.125rem;
+  font-size: clamp(1.4375rem, 1.25rem + 0.8vw, 1.8125rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.032em;
+}
+
+.post .post-body h3 {
+  margin-block: 2.75rem 0.875rem;
+  font-size: clamp(1.1875rem, 1.1rem + 0.35vw, 1.3125rem);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.022em;
+}
+
+.post .post-body h4 {
+  margin-block: 2rem 0.625rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+/* A heading's link to itself, shown on hover and focus. */
+.post .post-body .post-heading__anchor {
+  margin-inline-start: 0.4em;
+  color: var(--home-quiet);
+  font-weight: 500;
+  text-decoration: none;
+  opacity: 0;
+}
+
+.post .post-body .post-heading:hover .post-heading__anchor,
+.post .post-body .post-heading__anchor:focus-visible {
+  opacity: 1;
+}
+
+.post .post-body .post-heading__anchor:hover {
+  color: var(--brand-teal);
+}
+
+@media (hover: none) {
+  .post .post-body .post-heading__anchor {
+    display: none;
+  }
+}
+
+/* ── Text ─────────────────────────────────────────────────────────────────────────────────── */
+
+.post .post-body a {
+  color: var(--brand-teal);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--brand-teal), transparent 45%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+
+.post .post-body a:hover {
+  color: var(--brand-text);
+  text-decoration-color: currentcolor;
+}
+
+.post .post-body strong {
+  color: var(--brand-text);
+  font-weight: 600;
+}
+
+/* Square bullets and mono numerals, both quiet. */
+.post .post-body :is(ul, ol) {
+  padding-inline-start: 1.375rem;
+}
+
+.post .post-body ul {
+  list-style: square;
+}
+
+.post .post-body ol {
+  list-style: decimal;
+}
+
+.post .post-body li::marker {
+  color: var(--home-faint);
+}
+
+.post .post-body ol > li::marker {
+  color: var(--home-quiet);
+  font: 0.8125em var(--home-mono);
+}
+
+.post .post-body li {
+  padding-inline-start: 0.25rem;
+}
+
+.post .post-body li + li,
+.post .post-body li > :is(ul, ol) {
+  margin-block: 0.5rem 0;
+}
+
+.post .post-body li > p {
+  margin-block-end: 0.5rem;
+}
+
+.post .post-body blockquote {
+  padding-inline-start: 1.375rem;
+  border-inline-start: 2px solid var(--page-lit);
+  color: var(--brand-text);
+}
+
+.post .post-body blockquote > :last-child {
+  margin-block-end: 0;
+}
+
+.post .post-body hr {
+  margin-block: clamp(2.5rem, 5vw, 3.5rem);
+  border: 0;
+  border-block-start: 1px solid var(--home-line);
+}
+
+/* A plain image, as the legacy posts have them: on its own line, within the column, under a hairline frame. */
+.post .post-body img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.post .post-body :is(p, li) > img {
+  margin-block: 2rem;
+  border: 1px solid var(--page-sheet-border);
+}
+
+/* Inline code: mono on a quiet well. */
+.post .post-body :not(pre) > code {
+  padding: 0.12em 0.36em;
+  background: rgb(255 255 255 / 7%);
+  color: var(--brand-text);
+  font: 0.84em var(--home-mono);
+  font-variant-ligatures: none;
+}
+
+.post .post-body a > code {
+  color: inherit;
+}
+
+/* ── Code blocks (src/blog/shiki.ts draws them): a sheet with a bar that says what it is ──── */
+
+.post .post-body .code {
+  margin-block: 1.875rem;
+  border: 1px solid var(--page-sheet-border);
+  background: var(--page-sheet);
+  box-shadow: var(--page-sheet-shadow);
+}
+
+.post .post-body .code__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-block-size: 2.375rem;
+  padding-inline: 1.25rem 0.25rem;
+  border-block-end: 1px solid var(--page-hair);
+}
+
+.post .post-body .code__title {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--home-quiet);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.post .post-body .code__title--file {
+  color: var(--home-soft);
+  font-family: var(--home-mono);
+}
+
+.post .post-body .code__copy {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--home-quiet);
+  cursor: pointer;
+}
+
+.post .post-body .code__copy:hover {
+  color: var(--brand-text);
+}
+
+.post .post-body :is(.code pre, .post-table) {
+  overflow-x: auto;
+  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+  scrollbar-width: thin;
+}
+
+.post .post-body .code pre {
+  margin: 0;
+  padding-block: 0.9375rem;
+  background: transparent !important;
+  font: 0.8125rem / 1.7 var(--home-mono);
+  font-variant-ligatures: none;
+  overflow-wrap: normal;
+}
+
+.post .post-body .code pre code {
+  display: grid;
+  min-inline-size: max-content;
+  font: inherit;
+}
+
+.post .post-body .code .line {
+  min-block-size: 1.7em;
+  padding-inline: 1.125rem;
+  border-inline-start: 2px solid transparent;
+}
+
+.post .post-body .code .line.highlighted {
+  border-inline-start-color: var(--brand-teal);
+  background: color-mix(in srgb, var(--brand-teal), transparent 90%);
+}
+
+.post .post-body .code .line.diff.add {
+  border-inline-start-color: #3fb27f;
+  background: rgb(63 178 127 / 11%);
+}
+
+.post .post-body .code .line.diff.remove {
+  border-inline-start-color: #eb6161;
+  background: rgb(235 97 97 / 10%);
+}
+
+.post .post-body .code .line.diff.remove > span {
+  opacity: 0.75;
+}
+
+/* Notation diffs mark the line itself; draw the sign so the colour is not the only cue. */
+.post .post-body .code pre.has-diff .line::before {
+  display: inline-block;
+  inline-size: 1.5ch;
+  margin-inline-start: -0.5ch;
+  color: var(--home-quiet);
+  content: ' ';
+  user-select: none;
+}
+
+.post .post-body .code pre.has-diff .line.diff.add::before {
+  color: #3fb27f;
+  content: '+';
+}
+
+.post .post-body .code pre.has-diff .line.diff.remove::before {
+  color: #eb6161;
+  content: '-';
+}
+
+/* Terminal output is text the reader does not type: one quiet colour instead of shell highlighting. */
+.post .post-body .code .line.output,
+.post .post-body .code .line.output span {
+  color: var(--home-quiet) !important;
+}
+
+/* ── Tables: a sheet of rows under hairlines, with quiet column names ─────────────────────── */
+
+.post .post-body .post-table {
+  margin-block: 1.875rem;
+  border: 1px solid var(--page-sheet-border);
+  background: var(--page-sheet);
+  box-shadow: var(--page-sheet-shadow);
+}
+
+.post .post-body .post-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.post .post-body .post-table :is(th, td) {
+  padding: 0.6875rem 1.25rem;
+  text-align: start;
+  vertical-align: top;
+}
+
+.post .post-body .post-table th {
+  border-block-end: 1px solid var(--page-hair);
+  color: var(--home-quiet);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.post .post-body .post-table tbody tr + tr > td {
+  border-block-start: 1px solid var(--page-hair);
+}
+
+.post .post-body .post-table td:first-child {
+  color: var(--brand-text);
+}
+
+.post .post-body .post-table td code {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* ── Collapsed lists: a row with the grey plus that becomes a minus ───────────────────────── */
+
+.post .post-body details {
+  margin-block: 1.875rem;
+  border-block: 1px solid var(--home-line);
+}
+
+.post .post-body details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 3.5rem;
+  color: var(--brand-text);
+  font: 600 1.0625rem / 1.3 var(--brand-font-heading);
+  letter-spacing: -0.015em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.post .post-body details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.post .post-body details > summary::after {
+  flex: none;
+  color: var(--home-quiet);
+  font: 500 1.125rem / 1 var(--home-mono);
+  letter-spacing: 0;
+  content: '+';
+}
+
+.post .post-body details[open] > summary::after {
+  content: '−';
+}
+
+.post .post-body details > :not(summary) {
+  margin-block-end: 1.25rem;
+  font-size: 1.0625rem;
+}
+
+/* No room beside the column: a box is as wide as the column. */
+@media (max-width: 46rem) {
+  .post-body {
+    --post-bleed: 0rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .post-body {
+    --post-gap: 1.25rem;
+    font-size: 1.0625rem;
+    line-height: 1.65;
+  }
+
+  .post .post-body .post-table :is(th, td) {
+    padding-inline: 0.875rem;
+  }
+
+  .post .post-body .code .line {
+    padding-inline: 0.875rem;
+  }
+
+  .post .post-body .code__bar {
+    padding-inline-start: 0.875rem;
+  }
+
+  .post .post-body details > :not(summary) {
+    font-size: 1rem;
+  }
+}
+
+/* What a figure or a recording shows, under it. */
+.post .post-body figcaption {
+  margin-block-start: 0.75rem;
+  color: var(--home-quiet);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}

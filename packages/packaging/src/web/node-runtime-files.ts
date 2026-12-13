@@ -40,6 +40,13 @@ const findPackageRoot = async ({
 
 const canonicalizeExistingPath = async (path: string) => realpath(resolve(path));
 
+/** Matches package names against exact names and `@scope/*` patterns. */
+export const createPackageNameMatcher = (patterns: string[]) => {
+  const names = new Set(patterns.filter((pattern) => !pattern.endsWith('/*')));
+  const scopes = patterns.filter((pattern) => pattern.endsWith('/*')).map((pattern) => pattern.slice(0, -1));
+  return (name: string) => names.has(name) || scopes.some((scope) => name.startsWith(scope));
+};
+
 /** Resolve an installed transitive package from the same package graph the framework build used. */
 export const resolveInstalledNodePackage = async ({
   applicationRoot,
@@ -72,14 +79,18 @@ export const resolveInstalledNodePackage = async ({
  * is hoisted; conflicting versions stay below the package that actually imports them.
  */
 export const copyTracedNodeRuntimeFiles = async ({
-  bundledApplicationPackages = [],
+  buildOnlyPackages = [],
   entrypointPath,
   serverFunctionPath,
   traceBasePath,
   processCwd
 }: {
-  /** Declared framework packages proven to be bundled into this framework's server output. */
-  bundledApplicationPackages?: string[] | undefined;
+  /**
+   * Names, or `@scope/*` patterns, of packages the framework needs only to build: the framework itself, its
+   * integrations, bundlers and compilers. Their files ship only when the server output imports them, so declaring an
+   * integration does not pull a bundler's dependency graph into the function.
+   */
+  buildOnlyPackages?: string[] | undefined;
   entrypointPath: string;
   serverFunctionPath: string;
   traceBasePath: string;
@@ -138,13 +149,13 @@ export const copyTracedNodeRuntimeFiles = async ({
   // framework/build output. This keeps pnpm's store out of the ZIP without breaking plugin-style dynamic imports.
   if (await pathExists(join(applicationManifestRoot, 'package.json'))) {
     const applicationManifest = await readPackageManifest(applicationManifestRoot);
-    const bundledApplicationPackageNames = new Set(bundledApplicationPackages);
+    const isBuildOnly = createPackageNameMatcher(buildOnlyPackages);
     const directDependencyNames = [
       ...getRuntimeDependencyNames({
         dependencies: applicationManifest.dependencies,
         optionalDependencies: applicationManifest.optionalDependencies
       })
-    ].filter((name) => !bundledApplicationPackageNames.has(name));
+    ].filter((name) => !isBuildOnly(name));
     for (const name of directDependencyNames) {
       // Missing optional/peer dependencies are valid. A missing required direct dependency will already fail the
       // framework build, and keeping this traversal tolerant also supports platform-specific package graphs.
@@ -164,6 +175,10 @@ export const copyTracedNodeRuntimeFiles = async ({
         projectRoot: absoluteTraceBasePath,
         sourcePaths: [join(applicationManifestRoot, 'package.json')]
       }),
+      // A runtime package that names the framework or a bundler as a dependency or peer (an integration naming
+      // `astro`, a plugin naming `vite`) must not bring the build toolchain along. What the server output really
+      // imports from them was traced above and keeps its traced files.
+      accept: (name) => !isBuildOnly(name),
       stopAt: () => absoluteTraceBasePath
     });
   }

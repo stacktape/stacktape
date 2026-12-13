@@ -82,7 +82,7 @@ ${green}   |_____/ \\__\\__,_|\\___|_|\\_\\\\__\\__,_| .__/ \\___| ${reset}
 ${green}                                      | |          ${reset}
 ${green}                                      |_|          ${reset}
 
-${bold}${green}Stacktape ${PACKAGE_VERSION} installed successfully!${reset}
+${bold}${green}Stacktape ${PACKAGE_VERSION} installed.${reset}
 
 ${dim}To get started, run:${reset}
 
@@ -123,8 +123,8 @@ function detectPlatform() {
   const platformKey = `${currentPlatform}-${currentArch}`;
 
   if (!PLATFORM_MAP[platformKey]) {
-    console.error(`${colors.red}Error: Unsupported platform ${currentPlatform}-${currentArch}${colors.reset}`);
-    console.error('Stacktape binaries are available for:');
+    console.error(`${colors.red}${currentPlatform}-${currentArch} isn't supported.${colors.reset}`);
+    console.error('Supported platforms:');
     Object.keys(PLATFORM_MAP).forEach((key) => {
       console.error(`  - ${key}`);
     });
@@ -147,7 +147,7 @@ async function downloadFile(url, destPath, retries = 3) {
           }
 
           if (response.statusCode !== 200) {
-            reject(new Error(`Failed to download: ${response.statusCode}`));
+            reject(new Error(`The download from GitHub returned HTTP ${response.statusCode}. Run the command again.`));
             return;
           }
 
@@ -209,20 +209,18 @@ async function calculateFileSha256(filePath) {
 async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
   // The manifest ships through npm and independently binds the GitHub archive bytes to this package version.
   if (!existsSync(manifestPath)) {
-    throw new Error(
-      `Stacktape package is missing ${RELEASE_CHECKSUMS_FILE_NAME}. Refusing to install an unverified binary.`
-    );
+    throw new Error(`The Stacktape package is missing ${RELEASE_CHECKSUMS_FILE_NAME}, so nothing was installed.`);
   }
   const checksums = parseChecksumManifest(readFileSync(manifestPath, 'utf8'));
   const expected = checksums.get(fileName);
   if (!expected) {
-    throw new Error(`${RELEASE_CHECKSUMS_FILE_NAME} has no checksum for ${fileName}.`);
+    throw new Error(`${RELEASE_CHECKSUMS_FILE_NAME} has no checksum for ${fileName}, so nothing was installed.`);
   }
   const actual = await calculateFileSha256(filePath);
   const expectedBytes = Buffer.from(expected, 'hex');
   const actualBytes = Buffer.from(actual, 'hex');
   if (expectedBytes.length !== actualBytes.length || !timingSafeEqual(expectedBytes, actualBytes)) {
-    throw new Error(`Checksum verification failed for ${fileName}. The downloaded archive was not installed.`);
+    throw new Error(`${fileName} didn't match its checksum, so nothing was installed. Run the command again.`);
   }
 }
 
@@ -379,7 +377,7 @@ async function ensureBinary() {
         }
 
         if (Date.now() - start > LOCK_WAIT_TIMEOUT_MS) {
-          throw new Error('Timed out waiting for Stacktape binary installation lock');
+          throw new Error("Another install didn't finish in time. Run the command again.");
         }
 
         await sleep(200);
@@ -396,7 +394,7 @@ async function ensureBinary() {
   };
 
   const installBinary = async () => {
-    info(`${colors.dim}Installing Stacktape ${version} for ${platformKey}...${colors.reset}`);
+    info(`${colors.dim}Installing Stacktape CLI ${version} for ${platformKey}...${colors.reset}`);
 
     mkdirSync(cacheDir, { recursive: true });
 
@@ -420,15 +418,16 @@ async function ensureBinary() {
       unlinkSync(archivePath);
 
       if (!existsSync(binaryPath)) {
-        throw new Error(`Binary not found after extraction: ${binaryPath}`);
+        throw new Error(`The archive was incomplete (${binaryPath} is missing). Run the command again.`);
       }
 
       if (!isHelperLambdasCacheComplete()) {
-        throw new Error('Incomplete installation: helper lambdas were not extracted correctly');
+        throw new Error('The archive was incomplete. Run the command again.');
       }
 
       writeInstallMarker();
-      printLogo();
+      // `npx stacktape init` came to run init, so only a bare `stacktape` gets the welcome with its "run: stacktape init".
+      if (process.argv.length <= 2) printLogo();
 
       return binaryPath;
     } catch (error) {
@@ -463,7 +462,7 @@ async function ensureBinary() {
         lastError = error;
         cleanupExtractedCache();
         if (attempt < 2) {
-          info(`\n${colors.dim}Retrying installation (${attempt + 1}/2)...${colors.reset}`);
+          info(`\n${colors.dim}Retrying install (${attempt + 1}/2)...${colors.reset}`);
         }
       }
     }
@@ -511,17 +510,21 @@ function getGlobalBinaryPathIfVersionMatches() {
 }
 
 function executeBinary(binaryPath, args) {
+  // Ctrl+C reaches the CLI too, which finishes its work and prints its last words before it ends. The launcher waits
+  // for that instead of giving the shell its prompt back in the middle of it.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
+
   const result = spawnSync(binaryPath, args, {
     stdio: 'inherit',
     env: process.env
   });
 
   if (result.error) {
-    throw new Error(`Error executing Stacktape binary at ${binaryPath}: ${result.error.message}`);
+    throw new Error(`Your system couldn't run ${binaryPath}: ${result.error.message}`);
   }
 
   if (result.signal) {
-    throw new Error(`Stacktape binary at ${binaryPath} terminated by signal ${result.signal}`);
+    throw new Error(`Stacktape at ${binaryPath} was stopped by signal ${result.signal}.`);
   }
 
   return typeof result.status === 'number' ? result.status : 1;
@@ -540,7 +543,7 @@ async function main() {
 
     process.exit(executeBinary(binaryPath, args));
   } catch (error) {
-    console.error(`${colors.red}Unexpected error: ${error.message}${colors.reset}`);
+    console.error(`${colors.red}Couldn't start Stacktape: ${error.message}${colors.reset}`);
     process.exit(1);
   }
 }

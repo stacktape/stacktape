@@ -2,10 +2,12 @@ import type {
   SecurityExposureEntry,
   SecurityFindingSeverity,
   SecurityReportFinding,
+  SecurityResourceSizes,
   SecurityRuleId
 } from '@stacktape/console-api/security';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
 import type { StpBucket } from '@domain-services/config-manager/resolved-types/buckets';
+import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { StpDynamoTable } from '@domain-services/config-manager/resolved-types/dynamo-db-tables';
 import type { StpEfsFilesystem } from '@domain-services/config-manager/resolved-types/efs-filesystem';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
@@ -54,6 +56,7 @@ export type SecurityPostureAssessment = {
   /** Non-production stages only: findings of the production-only rules, which this stage does not report. */
   productionOnlyFindings: SecurityReportFinding[];
   exposure: SecurityExposureEntry[];
+  resourceSizes: SecurityResourceSizes;
 };
 
 type RuleContext = {
@@ -583,6 +586,22 @@ const exposureEntries = ({ configManager }: RuleContext): SecurityExposureEntry[
   return entries;
 };
 
+// ── Resource sizes: what a limit guardrail would compare with its limit ──
+
+const largest = (values: number[]) => (values.length ? Math.max(...values) : undefined);
+
+const resourceSizes = ({ configManager }: RuleContext): SecurityResourceSizes => {
+  const functions = [...configManager.functions, ...configManager.edgeLambdaFunctions] as StpLambdaFunction[];
+  const containers = (configManager.allContainerWorkloads as StpContainerWorkload[]).map(({ resources }) => resources);
+  return {
+    // Functions without a value deploy with these defaults, which the guardrails check too.
+    functionMemoryMB: largest(functions.map(({ memory }) => memory || 1024)),
+    functionTimeoutSeconds: largest(functions.map(({ timeout }) => timeout || 20)),
+    containerMemoryMB: largest(containers.flatMap((resources) => resources?.memory ?? [])),
+    containerCpu: largest(containers.flatMap((resources) => resources?.cpu ?? []))
+  };
+};
+
 const sortFindings = <Finding extends SecurityReportFinding>(findings: Finding[]) =>
   findings.toSorted(
     (a, b) =>
@@ -675,7 +694,9 @@ export const assessSecurityPosture = ({
     ...secretRules(context)
   ]);
   const exposure = exposureEntries(context);
-  if (isProduction) return { stage, findings: productionFindings, productionOnlyFindings: [], exposure };
+  const sizes = resourceSizes(context);
+  if (isProduction)
+    return { stage, findings: productionFindings, productionOnlyFindings: [], exposure, resourceSizes: sizes };
   const productionOnly = (finding: SecurityReportFinding) => getSecurityRule(finding.ruleId)?.productionOnly;
   return {
     stage,
@@ -683,7 +704,8 @@ export const assessSecurityPosture = ({
       productionFindings.filter((finding) => !productionOnly(finding)).map(atNonProductionSeverity)
     ),
     productionOnlyFindings: productionFindings.filter(productionOnly),
-    exposure
+    exposure,
+    resourceSizes: sizes
   };
 };
 

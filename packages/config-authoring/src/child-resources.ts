@@ -1,10 +1,93 @@
 import type { StacktapeResourceType } from '@stacktape/config/resource-types';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 
-export const CHILD_RESOURCES: Record<
-  StacktapeResourceType,
-  Array<{ logicalName: (...args: any[]) => string; resourceType: string; conditional?: true; unresolvable?: true }>
-> = {
+/**
+ * One child CloudFormation resource a Stacktape resource can synthesize. The key users write in `overrides` and
+ * `transforms` is the name of `logicalName`.
+ *
+ * `logicalName` receives the Stacktape name of the resource that owns the child: the configured resource itself, or,
+ * with `nestedResource`, the resource Stacktape nests inside it (an SSR web's `serverFunction` is named
+ * `<web>ServerFunction`). `args` are passed after that name, such as the index of the first CloudFront distribution.
+ */
+export type ChildResource = {
+  logicalName: (...args: any[]) => string;
+  resourceType: string;
+  conditional?: true;
+  unresolvable?: true;
+  nestedResource?: string;
+  args?: unknown[];
+};
+
+/** The first CloudFront distribution of a resource. Further distributions exist only for extra custom domains. */
+const firstCloudfrontDistribution: ChildResource = {
+  logicalName: cfLogicalNames.cloudfrontDistribution,
+  resourceType: 'AWS::CloudFront::Distribution',
+  conditional: true,
+  args: [0]
+};
+
+/** The custom resource that creates the managed default domain of a resource's CDN. */
+const cdnDefaultDomain: ChildResource = {
+  logicalName: cfLogicalNames.customResourceDefaultDomain,
+  resourceType: 'AWS::CloudFormation::CustomResource',
+  conditional: true,
+  args: [true]
+};
+
+/**
+ * The children of the six frameworks that run as one server Lambda behind a CloudFront distribution, with static
+ * output in a bucket. The distribution and its default domain carry the web's own name; the bucket and function
+ * children carry the names of the nested `bucket` and `serverFunction`.
+ */
+const singleLambdaSsrWebChildResources = (resourceType: string): ChildResource[] => [
+  {
+    logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction,
+    resourceType: 'AWS::CloudFront::Function',
+    args: [resourceType]
+  },
+  { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket', nestedResource: 'bucket' },
+  {
+    logicalName: cfLogicalNames.bucketPolicy,
+    resourceType: 'AWS::S3::BucketPolicy',
+    conditional: true,
+    nestedResource: 'bucket'
+  },
+  {
+    logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
+    resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
+    conditional: true,
+    nestedResource: 'serverFunction'
+  },
+  firstCloudfrontDistribution,
+  cdnDefaultDomain,
+  {
+    logicalName: cfLogicalNames.dnsRecord,
+    resourceType: 'AWS::Route53::RecordSet',
+    conditional: true,
+    unresolvable: true
+  },
+  { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role', nestedResource: 'serverFunction' },
+  { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function', nestedResource: 'serverFunction' },
+  {
+    logicalName: cfLogicalNames.lambdaLogGroup,
+    resourceType: 'AWS::Logs::LogGroup',
+    conditional: true,
+    nestedResource: 'serverFunction'
+  },
+  { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', nestedResource: 'serverFunction' },
+  {
+    logicalName: cfLogicalNames.lambdaPublicUrlPermission,
+    resourceType: 'AWS::Lambda::Permission',
+    nestedResource: 'serverFunction'
+  },
+  {
+    logicalName: cfLogicalNames.lambdaPublicUrlInvokePermission,
+    resourceType: 'AWS::Lambda::Permission',
+    nestedResource: 'serverFunction'
+  }
+];
+
+export const CHILD_RESOURCES: Record<StacktapeResourceType, ChildResource[]> = {
   'kafka-cluster': [
     { logicalName: cfLogicalNames.kafkaServerlessCluster, resourceType: 'AWS::MSK::ServerlessCluster' },
     { logicalName: cfLogicalNames.kafkaClusterSecurityGroup, resourceType: 'AWS::EC2::SecurityGroup' },
@@ -64,41 +147,47 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
+    firstCloudfrontDistribution,
+    cdnDefaultDomain,
     {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true }
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    }
   ],
 
   // ===== FUNCTION =====
   function: [
     { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
     { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true },
     {
       logicalName: cfLogicalNames.lambdaPublicUrlPermission,
@@ -119,7 +208,8 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.lambdaCodeDeployApp,
       resourceType: 'AWS::CodeDeploy::Application',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.lambdaVersionPublisherCustomResource,
@@ -146,7 +236,8 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
@@ -157,20 +248,17 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
       conditional: true,
       unresolvable: true
     },
+    firstCloudfrontDistribution,
+    cdnDefaultDomain,
     {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
     {
       logicalName: cfLogicalNames.lambdaPermission,
       resourceType: 'AWS::Lambda::Permission',
@@ -189,7 +277,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource'
     },
     { logicalName: cfLogicalNames.lambdaStpAlias, resourceType: 'AWS::Lambda::Alias' },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
     {
       logicalName: cfLogicalNames.lambdaPermission,
@@ -296,7 +389,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource',
       conditional: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    },
     {
       logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
       resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
@@ -305,22 +403,26 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDistribution,
@@ -511,7 +613,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource',
       conditional: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    },
     {
       logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
       resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
@@ -520,22 +627,26 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDistribution,
@@ -554,7 +665,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource',
       conditional: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true }
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    }
   ],
 
   // ===== HOSTING BUCKET =====
@@ -570,34 +686,35 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
+    firstCloudfrontDistribution,
+    cdnDefaultDomain,
     {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true }
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    }
   ],
 
   // ===== WEB APP FIREWALL =====
@@ -637,7 +754,7 @@ export const CHILD_RESOURCES: Record<
   // NextJS web delegates to: bucket, imageFunction, revalidationFunction, revalidationQueue,
   // revalidationTable, revalidationInsertFunction, and optionally serverEdgeFunction or serverFunction
   'nextjs-web': [
-    // NextJS-specific resources
+    // Next.js-specific resources
     {
       logicalName: cfLogicalNames.openNextHostHeaderRewriteFunction,
       resourceType: 'AWS::CloudFront::Function'
@@ -650,61 +767,65 @@ export const CHILD_RESOURCES: Record<
       logicalName: cfLogicalNames.openNextDynamoInsertCustomResource,
       resourceType: 'AWS::CloudFormation::CustomResource'
     },
-    // From bucket
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
+    // The nested bucket
+    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket', nestedResource: 'bucket' },
+    {
+      logicalName: cfLogicalNames.bucketPolicy,
+      resourceType: 'AWS::S3::BucketPolicy',
+      conditional: true,
+      nestedResource: 'bucket'
+    },
+    // The CDN, owned by the server function and named after the web
     {
       logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
       resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
+      conditional: true,
+      nestedResource: 'serverFunction'
+    },
+    firstCloudfrontDistribution,
+    cdnDefaultDomain,
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    },
+    // The server function. The image, revalidation and warmer functions have their own logical IDs, such as
+    // `<Web>ImageFunctionFunction`, which overrides and transforms accept directly.
+    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role', nestedResource: 'serverFunction' },
+    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function', nestedResource: 'serverFunction' },
+    {
+      logicalName: cfLogicalNames.lambdaLogGroup,
+      resourceType: 'AWS::Logs::LogGroup',
+      conditional: true,
+      nestedResource: 'serverFunction'
     },
     {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      logicalName: cfLogicalNames.lambdaUrl,
+      resourceType: 'AWS::Lambda::Url',
+      conditional: true,
+      nestedResource: 'serverFunction'
     },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    // From functions (imageFunction, revalidationFunction, serverFunction, warmerFunction, revalidationInsertFunction)
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true },
-    // From edge function (serverEdgeFunction)
+    // The edge server function, with `useEdgeLambda`
     {
       logicalName: cfLogicalNames.customResourceEdgeLambda,
       resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
+      conditional: true,
+      nestedResource: 'serverEdgeFunction'
     },
-    // From revalidationQueue
-    { logicalName: cfLogicalNames.sqsQueue, resourceType: 'AWS::SQS::Queue' },
-    { logicalName: cfLogicalNames.sqsQueuePolicy, resourceType: 'AWS::SQS::QueuePolicy', conditional: true },
-    // From revalidationTable
-    { logicalName: cfLogicalNames.dynamoGlobalTable, resourceType: 'AWS::DynamoDB::GlobalTable' }
+    // The revalidation queue and table
+    { logicalName: cfLogicalNames.sqsQueue, resourceType: 'AWS::SQS::Queue', nestedResource: 'revalidationQueue' },
+    {
+      logicalName: cfLogicalNames.sqsQueuePolicy,
+      resourceType: 'AWS::SQS::QueuePolicy',
+      conditional: true,
+      nestedResource: 'revalidationQueue'
+    },
+    {
+      logicalName: cfLogicalNames.dynamoGlobalTable,
+      resourceType: 'AWS::DynamoDB::GlobalTable',
+      nestedResource: 'revalidationTable'
+    }
   ],
 
   // ===== MULTI-CONTAINER WORKLOAD =====
@@ -791,7 +912,12 @@ export const CHILD_RESOURCES: Record<
       conditional: true,
       unresolvable: true
     },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     {
       logicalName: cfLogicalNames.atlasMongoUserAssociatedWithRole,
       resourceType: 'MongoDB::StpAtlasV1::DatabaseUser',
@@ -919,7 +1045,12 @@ export const CHILD_RESOURCES: Record<
       conditional: true,
       unresolvable: true
     },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     // From application-load-balancer (conditional - only if ALB is used)
     {
       logicalName: cfLogicalNames.loadBalancer,
@@ -969,7 +1100,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource',
       conditional: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    },
     {
       logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
       resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
@@ -978,22 +1114,26 @@ export const CHILD_RESOURCES: Record<
     {
       logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
       resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
       resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
+      conditional: true,
+      unresolvable: true
     },
     {
       logicalName: cfLogicalNames.cloudfrontDistribution,
@@ -1083,7 +1223,12 @@ export const CHILD_RESOURCES: Record<
       conditional: true,
       unresolvable: true
     },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     // From application-load-balancer (conditional - only if ALB is configured)
     {
       logicalName: cfLogicalNames.loadBalancer,
@@ -1101,7 +1246,12 @@ export const CHILD_RESOURCES: Record<
       resourceType: 'AWS::CloudFormation::CustomResource',
       conditional: true
     },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true }
+    {
+      logicalName: cfLogicalNames.dnsRecord,
+      resourceType: 'AWS::Route53::RecordSet',
+      conditional: true,
+      unresolvable: true
+    }
   ],
 
   // ===== WORKER SERVICE =====
@@ -1185,7 +1335,12 @@ export const CHILD_RESOURCES: Record<
       conditional: true,
       unresolvable: true
     },
-    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    {
+      logicalName: cfLogicalNames.efsAccessPoint,
+      resourceType: 'AWS::EFS::AccessPoint',
+      conditional: true,
+      unresolvable: true
+    },
     {
       logicalName: cfLogicalNames.atlasMongoUserAssociatedWithRole,
       resourceType: 'MongoDB::StpAtlasV1::DatabaseUser',
@@ -1194,286 +1349,22 @@ export const CHILD_RESOURCES: Record<
   ],
 
   // ===== ASTRO WEB =====
-  'astro-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'astro-web': singleLambdaSsrWebChildResources('astro-web'),
 
   // ===== NUXT WEB =====
-  'nuxt-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'nuxt-web': singleLambdaSsrWebChildResources('nuxt-web'),
 
   // ===== SVELTEKIT WEB =====
-  'sveltekit-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'sveltekit-web': singleLambdaSsrWebChildResources('sveltekit-web'),
 
   // ===== SOLIDSTART WEB =====
-  'solidstart-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'solidstart-web': singleLambdaSsrWebChildResources('solidstart-web'),
 
   // ===== TANSTACK WEB =====
-  'tanstack-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'tanstack-web': singleLambdaSsrWebChildResources('tanstack-web'),
 
   // ===== REMIX WEB =====
-  'remix-web': [
-    { logicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction, resourceType: 'AWS::CloudFront::Function' },
-    { logicalName: cfLogicalNames.bucket, resourceType: 'AWS::S3::Bucket' },
-    { logicalName: cfLogicalNames.bucketPolicy, resourceType: 'AWS::S3::BucketPolicy', conditional: true },
-    {
-      logicalName: cfLogicalNames.cloudfrontOriginAccessIdentity,
-      resourceType: 'AWS::CloudFront::CloudFrontOriginAccessIdentity',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultCachePolicy,
-      resourceType: 'AWS::CloudFront::CachePolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontCustomOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDefaultOriginRequestPolicy,
-      resourceType: 'AWS::CloudFront::OriginRequestPolicy',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.cloudfrontDistribution,
-      resourceType: 'AWS::CloudFront::Distribution',
-      conditional: true
-    },
-    {
-      logicalName: cfLogicalNames.customResourceDefaultDomain,
-      resourceType: 'AWS::CloudFormation::CustomResource',
-      conditional: true
-    },
-    { logicalName: cfLogicalNames.dnsRecord, resourceType: 'AWS::Route53::RecordSet', conditional: true },
-    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
-    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
-    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
-    { logicalName: cfLogicalNames.lambdaUrl, resourceType: 'AWS::Lambda::Url', conditional: true }
-  ],
+  'remix-web': singleLambdaSsrWebChildResources('remix-web'),
 
   // ===== CONVEX =====
   // TODO(convex): populate with backend service, dashboard service, ALB, RDS, 5 buckets, admin-key custom resource.

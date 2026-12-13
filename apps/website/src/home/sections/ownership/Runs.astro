@@ -1,0 +1,450 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import Card from '../rail/Card.astro';
+import { RUNS } from './ownership';
+
+/*
+ * The section's lead: the app's status with the Console switched off. On the left the two things that can reach the
+ * AWS account: the Console, its switch off and its line to the account cut, and the CLI, whose line still holds. On
+ * the right the account, still serving: its uptime as a strip of bars, as on a status page, with a mark where the
+ * Console was disconnected, then the stack and its four resources.
+ *
+ * That the account serves is the picture's one teal thing: the word and the bars. While the card plays, the bars
+ * fill in from the left; when they reach the mark the Console's switch goes off and its line is cut, and the bars go
+ * on as before.
+ *
+ * As a standard card (a narrow window) the Console lies above the account, and the CLI goes.
+ */
+const { console: stacktape, cli, account } = RUNS;
+const summary = `${stacktape.name}: ${stacktape.state.toLowerCase()}. ${account.name}: ${account.state.toLowerCase()}. ${account.stackKind} ${account.stack}: ${account.parts.map(({ title, note }) => `${title} (${note})`).join(', ')}. ${cli.name}, ${cli.license}: ${cli.note.toLowerCase()}.`;
+---
+
+<Card point="p1" title={RUNS.title} line={RUNS.line} wide motion={3000} fade="bottom">
+  <div class="rn" role="img" aria-label={summary}>
+    <div class="rn__reach">
+      <p class="rn__console">
+        <img src="/brand/logo-icon.svg" alt="" width="20" height="20" loading="lazy" />
+        <b>{stacktape.name}</b>
+        <span class="rn__state">
+          <i class="rn__switch"></i>
+          <span class="rn__now">{stacktape.state}</span>
+          <span class="rn__was">{stacktape.was}</span>
+        </span>
+      </p>
+      <p class="rn__cli rail-sheet">
+        <b>{cli.name}</b>
+        <i>{cli.license}</i>
+        <small>{cli.note}</small>
+      </p>
+    </div>
+    <div class="rn__account rail-sheet">
+      <p class="rail-sheet__bar">
+        <b>{account.name}</b>
+        <span class="rn__serving"><i></i>{account.state}</span>
+      </p>
+      <p class="rn__uptime" style={`--rn-bars: ${account.uptime.bars}; --rn-cut: ${account.uptime.cutAt}`}>
+        <span class="rn__bars">
+          {Array.from({ length: account.uptime.bars }, (_, at) => <i style={`--rn-at: ${at}`} />)}
+        </span>
+        <span class="rn__cut">{account.uptime.cut}</span>
+      </p>
+      <p class="rn__stack"><b class="rail-mono">{account.stack}</b> <span>{account.stackKind}</span></p>
+      <ul>
+        {
+          account.parts.map((part) => (
+            <li>
+              <span class="rn__tile">
+                <ResourceIcon resourceType={part.type} size={14} />
+              </span>
+              <b>{part.title}</b>
+              <small>{part.note}</small>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.rn) {
+    --rail-fade: 2.5rem;
+  }
+
+  /* What reaches the account on the left, the account on the right, and the lines between them in the gap. */
+  .rn {
+    --rn-gap: 3.5rem;
+    display: grid;
+    grid-template-columns: 15.5rem minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--rn-gap);
+  }
+
+  .rn__reach {
+    display: grid;
+    gap: 1.25rem;
+    padding-block-start: 2.375rem;
+  }
+
+  .rn i {
+    font-style: normal;
+  }
+
+  /* The Console, disconnected: a dashed outline, its mark greyed and its switch off. */
+  .rn__console {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem 0.625rem;
+    padding: 0.6875rem 0.875rem 0.75rem;
+    border: 1px dashed rgb(255 255 255 / 17%);
+    color: var(--home-quiet);
+  }
+
+  .rn__console img {
+    filter: grayscale(1) brightness(0.9);
+    opacity: 0.7;
+  }
+
+  .rn__console b {
+    color: var(--home-soft);
+    font-weight: 600;
+  }
+
+  .rn__state {
+    position: relative;
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    font-size: 0.75rem;
+  }
+
+  /* A switch that is off: its knob at the left end. */
+  .rn__switch {
+    inline-size: 1.625rem;
+    block-size: 0.875rem;
+    padding: 2px;
+    border: 1px solid var(--rail-border-lit);
+  }
+
+  .rn__switch::after {
+    display: block;
+    inline-size: 0.5rem;
+    block-size: 100%;
+    content: '';
+    background: var(--home-quiet);
+  }
+
+  /* What the switch said before: there only while the card plays. */
+  .rn__was {
+    position: absolute;
+    inset-inline-start: 2.1875rem;
+    color: var(--home-soft);
+    opacity: 0;
+  }
+
+  /* The lines to the account: the Console's is cut, the CLI's holds. */
+  .rn__console::after,
+  .rn__cli::after {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 100%;
+    inline-size: var(--rn-gap);
+    block-size: 1px;
+    content: '';
+  }
+
+  .rn__console::after {
+    background: linear-gradient(90deg, var(--rail-border-lit) 30%, transparent 0 70%, var(--rail-border-lit) 0);
+  }
+
+  .rn__cli::after {
+    background: rgb(255 255 255 / 34%);
+  }
+
+  .rn__cli {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.1875rem 0.5rem;
+    padding: 0.625rem 0.875rem 0.6875rem;
+  }
+
+  .rn__cli b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .rn__cli i {
+    justify-self: start;
+    padding: 0.0625rem 0.3125rem;
+    background: rgb(255 255 255 / 9%);
+    color: var(--home-quiet);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  .rn__cli small {
+    grid-column: 1 / -1;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* The account: whose it is and that it still serves, the stack, and a row for each resource. */
+  .rn__account {
+    min-block-size: 16rem;
+  }
+
+  .rn__account .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .rn__serving {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  .rn__serving i {
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    background: currentColor;
+  }
+
+  /* The uptime: a bar to a day, all of them up, and the mark where the Console was disconnected. */
+  .rn__uptime {
+    position: relative;
+    padding: 0.8125rem 0.875rem 1.375rem;
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .rn__bars {
+    display: flex;
+    gap: 2px;
+    block-size: 1.125rem;
+  }
+
+  .rn__bars i {
+    flex: 1;
+    background: #1f8f8f;
+  }
+
+  .rn__cut {
+    position: absolute;
+    inset-block: 0.4375rem 0.3125rem;
+    inset-inline-end: calc(0.875rem + (100% - 1.75rem) * (1 - var(--rn-cut) / var(--rn-bars)) + 1px);
+    display: flex;
+    align-items: flex-end;
+    padding-inline-end: 0.375rem;
+    border-inline-end: 1px solid var(--home-soft);
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .rn__stack {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.625rem 0.875rem 0.5rem;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .rn__stack b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  .rn__account li {
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    margin-inline: 0.875rem;
+    padding-block: 0.375rem;
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .rn__tile {
+    display: grid;
+    place-items: center;
+    inline-size: 1.625rem;
+    block-size: 1.625rem;
+    border: 1px solid var(--rail-sheet-border);
+    filter: grayscale(1) brightness(1.5);
+  }
+
+  .rn__account li b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .rn__account li small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A standard card: the Console in one row above the account, its cut line between them. */
+  @container rail-stage (max-width: 40rem) {
+    .rn {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.875rem;
+    }
+
+    .rn__reach {
+      padding-block-start: 0;
+    }
+
+    .rn__cli,
+    .rn__stack span {
+      display: none;
+    }
+
+    .rn__console {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding-block: 0.5rem;
+    }
+
+    .rn__state {
+      grid-column: auto;
+      flex-direction: row-reverse;
+    }
+
+    .rn__was {
+      inset-inline: auto 2.1875rem;
+    }
+
+    .rn__console::after {
+      inset-block-start: 100%;
+      inset-inline-start: 1.375rem;
+      inline-size: 1px;
+      block-size: 0.875rem;
+      background: linear-gradient(var(--rail-border-lit) 30%, transparent 0 70%, var(--rail-border-lit) 0);
+    }
+
+    .rn__account {
+      min-block-size: 0;
+    }
+  }
+
+  /* A phone: the Console by its mark and its state. */
+  @container rail-stage (max-width: 19rem) {
+    .rn__console b {
+      display: none;
+    }
+
+    .rn__console {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .rn__state::before {
+      order: 1;
+      margin-inline-end: auto;
+      color: var(--home-soft);
+      content: 'Console';
+      font-size: 0.8125rem;
+      font-weight: 600;
+    }
+  }
+
+  /* The Console is switched off and its line is cut; the account's light beats on through it. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rn__switch::after {
+      animation: rn-off 0.3s 1.25s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__switch {
+      animation: rn-dim 0.3s 1.25s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__now {
+      animation: rn-show 0.2s 1.35s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__was {
+      animation: rn-hide 0.2s 1.35s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__console {
+      animation: rn-leave 0.4s 1.25s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__console::after {
+      animation: rn-cut 0.3s 1.25s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__console img {
+      animation: rn-grey 0.4s 1.25s both;
+    }
+
+    :global(.rail-card[data-play]) .rn__bars i {
+      animation: rn-up 0.2s calc(var(--rn-at) * 0.065s + 0.1s) both;
+    }
+
+    :global(.rail-card[data-play]) .rn__cut {
+      animation: rn-show 0.25s 1.2s both;
+    }
+  }
+
+  @keyframes rn-off {
+    from {
+      background: var(--brand-text);
+      translate: calc(1.625rem - 0.5rem - 6px) 0;
+    }
+  }
+
+  @keyframes rn-dim {
+    from {
+      border-color: rgb(255 255 255 / 45%);
+    }
+  }
+
+  @keyframes rn-show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes rn-hide {
+    from {
+      opacity: 1;
+    }
+  }
+
+  @keyframes rn-leave {
+    from {
+      border-style: solid;
+    }
+  }
+
+  @keyframes rn-cut {
+    from {
+      background: var(--rail-border-lit);
+    }
+  }
+
+  @keyframes rn-grey {
+    from {
+      filter: none;
+      opacity: 1;
+    }
+  }
+
+  @keyframes rn-up {
+    from {
+      opacity: 0.15;
+    }
+  }
+</style>

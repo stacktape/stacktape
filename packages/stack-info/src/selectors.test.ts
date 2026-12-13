@@ -82,6 +82,20 @@ describe('stack-info selectors', () => {
     expect(getUserResourcesFromStackInfoMap(null)).toEqual([]);
   });
 
+  test("leaves out Stacktape's own resources unless a cost list asks for them", () => {
+    const withSpendStop: NormalizedStackInfoMap = {
+      ...stackInfoMap,
+      resources: {
+        ...stackInfoMap.resources,
+        stp_spendStop: { ...gateway({}), resourceType: 'function' }
+      }
+    } as NormalizedStackInfoMap;
+    expect(getUserResourcesFromStackInfoMap(withSpendStop).map(({ name }) => name)).toEqual(['api']);
+    expect(
+      getUserResourcesFromStackInfoMap(withSpendStop, { includeStacktapeOwn: true }).map(({ name }) => name)
+    ).toEqual(['api', 'stp_spendStop']);
+  });
+
   test('selects the first string-valued quick link using the historical priority', () => {
     expect(getQuickLinks(stackInfoMap)).toEqual([
       {

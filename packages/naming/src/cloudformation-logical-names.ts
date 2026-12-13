@@ -1641,6 +1641,13 @@ export const cfLogicalNames = {
   //     suffix: { cloudformationResourceType: 'AWS::CloudFormation::CustomResource' }
   //   });
   // },
+  /** The secret CloudFront sends to SSR web server functions, so that they can refuse requests that bypass it. */
+  customResourceCdnOriginSecret() {
+    return buildCfLogicalName({
+      specifier: { type: 'CdnOriginSecret' },
+      suffix: { cloudformationResourceType: 'AWS::CloudFormation::CustomResource' }
+    });
+  },
   customResourceSensitiveData() {
     return buildCfLogicalName({
       specifier: { type: 'SensitiveData' },

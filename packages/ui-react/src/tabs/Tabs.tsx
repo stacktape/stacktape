@@ -195,6 +195,40 @@ export function Tabs<const Value extends TabValue>({
     buttonRefs.current.length = tabs.length;
   }, [tabs.length]);
 
+  // A row of tabs wider than its room scrolls inside itself (a host's CSS makes it, as the phone does). Each end with
+  // more tabs past it fades (`data-more-before`, `data-more-after`), and the selected tab is scrolled into view, on the
+  // first paint too: a list opened on its fifth status must not hide what it shows.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || orientation !== 'horizontal') return;
+    const mark = () => {
+      const scrolls = /auto|scroll/.test(getComputedStyle(list).overflowX);
+      const room = scrolls ? list.scrollWidth - list.clientWidth : 0;
+      list.toggleAttribute('data-more-before', room > 1 && list.scrollLeft > 1);
+      list.toggleAttribute('data-more-after', room > 1 && list.scrollLeft < room - 1);
+    };
+    mark();
+    list.addEventListener('scroll', mark, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(mark);
+    observer?.observe(list);
+    return () => {
+      list.removeEventListener('scroll', mark);
+      observer?.disconnect();
+    };
+  });
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const active = activeIndex >= 0 ? buttonRefs.current[activeIndex] : null;
+    if (!list || !active || orientation !== 'horizontal' || list.scrollWidth <= list.clientWidth) return;
+    const listBox = list.getBoundingClientRect();
+    const box = active.getBoundingClientRect();
+    // Past the fade, so the whole label reads.
+    const margin = 32;
+    if (box.left < listBox.left + margin) list.scrollLeft -= listBox.left + margin - box.left;
+    else if (box.right > listBox.right - margin) list.scrollLeft += box.right - (listBox.right - margin);
+  }, [activeIndex, orientation]);
+
   const moveTo = (index: number, step: 1 | -1) => {
     if (tabs.length === 0) return;
 

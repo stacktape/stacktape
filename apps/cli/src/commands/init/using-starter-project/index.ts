@@ -65,13 +65,13 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
     }
   } else {
     const selectedName = await tuiManager.promptSelect({
-      message: 'Choose a starter project.',
+      message: 'Choose a starter project',
       options: availableStarters.map((s) => ({ label: s.name, value: s.name }))
     });
     projectToUse = availableStarters.find((s) => s.name === selectedName);
   }
 
-  printInitPreflight({ projectName: projectToUse.starterProjectId, mode: 'starter-template' });
+  printInitPreflight({ projectName: projectToUse.starterProjectId });
 
   const { initializeProjectTo, projectDirectory, configFormat: configFormatArg } = globalStateManager.args;
   const targetDirectory = initializeProjectTo || projectDirectory || (await promptTargetDirectory());
@@ -85,10 +85,10 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
       const contents = readdirSync(absoluteProjectPath);
       if (contents.length) {
         tuiManager.warn(
-          `Directory ${tuiManager.prettyFilePath(absoluteProjectPath)} is not empty. Starter project will overwrite its contents.`
+          `${tuiManager.prettyFilePath(absoluteProjectPath)} isn't empty. Continuing permanently deletes its files, including hidden ones.`
         );
         const confirmed = await tuiManager.promptConfirm({
-          message: 'Continue?'
+          message: 'Delete all files and continue?'
         });
         if (!confirmed) {
           return;
@@ -97,9 +97,7 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
       }
     } else {
       tuiManager.warn(
-        `Path ${tuiManager.prettyFilePath(
-          absoluteProjectPath
-        )} is a file. Choose an empty directory for your starter project.`
+        `Couldn't use ${tuiManager.prettyFilePath(absoluteProjectPath)} because it's a file. Choose a folder instead.`
       );
       return;
     }
@@ -146,7 +144,7 @@ const downloadStarterFromGithub = async ({
 }) => {
   const { owner, repo } = parseGithubRepo(githubLink);
   if (!owner || !repo) {
-    throw new Error(`Unsupported starter repository link: ${githubLink}`);
+    throw new Error(`Couldn't read starter link ${githubLink}. Use a GitHub repository URL.`);
   }
   const archiveUrl = `https://codeload.github.com/${owner}/${repo}/zip/HEAD`;
   const archivePath = localStatePaths.starterArchiveFile({ targetDirectory, id: Date.now() });
@@ -166,7 +164,7 @@ const downloadStarterFromGithub = async ({
 const downloadArchive = async ({ archiveUrl, archivePath }: { archiveUrl: string; archivePath: string }) => {
   const response = await fetch(archiveUrl);
   if (!response.ok || !response.body) {
-    throw new Error(`Failed to download starter project archive: ${archiveUrl}`);
+    throw new Error(`Couldn't download starter from ${archiveUrl}. Check the URL and your internet connection.`);
   }
   await pipeline((Readable as any).fromWeb(response.body), createWriteStream(archivePath));
 };
@@ -204,7 +202,7 @@ const resolveStarterRoot = async ({
   const itemsInTargetDir = await readdir(targetDirectory);
   const capsuleDirName = itemsInTargetDir.find((name) => !name.endsWith('.zip'));
   if (!capsuleDirName) {
-    throw new Error('Downloaded starter archive did not contain a project directory.');
+    throw new Error("Couldn't unpack the starter because the download has no project folder. Try another starter.");
   }
   return join(targetDirectory, capsuleDirName);
 };
@@ -243,10 +241,8 @@ const displayResult = ({
 
   const lines: string[] = [];
   lines.push(
-    `${color.green('✓')} Project initialized to ${tuiManager.prettyFilePath(absoluteProjectPath)} (${configFile})\n`
+    `${color.green('✓')} Created project in ${tuiManager.prettyFilePath(absoluteProjectPath)} (${configFile})\n`
   );
-  lines.push(color.dim('Setup mode: Starter template (no AI project analysis).'));
-  lines.push('');
 
   appendResourceRows({
     lines,
@@ -263,22 +259,22 @@ const displayResult = ({
   lines.push(`${color.dim('Region:')} ${regionChoice}`);
 
   lines.push('');
-  lines.push(tuiManager.makeBold('Navigate to the project:'));
+  lines.push(tuiManager.makeBold('Go to the project folder:'));
   lines.push(`  ${tuiManager.colorize('yellow', 'cd')} ${shellQuote(targetDirectory)}`);
   if (commands.secrets.length) {
-    const [what, how] =
-      commands.secrets.length === 1
-        ? ['the secret', 'the command asks for its value']
-        : ['the secrets', 'each command asks for its value'];
-    lines.push(tuiManager.makeBold(`Create ${what} the starter needs ${color.dim(`(${how})`)}:`));
-    lines.push(...commands.secrets.map((command) => `  ${tuiManager.prettyCommand(command)}`));
+    lines.push(
+      tuiManager.makeBold(
+        commands.secrets.length === 1
+          ? 'Create the required secret. The command will ask for its value:'
+          : 'Create the required secrets. Each command will ask for its value:'
+      )
+    );
+    lines.push(...commands.secrets.map((command) => `  ${command}`));
   }
-  lines.push(
-    tuiManager.makeBold(`Run hybrid-local dev mode ${color.dim('(deploys minimal, free dev stack to AWS)')}:`)
-  );
-  lines.push(`  ${tuiManager.prettyCommand(commands.dev)}`);
+  lines.push(tuiManager.makeBold('Run locally in dev mode. This also deploys a small stack to AWS:'));
+  lines.push(`  ${commands.dev}`);
   lines.push(tuiManager.makeBold('Deploy to AWS:'));
-  lines.push(`  ${tuiManager.prettyCommand(commands.deploy)}`);
+  lines.push(`  ${commands.deploy}`);
 
   tuiManager.printBox({ title: projectToUse.name, lines });
 };

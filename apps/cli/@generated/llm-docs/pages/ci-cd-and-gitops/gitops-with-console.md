@@ -189,9 +189,9 @@ writes.
 
 The provider connection must allow these writes:
 
-- **GitHub:** the app needs read and write access to repository Contents, Pull requests and Commit statuses. When
-  Stacktape asks for new permissions, a GitHub account owner must approve them on the existing installation. Until
-  then, the connection shows **Needs attention** with a **Reconnect** action.
+- **GitHub:** the app needs read and write access to repository Contents and Pull requests. If your installation
+  hasn't approved them yet, a GitHub account owner must approve them on the existing installation. Until then, the
+  connection shows **Needs attention** with a **Reconnect** action.
 - **GitLab:** the group connection's `api` scope covers the branch, commit and merge request. The read-only deploy
   token is used only for cloning. Reconnect the group if its access has expired or been revoked.
 - **Bitbucket:** the app needs read and write access to repositories and pull requests. When the app's permissions

@@ -1,0 +1,138 @@
+---
+import Card from '../rail/Card.astro';
+import { CHEAP } from './section2';
+
+/*
+ * A price comparison in two columns: what a part of the app usually costs on AWS, and what Stacktape uses for it. Each
+ * row is one part, with a name over a fixed monthly price on each side. The usual side is soft; Stacktape's side is
+ * the lit column under a teal line, and says whether it is what you get without asking or after one line of config.
+ *
+ * The rows are separate cases and are never added up. Nothing here moves: a table has no mechanism to show.
+ */
+---
+
+<Card point="p3" title={CHEAP.title} line={CHEAP.line}>
+  <div class="ch rail-sheet" role="table" aria-label="Typical AWS setup compared with Stacktape">
+    <div class="ch__row ch__row--head" role="row">
+      <span role="columnheader">{CHEAP.columns.usual}</span>
+      <span class="ch__ours" role="columnheader">{CHEAP.columns.ours}</span>
+    </div>
+    {
+      CHEAP.rows.map((row) => (
+        <div class="ch__row" role="row" aria-label={row.part}>
+          <span class="ch__usual" role="cell">
+            <i>{row.usual.name}</i>
+            <b>{row.usual.price}</b>
+          </span>
+          <span class="ch__ours" role="cell">
+            <i>{row.ours.name}</i>
+            <b>{row.ours.price}</b>
+            <small>{row.ours.how}</small>
+          </span>
+        </div>
+      ))
+    }
+  </div>
+</Card>
+
+<style>
+  /* Two columns: the usual way, Stacktape's way. Stacktape's column is one lit strip down the sheet. */
+  .ch__row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1fr);
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+
+  .ch__row + .ch__row {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .ch__row > * {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: baseline;
+    gap: 0.0625rem 0.4375rem;
+    padding: 0.4375rem 0.875rem;
+  }
+
+  .ch__ours {
+    background: rgb(255 255 255 / 3.5%);
+  }
+
+  /* The column names. Ours is teal: as a word and as a line on the column's top edge. */
+  .ch__row--head {
+    color: var(--s2-quiet);
+  }
+
+  .ch__row--head > * {
+    padding-block: 0.4375rem;
+  }
+
+  .ch__row--head .ch__ours {
+    box-shadow: inset 0 2px 0 var(--s2-on);
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  /* A cell: the thing's name over its price. */
+  .ch__row i {
+    flex: 0 0 100%;
+    font-style: normal;
+  }
+
+  .ch__row b {
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ch__usual {
+    color: var(--s2-quiet);
+  }
+
+  .ch__usual b {
+    color: var(--s2-soft);
+    font-weight: 500;
+  }
+
+  .ch__ours i {
+    color: var(--s2-soft);
+  }
+
+  .ch__ours b {
+    color: var(--brand-text);
+  }
+
+  /* Without asking, or after one line of config. */
+  .ch__ours small {
+    color: var(--s2-quiet);
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+
+  /* A phone: two equal columns of tighter cells, and the prices without how they come. */
+  @container rail-stage (max-width: 22.5rem) {
+    .ch__row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ch__row > * {
+      padding: 0.3125rem 0.5rem 0.375rem;
+    }
+
+    .ch__row i {
+      font-size: 0.6875rem;
+      white-space: nowrap;
+    }
+
+    .ch__row b {
+      font-size: 0.8125rem;
+    }
+
+    .ch__ours small {
+      display: none;
+    }
+  }
+</style>

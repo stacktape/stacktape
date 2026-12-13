@@ -11,14 +11,15 @@ Single sign-on lets your team sign in to Stacktape through your company's identi
 Google Workspace, or any SAML 2.0 or OIDC provider. With SCIM, your directory also adds and removes members, so
 disabling someone in the directory removes them from your Stacktape organization.
 
-An organization Owner sets it up on the **Single sign-on** page in the Organization group of the sidebar. The page has
-five steps, in this order: email domains, identity provider, test sign-in, access, and SCIM.
+An organization Owner sets it up under **Single sign-on** on the **Organization settings** page, which opens from the
+organization menu at the top. Owners can also open the section directly from Members or Find. The section has five steps, in this order: email domains, identity provider, test
+sign-in, access, and SCIM.
 
 ## Before you start
 
-- **Plan.** Single sign-on and SCIM are part of the Flexible and Enterprise plans. On the Free plan the page shows an
+- **Plan.** Single sign-on and SCIM are part of the Flexible and Enterprise plans. On the Free plan the section shows an
   upgrade prompt. See [Billing and subscription](/stacktape-console/billing-and-subscription).
-- **Role.** Only Owners can see and change the page. Admins do not see it.
+- **Role.** Only Owners can see and change the section. Admins do not see it.
 - **Access you need.** You must be able to add a DNS record for your company's email domain, and to create an
   application in your identity provider.
 
@@ -127,7 +128,7 @@ domain.
 
 1. Under **3. Test sign-in**, click **Test sign-in**.
 2. Sign in at your identity provider as any person from a verified domain. Finish within 10 minutes.
-3. You return to the Single sign-on page, still signed in as yourself.
+3. You return to Organization settings, still signed in as yourself.
 
 **Last test** shows **Succeeded** or **Failed**. It shows what the provider sent (name, email, groups and attribute
 names) or the exact error. You cannot require single sign-on until a test has succeeded.

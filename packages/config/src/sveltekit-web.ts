@@ -17,7 +17,7 @@ export interface SvelteKitWeb {
 
 export interface SvelteKitWebProps extends ResourceAccessProps {
   /**
-   * #### Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace.
+   * #### Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace.
    *
    *
    * ---

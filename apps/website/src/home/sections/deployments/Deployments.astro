@@ -1,0 +1,89 @@
+---
+import Label from '../infrastructure/Label.astro';
+import '../scale.css';
+import '../section.css';
+import Rail from '../rail/Rail.astro';
+import GitPush from './GitPush.astro';
+import Migration from './Migration.astro';
+import Previews from './Previews.astro';
+import Resize from './Resize.astro';
+import Rollback from './Rollback.astro';
+import Speed from './Speed.astro';
+import { HEADLINE, OPENER } from './deployments';
+
+/*
+ * The home page's section on deployments, in the language of the label hero and at the sections' shared scale
+ * (`scale.css`). Every word and number is in `deployments.ts`.
+ *
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a benchmark's bars, a push and what it built, a pull request's
+ * conversation, a failed task's output, a list of releases, and one timeline done two ways.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: Stacktape's own time,
+ * a service that was built, an hour awake, the version that keeps serving, the release that is live, a short pause.
+ */
+---
+
+<section class="dpl home-section" id="deployments" aria-labelledby="dpl-title">
+  <div class="dpl__frame">
+    <header class="dpl__head">
+      <h2 id="dpl-title" class="dpl__title">
+        <Label tone="teal" tilt={-1.5} class="dpl__claim">{HEADLINE.taped}</Label>
+        {HEADLINE.plain}
+      </h2>
+      <p class="dpl__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`}>
+    <Speed />
+    <GitPush />
+    <Previews />
+    <Migration />
+    <Rollback />
+    <Resize />
+  </Rail>
+</section>
+
+<style>
+  .dpl {
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .dpl__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
+  .dpl__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .dpl :global(.dpl__claim) {
+    margin-inline: -0.06em 0.14em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+    transform-origin: 0 50%;
+  }
+
+  .dpl__opener {
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .dpl__opener span {
+    color: var(--brand-text);
+  }
+
+  .dpl__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>

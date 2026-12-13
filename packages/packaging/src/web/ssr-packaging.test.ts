@@ -1,5 +1,18 @@
 import { afterAll, expect, test } from 'bun:test';
-import { chmod, copyFile, lstat, mkdtemp, readFile, readdir, realpath, rm, stat, symlink } from 'node:fs/promises';
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile
+} from 'node:fs/promises';
+import { Buffer } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import yauzl from 'yauzl';
@@ -116,7 +129,7 @@ const packageApp = (
       staticOutputPath: 'output/public',
       handlerFileName: 'entry.mjs',
       requiredAdapterPackages: ['adapter'],
-      bundledApplicationPackages: ['bundled'],
+      buildOnlyPackages: ['bundled'],
       adapterConfigurationHint: 'Use the Node server adapter.',
       staticAssetPrefix: '',
       wrapperType: 'node-http',
@@ -129,37 +142,59 @@ const packageApp = (
     executeProcess
   });
 
-/** The paths of a ZIP's symbolic links. */
-const listZipLinks = (zipPath: string) =>
-  new Promise<string[]>((resolveLinks, reject) => {
+/** The entries of a ZIP with their Unix modes. */
+const readZip = (zipPath: string) =>
+  new Promise<{ name: string; mode: number; content: Buffer }[]>((resolveEntries, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (error, zipFile) => {
       if (error || !zipFile) return reject(error ?? new Error(`Could not open ${zipPath}.`));
-      const links: string[] = [];
+      const entries: { name: string; mode: number; content: Buffer }[] = [];
       zipFile.on('error', reject);
+      zipFile.on('end', () => resolveEntries(entries));
       zipFile.on('entry', (entry: yauzl.Entry) => {
-        if (((entry.externalFileAttributes >>> 16) & 0o170000) === 0o120000) links.push(entry.fileName);
-        zipFile.readEntry();
+        zipFile.openReadStream(entry, (streamError, stream) => {
+          if (streamError || !stream) return reject(streamError ?? new Error(`Could not read ${entry.fileName}.`));
+          const chunks: Buffer[] = [];
+          stream.on('error', reject);
+          stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+          stream.on('end', () => {
+            entries.push({
+              name: entry.fileName,
+              mode: entry.externalFileAttributes >>> 16,
+              content: Buffer.concat(chunks)
+            });
+            zipFile.readEntry();
+          });
+        });
       });
-      zipFile.on('end', () => resolveLinks(links));
       zipFile.readEntry();
     });
   });
 
+const isLink = ({ mode }: { mode: number }) => (mode & 0o170000) === 0o120000;
+
 /**
- * Without the right to create links, Windows `unzip` writes a link as a file holding its target. Lambda extracts it as
- * a link, so the link is restored: as a junction to a directory, or as a copy of a file.
+ * Unpacks a ZIP as Lambda does, without the `unzip` program: GitHub's Windows runners stopped shipping it in December
+ * 2026. Windows cannot always create links, so there a link becomes a junction to a directory or a copy of a file.
  */
-const restoreZipLinks = async (zipPath: string, extracted: string) => {
-  if (process.platform !== 'win32') return;
+const extractZip = async (zipPath: string, directory: string) => {
+  const entries = await readZip(zipPath);
   await Promise.all(
-    (await listZipLinks(zipPath)).map(async (link) => {
-      const linkPath = join(extracted, link);
-      // An `unzip` that can create links, as on GitHub's runners, needs nothing restored.
-      if (!(await lstat(linkPath)).isFile()) return;
-      const targetPath = resolve(dirname(linkPath), await readFile(linkPath, 'utf8'));
-      await rm(linkPath);
-      if ((await stat(targetPath)).isDirectory()) await symlink(targetPath, linkPath, 'junction');
-      else await copyFile(targetPath, linkPath);
+    entries.map(async (entry) => {
+      const path = join(directory, entry.name);
+      await mkdir(entry.name.endsWith('/') ? path : dirname(path), { recursive: true });
+      if (!entry.name.endsWith('/') && !isLink(entry))
+        await writeFile(path, entry.content, { mode: entry.mode & 0o777 || 0o644 });
+    })
+  );
+  // Links come last: a junction or a copy needs its target on disk.
+  await Promise.all(
+    entries.filter(isLink).map(async (entry) => {
+      const path = join(directory, entry.name);
+      const target = entry.content.toString('utf8');
+      const targetPath = resolve(dirname(path), target);
+      if (process.platform !== 'win32') await symlink(target, path);
+      else if ((await stat(targetPath)).isDirectory()) await symlink(targetPath, path, 'junction');
+      else await copyFile(targetPath, path);
     })
   );
 };
@@ -170,8 +205,7 @@ afterAll(() => Promise.all(lambdaRoots.map((root) => rm(root, { recursive: true,
 const invokeArtifact = async (artifactPath: string) => {
   const extracted = await mkdtemp(join(tmpdir(), 'stacktape-ssr-lambda-'));
   lambdaRoots.push(extracted);
-  await run('unzip', ['-q', artifactPath, '-d', extracted]);
-  await restoreZipLinks(artifactPath, extracted);
+  await extractZip(artifactPath, extracted);
   const child = Bun.spawn(
     [
       process.execPath,
@@ -269,7 +303,7 @@ test('the SSR artifact preserves server-relative client files required by Astro'
         serverOutputPath: 'output/server',
         staticOutputPath: 'output/client',
         preserveServerOutputDirectory: true,
-        copyStaticAssetsToServerDirectory: 'client'
+        serverStaticFiles: { directory: 'client', include: ['asset.txt'] }
       }
     );
     const { response } = await invokeArtifact(output[0]!.artifactPath!);

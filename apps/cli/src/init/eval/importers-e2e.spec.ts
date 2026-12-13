@@ -304,7 +304,7 @@ const FIDELITY_CASES: EvalCase[] = [
     expect: {
       resources: { api: 'function' },
       resourceProperties: [{ resource: 'api', path: 'events', value: undefined }],
-      gapsInclude: ['GET /admin', 'we left the route out rather than make it public']
+      gapsInclude: ['GET /admin', 'it left the route out instead of making it public']
     }
   },
   {

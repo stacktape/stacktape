@@ -92,7 +92,7 @@ def detect_platform_key(system: str, machine: str, musl: bool) -> str:
     key = f"{os_name}-{arch}-musl" if os_name == "linux" and musl else f"{os_name}-{arch}"
     if key not in ARCHIVES:
         supported = ", ".join(ARCHIVES)
-        raise LauncherError(f"Stacktape has no build for {system} on {machine}. Supported platforms: {supported}.")
+        raise LauncherError(f"{system} on {machine} isn't supported. Supported platforms: {supported}.")
     return key
 
 
@@ -126,10 +126,10 @@ def parse_checksums(content: str) -> Dict[str, str]:
 def expected_checksum(file_name: str) -> str:
     manifest_path = Path(__file__).with_name(CHECKSUMS_FILE_NAME)
     if not manifest_path.is_file():
-        raise LauncherError(f"This package is missing {CHECKSUMS_FILE_NAME}. Refusing to install an unverified binary.")
+        raise LauncherError(f"The Stacktape package is missing {CHECKSUMS_FILE_NAME}, so nothing was installed.")
     checksum = parse_checksums(manifest_path.read_text(encoding="utf-8")).get(file_name)
     if not checksum:
-        raise LauncherError(f"{CHECKSUMS_FILE_NAME} has no checksum for {file_name}.")
+        raise LauncherError(f"{CHECKSUMS_FILE_NAME} has no checksum for {file_name}, so nothing was installed.")
     return checksum
 
 
@@ -170,7 +170,7 @@ def download(url: str, destination: Path) -> str:
             if attempt < DOWNLOAD_ATTEMPTS:
                 info(f"Retrying download ({attempt + 1}/{DOWNLOAD_ATTEMPTS})...")
                 time.sleep(attempt)
-    raise LauncherError(f"Could not download {url}: {last_error}")
+    raise LauncherError(f"The download from {url} didn't finish ({last_error}). Run the command again.")
 
 
 def extract(archive_path: Path, destination: Path) -> None:
@@ -187,7 +187,7 @@ def extract(archive_path: Path, destination: Path) -> None:
         for member in archive.getmembers():
             target = (destination / member.name).resolve()
             if (root != target and root not in target.parents) or member.issym() or member.islnk() or member.isdev():
-                raise LauncherError(f"Refusing to extract unexpected archive entry {member.name}.")
+                raise LauncherError(f"The archive has an unexpected file ({member.name}), so nothing was installed.")
         archive.extractall(destination)
 
 
@@ -234,11 +234,11 @@ def install(directory: Path, platform_key: str) -> None:
     # half-installed release.
     staging = Path(tempfile.mkdtemp(prefix=f".{RELEASE_VERSION}-", dir=directory.parent))
     try:
-        info(f"Installing Stacktape {RELEASE_VERSION} for {platform_key}...")
+        info(f"Installing Stacktape CLI {RELEASE_VERSION} for {platform_key}...")
         archive_path = staging / f".download-{archive_name}"
         actual = download(f"{RELEASES_URL}/{RELEASE_VERSION}/{archive_name}", archive_path)
         if actual != checksum:
-            raise LauncherError(f"Checksum verification failed for {archive_name}. The download was not installed.")
+            raise LauncherError(f"{archive_name} didn't match its checksum, so nothing was installed. Run the command again.")
         extract(archive_path, staging)
         archive_path.unlink()
         make_executable(staging)
@@ -254,7 +254,7 @@ def install(directory: Path, platform_key: str) -> None:
             encoding="utf-8",
         )
         if not is_install_complete(staging, platform_key):
-            raise LauncherError(f"The {archive_name} release archive is incomplete.")
+            raise LauncherError(f"The {archive_name} archive was incomplete. Run the command again.")
         # The lock keeps a run from deleting an incomplete directory that another run has just replaced with a
         # complete installation.
         with install_lock(directory):
@@ -262,7 +262,7 @@ def install(directory: Path, platform_key: str) -> None:
                 if directory.exists():
                     shutil.rmtree(directory)
                 os.replace(staging, directory)
-        info(f"Installed Stacktape {RELEASE_VERSION}.")
+        info(f"Installed Stacktape CLI {RELEASE_VERSION}.")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -283,7 +283,7 @@ def install_lock(directory: Path) -> Iterator[None]:
             except OSError:
                 continue  # The holder released it between the two calls.
             if time.monotonic() > deadline:
-                raise LauncherError(f"Timed out waiting for another Stacktape installation to finish ({lock}).")
+                raise LauncherError(f"Another install didn't finish in time. If none is running, delete {lock} and run it again.")
             time.sleep(0.2)
     try:
         yield
@@ -315,13 +315,13 @@ def main() -> None:
     try:
         binary = ensure_binary()
     except LauncherError as error:
-        info(f"Error: {error}")
+        info(f"Couldn't start Stacktape: {error}")
         sys.exit(1)
     except OSError as error:
-        info(f"Error: could not install Stacktape {RELEASE_VERSION}: {error}")
+        info(f"Couldn't install Stacktape CLI {RELEASE_VERSION}: {error}")
         sys.exit(1)
     try:
         sys.exit(run(binary, sys.argv[1:]))
     except OSError as error:
-        info(f"Error: could not run Stacktape at {binary}: {error}")
+        info(f"Couldn't run Stacktape at {binary}: {error}")
         sys.exit(1)

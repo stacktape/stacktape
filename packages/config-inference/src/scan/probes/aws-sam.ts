@@ -470,20 +470,20 @@ const routeProtection = (
     const selected = selectBranch(apiReference, scope);
     const apiId = isRecord(selected) && typeof selected.Ref === 'string' ? selected.Ref : undefined;
     const declared = apiId === undefined ? undefined : apis.get(apiId);
-    if (declared === undefined) return 'an API init cannot resolve';
+    if (declared === undefined) return "an API Stacktape couldn't resolve";
     state = declared;
   }
   if (state.kind === 'omitted') return state.description;
   // Every setting is resolved the way CloudFormation would; one init cannot resolve counts as protection.
   const auth = selectBranch(properties.Auth ?? {}, scope);
-  if (!isRecord(auth)) return 'an Auth setting init cannot resolve';
+  if (!isRecord(auth)) return "an Auth setting Stacktape couldn't resolve";
   const defaults = state.auth;
   const apiKey = declaredSwitch(auth.ApiKeyRequired ?? defaults.ApiKeyRequired, scope);
-  if (apiKey === UNRESOLVED) return 'an ApiKeyRequired setting init cannot resolve';
+  if (apiKey === UNRESOLVED) return "an ApiKeyRequired setting Stacktape couldn't resolve";
   if (apiKey === true) return 'an API key (ApiKeyRequired)';
   if (auth.ResourcePolicy !== undefined) return 'a resource policy';
   const authorizer = resolveDeclaredValue(auth.Authorizer ?? defaults.DefaultAuthorizer, scope);
-  if (authorizer === UNRESOLVED) return 'an authorizer init cannot resolve';
+  if (authorizer === UNRESOLVED) return "an authorizer Stacktape couldn't resolve";
   if (authorizer === undefined || authorizer === ABSENT || authorizer === 'NONE') return undefined;
   if (authorizer === 'AWS_IAM') return 'aws-iam';
   return typeof authorizer === 'string' ? `the ${JSON.stringify(authorizer)} authorizer` : 'an authorizer';
@@ -665,7 +665,7 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
       if (declaredInput !== undefined && input === undefined) {
         triggers.push({
           type: 'unmapped',
-          sourceType: `the schedule ${rate} with an Input payload init cannot resolve`
+          sourceType: `the schedule ${rate} with an Input payload Stacktape couldn't resolve`
         });
         continue;
       }
@@ -679,7 +679,10 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
     }
     const dependencyName = logicalId === undefined ? undefined : dependencyNames.get(logicalId);
     if (dependencyName === undefined) {
-      triggers.push({ type: 'unmapped', sourceType: `a ${event.Type} event whose resource could not be resolved` });
+      triggers.push({
+        type: 'unmapped',
+        sourceType: `a ${event.Type} event whose resource Stacktape couldn't resolve`
+      });
       continue;
     }
     if (event.Type === 'SQS' && enabled === false) {
@@ -687,7 +690,7 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
     } else if (event.Type === 'SQS' && properties.FilterCriteria !== undefined) {
       triggers.push({
         type: 'unmapped',
-        sourceType: `messages from the ${dependencyName} queue that match its FilterCriteria, which Stacktape cannot filter`
+        sourceType: `messages from the ${dependencyName} queue that match its FilterCriteria, which Stacktape can't filter`
       });
     } else if (event.Type === 'SQS') {
       const responseTypes = resolveDeclaredValue(properties.FunctionResponseTypes, scope);
@@ -704,7 +707,7 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
     } else if (event.Type === 'SNS' && properties.FilterPolicyScope === 'MessageBody') {
       triggers.push({
         type: 'unmapped',
-        sourceType: `messages from the ${dependencyName} topic whose body matches its FilterPolicy, which Stacktape cannot filter`
+        sourceType: `messages from the ${dependencyName} topic whose body matches its FilterPolicy, which Stacktape can't filter`
       });
     } else if (event.Type === 'SNS') {
       const declaredPolicy =
@@ -713,7 +716,7 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
       if (declaredPolicy !== undefined && filterPolicy === undefined) {
         triggers.push({
           type: 'unmapped',
-          sourceType: `messages from the ${dependencyName} topic that match a FilterPolicy init cannot resolve`
+          sourceType: `messages from the ${dependencyName} topic that match a FilterPolicy Stacktape couldn't resolve`
         });
       } else {
         triggers.push({ type: 'topic', dependencyName, ...(filterPolicy === undefined ? {} : { filterPolicy }) });
@@ -728,7 +731,7 @@ const triggersFor = (eventsValue: unknown, context: TriggerContext): FunctionTri
       if (filter === UNRESOLVED || declaredTypes === UNRESOLVED) {
         triggers.push({
           type: 'unmapped',
-          sourceType: `objects in the ${dependencyName} bucket that match a key filter init cannot resolve`
+          sourceType: `objects in the ${dependencyName} bucket that match a key filter Stacktape couldn't resolve`
         });
         continue;
       }

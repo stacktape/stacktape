@@ -1,0 +1,166 @@
+---
+import Card from '../rail/Card.astro';
+import { HEAVY_LIFTING, SET_UP, SET_UP_REST } from './section1';
+
+/*
+ * A checked list: the six resources the reader names against the 76 Stacktape sets up, then the five decisions those
+ * 76 stand for, each with its number of AWS resources. The list runs off the stage, so the last row fades out.
+ *
+ * The 76 is the picture's brightest thing and the ticks are its only teal. While the card plays, the rows are ticked
+ * off one by one and the 76 adds up from their counts.
+ */
+const { named, setUp } = HEAVY_LIFTING;
+const summary = `You name ${named.count} resources. Stacktape sets up ${setUp.count} more: ${[...SET_UP.map(({ decision, count }) => `${decision} (${count})`), `${SET_UP_REST.what} (${SET_UP_REST.count})`].join(', ')}.`;
+/** The number of resources set up after each row, for the count that runs up to the total. */
+const sums = SET_UP.map((_, index) => SET_UP.slice(0, index + 1).reduce((sum, { count }) => sum + count, 0));
+---
+
+<Card point="p2" title={HEAVY_LIFTING.title} line={HEAVY_LIFTING.line} motion={2400} fade="bottom">
+  <div class="hl rail-sheet" role="img" aria-label={summary}>
+    <p class="hl__sums" style={sums.map((sum, index) => `--hl-sum-${index}: ${sum}`).join('; ')}>
+      <span class="hl__sum">
+        <b>{named.count}</b>
+        {named.what}
+      </span>
+      <span class="hl__sum hl__sum--ours">
+        <b>+<span class="rail-count" style={`--hl-total: ${setUp.count}`}>{setUp.count}</span></b>
+        {setUp.what}
+      </span>
+    </p>
+    <ul class="hl__checks">
+      {
+        [...SET_UP.map(({ decision, count }) => ({ what: decision, count })), SET_UP_REST].map((row, index) => (
+          <li style={`--hl-at: ${index}`}>
+            <svg class="rail-mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M3 8.5l3.2 3.2L13 4.8" />
+            </svg>
+            <span>{row.what}</span>
+            <small>{row.count}</small>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Card>
+
+<style>
+  /* The two sums side by side: the short one the reader's, the long one Stacktape's. */
+  .hl__sums {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .hl__sum {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 0.8125rem;
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .hl__sum b {
+    color: var(--s1-soft);
+    font: 700 1.5rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .hl__sum--ours {
+    border-inline-start: 1px solid var(--rail-hair);
+    color: var(--s1-soft);
+  }
+
+  .hl__sum--ours b {
+    color: var(--brand-text);
+  }
+
+  /* A checked row: the decision, and how many AWS resources it takes. */
+  .hl__checks {
+    padding-inline: 1rem;
+  }
+
+  .hl__checks li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    padding-block: 0.4375rem;
+    color: var(--brand-text);
+  }
+
+  .hl__checks li + li {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .hl__checks span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hl__checks small {
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+  }
+
+  /* The rows are ticked off one by one, and the sum adds up from their counts. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .hl__checks li {
+      animation: hl-row 0.35s calc(var(--hl-at) * 0.28s + 0.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .hl__checks :global(.rail-mark) {
+      stroke-dasharray: 16;
+      animation: hl-tick 0.3s calc(var(--hl-at) * 0.28s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .hl__sums :global(.rail-count) {
+      animation: hl-sum 1.9s 0.2s linear both;
+    }
+  }
+
+  @keyframes hl-row {
+    from {
+      opacity: 0.25;
+    }
+  }
+
+  @keyframes hl-tick {
+    from {
+      stroke-dashoffset: 16;
+    }
+  }
+
+  @keyframes hl-sum {
+    from {
+      --rail-count: 0;
+    }
+
+    15% {
+      --rail-count: var(--hl-sum-0);
+    }
+
+    30% {
+      --rail-count: var(--hl-sum-1);
+    }
+
+    45% {
+      --rail-count: var(--hl-sum-2);
+    }
+
+    60% {
+      --rail-count: var(--hl-sum-3);
+    }
+
+    75% {
+      --rail-count: var(--hl-sum-4);
+    }
+
+    90%,
+    to {
+      --rail-count: var(--hl-total);
+    }
+  }
+</style>

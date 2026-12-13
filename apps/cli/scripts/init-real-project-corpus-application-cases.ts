@@ -377,7 +377,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       existingDeployments: ['heroku'],
       requiredConfig: ['type: web-service', 'type: worker-service'],
       forbiddenConfig: ['bin/vite dev', 'chatwoot-vite:development'],
-      requiredGapPatterns: ['Sending email uses SES', 'Heroku deployment config'],
+      requiredGapPatterns: ['Email uses Amazon SES', 'Heroku config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -401,7 +401,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       httpServiceCount: 1,
       existingDeployments: ['heroku'],
       requiredConfig: ['type: bucket', 'type: worker-service'],
-      requiredGapPatterns: ['Sending email uses SES', 'Heroku deployment config'],
+      requiredGapPatterns: ['Email uses Amazon SES', 'Heroku config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -477,7 +477,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       httpServiceCount: 2,
       existingDeployments: ['heroku'],
       requiredConfig: ['type: bucket', 'type: worker-service'],
-      requiredGapPatterns: ['Heroku deployment config'],
+      requiredGapPatterns: ['Heroku config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -592,7 +592,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       httpServiceCount: 1,
       existingDeployments: ['netlify'],
       requiredConfig: ['type: worker-service'],
-      requiredGapPatterns: ['Netlify deployment config'],
+      requiredGapPatterns: ['Netlify config'],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -608,7 +608,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       serviceCount: 1,
       httpServiceCount: 1,
       existingDeployments: [],
-      requiredGapPatterns: ['needs a RabbitMQ broker', 'needs a NATS server'],
+      requiredGapPatterns: ["doesn't create a RabbitMQ broker", "doesn't create a NATS server"],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -727,7 +727,7 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       serviceCount: 9,
       httpServiceCount: 8,
       existingDeployments: [],
-      requiredGapPatterns: ['needs a RabbitMQ broker'],
+      requiredGapPatterns: ["doesn't create a RabbitMQ broker"],
       forbidCurrentlyHostedDependencies: true
     }
   },

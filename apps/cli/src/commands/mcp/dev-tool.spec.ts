@@ -1012,10 +1012,10 @@ describe('MCP dev stop', () => {
       const slowId = await start(slow.port);
       const stuckId = await start(stuck.port);
 
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       const stopped = (await handler({ action: 'stop', args: { devSessionId: slowId } })).structuredContent;
       expect(stopped).toMatchObject({ ok: true, code: 'OK', message: 'Dev session stopped.' });
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(350);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(350);
 
       const lingering = (await handler({ action: 'stop', args: { devSessionId: stuckId } })).structuredContent;
       expect(lingering.ok).toBe(true);
@@ -1034,11 +1034,11 @@ describe('MCP dev stop', () => {
       const handler = createDevToolHandler({ runCli: startedDaemon, stopWaitMs: 5000 });
       const started = (await handler({ action: 'start', args: { agentPort: agent.port } })).structuredContent;
       const devSessionId = (started.data?.session as { devSessionId: string }).devSessionId;
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       expect((await handler({ action: 'stop', args: { devSessionId } })).structuredContent.message).toBe(
         'Dev session stopped.'
       );
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(300);
       expect(agentProcess.exitCode).toBe(0);
     } finally {
       agentProcess.kill();
@@ -1500,10 +1500,10 @@ describe('MCP dev session scope', () => {
       });
       // The hung agent is registered as started; a start never asks it for anything.
       await handler({ action: 'start', args: { agentPort: hung.port, cwd: project } });
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       const output = (await handler({ action: 'rebuild_all' })).structuredContent;
       expect(output).toMatchObject({ ok: false, code: 'DEV_AGENT_NOT_RESPONDING' });
-      expect(Date.now() - startedAt).toBeLessThan(2000);
+      expect(performance.now() - startedAt).toBeLessThan(2000);
       // It stays known: with a second session, a call without an ID is ambiguous instead of picking the one that answers.
       await handler({ action: 'start', args: { agentPort: healthy.port, cwd: project } });
       expect((await handler({ action: 'rebuild_all' })).structuredContent.code).toBe('AMBIGUOUS_DEV_SESSION');

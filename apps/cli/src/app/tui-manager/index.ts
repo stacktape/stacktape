@@ -323,6 +323,11 @@ class TuiManager {
     this.consoleInterceptor.stop();
   }
 
+  /** Another program reads the output as JSON lines. */
+  get writesJsonl(): boolean {
+    return this.outputMode === 'jsonl';
+  }
+
   setDevTuiActive(active: boolean) {
     this._devTuiActive = active;
   }

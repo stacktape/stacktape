@@ -74,6 +74,7 @@ describe('commands printed after a starter is created', () => {
     starterCommands({
       projectName: starterId,
       region: 'eu-west-1',
+      cli: 'npx stacktape',
       awsAccount,
       resources: parse(readFileSync(join(startersDirectory, starterId, 'stacktape.yml'), 'utf8')).resources
     });
@@ -88,10 +89,10 @@ describe('commands printed after a starter is created', () => {
 
     for (const command of [...secrets, dev, deploy]) expect(command).not.toMatch(/[{}<>]/);
     expect(secrets).toEqual(
-      (secretsOnlyTheUserHas[starterId] ?? []).map((name) => `stacktape secret set ${name} --region eu-west-1`)
+      (secretsOnlyTheUserHas[starterId] ?? []).map((name) => `npx stacktape secret set ${name} --region eu-west-1`)
     );
-    expect(dev).toBe(`stacktape dev --project ${starterId} --stage local --region eu-west-1`);
-    expect(deploy).toBe(`stacktape deploy --project ${starterId} --stage dev --region eu-west-1`);
+    expect(dev).toBe(`npx stacktape dev --project ${starterId} --stage local --region eu-west-1`);
+    expect(deploy).toBe(`npx stacktape deploy --project ${starterId} --stage dev --region eu-west-1`);
   });
 
   test('every command names the AWS account init was given, as one argument', () => {

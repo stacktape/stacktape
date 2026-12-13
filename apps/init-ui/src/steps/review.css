@@ -1,0 +1,1318 @@
+/*
+ * Review: the bill (left) and the picture (right).
+ *
+ * The bill is one list with hairlines between its lines. Every line has the same columns: the disclosure arrow, the
+ * icon, what it is, what it costs. So names start and prices end at one edge from the first line to the last, also
+ * inside an opened line. Colours are the frame's --w-* variables; a resource's own colour is its diagram category's,
+ * set inline as --rv-tone. Corners are square, as everywhere in the product.
+ */
+
+@layer components {
+  .rv {
+    --rv-x: 20px;
+    --rv-gap: 12px;
+    --rv-arrow: 16px;
+    --rv-icon: 32px;
+    /* Where a line starts and ends. */
+    --rv-start: var(--rv-x);
+    --rv-end: var(--rv-x);
+    /* One flat colour: a line's head that stays in view while its settings scroll under it has to match it. */
+    --rv-fill: var(--w-panel);
+    --rv-scrollbar: 8px;
+  }
+
+  /* As tall as what is in it, up to the height of the picture beside it. */
+  .rv-bill {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--rv-fill);
+  }
+
+  /* What is too tall for the panel scrolls. The scrollbar's room is always kept (and as much at the other side), so
+     prices end at the same edge with one and without. */
+  .rv-lines {
+    --rv-start: calc(var(--rv-x) - var(--rv-scrollbar));
+    --rv-end: calc(var(--rv-x) - var(--rv-scrollbar));
+    /* Where everything written in a line starts, opened or not. */
+    --rv-text: calc(var(--rv-start) + var(--rv-arrow) + var(--rv-icon) + 2 * var(--rv-gap));
+
+    /* What is hidden in the lines (the radio buttons' inputs) is placed in here, so it adds no height to the page. */
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 0;
+    padding-left: var(--rv-scrollbar);
+    overflow: hidden auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    container-type: inline-size;
+  }
+
+  /* More below: it fades out over the panel's lower edge, and not over its scrollbar. */
+  .rv-bill::after {
+    position: absolute;
+    right: var(--rv-scrollbar);
+    bottom: var(--rv-more-from, 0px);
+    left: 0;
+    height: 44px;
+    background: linear-gradient(to top, var(--rv-fill), transparent);
+    opacity: 0;
+    content: '';
+    pointer-events: none;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .rv-bill[data-more]:not([data-scan])::after {
+    opacity: 1;
+  }
+
+  .rv-lines::-webkit-scrollbar {
+    width: var(--rv-scrollbar);
+  }
+
+  .rv-lines::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    background: rgba(255, 255, 255, 0.16);
+    background-clip: content-box;
+  }
+
+  .rv-lines::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+    background-clip: content-box;
+  }
+
+  /* What a line opens to keeps clear of its edges by itself. With the slack it has elsewhere, the list would be 4px
+     wider and taller than its panel and scroll both ways with nothing more to show. */
+  .rv-lines .w-expand-inner {
+    margin: 0;
+    padding: 0;
+  }
+
+  .rv-items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rv[data-outdated] .rv-lines,
+  .rv-diagram[data-outdated] .rv-diagram-canvas {
+    opacity: 0.62;
+  }
+
+  .rv-lines,
+  .rv-diagram-canvas {
+    transition: opacity 200ms var(--w-ease);
+  }
+
+  /* ── The analysis: the same list, over the files being read ──────────────────────────────────── */
+
+  .rv-bill[data-scan] {
+    overflow: hidden;
+  }
+
+  .rv-bill[data-scan='running'] {
+    flex: 1;
+  }
+
+  /* A resource found makes its own room, so the files under it slide down. */
+  .rv-bill[data-scan] .rv-item {
+    animation: rv-found 320ms var(--w-ease) backwards;
+  }
+
+  .rv-bill[data-scan] .rv-row-toggle:disabled {
+    cursor: default;
+  }
+
+  .rv-bill[data-scan='running'] .rv-row-chevron {
+    opacity: 0;
+  }
+
+  /* Beside the picture, the scrollbar's room is plain padding, so the mark below is as wide as the one in the tree. */
+  @media (min-width: 1021px) {
+    .rv-bill[data-scan='running'] .rv-lines {
+      padding-right: var(--rv-scrollbar);
+      scrollbar-gutter: auto;
+    }
+
+    .rv-bill[data-scan='running'] .rv-lines::-webkit-scrollbar {
+      width: 0;
+    }
+  }
+
+  /* The one being told, with the mark its file has in the tree. */
+  .rv-bill[data-scan='running'] .rv-item > .rv-row[data-hovered] {
+    --rv-told: color-mix(in srgb, var(--rv-fill), var(--w-brand) 15%);
+
+    background: var(--rv-told);
+    box-shadow:
+      calc(-1 * var(--rv-scrollbar)) 0 0 var(--rv-told),
+      var(--rv-scrollbar) 0 0 var(--rv-told);
+  }
+
+  .rv-bill[data-scan='running'] .rv-item:has(> .rv-row[data-hovered])::before {
+    opacity: 1;
+  }
+
+  .rv-files {
+    display: flex;
+    flex: 1 0 180px;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .rv-bill[data-scan='leaving'] .rv-files {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    pointer-events: none;
+    animation: ws-fade-out 240ms var(--w-ease) forwards;
+  }
+
+  /* What was not on screen during the analysis comes in as the files go. */
+  .rv-bill[data-scan='leaving'] :is(.rv-item:has(> .rv-row--plain), .rv-choices > *) {
+    animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
+  }
+
+  /* The head is never empty: its new name is there at once. */
+  .rv-bill[data-scan='leaving'] .rv-place-control {
+    animation: ws-fade-in 240ms var(--w-ease) backwards;
+  }
+
+  /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
+
+  .rv-place {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto minmax(0, 236px);
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 16px;
+    min-height: 48px;
+    padding: 0 var(--rv-x);
+    border-bottom: 1px solid var(--w-line);
+    box-sizing: border-box;
+  }
+
+  .rv-place-name,
+  .rv-setting-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .rv-place-found {
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: right;
+  }
+
+  .rv-place-control {
+    --stp-control-height: 32px;
+
+    min-width: 0;
+  }
+
+  /* Why nothing here can be changed right now, said once, over the lines. */
+  .rv-locked {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 9px var(--rv-x);
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  .rv-locked svg {
+    flex: none;
+  }
+
+  /* ── A line ──────────────────────────────────────────────────────────────────────────────────── */
+
+  .rv-item {
+    position: relative;
+  }
+
+  /* The hairline under a line runs from edge to edge of what is written. */
+  .rv-item::after {
+    position: absolute;
+    right: var(--rv-end);
+    bottom: 0;
+    left: var(--rv-start);
+    z-index: 1;
+    border-bottom: 1px solid var(--w-line);
+    content: '';
+    pointer-events: none;
+  }
+
+  .rv-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--rv-gap);
+    min-height: 56px;
+    padding: 8px var(--rv-end) 8px var(--rv-start);
+    box-sizing: border-box;
+    background: var(--rv-fill);
+    transition: background-color 140ms var(--w-ease);
+  }
+
+  .rv-row--plain {
+    grid-template-columns: var(--rv-arrow) var(--rv-icon) minmax(0, 1fr) auto;
+  }
+
+  .rv-row-toggle {
+    display: grid;
+    grid-template-columns: var(--rv-arrow) var(--rv-icon) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--rv-gap);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* The whole line opens it, its price too; what explains itself on the line stays over that. */
+  .rv-row-toggle::before {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+
+  .rv-row-toggle:focus-visible {
+    outline: none;
+  }
+
+  .rv-row-toggle:focus-visible::before {
+    outline: 2px solid var(--w-brand-line);
+    outline-offset: -2px;
+  }
+
+  .rv-row-public,
+  .rv-row-price .w-info {
+    position: relative;
+    z-index: 1;
+  }
+
+  .rv-row:has(.rv-row-toggle:enabled:hover),
+  .rv-item:not([data-open]) > .rv-row[data-hovered] {
+    background: color-mix(in srgb, var(--rv-fill), white 4%);
+  }
+
+  /* The open line: its head stays in view while its settings scroll under it. */
+  .rv-item[data-open] > .rv-row {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .rv-item::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--rv-start) - var(--rv-x));
+    z-index: 3;
+    width: 2px;
+    background: var(--w-brand);
+    opacity: 0;
+    content: '';
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .rv-item[data-open]::before {
+    opacity: 1;
+  }
+
+  .rv-row-chevron {
+    margin-left: -2px;
+    color: var(--w-faint);
+    transition:
+      color 140ms var(--w-ease),
+      transform 200ms var(--w-ease);
+  }
+
+  .rv-row-toggle:hover .rv-row-chevron,
+  .rv-row[data-hovered] .rv-row-chevron,
+  .rv-row-toggle[aria-expanded='true'] .rv-row-chevron {
+    color: var(--w-text);
+  }
+
+  .rv-row-toggle[aria-expanded='true'] .rv-row-chevron {
+    transform: rotate(90deg);
+  }
+
+  /* A resource's icon on a tile of its diagram colour. */
+  .rv-tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--rv-icon);
+    height: var(--rv-icon);
+    background: color-mix(in srgb, var(--rv-tone, transparent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rv-tone, transparent) 34%, transparent);
+  }
+
+  /* The AWS icons carry their file name as a title ("Icon-Architecture/48/…"); the pointer never shows it. */
+  .rv-tile svg {
+    pointer-events: none;
+  }
+
+  .rv-row--plain .rv-tile {
+    background: var(--w-code-fill);
+    box-shadow: none;
+    color: var(--w-muted);
+  }
+
+  .rv-row-name {
+    display: grid;
+    min-width: 0;
+  }
+
+  .rv-row-name strong {
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .rv-row--plain .rv-row-name strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .rv-row-name small {
+    overflow: hidden;
+    color: var(--w-subtle);
+    font-size: 12.5px;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .rv-row-name code {
+    font-family: var(--w-mono);
+    font-size: 0.92em;
+  }
+
+  /* The one fact on a line that is a decision the reader may want to change. */
+  .rv-row-public,
+  .rv-row[data-unknown] small {
+    color: var(--w-warn);
+  }
+
+  .rv-row-price {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  /* One narrow column: "+ usage" goes under the amount. */
+  .rv-row .rv-price {
+    display: grid;
+    justify-items: end;
+    gap: 0;
+  }
+
+  .rv-row .rv-price-usage {
+    font-size: 11.5px;
+    line-height: 14px;
+  }
+
+  .rv-price {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rv-price small {
+    margin-left: 2px;
+    color: var(--w-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .rv-price--muted {
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .rv-price-usage {
+    color: var(--w-subtle);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .rv-skeleton {
+    display: inline-block;
+    width: 52px;
+    height: 12px;
+    background: linear-gradient(90deg, var(--w-code-fill), rgba(255, 255, 255, 0.11), var(--w-code-fill));
+    background-size: 200% 100%;
+    animation: rv-shimmer 1.4s linear infinite;
+  }
+
+  .rv-skeleton--price {
+    width: 60px;
+    height: 14px;
+  }
+
+  /* ── An open line: its settings, under its name ──────────────────────────────────────────────── */
+
+  /* A choice's options and a size's lines end in prices: they end at the list's price edge. */
+  .rv-resource {
+    padding: 0 var(--rv-end) 10px var(--rv-text);
+  }
+
+  .rv-resource-sub {
+    min-height: 17px;
+    margin: 2px 0 8px;
+    overflow: hidden;
+    color: var(--w-subtle);
+    font-size: 12.5px;
+    line-height: 17px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .rv-resource-sub + .rv-group {
+    padding-top: 8px;
+    border-top: 0;
+  }
+
+  .rv-resource-sub code {
+    font-family: var(--w-mono);
+    font-size: 0.92em;
+  }
+
+  .rv-group {
+    padding: 14px 0 4px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .rv-group-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 0 4px;
+    color: var(--w-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 16px;
+    text-transform: uppercase;
+  }
+
+  .rv-group-count {
+    padding: 0 6px;
+    background: var(--w-code-fill);
+    color: var(--w-muted);
+    letter-spacing: 0;
+  }
+
+  .rv-setting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 0;
+  }
+
+  .rv-setting + .rv-setting {
+    border-top: 1px dashed var(--w-line);
+  }
+
+  .rv-setting[data-wide] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* The setting a click on the picture pointed at, lit for a moment. */
+  .rv-setting[data-marked] {
+    animation: rv-marked 1600ms 200ms var(--w-ease) both;
+  }
+
+  .rv-setting-label {
+    display: grid;
+    flex: 1 1 100px;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  /* AWS's name for the setting, in the text font: monospace would promise a key of the file. */
+  .rv-setting-term {
+    overflow: hidden;
+    color: var(--w-subtle);
+    font-size: 11.5px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* A control that no longer fits beside its name goes under it, still at the right edge where the others are. */
+  .rv-setting-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  .rv-setting[data-wide] .rv-setting-label {
+    flex: none;
+  }
+
+  .rv-setting[data-wide] .rv-setting-control {
+    justify-content: stretch;
+    margin-left: 0;
+  }
+
+  .rv-setting-reason {
+    flex-basis: 100%;
+    margin: -2px 0 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 17px;
+    text-align: right;
+  }
+
+  .rv-setting[data-wide] .rv-setting-reason {
+    text-align: left;
+  }
+
+  .rv-option-price {
+    color: var(--w-subtle);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* An option and, under it, what it would change the price by. The control is as tall with a price as without one,
+     and an option as wide as a price, so nothing moves when the estimate arrives or another option is picked. */
+  .rv-segmented--priced {
+    --stp-tab-height: 42px;
+  }
+
+  .rv-option {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .rv-segmented--priced .rv-option {
+    min-width: 62px;
+  }
+
+  .rv-segmented--priced .rv-option-price {
+    line-height: 12px;
+  }
+
+  .rv-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* A size list: the AWS size, what it has, what it costs; the picked one lit. No boxes around them: a box would end
+     past the prices. */
+  .rv-sizes {
+    width: 100%;
+  }
+
+  .rv-sizes .stp-ui-radio-group__options {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .rv-sizes .stp-ui-radio {
+    position: relative;
+    align-items: center;
+    width: 100%;
+    min-height: 34px;
+    padding: 4px 0;
+    border-radius: 0;
+    box-sizing: border-box;
+  }
+
+  .rv-sizes .stp-ui-radio__content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rv-size {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+  }
+
+  /* Every row's name is as wide as the longest (in the mono font's own ch), so details and prices line up. */
+  .rv-size-name {
+    min-width: var(--rv-size-name, 13ch);
+    color: var(--w-text);
+    font-family: var(--w-mono);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .rv-size-detail {
+    overflow: hidden;
+    color: var(--w-subtle);
+    font-size: 12.5px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .rv-size-tag {
+    margin-left: 8px;
+    padding: 0 6px;
+    background: var(--w-code-fill);
+    color: var(--w-subtle);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  @container (max-width: 400px) {
+    .rv-size-tag {
+      display: none;
+    }
+  }
+
+  .rv-size-price {
+    color: var(--w-muted);
+    font-size: 13px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rv-size > * {
+    transition: color 140ms var(--w-ease);
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:not(:checked)):hover :is(.rv-size-detail, .rv-size-price) {
+    color: var(--w-text);
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) :is(.rv-size-name, .rv-size-price) {
+    color: var(--w-brand-text);
+    font-weight: 600;
+  }
+
+  .rv-sizes .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-size-detail {
+    color: var(--w-text);
+  }
+
+  /* The field, and under it one line that is always there: what is wrong, or what a domain needs on AWS. */
+  .rv-domain {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .rv-domain-note {
+    min-height: 17px;
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .rv-domain-note[data-tone='error'] {
+    color: var(--w-danger, rgb(240, 128, 128));
+  }
+
+  /* What a price is made of, in the help mark's tooltip: a short bill, amounts to the right. */
+  .rv-breakdown {
+    display: grid;
+    gap: 2px;
+    min-width: 240px;
+    margin: 0;
+  }
+
+  .rv-breakdown div {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    line-height: 20px;
+  }
+
+  .rv-breakdown dt {
+    color: var(--w-muted);
+  }
+
+  .rv-breakdown dd {
+    margin: 0;
+    color: var(--w-text-strong);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rv-breakdown [data-usage] dd {
+    color: var(--w-muted);
+  }
+
+  .rv-breakdown [data-total] {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--w-line-strong);
+    font-weight: 600;
+  }
+
+  .rv-breakdown [data-example] {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--w-line-strong);
+  }
+
+  .rv-empty {
+    margin: 0;
+    padding: 4px 0 8px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .rv-empty code {
+    font-family: var(--w-mono);
+    font-size: 0.92em;
+  }
+
+  .rv-more {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 14px 0 6px;
+    border: 0;
+    border-top: 1px solid var(--w-line);
+    background: none;
+    color: var(--w-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .rv-more:hover {
+    color: var(--w-brand-text);
+  }
+
+  .rv-more-text {
+    display: grid;
+    flex: 1;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  /* What is folded away, in full: the names wrap rather than end in the middle of a word. */
+  .rv-more-names {
+    color: var(--w-subtle);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 17px;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  .rv-more svg {
+    flex: none;
+    margin: 1px 0 0 -4px;
+    color: var(--w-subtle);
+    transition: transform 200ms var(--w-ease);
+  }
+
+  /* Open, the settings themselves are under it: their names are not said twice. */
+  .rv-more[aria-expanded='true'] .rv-more-names {
+    opacity: 0;
+  }
+
+  .rv-more[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+
+  .rv-select-option {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .rv-select-detail {
+    color: var(--w-faint);
+  }
+
+  /* ── The choices ─────────────────────────────────────────────────────────────────────────────── */
+
+  /* Its head is at the list's lower edge while the choices are further down, so the box itself has no bounds. */
+  .rv-choices {
+    display: contents;
+  }
+
+  .rv-choices-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--rv-gap);
+    min-height: 44px;
+    padding: 0 var(--rv-end) 0 var(--rv-text);
+    background: var(--rv-fill);
+  }
+
+  .rv-choices-head .rv-group-title {
+    margin: 0;
+  }
+
+  /* With something to check, it stays at the lower edge of what is in view, but never over an open line's settings. */
+  .rv-lines:not(:has(.rv-item[data-open])) .rv-choices-head[data-check] {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+  }
+
+  /* Over the hairline of the line above it, when it is in its own place. */
+  .rv-choices-head[data-check]::before {
+    position: absolute;
+    top: -1px;
+    right: var(--rv-end);
+    left: var(--rv-start);
+    border-top: 1px solid var(--w-line);
+    content: '';
+  }
+
+  .rv-attention {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: -8px;
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    color: var(--w-warn);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    cursor: pointer;
+  }
+
+  .rv-attention:hover {
+    background: var(--w-warn-soft);
+  }
+
+  .rv-attention:focus-visible {
+    outline: 2px solid var(--w-brand-line);
+    outline-offset: -2px;
+  }
+
+  .rv-choice {
+    padding: 2px var(--rv-end) 10px var(--rv-text);
+  }
+
+  .rv-choice + .rv-choice {
+    padding-top: 10px;
+    background: linear-gradient(var(--w-line), var(--w-line)) var(--rv-start) 0 /
+      calc(100% - var(--rv-start) - var(--rv-end)) 1px no-repeat;
+  }
+
+  .rv-choice[data-marked] {
+    animation: rv-marked 1600ms 200ms var(--w-ease) both;
+  }
+
+  .rv-choice-name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 0 4px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .rv-flag {
+    margin-left: 4px;
+    padding: 0 6px;
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  .rv-options {
+    width: 100%;
+  }
+
+  .rv-options .stp-ui-radio-group__options {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .rv-options .stp-ui-radio {
+    align-items: center;
+    width: 100%;
+    min-height: 30px;
+    padding: 2px 0;
+    border-radius: 0;
+    box-sizing: border-box;
+  }
+
+  .rv-options .stp-ui-radio__content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rv-option-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    color: var(--w-muted);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+
+  .rv-options .stp-ui-radio:hover .rv-option-line {
+    color: var(--w-text);
+  }
+
+  .rv-options .stp-ui-radio:has(.stp-ui-radio__input:checked) .rv-option-line {
+    color: var(--w-text-strong);
+  }
+
+  .rv-option-line .rv-option-price {
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
+  .rv-choice-note {
+    margin: 4px 0 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  /* ── The total, opened over the bar ──────────────────────────────────────────────────────────── */
+
+  .w-bar-details .rv-total-asleep {
+    color: var(--w-text);
+  }
+
+  .w-bar-details .rv-total-warn {
+    color: var(--w-warn);
+  }
+
+  .rv-traffic {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .rv-traffic-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 0 4px;
+    color: var(--w-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .rv-traffic-rows {
+    display: grid;
+    margin: 0;
+  }
+
+  .rv-traffic-rows div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    line-height: 22px;
+  }
+
+  .rv-traffic-rows dt {
+    color: var(--w-subtle);
+  }
+
+  .rv-traffic-rows dd {
+    margin: 0;
+    color: var(--w-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── The picture ─────────────────────────────────────────────────────────────────────────────── */
+
+  .rv-diagram {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .rv-diagram-canvas {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .rv-diagram-canvas .stp-diagram {
+    height: 100%;
+  }
+
+  /* The picture takes the keyboard as one stop: say where it is. */
+  .rv-diagram:has(.stp-diagram:focus-visible) {
+    box-shadow: inset 0 0 0 2px var(--w-brand-line);
+  }
+
+  .rv-diagram-canvas [data-iso-kind='public-badge'] {
+    cursor: pointer;
+  }
+
+  /* The corner an isometric picture leaves empty: it runs from the lower left to the upper right. */
+  .rv-diagram-hint {
+    position: absolute;
+    top: 12px;
+    left: 16px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: rgb(52, 44, 28);
+    color: var(--w-warn);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    pointer-events: none;
+  }
+
+  /* What the picture's "public" mark means, under the mark. */
+  .rv-badge-tip {
+    position: absolute;
+    z-index: 3;
+    width: max-content;
+    max-width: min(300px, calc(100% - 24px));
+    margin: 0;
+    padding: 8px 10px;
+    background: rgb(14, 18, 18);
+    box-shadow:
+      0 6px 20px rgba(0, 0, 0, 0.5),
+      0 0 0 1px var(--w-line-strong);
+    color: var(--w-text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 19px;
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
+
+  .rv-diagram-empty {
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
+  @keyframes rv-found {
+    from {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+    }
+
+    to {
+      max-height: 72px;
+      overflow: hidden;
+    }
+  }
+
+  @keyframes rv-marked {
+    0%,
+    60% {
+      background: var(--w-warn-soft);
+      box-shadow: 0 0 0 6px var(--w-warn-soft);
+    }
+
+    100% {
+      background: transparent;
+      box-shadow: 0 0 0 6px transparent;
+    }
+  }
+
+  @keyframes rv-shimmer {
+    from {
+      background-position: 200% 0;
+    }
+
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rv *,
+    .rv *::before {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+
+  /* ── Stacked: the picture, then the bill, as one page ────────────────────────────────────────── */
+
+  @media (max-width: 1020px) {
+    .rv-diagram {
+      flex: none;
+      height: clamp(210px, 32vh, 300px);
+    }
+
+    .rv-bill,
+    .rv-files {
+      flex: none;
+    }
+
+    .rv-lines {
+      --rv-start: var(--rv-x);
+      --rv-end: var(--rv-x);
+
+      flex: none;
+      padding-left: 0;
+      overflow: visible;
+    }
+
+    /* The page scrolls under the header and over the bar. */
+    .rv-item[data-open] > .rv-row {
+      top: var(--w-header-h);
+    }
+
+    .rv-lines:not(:has(.rv-item[data-open])) .rv-choices-head[data-check] {
+      bottom: var(--w-bar-space, 0px);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .rv {
+      --rv-x: 16px;
+      --rv-gap: 10px;
+    }
+
+    .rv-diagram {
+      height: clamp(200px, 28vh, 248px);
+    }
+
+    .rv-place-control {
+      --stp-control-height: 40px;
+    }
+
+    .rv-place {
+      min-height: 56px;
+    }
+
+    /* A phone has no room for an indent. */
+    :is(.rv-resource, .rv-choices-head, .rv-choice) {
+      padding-left: var(--rv-x);
+    }
+
+    .rv-options .stp-ui-radio {
+      min-height: 44px;
+    }
+
+    /* What a line says is never cut on a phone: the facts wrap under the name. */
+    .rv-row-name small {
+      white-space: normal;
+    }
+
+    /* A size on a phone is two lines: its name and price, then everything it has, never cut. */
+    .rv-size {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 8px;
+    }
+
+    .rv-size-detail {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      overflow: visible;
+      white-space: normal;
+    }
+
+    .rv-size-tag {
+      display: inline-block;
+    }
+
+    /* A finger's worth of height for every choice. */
+    .rv-sizes .stp-ui-radio {
+      min-height: 48px;
+    }
+
+    .rv .stp-ui-tabs--segmented {
+      --stp-tab-height: 40px;
+    }
+
+    .rv .rv-segmented--priced {
+      --stp-tab-height: 46px;
+    }
+
+    /* A finger needs the whole width of a select, and its options the room to be read. */
+    .rv-setting:has(.stp-ui-select) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .rv-setting:has(.stp-ui-select) .rv-setting-label {
+      flex: none;
+    }
+
+    .rv-setting:has(.stp-ui-select) .rv-setting-control {
+      justify-content: stretch;
+      margin-left: 0;
+    }
+
+    .rv-setting:has(.stp-ui-select) .rv-setting-control > * {
+      width: 100% !important;
+    }
+
+    .rv-setting:has(.stp-ui-select) .rv-setting-reason {
+      text-align: left;
+    }
+  }
+}

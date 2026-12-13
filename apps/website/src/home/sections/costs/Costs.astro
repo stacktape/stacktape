@@ -1,0 +1,98 @@
+---
+import '../scale.css';
+import '../section.css';
+import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import Bill from './Bill.astro';
+import Cheap from './Cheap.astro';
+import Runaway from './Runaway.astro';
+import Savings from './Savings.astro';
+import Sleep from './Sleep.astro';
+import Spot from './Spot.astro';
+import { HEADLINE, OPENER } from './section2';
+
+/*
+ * The home page's second section, in the language of the label hero and at the sections' shared scale (`scale.css`).
+ * Every word and number is in `section2.ts`.
+ *
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a message in Slack, a week in a small calendar, a price
+ * comparison, rows of blocks, a bill, and a queue with a pause on it.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: an amount saved, an
+ * hour awake, a task on Spot, a paused trigger.
+ */
+---
+
+<section class="s2 home-section" id="costs" aria-labelledby="s2-title">
+  <div class="s2__frame">
+    <header class="s2__head">
+      <h2 id="s2-title" class="s2__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.4} class="s2__claim">{HEADLINE.taped}</Label>
+        {HEADLINE.plain}
+      </h2>
+      <p class="s2__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+  </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped} ${HEADLINE.plain}`}>
+    <Savings />
+    <Sleep />
+    <Cheap />
+    <Spot />
+    <Bill />
+    <Runaway />
+  </Rail>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
+  .s2 {
+    --s2-mono: var(--home-mono);
+    --s2-soft: var(--home-soft);
+    --s2-quiet: var(--home-quiet);
+    --s2-faint: var(--home-faint);
+    /* Something that is on, and is ours: an hour awake. A flat fill, quieter than the headline's tape. */
+    --s2-on: #1f8f8f;
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
+  }
+</style>
+
+<style>
+  .s2__frame {
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
+    margin-inline: auto;
+  }
+
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
+  .s2__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .s2 :global(.s2__claim) {
+    margin-inline: 0.12em 0.14em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .s2__opener {
+    max-inline-size: 36em;
+    margin-block-start: 0.875rem;
+    color: var(--s2-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .s2__opener span {
+    color: var(--brand-text);
+  }
+
+  .s2__head {
+    margin-block-end: var(--home-head-gap);
+  }
+</style>
