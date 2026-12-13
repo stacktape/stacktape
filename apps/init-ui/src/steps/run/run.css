@@ -94,6 +94,19 @@
    * brand's colour and a larger title. The rest is a flat, outlined list under them. Their buttons stay secondary, so
    * Open app is still the strongest.
    */
+  /* A brand-coloured edge, as on the Deploy section that needs attention. */
+  .w-next.is-lead {
+    position: relative;
+  }
+
+  .w-next.is-lead::before {
+    background: var(--w-brand);
+    content: '';
+    inset: 0 auto 0 0;
+    position: absolute;
+    width: 2px;
+  }
+
   .w-next.is-lead .w-next-icon:not(.is-done) {
     background: var(--w-brand-soft);
     color: var(--w-brand-text);
