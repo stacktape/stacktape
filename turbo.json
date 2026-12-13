@@ -81,7 +81,7 @@
     },
     "@stacktape/console-ui#generate": {
       "description": "Materialize the canonical Stacktape schema for the Console editor",
-      "outputs": ["public/config-schema.json"]
+      "outputs": ["public/config-schema.json", "src/generated/resource-schema-metadata.json"]
     },
     "@stacktape/console-ui#build": {
       "description": "Build the Console UI after its editor inputs and workspace UI are ready",
