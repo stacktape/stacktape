@@ -44,12 +44,6 @@ export function ContentTree({
     store.setPathname(pathname);
   }, [store, pathname]);
 
-  // Hydrate user overrides from localStorage once on mount. SSR sees empty; client picks up real
-  // values right after hydration.
-  useEffect(() => {
-    store.hydrateOverrides();
-  }, [store]);
-
   return (
     <ExpansionStoreContext.Provider value={store}>
       <div className="w-full">

@@ -1,33 +1,11 @@
 /*
- * The Stacktape brand: the self-hosted typefaces, the graphite palette, the type and space scale, the tape's clip and
+ * The Stacktape brand: the graphite palette, the type and space scale, the tape's clip and
  * the square-corner rule that stacktape.com and docs.stacktape.com share. A page opts in with `class="brand"` on
  * <html>. Hand-written, unlike `generated/tokens.css`; the Console's Emotion theme (`styles/tape.ts`) mirrors it.
+ *
+ * The typefaces are declared apart, in `fonts.css` (the website's `swap` loading); the docs declare the same files with
+ * `optional` loading instead, so a late font never reflows an article.
  */
-@font-face {
-  font-family: Montserrat;
-  src: url('./fonts/montserrat-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-/* Geist and Geist Mono: the site's text face and its face for code and commands. Headlines keep Montserrat. */
-@font-face {
-  font-family: 'Label Geist';
-  src: url('./fonts/geist-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Label Geist Mono';
-  src: url('./fonts/geist-mono-latin.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 :root {
   --brand-page: #0c1010;
   --brand-surface: #222828;

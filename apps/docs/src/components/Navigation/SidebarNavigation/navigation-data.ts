@@ -2,10 +2,8 @@ import config, { type DocsVersion, type SidebarIcon } from '@/site-config';
 import type { DocPage } from '@/utils/docs-data';
 
 /** localStorage key used to persist the user's explicit collapse/expand toggles. */
-export const NAV_STATE_STORAGE_KEY = 'stacktape-docs-nav-state-v1';
-
 /** Map of nav-key → user toggle. Only contains entries the user has explicitly clicked.
- *  Items without an entry fall back to default behavior (config defaultOpen + active branch). */
+ *  Items without an entry fall back to the default: open only along the active page's branch. */
 export type NavUserOverrides = Record<string, boolean>;
 
 export type NavItem = {
@@ -235,13 +233,11 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
 /**
  * Compute the expansion state of every group/item.
  *
- * Three-layer rule:
- *   1. Defaults — group `defaultOpen` flags from config + the configured `defaultOpenPaths` for
- *      virtual subgroups + auto-open of any ancestor of the currently active page.
- *   2. User overrides — explicit toggles from the persisted store. These trump defaults so a user
- *      can collapse a section that's also the active branch (and have it stay collapsed across
- *      navigation).
- *   3. The merged result is what the renderer reads.
+ *   1. Defaults — only the ancestors of the active page are open, so the page is always in view and
+ *      nothing unrelated pushes it down. A page outside every group (the introduction) opens the
+ *      groups marked `defaultOpen` instead.
+ *   2. User overrides — the reader's toggles in this visit. The store drops them for the active
+ *      branch on navigation, so the page a reader lands on is never inside a collapsed section.
  */
 export const computeExpandedState = ({
   groups,
@@ -254,23 +250,23 @@ export const computeExpandedState = ({
 }): Record<string, boolean> => {
   const expanded: Record<string, boolean> = {};
   const normalizedPath = pathname.split('?')[0].replace(/\/$/, '') || '/';
-  const defaultOpenPaths = new Set<string>(config.sidebar.defaultOpenPaths);
 
   const isActiveOrAncestor = (item: NavItem): boolean => {
     if (item.url !== null && normalizedPath === item.url) return true;
     return item.children.some((child) => isActiveOrAncestor(child));
   };
 
+  const hasActiveBranch = groups.some((group) => group.children.some((child) => isActiveOrAncestor(child)));
   for (const group of groups) {
     const groupKey = `group:${group.id}`;
     const containsActive = group.children.some((child) => isActiveOrAncestor(child));
-    const defaultExpanded = group.defaultOpen || containsActive;
+    const defaultExpanded = containsActive || (!hasActiveBranch && group.defaultOpen);
     expanded[groupKey] = userOverrides[groupKey] ?? defaultExpanded;
 
     const walk = (items: NavItem[]) => {
       for (const item of items) {
         if (item.children.length === 0) continue;
-        const itemDefault = defaultOpenPaths.has(item.key) || isActiveOrAncestor(item);
+        const itemDefault = isActiveOrAncestor(item);
         expanded[item.key] = userOverrides[item.key] ?? itemDefault;
         walk(item.children);
       }

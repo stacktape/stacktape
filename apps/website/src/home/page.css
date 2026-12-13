@@ -1,6 +1,6 @@
 /*
  * The home page's frame: what `pages/index.astro` sets around its hero and sections, beyond the site's own colours and
- * typefaces (`@stacktape/design-tokens/brand/brand.css`).
+ * typefaces (`@stacktape/design-tokens/brand`).
  */
 .home-page {
   /* A wider frame than the site's default 76rem. */

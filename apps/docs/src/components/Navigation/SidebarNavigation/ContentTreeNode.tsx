@@ -82,6 +82,7 @@ function ContentTreeNodeInner({ item, depth }: { item: NavItem; depth: number })
       {hasChildren && (
         <li
           aria-hidden={!isExpanded}
+          inert={!isExpanded}
           className="list-none grid [transition:grid-template-rows_220ms_ease]"
           style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr' }}
         >

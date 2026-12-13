@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
-import { BiLogoGithub } from 'react-icons/bi';
+import { Fragment, useMemo, useState } from 'react';
+import { BiCheck, BiCopy, BiLogoGithub } from 'react-icons/bi';
 import { LuPackage, LuSearch, LuX } from 'react-icons/lu';
 import clsx from 'clsx';
 import { colors } from '@/styles/variables';
 import { publicStarterProjects, type StarterProject } from '@/utils/starter-projects';
 import { Img as Image } from '@/components/Img';
-import { Button } from '@/components/Button/Button';
 import { GridList } from '@stacktape/ui-react/grid-list';
+import { IconButton } from '@stacktape/ui-react/icon-button';
+import { trackCopiedCode } from '@/utils/analytics';
 
 type Project = StarterProject;
 
@@ -71,14 +72,36 @@ const matchesQuery = (p: Project, query: string) => {
     .every((term) => haystack.includes(term));
 };
 
-const chipClassName = (active: boolean) =>
-  clsx(
-    'inline-flex items-center gap-[6px] py-[5px] px-[12px] text-[0.82rem] font-medium cursor-pointer whitespace-nowrap [transition:color_120ms_ease]',
-    // The chosen category is a piece of grey label tape, as the brand's selected tab is.
-    active
-      ? 'text-[var(--brand-text)] [background:var(--brand-control)] [box-shadow:var(--brand-edge)] [--brand-tooth:3px] [clip-path:var(--brand-tape-clip)]'
-      : 'text-fc-lighter [box-shadow:inset_0_0_0_1px_var(--docs-line)] hover:text-[var(--brand-text)]'
+// The chosen category is a piece of grey label tape (global.css), drawn behind the label so the focus ring stays whole.
+const chipClassName = (active: boolean) => clsx('stp-filter-chip', active && 'is-active');
+
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="stp-starter-command">
+      {/* Lines break only between words: never inside `--starter-id` or the ID. */}
+      <code>
+        {command.split(' ').map((word, index) => (
+          <Fragment key={word}>
+            {index > 0 && ' '}
+            <span className="whitespace-nowrap">{word}</span>
+          </Fragment>
+        ))}
+      </code>
+      <IconButton
+        className="copy-button"
+        label={copied ? 'Command copied' : 'Copy command'}
+        icon={copied ? <BiCheck size={16} /> : <BiCopy size={16} />}
+        onClick={async (event) => {
+          await navigator.clipboard.writeText(command);
+          trackCopiedCode(command, event.currentTarget);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        }}
+      />
+    </div>
   );
+}
 
 function StarterCard({ project }: { project: Project }) {
   const [iconOk, setIconOk] = useState(true);
@@ -101,7 +124,17 @@ function StarterCard({ project }: { project: Project }) {
             <LuPackage size={15} />
           </span>
         )}
-        <h3 className="text-[1rem] font-semibold tracking-[-0.015em] leading-[1.25] m-0">{project.name}</h3>
+        <h3 className="flex-1 text-[1rem] font-semibold tracking-[-0.015em] leading-[1.25] m-0">{project.name}</h3>
+        <a
+          href={project.githubLink}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`${project.name} on GitHub`}
+          className="flex shrink-0 items-center gap-[5px] text-[0.8rem] text-fc-light no-underline hover:text-[var(--brand-text)]"
+        >
+          <BiLogoGithub size={16} />
+          GitHub
+        </a>
       </div>
 
       <p className="text-fc-lighter text-[0.88rem] leading-[1.5] mt-0 mr-0 mb-[12px] ml-0 [display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden">
@@ -119,18 +152,7 @@ function StarterCard({ project }: { project: Project }) {
         ))}
       </div>
 
-      <div className="flex gap-[10px] mt-auto items-center justify-end">
-        <code className="mr-auto text-[0.8rem]">npx stacktape init --starter-id {project.starterProjectId}</code>
-        <Button
-          icon={<BiLogoGithub size={18} />}
-          iconPosition="end"
-          variant="secondary"
-          width="fit-content"
-          href={project.githubLink}
-        >
-          GitHub
-        </Button>
-      </div>
+      <CopyCommand command={`npx stacktape init --starter-id ${project.starterProjectId}`} />
     </div>
   );
 }
@@ -150,9 +172,9 @@ export function StarterProjectGallery() {
   }, [query, activeCategory]);
 
   return (
-    <div className="mt-[24px]">
+    <div className="stp-wide mt-[24px]">
       <div className="flex flex-col gap-[14px] mb-[22px]">
-        <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px] max-w-[460px]">
+        <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px]">
           <LuSearch size={18} color={colors.quiet} className="shrink-0" />
           <input
             value={query}
@@ -194,7 +216,7 @@ export function StarterProjectGallery() {
 
       {filtered.length > 0 ? (
         <GridList
-          minItemWidth="340px"
+          minItemWidth="320px"
           className="gap-[14px] max-[870px]:![grid-template-columns:1fr_1fr] max-[650px]:block max-[650px]:w-full max-[650px]:[&>div]:mb-[14px]"
         >
           {filtered.map((project) => (

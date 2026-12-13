@@ -7,6 +7,7 @@
     ".": "./src/tokens.ts",
     "./css": "./generated/tokens.css",
     "./brand/brand.css": "./brand/brand.css",
+    "./brand/fonts.css": "./brand/fonts.css",
     "./brand/controls.css": "./brand/controls.css",
     "./brand/tape.css": "./brand/tape.css",
     "./brand/fonts/*": "./brand/fonts/*"

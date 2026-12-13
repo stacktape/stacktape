@@ -43,6 +43,18 @@ if (typeof window !== 'undefined' && !(window as Window & { stpSidebarScrollInit
     if (el && saved > 0 && Math.abs(el.scrollTop - saved) > 1) el.scrollTop = saved;
   };
 
+  // The page being read must be in view: if the saved offset leaves its row outside the sidebar,
+  // centre the row instead. Runs after the 220ms expansion of its branch has settled.
+  const revealActive = () => {
+    const el = getScroller();
+    const row = el?.querySelector<HTMLElement>('.stp-nav-row.is-active');
+    if (!el || !row) return;
+    const box = el.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top >= box.top && rect.bottom <= box.bottom) return;
+    el.scrollTop += rect.top - box.top - (el.clientHeight - rect.height) / 2;
+  };
+
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const saveDebounced = (value: number) => {
     clearTimeout(saveTimer);
@@ -77,13 +89,17 @@ if (typeof window !== 'undefined' && !(window as Window & { stpSidebarScrollInit
   // animation settles (it can transiently clamp scrollTop).
   const restore = () => {
     requestAnimationFrame(applySaved);
-    setTimeout(applySaved, 300);
+    setTimeout(() => {
+      applySaved();
+      revealActive();
+    }, 300);
   };
   document.addEventListener('astro:after-swap', restore);
   // First load / hard reload: seed from sessionStorage and restore once laid out.
   document.addEventListener('astro:page-load', () => {
     if (saved === 0) saved = readSavedScroll();
     requestAnimationFrame(applySaved);
+    setTimeout(revealActive, 300);
   });
 }
 

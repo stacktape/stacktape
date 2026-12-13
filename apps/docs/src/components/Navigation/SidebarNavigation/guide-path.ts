@@ -1,11 +1,9 @@
 import type { NavItem } from './navigation-data';
 
-// Sits ~14px to the left of the row's text (text starts at `pill-margin(8) + ROW_BASE_INDENT(10) +
-// depth*DEPTH_STEP(12)`, so for the first nested depth that's x=30; we anchor the guide at 16 to
-// leave a ToC-like gap between the curve and the label).
-const GUIDE_X_BASE = 16;
+// Sits 8px left of the row (rows start at `ROW_OUTER_MARGIN_X(8) + depth*DEPTH_STEP(12)`), so the
+// active row's tape never touches the rail.
+const GUIDE_X_BASE = 12;
 const GUIDE_INDENT_STEP = 12;
-const GUIDE_TRANSITION_ZONE = 8;
 
 type FlatGuideItem = { depth: number };
 
@@ -24,10 +22,10 @@ export const flattenVisibleItems = (
   return out;
 };
 
-// Builds the curved guide path from a flat list of items paired with their measured y-centers.
-// Each entry is `{ depth, centerY }`; depth determines x, centerY anchors the path to the actual
-// row in the DOM. Mirrors the ToC's curve: vertical L-segments between same-depth items,
-// cubic-bezier S-curves through the row midpoint when depth changes. Extends up to y=0 and down
+// Builds the guide path from a flat list of items paired with their measured y-centers. Each entry
+// is `{ depth, centerY }`; depth determines x, centerY anchors the path to the actual row in the
+// DOM. Straight vertical segments between same-depth items and a square step at the midpoint
+// between rows when the depth changes, so the rail keeps the brand's square corners. Extends up to y=0 and down
 // past the last row so the line never starts or ends mid-row.
 export const buildGuidePath = (flat: { depth: number; centerY: number }[], totalHeight: number) => {
   if (flat.length === 0) return null;
@@ -46,9 +44,7 @@ export const buildGuidePath = (flat: { depth: number; centerY: number }[], total
       d += ` L ${next.x} ${next.y}`;
     } else {
       const midY = (cur.y + next.y) / 2;
-      d += ` L ${cur.x} ${midY - GUIDE_TRANSITION_ZONE}`;
-      d += ` C ${cur.x} ${midY}, ${next.x} ${midY}, ${next.x} ${midY + GUIDE_TRANSITION_ZONE}`;
-      d += ` L ${next.x} ${next.y}`;
+      d += ` L ${cur.x} ${midY} L ${next.x} ${midY} L ${next.x} ${next.y}`;
     }
   }
   d += ` L ${pts[pts.length - 1].x} ${totalHeight}`;

@@ -20,7 +20,6 @@
     "@docsearch/css": "3.9.0",
     "@docsearch/react": "3.9.0",
     "@nanostores/react": "1.0.0",
-    "@shikijs/twoslash": "4.3.1",
     "@stacktape/analytics": "workspace:*",
     "@stacktape/config": "workspace:*",
     "@stacktape/config-authoring": "workspace:*",

@@ -143,6 +143,7 @@ export function ContentTreeGroup({ group }: { group: NavGroup }) {
       </button>
       <div
         aria-hidden={!isExpanded}
+        inert={!isExpanded}
         className="grid [transition:grid-template-rows_220ms_ease]"
         style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr' }}
       >

@@ -19,7 +19,7 @@ export function Header() {
       <div className="docs-header__inner">
         <a className="docs-home" href="/">
           <img src="/brand/logo-wordmark.svg" alt="Stacktape" width={132} height={32} />
-          <span className="tape tape--label tape--gray">Docs</span>
+          <span className="docs-home__label">Docs</span>
         </a>
         <div className="docs-header__search">
           <div>
