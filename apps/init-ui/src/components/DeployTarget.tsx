@@ -173,7 +173,6 @@ export function DeployTarget({
                 }}
                 options={options}
                 reserveMessageSpace={false}
-                searchable={profiles.length > 6}
                 value={selected}
               />
             </div>
