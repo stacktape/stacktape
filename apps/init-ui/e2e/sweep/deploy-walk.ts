@@ -57,11 +57,25 @@ export const readyToDeploy = async (page: Page) => {
   await isReady(page);
 };
 
+/** The offer of a Stacktape account that the Deploy button opens for a person who is not signed in. */
+export const accountModal = (page: Page) => page.locator('.w-account-modal');
+
+/** Presses Deploy, and deploys without an account when the click offers one. */
+export const pressDeploy = async (page: Page) => {
+  await deployButton(page).click();
+  // The offer opens in the click's own render, so it is there by now or not at all.
+  if (await accountModal(page).isVisible()) {
+    await accountModal(page)
+      .getByRole('button', { name: /without an account$/ })
+      .click();
+  }
+};
+
 /** From the first screen to a click on Deploy. */
 export const deployFromStart = async (page: Page) => {
   await toDeploy(page);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
 };
 
 /** Opens a tooltip. */

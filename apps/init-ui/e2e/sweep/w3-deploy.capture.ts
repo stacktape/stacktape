@@ -8,12 +8,12 @@ import {
   choose,
   closeTip,
   continueToDeploy,
-  deployButton,
   fillSecrets,
   holdRequest,
   isReady,
   nextAction,
   openTip,
+  pressDeploy,
   readyToDeploy,
   targetChecked,
   toDeploy,
@@ -97,7 +97,7 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
     note: 'They pressed Deploy to dev before entering the Stripe key. The page took them to the empty field.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(600);
     }
   });
@@ -113,7 +113,7 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
     note: 'They pressed Deploy to dev. The secrets are saved in AWS first.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(500);
     }
   });
@@ -329,7 +329,7 @@ flow('a secret that cannot be saved', { ...NEW_CUSTOMER, secrets: 'fail' }, asyn
     title: 'Secret could not be saved',
     note: 'They pressed Deploy to dev. Their AWS user may not write to Secrets Manager.',
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.getByText("Couldn't save secrets").first().waitFor();
     }
   });
@@ -656,7 +656,7 @@ flow('stack that appears', { ...NEW_CUSTOMER, target: 'appears' }, async (contex
     title: 'Deploy pressed, but the stack changed',
     note: 'They pressed Deploy to dev. Meanwhile a colleague deployed the same app to dev.',
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(2500);
     }
   });
@@ -946,7 +946,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     note: 'They pressed Deploy, went to Review while the secrets were being saved, and came back. The secrets are saved; nothing was deployed.',
     reach: async () => {
       const release = await holdRequest(page, 'secret');
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
       await page
         .getByRole('navigation', { name: 'Wizard steps' })
@@ -1007,7 +1007,7 @@ flow('requests that fail', NEW_CUSTOMER, async (context) => {
     note: 'They pressed Deploy to dev, but the CLI did not answer.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.getByText('start the deploy').filter({ visible: true }).first().waitFor();
     }
   });

@@ -1,28 +1,14 @@
 /*
- * The offer of a Stacktape account: the last row of the Deploy step's checklist, and a card after a failed deploy. Quieter than what it sits beside: no brand colour, and its own button never looks like the
+ * The offer of a Stacktape account: a modal from the Deploy button before the first deploy, and a card after a failed
+ * deploy. The card is quieter than what it sits beside: no brand colour, and its own button never looks like the
  * Deploy button.
  */
 
 @layer components {
-  /* One line about it, as under the titles of the checklist's other rows. */
+  /* One line about it, as under the titles of the checklist's rows. */
   .w-account .w-check-meta {
     font-size: 13px;
     line-height: 20px;
-  }
-
-  .w-account .w-check-content {
-    gap: 10px;
-    padding-top: 4px;
-  }
-
-  /* As quiet as the other small tags of the wizard. */
-  .w-account-optional {
-    padding: 0 6px;
-    background: var(--w-code-fill);
-    color: var(--w-subtle);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 16px;
   }
 
   /* ── After a failed deploy: a card of its own ────────────────────────────────────────────── */
@@ -108,8 +94,7 @@
     flex: none;
   }
 
-  .w-account-ways,
-  .w-account-last {
+  .w-account-ways {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -134,8 +119,7 @@
     display: none;
   }
 
-  .w-account-ways > .w-account-or + .w-link,
-  .w-account-skip {
+  .w-account-ways > .w-account-or + .w-link {
     margin-left: auto;
   }
 
@@ -178,10 +162,6 @@
 
   .w-account-terms .w-link {
     color: inherit;
-  }
-
-  .w-account-step > .w-account-skip {
-    align-self: flex-end;
   }
 
   .w-account-code-label {
@@ -233,7 +213,118 @@
     color: var(--w-ok);
   }
 
+  /* ── Before the first deploy: a modal from the Deploy button ─────────────────────────────── */
+
+  /* Dims the page and leaves it readable: the Deploy step is still what the person is on. */
+  .w-account-modal-overlay.stp-ui-dialog__overlay {
+    --stp-dialog-overlay: rgba(10, 13, 13, 0.64);
+
+    backdrop-filter: none;
+  }
+
+  .w-account-modal {
+    --stp-dialog-width: 480px;
+    --stp-dialog-padding: 28px;
+    --stp-dialog-background: var(--w-panel);
+    --stp-dialog-border: var(--w-line);
+    --stp-dialog-shadow: var(--w-shadow-float);
+    --stp-control-height: 40px;
+
+    color: var(--w-text);
+  }
+
+  .w-account-modal .stp-ui-dialog__header {
+    padding-bottom: 12px;
+  }
+
+  .w-account-modal .stp-ui-dialog__title {
+    color: var(--w-text-strong);
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .w-account-pitch,
+  .w-account-sent {
+    margin: 0 0 20px;
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .w-account-pitch p {
+    margin: 0;
+  }
+
+  .w-account-pitch ul {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0 10px;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Square bullets whose left edge is the text's. */
+  .w-account-pitch li {
+    position: relative;
+    padding-left: 16px;
+  }
+
+  .w-account-pitch li::before {
+    content: '';
+    position: absolute;
+    top: 9px;
+    left: 0;
+    width: 5px;
+    height: 5px;
+    background: var(--w-subtle);
+  }
+
+  .w-account-sent {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-sent strong {
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-account-step.is-modal {
+    gap: 14px;
+  }
+
+  .w-account-step.is-modal .stp-ui-button,
+  .w-account-modal-skip .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  /* The links stay the width of their words. */
+  .w-account-step.is-modal > .w-link {
+    align-self: flex-start;
+  }
+
+  .w-account-step.is-modal .stp-ui-text-field__control[inputmode='numeric'] {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2em;
+  }
+
+  .w-account-step.is-modal > .w-account-terms {
+    margin-top: -4px;
+  }
+
+  /* Deploying without an account: as wide and as easy to find as the sign-up, under a line of its own. */
+  .w-account-modal-skip {
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--w-line);
+  }
+
   @media (max-width: 760px) {
+    .w-account-modal {
+      --stp-dialog-padding: 20px;
+    }
+
     .w-account.is-card {
       padding: 14px 16px;
     }
@@ -270,8 +361,7 @@
       gap: 14px;
     }
 
-    .w-account-ways,
-    .w-account-last {
+    .w-account-ways {
       row-gap: 14px;
     }
 

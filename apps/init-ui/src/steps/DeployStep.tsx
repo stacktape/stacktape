@@ -3,7 +3,7 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
-import { AccountBox, type AccountActions } from '../components/AccountBox';
+import { AccountModal, type AccountActions } from '../components/AccountBox';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
@@ -65,6 +65,8 @@ const kept: {
   drafts: Readonly<Record<string, SecretDraft | undefined>>;
   /** The customer left this step after Deploy was pressed and before the deploy began, which lets the deploy go. */
   isLetGo?: boolean;
+  /** The customer chose to deploy without a Stacktape account, so the Deploy button does not offer one again. */
+  deploysWithoutAccount?: boolean;
 } = { project: undefined, drafts: {} };
 
 type Failure = { label: string; message: string };
@@ -542,12 +544,26 @@ export function DeployStep({
       shownTarget.reason === 'unsafe-status' &&
       /^(UPDATE|IMPORT)_/.test(shownTarget.stackStatus ?? ''));
   const verb = isUpdate ? 'Update' : 'Deploy to';
+  // A person who is not signed in to Stacktape is offered an account first, once the click would deploy. Whoever chose
+  // to deploy without one is not asked again in this session.
+  const [isOffering, setOffering] = useState(false);
+  const isOffered =
+    state.stacktapeAccount?.signedIn === false && state.signIn !== undefined && kept.deploysWithoutAccount !== true;
+  const pressDeploy = () => {
+    if (isOffered && todos.length === 0 && isReady) setOffering(true);
+    else void press();
+  };
+  const deployFromOffer = (withoutAccount: boolean) => {
+    if (withoutAccount) kept.deploysWithoutAccount = true;
+    setOffering(false);
+    void press();
+  };
   const deployButton = (className: string) => (
     <Button
       className={`w-deploy-button ${className}`}
       disabled={isLocked || isWorking || (todos.length === 0 && !isReady)}
       isLoading={isWorking}
-      onClick={() => void press()}
+      onClick={pressDeploy}
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
       {phase === 'saving'
@@ -949,15 +965,6 @@ export function DeployStep({
               )}
 
               {notes.length > 0 && <Notes notes={notes} />}
-
-              <AccountBox
-                {...accountActions}
-                busy={busy}
-                isLocked={isFormLocked}
-                onDeployWithout={() => void press()}
-                place="checklist"
-                state={state}
-              />
             </ul>
           </section>
 
@@ -1009,6 +1016,17 @@ export function DeployStep({
       >
         {deployButton('w-big')}
       </ActionBar>
+
+      <AccountModal
+        {...accountActions}
+        busy={busy}
+        isLocked={isFormLocked}
+        isOpen={isOffering}
+        onClose={() => setOffering(false)}
+        onDeploy={deployFromOffer}
+        stage={stage}
+        state={state}
+      />
     </div>
   );
 }

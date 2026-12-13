@@ -6,10 +6,10 @@ import {
   allowClipboard,
   closeTip,
   continueToDeploy,
-  deployButton,
   deployFromStart,
   holdRequest,
   openTip,
+  pressDeploy,
   readyToDeploy,
   targetChecked,
   toDeploy
@@ -503,7 +503,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
   await page.getByRole('textbox', { name: 'Stage' }).fill('production');
   await page.waitForTimeout(1200);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
   await waitForFailed(page);
   await shoot({
     title: 'Terminal stopped after a failure',
@@ -1152,7 +1152,7 @@ flow('live in production', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await page.getByRole('textbox', { name: 'Stage' }).fill('production');
   await page.waitForTimeout(1200);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
   await waitForLive(page);
   await shoot({
     title: 'Delete steps opened',

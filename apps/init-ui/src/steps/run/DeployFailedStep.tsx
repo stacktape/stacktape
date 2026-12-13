@@ -336,7 +336,7 @@ export function DeployFailedStep({
 
       {!isStopped && (
         <div className="r-after-fix">
-          <AccountBox {...accountActions} busy={busy} isLocked={busy === 'deploy'} place="failed" state={state} />
+          <AccountBox {...accountActions} busy={busy} isLocked={busy === 'deploy'} state={state} />
         </div>
       )}
 

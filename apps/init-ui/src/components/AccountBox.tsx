@@ -1,4 +1,5 @@
 import { Button } from '@stacktape/ui-react/button';
+import { Dialog } from '@stacktape/ui-react/dialog';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
@@ -13,7 +14,6 @@ import {
   type WizardState
 } from '../session';
 import { organizationLabel } from '../sign-in';
-import { Section } from '../steps/deploy/Section';
 import { useMediaQuery } from '../workspace/use-media-query';
 import { InfoTip } from './InfoTip';
 import { CLI_UNREACHABLE, SignInPanel, startSignInInNewTab } from './SignInPanel';
@@ -26,14 +26,14 @@ export type AccountActions = {
   onShown: (screen: AccountBoxScreen) => void;
 };
 
-/** The project whose page showed the box, so that signing up leaves a line in its place and nowhere else. */
+/** The project whose page showed the offer, so that signing up leaves a line on the failed-deploy card and nowhere else. */
 let shownFor: string | undefined;
 
 const TITLE = 'Stacktape account';
 
 /**
- * The offer of a Stacktape account, with the sign-up in it: as the last row of the Deploy step's checklist, and as a
- * card after a failed deploy.
+ * The offer of a Stacktape account, with the sign-up in it, as a card after a failed deploy. Before the first deploy
+ * the same offer opens as a modal from the Deploy button (`AccountModal`).
  *
  * It is an offer only: nothing on the page waits for it, and every deploy control works the same beside it. The form
  * asks for an email and a password, then for the code Stacktape emails. Google, GitHub and accounts that need more than
@@ -42,42 +42,31 @@ const TITLE = 'Stacktape account';
  */
 export function AccountBox({
   state,
-  place,
   isLocked,
   busy,
-  onDeployWithout,
   onSignIn,
   onRecheck,
   onShown
 }: AccountActions & {
   state: WizardState;
-  place: 'checklist' | 'failed';
   /** The CLI does not answer, or a deploy is starting. */
   isLocked: boolean;
   busy: string | undefined;
-  /** Deploys as the page's own button does. Absent where that button is beside the box. */
-  onDeployWithout?: () => void;
 }) {
   const [hasAccount, setHasAccount] = useState(false);
   /** No room for the link beside the title. */
   const isNarrow = useMediaQuery('(max-width: 760px)');
   const account = state.stacktapeAccount;
   const isShown = account?.signedIn === false;
-  const screen: AccountBoxScreen = place === 'failed' ? 'deploy_failed' : 'deploy';
   useEffect(() => {
     if (!isShown) return;
     shownFor = state.projectName;
-    onShown(screen);
+    onShown('deploy_failed');
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time the box appears.
-  }, [isShown, screen]);
+  }, [isShown]);
 
   if (account === undefined) return null;
-  if (account.signedIn) {
-    if (shownFor !== state.projectName) return null;
-    const line = <SignedInLine account={account} hasMark={place !== 'checklist'} />;
-    if (place === 'failed') return line;
-    return <Section id="account" isOpen={false} label={TITLE} state="ready" summary={line} title={TITLE} />;
-  }
+  if (account.signedIn) return shownFor === state.projectName ? <SignedInLine account={account} /> : null;
 
   const isAtForm = state.signIn?.step === 'signed-out';
   const switchLink = isAtForm && (
@@ -85,72 +74,127 @@ export function AccountBox({
       {hasAccount ? 'Create an account' : 'I already have an account'}
     </button>
   );
-  const isSwitchInTitle = !isNarrow;
-  const help = (
-    <InfoTip about="the Stacktape account">
-      Stacktape is free up to $200/month of managed AWS spend. You can create an account later.
-    </InfoTip>
-  );
-  const optional = <span className="w-account-optional">Optional</span>;
-  const form = (
-    <SignInSteps
-      hasAccount={hasAccount}
-      isLocked={isLocked}
-      isRechecking={busy === 'recheck'}
-      layout="row"
-      onRecheck={onRecheck}
-      onSignIn={onSignIn}
-      signIn={state.signIn}
-      skip={
-        onDeployWithout !== undefined && (
-          <button className="w-link w-small w-account-skip" disabled={isLocked} onClick={onDeployWithout} type="button">
-            Deploy without an account
-          </button>
-        )
-      }
-      switchLink={!isSwitchInTitle && switchLink}
-    />
-  );
-
-  if (place === 'checklist') {
-    return (
-      <Section
-        aside={isSwitchInTitle && switchLink}
-        className="w-account"
-        id="account"
-        isOpen
-        label={TITLE}
-        state="optional"
-        title={
-          <>
-            {TITLE}
-            {optional}
-            {help}
-          </>
-        }
-      >
-        <p className="w-check-meta">{PITCH}</p>
-        {form}
-      </Section>
-    );
-  }
   return (
     <section aria-label={TITLE} className="w-card w-account is-card">
       <div className="w-account-head">
         <h2 className="w-check-title">
           {TITLE}
-          {help}
+          <InfoTip about="the Stacktape account">
+            Stacktape is free up to $200/month of managed AWS spend. You can create an account later.
+          </InfoTip>
         </h2>
-        {isSwitchInTitle && <span className="w-check-aside">{switchLink}</span>}
+        {!isNarrow && <span className="w-check-aside">{switchLink}</span>}
       </div>
       <p className="w-check-meta">{FAILED_PITCH}</p>
-      {form}
+      <SignInSteps
+        hasAccount={hasAccount}
+        isLocked={isLocked}
+        isRechecking={busy === 'recheck'}
+        layout="row"
+        onRecheck={onRecheck}
+        onSignIn={onSignIn}
+        signIn={state.signIn}
+        switchLink={isNarrow && switchLink}
+      />
     </section>
   );
 }
 
-const PITCH = "Without one, your app won't be in the Console, and we can't look up failed deploys to help.";
 const FAILED_PITCH = "Without an account, we can't tell this deploy was yours or see its error code to help.";
+
+/**
+ * The offer of a Stacktape account when a person who is not signed in presses the Deploy step's button. Either way
+ * the deploy starts from here: once the sign-up or sign-in is done, or at once from the button that deploys without an
+ * account, which is as plain to find as the sign-up so the modal stays an offer and never a gate. Closing it starts
+ * nothing.
+ */
+export function AccountModal({
+  state,
+  stage,
+  isOpen,
+  isLocked,
+  busy,
+  onClose,
+  onDeploy,
+  onSignIn,
+  onRecheck,
+  onShown
+}: AccountActions & {
+  state: WizardState;
+  /** The stage the Deploy button names. */
+  stage: string;
+  isOpen: boolean;
+  /** The CLI does not answer, or a deploy is starting. */
+  isLocked: boolean;
+  busy: string | undefined;
+  onClose: () => void;
+  /** Starts the deploy. `withoutAccount`: the person chose to deploy before an account was ready. */
+  onDeploy: (withoutAccount: boolean) => void;
+}) {
+  const [hasAccount, setHasAccount] = useState(false);
+  // Each opening starts at the sign-up.
+  if (!isOpen && hasAccount) setHasAccount(false);
+  const isSignedIn = state.stacktapeAccount?.signedIn === true;
+  useEffect(() => {
+    if (!isOpen) return;
+    shownFor = state.projectName;
+    onShown('deploy');
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time it opens.
+  }, [isOpen]);
+  // However the sign-in finished (the form, the Console's page in another tab, an organization chosen), it deploys.
+  useEffect(() => {
+    if (isOpen && isSignedIn) onDeploy(false);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the sign-in completes.
+  }, [isOpen, isSignedIn]);
+
+  const step = state.signIn?.step;
+  const isAtCode = step === 'confirm-code';
+  return (
+    <Dialog
+      bodyClassName="w-account-modal-body"
+      className="w-account w-account-modal"
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      open={isOpen}
+      overlayClassName="w-account-modal-overlay"
+      title={isAtCode ? 'Confirm your email' : hasAccount ? 'Sign in to Stacktape' : 'Create a Stacktape account?'}
+    >
+      {step === 'signed-out' && (
+        <div className="w-account-pitch">
+          <p>Your app deploys to your own AWS account either way. Without a Stacktape account:</p>
+          <ul>
+            <li>We can't see the error or email you to help if this deploy fails.</li>
+            <li>You can't use the Stacktape Console for logs, metrics, costs, deploy history, or Git-push deploys.</li>
+          </ul>
+          <p>Stacktape is free up to $200/month of managed AWS spend. You can also sign up later.</p>
+        </div>
+      )}
+      <SignInSteps
+        hasAccount={hasAccount}
+        isLocked={isLocked}
+        isRechecking={busy === 'recheck'}
+        layout="modal"
+        onRecheck={onRecheck}
+        onSignIn={onSignIn}
+        signIn={state.signIn}
+        stage={stage}
+        switchLink={
+          step === 'signed-out' && (
+            <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
+              {hasAccount ? 'Create an account' : 'I already have an account'}
+            </button>
+          )
+        }
+      />
+      <div className="w-account-modal-skip">
+        <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
+          {isAtCode ? `Deploy to ${stage} and enter the code later` : `Deploy to ${stage} without an account`}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
 
 /**
  * A sign-up begun in the box, on the screens after it: while the app deploys, and once it is live. Only for the step
@@ -169,7 +213,7 @@ export function UnfinishedSignUp({
   if (wasUnfinished && account?.signedIn === true) {
     return (
       <div className="w-account-after">
-        <SignedInLine account={account} hasMark />
+        <SignedInLine account={account} />
       </div>
     );
   }
@@ -195,19 +239,12 @@ export const isSignUpUnfinished = ({ stacktapeAccount, signIn }: WizardState): b
   (signIn?.step === 'confirm-code' || signIn?.step === 'finishing' || signIn?.step === 'needs-organization');
 
 /** What is left of the box once the person has signed up: who they are, in one line. */
-function SignedInLine({
-  account,
-  hasMark
-}: {
-  account: NonNullable<WizardState['stacktapeAccount']>;
-  /** Its own check mark: the checklist's row has one already. */
-  hasMark: boolean;
-}) {
+function SignedInLine({ account }: { account: NonNullable<WizardState['stacktapeAccount']> }) {
   const { email } = account;
   const organization = account.organization === undefined ? undefined : organizationLabel(account.organization);
   return (
-    <output className={`w-account-done${hasMark ? '' : ' w-check-meta'}`}>
-      {hasMark && <BiCheck aria-hidden size={16} />}
+    <output className="w-account-done">
+      <BiCheck aria-hidden size={16} />
       <span>
         Signed in{email === undefined ? ' to Stacktape' : ` as ${email}`}
         {organization === undefined
@@ -221,8 +258,8 @@ function SignedInLine({
   );
 }
 
-/** One row of fields, or one field at a time where there is no room for that. */
-type FormLayout = 'row' | 'steps';
+/** One row of fields, one field at a time where there is no room for that, or the fields under each other in the modal. */
+type FormLayout = 'row' | 'steps' | 'modal';
 
 type Send = (label: string, request: SignInRequest) => Promise<WizardSignIn | undefined>;
 
@@ -232,7 +269,7 @@ function SignInSteps({
   layout,
   hasAccount,
   switchLink,
-  skip,
+  stage = '',
   isLocked,
   isRechecking,
   onSignIn,
@@ -244,8 +281,8 @@ function SignInSteps({
   hasAccount: boolean;
   /** Switches between the two, where it is in the form. */
   switchLink?: ReactNode;
-  /** At the right of the last line of each step. */
-  skip?: ReactNode;
+  /** In the modal: the stage its buttons deploy to. */
+  stage?: string;
   isLocked: boolean;
   isRechecking: boolean;
 }) {
@@ -285,7 +322,7 @@ function SignInSteps({
         problem={requestFailure}
         refused={signIn.error}
         send={send}
-        skip={skip}
+        stage={stage}
         switchLink={switchLink}
       />
     );
@@ -295,11 +332,12 @@ function SignInSteps({
       <CodeForm
         isFocused={hasActed.current}
         isLocked={isLocked}
+        layout={layout}
         pending={pending}
         problem={requestFailure}
         send={send}
         signIn={signIn}
-        skip={skip}
+        stage={stage}
       />
     );
   }
@@ -322,7 +360,6 @@ function SignInSteps({
         signIn={signIn}
         wasTabBlockedAtStart={wasTabBlocked}
       />
-      {skip}
     </div>
   );
 }
@@ -345,7 +382,7 @@ function EmailForm({
   hasAccount,
   layout,
   switchLink,
-  skip,
+  stage,
   refused,
   problem,
   pending,
@@ -358,7 +395,7 @@ function EmailForm({
   hasAccount: boolean;
   layout: FormLayout;
   switchLink: ReactNode;
-  skip: ReactNode;
+  stage: string;
   /** Why the last attempt was refused. */
   refused: { code: string; message: string } | undefined;
   problem: string | undefined;
@@ -409,7 +446,11 @@ function EmailForm({
     const isAskingEmail = layout === 'steps' && asksFor === 'email';
     const typed = email.trim();
     const found = {
-      ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) ? {} : { email: 'Enter a valid email address.' }),
+      ...(typed === ''
+        ? { email: 'Enter your email address.' }
+        : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
+          ? {}
+          : { email: 'Enter a valid email address.' }),
       ...(isAskingEmail
         ? {}
         : password === ''
@@ -472,7 +513,7 @@ function EmailForm({
       </Button>
     ) : (
       <span className="w-account-or">
-        <span>or</span>
+        <span>{layout === 'modal' ? 'Or continue in a new tab:' : 'or'}</span>
         {(
           [
             ['Google', <FcGoogle aria-hidden key="google" size={15} />],
@@ -494,6 +535,34 @@ function EmailForm({
         ))}
       </span>
     );
+
+  if (layout === 'modal') {
+    return (
+      <form className="w-account-step is-modal" noValidate onSubmit={(event) => void submit(event)}>
+        <TextField label="Email" {...emailProps} {...messageOf(emailProblem)} />
+        <TextField
+          label="Password"
+          {...passwordProps}
+          {...(passwordProblem === undefined && !hasAccount
+            ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
+            : messageOf(passwordProblem))}
+        />
+        {alertOf(problem ?? otherProblem)}
+        <Button
+          className="w-account-submit"
+          disabled={isLocked || (isBusy && pending !== 'submit')}
+          isLoading={pending === 'submit'}
+          type="submit"
+          variant="primary"
+        >
+          {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
+        </Button>
+        <div className="w-account-ways">{ways}</div>
+        {switchLink}
+        {!hasAccount && <Terms lead="By creating an account, you agree to the" />}
+      </form>
+    );
+  }
 
   if (layout === 'steps') {
     const fieldProblem = asksFor === 'email' ? emailProblem : passwordProblem;
@@ -548,18 +617,15 @@ function EmailForm({
         {ways}
         {switchLink}
       </div>
-      <div className="w-account-last">
-        <Terms />
-        {skip}
-      </div>
+      <Terms />
     </form>
   );
 }
 
-function Terms() {
+function Terms({ lead = 'By continuing, you agree to the' }: { lead?: string }) {
   return (
     <p className="w-account-terms">
-      By continuing, you agree to the{' '}
+      {lead}{' '}
       <a className="w-link" href="https://stacktape.com/terms-of-use/" rel="noreferrer" target="_blank">
         Terms of use
       </a>{' '}
@@ -577,20 +643,22 @@ const NEEDS_NEW_CODE = new Set(['code-expired', 'too-many-codes']);
 
 function CodeForm({
   signIn,
+  layout,
+  stage,
   problem,
   pending,
   isLocked,
   isFocused,
-  skip,
   send
 }: {
   signIn: Extract<WizardSignIn, { step: 'confirm-code' }>;
+  layout: FormLayout;
+  stage: string;
   problem: string | undefined;
   pending: string | undefined;
   isLocked: boolean;
   /** The cursor goes to the field as it appears. */
   isFocused: boolean;
-  skip: ReactNode;
   send: Send;
 }) {
   const [code, setCode] = useState('');
@@ -626,6 +694,69 @@ function CodeForm({
     field.current?.focus();
   };
   const isFieldProblem = refusal !== undefined && (refusal.code === 'wrong-code' || NEEDS_NEW_CODE.has(refusal.code));
+  const isModal = layout === 'modal';
+  const codeField = (
+    <TextField
+      autoComplete="one-time-code"
+      id={labelId}
+      inputMode="numeric"
+      {...(isModal ? { label: '6-digit code' } : {})}
+      maxLength={6}
+      readOnly={isBusy}
+      onChange={(event) => {
+        setCode(event.target.value.replaceAll(/\D/g, ''));
+        setWasEdited(true);
+        setIsShort(false);
+      }}
+      ref={field}
+      reserveMessageSpace={false}
+      value={code}
+      {...(isShort || isFieldProblem ? { 'aria-invalid': true, 'aria-describedby': `${labelId}-problem` } : {})}
+    />
+  );
+  const confirm = (
+    <Button
+      disabled={isLocked || (isBusy && pending !== 'code')}
+      isLoading={pending === 'code'}
+      type="submit"
+      variant={isModal ? 'primary' : 'secondary'}
+    >
+      {isModal ? `Confirm and deploy to ${stage}` : 'Confirm'}
+    </Button>
+  );
+  const problemLine = (
+    <div id={`${labelId}-problem`}>{alertOf(isShort ? 'Enter the 6-digit code.' : (problem ?? refusal?.message))}</div>
+  );
+  const others = (
+    <div className="w-account-ways">
+      <button className="w-link w-small" disabled={isLocked || isBusy} onClick={() => void resend()} type="button">
+        Send a new code
+      </button>
+      <button
+        className="w-link w-small"
+        disabled={isLocked || isBusy}
+        onClick={() => void send('cancel', { route: 'cancel' })}
+        type="button"
+      >
+        Use a different email
+      </button>
+      <output className="w-quiet">{codesSent > 1 && refusal === undefined ? 'New code sent.' : ''}</output>
+    </div>
+  );
+
+  if (isModal) {
+    return (
+      <form className="w-account-step is-modal" noValidate onSubmit={(event) => void submit(event)}>
+        <p className="w-account-sent">
+          We sent a 6-digit code to <strong>{email}</strong>.
+        </p>
+        {codeField}
+        {problemLine}
+        {confirm}
+        {others}
+      </form>
+    );
+  }
 
   return (
     <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
@@ -633,49 +764,11 @@ function CodeForm({
         Enter the 6-digit code we sent to <strong>{email}</strong>
       </label>
       <div className="w-account-code">
-        <TextField
-          autoComplete="one-time-code"
-          id={labelId}
-          inputMode="numeric"
-          maxLength={6}
-          readOnly={isBusy}
-          onChange={(event) => {
-            setCode(event.target.value.replaceAll(/\D/g, ''));
-            setWasEdited(true);
-            setIsShort(false);
-          }}
-          ref={field}
-          reserveMessageSpace={false}
-          value={code}
-          {...(isShort || isFieldProblem ? { 'aria-invalid': true, 'aria-describedby': `${labelId}-problem` } : {})}
-        />
-        <Button
-          disabled={isLocked || (isBusy && pending !== 'code')}
-          isLoading={pending === 'code'}
-          type="submit"
-          variant="secondary"
-        >
-          Confirm
-        </Button>
+        {codeField}
+        {confirm}
       </div>
-      <div id={`${labelId}-problem`}>
-        {alertOf(isShort ? 'Enter the 6-digit code.' : (problem ?? refusal?.message))}
-      </div>
-      <div className="w-account-ways">
-        <button className="w-link w-small" disabled={isLocked || isBusy} onClick={() => void resend()} type="button">
-          Send a new code
-        </button>
-        <button
-          className="w-link w-small"
-          disabled={isLocked || isBusy}
-          onClick={() => void send('cancel', { route: 'cancel' })}
-          type="button"
-        >
-          Use a different email
-        </button>
-        <output className="w-quiet">{codesSent > 1 && refusal === undefined ? 'New code sent.' : ''}</output>
-        {skip}
-      </div>
+      {problemLine}
+      {others}
     </form>
   );
 }
