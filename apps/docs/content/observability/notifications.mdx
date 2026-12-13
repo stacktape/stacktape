@@ -10,7 +10,7 @@ seoDescription: 'Choose which Stacktape events each alert channel receives: depl
 Notification rules decide which Stacktape events an [alert channel](/observability/alert-channels) receives, such as a failed deployment, an opened incident or a changed secret. Each rule belongs to one channel, lists one or more event types and can be limited to specific projects and stages. Rules are managed on the channel's page in the Console.
 
 <Info>
-Notifications cover **events recorded by Stacktape**: deployments, deletions, rollbacks, Git deployments, script runs, secret and SSM parameter changes, incidents and new security findings. For **metric-based alerts** on running resources (CPU, error rates, latency), use [alarms](/observability/alarms). A firing alarm opens an [incident](/observability/incidents), and a notification rule that watches incident events sends it to your channel.
+Notifications cover **events recorded by Stacktape**: deployments, deletions, rollbacks, Git deployments, script runs, secret and SSM parameter changes, incidents and new security findings. For **metric-based alerts** on running resources (CPU, error rates, latency), use [alarms](/observability/alarms). On Console-connected stacks, Stacktape reports firing alarms unless you set `includeInHistory: false`. A reported alarm can open an [incident](/observability/incidents) or join an existing one. A rule watching incident events can notify your channel. Stacktape suppresses alarm notifications while a [stage sleeps](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
 </Info>
 
 ## When to use notifications
@@ -83,7 +83,7 @@ Create separate rules for different severity levels. For example, route failure 
 
 ## Notifications vs. alarms vs. budgets
 
-Notifications, alarms and budgets serve different purposes. Notification rules and budgets send to Console [alert channels](/observability/alert-channels); an alarm sends to the `notificationChannels` listed on it in the configuration and opens an incident when it fires.
+Notification rules and budgets send to Console [alert channels](/observability/alert-channels). Alarms use their configured `notificationChannels`. On Console-connected stacks, alarms reported to the Console can also trigger incident notifications.
 
 | Feature | Watches for | Defined in |
 |---|---|---|
@@ -111,7 +111,7 @@ Notifications watch for events that Stacktape records, such as a deployment fail
 
 ### Do I need a separate alert channel for notifications and budgets?
 
-No. The same [alert channel](/observability/alert-channels) can be used by notification rules and budgets. To get alarm alerts in that channel, add a rule that watches incident events: a firing alarm opens an incident.
+No. The same [alert channel](/observability/alert-channels) can receive both. To receive alarm alerts there too, reference it in the alarm’s `notificationChannels` or add a rule for incident events. Both routes require a Console connection and `includeInHistory` enabled (the default). Using both can send duplicate alerts.
 
 ### Can I get notified only for production deploys?
 

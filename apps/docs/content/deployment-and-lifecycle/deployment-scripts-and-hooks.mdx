@@ -7,33 +7,36 @@ seoDescription: 'Automate work around deployments with Stacktape hooks and deplo
 
 # Deployment Scripts and Hooks
 
-Stacktape provides two complementary mechanisms for automating work around deployments. **Hooks** run named scripts before or after CLI commands on your machine or CI runner. **Deployment scripts** execute as Lambda functions inside AWS during the CloudFormation lifecycle. Together they cover pre-deploy builds, post-deploy migrations, and pre-delete cleanup.
+Use a hook to run your existing migration CLI. Use a deployment script to run a Lambda function as part of the CloudFormation operation.
+
+- **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`. Scripts can run locally, on a CI runner, or on a bastion host.
+- **Deployment scripts** run as AWS Lambda functions inside CloudFormation during `after:deploy` or `before:delete`.
 
 ## When to use hooks vs deployment scripts
 
-Hooks and deployment scripts serve different execution contexts. Choose based on where the work needs to happen and what failure behavior you need.
+A hook failure affects the CLI command. A deployment script failure affects the CloudFormation operation.
 
 | | Hooks + scripts | Deployment scripts |
 |---|---|---|
-| **Runs on** | Your machine or CI runner | AWS Lambda |
-| **Triggered by** | CLI commands (deploy, delete, dev) | CloudFormation lifecycle (`after:deploy`, `before:delete`) |
-| **`after:deploy` failure** | The command fails; the deployment stays live | CloudFormation rolls back the deployment |
-| **`before:delete` failure** | — | Deletion continues |
-| **Max timeout** | — | 900 seconds (Lambda maximum) |
-| **VPC access** | Via bastion tunneling | Via `joinDefaultVpc` |
-| **Local file access** | Yes | No (packaged code only) |
+| **Runs on** | Your machine, CI runner, or bastion host | AWS Lambda |
+| **Triggered by** | CLI commands (`deploy`, `delete`, `dev`) | CloudFormation lifecycle (`after:deploy`, `before:delete`) |
+| **Failure after deployment** | `afterDeploy` fails the CLI command by default. Deployed resources stay live. | `after:deploy` fails the CloudFormation deployment. [Rollback rules](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) apply. |
+| **Failure before deletion** | `beforeDelete` stops the command by default. | An unhandled `before:delete` error can leave the stack in `DELETE_FAILED`. |
+| **Max timeout** | None | 900 seconds (AWS Lambda limit) |
+| **VPC access** | Run on a bastion or tunnel through one | Join the VPC and configure access to the target |
+| **Local file access** | On the machine running the script | Packaged files only |
 
-**Use hooks** when you need access to your local filesystem (running builds, linting, local CLI tools like Prisma or Drizzle), or when you want to use tooling installed on your machine or CI runner.
+**Use hooks** when you need local files or tools already installed on your machine or CI runner (builds, linters, Prisma/Drizzle CLIs).
 
-**Use deployment scripts** when the work must happen inside AWS (direct VPC access without a bastion), when failure should fail the deployment (and, with `deploymentConfig.autoRollback: true`, roll it back to keep schema and code in sync), or when the script must run as part of the CloudFormation lifecycle regardless of what initiated the deployment.
+**Use deployment scripts** when you need a Lambda function inside your VPC or an error should stop the CloudFormation operation. An `after:deploy` deployment script makes every `stacktape deploy` go through CloudFormation.
 
 ## Hooks
 
-Stacktape hooks run named scripts automatically before or after the deploy, delete, and dev commands. Each hook entry references a script defined in the top-level `scripts` section of your configuration. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the full list of hook points, entry properties, and CI/local skip flags.
+Hooks run scripts from the top-level `scripts` section before or after CLI commands. To let a hook fail without stopping the command, set `onFailure: 'continue'` on its entry. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for all hook points and entry options.
 
 ### Basic hook example
 
-This configuration builds the frontend before every deploy and runs database migrations after:
+This config builds the app before deploy and runs database migrations after:
 
 <CodeBlock
   intellisense
@@ -94,11 +97,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `beforeDeploy` hook runs the build script before Stacktape begins packaging. It runs only after `deploy` has asked everything it needs to ask: whether to delete or replace a database, bucket or other stateful resource, and the values of missing secrets and SSM parameters. If you decline, or the deploy runs without a terminal and without `--yes`, it stops before any hook runs and changes nothing. The `afterDeploy` hook runs migrations after the deployment completes. The `migrate` script uses `connectTo` to receive the database connection details as environment variables.
+The `beforeDeploy` hook runs the build before packaging. Stacktape asks for missing inputs and checks for destructive changes first. If a change needs confirmation and the CLI can't prompt, the command stops unless you passed `--yes`. The `afterDeploy` hook then runs migrations after a successful deploy. The `migrate` script receives the database connection details through `connectTo`.
 
 ### Skipping hooks in CI or locally
 
-Hook entries support `skipOnCI` and `skipOnLocal` flags — useful when a hook only makes sense in one environment (for example, opening a browser locally or sending a notification from CI). See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the full hook entry reference.
+Use `skipOnCI` or `skipOnLocal` on a hook entry when a step only makes sense in one environment (such as opening a browser locally or posting to Slack from CI):
 
 <CodeBlock
   intellisense
@@ -148,13 +151,13 @@ export default defineConfig(() => {
 
 ## Scripts
 
-Scripts are named, reusable commands or code files defined in the top-level `scripts` section. They can be run manually with [`stacktape script run`](/cli/script-run) or attached to [hooks](#hooks). Stacktape supports three script types — local scripts, local scripts with bastion tunneling, and bastion scripts — each suited to a different execution context. Scripts can be shell commands or JavaScript, TypeScript, or Python files.
+Scripts are named commands or `.js`/`.ts`/`.py` files defined under `scripts`. Run them manually with [`stacktape script run`](/cli/script-run) or attach them to [hooks](#hooks).
 
 ### Local scripts
 
-A local script runs on the machine executing the Stacktape command — your laptop or a CI runner. Use local scripts for builds, linting, running migration CLIs, seed scripts, or any task that benefits from your local tooling. Each local script must define one of `executeCommand`, `executeScript`, `executeCommands`, or `executeScripts`. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the full property reference.
+A local script runs on the machine executing the Stacktape command (your laptop or a CI runner). Each script specifies one of `executeCommand`, `executeScript`, `executeCommands`, or `executeScripts`.
 
-The `connectTo` property auto-injects environment variables with connection details for each specified resource, in the format `STP_[RESOURCE_NAME]_[PARAM]` (for example, `STP_MY_DATABASE_CONNECTION_STRING` when connecting to a resource named `myDatabase`).
+`connectTo` injects connection environment variables for each listed resource using the `STP_<RESOURCE_NAME>_<PARAM>` pattern (for example, `STP_DATABASE_CONNECTION_STRING`). See [hooks and scripts configuration](/configuration/hooks-and-scripts) for all script properties.
 
 <CodeBlock
   intellisense
@@ -219,7 +222,7 @@ export default defineConfig(() => {
 
 ### Bastion scripts
 
-A bastion script runs remotely on a [bastion host](/resources/security/bastion-host) inside your VPC. Use bastion scripts when you need direct network access to VPC-only resources from a consistent Linux execution environment. The `bastionResource` property specifies which bastion host to use.
+A bastion script runs on a [bastion host](/resources/security/bastion-host) inside your VPC, giving it direct network access to VPC-only resources. Set `bastionResource` to the name of the bastion resource.
 
 <CodeBlock
   intellisense
@@ -278,7 +281,7 @@ export default defineConfig(() => {
 
 ### Local scripts with bastion tunneling
 
-A local script with bastion tunneling runs on your machine but tunnels connections to VPC-only resources (private databases, Redis caches) through a [bastion host](/resources/security/bastion-host). This gives you local tooling (ORMs, migration CLIs, database GUIs) with secure access to resources that are not publicly reachable.
+A local script with bastion tunneling runs on your machine while tunneling traffic to private VPC resources (databases, Redis) through a [bastion host](/resources/security/bastion-host). Use it to run local tools like Prisma or Drizzle against a database that isn't publicly accessible.
 
 <CodeBlock
   intellisense
@@ -335,21 +338,17 @@ export default defineConfig(() => {
   ]}
 />
 
-<Tip>Use `LocalScriptWithBastionTunneling` for database migrations in projects where the database is not publicly accessible. You get the convenience of running Prisma, Drizzle, or any local ORM tool while connecting securely to the private database through the bastion tunnel.</Tip>
-
 ### Shared script properties
 
-All three script types (`LocalScript`, `BastionScript`, `LocalScriptWithBastionTunneling`) inherit from a shared base that provides the following properties:
+All three script types (`LocalScript`, `BastionScript`, `LocalScriptWithBastionTunneling`) share:
 
-- **`connectTo`** — List resource names to auto-inject connection environment variables (`STP_[RESOURCE_NAME]_[PARAM]`).
-- **`environment`** — Additional environment variables. Supports [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives) for dynamic values.
-- **`assumeRoleOfResource`** — Assume the IAM role of a deployed resource so the script gets the same AWS permissions. Stacktape injects temporary AWS credentials that AWS SDKs and CLIs pick up automatically. The resource must be deployed before the script runs. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the list of supported resource types.
-
-See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the complete property reference for each script type.
+- **`connectTo`**: injects `STP_<RESOURCE_NAME>_<PARAM>` environment variables for the listed resources.
+- **`environment`**: extra environment variables; accepts [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives).
+- **`assumeRoleOfResource`**: assumes the IAM role of a deployed resource and injects temporary AWS credentials for AWS SDKs and CLIs. The target resource must already be deployed. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for supported resource types.
 
 ### Running scripts manually
 
-Run any named script with the [`stacktape script run`](/cli/script-run) command:
+Run any named script directly with [`stacktape script run`](/cli/script-run):
 
 ```bash
 stacktape script run migrate --stage staging
@@ -357,18 +356,16 @@ stacktape script run migrate --stage staging
 
 ## Deployment scripts
 
-A Stacktape [deployment script](/resources/advanced/deployment-scripts) is a resource that executes as a Lambda function during the CloudFormation deployment lifecycle. Unlike hooks and local scripts, deployment scripts run inside AWS and participate in CloudFormation's failure handling — an `after:deploy` script failure fails the deployment, and with `deploymentConfig.autoRollback: true` rolls back all infrastructure changes from it.
+A [deployment script](/resources/advanced/deployment-scripts) is a resource that runs as an AWS Lambda function during CloudFormation stack updates or deletions.
 
 ### Triggers
 
-Deployment scripts support two trigger points:
-
-- **`after:deploy`** — Runs after resources are created or updated. If the script fails, CloudFormation rolls back the entire deployment. Use this for database migrations or data transformations where a failure means the new code cannot function correctly.
-- **`before:delete`** — Runs before stack resources are deleted. If the script fails, deletion continues anyway. Use this for cleanup tasks like exporting data or deregistering from external services.
+- **`after:deploy`** runs once the stack resources it depends on are ready. If it fails, the deployment fails. Enable [automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) to undo changes to a previously healthy stack.
+- **`before:delete`** runs during stack deletion. If it throws an unhandled error, CloudFormation marks the script resource `DELETE_FAILED`. For best-effort cleanup, catch and log the error in the handler.
 
 ### Basic example
 
-This deployment script runs a database migration after every deploy. The `environment` property passes the connection string explicitly using [`$ResourceParam()`](/configuration/directives), and `joinDefaultVpc` connects the Lambda function to the default VPC for network access to VPC resources.
+This deployment script runs a database migration after each deploy, reading the connection string via [`$ResourceParam()`](/configuration/directives) and joining the VPC with `joinDefaultVpc: true`:
 
 <CodeBlock
   intellisense
@@ -427,7 +424,7 @@ export default defineConfig(() => {
   ]}
 />
 
-The `timeout` is set to 120 seconds because migrations can take longer than the 10-second default. The `memory` is set to 512 MB — CPU scales proportionally with memory (1,769 MB equals 1 full vCPU). The `joinDefaultVpc` flag connects the Lambda function to the default VPC, enabling network access to VPC resources such as databases and Redis caches.
+This example raises `timeout` from 10 to 120 seconds and sets `memory` to 512 MB. `joinDefaultVpc: true` puts the function in the VPC. For a database that restricts access to specific workloads, also add `connectTo: [database]` to the deployment script.
 
 ```typescript
 // scripts/migrate.ts
@@ -452,13 +449,11 @@ export const handler = async () => {
 };
 ```
 
-<Warning>Enabling `joinDefaultVpc` connects the Lambda function to the default VPC but removes direct internet access. If your script needs to call external APIs, configure a NAT gateway in your VPC.</Warning>
+<Warning>Enabling `joinDefaultVpc` connects the Lambda function to the default VPC and removes direct internet access. If your script also calls external APIs, configure a NAT gateway on the VPC.</Warning>
 
 ### Passing parameters
 
-Use `parameters` to pass structured data to your deployment script handler. Values support [directives](/configuration/directives) like `$ResourceParam()`. Parameters are resolved at deploy time and delivered as the Lambda event payload.
-
-<Info>The `parameters` property is for non-sensitive structured data only. For secrets and credentials, use the `environment` property with [`$Secret()`](/configuration/directives) instead.</Info>
+Use `parameters` to pass non-sensitive structured data as the Lambda handler's `event` payload. Values accept [directives](/configuration/directives) like `$ResourceParam()`. For secrets and credentials, use `environment` with [`$Secret()`](/configuration/directives) instead because Stacktape logs the parameters when it invokes the function.
 
 <CodeBlock
   intellisense
@@ -532,36 +527,30 @@ stacktape deployment-script run migrate --stage staging --region eu-west-1
 
 ### Memory, timeout, and storage
 
-Deployment scripts run as Lambda functions with the following configurable limits:
-
 | Property | Range | Default | Notes |
 |----------|-------|---------|-------|
-| `memory` | 128–10,240 MB | — | CPU scales proportionally. 1,769 MB = 1 full vCPU. |
-| `timeout` | 1–900 seconds | 10 | Maximum is 15 minutes. Increase for migrations. |
-| `storage` | 512–10,240 MB | 512 | Ephemeral `/tmp` storage. |
-| `runtime` | — | Auto-detected | Detected from entry file extension when not specified. |
+| `memory` | 128–10,240 MB | 128 MB (AWS default) | CPU scales proportionally; 1,769 MB = 1 vCPU. |
+| `timeout` | 1–900 seconds | 10 seconds | 15-minute Lambda maximum; increase for migrations. |
+| `storage` | 512–10,240 MB | 512 MB | Ephemeral `/tmp` storage. |
+| `runtime` | — | Auto-detected | Inferred from the entry file extension when omitted. |
 
 ### Packaging
 
-Deployment scripts are packaged as Lambda functions and support the three Lambda packaging types. **`js-bundle`** (`JsBundleLambdaPackaging`) bundles a JavaScript or TypeScript entry file and is the recommended default for most scripts. **`buildpack`** (`BuildpackLambdaPackaging`) builds Python, Java, Go, Ruby, .NET and Rust scripts from source. **`custom-artifact`** (`CustomArtifactLambdaPackaging`) accepts a pre-built zip or directory; use it when you have a custom build process or binary dependencies that source-based packaging cannot handle. See [Lambda packaging](/packaging/overview) for full configuration details.
+Deployment scripts support the same three Lambda packaging types: **`js-bundle`** (`JsBundleLambdaPackaging`) for JavaScript/TypeScript, **`buildpack`** (`BuildpackLambdaPackaging`) for Python, Java, Go, Ruby, .NET, and Rust, and **`custom-artifact`** (`CustomArtifactLambdaPackaging`) for pre-built zips or directories. See [Lambda packaging](/packaging/overview).
 
 ## Common patterns
 
-These patterns highlight common automation tasks — build steps and permission reuse.
-
 ### Database migrations — choosing the right approach
 
-Database migrations are the most common automation use case. Stacktape supports three approaches:
+Stacktape supports three ways to run migrations:
 
-- **Release command (recommended)** — Set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on a container service. It runs in your deployed image inside the VPC, before any workload gets the new code. A failure stops the deploy and leaves your containers on the old code. It works on every kind of deploy, including fast deployments.
-- **Hook approach** — Attach a [local script with `connectTo`](#local-scripts) to the `afterDeploy` hook. Runs your installed migration CLI (Prisma, Drizzle, Knex) directly on your machine or CI runner. See the [basic hook example](#basic-hook-example) for a complete configuration.
-- **Deployment script approach** — Use a [deployment script](#basic-example) with `trigger: 'after:deploy'`. Runs inside AWS as a Lambda function. If the migration fails, CloudFormation rolls back all infrastructure changes from that deployment.
-
-Use a [release command](/deployment-and-lifecycle/release-commands) when you can: it runs before any workload gets the new code. Otherwise, the hook approach is simpler — you use your existing migration tool directly. The deployment script approach is safer for production — with `deploymentConfig.autoRollback: true`, a failed migration rolls back all infrastructure changes from that deploy, keeping your database schema and application code in sync.
+- **Release command (preferred for container services)**: set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on the service. It runs inside your deployed image in the VPC before any workload gets new code, works on both fast and full deploys, and stops the deploy if it fails.
+- **Hook**: attach a [local script with `connectTo`](#local-scripts) (or `LocalScriptWithBastionTunneling` for private databases) to `afterDeploy`. Runs your existing migration CLI (Prisma, Drizzle, Knex) directly on your machine or CI runner.
+- **Deployment script**: use a [deployment script](#basic-example) with `trigger: 'after:deploy'`. A failed migration fails the deployment. [Automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) can undo CloudFormation changes to a healthy stack. It won't undo SQL changes the script already committed.
 
 ### Build before deploy
 
-Run a build step locally before Stacktape packages and deploys your code:
+Run local checks or a build step before Stacktape packages your code:
 
 <CodeBlock
   intellisense
@@ -668,27 +657,27 @@ Local script and bastion script output is visible in your terminal when running 
 
 ### When should I use a hook vs a deployment script for database migrations?
 
-Use a **hook** with a local script when you want to run your existing migration tooling (Prisma, Drizzle, Knex) directly from your machine or CI runner. Use a **deployment script** with `deploymentConfig.autoRollback: true` when you need rollback safety — if the migration fails with `after:deploy`, CloudFormation rolls back all infrastructure changes, keeping your schema and code in sync. For most production stacks, the deployment script approach is safer.
+If you deploy a container service, prefer [`releaseCommand`](/deployment-and-lifecycle/release-commands) so the migration runs before any container receives new code. Otherwise, use a **hook** when you want to run your local migration CLI (Prisma, Drizzle, Knex) from your machine or CI runner, and use a **deployment script** (paired with `deploymentConfig.autoRollback: true`) when you want a failed migration to roll back the CloudFormation deploy automatically.
 
 ### What happens when a deployment script fails?
 
-It depends on the trigger, and the two behaviors are intentionally asymmetric. An `after:deploy` failure rolls back the entire deployment — all infrastructure changes from that deploy are reverted, so a failed migration never leaves your stack in a half-updated state. A `before:delete` failure is logged but does not block the stack from being destroyed, because those scripts handle best-effort cleanup (exporting data, deregistering external services) rather than hard prerequisites for deletion.
+An `after:deploy` failure fails the deployment. By default, CloudFormation keeps the changes so you can fix the script and redeploy. Set `deploymentConfig.autoRollback: true` or pass `--auto-rollback` to roll back a failed update to a healthy stack. [Rollback rules](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) differ for replacements and retries of failed stacks. An unhandled `before:delete` failure can stop deletion with `DELETE_FAILED`.
 
 ### How long can a deployment script run?
 
-The maximum `timeout` is 900 seconds (15 minutes), which is the AWS Lambda execution limit. The default timeout is 10 seconds, so you should explicitly set a higher value for migrations or data processing. If your workload needs more than 15 minutes, run it as a hook with a local script instead — hooks run on your machine or CI runner and are not bound by the Lambda timeout.
+Up to 900 seconds (15 minutes), which is the AWS Lambda limit. The default is 10 seconds, so raise `timeout` for migrations. For jobs longer than 15 minutes, use a hook script on your machine or CI runner instead.
 
 ### Can I pass secrets to deployment scripts?
 
-Use the `environment` property with [`$Secret()`](/configuration/directives) for sensitive values like API keys and database credentials. Do not use `parameters` for secrets — `parameters` is designed for non-sensitive structured data passed as the Lambda event payload and may appear in CloudFormation events.
+Pass secrets in `environment` using [`$Secret()`](/configuration/directives). Stacktape logs `parameters` before invoking the script.
 
 ### Can I re-run a deployment script without redeploying?
 
-Yes. Use [`stacktape deployment-script run`](/cli/deployment-script-run) to invoke the deployment script Lambda outside of the normal deployment lifecycle. This is useful during development or when a migration needs to be re-applied.
+Yes. Run [`stacktape deployment-script run`](/cli/deployment-script-run) to invoke the script Lambda directly without triggering a full deploy.
 
 ### How do I access a private database from a deployment script?
 
-Set `joinDefaultVpc: true` on the deployment script. This connects the Lambda function to the default VPC, enabling network access to VPC resources such as databases and Redis caches. VPC-connected Lambda functions lose direct internet access — if your script also needs to call external APIs, configure a NAT gateway in your VPC.
+Set `joinDefaultVpc: true` on the deployment script. Because VPC-attached Lambda functions have no direct internet access, configure a NAT gateway if the script also calls external APIs.
 
 ## API reference
 

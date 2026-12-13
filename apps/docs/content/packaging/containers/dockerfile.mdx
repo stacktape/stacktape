@@ -2,32 +2,30 @@
 title: 'Dockerfile'
 order: 82
 seoTitle: 'Dockerfile Container Packaging | Stacktape Docs'
-seoDescription: 'Build and deploy container images from your own Dockerfile with Stacktape. Full control over base images, multi-stage builds, system dependencies, and build arguments.'
+seoDescription: 'Build container images from your own Dockerfile with Stacktape. Configure build context, build args, command and entrypoint overrides, and ECR caching.'
 ---
 
 # Dockerfile
 
-The `dockerfile` packaging type (`DockerfilePackaging`) builds a container image from your own Dockerfile. Stacktape builds the image and uploads it to a managed ECR repository for the configured container resource. Use this mode when you need full control over system packages, multi-stage builds, or base image selection.
+The `dockerfile` packaging type (`DockerfilePackaging`) builds a container image from your own Dockerfile and uploads it to a managed ECR repository. It applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-The packaging type has two property variants. The container workload variant (`DockerfileCwImagePackagingProps`) includes `buildContextPath`, `dockerfilePath`, `buildArgs`, `command`, and `entryPoint`. The batch job variant (`DockerfileBjImagePackagingProps`) shares the same properties but does not include `entryPoint`.
+The container workload variant (`DockerfileCwImagePackagingProps`) exposes `buildContextPath`, `dockerfilePath`, `buildArgs`, `command`, and `entryPoint`. The batch job variant (`DockerfileBjImagePackagingProps`) exposes the same properties except `entryPoint`.
 
 ## When to use
 
 Choose `dockerfile` packaging when:
 
-- You need system-level dependencies — native libraries or tools like `ffmpeg` or `wkhtmltopdf`.
-- Your application requires a multi-stage build to keep the final image small.
-- You already have a working Dockerfile and want to reuse it as-is.
-- You need a specific base image (e.g., distroless, or a base image reachable by the build environment).
-- The [`buildpack`](/packaging/containers/buildpack) type does not detect your project, or its overrides are not enough.
+- You need custom system dependencies or native tools (such as `ffmpeg` or `wkhtmltopdf`) in a specific base image.
+- You want a multi-stage build to keep the final runtime image small.
+- You already maintain a working Dockerfile.
+- You need a specific base image (for example, distroless).
+- [`buildpack`](/packaging/containers/buildpack) does not detect your project or its overrides do not cover what you need.
 
 ## When NOT to use
 
-If your service is a JavaScript or TypeScript entry file, [`js-bundle`](/packaging/containers/js-bundle) builds the image for you. For other languages and frameworks, [`buildpack`](/packaging/containers/buildpack) detects the project and builds the image without a Dockerfile. A Dockerfile adds maintenance work: you own base image updates, layer ordering and security patching.
+If your service is a single JavaScript or TypeScript entry file, [`js-bundle`](/packaging/containers/js-bundle) builds the image without a Dockerfile. The default Node.js image uses Alpine. For other languages and frameworks, [`buildpack`](/packaging/containers/buildpack) detects the project and builds the image for you. A Dockerfile means you own base image updates, layer ordering, and security patches.
 
-If you already have a built and pushed image in a registry, use [prebuilt image](/packaging/containers/prebuilt-image) instead — Stacktape skips the build step entirely.
-
-Stacktape has four container packaging types, each with container-workload and batch-job property variants. Start with `js-bundle` or `buildpack`, and switch to `dockerfile` when you need precise control.
+If the image already exists in a registry, use [prebuilt image](/packaging/containers/prebuilt-image) to skip the build step.
 
 | Type | Best for |
 |------|----------|
@@ -38,7 +36,7 @@ Stacktape has four container packaging types, each with container-workload and b
 
 ## Basic example
 
-The only required packaging property is `buildContextPath` — the directory sent to `docker build` as context, relative to your Stacktape config file. The `dockerfilePath` property is optional; when set, it specifies the Dockerfile path relative to `buildContextPath`. Examples below include a `resources` property — this belongs to the resource configuration (e.g., `WebService`, `BatchJob`), not the packaging type. See each resource's dedicated page for supported CPU and memory values.
+The only required property is `buildContextPath`, the directory sent to `docker build`, relative to your Stacktape config file. `dockerfilePath` is optional and defaults to `Dockerfile` inside `buildContextPath`. Set `resources` on the compute resource (`WebService`, `BatchJob`). See its reference for supported CPU and memory values.
 
 <CodeBlock
   intellisense
@@ -80,7 +78,7 @@ CMD ["node", "src/server.js"]
 
 ## Dockerfile path
 
-The `dockerfilePath` property is optional. When set, it specifies the path to your Dockerfile relative to `buildContextPath`. This is useful when you maintain multiple Dockerfiles (development, production, CI) in the same repository or keep Dockerfiles in a subdirectory.
+Set `dockerfilePath` (relative to `buildContextPath`) when your Dockerfile is not named `Dockerfile` at the context root, for example when you keep separate Dockerfiles in a subdirectory.
 
 <CodeBlock
   intellisense
@@ -110,13 +108,13 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `buildContextPath` is the project root (`./`), and the Dockerfile lives at `./docker/Dockerfile.prod` relative to that root. The leading `./` is conventional path syntax; Stacktape interprets `dockerfilePath` relative to `buildContextPath`.
+In this example, `buildContextPath` is the project root (`./`) and Stacktape resolves `dockerfilePath` (`./docker/Dockerfile.prod`) relative to it.
 
 ## Build context
 
-The `buildContextPath` property defines the directory sent to `docker build` as context. All `COPY` and `ADD` instructions in your Dockerfile resolve relative to this directory. The path itself is relative to your Stacktape config file.
+`buildContextPath` sets the directory sent to `docker build` as context, relative to your Stacktape config file. Docker resolves local source paths in `COPY` and `ADD` against this directory. `COPY --from` can also read files from a previous build stage.
 
-A narrower build context speeds up builds because Docker transfers fewer files to the build daemon. Combine with a `.dockerignore` file to exclude directories that are not needed in the image.
+Keep the build context narrow and add a `.dockerignore` file so Docker sends fewer files to the build daemon:
 
 ```
 # .dockerignore
@@ -126,11 +124,11 @@ dist
 *.md
 ```
 
-For monorepos, point `buildContextPath` to the service subdirectory rather than the repo root. If you need files from outside the build context (shared libraries, workspace lockfiles), restructure so they fall within the context — Docker cannot access files above the context directory.
+For monorepos, point `buildContextPath` at the service subdirectory unless the Dockerfile needs shared workspace packages or a root lockfile. Docker cannot copy files from outside the context directory.
 
 ## Build arguments
 
-Pass values into the Dockerfile at build time using `buildArgs`. Each entry has an `argName` and a `value`. Stacktape passes `buildArgs` to `docker build`. In Docker, matching `ARG` instructions can use those values during the build; if you copy an ARG into `ENV`, the value becomes part of the runtime environment.
+Pass build-time variables to `docker build` with `buildArgs`. Each entry has an `argName` and a `value`. Matching `ARG` instructions in the Dockerfile receive them at build time (copy an `ARG` into `ENV` if the container also needs it at runtime).
 
 <CodeBlock
   intellisense
@@ -181,15 +179,15 @@ CMD ["node", "src/server.js"]
 The `ARG` instruction can provide a default value that applies when no `buildArgs` override is supplied. Use this pattern so the Dockerfile works standalone (with defaults) and in Stacktape (with overrides).
 
 <Warning>
-Do not pass secrets through `buildArgs` — they are visible in the image layer history. Use runtime configuration for secrets instead. See [secrets](/configuration/secrets) for details.
+Keep secrets out of `buildArgs`. [Docker build arguments](https://docs.docker.com/build/building/variables/) can appear in image history or metadata. For ECS and Batch, put runtime credentials in the container’s [`secrets`](/configuration/secrets#native-secret-injection-for-containers) list.
 </Warning>
 
 ## Overriding CMD and ENTRYPOINT
 
-You can override the Dockerfile's `CMD` and `ENTRYPOINT` instructions in the Stacktape config without modifying the Dockerfile itself.
+For ECS services, you can override the Dockerfile's `CMD` and `ENTRYPOINT` in your Stacktape config. Batch jobs support only `command`. For AgentCore, set the startup instructions in the image.
 
-- **`command`** overrides `CMD` — the default arguments passed to the entry point.
-- **`entryPoint`** overrides `ENTRYPOINT` — the executable that runs when the container starts.
+- **`command`:** overrides `CMD` (default arguments passed to the entry point).
+- **`entryPoint`:** overrides `ENTRYPOINT` (the executable run at container start; container workloads only, not batch jobs).
 
 <CodeBlock
   intellisense
@@ -220,11 +218,11 @@ export default defineConfig(() => {
   ]}
 />
 
-This is useful when you use a generic base image and want to swap the start command per stage or environment without rebuilding. The container workload packaging variant includes both `entryPoint` and `command`. The batch job packaging variant supports `command` but does not include `entryPoint`.
+This lets you reuse one image with different start commands per stage or service without rebuilding.
 
 ## Multi-stage builds
 
-Multi-stage Dockerfiles separate the build environment (compilers, dev dependencies) from the runtime image. This produces smaller, more secure containers by excluding build tools from the final layer. No special Stacktape configuration is needed — multi-stage builds work with the same `buildContextPath` and `dockerfilePath` setup.
+Multi-stage Dockerfiles work with the same `buildContextPath` and `dockerfilePath` configuration. Copy only what the app needs from the builder stage to keep the runtime image small.
 
 ```dockerfile
 # Build stage
@@ -243,17 +241,15 @@ COPY --from=builder /app/node_modules ./node_modules
 CMD ["node", "dist/server.js"]
 ```
 
-The builder stage installs all dependencies and compiles the application. The production stage copies only the compiled output and production `node_modules`, keeping the final image small. For even smaller images, replace the production base with a distroless image and copy only the compiled artifacts.
-
-Multi-stage builds are the recommended approach for production containers. The overhead of maintaining a longer Dockerfile is repaid by faster deploys and a smaller attack surface.
+This example copies `dist` and all of `node_modules`, including any dev dependencies that `npm ci` installed. To leave those dependencies out, run `npm prune --omit=dev` after the build in the builder stage.
 
 ## Docker layer caching
 
-Docker caches each image layer and reuses it when the layer's inputs have not changed. To maximize cache hits, order your Dockerfile instructions from least-frequently-changed to most-frequently-changed:
+Docker caches each layer and reuses it when its inputs have not changed. Order instructions from least-frequently changed to most-frequently changed:
 
-1. Base image and system packages (change rarely)
-2. Dependency manifests and install step (change when you add/remove packages)
-3. Application source code (changes on every commit)
+1. Base image and system packages
+2. Dependency manifests and install step
+3. Application source code
 
 ```dockerfile
 FROM node:20-alpine
@@ -268,9 +264,9 @@ COPY . .
 CMD ["node", "src/server.js"]
 ```
 
-By copying `package.json` and running `npm ci` before copying the rest of the source, Docker reuses the cached dependency layer whenever only application code changes. This is standard Dockerfile hygiene and helps whenever the build environment has a warm cache. Stacktape's `dockerfile` packaging controls only the Dockerfile, build context, args, command, and entry point — caching behavior depends on Docker itself.
+Copying `package*.json` and running `npm ci` before `COPY . .` lets Docker reuse the dependency layer on code-only changes.
 
-On your machine, Stacktape builds with Docker's local build cache. In CI, where a runner usually starts without that cache, Stacktape also stores the layer cache in the stack's ECR repository and reuses it in the next CI build. `--no-remote-cache` turns the ECR cache off.
+On your machine, Stacktape uses Docker's local build cache. For CI deployments to an existing stack, Stacktape also stores the layer cache in the stack's ECR repository for reuse on later builds. Pass `--no-remote-cache` to turn the ECR cache off.
 
 ## Using with batch jobs
 
@@ -310,7 +306,7 @@ export default defineConfig(() => {
 
 ## Using with multi-container workloads
 
-A [multi-container workload](/resources/compute/multi-container-workload) defines multiple containers, each with its own packaging. This example uses `DockerfilePackaging` for both containers, each pointing to a separate build context. You can also mix packaging modes — for example, one container built from a Dockerfile and another with a [prebuilt image](/packaging/containers/prebuilt-image). See [multi-container workload](/resources/compute/multi-container-workload) for the full resource configuration.
+In a [multi-container workload](/resources/compute/multi-container-workload), each container has its own packaging. You can build separate Dockerfiles for different containers, or mix packaging types (for example, one `dockerfile` container and one [prebuilt image](/packaging/containers/prebuilt-image)).
 
 <CodeBlock
   intellisense
@@ -353,51 +349,44 @@ export default defineConfig(() => {
 
 ## Best practices
 
-These are general Docker best practices that apply to any Dockerfile used with Stacktape. The Stacktape-specific properties are `buildContextPath`, `dockerfilePath`, `buildArgs`, `command`, and `entryPoint` — everything else is standard Dockerfile authoring.
-
-**Keep images small.** Use Alpine-based or distroless base images. Multi-stage builds prevent build tools from bloating the final layer. Smaller images deploy faster and reduce ECR storage costs.
-
-**Use `.dockerignore`.** Exclude `node_modules`, `.git`, build artifacts, and test files from the build context. This speeds up the context transfer to the Docker daemon and prevents accidental inclusion of sensitive files.
-
-**Pin base image versions.** Use `node:20.11-alpine` instead of `node:latest`. Pinned versions make builds reproducible and prevent unexpected breakage from upstream updates.
-
-**Order layers by change frequency.** Copy dependency manifests and install dependencies before copying application code. This lets Docker reuse the dependency layer across code-only changes. See [Docker layer caching](#docker-layer-caching) above.
-
-**Do not run as root.** Add a `USER` instruction in the final stage to switch to a non-root user:
+- **Keep images small:** use Alpine or distroless base images and multi-stage builds so tasks pull faster and use less ECR storage.
+- **Add `.dockerignore`:** exclude `node_modules`, `.git`, build outputs, and tests from the build context.
+- **Pin base images** by [digest](https://docs.docker.com/build/building/best-practices/) if you need the exact same base on every build. Even a version tag can change.
+- **Order layers by change frequency:** install dependencies before copying application code (see [Docker layer caching](#docker-layer-caching)).
+- **Combine related `RUN` commands:** chain installs and cache cleanup with `&&` in one `RUN` so deleted cache files do not remain in an earlier layer.
+- **Run as a non-root user:** add a `USER` instruction in the final stage:
 
 ```dockerfile
 RUN addgroup -S app && adduser -S app -G app
 USER app
 ```
 
-**Combine related `RUN` instructions.** Each `RUN` creates a new image layer. Combine related commands with `&&` to reduce layer count. Clean up package manager caches in the same `RUN` instruction that installs packages — otherwise the cache persists in an earlier layer even after deletion.
-
 ## FAQ
 
 ### What base images can I use?
 
-Your Dockerfile can use the same `FROM` syntax as a normal Docker build — official language images (`node:20-alpine`, `python:3.12-slim`), distroless images, or any base reachable by the build environment. Note that the packaging properties expose no setting for private-registry build-time credentials. If you need Stacktape to pull an already-built image from a private registry, use [prebuilt image](/packaging/containers/prebuilt-image) packaging instead — it exposes `repositoryCredentialsSecretArn` for that purpose.
+Any base image your build environment can pull: official images (`node:20-alpine`, `python:3.12-slim`), distroless images, or images accessible to your local or CI Docker daemon. `DockerfilePackaging` has no property for private-registry build credentials; for ECS services that pull an existing image from a private registry outside ECR, use [prebuilt image](/packaging/containers/prebuilt-image) with `repositoryCredentialsSecretArn`.
 
 ### How do I pass runtime secrets to the container?
 
-Do not use `buildArgs` for secrets — they are visible in image layer history. Instead, use runtime configuration for secrets so they are not baked into the image. See [secrets](/configuration/secrets) for details on referencing secrets at runtime.
+For ECS services and Batch jobs, set `valueFrom` in the container’s [`secrets`](/configuration/secrets#native-secret-injection-for-containers) list to `$Secret(...)` or `$SsmParam(...)`. ECS or Batch fetches the value at startup, keeping it out of the task or job definition.
 
 ### How does `dockerfile` differ from `buildpack`?
 
-[`buildpack`](/packaging/containers/buildpack) detects the language, framework and start command from your project files and builds the image without a Dockerfile. `dockerfile` gives you full control, but you manage base image updates, layer ordering and security patching yourself. Use `buildpack` for projects that follow their ecosystem's conventions. Use `dockerfile` when you need a specific base image, multi-stage builds or a runtime that detection does not cover.
+[`buildpack`](/packaging/containers/buildpack) detects the language, framework, and start command from your project files without a Dockerfile. `dockerfile` gives you full control over base images, system packages, and multi-stage builds, while you own base image updates and security patching.
 
 ### What is the maximum container image size?
 
-AWS ECR does not enforce a hard image size limit. However, larger images increase deploy time because more data must be pulled when a new task starts. As a general guideline, keep web-facing images small — teams often target a few hundred MB so tasks spend less time pulling layers. Batch jobs can tolerate larger images because startup latency is less critical.
+Amazon ECR [limits each image layer to 52,000 MiB](https://docs.aws.amazon.com/AmazonECR/latest/userguide/service-quotas.html). Larger images can slow down task startup because ECS or Batch has more data to pull.
 
 ### How do I debug a failing Docker build?
 
-Run `docker build` locally with the same build context path and Dockerfile to reproduce the error outside Stacktape. A common cause is a `COPY` instruction referencing a file that lives outside `buildContextPath` or is excluded by `.dockerignore` — Docker cannot access files above the context directory. During deployment, check the deployment output for the Docker build step to identify the failure.
+Check the failing build step in the deployment output. Run `docker build` locally with the same context directory and Dockerfile path. A common cause is a `COPY` instruction pointing outside `buildContextPath` or at a path excluded by `.dockerignore`.
 
 ### Can I override CMD or ENTRYPOINT without modifying the Dockerfile?
 
-Yes. Set the `command` property to override the Dockerfile's `CMD` and `entryPoint` to override `ENTRYPOINT`. This lets you change the container's start command per stage or environment without rebuilding. The batch job packaging variant supports `command` but not `entryPoint`. See [Overriding CMD and ENTRYPOINT](#overriding-cmd-and-entrypoint) for usage.
+On ECS, use `command` to override `CMD` and `entryPoint` to override `ENTRYPOINT`. Batch jobs support only `command`. AgentCore uses the startup instructions in the image. See [Overriding CMD and ENTRYPOINT](#overriding-cmd-and-entrypoint).
 
-The API reference below covers the container workload variant (`DockerfileCwImagePackagingProps`), used by [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), and [multi-container workloads](/resources/compute/multi-container-workload). The batch job variant (`DockerfileBjImagePackagingProps`) shares the same properties — `buildContextPath`, `dockerfilePath`, `buildArgs`, and `command` — but does not include `entryPoint`.
+The API reference below covers `DockerfileCwImagePackagingProps` (container workloads). `DockerfileBjImagePackagingProps` (batch jobs) shares the same properties except `entryPoint`.
 
 <ApiReference definitionName="DockerfileCwImagePackagingProps" />

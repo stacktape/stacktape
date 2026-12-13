@@ -2,7 +2,7 @@
 title: 'Durable Workflows Guide'
 order: 64
 seoTitle: 'Durable Workflows Guide: Steps, Replay, Retries and Testing | Stacktape Docs'
-seoDescription: 'How durable workflows run on AWS Lambda durable functions with Stacktape: steps and replay, safe steps, starting runs, approvals, retries, deploys, local tests and the data the Console reads.'
+seoDescription: 'Write, start, test, and operate Stacktape durable workflows on AWS Lambda: steps, replay, approvals, retries, deploys, local testing, and Console data.'
 ---
 
 # Durable Workflows Guide
@@ -202,7 +202,7 @@ There is no retries option in the Stacktape config. Each retry counts as one mor
 
 ### When a run fails
 
-A failed or timed-out run raises an incident in the Stacktape Console through the workflow's built-in alarms. Find the step that failed with [`stacktape workflow show`](/cli/workflow-show) or on the run's page in the Console: each attempt has its error and the logs of its invocation.
+Stacktape deploys alarms for failed and timed-out runs. On an awake stage connected to the Stacktape Console, a firing alarm can open or join an [incident](/observability/incidents). Defining an alarm for the same trigger replaces the built-in one. Set `includeInHistory: false` on the replacement to keep it out of the Console. Find the step that failed with [`stacktape workflow show`](/cli/workflow-show) or on the run's page in the Console: each attempt has its error and the logs of its invocation.
 
 A failed run cannot continue. AWS does not retry it from the failed step. To recover:
 
@@ -298,6 +298,6 @@ The workflow, its runs and their data live in your AWS account. Stacktape does n
   - Reject: the callback ID and the reason you enter.
   - Stop and Resume send only the run.
 - **Stored in the audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
-- **Error tracking.** Error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
+- **Error tracking.** When error tracking is enabled, error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
 
 Starting, stopping and answering runs in the Console needs permission to manage resources. On a production stage, the Console asks you to confirm each action. The CLI reads and changes runs in AWS directly with your credentials, and run data does not go to Stacktape.

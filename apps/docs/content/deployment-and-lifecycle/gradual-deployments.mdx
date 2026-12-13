@@ -2,33 +2,32 @@
 title: 'Gradual Deployments'
 order: 86
 seoTitle: 'Gradual Deployments (Canary & Linear) | Stacktape Docs'
-seoDescription: 'Canary and linear traffic shifting for Lambda functions and ALB-backed web services and container workloads. Lifecycle hooks, rollback behavior, and strategy comparison.'
+seoDescription: 'Canary and linear traffic shifting for Lambda functions and ALB-backed containers, including lifecycle hooks, rollback behavior, and strategy trade-offs.'
 ---
 
 # Gradual Deployments
 
-Gradual deployments shift traffic from the old version of your code to the new version incrementally — canary or linear — instead of switching all at once. Stacktape supports gradual deployments for [Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), and [multi-container workloads](/resources/compute/multi-container-workload) that use an [application load balancer](/resources/networking/application-load-balancer). For Lambda functions, CodeDeploy can restore the previous version when the deployment fails, a configured rollback alarm fires, or the deployment is stopped. Container workloads use the `deployment` property with an application load balancer for gradual traffic shifting.
+AWS CodeDeploy shifts traffic between versions of a [Lambda function](/resources/compute/lambda-function) through its alias. For [web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload), it shifts traffic through an [application load balancer](/resources/networking/application-load-balancer).
+
+For Lambda functions, CodeDeploy automatically restores the previous version if the deployment fails, a configured rollback alarm fires, or the deployment is stopped. For container workloads, CodeDeploy's automatic rollback is disabled; use `beforeAllowTrafficFunction` to block a broken release before traffic shifts.
 
 ## When to use
 
-Enable gradual deployments when a broken release would cause visible user impact and you want an automated safety net. Typical scenarios:
-
-- **Production APIs handling real traffic** — a canary catches errors from 10% of requests before they hit everyone.
-- **Services with complex runtime behavior** — issues that unit tests and staging can't catch (memory leaks, performance regressions, third-party dependency failures).
-- **Teams shipping frequently** — multiple deploys per day benefit from automated rollback more than manual verification.
+- **Production APIs serving live traffic**: a 10% canary limits the impact of a bad release before 100% of users hit it.
+- **Workloads with runtime-only failure modes**: memory leaks, connection-pool exhaustion, or third-party regressions that staging tests miss.
+- **Frequent deploys**: teams shipping multiple times a day who want automated pre-traffic checks and staged rollouts.
 
 ## When NOT to use
 
-Gradual deployments add deploy-time complexity and extend total deployment duration by at least the strategy's wait interval. Skip them when:
+Canary and linear rollouts add a wait interval when the workload changes. Skip them when:
 
-- **You're in early development** — fast iteration matters more than zero-downtime guarantees.
-- **The service has no inbound traffic** — background workers, cron jobs, and internal batch jobs don't benefit from traffic shifting. [Worker services](/resources/compute/worker-service) and [private services](/resources/compute/private-service) without a load balancer don't expose the `deployment` property.
-- **You need the fastest possible deploys** — canary strategies add 5–30 minutes to your deploy cycle depending on the strategy chosen.
-- **You use a network load balancer or HTTP API Gateway** — gradual deployments for container-based resources require `loadBalancing.type` set to `application-load-balancer`. The default `http-api-gateway` and `network-load-balancer` types do not support traffic shifting.
+- **You're still iterating early**: fast deploys matter more than gradual rollouts.
+- **The workload doesn't support it.** [Worker services](/resources/compute/worker-service) and [private services](/resources/compute/private-service) don't expose the `deployment` property.
+- **Your container uses HTTP API Gateway or a Network Load Balancer.** Container traffic shifting requires an application load balancer.
 
 ## Lambda function strategies
 
-Lambda functions support nine deployment strategies through the `deployment` property on [LambdaFunction](/resources/compute/lambda-function). Underneath, AWS CodeDeploy manages the traffic shift between versions. CodeDeploy rolls back if the deployment fails, including when a validation hook reports failure.
+[Lambda functions](/resources/compute/lambda-function) support nine AWS CodeDeploy strategies via `deployment.strategy`. CodeDeploy rolls back automatically on deployment failure (including a failed `beforeAllowTrafficFunction` hook), a configured rollback alarm, or a stop request.
 
 ### Strategy reference
 
@@ -38,17 +37,13 @@ Lambda functions support nine deployment strategies through the `deployment` pro
 | `Canary10Percent10Minutes` | 10% immediately, remaining 90% after 10 minutes |
 | `Canary10Percent15Minutes` | 10% immediately, remaining 90% after 15 minutes |
 | `Canary10Percent30Minutes` | 10% immediately, remaining 90% after 30 minutes |
-| `Linear10PercentEvery1Minute` | 10% more traffic every minute (full rollout in ~10 minutes) |
-| `Linear10PercentEvery2Minutes` | 10% more every 2 minutes (full rollout in ~20 minutes) |
-| `Linear10PercentEvery3Minutes` | 10% more every 3 minutes (full rollout in ~30 minutes) |
-| `Linear10PercentEvery10Minutes` | 10% more every 10 minutes (full rollout in ~100 minutes) |
-| `AllAtOnce` | Instant switch — no gradual rollout, but lifecycle hooks still run |
+| `Linear10PercentEvery1Minute` | 10% more traffic every minute (~10 minutes total) |
+| `Linear10PercentEvery2Minutes` | 10% more every 2 minutes (~20 minutes total) |
+| `Linear10PercentEvery3Minutes` | 10% more every 3 minutes (~30 minutes total) |
+| `Linear10PercentEvery10Minutes` | 10% more every 10 minutes (~100 minutes total) |
+| `AllAtOnce` | Instant switch, while still running lifecycle hooks |
 
-**Canary** strategies are the most common choice. They expose a small slice of traffic (10%) to the new version for a fixed window, giving you time to observe error rates and latency before the remaining 90% shifts all at once.
-
-**Linear** strategies provide a smoother ramp-up. Use them when your function has load-dependent behavior (memory pressure, connection pool exhaustion, third-party rate limits) that only surfaces at higher concurrency.
-
-**AllAtOnce** switches traffic instantly but still runs lifecycle hooks (`beforeAllowTrafficFunction`, `afterTrafficShiftFunction`). Use it when you want pre-flight validation without the gradual ramp.
+**Canary** sends 10% of invocations to the new version for a fixed window, then shifts the rest at once. **Linear** ramps traffic in 10% steps to surface load-dependent bugs (memory pressure, connection limits, rate limits). **AllAtOnce** switches immediately while still running `beforeAllowTrafficFunction` and `afterTrafficShiftFunction`.
 
 ### Basic Lambda example
 
@@ -80,13 +75,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `memory` value (in MB) sets Lambda memory and proportional CPU allocation, while `timeout` (in seconds) caps execution time — tune both for your handler. The gradual deployment behavior depends only on the `deployment.strategy` block. With `Canary10Percent5Minutes`, 10% of invocations go to the new version immediately. After 5 minutes, the remaining 90% shifts over if CodeDeploy has not stopped the deployment. Application errors alone do not stop the rollout. Use a `beforeAllowTrafficFunction` hook to run a validation step that can stop the deployment and trigger rollback before traffic shifts. To make errors trigger a CodeDeploy rollback, customize the deployment group to attach a CloudWatch alarm.
+With `Canary10Percent5Minutes`, 10% of invocations move to the new version immediately, and the remaining 90% shift after 5 minutes unless CodeDeploy stops the rollout. Runtime errors in your handler do not trigger a rollback on their own: either validate in `beforeAllowTrafficFunction` before traffic shifts, or attach a CloudWatch alarm to the CodeDeploy deployment group with an [override](/configuration/overrides-and-escape-hatches).
 
 ### Lambda lifecycle hooks
 
-You can run validation functions before and after traffic shifts. The `beforeAllowTrafficFunction` runs before any user traffic reaches the new version — if it fails, the deployment rolls back without exposing users to the new code. The `afterTrafficShiftFunction` runs after all traffic has moved, useful for cleanup or notifications.
-
-Both properties take the resource name of another Lambda function in your config.
+`beforeAllowTrafficFunction` runs before CodeDeploy shifts traffic to the new version. `afterTrafficShiftFunction` runs after the shift completes. Both accept the resource name of another Lambda function in your config.
 
 <CodeBlock
   intellisense
@@ -124,14 +117,14 @@ export default defineConfig(() => {
   ]}
 />
 
-The `smokeTest` function runs before any traffic shifts. Use it for health checks, integration verification, or testing the new version against a staging database. If the function signals failure, the deployment rolls back — no user traffic ever reaches the broken version.
+If `smokeTest` signals failure to CodeDeploy, the deployment rolls back before any user traffic reaches the new version.
 
 ## Container workload strategies
 
-[Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support gradual deployments through the `deployment` property. Container traffic shifting follows the same canary, linear, or all-at-once pattern as Lambda, but routes through the application load balancer instead of Lambda aliases. Container workloads support five strategies with fewer time-interval options than Lambda.
+[Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies via `deployment.strategy`, shifting traffic through an [application load balancer](/resources/networking/application-load-balancer).
 
 <Warning>
-Gradual deployments for container workloads require an [application load balancer](/resources/networking/application-load-balancer). Set `loadBalancing.type` to `application-load-balancer` on your web service. The default `http-api-gateway` type does not support traffic shifting.
+For a web service, set `loadBalancing.type` to `'application-load-balancer'`. For a multi-container workload, add an `application-load-balancer` event to the container that receives traffic.
 </Warning>
 
 ### Strategy reference
@@ -140,13 +133,11 @@ Gradual deployments for container workloads require an [application load balance
 |----------|----------|
 | `Canary10Percent5Minutes` | 10% immediately, remaining 90% after 5 minutes |
 | `Canary10Percent15Minutes` | 10% immediately, remaining 90% after 15 minutes |
-| `Linear10PercentEvery1Minutes` | 10% more every minute (full rollout in ~10 minutes) |
-| `Linear10PercentEvery3Minutes` | 10% more every 3 minutes (full rollout in ~30 minutes) |
+| `Linear10PercentEvery1Minutes` | 10% more every minute (~10 minutes total) |
+| `Linear10PercentEvery3Minutes` | 10% more every 3 minutes (~30 minutes total) |
 | `AllAtOnce` | Instant switch with no gradual shift |
 
-<Info>
-Container strategies use slightly different naming than Lambda strategies. Note that `Linear10PercentEvery1Minutes` (with an "s") is the correct value for container workloads, while Lambda uses `Linear10PercentEvery1Minute` (no "s"). Copy the exact string from the table above to avoid deployment failures.
-</Info>
+Watch the plural spelling on containers: AWS names the container strategy `Linear10PercentEvery1Minutes` (with an `s`), whereas Lambda uses `Linear10PercentEvery1Minute` (singular).
 
 ### Basic web service example
 
@@ -183,11 +174,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `loadBalancing.type` must be `application-load-balancer` for the `deployment` property to work. An ALB costs ~$18/month plus usage-based charges — if you're currently using the default `http-api-gateway` (pay-per-request), this is the main cost difference when enabling gradual deployments.
+Switching a web service from the default `http-api-gateway` to `application-load-balancer` adds the ALB base cost (~$18/month plus LCU usage).
 
 ### Container lifecycle hooks and test listener
 
-Container workloads support the same `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` hooks as Lambda functions. Additionally, the `testListenerPort` property specifies an ALB listener port for test traffic — only needed when using `beforeAllowTrafficFunction` with custom listeners.
+Containers support the same `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` hooks. When you configure `beforeAllowTrafficFunction` on a web service, Stacktape creates an HTTPS test listener on port 8080.
 
 <CodeBlock
   intellisense
@@ -225,8 +216,7 @@ export default defineConfig(() => {
     },
     deployment: {
       strategy: 'Linear10PercentEvery3Minutes',
-      beforeAllowTrafficFunction: 'validateDeploy',
-      testListenerPort: 9000
+      beforeAllowTrafficFunction: 'validateDeploy'
     }
   });
 
@@ -238,7 +228,7 @@ export default defineConfig(() => {
   ]}
 />
 
-The `testListenerPort` property specifies an ALB listener port for test traffic. It is only needed when using `beforeAllowTrafficFunction` with custom listeners. In most cases, the before-hook validates using other means (checking health endpoints, running integration tests against external dependencies) and `testListenerPort` is not required.
+For a multi-container workload using custom ALB listeners, set `deployment.testListenerPort` to the port of an existing test listener when you use `beforeAllowTrafficFunction`.
 
 ## Choosing a strategy
 
@@ -253,15 +243,13 @@ The `testListenerPort` property specifies an ALB listener port for test traffic.
   ]}
 />
 
-**For most teams, start with `Canary10Percent5Minutes`.** It balances safety (only 10% of users affected if the new version is broken) with speed (adds roughly 5 minutes to deploy time). Move to a longer canary window if your monitoring needs more time to detect issues — Lambda functions support `10Minutes`, `15Minutes`, and `30Minutes`; container workloads support `15Minutes`.
+**Start with `Canary10Percent5Minutes` for most production APIs.** It sets the initial traffic weight to 10% while adding ~5 minutes to deploy time. Choose a longer canary window (`10Minutes`, `15Minutes`, or `30Minutes` on Lambda; `15Minutes` on containers) if low traffic or delayed errors need more observation time.
 
-Use **linear** strategies when you suspect that issues only appear under load. A linear ramp gives you time to observe metrics at each traffic level — useful for services with connection pools, caches, or memory-intensive workloads that behave differently at 50% load than at 10%.
-
-Use **AllAtOnce** when you want lifecycle hooks (before/after functions) but don't need gradual traffic shifting. The switch is instant, but your hooks still run and can block the deployment if validation fails.
+Choose **linear** when issues tend to appear only under higher concurrency (connection pools, caches, memory growth). Choose **AllAtOnce** when you want `beforeAllowTrafficFunction` / `afterTrafficShiftFunction` hooks without waiting through a traffic ramp.
 
 ## Deploy time impact
 
-Gradual deployments extend total deployment time. The minimum overhead equals the strategy's built-in wait interval — `Canary10Percent5Minutes` adds at least 5 minutes. For Lambda functions, the strategy interval dominates. For container workloads, new container instances must also start and pass health checks before traffic shifting begins, which adds variable time depending on image size and startup behavior.
+Updating a function or service with traffic shifting uses CloudFormation. Changes to other workloads can still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments). For containers, allow time for startup and ALB health checks before traffic shifts.
 
 | Strategy type | Lambda intervals | Container intervals |
 |--------------|-----------------|-------------------|
@@ -271,27 +259,21 @@ Gradual deployments extend total deployment time. The minimum overhead equals th
 
 ## Rollback behavior
 
-For Lambda functions, CodeDeploy restores the alias weights to point 100% of traffic to the previous version on deployment failure, a configured rollback alarm or a stop request. The `beforeAllowTrafficFunction` hook can also trigger a rollback by signaling failure — the deployment stops before any user traffic reaches the new code.
+For Lambda functions, CodeDeploy resets the alias weight back to 100% on the previous version when a deployment fails (including a failed `beforeAllowTrafficFunction`), a configured rollback alarm fires, or the deployment is stopped.
 
-The container CodeDeploy deployment group has automatic rollback disabled. Container workloads configure the same `beforeAllowTrafficFunction` hook through `ContainerWorkloadDeploymentConfig`. The hook runs a Lambda function before traffic shifts to the new version for validation — see the [web service](/resources/compute/web-service) and [multi-container workload](/resources/compute/multi-container-workload) pages for container-specific deployment details.
-
-For rolling back completed deployments to an earlier version of your stack, see [`stacktape rollback`](/cli/rollback).
+For container workloads, Stacktape creates the CodeDeploy deployment group with automatic rollback disabled. Use `beforeAllowTrafficFunction` to block bad releases before traffic shifts, and use [`stacktape rollback`](/cli/rollback) to restore an earlier release after a deployment completes.
 
 ## Writing lifecycle hook functions
 
-For Lambda functions, both `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` must signal success or failure to AWS CodeDeploy. If the before-hook fails, the deployment rolls back. Follow the [AWS CodeDeploy lifecycle event hooks documentation](https://docs.aws.amazon.com/codedeploy/latest/userguide/reference-appspec-file-structure-hooks.html) for the Lambda handler payload and response contract.
-
-Container workloads use the same named hook properties (`beforeAllowTrafficFunction`, `afterTrafficShiftFunction`) through `ContainerWorkloadDeploymentConfig`, plus `testListenerPort`. See the [web service](/resources/compute/web-service) and [multi-container workload](/resources/compute/multi-container-workload) pages for container-specific hook behavior.
-
-Set a generous `timeout` on hook functions so your validation logic has time to complete.
+CodeDeploy hook functions (`beforeAllowTrafficFunction` and `afterTrafficShiftFunction`) must call CodeDeploy's `PutLifecycleEventHookExecutionStatus` API to report `Succeeded` or `Failed`. Follow the [AWS CodeDeploy lifecycle event hooks documentation](https://docs.aws.amazon.com/codedeploy/latest/userguide/reference-appspec-file-structure-hooks.html) for the event payload and response contract, and set a `timeout` long enough for your checks to finish.
 
 ## Cost considerations
 
-Gradual deployments themselves don't add AWS costs beyond what you pay for the underlying resources. However, there are indirect cost factors to consider:
+CodeDeploy traffic shifting itself adds no extra AWS fee, but indirect costs differ between Lambda and containers:
 
-- **Application load balancer** is required for container gradual deployments. ALBs cost ~$18/month plus usage-based charges (LCU pricing). If you're currently using the default `http-api-gateway` (pay-per-request at ~$1/million requests), switching to ALB is the main cost addition. The web service type documentation describes ALBs as generally more cost-effective above ~500k requests/day, though the exact break-even depends on your request size and traffic pattern.
-- **Container workloads** may run additional container instances during the traffic-shifting window as the new version receives traffic alongside the old version. Factor in the potential for temporary extra Fargate or EC2 capacity costs, especially for longer linear ramp strategies.
-- **Lambda functions** have no meaningful cost overhead from gradual deployments. The alias-based traffic shifting doesn't create extra invocations — the same request count simply splits across two versions.
+- **Application Load Balancer**: required for container gradual deployments (~$18/month plus LCU usage, compared to pay-per-request `http-api-gateway`).
+- **Temporary container capacity**: during a container shift, both old and new task sets run concurrently, increasing Fargate or EC2 compute billing for the duration of the rollout.
+- **Lambda functions**: no extra cost; the same invocation count simply splits across two versions.
 
 ## Lambda vs container comparison
 
@@ -312,28 +294,28 @@ The API reference above covers **Lambda deployment configuration only**. Contain
 
 ### What happens if my deployment fails during the canary window?
 
-For Lambda functions, CodeDeploy restores the previous version when the deployment fails, a configured rollback alarm fires, or the deployment is stopped. For container workloads, the `beforeAllowTrafficFunction` hook can block traffic from shifting to the new version. CodeDeploy restores the old Lambda version by resetting the alias weights.
+For Lambda functions, CodeDeploy resets the alias weights to send 100% of traffic back to the previous version on deployment failure, a configured rollback alarm, or a stop request. For container workloads, automatic rollback is disabled on the CodeDeploy deployment group; `beforeAllowTrafficFunction` can stop a bad release before traffic shifts, or you can roll back with [`stacktape rollback`](/cli/rollback).
 
 ### Can I use gradual deployments with HTTP API Gateway?
 
-No. Gradual deployments for container workloads require an [application load balancer](/resources/networking/application-load-balancer). The default `http-api-gateway` load balancing type routes to a single target and does not support weighted traffic splitting. Lambda functions don't have this restriction — they use alias-based shifting and work regardless of how the function is triggered.
+Lambda functions can shift HTTP API Gateway traffic through a Lambda alias. Container workloads need an application load balancer for traffic shifting.
 
 ### Does AllAtOnce provide any benefit over a normal deployment?
 
-Yes. `AllAtOnce` still runs your `beforeAllowTrafficFunction` before traffic shifts, giving you a pre-flight check (smoke test, integration verification) that can block the deployment. The `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` hooks are properties within the `deployment` block — they are only available when `deployment` is configured.
+Yes. `AllAtOnce` still runs `beforeAllowTrafficFunction` before switching traffic and `afterTrafficShiftFunction` afterward, which aren't available without a `deployment` block.
 
 ### Why are the strategy names different between Lambda and container workloads?
 
-Lambda and container workloads use different AWS CodeDeploy deployment group types under the hood, which have slightly different built-in configuration names. The most notable difference is `Linear10PercentEvery1Minute` (Lambda, singular) vs `Linear10PercentEvery1Minutes` (container workloads, plural). Lambda also has more options — 9 strategies vs 5 for containers. Always copy the exact strategy string from the documentation for your resource type.
+AWS CodeDeploy defines separate built-in deployment config names for Lambda and ECS: 9 for Lambda vs 5 for containers, including `Linear10PercentEvery1Minute` (Lambda) vs `Linear10PercentEvery1Minutes` (containers).
 
 ### Can I customize the canary percentage or timing?
 
-The `deployment.strategy` property accepts only the fixed strategies listed on this page. All canary strategies shift 10% initially, and all linear strategies increment by 10% per step. Custom percentages and intervals are not available through the Stacktape configuration.
+No. `deployment.strategy` accepts only the fixed CodeDeploy strategies listed on this page (all canary strategies start at 10%, and all linear strategies step by 10%).
 
 ### How much does a gradual deployment cost compared to a normal deployment?
 
-For Lambda functions, there's no additional cost — the same invocations are split across two versions. For container workloads, the main cost addition is the required [application load balancer](/resources/networking/application-load-balancer) (~$18/month plus usage-based LCU charges) if you were previously on the default `http-api-gateway`. Additional Fargate or EC2 capacity may also run during the traffic-shifting window as both old and new versions serve traffic.
+For Lambda functions, nothing extra. For container workloads, the cost comes from requiring an [application load balancer](/resources/networking/application-load-balancer) (~$18/month plus LCU charges) instead of `http-api-gateway`, plus running old and new container tasks simultaneously during the rollout.
 
 ### When should I use a longer canary window (15 or 30 minutes)?
 
-Use longer canary windows when your monitoring needs time to accumulate statistically significant data. A 5-minute window works for APIs with consistent traffic (hundreds of requests per minute). If your service handles fewer requests, a 15-minute window ensures enough requests hit the new version to surface latency regressions or elevated error rates. Lambda functions additionally support 30-minute canary windows for cases where issues tend to be delayed — memory leaks, connection exhaustion, or cache warming that takes time to manifest.
+Use a longer window when traffic is low (a 5-minute window may not collect enough requests to surface errors) or when failures take time to show up (memory leaks, connection exhaustion, or cache issues).

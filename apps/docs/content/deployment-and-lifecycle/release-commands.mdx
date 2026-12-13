@@ -80,8 +80,8 @@ A code-only deploy stays a [fast deployment](/deployment-and-lifecycle/deploying
 |---|---|---|
 | `command` | | The shell command. It runs through `/bin/sh -c` in place of the image's entry point. If the image needs its entry point, call it in the command. An image without a shell cannot run a release command. |
 | `runWhenChanged` | | Files or directories that decide whether the command runs. |
-| `timeout` | `3300` | Seconds the command can run, up to 3300. After that, the task stops and the deploy fails. |
-| `container` | The main container | The container to run in. Required for a [multi-container workload](/resources/compute/multi-container-workload) with several containers. Not allowed on a function or site. |
+| `timeout` | `3300` | Whole seconds the command can run, from 1 to 3300. After that, the task stops and the deploy fails. |
+| `container` | The main container | Essential container to run in. Required for a [multi-container workload](/resources/compute/multi-container-workload) with several containers. Not allowed on a function or site. |
 
 Containers that the chosen container depends on run too, but only the chosen container decides when the task ends. Load balancers, health checks and scaling don't apply to the task.
 

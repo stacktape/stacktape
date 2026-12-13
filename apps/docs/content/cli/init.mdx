@@ -10,16 +10,16 @@ seoDescription: 'Read your project with your own coding agent and get a Stacktap
 `stacktape init` reads the project you already have and writes a Stacktape configuration for it.
 
 It opens a wizard in your browser and reads your code **on your machine** using a coding agent you
-already have installed — Claude Code or Codex. It does not interview you: where your code does not say,
+already have installed (Claude Code or Codex). It does not interview you: where your code does not say,
 it picks the sensible answer, then shows you what it picked and the line behind every resource it
 proposes, so you can change any of it. No source code is sent to Stacktape, and no account is needed.
 The Review step's prices are computed on your machine from the AWS price list bundled with the CLI, so
 the generated configuration does not leave your machine either.
 
-To be precise about where your code goes: an agent works the way it always does — it sends the file
+To be precise about where your code goes: an agent works the way it always does. It sends the file
 contents it chooses to read to its own model provider, under the account you already have with it, with
 read-only tools (it cannot run scripts or install anything). If you would rather no AI read the code at
-all, pick **Stacktape, without AI** — the built-in scanner reads manifests locally and sends no code anywhere.
+all, pick **Stacktape, without AI**: the built-in scanner reads manifests locally and sends no code anywhere.
 
 ## Usage
 
@@ -56,7 +56,7 @@ stack, the command that removes it.
 
 ## Who reads your code
 
-`init` drives a coding agent that is already installed and already paid for — your subscription, your
+`init` drives a coding agent that is already installed and already paid for: your subscription, your
 machine. It never sends your code to Stacktape.
 
 The preview has no Stacktape-hosted AI fallback. If neither local agent is available, the **Without AI**
@@ -180,7 +180,7 @@ Read the project with Claude Code's most careful model:
 stacktape init --coding-agent claude-code
 ```
 
-No agent, no browser, cheapest infrastructure — a configuration in one step:
+No agent, no browser, cheapest infrastructure: a configuration in one step.
 
 ```bash
 stacktape init --headless --coding-agent none --infrastructure-type low-cost
@@ -188,9 +188,9 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — deploy the configuration `init` wrote.
-- [`dev`](/cli/dev) — run the project locally against a minimal dev stack.
-- [`delete`](/cli/delete) — remove everything a deploy created.
+- [`deploy`](/cli/deploy): deploy the configuration `init` wrote.
+- [`dev`](/cli/dev): run the project locally against a minimal dev stack.
+- [`delete`](/cli/delete): remove everything a deploy created.
 
 ## FAQ
 
@@ -210,8 +210,8 @@ Besides the agent, init makes these network requests:
   organization the machine is signed in as. A signed-in deploy goes through your Stacktape organization,
   as `stacktape deploy` does. Signing in or connecting the Console from the wizard contacts Stacktape too.
 
-Stacktape does receive anonymous outcome statistics — which frameworks were detected, whether the
-deploy succeeded, how long the analysis took — so we can see where generation fails and fix it. Set
+Stacktape does receive anonymous outcome statistics (which frameworks were detected, whether the
+deploy succeeded, how long the analysis took) so we can see where generation fails and fix it. Set
 `STP_DISABLE_TELEMETRY=1` to turn that off. [What the CLI sends](/cli/open-source-cli#telemetry)
 lists everything else.
 
@@ -246,7 +246,7 @@ command that deploys it.
 ### Why does it barely ask me anything?
 
 Because almost nothing needs asking. Where your code does not say, there is nearly always an answer a
-careful person would pick — so it picks it, shows you on the Review step, and lets you change it. The
+careful person would pick, so it picks it, shows you on the Review step, and lets you change it. The
 one real question is how big the infrastructure should be, which is why it is shown alongside the
 resources and monthly estimate on the Review step.
 
@@ -254,17 +254,17 @@ resources and monthly estimate on the Review step.
 
 Whichever you already have. Claude Code and Codex both produce a better result than static analysis,
 because they read the code rather than pattern-matching over it. If you have neither, "Stacktape, without AI" still
-produces a working configuration — it just falls back to defaults more often.
+produces a working configuration; it just falls back to defaults more often.
 
 ### What happens when the deploy fails?
 
-The failure is read first. If it is about your AWS account — expired credentials, a missing
-permission, a quota — it is shown to you plainly, because no change to the configuration can fix it.
+The failure is read first. If it is about your AWS account (expired credentials, a missing
+permission, a quota), it is shown to you plainly, because no change to the configuration can fix it.
 If it could be about the code, the same agent that read your project reads it again with the actual
 error in hand, corrects what we believed, and the deploy runs again with the rebuilt configuration.
 The wizard names exactly which resources the repair rewrote, and the file in your project is always
 the version that deployed. It stops after two repairs and shows the real error rather than looping.
-If you chose "Stacktape, without AI", nothing is ever handed to an agent — the deploy just fails, plainly.
+If you chose "Stacktape, without AI", nothing is ever handed to an agent: the deploy just fails, plainly.
 
 ### Does init deploy anything?
 

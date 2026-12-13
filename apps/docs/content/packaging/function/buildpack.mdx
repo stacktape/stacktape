@@ -2,17 +2,17 @@
 title: 'Buildpack for Lambda'
 order: 78
 seoTitle: 'Buildpack Lambda Packaging for Python, Java, Go, Ruby, .NET and Rust | Stacktape Docs'
-seoDescription: 'Build Python, Java, Go, Ruby, .NET and Rust Lambda functions from source. Stacktape installs dependencies and compiles the code in Docker on the Lambda build image of your runtime.'
+seoDescription: 'Build Python, Java, Go, Ruby, .NET, and Rust Lambda functions from source in Docker. Stacktape packages the result as a deployment zip.'
 ---
 
 # Buildpack for Lambda
 
-The `buildpack` packaging type (`BuildpackLambdaPackaging`) builds a Python, Java, Go, Ruby, .NET or Rust [Lambda function](/resources/compute/lambda-function) from its source. Stacktape picks the language from the entry file's extension and the toolchain version from the function's `runtime`. It installs dependencies and compiles the code in Docker, then zips the result into the deployment package.
+The `buildpack` packaging type (`BuildpackLambdaPackaging`) builds a Python, Java, Go, Ruby, .NET or Rust [Lambda function](/resources/compute/lambda-function) from its source. Stacktape picks the language from the entry file's extension. It installs dependencies and compiles the code in Docker, then zips the result into the deployment package.
 
 For JavaScript and TypeScript functions, use [`js-bundle`](/packaging/function/js-bundle).
 
 <Info>
-The Lambda `buildpack` is a separate builder from the [container `buildpack`](/packaging/containers/buildpack). It produces a Lambda zip on the Lambda build image of the function's runtime, and has its own options.
+The Lambda `buildpack` is a separate builder from the [container `buildpack`](/packaging/containers/buildpack). It produces a Lambda zip and has its own options.
 </Info>
 
 ## When to use
@@ -89,7 +89,7 @@ Stacktape uses the dependency file nearest to the entry file. The build runs in 
 
 ## Runtime and language versions
 
-The function's `runtime` property decides the language version. The build uses the Lambda build image of that runtime, so the artifact matches the environment it runs in. When `runtime` is not set, Stacktape selects a default runtime from the entry file's extension: `python3.13`, `java25`, `ruby4.0`, `dotnet10`, or `provided.al2023` for Go and Rust. Python defaults to 3.13 rather than 3.14 because many pinned packages with native code, such as `psycopg-binary` 3.2.3 or `pydantic-core` 2.27, have no wheels for 3.14. Set `runtime` explicitly to pin a version.
+For Python, Java, Ruby and .NET, the function's `runtime` selects the matching AWS SAM build image. Go uses the `golang` image and Rust uses `cargo-lambda`. Both produce a `bootstrap` executable. When `runtime` is not set, Stacktape selects a default runtime from the entry file's extension: `python3.13`, `java25`, `ruby4.0`, `dotnet10`, or `provided.al2023` for Go and Rust. Python defaults to 3.13 rather than 3.14 because many pinned packages with native code, such as `psycopg-binary` 3.2.3 or `pydantic-core` 2.27, have no wheels for 3.14. Set `runtime` explicitly to pin a version.
 
 A Python build also compiles the `.py` files it packages with the function's Python version. A syntax error in the entry file or in a project module it imports, directly or through other modules, stops the build with the file and line, instead of failing every request after the deployment. A file the entry file does not import, such as a script, a test fixture or a template, only produces a warning; leave it out with `excludeFiles` to silence it. Imports made at run time, for example with `importlib`, are not followed.
 
@@ -339,7 +339,7 @@ Stacktape caches deployment packages by a checksum of their inputs. When the sou
 
 ### Where did `pythonVersion` and the other version options go?
 
-The function's `runtime` decides the language version. Set `runtime: 'python3.12'`, `runtime: 'java21'` or `runtime: 'dotnet8'` on the function. See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3).
+For Python, Java, Ruby and .NET, set the language version with `runtime`. For example, set `runtime: 'python3.12'`, `runtime: 'java21'` or `runtime: 'dotnet8'` on the function. See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3).
 
 ### Can I build a PHP Lambda function?
 

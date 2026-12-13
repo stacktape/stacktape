@@ -7,27 +7,27 @@ seoDescription: 'Host static sites on S3 and CloudFront with Stacktape. Configur
 
 # Static Hosting
 
-A Stacktape hosting-bucket deploys static frontend files to S3 and serves them through a CloudFront CDN. Use it for static sites, SPAs, and pre-rendered framework outputs where the deploy artifact is a directory of HTML, CSS, JavaScript, images, and other assets rather than a server process.
+`hosting-bucket` uploads static frontend files to S3 and serves them through a CloudFront CDN. Use it for static sites, SPAs, and prerendered framework builds that produce a directory of HTML, CSS, JS, and assets with no server process.
 
 ## When to use
 
-A hosting-bucket is the best fit when your frontend build produces static files that can be uploaded as-is. Stacktape runs the optional build command, uploads the configured output directory on every deploy, and applies content presets for browser caching, CDN caching, and routing behavior.
+Stacktape runs your optional build command, uploads `uploadDirectoryPath` on every deploy, and applies the selected caching and routing preset.
 
-- **Vite, React, Vue, Angular, or similar SPAs** — use the `single-page-app` preset so client-side routes like `/about` serve `index.html`.
-- **Static marketing sites or documentation** — use the default `static-website` preset for multi-page sites where HTML should stay fresh after each deploy.
-- **Static Astro, SvelteKit, Nuxt, or Gatsby output** — use the framework-specific preset so hashed build assets can be cached longer while HTML remains fresh.
-- **Frontend-only apps that need deploy-time values** — use `injectEnvironment` or `writeDotenvFilesTo` to pass values such as API URLs or User Pool IDs without rebuilding after deployment.
+- **Vite, React, Vue, or Angular SPAs**: use `hostingContentType: 'single-page-app'` so client-side routes like `/about` serve `index.html`.
+- **Static marketing or docs sites**: keep the default `static-website` preset so HTML stays fresh after each deploy.
+- **Static Astro, SvelteKit, Nuxt, or Gatsby builds**: use the framework preset for long-lived asset caching and HTML revalidation.
+- **Deploy-time frontend config**: use `injectEnvironment` to expose public values such as API URLs without a second build. Add `writeDotenvFilesTo` if you also want a local file.
 
 ## When NOT to use
 
-- **Server-rendered frontend apps** — use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix) when the app needs a server runtime.
-- **Public APIs or backend services** — use a [web-service](/resources/compute/web-service), [Lambda function](/resources/compute/lambda-function), or [HTTP API Gateway](/resources/networking/http-api-gateway) instead of trying to serve dynamic responses from static hosting.
-- **Large object storage without a website** — use an [S3 bucket](/resources/storage/s3-bucket) when you need object storage rather than a CDN-backed website.
-- **Advanced CDN-only routing** — use a dedicated [CDN](/resources/networking/cdn) when the primary concern is routing multiple origins rather than hosting one static site with optional rewrites.
+- **Server-rendered apps**: use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
+- **APIs or backend services**: use a [web service](/resources/compute/web-service), [Lambda function](/resources/compute/lambda-function), or [HTTP API Gateway](/resources/networking/http-api-gateway).
+- **Object storage without a website**: use an [S3 bucket](/resources/storage/s3-bucket).
+- **Multi-origin CDN routing**: use a dedicated [CDN](/resources/networking/cdn) when routing multiple origins is the main job.
 
 ## Basic example
 
-This example builds a Vite-style frontend, uploads the `dist` directory, and uses the `single-page-app` preset so browser routes are handled by the frontend app.
+This builds a Vite-style SPA, uploads `./dist`, and enables `single-page-app` routing so refreshes on client-side routes work.
 
 <CodeBlock
   intellisense
@@ -59,13 +59,13 @@ export default defineConfig(() => {
   ]}
 />
 
-`uploadDirectoryPath` points at the directory Stacktape uploads on every deploy. The optional `build.command` runs during packaging, and the optional `dev.command` is used by `stacktape dev`. The `single-page-app` preset is the important choice for React, Vue, Angular, and other client-routed apps.
+`uploadDirectoryPath` is uploaded on every deploy. `build.command` runs during packaging, and `dev.command` is used by `stacktape dev`.
 
 ## Build and dev
 
-A hosting-bucket can run one command for deployment builds and a separate command for dev mode. Both commands use the same `HostingBucketBuild` shape: a required `command` and an optional `workingDirectory`, which defaults to the project root when omitted. Commands run through the system shell, so `npm ci && npm run build` works as written. When `workingDirectory` has its own `package.json`, Stacktape installs that directory's dependencies before the build.
+`build` runs during deployment packaging and `dev` runs during `stacktape dev`. Both take a required `command` and an optional `workingDirectory` (default: project root). Commands run through the system shell, so chained commands like `npm ci && npm run build` work as written. When `workingDirectory` has its own `package.json`, Stacktape installs its dependencies before running the build.
 
-Use `build` when your static files are generated from source code. Skip `build` when `uploadDirectoryPath` already contains the files you want to upload, such as a directory produced by an external CI job. Use `dev` to tell `stacktape dev` which frontend development server command to run.
+Skip `build` if `uploadDirectoryPath` is already built before Stacktape runs (for example, by an earlier CI step).
 
 <CodeBlock
   intellisense
@@ -96,22 +96,22 @@ export default defineConfig(() => {
   ]}
 />
 
-`workingDirectory` is useful in monorepos where the frontend package is not at the Stacktape project root. Keep the build output path aligned with the command: `uploadDirectoryPath` should point to the directory produced by the build command, not the source directory.
+Set `uploadDirectoryPath` relative to the project root even if the build runs in a different `workingDirectory`.
 
 ## Content presets
 
-`hostingContentType` selects the caching and routing preset for the static site. The default is `static-website`; other supported presets are `single-page-app`, `astro-static-website`, `sveltekit-static-website`, `nuxt-static-website`, and `gatsby-static-website`.
+`hostingContentType` selects caching and routing behavior (default: `static-website`):
 
-| Preset | Best fit | Source-grounded behavior |
-|--------|----------|--------------------------|
-| `static-website` | Multi-page static sites | CDN-caches files but avoids browser-caching so users see current content after deploys. |
-| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes and caches hashed `.js` and `.css` assets indefinitely. |
-| `astro-static-website` | Static Astro output | Caches hashed `_astro/` assets indefinitely while keeping HTML fresh. |
-| `sveltekit-static-website` | Static SvelteKit output | Caches hashed `_app/` assets indefinitely while keeping HTML fresh. |
-| `nuxt-static-website` | Static Nuxt output | Caches hashed `_nuxt/` assets indefinitely while keeping HTML fresh. |
-| `gatsby-static-website` | Gatsby static output | Uses Gatsby-specific caching behavior following Gatsby recommendations. |
+| Preset | Best fit | Behavior |
+|--------|----------|----------|
+| `static-website` | Multi-page static sites | Browsers revalidate files on each use. Shared caches can keep them for up to a year. |
+| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes. Browsers revalidate HTML and cache `static/**` as immutable for a year. |
+| `astro-static-website` | Static Astro output | Caches `_astro/**` as immutable for a year. Browsers revalidate HTML. |
+| `sveltekit-static-website` | Static SvelteKit output | Caches `_app/**` as immutable for a year. Browsers revalidate HTML. |
+| `nuxt-static-website` | Static Nuxt output | Caches `_nuxt/**` as immutable for a year. Browsers revalidate HTML. |
+| `gatsby-static-website` | Gatsby static output | Browsers revalidate HTML, page data, `app-data.json`, and `sw.js`. Static assets, other JavaScript, and CSS get a one-year immutable cache policy. |
 
-Use `fileOptions` when a preset is close but not exact. The source exposes `fileOptions` for setting HTTP headers such as `Cache-Control` on files matching specific patterns, so keep custom rules narrow and let the preset handle the rest.
+Use `fileOptions` to override HTTP headers (such as `Cache-Control`) on specific glob patterns while keeping the preset for everything else.
 
 <CodeBlock
   intellisense
@@ -137,13 +137,13 @@ export default defineConfig(() => {
   ]}
 />
 
-`indexDocument` controls the page served for `/` and defaults to `/index.html`. `errorDocument` sets the page shown for 404 errors — `/404.html` in the example above is only an example; set `errorDocument` to the path of the error page in your uploaded output directory. `disableUrlNormalization` is available when you do not want clean URL normalization such as `/about` resolving to `/about.html`.
+`indexDocument` sets the file served for `/` (default: `/index.html`). `errorDocument` sets the file served for 404 responses (must exist in `uploadDirectoryPath`). Set `disableUrlNormalization: true` to turn off clean URL rewrites like `/about` → `/about.html`.
 
 ## Custom domains
 
-A hosting-bucket can serve static content from custom domains such as `www.example.com`. By default, Stacktape creates DNS records and uses the certificates `stacktape domain add` requested; set `disableDnsRecordCreation` when DNS is managed elsewhere. The domain must already be added as a Route53 hosted zone in the AWS account.
+Attach custom hostnames to the CloudFront distribution with `customDomains` (without `https://`). For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
+To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both paths.
 
 <CodeBlock
   intellisense
@@ -171,13 +171,12 @@ export default defineConfig(() => {
   ]}
 />
 
-For most sites, prefer the default DNS-record and certificate behavior because it keeps the Stacktape config small. Set `customCertificateArn` only when you need to use a specific ACM certificate, and set `disableDnsRecordCreation` when DNS records are managed outside Stacktape, such as through another DNS provider.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
-
 ## Environment injection
 
-A hosting-bucket can expose deploy-time values to frontend code without requiring another frontend build. `injectEnvironment` writes values into HTML files as `window.STP_INJECTED_ENV.VARIABLE_NAME`, while `writeDotenvFilesTo` writes deploy-time values into a `.env` file in the specified directory.
+Expose deploy-time values (such as API URLs or Cognito User Pool IDs) to frontend code without a second build:
+
+- `injectEnvironment` injects a `<script>` tag into uploaded HTML files defining `window.STP_INJECTED_ENV.VARIABLE_NAME`.
+- `writeDotenvFilesTo` writes the resolved `injectEnvironment` values to `.env.<stage>` (for example `.env.production`) in the specified directory, merging with existing keys if the file already exists.
 
 <CodeBlock
   intellisense
@@ -204,33 +203,29 @@ export default defineConfig(() => {
   ]}
 />
 
-Use `injectEnvironment` for values that the browser reads at runtime from HTML. Use `writeDotenvFilesTo` when you want Stacktape to write deploy-time values to a `.env` file in the specified directory; existing `.env` content is merged if present.
+Stacktape writes `.env.<stage>` locally after the upload. Only put public values in `injectEnvironment` because visitors can read them in the HTML.
 
-In dev mode, `stacktape dev` resolves `injectEnvironment` and passes the values to the `dev.command` server as environment variables. A `$ResourceParam` of a function or container resolves to the URL that dev mode runs it at. The values are also written to `.env.local` in the dev `workingDirectory` (the project root by default), inside a block between `# >>> stacktape dev` and `# <<< stacktape dev <<<` marker lines. Each start rewrites only that block, so your own lines in the file stay. The block names the stage that wrote it: while that stage's dev session runs the app, a dev session of another stage in the same directory leaves the block unchanged and passes its own values only as environment variables. Nothing else is written there: a hosting bucket has no `connectTo`, so database connection details and passwords never reach the frontend.
+In dev mode, `stacktape dev` resolves `injectEnvironment` and passes the values to the `dev.command` server as environment variables. A `$ResourceParam` of a function or container resolves to the URL that dev mode runs it at. The values are also written to `.env.local` in the dev `workingDirectory` (the project root by default), inside a block between `# >>> stacktape dev` and `# <<< stacktape dev <<<` marker lines. Each start rewrites only that block, so your own lines in the file stay. The block names the stage that wrote it: while that stage's dev session runs the app, a dev session of another stage in the same directory leaves the block unchanged and passes its own values only as environment variables. A hosting bucket has no `connectTo`, so it doesn't automatically receive database credentials.
 
 Bundlers expose only prefixed variables to browser code, for example `VITE_` in Vite. Name the variables accordingly, such as `VITE_API_URL: $ResourceParam('api', 'url')`, and read them with `import.meta.env.VITE_API_URL`.
 
 ## Routing
 
-`routeRewrites` routes specific URL patterns to different origins, for example `/api/*` to a Lambda function. Rewrites are evaluated in order; unmatched requests go to the bucket. See the [API reference](#api-reference) for the exact `CdnRouteRewrite` fields.
+`routeRewrites` forwards specific URL patterns to other origins, such as `/api/*` to an HTTP API Gateway or Lambda function. Rules are evaluated in order (first match wins), and unmatched requests go to the bucket. See the [API reference](#api-reference) for `CdnRouteRewrite` fields.
 
-Use route rewrites when a mostly static frontend needs a small number of backend paths under the same site hostname. Skip rewrites when the backend deserves its own API domain or when you are already using a server-rendered frontend resource that owns routing.
+Use `routeRewrites` when a static site needs a few backend paths under the same hostname. For larger APIs, give the backend its own domain or use an SSR framework resource.
 
 ## Edge functions
 
-A hosting-bucket can attach edge functions to CDN requests and responses for URL rewrites, authentication checks, A/B testing, or response changes. `onRequest` runs before the CDN cache lookup and before forwarding to the bucket; `onResponse` runs before returning the response to the client.
-
-Use edge functions for small request or response decisions that must happen at the CDN layer. Keep application logic in a [Lambda function](/resources/compute/lambda-function) or backend service when the code needs normal backend dependencies, persistent state, or easier debugging. Edge code changes can make caching and routing harder to reason about, so most static sites should start without edge functions. The exact `EdgeFunctionsConfig` shape — including `onRequest` and `onResponse` sub-properties — is in the [API reference](#api-reference) below.
+`edgeFunctions` attaches [edge Lambda functions](/resources/compute/edge-function) to CDN requests (`onRequest`, before cache lookup and bucket forwarding) and responses (`onResponse`, before returning to the viewer) for URL rewrites, auth checks, A/B testing, or header modifications. Keep general application logic in regular [Lambda functions](/resources/compute/lambda-function) or backend services where debugging and dependencies are simpler. See the [API reference](#api-reference) for `EdgeFunctionsConfig`.
 
 ## Firewall
 
-A hosting-bucket can reference a [web application firewall](/resources/security/web-application-firewall) by name through `useFirewall`. The referenced firewall must be a `web-app-firewall` resource with `scope: cdn`, because the hosting-bucket is protected at the CDN layer.
-
-Enable a firewall for public static sites that need request filtering at the edge, especially when the same CDN hostname also routes API paths through `routeRewrites`. Skip it for low-risk internal previews and simple static pages where the default CDN behavior is enough. Keep the constraint scoped: `hosting-bucket.useFirewall` attaches a CDN-scoped firewall to this static site.
+Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource with `scope: 'cdn'` to filter traffic at the CloudFront edge (especially useful when the same hostname also proxies API paths via `routeRewrites`).
 
 ## File uploads
 
-A hosting-bucket uploads the configured output directory on every deploy, and `excludeFilesPatterns` can skip files relative to `uploadDirectoryPath`. Use exclusion patterns for sourcemaps, local-only files, or generated artifacts that should not become public website objects.
+`excludeFilesPatterns` skips files relative to `uploadDirectoryPath` during upload (for example, sourcemaps or `.DS_Store`).
 
 <CodeBlock
   intellisense
@@ -254,37 +249,37 @@ export default defineConfig(() => {
   ]}
 />
 
-Because static hosting publishes uploaded files through the CDN, use `excludeFilesPatterns` to avoid uploading known unwanted files; do not rely on a static-site output directory as a place to hold secrets.
+Uploaded files are served publicly through CloudFront, so never store secrets inside `uploadDirectoryPath`.
 
 ## FAQ
 
 ### Which build output directory should I upload?
 
-Set `uploadDirectoryPath` to the directory produced by your frontend build, such as `dist`, `build`, or `out`. Stacktape uploads that directory's contents on every deploy. If your build runs in a subdirectory, set `build.workingDirectory` and keep `uploadDirectoryPath` pointed at the resulting output folder.
+Point `uploadDirectoryPath` at your build output folder (such as `./dist`, `./build`, or `./out`), relative to the project root. If your build runs in a subdirectory via `build.workingDirectory`, `uploadDirectoryPath` still points from the project root to that output folder.
 
 ### Which hostingContentType should I choose?
 
-Use `single-page-app` for React, Vue, Angular, Vite, or Webpack apps with client-side routing — it serves `index.html` for routes like `/about` so browser refreshes and direct links work, and caches hashed assets indefinitely. Use the default `static-website` for ordinary multi-page sites, and use the framework-specific presets for static Astro, SvelteKit, Nuxt, or Gatsby outputs.
+Use `single-page-app` for client-routed SPAs (React, Vue, Angular, Vite, Webpack) so direct visits and refreshes on routes like `/about` serve `index.html` and files under `static/` are cached for a year. Keep the default `static-website` for multi-page static sites, or pick the matching preset for static Astro, SvelteKit, Nuxt, or Gatsby builds.
 
 ### Why does my custom domain fail to provision?
 
-`customDomains` only works if the domain already exists as a Route53 hosted zone in the AWS account and has an issued certificate in `us-east-1`. Stacktape creates the DNS records at deploy time but does not create the zone or the certificate: run `stacktape domain add` and wait for **Issued** first. If DNS is managed elsewhere, set `disableDnsRecordCreation`, and set `customCertificateArn` to a certificate you requested in `us-east-1`. For broader domain concepts, see [custom domains](/resources/networking/custom-domains).
+For Route 53 domains, the domain must have a Route 53 hosted zone in your AWS account with an issued `us-east-1` certificate: run `stacktape domain add` and wait for **Issued** before deploying. If DNS lives outside Route 53, set `disableDnsRecordCreation: true` and pass your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### Can static hosting inject environment variables without rebuilding?
 
-Yes. `injectEnvironment` exposes deploy-time values in HTML files as `window.STP_INJECTED_ENV.VARIABLE_NAME`, and `writeDotenvFilesTo` writes values to a `.env` file in a target directory (merging existing content) — both without a second frontend build. Use this for public frontend configuration such as API URLs, not for browser-inaccessible secrets. See [secrets](/configuration/secrets) for secret management.
+Yes. `injectEnvironment` writes values into uploaded HTML as `window.STP_INJECTED_ENV.VARIABLE_NAME`, and `writeDotenvFilesTo` writes those `injectEnvironment` values to `.env.<stage>` in the target directory (merging with existing keys). Only pass public client-side config here; keep backend secrets in [secrets](/configuration/secrets).
 
 ### How much does S3 and CloudFront static hosting cost?
 
-A hosting-bucket bills through the underlying AWS services it provisions — S3 storage and requests, plus CloudFront data transfer and CDN features — so cost scales with traffic and stored assets rather than a fixed price. Use [cost dashboards](/managing-costs/dashboards) after deployment to inspect actual stack spend.
+AWS bills S3 storage and requests plus CloudFront requests and data transfer by usage, with no fixed server fee. Track deployed spend in [cost dashboards](/managing-costs/dashboards).
 
 ### Static hosting vs S3 bucket: which should I use?
 
-Use [static hosting](/resources/frontend/static-hosting) when you want a website: build command, upload directory, CDN behavior, content presets, custom domains, and frontend environment injection. Use an [S3 bucket](/resources/storage/s3-bucket) when you need general object storage for application data, uploads, backups, or private files.
+Use [static hosting](/resources/frontend/static-hosting) for websites (build command, CDN, caching presets, SPA routing, custom domains, env injection). Use an [S3 bucket](/resources/storage/s3-bucket) for general object storage such as user uploads, backups, or private files.
 
 ### Can I route API requests from a static site?
 
-Yes, `routeRewrites` routes specific URL patterns to different origins — for example, `/api/*` to a Lambda function — while unmatched requests go to the bucket. Rewrites are evaluated in order. See the [API reference](#api-reference) for the exact `CdnRouteRewrite` fields. For larger APIs, define the backend explicitly with [HTTP API Gateway](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), or [web services](/resources/compute/web-service).
+Yes. Add `routeRewrites` entries to forward paths like `/api/*` to an HTTP API Gateway, Lambda function, or other origin (evaluated in order; unmatched paths go to the bucket). See the [API reference](#api-reference) for `CdnRouteRewrite` fields.
 
 ## API Reference
 

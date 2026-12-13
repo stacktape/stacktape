@@ -7,29 +7,27 @@ seoDescription: "Deploy an Astro SSR app on AWS with Stacktape using Lambda for 
 
 # Astro
 
-A Stacktape Astro resource deploys an Astro SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN. Use it when your Astro project needs server-rendered routes on AWS while keeping static assets handled separately from the SSR function.
+`astro-web` deploys an Astro SSR app with a Lambda function for server rendering, an S3 bucket for static assets, and a CloudFront CDN.
 
 ## When to use
 
-An Astro resource is the right fit when the Astro app uses server-side rendering and should be deployed as one Stacktape-managed frontend resource. Stacktape deploys an Astro SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
+Use `astro-web` when your Astro project renders routes on the server:
 
-Common use cases:
-
-- **Astro SSR websites** — content sites, portals, and apps that render some routes on the server
-- **Monorepos** — set `appDirectory` to the Astro workspace instead of the Stacktape config directory
-- **Custom frontend domains** — attach one or more Route 53-backed domains with managed DNS records and TLS certificates
-- **Frontend apps with AWS dependencies** — use `connectTo` when the SSR function needs access to databases, buckets, queues, or other Stacktape resources
+- **SSR sites and apps**: content sites, portals, and apps with on-demand routes or Astro Actions.
+- **Monorepos**: point `appDirectory` at the Astro workspace instead of the repository root.
+- **Custom domains**: attach Route 53 domains with managed DNS records and `us-east-1` TLS certificates.
+- **AWS backend access**: use `connectTo` to give the SSR function permissions and connection variables for databases, buckets, queues, and other Stacktape resources.
 
 ## When NOT to use
 
-- **Static-only Astro sites** — use a [hosting bucket](/resources/frontend/static-hosting) with `hostingContentType: 'astro-static-website'` instead of an Astro SSR resource. The Astro source explicitly names this as the correct path for static output.
-- **General containerized web apps** — use a [web service](/resources/compute/web-service) when the app is not an Astro project and needs an always-on container.
-- **Single API handlers or event-driven compute** — use a [Lambda function](/resources/compute/lambda-function) when there is no Astro build output, static asset upload, or frontend routing concern.
-- **Frontend frameworks with dedicated resources** — use [Next.js](/resources/frontend/nextjs), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix) for those framework-specific builds.
+- **Static-only Astro sites**: use [static hosting](/resources/frontend/static-hosting) (`hosting-bucket`) with `hostingContentType: 'astro-static-website'` so you don't deploy an unused SSR Lambda.
+- **Non-Astro containerized web apps**: use a [web service](/resources/compute/web-service) for an always-on container.
+- **Standalone APIs or event handlers**: use a [Lambda function](/resources/compute/lambda-function).
+- **Other frontend frameworks**: use [Next.js](/resources/frontend/nextjs), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
 
 ## Basic example
 
-This example deploys an Astro SSR app from the repository root. The default app directory is `.`, so the resource expects `astro.config.mjs` in the same workspace as the Stacktape config unless `appDirectory` is changed.
+This example deploys the Astro app in the Stacktape project root (`appDirectory: '.'`).
 
 <CodeBlock
   intellisense
@@ -54,10 +52,9 @@ resources: { site }
 ]}
 />
 
-Use `appDirectory` when `astro.config.mjs` lives outside the default `.` app directory, such as an Astro workspace in a monorepo. Use `buildCommand` only when the project should not run the default Astro build command, for example when a package manager script wraps the build.
+Set `appDirectory` when `astro.config.mjs` lives in a subdirectory, such as a monorepo workspace. Set `buildCommand` only when you need to override the default `astro build` command.
 
-Stacktape's Astro resource needs Astro's Node adapter, in `middleware` or `standalone` mode. Install `@astrojs/node`,
-then configure the app itself:
+`astro-web` requires `@astrojs/node` in `middleware` or `standalone` mode. Install it and configure `astro.config.mjs`:
 
 ```js title="astro.config.mjs"
 import node from "@astrojs/node";
@@ -69,10 +66,7 @@ export default defineConfig({
 });
 ```
 
-`output: "static"` with some on-demand routes (`export const prerender = false`) works too: prerendered pages are
-served from S3 and the on-demand routes from the Lambda function. Packaging fails early with an actionable error when
-the adapter is not declared, instead of producing an unusable Lambda artifact. Fully static Astro projects should use
-the hosting-bucket path described above.
+`output: "static"` with on-demand routes (`export const prerender = false`) works too: prerendered pages are served from S3 and on-demand routes run on Lambda. Packaging fails early if `@astrojs/node` is missing. For fully static sites, use a [hosting bucket](/resources/frontend/static-hosting) with `hostingContentType: 'astro-static-website'`.
 
 ### How requests are served
 
@@ -101,7 +95,7 @@ integration depends on them.
 
 ## Project directory
 
-The Astro resource uses `appDirectory` to find the Astro application directory. For a single-package project, the default `.` is usually the best choice. In a monorepo, point `appDirectory` at the package that contains `astro.config.mjs` so builds run against the right workspace.
+`appDirectory` defaults to `.`. In a monorepo, point it at the workspace containing `astro.config.mjs`.
 
 <CodeBlock
   intellisense
@@ -125,11 +119,11 @@ return { resources: { site } };
 ]}
 />
 
-`buildCommand` overrides the default `astro build` command. Keep the default unless the Astro app already standardizes builds through a script such as `pnpm build`, or the monorepo needs package-manager-specific behavior before Astro runs.
+`buildCommand` overrides the default `astro build`. Leave it unset unless your repo wraps builds in a script such as `pnpm build`.
 
 ## Server Lambda
 
-The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`: memory, timeout, Node.js runtime, reserved concurrency, VPC joining and logging. Default memory is `1024` MB, default timeout is `30` seconds, the timeout cannot exceed `30` seconds, and the default runtime is `nodejs24.x`.
+`serverLambda` configures the SSR function's memory, timeout, Node.js runtime, reserved concurrency, VPC access, and logging. Defaults: `1024` MB memory (`128`–`10240`), `30` s timeout (max `30` s), `nodejs24.x` runtime (`nodejs22.x`, `nodejs24.x`, or `nodejs26.x`), and `180`-day CloudWatch log retention.
 
 <CodeBlock
   intellisense
@@ -157,18 +151,17 @@ return { resources: { site } };
 ]}
 />
 
-`reservedConcurrency` caps how many requests the function handles at once, which also caps what a traffic spike can
-cost. Requests above the cap are throttled with `429`.
+`reservedConcurrency` caps simultaneous invocations and reserves that capacity from your account's concurrency quota. Requests above the cap fail with HTTP `429` from Lambda (CloudFront returns `502` or `503` to viewers).
 
-Increase `memory` when SSR routes do meaningful server-side work, because Lambda CPU scales with memory and the source notes that `1,769` MB corresponds to `1` vCPU. Lowering `timeout` can fail slow requests earlier; leave it at the default `30` seconds when routes may need the full allowed execution window.
+Increase `memory` when SSR routes are CPU-bound: Lambda CPU scales with memory (`1,769` MB = 1 vCPU). Lowering `timeout` fails slow renders sooner.
 
-Set `joinDefaultVpc` only when the SSR function must connect to VPC resources such as databases or Redis. Joining the VPC removes direct internet access from the function, so keep the default for public APIs, third-party HTTP calls, and sites that only need public outbound traffic. If the SSR function needs both VPC resources and outbound internet, set `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
+Set `joinDefaultVpc: true` when the SSR function connects to VPC-only resources such as [Redis](/resources/databases/redis) or relational databases using `vpc` or `scoping-workloads-in-vpc` accessibility. Joining the VPC removes direct internet access; if SSR routes also call external APIs, set `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ## Custom domains
 
-Astro custom domains attach your own hostnames to the CloudFront-backed app with Stacktape-managed DNS records and TLS certificates. A Route 53 hosted zone for the domain must already exist in your AWS account, and the domain registrar's nameservers must point to that hosted zone so that DNS resolution reaches Route 53. If DNS is managed outside Route 53 (for example, through Cloudflare), set `disableDnsRecordCreation` and a `customCertificateArn` from `us-east-1` on the domain entry instead, and Stacktape will not create DNS records. Use custom domains for production hostnames; skip custom domains for preview stages unless those stages need stable branded hostnames.
+Attach custom hostnames to the CloudFront distribution with `customDomains`. For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
+To keep DNS outside Route 53 (for example on Cloudflare), request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both setups.
 
 <CodeBlock
   intellisense
@@ -195,13 +188,13 @@ return { resources: { site } };
 ]}
 />
 
-`domainName` must not include `https://`. By default, Stacktape creates the DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested. Set `customCertificateArn` only when you need to use your own ACM certificate (for example, an EV or OV certificate).
+Write `domainName` without `https://`. By default, Stacktape creates the Route 53 DNS record and uses the `us-east-1` certificate from `stacktape domain add`. Set `customCertificateArn` only to supply your own ACM certificate (such as an EV or OV certificate).
 
 ## CDN and firewall
 
-The Astro resource includes CDN controls for SSR routes and specific path patterns, plus static-file header controls through `fileOptions`. Use these settings when the default caching or headers do not match how the Astro app serves assets and SSR responses. Keep the defaults for small apps until cache behavior becomes a real performance or correctness concern.
+Use `cdn` to tune SSR route caching, security headers, or deploy-time cache invalidation (enabled by default; disable with `cdn.disableInvalidationAfterDeploy: true`). Use `fileOptions` to add HTTP headers to static files.
 
-Use `useFirewall` to attach a [web application firewall](/resources/security/web-application-firewall) to the Astro app. The referenced firewall must have `scope: 'cdn'`, because the Astro resource is protected at the CloudFront/CDN layer. Enable a firewall for public production apps that need request filtering; skip it for internal previews or low-risk sites where added policy management is not worth the complexity.
+Attach a [web application firewall](/resources/security/web-application-firewall) at the CloudFront layer with `useFirewall`. The referenced firewall must have `scope: 'cdn'`.
 
 <CodeBlock
   intellisense
@@ -234,11 +227,11 @@ response headers policy, for example one with a `Content-Security-Policy`. On cu
 or newer (`TLSv1.2_2021`). The distribution's own `*.cloudfront.net` address uses CloudFront's default certificate,
 whose TLS policy can't be changed.
 
-The `fileOptions` array sets custom HTTP headers for static files whose path matches an `includePattern` glob (for example, `assets/**`). Each entry accepts `includePattern`, an optional `excludePattern`, and a `headers` array of key-value pairs. Use `fileOptions` to set `Cache-Control` or other headers on fingerprinted build assets. For SSR route caching and path-specific CDN cache behavior, use the separate `cdn` property. See the API reference below for the exact shape of each entry.
+By default, Stacktape sets `Cache-Control: public,max-age=31536000,immutable` on `_astro/**` and `public,max-age=0,s-maxage=31536000,must-revalidate` on other uploaded static files. Add `fileOptions` entries (each with `includePattern`, optional `excludePattern`, and `headers`) to set headers such as `Content-Disposition`. Stacktape applies its `Cache-Control` values last, so they take precedence over matching `fileOptions` entries. Use `cdn` for SSR route caching and path-specific cache overrides.
 
 ## Connecting resources
 
-Use `connectTo` to give the Astro resource access to other resources in your stack. The `connectTo` contract grants IAM permissions, opens network access for resources that require security group rules (such as relational databases and Redis), and injects `STP_[RESOURCE_NAME]_[PARAM]` environment variables for supported resource types. For the full list of injected variables per resource type, see [connecting resources](/configuration/connecting-resources).
+List other Stacktape resources in `connectTo` to grant IAM permissions, open security group access where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function. See [connecting resources](/configuration/connecting-resources) for the variable names per resource type.
 
 <CodeBlock
   intellisense
@@ -264,13 +257,13 @@ return { resources: { mediaBucket, site } };
 ]}
 />
 
-With the `mediaBucket` resource name shown above, the Astro SSR function receives `STP_MEDIA_BUCKET_NAME` and `STP_MEDIA_BUCKET_ARN` as environment variables. Use `environment` for application settings and directives such as `$Secret()` or `$ResourceParam()`, and use `iamRoleStatements` only for AWS permissions not covered by `connectTo`.
+In this example, the SSR function receives `STP_MEDIA_BUCKET_NAME` and `STP_MEDIA_BUCKET_ARN`. Use `environment` for application config and directives like `$Secret()` or `$ResourceParam()`, and `iamRoleStatements` for AWS permissions outside `connectTo`.
 
-When connecting to VPC resources such as relational databases or Redis, enable `serverLambda.joinDefaultVpc` on the Astro resource so the SSR function can reach those resources over the private network. Note that joining the VPC removes direct internet access from the function — if the SSR function also needs outbound internet, set `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
+When connecting to VPC-only resources ([Redis](/resources/databases/redis) or relational databases with `vpc` or `scoping-workloads-in-vpc` accessibility), also set `serverLambda.joinDefaultVpc: true`. Joining the VPC removes direct internet access, so set `stackConfig.nat` if the SSR function also calls external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ## Dev mode
 
-Astro dev mode configuration controls how `stacktape dev` starts the local Astro development server. The default command is `astro dev`, which is enough for simple projects. Override the command or working directory when the repository uses package-manager scripts or the Astro app lives inside a monorepo workspace.
+[`stacktape dev`](/cli/dev) runs `astro dev` in `appDirectory` by default. Override `dev.command` for a wrapper script. The CLI uses `appDirectory` even if you set `dev.workingDirectory`.
 
 <CodeBlock
   intellisense
@@ -297,43 +290,39 @@ return { resources: { site } };
 ]}
 />
 
-Keep `dev.command` aligned with how the team runs Astro locally outside Stacktape. `dev.workingDirectory` is relative to the project root, so it is useful when the command must run from the Astro package directory rather than the repository root. See [`stacktape dev`](/cli/dev) for the CLI command reference.
-
 ## Logging
 
-Astro SSR logs are sent to CloudWatch. Configure Lambda logging through the `serverLambda.logging` property. Use the [`stacktape logs`](/cli/logs) command to inspect SSR runtime output from the CLI, or view logs directly in the AWS console.
-
-The source exposes logging under `serverLambda`, not as a top-level Astro property. Keep that distinction clear when configuring the app: static asset delivery and CDN behavior are separate from Lambda runtime logging for SSR requests.
+Astro SSR logs go to CloudWatch with a default retention of `180` days. Use `serverLambda.logging` to change retention, forward logs, or disable logging. View logs with [`stacktape logs`](/cli/logs), in the Stacktape Console, or in CloudWatch.
 
 ## FAQ
 
 ### Should I use the Astro resource or a hosting bucket?
 
-Use the Astro resource only for SSR apps that render routes on the server. For static-only Astro output, use a [hosting bucket](/resources/frontend/static-hosting) with `hostingContentType: 'astro-static-website'` instead — that is the documented path for static builds and avoids running an SSR Lambda you do not need.
+Use `astro-web` only when your app renders routes on the server. For static-only Astro builds, use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'astro-static-website'` instead.
 
 ### Can I use a custom domain with Astro?
 
-Yes. Add `customDomains` to the Astro resource and provide a domain name backed by a Route 53 hosted zone in your AWS account, with the domain registrar's nameservers pointing to that hosted zone. Run `stacktape domain add` first and wait for the certificates to be issued. By default, Stacktape then creates the DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested. Provide `customCertificateArn` only when you need your own ACM certificate. If DNS is managed outside Route 53, set `disableDnsRecordCreation` and a `customCertificateArn` from `us-east-1`, so Stacktape uses your certificate without creating DNS records. See [custom domains](/resources/networking/custom-domains) for the broader domain model.
+Yes. Add `customDomains`, run `stacktape domain add`, and wait for the `us-east-1` certificate to be issued. Stacktape creates the Route 53 record and attaches that certificate by default. If DNS lives outside Route 53, set `disableDnsRecordCreation: true` and provide your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### Can I protect an Astro app with AWS WAF?
 
-Yes. Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource. The firewall must have `scope: 'cdn'` — the Astro app is protected at the CloudFront/CDN layer, so a firewall with any other scope will not attach.
+Yes. Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource with `scope: 'cdn'`.
 
 ### How do I connect Astro SSR to a database?
 
-Add the database resource name to `connectTo` on the Astro resource and enable `serverLambda.joinDefaultVpc` so the SSR function can reach VPC resources. The `connectTo` contract handles IAM permissions, network access for resources that need security group rules, and environment variable injection using the `STP_[RESOURCE_NAME]_[PARAM]` pattern. See [connecting resources](/configuration/connecting-resources) for the complete injected-variable table.
+Add the database to `connectTo`. Stacktape injects `STP_<RESOURCE_NAME>_CONNECTION_STRING` and the other database parameters as environment variables and adds a security group rule in `scoping-workloads-in-vpc` mode. If the database uses `vpc` or `scoping-workloads-in-vpc` accessibility, also set `serverLambda.joinDefaultVpc: true`. See [connecting resources](/configuration/connecting-resources).
 
 ### Why can't my Astro SSR function reach the internet after connecting to a database?
 
-Enabling `serverLambda.joinDefaultVpc` (required to reach VPC resources like databases or Redis) removes the function's direct internet access. If the SSR routes also make outbound HTTP calls to third-party APIs, set `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)). Leave `joinDefaultVpc` off for sites that only need public outbound traffic.
+Setting `serverLambda.joinDefaultVpc: true` removes direct internet access from the Lambda function. If SSR routes also call external HTTP APIs, enable `stackConfig.nat` (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ### How much does an Astro SSR app cost on AWS?
 
-An Astro SSR app accrues Lambda invocation and duration costs for server-rendered routes, S3 storage and request costs for static assets, and CloudFront data transfer and request costs for CDN traffic. There are no fixed always-on charges. Use [managing costs](/managing-costs/overview) to track deployed stack spend.
+AWS bills Lambda invocations and duration for SSR routes, S3 storage and requests for static assets, and CloudFront requests and data transfer. There is no fixed always-on compute charge. Track deployed spend in [managing costs](/managing-costs/overview).
 
 ### When should I use Astro instead of Next.js?
 
-Use the Stacktape Astro resource when the project is an Astro app and you want Astro's content-focused SSR model. Use [Next.js](/resources/frontend/nextjs) when the project depends on Next.js routing, rendering, or framework conventions. Stacktape has dedicated resources for both frameworks, so choose based on the application framework, not the AWS plumbing.
+Pick based on your application framework: `astro-web` for Astro SSR apps and [`nextjs-web`](/resources/frontend/nextjs) for Next.js apps (which also adds ISR revalidation and Next.js image optimization).
 
 ## API Reference
 

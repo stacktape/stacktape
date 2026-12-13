@@ -13,21 +13,21 @@ A Stacktape batch job runs a containerized task to completion for work such as d
 
 ## When to use
 
-A batch job is the right choice when the workload should start, do a defined unit of work, and exit. Common examples include nightly exports, object-processing pipelines, one-off video transcodes, queue-driven processing bursts, and ML jobs that can run in a container with declared CPU, memory, and optional GPU requirements.
+Use a batch job when the workload should start, finish a defined unit of work, and exit (nightly exports, object-processing pipelines, video transcodes, queue-driven bursts, or ML jobs with declared CPU, memory, and optional GPU requirements):
 
-- **Long-running jobs** — use a batch job for work that does not fit naturally into a short request/response function.
-- **Compute-heavy tasks** — specify `cpu`, `memory`, and optionally `gpu`; Stacktape lets AWS select matching compute from the declared requirements.
-- **Event-triggered processing** — trigger jobs from schedules, HTTP API Gateway, Application Load Balancer, S3, SNS, SQS, Kinesis, DynamoDB streams, CloudWatch Logs, or EventBridge event buses.
-- **Interruptible work** — enable Spot capacity for jobs that can restart safely, especially with `retryConfig`.
+- **Long-running jobs:** work that doesn't fit inside a short request/response function.
+- **Compute-heavy tasks:** declare `cpu`, `memory`, and optionally `gpu`, and AWS Batch selects matching EC2 compute.
+- **Event-triggered processing:** start jobs from schedules, HTTP API Gateway, Application Load Balancer, S3, SNS, SQS, Kinesis, DynamoDB streams, CloudWatch Logs, or EventBridge event buses.
+- **Interruptible work:** enable Spot capacity for restartable jobs, paired with `retryConfig`.
 
 ## When NOT to use
 
-- **Always-on HTTP services** — use a [web-service](/resources/compute/web-service) for containers that must serve public HTTP traffic continuously.
-- **Internal always-on services** — use a [private-service](/resources/compute/private-service) for long-lived containers reachable only within your stack or VPC.
-- **Continuous background workers** — use a [worker-service](/resources/compute/worker-service) for containers that run continuously rather than starting per job.
-- **Short event handlers** — use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks where per-invocation billing is preferable.
-- **Jobs made of short steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Each step can take up to 30 minutes, a failed step does not repeat the finished ones, and the run can wait for days without running.
-- **Non-idempotent side effects on Spot** — keep `useSpotInstances` disabled for jobs that charge payments, send emails, or perform work that cannot safely be repeated.
+- **Always-on HTTP services:** use a [web service](/resources/compute/web-service) for containers that serve public HTTP traffic continuously.
+- **Internal always-on services:** use a [private service](/resources/compute/private-service) for long-lived containers reachable only inside your stack or VPC.
+- **Continuous background workers:** use a [worker service](/resources/compute/worker-service) for containers that run continuously instead of starting per job.
+- **Short event handlers:** use a [Lambda function](/resources/compute/lambda-function) for short-lived tasks where per-invocation billing makes more sense.
+- **Jobs made of short steps, waits, or approvals:** use a [durable workflow](/resources/compute/durable-workflow). Each step must fit within a Lambda invocation (up to 30 minutes). A run can wait for days without using compute or repeating completed steps.
+- **Non-idempotent side effects on Spot:** leave `useSpotInstances` disabled for jobs that charge payments, send emails, or perform work that can't safely repeat.
 
 ## Basic example
 
@@ -108,9 +108,9 @@ export default defineConfig(() => {
   ]}
 />
 
-`cpu` is the number of vCPUs, a whole number, because AWS Batch assigns whole vCPUs on EC2 instances. `memory` is memory in MB. The source recommends using slightly less than exact powers of two for memory-sensitive sizing because AWS reserves memory for system processes; for example, `7680` MB may fit better than exactly `8192` MB on an 8 GB instance class.
+`cpu` is a whole number of vCPUs, because AWS Batch assigns whole vCPUs on EC2 instances. `memory` is in MB. Request slightly less than exact powers of two for memory-sensitive sizing because AWS reserves memory for system processes; for example, `7680` MB fits better than `8192` MB on an 8 GB instance class.
 
-Jobs run on x86 instances with the Amazon ECS-optimized Amazon Linux 2023 image. Jobs with `gpu` use its NVIDIA variant on `p4d` and `g5` instances. The instances require IMDSv2 and use cgroup v2. Job credentials come from the job role, not instance metadata, but software inside the container that reads instance metadata with IMDSv1, or that reads memory limits only from cgroup v1 (such as Java before 8u372), needs a current version.
+Jobs run on x86 instances with the Amazon ECS-optimized Amazon Linux 2023 image (each instance gets a 100 GiB root EBS volume). Jobs with `gpu` use the NVIDIA variant on `p4d` and `g5` instances. The instances require IMDSv2 and use cgroup v2. Job credentials come from the job role, not instance metadata, but software inside the container that reads instance metadata with IMDSv1, or that reads memory limits only from cgroup v1 (such as Java before 8u372), needs a current version.
 
 ## Packaging
 
@@ -201,7 +201,7 @@ export default defineConfig(() => {
 
 ## Spot capacity
 
-`useSpotInstances` lets a batch job use discounted spare AWS capacity. The source documents savings up to 90%, but Spot jobs can be interrupted. Use Spot for restartable data imports, image processing, or ML training with checkpoints; keep on-demand capacity for strict deadlines or non-repeatable side effects.
+`useSpotInstances` runs jobs on discounted spare AWS EC2 capacity. Spot can cut compute cost by up to 90%, though AWS can interrupt instances. Use Spot for restartable data imports, image processing, or ML training with checkpoints; keep on-demand capacity for strict deadlines or non-repeatable side effects.
 
 <CodeBlock
   intellisense
@@ -285,7 +285,7 @@ With the resource names above, the job receives database variables such as `STP_
 
 ## Logging
 
-A batch job can send container `stdout` and `stderr` to CloudWatch Logs. Logging is enabled unless `logging.disabled` is set, and the documented default retention period is 90 days. Use logs for progress markers, failure causes, and job input identifiers that help you trace one run after a retry.
+Batch jobs send container `stdout` and `stderr` to CloudWatch Logs by default with 90-day retention (set `logging.disabled: true` to turn logging off). Log progress markers, failure causes, and input IDs so you can trace a run across retries.
 
 <CodeBlock
   intellisense

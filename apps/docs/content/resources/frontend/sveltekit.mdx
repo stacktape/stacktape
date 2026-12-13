@@ -7,32 +7,27 @@ seoDescription: "Deploy SvelteKit SSR apps on AWS with Stacktape. Configure app 
 
 # SvelteKit
 
-A Stacktape SvelteKit resource deploys a SvelteKit SSR app with a Lambda-based server, S3-backed static assets, and a CloudFront CDN. Use `SvelteKitWeb` when you want to keep the SvelteKit app model while Stacktape manages the AWS hosting shape, including custom domains, environment variables, cache controls, and optional CDN-scoped firewall protection.
+`sveltekit-web` deploys a SvelteKit app with streaming SSR on AWS Lambda, static assets on S3, and a CloudFront CDN.
 
 ## When to use
 
-Use a Stacktape SvelteKitWeb resource when your SvelteKit app needs server-side rendering or other runtime behavior that cannot be exported as static files. The resource is shaped around the standard SvelteKit project layout: Stacktape builds the app, uploads static assets, and runs SSR requests through a Lambda server function.
+Use `sveltekit-web` when your SvelteKit app renders pages or handles endpoints on the server:
 
-Common use cases:
-
-- **SSR SvelteKit apps** — pages and endpoints that need request-time rendering or server-side data loading
-- **Monorepos** — apps where the SvelteKit workspace lives below the Stacktape config and needs `appDirectory`
-- **Custom domains** — public sites that need Route 53 DNS records and TLS certificates managed from Stacktape config
-- **Protected frontends** — apps that should be protected at the CDN layer by a [web application firewall](/resources/security/web-application-firewall)
-- **Apps using other stack resources** — frontends that need `connectTo` access to databases, buckets, queues, or auth pools
+- **SSR apps and endpoints**: pages, form actions, and `+server.ts` routes that run at request time.
+- **Monorepos**: point `appDirectory` at the SvelteKit workspace.
+- **Custom domains and WAF**: attach Route 53 domains with managed TLS certificates and a CDN-scoped [web application firewall](/resources/security/web-application-firewall).
+- **AWS resource access**: connect the SSR function to databases, buckets, queues, or auth pools with `connectTo`.
 
 ## When NOT to use
 
-A Stacktape SvelteKitWeb resource is not the best fit when the app does not need a SvelteKit SSR runtime. Static-only SvelteKit sites should use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'sveltekit-static-website'`, because an SSR Lambda function adds runtime behavior you are not using.
-
-- **Static-only SvelteKit output** — use a `HostingBucket` with `hostingContentType: 'sveltekit-static-website'` via [static hosting](/resources/frontend/static-hosting) instead of deploying a server Lambda.
-- **Non-Svelte frontend frameworks** — use the dedicated resource for [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
-- **Custom container servers** — use a [web-service](/resources/compute/web-service) when you want to run your own containerized HTTP server instead of the SvelteKit Lambda adapter path.
-- **Backend APIs without a frontend app** — use a [Lambda function](/resources/compute/lambda-function), [web-service](/resources/compute/web-service), or [HTTP API Gateway](/resources/networking/http-api-gateway) depending on the runtime shape.
+- **Static-only SvelteKit sites**: use [static hosting](/resources/frontend/static-hosting) (`HostingBucket`) with `hostingContentType: 'sveltekit-static-website'` so you don't deploy an unused SSR Lambda.
+- **Other frameworks**: use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
+- **Custom container servers**: use a [web service](/resources/compute/web-service) if you run your own containerized HTTP server.
+- **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), or [HTTP API Gateway](/resources/networking/http-api-gateway).
 
 ## Basic example
 
-A minimal Stacktape SvelteKitWeb config points Stacktape at the SvelteKit app's directory, the one with its `package.json` and Vite config. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
+`appDirectory` defaults to `.` and should point to the SvelteKit app directory containing `package.json` and the Vite config. In a monorepo, set it to the workspace path:
 
 <CodeBlock
   intellisense
@@ -90,13 +85,11 @@ server output is missing.
 
 ## Project directory
 
-The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain the app's `package.json` and Vite config; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
-
-Keep `appDirectory` boring. Most teams should set it once and leave it alone. If your repository has multiple frontend apps, define one frontend resource per app so each Stacktape resource has a clear build directory, custom domain set, and runtime configuration.
+`appDirectory` defaults to `.` and must contain the SvelteKit app's `package.json` and Vite config. In a monorepo, point it at the SvelteKit workspace. If a repo has multiple frontends, define one resource per app.
 
 ## Build commands
 
-Stacktape uses `vite build` for SvelteKitWeb unless you override the build command. Set `buildCommand` when your package manager, workspace tooling, or build pipeline needs a different command, such as a workspace-scoped package script.
+Stacktape runs `vite build` by default. Set `buildCommand` when your workspace needs a custom script (such as `pnpm build` or a prebuild step).
 
 <CodeBlock
   intellisense
@@ -120,15 +113,13 @@ return { resources: { frontend } };
 ]}
 />
 
-Set `buildCommand` when the default `vite build` command is not the command your SvelteKit workspace should run. For dev mode, the `dev` property customizes how `stacktape dev` starts the local SvelteKit dev server; when omitted, Stacktape uses `vite dev`.
+For local development, `dev` overrides the default `vite dev` command used by `stacktape dev`.
 
 ## Domains
 
-A Stacktape SvelteKitWeb resource can attach custom domains and let Stacktape manage the DNS record and TLS certificate. The domain must have a Route 53 hosted zone in the AWS account, and the domain name should be written without the `https://` protocol prefix.
+Attach custom hostnames to the CloudFront distribution with `customDomains` (without `https://`). For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
+To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both paths.
 
 <CodeBlock
   intellisense
@@ -152,28 +143,20 @@ return { resources: { frontend } };
 ]}
 />
 
-For most teams, Stacktape-managed certificates are the right default. Use `customCertificateArn` only when you already need a specific ACM certificate, and use `disableDnsRecordCreation` only when another DNS provider or process owns the DNS record.
-
-<Info>
-  Custom domains for SvelteKitWeb require a Route 53 hosted zone in the AWS
-  account. If your registrar is not Route 53, the registrar still needs to point
-  the domain to the Route 53 hosted zone nameservers.
-</Info>
-
 ## Caching and headers
 
-SvelteKitWeb uses a CloudFront CDN in front of the SvelteKit app. The `cdn` property controls cache behavior for SSR routes and specific path patterns, while `fileOptions` sets headers such as `Cache-Control` for static files that match a pattern.
+By default, Stacktape sets `Cache-Control: public,max-age=31536000,immutable` on `_app/**`, `public,max-age=0,s-maxage=31536000,must-revalidate` on other static files, and `defaultTTL: 0` on SSR routes (with CDN cache invalidation after each deploy unless `cdn.disableInvalidationAfterDeploy: true`).
 
-| Concern             | Property      | Use it when                                                                 |
-| ------------------- | ------------- | --------------------------------------------------------------------------- |
-| SSR route caching   | `cdn`         | You need explicit cache controls for rendered routes or path patterns.      |
-| Static file headers | `fileOptions` | You need custom headers for uploaded static files, such as `Cache-Control`. |
+| Concern | Property | Use it when |
+| --- | --- | --- |
+| SSR route caching | `cdn` | You want custom cache TTLs for rendered routes or path patterns, or security headers. |
+| Static file headers | `fileOptions` | Add headers to matching files. Stacktape applies its `Cache-Control` rules last. |
 
-Most SvelteKit apps should start with the default CDN behavior and add cache rules only after deciding which routes are safe to cache. Be careful with pages that depend on cookies, authorization headers, or user-specific data; caching those responses broadly can expose stale or incorrect content.
+Avoid caching personalized SSR responses. By default, the SSR cache key excludes cookies and the `Authorization` header, so users can share a cached response.
 
 ## Environment and access
 
-SvelteKitWeb environment variables are passed to the SSR Lambda function. Use `environment` for explicit runtime configuration, and use `connectTo` when the SvelteKit server needs access to other Stacktape resources such as databases, buckets, queues, topics, or auth pools.
+`environment` passes runtime variables to the SSR Lambda function, and `connectTo` connects it to other Stacktape resources such as databases, buckets, queues, topics, or auth pools.
 
 <CodeBlock
   intellisense
@@ -204,55 +187,55 @@ return { resources: { mainDatabase, frontend } };
 ]}
 />
 
-When `connectTo` references another resource, Stacktape grants the needed IAM permissions, opens supported network access for databases and Redis, and injects connection variables using the `STP_[RESOURCE_NAME]_[PARAM]` pattern. For example, a connected relational database named `mainDatabase` injects `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT`; see [connecting resources](/configuration/connecting-resources) for the full matrix.
+`connectTo` grants IAM permissions, opens security group rules where needed, and injects `STP_<RESOURCE_NAME>_<PARAM>` environment variables (for example, `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT`, and the other database parameters; see [connecting resources](/configuration/connecting-resources)).
 
-When `connectTo` does not cover the AWS service you need — for example, calling Amazon Rekognition, Textract, or Bedrock — use `iamRoleStatements` to attach raw IAM policy statements to the SSR Lambda function's execution role. These statements are added alongside any permissions generated by `connectTo`.
+Because `mainDatabase` uses default `internet` accessibility in this snippet, `joinDefaultVpc` isn't needed. When connecting to VPC-only resources ([Redis](/resources/databases/redis) or relational databases using `vpc` or `scoping-workloads-in-vpc` accessibility), you must also set `serverLambda.joinDefaultVpc: true`, or config validation fails.
+
+Use `iamRoleStatements` for AWS permissions outside `connectTo` (such as Amazon Rekognition, Textract, or Bedrock).
 
 ## Server Lambda
 
-The `serverLambda` property customizes the Lambda function that handles SvelteKit SSR requests. Use it when the server side of the app needs different memory, timeout, VPC, or logging configuration than the default generated function. The SSR function inherits memory, CPU, timeout, and VPC behavior from [Lambda functions](/resources/compute/lambda-function).
+`serverLambda` configures the SSR function's memory, timeout, runtime, reserved concurrency, VPC access, and logging. Defaults: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
 
-Reach for `serverLambda` only when you have a concrete runtime reason: slow SSR routes, larger server-side dependencies, VPC-only dependencies, or logging requirements. Keep the default for small sites and early stages, because changing Lambda runtime settings adds operational surface without changing the SvelteKit programming model.
+Joining the VPC via `serverLambda.joinDefaultVpc: true` removes direct internet access from the function; set `stackConfig.nat` if SSR routes also call external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)). View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview).
 
 ## Security
 
-SvelteKitWeb can attach a [web application firewall](/resources/security/web-application-firewall) at the CDN layer with `useFirewall`. `useFirewall` is the name of a separately defined `web-app-firewall` resource, not an inline firewall configuration. The referenced firewall must have `scope: 'cdn'`, because SvelteKitWeb traffic is protected through CloudFront rather than an Application Load Balancer.
-
-Use a CDN-scoped firewall for public production apps that need request filtering before traffic reaches the SSR Lambda function. Skip it for internal previews, low-risk prototypes, or apps already protected by another access layer; firewall rules add configuration and can block legitimate requests if they are too broad.
+Attach a [web application firewall](/resources/security/web-application-firewall) at the CloudFront layer with `useFirewall` (passing the resource name of a `web-app-firewall` whose `scope` is `cdn`).
 
 ## Dev mode
 
-The `dev` property configures how [`stacktape dev`](/cli/dev) starts the local SvelteKit dev server. When omitted, Stacktape defaults to `vite dev`. Override `dev` when your project uses a different dev command — for example, a workspace-scoped script or a custom Vite configuration path. Environment variables from `connectTo` and `environment` are injected into the dev server process, so server-side code can reach deployed databases and other resources during local development. See [dev mode](/local-development/dev-mode-overview) for the broader local development workflow.
+`dev` configures how [`stacktape dev`](/cli/dev) starts the local SvelteKit server (default: `vite dev`). Set `dev.command` to run a workspace script in `appDirectory`. Stacktape injects `connectTo` and `environment` variables into the local dev server process so server code can reach local or deployed stack resources. See [dev mode](/local-development/dev-mode-overview).
 
 ## FAQ
 
 ### When should I use static hosting instead of SvelteKitWeb?
 
-Use SvelteKitWeb when your app needs server-side rendering or runtime endpoints; it deploys a Lambda-based SvelteKit server, S3 static assets, and a CloudFront CDN. If your app can be exported as static files, use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'sveltekit-static-website'` instead, which avoids deploying a server Lambda for behavior the site does not use.
+Use `SvelteKitWeb` when your app needs SSR, form actions, or `+server` endpoints. For static-only exports, use [static hosting](/resources/frontend/static-hosting) with `hostingContentType: 'sveltekit-static-website'`.
 
 ### Why does my custom domain fail to provision?
 
-Custom domains for SvelteKitWeb require a Route 53 hosted zone in the AWS account. If your registrar is not Route 53, the registrar must still point the domain at the Route 53 hosted zone nameservers. Write `domainName` without the `https://` prefix; Run `stacktape domain add` first and wait for the `us-east-1` certificate to be issued; Stacktape then creates the DNS record and uses that certificate. See [custom domains](/resources/networking/custom-domains) for the broader model.
+For Route 53 domains, the domain must have a Route 53 hosted zone with your registrar's nameservers pointing to it, and an issued certificate in `us-east-1` from `stacktape domain add`. Write `domainName` without `https://`. If DNS is managed outside Route 53, set `disableDnsRecordCreation: true` and provide your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### How do SvelteKit environment variables and database access work?
 
-Use `environment` for explicit variables passed to the SSR Lambda function. Use `connectTo` when the SvelteKit server needs access to another Stacktape resource; a database named `mainDatabase` gets variables such as `STP_MAIN_DATABASE_CONNECTION_STRING`. See [connecting resources](/configuration/connecting-resources) for the injected variable pattern.
+Use `environment` for explicit SSR variables and `connectTo` for Stacktape resources (a database named `mainDatabase` injects `STP_MAIN_DATABASE_CONNECTION_STRING` and the other database parameters). For VPC-only databases (`vpc` or `scoping-workloads-in-vpc`) or Redis, also set `serverLambda.joinDefaultVpc: true`. See [connecting resources](/configuration/connecting-resources).
 
 ### How do I protect a SvelteKit app with AWS WAF?
 
-Set `useFirewall` to the name of a separately defined [web application firewall](/resources/security/web-application-firewall) resource. `useFirewall` takes a resource name, not an inline firewall config, and the referenced firewall must have `scope: 'cdn'` because SvelteKitWeb traffic is filtered through CloudFront rather than an Application Load Balancer.
+Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource with `scope: 'cdn'`.
 
 ### How much does SvelteKit hosting on AWS cost?
 
-A SvelteKitWeb app uses Lambda for SSR execution, S3 for static asset storage, and CloudFront for CDN delivery. AWS billing therefore depends on server invocation volume and duration, stored assets, request counts, and data transfer. Use [managing costs](/managing-costs/overview) to track deployed stack spend.
+AWS bills Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront requests and data transfer. Track deployed spend in [managing costs](/managing-costs/overview).
 
 ### Should I use SvelteKitWeb or a web-service?
 
-Use SvelteKitWeb when you want Stacktape to deploy the SvelteKit SSR app through the Lambda, S3, and CloudFront path described by the resource. Use a [web-service](/resources/compute/web-service) when you want to run a custom containerized HTTP server and control the server process directly.
+Use `SvelteKitWeb` for Lambda + S3 + CloudFront SSR hosting. Use a [web service](/resources/compute/web-service) if you need a persistent container server.
 
 ### How do I configure SvelteKitWeb in a monorepo?
 
-Set `appDirectory` to the SvelteKit app's directory, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
+Set `appDirectory` to the SvelteKit workspace (such as `./apps/web`), and set `buildCommand` only if you need to override the default `vite build`.
 
 ## Referenceable parameters
 

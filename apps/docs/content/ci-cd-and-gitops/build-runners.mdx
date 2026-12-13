@@ -2,57 +2,51 @@
 title: 'Build Runners'
 order: 113
 seoTitle: 'EC2 Build Runners for GitOps Deployments | Stacktape'
-seoDescription: 'Learn how Stacktape EC2 runners execute Console-managed GitOps deployments, keep build caches between runs, stop when idle, and let you choose compute per project.'
+seoDescription: 'How Stacktape EC2 runners run Console GitOps deploys and GitHub Actions jobs, keep build caches, stop when idle, and bill to your AWS account.'
 ---
 
 # Build Runners
 
-Stacktape Console executes GitOps deployments on a dedicated EC2 runner in your connected AWS account. Each Git-backed project has its own runner, AWS region, and instance type.
+Stacktape Console runs GitOps deployments on EC2 in your connected AWS account. Deployments for the same project, account and region share one runner. Deploying that project to another region or account through GitOps uses a separate runner.
 
-The runner keeps dependency and build caches on its EBS volume between deployments. It automatically stops after 15 minutes without deployment or GitHub Actions work, so compute charges stop while the project is idle. The next job starts the existing instance and reuses its caches.
+The runner keeps dependency and build caches on a separate persistent EBS volume between runs. By default, it stops after 15 minutes without active work (hibernating where EC2 supports it) so compute charges stop while idle. The next job wakes the instance and reuses its caches.
 
 ## When the runner is used
 
-The EC2 runner executes operations started by Stacktape Console, including:
+The EC2 runner executes work started by Stacktape Console:
 
-- deployments triggered by pushes or pull requests
-- deployments started manually from the Console
-- stage deletions started from the Console
-- self-hosted GitHub Actions jobs when that feature is enabled for the project
+- deployments triggered by Git pushes or pull requests
+- deployments and stage deletions started from the Console
+- self-hosted GitHub Actions jobs when enabled for the project
+- hosted [AI incident runs](/observability/incident-ai) you start in the Console
 
-Local CLI commands and [custom CI/CD pipelines](/ci-cd-and-gitops/custom-ci-cd) normally run on the machine or CI runner that invokes Stacktape. Their compute and lifecycle are independent from the Console-managed runner.
+By default, [`stacktape deploy`](/cli/deploy) builds on the machine or [CI worker](/ci-cd-and-gitops/custom-ci-cd) that invokes it. With `--runner ec2`, the runner builds the current Git commit. Uncommitted changes stay local.
 
 ## Runner configuration
 
-Runner settings are configured per project in the Stacktape Console. Open **Runners**, select the project's runner and open its **Settings** tab to choose the instance size, the build cache limit, what happens when the runner is idle and the project's setup commands. The runner region is selected when you create a Git-backed project.
+Open **Runners** in the Stacktape Console, select a runner, and open its **Settings** tab to configure the instance size, build cache growth limit, idle policy, and project setup commands. Changes to size, cache limit, and idle policy apply across all of the project's runner locations.
 
 ### Instance types
 
-The instance type controls the CPU and memory available during builds. Larger instances can shorten CPU-intensive builds but cost more while running.
-
 | Instance type | vCPU | Memory |
 | --- | --- | --- |
-| `m6a.large` | 2 | 8 GB |
-| `m6a.xlarge` | 4 | 16 GB |
-| `c7a.xlarge` | 4 | 8 GB |
-| `c7a.2xlarge` | 8 | 16 GB |
-| `c7a.4xlarge` | 16 | 32 GB |
-| `c7a.8xlarge` | 32 | 64 GB |
+| `m6a.large` | 2 | 8 GiB |
+| `m6a.xlarge` | 4 | 16 GiB |
+| `c7a.xlarge` | 4 | 8 GiB |
+| `c7a.2xlarge` | 8 | 16 GiB |
+| `c7a.4xlarge` | 16 | 32 GiB |
+| `c7a.8xlarge` | 32 | 64 GiB |
 
-The default is `c7a.2xlarge` with 8 vCPU and 16 GB of memory. The available families suit different workloads:
+With **Instance size** set to **Automatic**, the regional default is `c7a.2xlarge` or `c6i.2xlarge` (8 vCPU, 16 GiB of memory). The table lists the six sizes you can select explicitly.
 
-- **`c7a`** instances favor CPU-intensive builds, such as compiling applications and building container images.
-- **`m6a`** instances provide more memory per vCPU for memory-heavy builds.
+- **`c7a`** instances give more CPU per GiB of memory for compiling code and building container images.
+- **`m6a`** instances give more memory per vCPU for memory-heavy builds.
 
-Start with the default and change the size if runner metrics or build duration show that the project needs a different balance. A new size takes effect before the next operation executes.
+Changing the instance type replaces the EC2 instance once active work finishes and keeps the separate cache volume.
 
 ### Runner region
 
-The runner region determines where its EC2 instance, EBS volume, and supporting resources live. Choose a region supported by Stacktape's runner image and suitable for the AWS account that will own the infrastructure.
-
-<Tip>
-Choose a runner region close to the regions where you usually deploy. This can reduce latency and cross-region data transfer during builds and uploads.
-</Tip>
+Each runner launches in the AWS account and region of the Git deployment rule (or GitHub Actions runner setting) that uses it.
 
 ### Setup commands
 
@@ -71,36 +65,38 @@ it, and a blank line starts a new group. Keep the commands deterministic, pin to
 
 ## Lifecycle and cost
 
-The runner is provisioned when first needed and reused for later work. When a job arrives, Stacktape makes sure the instance is running and ready before dispatching the operation. After 15 minutes without active work, Stacktape stops the instance and attempts to hibernate it where AWS supports that lifecycle.
+When you add the project's first Git deployment in an AWS account and region, Stacktape prepares the runner in the background. It stops the instance after setup unless a job is waiting or you've chosen to keep it running. The next job wakes the runner.
 
-You pay AWS directly for the runner resources in your account:
+By default, Stacktape stops the instance after 15 minutes without active work, using EC2 hibernation where the instance type supports it and falling back to an ordinary stop otherwise. On the runner's **Settings** tab, you can change the idle timeout (presets from 5 minutes to 24 hours) or set it to stay running.
 
-- EC2 compute while the instance is running
-- EBS storage while the runner exists, including while stopped or hibernated
-- ordinary AWS data transfer and logging charges generated by runner activity
+You pay AWS directly for the runner in your account:
 
-Rates vary by region and change over time. Use the [AWS Pricing Calculator](https://calculator.aws/) or your AWS billing tools for current estimates.
+- EC2 compute while the instance is running (including brief preparation on setup)
+- EBS storage while the runner exists, including while stopped or hibernated: the default 50 GiB gp3 root disk and 50 GiB gp3 cache disk cost about **$8.80/month in Ireland** (`eu-west-1`)
+- ordinary AWS data transfer and CloudWatch logging charges
+
+The **Runners** page shows regional EC2 and EBS estimates. For current rates, use the [AWS Pricing Calculator](https://calculator.aws/). Deleting the project removes the runner, its cache disk and its IAM role. Removing the last Git deployment in that account and region also schedules cleanup once work finishes, unless GitHub Actions still uses that runner.
 
 ## Build caches
 
-The runner stores package-manager, source, and build caches on its persistent volume. This avoids downloading and rebuilding unchanged inputs on every deployment. Stacktape isolates individual operation work directories while reusing the caches that make repeated jobs faster.
+The runner keeps package-manager, BuildKit, and Docker image caches on an encrypted gp3 cache volume separate from the root toolchain disk. It starts at 50 GiB and expands automatically in steps up to 200 GiB by default; you can adjust the cap between 50 GiB and 2000 GiB on the runner's **Settings** tab. Because EBS volumes cannot shrink in place, lowering the cap limits future growth but leaves allocated storage unchanged.
 
-Use `--no-cache` for a CLI deployment when you need Stacktape to rebuild artifacts without its normal build cache. That flag does not delete the runner or all operating-system-level caches.
+Each slot has its own work directory, rootless Docker daemon and cache quota. Slots share the host's network and kernel. For builds on your own machine or CI worker, `--no-cache` forces Stacktape to rebuild compute artifacts. `--runner ec2` ignores `--no-cache`, so the runner keeps its caches.
 
 ## FAQ
 
 ### Do I need a Console runner for custom CI/CD?
 
-No. GitHub Actions, GitLab CI, CircleCI, and other custom pipelines can run the Stacktape CLI on their own workers. The Console-managed runner is for operations dispatched through Stacktape Console and for the optional self-hosted GitHub Actions integration.
+No. GitHub Actions, GitLab CI, CircleCI, and other custom pipelines can run the Stacktape CLI on their own workers. The Console runner is for GitOps deployments, Console-started operations, `deploy --runner ec2`, and optional [self-hosted GitHub Actions runners](/ci-cd-and-gitops/self-hosted-github-actions-runners).
 
 ### What instance type should I choose?
 
-Start with `c7a.2xlarge`. Choose a smaller type for lightweight or infrequent builds, a larger `c7a` type for CPU-bound compilation and container builds, or an `m6a` type when the build needs more memory per CPU. Re-evaluate based on real build duration and AWS cost rather than choosing the largest instance by default.
+Start with **Automatic**. Drop to `m6a.large` or `c7a.xlarge` for lightweight builds, move up in `c7a` when compilation or container builds are CPU-bound, or pick `m6a` when builds run short on memory.
 
 ### What happens when the runner is idle?
 
-Stacktape stops the EC2 instance after 15 minutes without active deployment or GitHub Actions work. The EBS volume remains so caches survive, and AWS continues billing for that storage. The next job starts the runner before executing.
+By default, Stacktape stops (and hibernates, where supported) the EC2 instance after 15 minutes with no active jobs. Compute billing stops while the root and cache EBS volumes stay billed so caches survive. You can change the timeout (5 minutes to 24 hours) or keep the runner running on the **Settings** tab.
 
 ### Can deployment and GitHub Actions jobs run at the same time?
 
-They use the same project runner. Stacktape coordinates runner work so jobs do not corrupt shared state. If the runner is busy, new work waits or reports that the runner is occupied rather than starting an unsafe overlapping operation.
+Yes. Each runner has four isolated execution slots: two for deployments and two for background work (such as GitHub Actions jobs). One deployment and two background jobs, or two deployments when no background jobs are running, can run together. Deployments reserve memory and get CPU priority; additional work waits for a free slot, and deployments to the same stage run one at a time.

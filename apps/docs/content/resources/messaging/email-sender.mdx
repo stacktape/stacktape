@@ -47,7 +47,7 @@ export const handler = async () => {
 };
 ```
 
-`connectTo` injects `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`, and `FEEDBACK_TOPIC_ARN`. It grants only `ses:SendEmail` and `ses:SendRawEmail` on the exact identity and configuration set. It does not grant SES administration.
+For managed identities (the default), `connectTo` injects `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`, and `FEEDBACK_TOPIC_ARN` (with `manageIdentity: false`, `FEEDBACK_TOPIC_ARN` is omitted and `CONFIGURATION_SET_NAME` is injected only when configured). It grants only `ses:SendEmail` and `ses:SendRawEmail` on the exact identity and configuration set, and never grants SES administration.
 
 ## Shared identity lifecycle
 
@@ -97,7 +97,7 @@ SES identities and sandbox status are regional. In the SES sandbox you can send 
 
 ## Use an identity managed elsewhere
 
-Set `manageIdentity: false` to use an identity created by another platform. Stacktape verifies that the exact identity exists but never adopts, updates, or broadens it to a parent domain.
+Set `manageIdentity: false` to use an identity created by another platform. Stacktape verifies that the exact identity exists in the target region and never adopts, updates, or broadens it to a parent domain. If an identity already exists in SES outside Stacktape, deploying with the default `manageIdentity: true` stops with an error telling you to set `manageIdentity: false`.
 
 ```yaml
 resources:
@@ -109,7 +109,7 @@ resources:
       configurationSetName: centrally-managed-mail
 ```
 
-`configurationSetName` is optional for external identities. When supplied, Stacktape also checks it exists and scopes sending permission to it. External identities do not receive Stacktape's shared feedback topic; configure feedback externally or omit the configuration set when your application does not use one.
+`configurationSetName` is valid only when `manageIdentity: false` (setting it on a managed identity fails validation) and is optional. When supplied, Stacktape checks that it exists and scopes sending permission to it. External identities do not receive Stacktape's shared feedback topic; configure feedback externally or omit the configuration set when your application does not use one.
 
 ## Current boundaries
 

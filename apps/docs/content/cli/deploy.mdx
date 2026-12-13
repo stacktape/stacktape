@@ -2,12 +2,12 @@
 title: 'deploy'
 order: 136
 seoTitle: 'stacktape deploy — Deploy Stacks to AWS | Stacktape CLI'
-seoDescription: 'Deploy your stack to AWS with stacktape deploy. Creates new stacks or updates existing ones. Code-only changes deploy in seconds; failed deploys continue where they stopped; non-interactive deploys via --yes.'
+seoDescription: 'Deploy your stack to AWS. Creates or updates stacks, deploys code-only changes in seconds, resumes failed deploys, and supports --yes for CI.'
 ---
 
 # deploy
 
-The `stacktape deploy` command deploys your stack to AWS. If the stack does not exist yet, it creates a new one. If it already exists, it updates it with the current configuration. This is the primary command for shipping changes to any stage — development, staging, or production.
+Deploys your stack to AWS. Creates a new stack if none exists for that stage and region, or updates the existing one.
 
 ## Usage
 
@@ -23,11 +23,11 @@ stacktape deploy --stage production --region eu-west-1 --config ./infra/stacktap
 
 ## What happens during deploy
 
-1. **Validate** — Reads your config and validates guardrails. Asks before an update deletes or replaces stateful resources, and asks for missing secret and SSM parameter values; database passwords are generated. For CI, see [this example](#non-interactive-deploy-in-cicd).
-2. **Build & package** — Packages workloads for deployment. Cached artifacts are reused when possible.
-3. **Upload** — Uploads deployment artifacts for the stack.
-4. **Deploy** — Creates or updates a CloudFormation stack. When only code changed, updates the changed functions and container services directly instead (see [Fast deployments](#fast-deployments)). [Release commands](/deployment-and-lifecycle/release-commands) that are due, such as database migrations, run before the workloads that depend on them get the new code. A failed command stops the deploy.
-5. **Post-deploy** — Syncs hosting buckets, invalidates CDN caches, and prints resource URLs.
+1. **Validate:** Reads your config and validates guardrails. Asks before an update deletes or replaces stateful resources, and asks for missing secret and SSM parameter values; database passwords are generated. For CI, see [this example](#non-interactive-deploy-in-cicd).
+2. **Build & package:** Packages workloads for deployment. Cached artifacts are reused when possible.
+3. **Upload:** Uploads deployment artifacts for the stack.
+4. **Deploy:** Creates or updates a CloudFormation stack. When only code changed, updates the changed functions and container services directly instead (see [Fast deployments](#fast-deployments)). [Release commands](/deployment-and-lifecycle/release-commands) that are due, such as database migrations, run before the workloads that depend on them get the new code. A failed command stops the deploy.
+5. **Post-deploy:** Syncs hosting buckets, invalidates CDN caches, and prints resource URLs.
 
 After a successful deploy, Stacktape prints short stack information and completion links, including a Stacktape Console URL for the deployed stack when you use the Console.
 
@@ -101,7 +101,7 @@ stacktape deploy --stage production --region eu-west-1 --config ./infra/stacktap
 
 ### `--no-layer-optimization`
 
-By default, Stacktape extracts shared code into Lambda layers to reduce per-function deployment size. Disable this to bundle all code directly into each Lambda function — useful if you need to inspect the full function package or if layer extraction causes issues.
+By default, Stacktape extracts shared code into Lambda layers to reduce per-function deployment size. Disable this to bundle all code directly into each Lambda function when you need to inspect the full function package or troubleshoot layer extraction.
 
 ### `--skip-release-command`
 
@@ -125,7 +125,7 @@ stacktape deploy --stage pr-42 --region eu-west-1 --preview
 
 ### `--runner`
 
-`--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.
+`--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and rejects `--auto-rollback` (set `deploymentConfig.autoRollback` in the config instead) and `--preview` (`STACKTAPE_PREVIEW`).
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --runner ec2
@@ -183,7 +183,7 @@ The CI job needs AWS credentials, or a Stacktape API key when you use the Consol
 
 ### Preview changes before deploying
 
-Use [`diff`](/cli/diff) to see what a deploy would modify without actually applying changes:
+Use [`diff`](/cli/diff) to see what a deploy would modify without applying changes:
 
 ```bash
 stacktape diff --stage production --region us-east-1

@@ -1,15 +1,13 @@
 ---
 title: 'Deployment Guardrails'
 order: 107
-seoTitle: 'Deployment Guardrails — Stages, Regions, Commands | Stacktape'
-seoDescription: 'Restrict allowed stages, AWS regions, CLI commands, resource types, and stack size with Stacktape deployment guardrails. Block non-compliant deployments before they happen.'
+seoTitle: 'Deployment Guardrails: Stages, Regions & Commands | Stacktape'
+seoDescription: 'Restrict allowed stages, AWS regions, CLI commands, resource types, and stack resource count with Stacktape guardrails before deploy.'
 ---
 
 # Deployment Guardrails
 
-Deployment guardrails are preventive policies that restrict where and how your team deploys. They enforce allowed stages, limit AWS regions, block specific CLI commands, ban resource types, and cap resources per stack. Unlike [alarms](/observability/alarms) that react to runtime anomalies, guardrails block non-compliant operations before any infrastructure changes happen.
-
-The type definitions include 18 guardrail types. This page focuses on stage, region, command, resource-type, and resource-count restrictions.
+Deployment guardrails restrict where and how your team deploys: allowed stage names, allowed AWS regions, blocked CLI commands, banned resource types, and maximum resources per stack. Unlike [alarms](/observability/alarms) that react at runtime, guardrails stop non-compliant operations before AWS resources change.
 
 | Guardrail | Key property | What it controls |
 |---|---|---|
@@ -17,138 +15,123 @@ The type definitions include 18 guardrail types. This page focuses on stage, reg
 | [Region restriction](#region-restriction) | `allowedRegions` | Which AWS regions can be targeted |
 | [Command restriction](#command-restriction) | `blockedCommands` | Which CLI commands are blocked |
 | [Resource type restriction](#resource-type-restriction) | `blockedResourceTypes` | Which Stacktape resource types are banned |
-| [Resource count limit](#resource-count-limit) | `maxResources` | Maximum resources per stack |
+| [Resource count limit](#resource-count-limit) | `maxResources` | Maximum Stacktape resources per stack |
 
-<Info>
-Other guardrail types include VPC database requirements, stack and database deletion protection, recoverable data stores, dead-letter queues, redundant container instances, Lambda and container limits, database restrictions, WAF requirements, and custom-domain requirements. See [Security and data protection](/guardrails/security-and-data-protection), [Resource limits](/guardrails/resource-limits), and [Database guardrails](/guardrails/databases). The [Guardrails overview](/guardrails/overview) covers the full set.
-</Info>
+For the other 13 guardrail types (security, backups, compute limits, and database rules), see [Guardrails overview](/guardrails/overview), [Security and data protection](/guardrails/security-and-data-protection), [Resource limits](/guardrails/resource-limits), and [Database guardrails](/guardrails/databases).
 
 ## Where guardrails are configured
 
-Guardrails are configured in the [Stacktape Console](/stacktape-console/console-overview), not in your project's `stacktape.ts` file. Each guardrail is modeled as a `GuardrailDefinition` with a `type` discriminator (for example `stage-restriction`) and a `properties` payload (for example `allowedStages`). All guardrail properties are optional — a restriction is only active when the corresponding property is set.
+Guardrails live in the [Stacktape Console](/stacktape-console/console-overview) under your organization settings, not in `stacktape.ts`. They apply whenever a team member runs a guarded CLI command while connected to the Console.
 
-The rest of this page documents the structure of each deployment guardrail variant and when to reach for it.
+Every deployment guardrail on this page except **Stage restriction** can be scoped to **Every stage** (the default) or **Production stages** only.
 
 ## When to use deployment guardrails
 
-Deployment guardrails are most valuable once your team grows beyond a single developer or when you start running production workloads. They prevent categories of mistakes — mistyped stages, accidental deletions, unapproved regions — that are difficult to catch in code review and expensive to reverse after the fact.
+Enable deployment guardrails once more than one person deploys or you run production workloads:
 
-Enable deployment guardrails when any of these apply:
-
-- **Multiple people deploy.** Without guardrails, any team member can deploy to any stage or region. A misspelled stage name creates an orphaned stack that accumulates AWS costs.
-- **You have compliance requirements.** Regulations like GDPR or HIPAA may require infrastructure in specific AWS regions. Region restriction enforces this at the deployment layer rather than relying on manual discipline.
-- **You want to protect production.** CloudFormation termination protection prevents accidental stack removal at the AWS layer. Command restrictions can add an earlier Stacktape policy check.
+- **Multiple people deploy:** a misspelled stage name creates an orphaned stack that keeps billing AWS until someone finds and deletes it.
+- **Compliance and data residency:** enforce EU-only or approved AWS regions at deploy time instead of relying on memory.
+- **Protecting production:** pair CloudFormation termination protection with a command restriction blocking `delete` on production stages.
 
 ## When NOT to use deployment guardrails
 
-During early prototyping, guardrails add friction. If you are a solo developer experimenting with Stacktape, you likely want the flexibility to spin up arbitrary stages, use any region, and run any command. Enable guardrails once your deployment conventions stabilize — typically when you have a `production` stage and at least one other team member deploying.
+Skip deployment guardrails while prototyping alone. Spin up throwaway stages freely at first, then turn on guardrails once you have a `production` stage and shared conventions.
 
 ## Stage restriction
 
-Stage restriction limits which stage names can be used for deployment. Set an `allowedStages` list containing permitted stage names — stages not in the list are blocked. The `allowedStages` property accepts an array of strings, for example `["production", "staging", "dev"]`.
+Stage restriction (`stage-restriction`) allows only stage names listed in `allowedStages` (for example, `["production", "staging", "dev"]`). Any other stage name is blocked before deployment starts. Because this guardrail names the permitted stages itself, it always applies to every stage.
 
-Stage restriction prevents inconsistent naming from creating orphaned stacks. Without it, one developer might deploy to `prod`, another to `production`, and a third to `prd` — each creating a separate stack with separate AWS resources and costs. It also prevents ad-hoc stages from accumulating when developers forget to clean up after experiments.
+Without it, `prod`, `production`, and `prd` can end up as three separate stacks in AWS.
 
 ### When to use
 
-- **Enforce naming conventions.** Standardize on `production`, `staging`, and `dev` and prevent variants like `prod` or `test-123` from appearing.
-- **Limit stage proliferation.** Stop one-off stages that accumulate AWS resources and costs without oversight.
-- **Compliance workflows.** Restrict deployments to pre-approved stages that map to your release process, such as requiring all code to pass through `staging` before reaching `production`.
+- **Enforce naming conventions:** standardize on `production`, `staging`, and `dev`.
+- **Stop ad-hoc stage sprawl:** prevent forgotten test stacks from accumulating AWS costs.
+- **Controlled release pipelines:** allow only stages that match your release workflow.
 
 ### When to skip
 
-If your team intentionally creates per-developer or per-branch stages (see [stacks-per-git-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)), a fixed `allowedStages` list would block that workflow. Either skip this guardrail or maintain the list to include expected branch-derived stage names.
+Skip stage restriction if your team deploys per-developer or per-branch preview stages (see [stacks-per-git-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)), because a fixed list will block dynamic branch stage names.
 
 ## Region restriction
 
-Region restriction limits which AWS regions can be targeted for deployment. Set an `allowedRegions` list with permitted region identifiers — the `allowedRegions` property accepts an `AWSRegion[]`, for example `["eu-west-1", "eu-central-1"]`. Regions not in the list are blocked.
-
-Region restriction is the simplest way to enforce data residency. If your team must keep data within the EU, restricting to `eu-west-1` and `eu-central-1` ensures no one accidentally deploys to `us-east-1`. It also helps control costs — some AWS regions have higher pricing — and keeps infrastructure concentrated where your team has operational familiarity.
+Region restriction (`region-restriction`) allows only AWS regions listed in `allowedRegions` (for example, `["eu-west-1", "eu-central-1"]`). Operations targeting any other region fail before changing infrastructure.
 
 ### When to use
 
-- **Data residency and GDPR.** Restrict deployments to EU regions to satisfy data sovereignty requirements without relying on manual checks.
-- **Cost control.** Limit deployments to regions with lower pricing or where reserved capacity exists.
-- **Operational simplicity.** Fewer regions means fewer places to monitor, debug, and maintain. Most teams start with one or two regions and expand deliberately.
+- **Data residency:** restrict the AWS regions teams can target with Stacktape.
+- **Cost control:** stay in regions with lower AWS pricing or existing reserved capacity.
+- **Operational simplicity:** keep stacks in one or two regions your team actively monitors.
 
 ### When to skip
 
-If your team operates across many regions intentionally — for example, deploying to the region closest to each user segment — a region restriction would block legitimate deployments. In that case, skip this guardrail and rely on your own regional deployment strategy instead.
+Skip region restriction if your team deploys across many regions on purpose to stay close to users.
 
 ## Command restriction
 
-Command restriction defines infrastructure-changing commands that are blocked. Supported values are `deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, and `stack recover`. `diff` and `validate` can't be blocked, so a developer can always inspect and diagnose a policy violation. `validate` changes no stack. Its only write is with `--thorough`: a template larger than 51,200 bytes goes to a temporary object in the stack's deployment bucket, which is deleted after the check (see [validation levels](/cli/validate#validation-levels)). A read-only IAM role can't run that check. `diff` does write to AWS; [diff](/cli/diff) lists what it changes.
+Command restriction (`command-restriction`) can block `deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, and `stack recover`. The three multiword commands use the identifiers `deployment-script:run`, `script:run`, and `cf:rollback` in `blockedCommands`.
 
-Command restriction is most useful for protecting production stacks from destructive operations by policy. Listing `delete` in `blockedCommands` is a way to signal that stack removal is not an allowed action under the active guardrail.
+You can't add `diff` or `validate` to `blockedCommands`. [`diff`](/cli/diff) still checks other guardrails and can stop before it produces a preview. [`validate`](/cli/validate#validation-levels) doesn't load organization guardrails. With `--thorough`, validating a template larger than 51,200 bytes requires write access to the stack's deployment bucket. The CLI deletes the temporary object afterward. If the bucket doesn't exist yet, it skips the CloudFormation check.
 
-<Info>
-Command restriction is enforced by Stacktape only. For deletion protection that also covers AWS Console and direct AWS API calls, enable the `require-stack-termination-protection` guardrail.
-</Info>
+Command restriction is enforced by Stacktape only. To block deletion through the AWS Console and AWS API too, deploy the stack with `deploymentConfig.terminationProtection: true`. **Protect stacks from deletion** (`require-stack-termination-protection`) requires that setting.
 
-<Tip>
-A common pattern is to block `delete` so that stack removal requires removing it from `blockedCommands` first. This adds a deliberate review step for destructive operations without removing the capability entirely.
-</Tip>
+A common setup is to block `delete` on production stages so removing a stack requires an admin to update the guardrail first.
 
 ### When to use
 
-- **Discourage accidental deletions.** Add `delete` to `blockedCommands` so that stack removal is blocked until the guardrail is updated.
-- **Restrict specific operations.** Block any command your team considers risky for unsupervised use — for example, `rollback` if your team wants rollback to require an explicit guardrail change.
+- **Add a review step before stack deletion:** add `delete` to `blockedCommands` on production stages.
+- **Restrict high-impact operations:** block commands such as `rollback` or `dev` on production stages if your workflow handles them through CI only.
 
 ### When to skip
 
-For small teams where everyone needs full CLI access, command restriction adds friction without much safety benefit. It becomes valuable once your team is large enough that not everyone should be running destructive commands unilaterally.
+Skip command restriction on small teams where every developer needs direct access to all CLI commands.
 
 ## Resource type restriction
 
-Resource type restriction blocks specific Stacktape resource types from being used. Set a `blockedResourceTypes` list containing the resource types you want to ban. The `blockedResourceTypes` property accepts an array of `StpResourceType` values.
-
-This guardrail lets you curate which Stacktape resource types are allowed in your stacks. Block expensive resource types that haven't been approved, restrict types that require special operational expertise, or limit teams to a standard set of approved services. For example, to block OpenSearch and Redis: `["open-search-domain", "redis"]`.
+Resource type restriction (`resource-type-restriction`) blocks any Stacktape resource type listed in `blockedResourceTypes` (for example, `["open-search-domain", "redis"]`). Legacy guardrails listing `redis-cluster` continue to block `redis`.
 
 ### Resource type identifiers
 
-The `blockedResourceTypes` property accepts values from the `StpResourceType` union, which corresponds to the `type` discriminator on each Stacktape resource definition — for example, `["open-search-domain", "redis"]`. For the full set of resource types you can reference here, see the [Resources](/configuration/resources) documentation — each resource page documents its own type identifier.
+Use the `type` string from each resource definition (such as `open-search-domain`, `redis`, or `batch-job`). See [Resources](/configuration/resources) for every resource type identifier.
 
 ### When to use
 
-- **Cost governance.** Block expensive resource types like `open-search-domain` or `redis` until they go through a cost-approval process.
-- **Standardization.** Limit teams to approved resource types to reduce operational complexity and ensure everyone uses services the organization knows how to support.
-- **Security constraints.** Prevent resource types that would require additional security review or compliance work before adoption.
+- **Cost governance:** block expensive managed services like `open-search-domain` or `redis` until approved.
+- **Standardization:** keep teams on AWS services your organization already knows how to operate.
+- **Security review:** block new service categories until they clear compliance review.
 
 ### When to skip
 
-If your team is small and everyone understands the cost and operational implications of each resource type, this guardrail adds unnecessary friction. It is most useful in organizations with multiple teams deploying independently, where one team's resource choices affect shared AWS account costs.
+Skip this guardrail if your team is small and already agrees on which services to use.
 
 ## Resource count limit
 
-Resource count limit caps the user-declared Stacktape resources allowed in a single configuration. Set a `maxResources` threshold — if that count exceeds it, the deployment is blocked. Generated nested and CloudFormation resources are not counted.
+Resource count limit (`resource-count-limit`) caps the number of Stacktape resources in a stack via `maxResources` (up to `10,000`). The count includes resources Stacktape adds for self-hosted Convex, such as its buckets and container workloads.
 
-Large configurations are harder to review and carry a wider blast radius. `maxResources` is an architecture-governance threshold, not a CloudFormation quota check: one Stacktape resource can synthesize many CloudFormation resources.
+`maxResources` is an architecture limit, not a CloudFormation quota check: one Stacktape resource can synthesize dozens of CloudFormation resources.
 
 ### When to use
 
-- **Prevent monolithic stacks.** Encourage teams to split large applications into multiple stacks rather than putting everything in one configuration file.
-- **Improve deployment speed.** Smaller stacks deploy faster because fewer resources need to be provisioned, updated, and verified.
-- **Reduce blast radius.** A failed deployment in a smaller stack affects fewer resources. Rollback is faster and safer.
+- **Prevent monolithic stacks:** keep teams splitting large systems into smaller, focused stacks.
+- **Faster deploys and rollbacks:** fewer resources per stack mean shorter CloudFormation updates and a smaller blast radius when something fails.
 
 ### When to skip
 
-Some applications genuinely need many resources — a microservices architecture with multiple Lambda functions, queues, and databases might exceed a conservative limit. Set the threshold high enough to accommodate real workloads, or skip this guardrail entirely if stack size is not a concern for your organization.
+Skip it or set a high ceiling if your architecture legitimately puts many Lambda functions, queues, and tables in one stack.
 
 ## Combining guardrails
 
-You can configure multiple guardrails together; each guardrail expresses a separate restriction. Combine multiple deployment guardrails to build layered policies. For example, combining `allowedStages: ["production", "staging"]` with `allowedRegions: ["eu-west-1"]` ensures your team only deploys approved stages to approved regions.
-
-Deployment guardrails also combine with guardrails from other categories. A common production policy might include:
+Guardrails stack independently: a deploy must pass every active guardrail that applies to its stage. A typical production policy combines deployment guardrails with security and resource-limit guardrails:
 
 | Guardrail | Configuration | Purpose |
 |---|---|---|
 | Stage restriction | `allowedStages: ["production", "staging", "dev"]` | Enforce naming conventions |
 | Region restriction | `allowedRegions: ["eu-west-1"]` | Data residency |
-| Command restriction | `blockedCommands: ["delete"]` | Add a Stacktape-only deletion policy check |
-| [Stack termination protection](/guardrails/security-and-data-protection) | `enabled: true` | Prevent deletion at the CloudFormation layer |
-| Resource count limit | `maxResources: 30` | Prevent stack sprawl |
-| [Require deletion protection](/guardrails/security-and-data-protection) | `enabled: true` | Protect database data |
-| [Function memory limit](/guardrails/resource-limits) | `maxMemoryMB: 2048` | Cost control |
+| Command restriction | `blockedCommands: ["delete"]` (production stages) | Stacktape-level deletion check |
+| [Stack termination protection](/guardrails/security-and-data-protection) | `enabled: true` (production stages) | Block deletion at the CloudFormation layer |
+| Resource count limit | `maxResources: 30` | Prevent monolithic stacks |
+| [Require deletion protection](/guardrails/security-and-data-protection) | `enabled: true` (production stages) | Protect database data |
+| [Function memory limit](/guardrails/resource-limits) | `maxMemoryMB: 2048` | Cap compute sizing |
 
 <FeatureComparisonTable
   columns={["Stage restriction", "Region restriction", "Command restriction", "Resource type restriction", "Resource count limit"]}
@@ -163,24 +146,24 @@ Deployment guardrails also combine with guardrails from other categories. A comm
 
 ### What is the difference between guardrails and alarms?
 
-Guardrails are preventive — they block non-compliant operations before infrastructure changes happen. [Alarms](/observability/alarms) are reactive — they monitor running infrastructure and fire when metrics cross thresholds (error rates, latency, CPU). Use guardrails to prevent mistakes at deployment time; use alarms to detect problems at runtime. Both are part of a healthy production setup but serve fundamentally different purposes.
+Guardrails stop non-compliant operations before AWS resources change. [Alarms](/observability/alarms) watch running infrastructure and alert you when metrics cross thresholds.
 
 ### Should I use guardrails or IAM to restrict deployments?
 
-They serve different layers. As general AWS background, IAM (and AWS Organizations Service Control Policies) controls who can call AWS APIs — it answers "is this user allowed to create an EC2 instance?" Stacktape guardrails control policy at the Stacktape layer — using the `GuardrailDefinition` types like `stage-restriction`, `resource-type-restriction`, and `resource-count-limit` to enforce concepts that IAM alone cannot express (stage naming conventions, resource type bans, resource count caps). For defense-in-depth, use both — guardrails for Stacktape-specific policy and IAM/SCPs for AWS-level access control.
+Use both for different layers. AWS IAM and Organizations SCPs control which AWS API calls an identity can make. Stacktape guardrails enforce Stacktape-level rules that IAM can't express, such as allowed stage names, banned Stacktape resource types, and resource count caps.
 
 ### What happens when a guardrail is violated?
 
-The operation is rejected before any infrastructure changes happen — for example, a deployment targeting a stage outside `allowedStages` is not permitted by the stage-restriction guardrail. Adjust the deployment parameters or configuration to comply with the active guardrails, then retry. To allow a blocked operation (such as `delete`), remove it from the guardrail in the Console first.
+The CLI rejects the command before applying the change and names the guardrail and failing value. Update your config or flags to comply, or ask an organization admin to adjust the guardrail in the Console.
 
 ### Can I use different guardrails for different stages?
 
-The `GuardrailDefinition` types do not include a per-stage override field — each guardrail variant applies as a single policy without per-stage conditions. If you need different policies for production and development workflows, consider structuring your project boundaries to reflect that separation. The [Guardrails overview](/guardrails/overview) covers the full guardrail management model.
+Every deployment guardrail except **Stage restriction** can be scoped to **Production stages** only or to **Every stage**. There is no custom per-stage expression beyond that split. For details on how Stacktape classifies production stages, see [Guardrails overview](/guardrails/overview#how-guardrails-work).
 
 ### How does resource count limit relate to AWS CloudFormation limits?
 
-It does not enforce the CloudFormation resource quota. `maxResources` counts user-declared Stacktape resources, while one Stacktape resource can map to many CloudFormation resources. Use it as an organization architecture limit; template synthesis and AWS validation remain responsible for CloudFormation limits.
+`maxResources` counts Stacktape resources, not the CloudFormation resources synthesized from them. CloudFormation template validation still enforces AWS's own template resource limits.
 
 ### What stage names should I standardize on?
 
-A common convention is `production`, `staging`, and `dev`. Some teams add `preview` for PR-based preview stages (see [stacks-per-git-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)). Avoid abbreviations like `prod` or `stg` — they invite inconsistency. Whatever names you choose, configure `allowedStages` to enforce them from the start, even if your team is small.
+Use `production`, `staging`, and `dev`, and skip `allowedStages` if you use per-branch preview stages (see [stacks-per-git-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)). Pick one spelling (`production` instead of mixing `prod` and `prd`) and enforce it early.

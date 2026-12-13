@@ -2,12 +2,12 @@
 title: 'aws-profile update'
 order: 146
 seoTitle: 'aws-profile update CLI Command | Stacktape Docs'
-seoDescription: 'Update AWS access key credentials for an existing profile on your machine using the Stacktape CLI. Interactive prompts guide you through key rotation.'
+seoDescription: 'Replace IAM access keys for an existing local AWS profile in ~/.aws/credentials interactively using the Stacktape CLI.'
 ---
 
 # aws-profile update
 
-The `aws-profile update` command replaces the AWS access key credentials for an existing AWS profile stored on your machine. Use it when you rotate IAM user keys or need to correct a misconfigured profile without deleting and recreating it.
+`stacktape aws-profile update` replaces the IAM access keys for an existing local AWS profile. Use it when rotating keys or fixing a misconfigured profile without deleting and recreating it.
 
 ## Usage
 
@@ -15,21 +15,17 @@ The `aws-profile update` command replaces the AWS access key credentials for an 
 stacktape aws-profile update
 ```
 
-The command is fully interactive. It reads the profiles already configured in your AWS credentials file (`~/.aws/credentials`) and walks you through three prompts:
+The command is interactive and takes no required flags. It lists profiles from `~/.aws/credentials` and `~/.aws/config` and prompts for:
 
-1. **Choose a profile** — a selectable list of every profile in your credentials file.
-2. **AWS_ACCESS_KEY_ID** — the new access key ID from your IAM user's security credentials.
-3. **AWS_SECRET_ACCESS_KEY** — the corresponding secret key (input is masked).
+1. **Choose a profile:** select the profile to update.
+2. **AWS_ACCESS_KEY_ID:** the new IAM access key ID.
+3. **AWS_SECRET_ACCESS_KEY:** the new secret access key (input is masked).
 
-After the prompts complete, Stacktape updates the selected profile's credentials and prints `Updated credentials for AWS profile <profile>.`
-
-<Warning>
-If no AWS profiles exist on your system, the command exits with an error. Use [`aws-profile create`](/cli/aws-profile-create) to set up your first profile.
-</Warning>
+Stacktape writes the updated keys to `~/.aws/credentials` and prints `Updated credentials for AWS profile <profile>.` If no profiles exist on your machine, the command exits with an error; run [`aws-profile create`](/cli/aws-profile-create) first.
 
 ## Examples
 
-Update credentials for an existing profile with debug-level logging:
+Update credentials for an existing profile with debug logging:
 
 ```bash
 stacktape aws-profile update --debug
@@ -41,6 +37,6 @@ stacktape aws-profile update --debug
 
 ## Related commands
 
-- [`aws-profile create`](/cli/aws-profile-create) — create a new AWS profile from scratch.
-- [`aws-profile delete`](/cli/aws-profile-delete) — remove a profile you no longer need.
-- [`aws-profile list`](/cli/aws-profile-list) — list all profiles configured on your system.
+- [`aws-profile create`](/cli/aws-profile-create): create a new AWS profile.
+- [`aws-profile delete`](/cli/aws-profile-delete): remove a profile you no longer need.
+- [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.

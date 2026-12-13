@@ -8,28 +8,28 @@ seoDescription: 'Use Stacktape agent mode to give AI coding assistants HTTP acce
 # Agent Mode in Dev
 
 <Warning title="Preview — in active development">
-Agent mode is usable today but still evolving. Verify available endpoints by calling `GET /` on the running agent server. Some details on this page may change between Stacktape releases.
+Agent mode is usable today but still evolving. Call `GET /` on the running agent server to verify available endpoints. Some details on this page may change between Stacktape releases.
 </Warning>
 
-Stacktape [dev mode](/local-development/dev-mode-overview) can start an HTTP API server alongside your local workloads and databases. This **agent mode** gives AI coding assistants — and any HTTP client — programmatic access to check workload status, trigger rebuilds, read log file paths, query local databases, and call AWS SDK commands, enabling automated edit-test-fix loops without manual intervention.
+Stacktape [dev mode](/local-development/dev-mode-overview) can start a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants (or any HTTP client) programmatic access to check workload status, trigger rebuilds, read log file paths, inspect environments, query and reset local databases, run seed scripts, invoke dev functions, and call reviewed read-only AWS SDK operations.
 
 ## When to use
 
-Agent mode is designed for workflows where an AI coding assistant drives the edit-test-fix loop. Enable it when:
+Enable agent mode when an assistant or script drives the edit-test-fix loop:
 
-- **AI-driven development** — You're using Claude Code, Codex, Cursor, Windsurf, or another AI coding assistant to build your application. The assistant starts `stacktape dev --agent` as a shell command, then uses the HTTP API to check status, rebuild workloads, read the log file path, query local databases, call AWS SDK commands, and stop dev mode.
-- **Automated test harnesses** — You want a script to verify application behavior during development by hitting the status, env, or database endpoints.
-- **Database inspection without client tools** — You need to run SQL queries, check Redis keys, scan DynamoDB items, or search OpenSearch indices against local dev databases without installing separate database clients.
+- **AI-driven development:** your assistant starts `stacktape dev --agent` (or uses the MCP `stacktape_dev` tool), then checks status, rebuilds workloads, reads logs, queries local databases, reads AWS resources, and stops dev mode.
+- **Automated test harnesses:** a script verifies application behavior during development against the status, env, reset, seed, or database endpoints.
+- **Local database inspection:** run SQL queries, check Redis keys, scan DynamoDB items, or search OpenSearch indices against local dev databases without installing separate database clients.
 
 ## When NOT to use
 
-- **Manual development** — If you're editing code yourself and checking results in a browser, standard [dev mode](/local-development/dev-mode-overview) without `--agent` is simpler. The TUI output is optimized for human reading.
-- **Production observability** — Agent mode runs locally. For deployed stacks, use [`stacktape logs`](/cli/logs), [`stacktape metrics`](/cli/metrics), or the [Stacktape Console](/stacktape-console/console-overview).
-- **CI/CD pipelines** — Use [`stacktape deploy`](/cli/deploy) directly in your pipeline. Agent mode is a development-time feature.
+- **Manual development:** when you edit code yourself and check results in a browser, standard [dev mode](/local-development/dev-mode-overview) without `--agent` is simpler and easier to read in a terminal.
+- **Production observability:** agent mode runs locally. For deployed stacks, use [`stacktape logs`](/cli/logs), [`stacktape metrics`](/cli/metrics), or the [Stacktape Console](/stacktape-console/console-overview).
+- **CI/CD pipelines:** use [`stacktape deploy`](/cli/deploy) directly in your pipeline. Agent mode is for local development only.
 
 ## Starting agent mode
 
-Add the `--agent` flag to the [`stacktape dev`](/cli/dev) command to start the HTTP API server alongside your workloads.
+Add the `--agent` flag to [`stacktape dev`](/cli/dev) to start the HTTP API server alongside your workloads.
 
 ```bash
 stacktape dev --agent --agent-port 9900 --stage dev --region eu-west-1
@@ -38,14 +38,14 @@ stacktape dev --agent --agent-port 9900 --stage dev --region eu-west-1
 | Flag            | Description                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------- |
 | `--agent`       | Enables the agent HTTP API server alongside dev mode                                     |
-| `--agent-port`   | Port for the agent HTTP server                                                           |
+| `--agent-port`  | Port for the agent HTTP server (initial search for a free port starts at `7331` and ends at `7430`)        |
 | `--stage`       | Stage used for dev mode and the `.stacktape/dev-data/{stage}/` directory                 |
-| `--region`      | Session AWS region; `/aws/sdk` rejects any different region   |
+| `--region`      | Session AWS region; `/aws/sdk` rejects any different region                              |
 | `--resources`   | Which workloads to run (`all` or comma-separated names)                                  |
-| `--fresh-db`     | Reset local database data on startup                                                     |
+| `--fresh-db`    | Reset local database data on startup                                                     |
 | `--yes`         | Confirms creating a project that does not exist yet, or replacing a public URL whose kind `--websockets` changes. `--agent` never confirms it; without `--yes` the start fails with `CONFIRMATION_REQUIRED` |
 
-Once ready, Stacktape prints the agent URL and a summary of available endpoints. Local database data persists in `.stacktape/dev-data/{stage}/` between runs — see [reset scope](/local-development/local-databases#resetting-local-data) before using `--fresh-db`. It resets prepared databases, including relay dependencies, and DynamoDB Local tables share storage.
+Once ready, Stacktape prints the agent URL and a summary of available endpoints. Local database data persists in `.stacktape/dev-data/{stage}/` between runs. See [reset scope](/local-development/local-databases#resetting-local-data) before using `--fresh-db`: it resets prepared databases, including relay dependencies, and DynamoDB Local tables share storage.
 
 ### Startup progress
 
@@ -60,7 +60,7 @@ A first start creates the account's dev network and the stage's dev stack and ta
 | `DEV_WORKLOAD` | Each workload starting and running, or its error (`instanceId` is the workload name)            |
 | `DEV_DATABASE` | Each local database starting and running, or its error                                          |
 
-If the start fails, the final `result` line carries the failure's own code and hints, for example `CLI_DEV_STACK_CONFLICT` with how to resolve it. Dev mode never updates or deletes a stack it did not create. A dev stack in `ROLLBACK_COMPLETE` requires explicit deletion before another start; `UPDATE_ROLLBACK_COMPLETE` permits another start. A stack still rolling back or in `UPDATE_ROLLBACK_FAILED` must finish or recover before an update can proceed. A Lambda build/deploy failure may leave the agent running with `DEV_STARTED_WITH_FAILURES` and `ready: false`; inspect status and rebuild it.
+If the start fails, the final `result` line carries the failure's own code and hints, for example `CLI_DEV_STACK_CONFLICT` with how to resolve it. Dev mode never updates or deletes a stack it did not create. A dev stack in `ROLLBACK_COMPLETE` requires explicit deletion before another start; `UPDATE_ROLLBACK_COMPLETE` permits another start. A stack still rolling back or in `UPDATE_ROLLBACK_FAILED` must finish or recover before an update can proceed. If the session starts with failed workloads, the command reports `DEV_STARTED_WITH_FAILURES`. The session keeps running with `ready: false` so you can [inspect the failures](#status) and rebuild.
 
 ## Authentication
 
@@ -89,7 +89,7 @@ The 401 response names the token file, so a coding assistant that forgot the hea
 
 <Tip>
 
-AI coding assistants can call `GET /` on the agent server to receive a full endpoint listing dynamically. Use `GET /?compact=true` for a shorter LLM-oriented response — it includes the current phase, workload names, available local resources with their primary query/schema endpoints, core action templates (rebuild, logs, env, aws, stop), and a pointer to `GET /` for full docs.
+Call `GET /` on the agent server for a live endpoint listing, or `GET /?compact=true` for a shorter LLM-oriented response: it includes the current phase, auth hint and token file path, workload names, running local resources with their primary query and schema endpoints, core action templates (rebuild, logs, env, reset, seed, aws, stop), and a pointer to `GET /`.
 
 </Tip>
 
@@ -112,12 +112,12 @@ Every agent endpoint wraps its result in a consistent JSON envelope so clients c
 | `v`       | Envelope version (currently `"1.0"`)                                                 |
 | `ok`      | `true` on success, `false` on error                                                  |
 | `code`    | Machine-readable status. Common values include `OK`, `NOT_FOUND`, `VALIDATION_ERROR`, `INTERNAL_ERROR`, `ALREADY_EXISTS`, `AUTH_ERROR`, and `READ_ONLY_VIOLATION` |
-| `message` | Human-readable description (optional — most responses include it, but not all)       |
-| `data`    | Endpoint-specific payload (optional — present when the endpoint returns structured data) |
+| `message` | Human-readable description (optional; most responses include it)                     |
+| `data`    | Endpoint-specific payload (present when the endpoint returns structured data)        |
 
-Many not-found and validation errors include contextual hints in `data`, such as an `available` array of valid resource names or a `hint` string describing expected input. For example, referencing a non-existent workload returns the list of available workloads in `data.available` and a usage hint in `data.hint`. This makes it easy for AI agents to self-correct without extra calls.
+Many not-found and validation errors include contextual hints in `data`, such as an `available` array of valid resource names or a `hint` string describing expected input. For example, requesting `GET /env/{workload}` for a non-existent workload returns the list of available workloads in `data.available` and a usage hint in `data.hint`.
 
-Agent endpoints return a JSON envelope with `v`, `ok`, and `code` on every response; most successful responses also include `message` and endpoint-specific `data`. Response examples throughout this page may omit envelope fields like `v` for brevity.
+Response examples on this page sometimes omit envelope fields such as `v` for brevity.
 
 ## Core endpoints
 
@@ -158,9 +158,9 @@ A session started with [`--public`](/local-development/dev-mode-overview#public-
 
 `publicUrlsWithWebSockets` lists the workloads whose public URLs carry [WebSockets](/local-development/dev-mode-overview#websockets) (`--websockets`); the ready result and verbose mode mark them with `publicUrlWebSockets: true`. An address keeps its kind on later starts. A start that changes it, with `--websockets` for an address without WebSockets or `--websockets false` for one with them, replaces the address: without `--yes` it fails with `CONFIRMATION_REQUIRED`, names the address it would replace, and changes nothing. Ask the user before you repeat it with `--yes`, because webhooks registered at the old address stop reaching the app. The first `--websockets` start in an account and region can take up to about 20 minutes.
 
-The `phase` value is one of `starting`, `ready`, `rebuilding`, `stopping`, or `stopped`. Phase becomes `ready` once dev mode has started every selected workload and local resource, and `/stop` moves it to `stopping`. The `ready` field is `true` only when the phase is `ready`, every workload is `running`, and the configuration file still matches the one the session started with. A container workload with a port is `running` once that port accepts connections, after a start and after a rebuild; one that does not within 120 seconds gets the status `error`. A workload that failed, crashed or failed to rebuild makes `ready` false and appears in `failedWorkloads` with its error, so an assistant waiting for `ready` never tests against a workload that is down or runs outdated code. When the configuration file changed, `ready` is false and `restartRequired` explains that dev mode has to restart (see [Rebuild](#rebuild)). A frontend whose running dev server printed an error, such as a request that failed in the app's code with its cause, stays `running` and keeps the session ready, because its server still serves: the error is in `requestErrors` (and the workload's `requestError` in verbose mode) until the next successful request, compile or code update.
+The `phase` value is one of `starting`, `ready`, `rebuilding`, `stopping`, or `stopped`. The phase becomes `ready` when startup finishes, even if a workload failed, and `/stop` moves it to `stopping`. The `ready` field is `true` only when the phase is `ready`, every workload is `running`, and the configuration file still matches the one the session started with. A container workload with a port is `running` once that port accepts connections, after a start and after a rebuild; one that does not within 120 seconds gets the status `error`. A workload that failed, crashed or failed to rebuild makes `ready` false and appears in `failedWorkloads` with its error, so an assistant waiting for `ready` never tests against a workload that is down or runs outdated code. When the configuration file changed, `ready` is false and `restartRequired` explains that dev mode has to restart (see [Rebuild](#rebuild)). A frontend whose running dev server printed an error, such as a request that failed in the app's code with its cause, stays `running` and keeps the session ready, because its server still serves: the error is in `requestErrors` (and the workload's `requestError` in verbose mode) until the next successful request, compile or code update.
 
-If a workload fails while `stacktape dev --agent` is starting, the command stops the session, prints each failed workload with its error and the log file path, and exits with a non-zero code.
+When startup finishes with failed workloads, `stacktape dev --agent` exits with a non-zero status and reports `DEV_STARTED_WITH_FAILURES`. Its result includes the log file path and each failed workload's name and error. The session stays up with `ready: false`. A function that failed to build may still serve its previous code. A container that timed out can become `running` on its own once its port accepts connections. For a build error, fix the code and call `POST /rebuild/{name}`.
 
 For detailed information including uptime, per-workload type/port/error data, local resource status, and the log file path, use verbose mode.
 
@@ -172,7 +172,7 @@ The verbose response replaces the workload string map with an array of objects c
 
 ### Logs
 
-The `/logs` endpoint returns the path to the JSONL log file on disk. Logs are **not** streamed through the HTTP response — AI agents should read the file directly using standard tools like `tail`, `grep`, or `jq`.
+The `/logs` endpoint returns the path to the JSONL log file on disk. Logs are **not** streamed through the HTTP response; read the file directly using tools like `tail`, `grep`, or `jq`.
 
 ```bash
 curl -H "$AUTH" $AGENT/logs
@@ -206,7 +206,7 @@ Lines with `"source":"dev"` record dev mode's own lifecycle: startup steps, file
 grep '"source":"dev"' .stacktape/dev-agent/9900-logs.txt
 ```
 
-A restart keeps the previous session's lines. Each session appends to the file and starts with a `"msg":"Dev session started"` line whose `session` field names its session ID, project directory and stage. A file over 10 MB moves to `<file>.1` when the next session starts.
+Sessions on the same port share a log file. Each session appends to the file and starts with a `"msg":"Dev session started"` line whose `session` field names its session ID, project directory and stage. Stacktape rotates the file to `<file>.1` at about 10 MiB, replacing any older copy. It checks the size at startup and as it writes new lines.
 
 Deployed dev functions keep their source maps and run with `--enable-source-maps`, so stack traces in the log point at your source files rather than the bundle.
 
@@ -228,7 +228,7 @@ Filter by a specific workload:
 grep '"source":"api"' .stacktape/dev-agent/9900-logs.txt
 ```
 
-This file-based approach is intentional — AI coding assistants already have file-reading tools, and `tail -f` provides real-time streaming without polling overhead.
+Use `tail -F` to keep following the log by name when it rotates.
 
 ### Environment variables
 
@@ -260,11 +260,11 @@ Secret values are masked. The agent replaces the values of variables read from `
 
 Local databases never use the deployed database's secret. When the configured password is a directive such as `$Secret('db', 'password')`, dev mode generates a local password, keeps it in `.stacktape/dev-data/{stage}/{resource}/password`, and gives that same password to the container, the deployed dev functions and local workloads.
 
-This endpoint is useful for debugging [`connectTo`](/configuration/connecting-resources) wiring. If an expected `STP_*` variable is missing, the workload's `connectTo` array likely doesn't reference the target resource. The response also includes the `source` field — `"aws"` for Lambda functions (fetched from the deployed function configuration) or `"local"` for other tracked workload types (currently container, hosting-bucket, and nextjs-web workloads, read from the local runner state).
+This endpoint is useful for debugging [`connectTo`](/configuration/connecting-resources) wiring: if an expected `STP_*` variable is missing, the workload's `connectTo` array likely does not reference the target resource. The `source` field is `"aws"` for Lambda functions (fetched from the deployed function configuration) and batch jobs (fetched from the deployed AWS Batch job definition, with variables from `secrets` listed by name in `secretEnvNames`), or `"local"` for containers and frontends (`hosting-bucket`, `nextjs-web`, and SSR web workloads such as `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web`, and `remix-web`, read from the local runner state).
 
 ### Rebuild
 
-After editing application code, trigger a workload rebuild to pick up the changes. Rebuilding a specific workload is faster than rebuilding all of them — AI agents should target only the workload whose code changed.
+After editing application code, call `POST /rebuild/{name}` to rebuild the workload you changed. With `--watch`, dev mode watches source files and triggers rebuilds for you.
 
 Rebuild a specific workload:
 
@@ -312,7 +312,7 @@ Running `stacktape dev --agent` again while the session runs reports the same wo
 
 ### Liveness check
 
-`GET /health` returns the current agent phase and can be used as a simple liveness check. Unlike `/status`, `/health` does not include workloads or local resources — it only returns `ok` and the current agent `phase` inside the standard envelope. Use `/status` for full workload details.
+`GET /health` returns the current agent phase as a lightweight liveness check. Unlike `/status`, `/health` omits workloads and local resources and returns only `ok` and `phase` inside the standard envelope. Use `/status` for full workload details.
 
 ```bash
 curl -H "$AUTH" $AGENT/health
@@ -346,7 +346,7 @@ The `{name}` path parameter in every database endpoint matches the resource name
 
 <Warning>
 
-The PostgreSQL, MySQL, and Redis command/query endpoints accept an optional `confirm` field. The startup documentation warns that destructive operations require `{"confirm": true}` in the request body — without it, the request is rejected. The DynamoDB and OpenSearch delete handlers do not accept a `confirm` parameter; they require the key or document identifier fields shown below.
+The SQL and Redis endpoints return `DESTRUCTIVE_OPERATION` for commands such as `DROP TABLE` and `FLUSHALL` unless you send `{"confirm": true}`. SQL that Stacktape cannot classify also needs confirmation. Some deletes run without it, including Redis `DEL` and a simple SQL `DELETE` by primary key. DynamoDB and OpenSearch deletes need the key or document identifier shown below and do not check `confirm`.
 
 </Warning>
 
@@ -410,7 +410,7 @@ curl -X POST -H "$AUTH" -H "$JSON" $AGENT/redis/myCache/command \
 
 ### DynamoDB
 
-`query`, `scan`, `schema` and `sample` support both local tables and tables deployed by the dev stack (responses include `deployed: true`). `get`, `put`, `delete` and `reset` require a local [DynamoDB table](/resources/databases/dynamodb). Key parameters (`pk`, `sk`) are objects mapping attribute names to values — for example, `{"userId": "123"}`.
+`query`, `scan`, `schema` and `sample` support both local tables and tables deployed by the dev stack (responses include `deployed: true`). `get`, `put`, `delete` and `reset` require a local [DynamoDB table](/resources/databases/dynamodb). Key parameters (`pk`, `sk`) are objects mapping attribute names to values, for example `{"userId": "123"}`.
 
 ```bash
 curl -X POST -H "$AUTH" -H "$JSON" $AGENT/dynamodb/notesTable/scan \
@@ -503,20 +503,28 @@ scripts: {
 A function that no URL reaches, such as one triggered by a schedule, a queue, a topic or a stream, can be tested by invoking it with an event of that shape. `/functions/{name}/invoke` invokes a function of this session in AWS and returns what it returned.
 
 ```bash
-# sessionId and stage from /status, the function's ARN from its deployedResources
+# Get sessionId, stage and the function ARN in deployedResources from /status?verbose=true
 curl -X POST -H "$AUTH" -H "$JSON" $AGENT/functions/nightly-report/invoke \
   -d '{"event": {"source": "aws.events", "detail-type": "Scheduled Event"}, "confirm": true,
        "expectedSessionId": "<sessionId>", "expectedStage": "dev",
        "expectedFunctionArn": "arn:aws:lambda:eu-west-1:123456789012:function:my-app-dev-nightly-report"}'
 ```
 
-The function runs its deployed code with its own role, so it can change data and call other services: without `"confirm": true` the endpoint returns `CONFIRMATION_REQUIRED` and invokes nothing. Only a function this session runs is invoked, and only while it is `running`: another name returns `NOT_FOUND` with the session's functions, a function the session leaves out returns `NOT_IN_SESSION`, and a function whose rebuild failed returns `WORKLOAD_NOT_RUNNING`. Before it invokes, the agent reads the function and its environment in AWS: the `payload` it returns is masked with that environment, values read with `$Secret` or `$SsmParam` included, and with every other environment the session knows, as the logs are. A JSON payload is masked value by value before it is serialized, so a secret with a quote or backslash in it is masked too. When the function cannot be read, or Lambda reports an environment error or returns no environment for a function whose configuration sets variables, the endpoint returns `MASKING_UNAVAILABLE` and invokes nothing. The response has the function's `functionArn`, `statusCode`, its `payload` (at most 16 KB) and `durationMs`. Every request must name the session it checked: `expectedSessionId` and `expectedStage` as `/status` reports them, and `expectedFunctionArn` from its `deployedResources`. A request without them returns `SESSION_BINDING_REQUIRED`; when the agent runs another session or the function has another ARN, it returns `DEV_SESSION_CHANGED`. Neither invokes anything.
+The function runs its deployed code with its own role, so it can change data and call other services. Get `sessionId`, `stage`, and the function's `arn` in `deployedResources` from `GET /status?verbose=true`. Send them as `expectedSessionId`, `expectedStage`, and `expectedFunctionArn`. A missing field returns `SESSION_BINDING_REQUIRED`. If the session, stage or ARN has changed, the endpoint returns `DEV_SESSION_CHANGED`. Neither invokes anything.
+
+Only a `running` function in this session can be invoked. An unknown name returns `NOT_FOUND` with the session's functions, an excluded function returns `NOT_IN_SESSION`, and a function whose rebuild failed returns `WORKLOAD_NOT_RUNNING`. An otherwise valid request without `"confirm": true` returns `CONFIRMATION_REQUIRED` and invokes nothing.
+
+The JSON-encoded test event can be at most 256 KiB. Before invoking, the agent reads the function and its environment in AWS. It masks the returned `payload` using that environment, including values read with `$Secret` or `$SsmParam`, and every other environment the session knows. It truncates the masked payload to 16,384 UTF-16 code units and reports its original length in `payloadTruncatedFrom` if it was longer. A JSON payload is masked value by value before serialization, so secrets containing quotes or backslashes are masked too. If the function cannot be read, or Lambda reports an environment error or returns no environment for a function whose configuration sets variables, the endpoint returns `MASKING_UNAVAILABLE` and invokes nothing. The response includes `functionArn`, `statusCode`, `payload`, and `durationMs`.
 
 Masking keeps secret values from reaching an assistant's transcript or the logs by accident: values read with `$Secret` or `$SsmParam` and values under names such as `PASSWORD`, `SECRET`, `TOKEN` or `KEY` are replaced wherever they appear as they are, trimmed, line by line or escaped in JSON. It is not a boundary against code the assistant writes itself, which can always print a secret in another form, such as base64, URL-encoded or split up; those forms are not matched. A handler that throws returns `FUNCTION_ERROR` with `functionError` and the error payload, and a failed call to Lambda returns `INVOKE_FAILED`. What the function logs arrives in the session's logs. The `/aws/sdk` endpoint below stays read-only and refuses `Invoke`.
 
 ## AWS SDK access
 
-Agent mode provides access to read-only AWS SDK commands through the `/aws/sdk` endpoint. It sends only the reviewed read-only operations that [`aws call`](/cli/aws-call#safety-model) accepts; any other operation, including the Secrets Manager and SSM value reads, is rejected before a request is sent. Environment variable values and Cognito client secrets come back redacted, CloudFormation templates come back as their structure without any value, while other reads, such as log events and S3 objects, return application data as it is. The endpoint uses the dev agent IAM role. The role only reads, and only the resources of this dev stack in the session region: it identifies them by the stack-name tag CloudFormation puts on every resource, or by their identifiers in the template. CloudWatch metric and alarm reads cover the whole session region, because metrics belong to no stack. The HTTP endpoint accepts only reviewed read operations and adds resource filtering for Batch, whose read actions IAM cannot limit to the stack. If the role is missing or cannot be assumed after the IAM-propagation retry, the request fails; it never falls back to the developer's credentials. Restart dev mode to update the stack and role when needed.
+Agent mode exposes reviewed read-only AWS SDK commands through `/aws/sdk`. It sends only the operations that [`aws call`](/cli/aws-call#safety-model) accepts; any other operation, including Secrets Manager and SSM value reads, is rejected before reaching AWS. Environment variable values and Cognito client secrets come back redacted, and CloudFormation templates come back as structure without values. Other reads, such as log events and S3 objects, return application data as it is.
+
+The endpoint assumes the dev agent IAM role deployed with the dev stack. Most reads are limited to this stack in the session region by CloudFormation's stack-name tag or by resource identifiers such as API Gateway API IDs. CloudWatch metrics and alarms, `logs:GetQueryResults` by query ID, and `ecs:DescribeTaskDefinition` have region-wide permissions. The endpoint limits Batch reads to the stack and uses the stack's resources for Lambda event source mappings and EventBridge rule listings that IAM cannot scope to the stack.
+
+If IAM denies `AssumeRole`, the agent retries for up to 30 seconds to allow a new role to take effect. Once that window expires, later denials fail immediately. A missing role or failed role assumption stops the request. The agent never falls back to your developer credentials. Restart dev mode to update a missing or outdated role.
 
 ```bash
 curl -X POST -H "$AUTH" -H "$JSON" $AGENT/aws/sdk \
@@ -551,7 +559,7 @@ The startup message lists supported `service` identifiers: `lambda`, `dynamodb`,
 
 ## Typical AI agent workflow
 
-The core value of agent mode is the **automated feedback loop**: an AI agent writes code, checks if it works, reads any errors, fixes them, and rebuilds — all without human intervention.
+An assistant using agent mode edits code, rebuilds the changed workload, checks logs and databases, and repeats until tests pass.
 
 <FlowDiagram steps={[
   { title: "Write config", description: "AI writes or edits stacktape.ts based on your requirements" },
@@ -566,10 +574,10 @@ The core value of agent mode is the **automated feedback loop**: an AI agent wri
 
 An AI coding assistant building a notes API would follow this sequence:
 
-1. Write `stacktape.ts` with a Lambda function, DynamoDB table, and HTTP API Gateway trigger
+1. Write `stacktape.ts` with a Lambda function, DynamoDB table, and HTTP API Gateway trigger. Create a minimal `src/handler.ts` so the function can build on startup.
 2. Start agent mode: `stacktape dev --agent --agent-port 9900 --stage dev --region eu-west-1`
 3. Poll `GET /status` until `phase` is `"ready"` and `ready` is `true`
-4. Write the handler code in `src/handler.ts`
+4. Implement the notes API in `src/handler.ts`
 5. Call `POST /rebuild/api` to pick up the new code
 6. Test the endpoint by calling the workload URL from the status response
 7. If errors occur, get the log file path from `GET /logs`, then read it: `tail -n 50 <logFile>`
@@ -627,13 +635,13 @@ export default defineConfig(() => {
 
 ### Tips for AI agent integrations
 
-- **Poll status before testing** — Wait for `"phase": "ready"` before making requests to workload URLs. Workloads may still be compiling during the `starting` phase.
-- **Use compact docs** — Call `GET /?compact=true` at the start of a session to discover available endpoints with minimal token usage. The full `GET /` listing is more detailed but token-heavy.
-- **Rebuild selectively** — `POST /rebuild/{name}` rebuilds only the named workload. Use it instead of `/rebuild/all` when you changed code in a single workload.
-- **Check env vars early** — `GET /env/{workload}` reveals whether [`connectTo`](/configuration/connecting-resources) is wired correctly before you start debugging application code.
-- **Read logs from the file** — The `/logs` endpoint returns a file path. Use `tail`, `grep`, or `jq` to filter the JSONL log file. Use `tail -f` for real-time streaming.
-- **Inspect schemas before writing queries** — Call the `/schema` or `/tables` endpoint to discover table and column names before writing SQL or DynamoDB queries.
-- **Use database endpoints for verification** — After writing data through your API, query the database directly to confirm it was stored correctly.
+- **Poll status before testing:** wait for `"phase": "ready"` and `"ready": true` before calling workload URLs. Workloads may still be compiling during `starting`.
+- **Use compact docs:** call `GET /?compact=true` at the start of a session to discover running workloads and endpoints with fewer tokens than the full `GET /` listing.
+- **Rebuild selectively:** `POST /rebuild/{name}` rebuilds only the named workload. Prefer it over `/rebuild/all` when you changed a single workload.
+- **Check env vars early:** `GET /env/{workload}` shows whether [`connectTo`](/configuration/connecting-resources) is wired before you debug application code.
+- **Read logs from the file:** `/logs` returns a file path. Use `tail`, `grep`, or `jq` to filter the JSONL log file, and `tail -F` to follow it across rotations.
+- **Inspect schemas before writing queries:** use `GET /postgres/{name}/schema`, `GET /mysql/{name}/schema` (also for MariaDB), or `GET /dynamodb/{name}/schema` to check table columns or key names.
+- **Verify writes against the database:** after calling your API, query the database endpoint directly to confirm the stored state.
 
 ## MCP server integration
 
@@ -650,30 +658,30 @@ The agent can run SQL against your local databases, rebuild and stop workloads, 
 
 Do not forward the agent port to other machines, and do not paste the token into chats or logs.
 
-The `/aws/sdk` endpoint fails closed when the dev agent role is missing or cannot be assumed; it never falls back to developer credentials. The role reads only this dev stack's resources in the session region; CloudWatch metric and alarm reads cover the whole session region. The endpoint accepts only reviewed read operations and adds resource filtering for Batch. See [AWS SDK access](#aws-sdk-access) for the boundary.
+The `/aws/sdk` endpoint accepts only reviewed reads and never falls back to developer credentials. See [AWS SDK access](#aws-sdk-access) for the permissions that cover the whole session region.
 
 ## FAQ
 
 ### Should I use agent mode or the Stacktape MCP server?
 
-Both work with assistants like Claude Code, Cursor, and Windsurf. Agent mode is a plain HTTP API that any tool can call with `curl` or HTTP libraries — no protocol integration needed, so it suits custom tooling or any client that can make HTTP requests. The [MCP server](/using-with-ai/mcp-server-setup) uses the Model Context Protocol standard that those assistants support natively, providing a more integrated, higher-level layer. If your AI tool supports MCP, prefer the MCP server; reach for agent mode when you need raw HTTP access.
+If your AI tool supports MCP (Claude Code, Codex, Cursor, VS Code, Copilot CLI, Windsurf, OpenCode), use the [MCP server](/using-with-ai/mcp-server-setup): its `stacktape_dev` tool calls agent mode for you and manages the session token automatically. Use agent mode's HTTP API directly when you need plain `curl` or HTTP access from custom scripts or a non-MCP client.
 
 ### What databases can I query through the agent API?
 
-Agent mode exposes typed HTTP endpoints for five local resource types started by dev mode — PostgreSQL, MySQL/MariaDB, Redis, DynamoDB, and OpenSearch — so agents can inspect schemas, run queries, and verify data without installing separate database client tools. Each type has its own endpoint group (SQL engines get `query`/`schema`/`tables`/`explain`/`indexes`/`stats`/`sample`, plus key-value and document operations for Redis, DynamoDB, and OpenSearch). `GET /` lists only the endpoint groups for resources currently running in the session.
+Agent mode exposes typed HTTP endpoints for five local resource types started by dev mode: PostgreSQL, MySQL/MariaDB, Redis, DynamoDB, and OpenSearch. SQL engines get `query`, `schema`, `tables`, `explain`, `indexes`, `stats`, and `sample`; Redis, DynamoDB, and OpenSearch get key-value and document operations. `GET /` lists only the endpoint groups for resources running in the session.
 
 ### Is my data persisted between agent mode sessions?
 
-Yes. The startup message confirms local database data is stored in `.stacktape/dev-data/{stage}/` and survives restarts. To empty the databases while dev mode runs, call [`/reset`](#reset-and-seed-local-databases); it keeps the schema. The `--fresh-db` flag deletes the data directories when dev mode starts, including the schema.
+Yes. Local database data persists in `.stacktape/dev-data/{stage}/` between runs. Use [`POST /reset/{name}` or `POST /reset/all`](#reset-and-seed-local-databases) to clear data while keeping schemas and migration history. `/reset/all` skips OpenSearch. Starting with [`--fresh-db`](/local-development/local-databases#resetting-local-data) clears the data directories of prepared databases, including schemas.
 
 ### Are destructive database operations safe during AI sessions?
 
-The PostgreSQL, MySQL, and Redis query/command endpoints accept an optional `confirm` field. The startup documentation warns that destructive operations require `{"confirm": true}` — without it, the request is rejected. `/reset` always requires it. DynamoDB and OpenSearch delete handlers do not accept a `confirm` parameter; they require the key or document identifier fields directly. All of these endpoints reach only the databases dev mode runs locally, except that the DynamoDB `query`, `scan`, `schema` and `sample` endpoints also read a table the dev stack deploys (a remote resource). Their answer then has `deployed: true`, and the write endpoints refuse that table.
+Some operations can delete data without confirmation. For example, Redis `DEL` runs directly, while `FLUSHALL` and SQL `DROP TABLE` return `DESTRUCTIVE_OPERATION` without `{"confirm": true}`. `/reset/{name}` and `/reset/all` always require confirmation. DynamoDB and OpenSearch delete handlers do not accept a `confirm` parameter; they require the key or document identifier fields directly. All of these endpoints reach only local databases, except that DynamoDB `query`, `scan`, `schema` and `sample` can also read a table deployed by the dev stack (marking the response `deployed: true`, while write endpoints refuse that table).
 
 ### What happens if a workload fails?
 
-If a function fails to build or deploy while `stacktape dev --agent` starts, the session keeps running and the function keeps its previous code. The command exits with `DEV_STARTED_WITH_FAILURES`, names the function and its error, and its result carries the session with `ready: false`. Fix the code and call `POST /rebuild/{name}`. Any other workload that fails during the start stops the session, and the command exits with `CLI_DEV_WORKLOAD_FAILED`; fix the code and start again. After the start, a workload that crashes or fails to rebuild does not stop the session: `/status` reports it in `failedWorkloads` with its error, and `ready` stays false. Fix the code and call `POST /rebuild/{name}` to retry without restarting the session.
+If startup reports `DEV_STARTED_WITH_FAILURES`, the session stays up. Check `failedWorkloads` in `GET /status`, fix the error and call `POST /rebuild/{name}`. A crash or failed rebuild after startup also sets `ready: false`. Check status again before testing because a previous build may still be serving requests.
 
 ### Why does an `/aws/sdk` call fail or return access-denied?
 
-The `/aws/sdk` endpoint uses the dev agent IAM role. Most resource permissions are limited to the stack, but CloudWatch metrics/alarm and API Gateway reads are account-wide within the session region; CloudWatch Logs reads use stack-name log-group ARN patterns. Only Batch gets additional resource filtering at the HTTP endpoint. A missing role or failed AssumeRole makes the call fail; it never falls back to your credentials. IAM can also deny a resource the role cannot read. Restart dev mode to update a missing or outdated role. A call is also rejected, without reaching AWS, when the operation is not a reviewed read-only one; the error lists the operations accepted for that service. The endpoint supports a broad set of services (`lambda`, `dynamodb`, `s3`, `logs`, `cloudformation`, `sqs`, `sns`, `sfn`, and more); call `GET /aws/sdk/services` for the authoritative, up-to-date list of valid `service` and `command` values before constructing a call.
+An operation listed by `GET /aws/sdk/services` can still fail with `ACCESS_DENIED` if the dev agent role cannot read the resource. For example, log group reads require the stack-name tag, and API Gateway reads use the stack's own API IDs. See [AWS SDK access](#aws-sdk-access) for region-wide permissions and role setup. If the operation is outside the reviewed list, the agent refuses it with `OPERATION_NOT_ALLOWED` before sending it to the service. For a known service, the error hint lists the accepted operations.

@@ -2,31 +2,29 @@
 title: 'bucket sync'
 order: 162
 seoTitle: 'bucket sync CLI Command | Stacktape Docs'
-seoDescription: 'Sync a local directory to an S3 bucket with Stacktape. Mirrors files, removes stale objects, invalidates CDN cache, and applies HTTP header presets.'
+seoDescription: 'Mirror a local directory to an S3 bucket with Stacktape. Deletes stale objects, applies HTTP cache header presets, and can invalidate CloudFront caches.'
 ---
 
 # bucket sync
 
-The `bucket sync` command synchronizes the contents of a local directory with an S3 bucket. It mirrors the source directory into the bucket, removing any files from the bucket that no longer exist locally. Use it when you need a local build directory mirrored into an S3 bucket, either by resolving a bucket resource from a deployed Stacktape stack or by passing a bucket ID directly.
+`stacktape bucket sync` mirrors a local directory into an S3 bucket and deletes objects in the bucket that no longer exist locally. Target either a bucket resource from your deployed Stacktape stack or any S3 bucket by ID.
 
 ## Usage
 
-There are two ways to specify which bucket to sync to.
-
-**Using your Stacktape configuration** — provide `--stage` and the resource name (`bucket sync <resource-name>`). Stacktape resolves the bucket from your deployed stack and uses the `directoryUpload.directoryPath` defined in your config. Additional `directoryUpload` settings — `excludeFilesPatterns`, `fileOptions`, and `headersPreset` — are also applied automatically from the resource's configuration:
+**From your Stacktape config:** pass the bucket resource name and `--stage`. Stacktape resolves the bucket from the deployed stack and reads `directoryUpload.directoryPath`, `excludeFilesPatterns`, `fileOptions`, `headersPreset`, and `disableS3TransferAcceleration` from your config:
 
 ```bash
 stacktape bucket sync myHostingBucket --stage production --region eu-west-1
 ```
 
-**Using a bucket ID directly** — provide `--bucket-id` (the AWS bucket name or physical resource ID) and `--source-path`:
+**By bucket ID directly:** pass `--bucket-id` (the S3 bucket name or physical ID) and `--source-path`. This mode does not require a Stacktape config file and cannot be combined with `--stage` or `<resource-name>`:
 
 ```bash
 stacktape bucket sync --bucket-id my-app-assets-bucket --source-path ./dist --region eu-west-1
 ```
 
 <Warning>
-Files in the destination bucket that are not present in the source directory are deleted. This is a one-way mirror sync, not an additive upload.
+This is a one-way mirror, not an additive upload: any file in the bucket that is not in the source directory is deleted.
 </Warning>
 
 ## Argument reference
@@ -35,29 +33,23 @@ Files in the destination bucket that are not present in the source directory are
 
 ## Important flags
 
-The `bucket sync` command accepts several optional flags that control caching headers, CDN invalidation, and source-path resolution. The flags below cover the most commonly used options beyond the resource name, `--stage`, `--bucket-id`, and `--region`.
-
 ### `--invalidate-cdn-cache`
 
-When set to `true`, Stacktape finds any CloudFront distributions connected to the synced bucket and creates an invalidation for all paths (`/*`). Use this after updating a static site or SPA so users see the new content immediately instead of waiting for the CDN cache TTL to expire.
+Starts an invalidation for `/*` on CloudFront distributions connected to the bucket. It can take a few seconds for the change to reach all edge locations.
 
 ```bash
 stacktape bucket sync website --stage production --region eu-west-1 --invalidate-cdn-cache
 ```
 
-CDN invalidation starts immediately but may take a few seconds to propagate to all edge locations.
-
 ### `--headers-preset`
 
-Configures HTTP headers on uploaded files based on a selected preset. The presets mainly control caching behavior for static websites and common frontend framework output directories. If you are syncing via config mode (`--stage` + `--resource-name`), this can also be set in your Stacktape configuration's `directoryUpload.headersPreset` property — the CLI flag overrides it.
-
-Available presets:
+Sets HTTP cache headers on uploaded files. In config mode, this overrides `directoryUpload.headersPreset`.
 
 | Preset | Behavior |
 |--------|----------|
-| `static-website` | Caches all content on CDN, never in browser |
-| `single-page-app` | `index.html` is never cached; all other assets cached indefinitely |
-| `gatsby-static-website` | Optimized for Gatsby output structure |
+| `static-website` | Browsers revalidate every request. Shared caches can keep files for a year. |
+| `single-page-app` | Browsers revalidate HTML. Files under `static/` are marked immutable for a year. |
+| `gatsby-static-website` | Browsers revalidate HTML and page data. Files under `static/` are marked immutable for a year. |
 | `astro-static-website` | `_astro/**` assets marked immutable |
 | `sveltekit-static-website` | `_app/**` assets marked immutable |
 | `nuxt-static-website` | `_nuxt/**` assets marked immutable |
@@ -68,21 +60,21 @@ stacktape bucket sync --bucket-id my-spa-bucket --source-path ./build --region u
 
 ### `--source-path`
 
-Path to the local directory to sync. Can be absolute or relative to the current working directory. `--source-path` is only valid with `--bucket-id`; providing `--source-path` without `--bucket-id` causes a validation error. In config mode (`--stage` + `--resource-name`), the source directory is always read from `directoryUpload.directoryPath` in your Stacktape configuration.
+Local directory to sync (absolute or relative to the current working directory). Valid only with `--bucket-id`; passing `--source-path` without `--bucket-id` fails with `CLI_BUCKET_SYNC_INPUT_INVALID`. In config mode, the directory always comes from `directoryUpload.directoryPath`.
 
 ### `<resource-name>`
 
-The name of the bucket resource as defined in your Stacktape configuration. Used together with `--stage` to identify the target bucket from your deployed stack. The source directory and headers preset are read from the resource's `directoryUpload` config.
+Bucket resource name from your Stacktape configuration, used with `--stage` to look up the bucket and its `directoryUpload` settings.
 
 ## Examples
 
-Sync a React SPA build folder to a hosting bucket and invalidate CDN cache:
+Sync a React SPA build folder and invalidate its CDN cache:
 
 ```bash
 stacktape bucket sync frontend --stage prod --region eu-west-1 --invalidate-cdn-cache
 ```
 
-Sync to an arbitrary S3 bucket with a preset for Astro. In `--bucket-id` mode, Stacktape uses the explicit `--source-path` and `--headers-preset` CLI inputs; config-only `directoryUpload` options such as `excludeFilesPatterns` and `fileOptions` are read only when syncing by `--stage` and `--resource-name`.
+Sync directly to an S3 bucket with the Astro preset (`excludeFilesPatterns` and `fileOptions` apply only in config mode):
 
 ```bash
 stacktape bucket sync --bucket-id my-astro-site-bucket --source-path ./dist --region us-east-1 --headers-preset astro-static-website
@@ -96,6 +88,6 @@ stacktape bucket sync assets --stage staging --region eu-central-1 --profile my-
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — deploys the full stack including bucket resources and their `directoryUpload` configuration.
-- [`delete`](/cli/delete) — deletes the stack and its managed resources; back up any data you want to keep before running it.
-- [`diff`](/cli/diff) — shows what a deployment would change before you run it.
+- [`deploy`](/cli/deploy): deploys the stack and runs each bucket's `directoryUpload`.
+- [`delete`](/cli/delete): deletes the stack and its resources.
+- [`diff`](/cli/diff): previews stack changes before deploying.

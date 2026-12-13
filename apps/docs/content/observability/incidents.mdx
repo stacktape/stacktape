@@ -16,13 +16,13 @@ Incidents are available in the Stacktape Console and through the CLI. The Consol
 Stacktape can open incidents from:
 
 - failing [uptime checks](/observability/uptime-checks) and silent uptime probers
-- failing [synthetic tests](/observability/synthetic-tests)
-- firing [CloudWatch alarms](/observability/alarms)
+- failing [synthetic tests](/observability/synthetic-tests) reported to the Console
+- firing [CloudWatch alarms](/observability/alarms) reported to the Console
 - production [runtime error groups](/observability/error-tracking)
 - unhealthy CloudFormation stacks
 - certificates approaching expiry
 
-Signals are correlated using their project, stage, region, release, resource, and time context. An incident keeps its constituent signals and lifecycle history, including signals that already recovered.
+Signals are correlated using their project, stage, region, release, resource, and time context. An incident keeps all of its signals and lifecycle history, including signals that already recovered.
 
 ## Lifecycle
 
@@ -44,7 +44,7 @@ List the active incident queue:
 stacktape incident list
 ```
 
-Acknowledge the incident, then obtain its self-contained diagnosis bundle:
+Acknowledge the incident, then fetch its self-contained handoff bundle for diagnosis:
 
 ```bash
 stacktape incident ack <incident-id>
@@ -65,7 +65,7 @@ stacktape incident watch <incident-id> \
   --stable-for 120
 ```
 
-For error-only incidents, Stacktape cannot prove that a code defect is fixed merely because no new error has arrived. Verify the deployed behavior first, then resolve the incident manually and use `incident watch` to catch an immediate recurrence:
+For error-only incidents, Stacktape cannot prove that a code defect is fixed just because no new error has arrived. Verify the deployed behavior first, then resolve the incident manually and use `incident watch` to catch an immediate recurrence:
 
 ```bash
 stacktape incident resolve <incident-id>
@@ -92,8 +92,8 @@ Runtime error groups are different: absence of an error is not immediate proof o
 
 ## Related CLI commands
 
-- [`incident list`](/cli/incidents) — list and filter incidents
-- [`incident show`](/cli/incidents-show) — print the agent handoff bundle
-- [`incident ack`](/cli/incidents-ack) — acknowledge ownership
-- [`incident resolve`](/cli/incidents-resolve) — resolve after manual verification
-- [`incident watch`](/cli/incidents-watch) — wait for sustained recovery
+- [`incident list`](/cli/incidents): list and filter incidents
+- [`incident show`](/cli/incidents-show): print the agent handoff bundle
+- [`incident ack`](/cli/incidents-ack): acknowledge ownership
+- [`incident resolve`](/cli/incidents-resolve): resolve after manual verification
+- [`incident watch`](/cli/incidents-watch): wait for sustained recovery

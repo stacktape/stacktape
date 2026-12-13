@@ -2,12 +2,12 @@
 title: 'Uptime Checks'
 order: 101
 seoTitle: 'Multi-Region Uptime Monitoring | Stacktape Docs'
-seoDescription: 'Monitor endpoint availability from multiple AWS regions of your own account. Configure uptime checks in your stacktape config with assertions, evaluation thresholds, and alert notifications.'
+seoDescription: 'Monitor HTTP endpoints from multiple AWS regions in your own account with assertions, failure and recovery thresholds, and Console alert delivery.'
 ---
 
 # Uptime Checks
 
-Uptime checks probe your HTTP endpoints from multiple AWS regions and alert you when an endpoint stops responding successfully. The probes run inside your own AWS account — Stacktape provisions a small prober Lambda in each monitoring region, so there is no external monitoring vendor and no per-check subscription fee. The Console shows live status, availability and latency history, and an incident timeline for every check.
+Uptime checks probe your HTTP endpoints from multiple AWS regions and alert you when an endpoint stops responding successfully. The probes run inside your own AWS account: Stacktape provisions a small prober Lambda in each monitoring region, so there is no external monitoring vendor and no per-check subscription fee. The Console shows live status, availability and latency history, and an incident timeline for every check.
 
 ## When to use
 
@@ -15,9 +15,9 @@ Add an uptime check to every public endpoint whose downtime you want to hear abo
 
 ## When NOT to use
 
-- **Verifying business logic** — an uptime check asserts that an endpoint responds; it does not run flows like sign-in or checkout. Use a [synthetic test](/observability/synthetic-tests) for that.
-- **Monitoring internal-only services** — probers reach endpoints over the public internet. A VPC-internal service is not reachable.
-- **Catching application errors** — [error tracking](/observability/error-tracking) groups runtime errors from logs; an endpoint can serve 200s while a background job fails.
+- **Verifying business logic:** an uptime check asserts that an endpoint responds; it does not run flows like sign-in or checkout. Use a [synthetic test](/observability/synthetic-tests) for that.
+- **Monitoring internal-only services:** probers reach endpoints over the public internet. A VPC-internal service is not reachable.
+- **Catching application errors:** [error tracking](/observability/error-tracking) groups runtime errors from logs; an endpoint can serve 200s while a background job fails.
 
 ## Configuration
 
@@ -92,7 +92,7 @@ Set `enabled: false` to pause a check without deleting its history.
 ## How it works
 
 - On deploy, Stacktape provisions one shared prober Lambda per monitoring region in your account and stores each check's definition there. Probes run every 30 or 60 seconds.
-- A check is marked down only when a quorum of regions (at least two, when the check probes from two or more) is failing at the same time — a region counts as failing for up to ten minutes after its last failing report — and the failure has persisted for `consecutiveFailures` consecutive evaluations. This prevents alerts from single-region network blips.
+- A check is marked down only when a quorum of regions (at least two, when the check probes from two or more) is failing at the same time (a region counts as failing for up to ten minutes after its last failing report) and the failure has persisted for `consecutiveFailures` consecutive evaluations. This prevents alerts from single-region network blips.
 - Recovery follows the same rule symmetrically: `consecutiveSuccesses` consecutive successful evaluations.
 - Down and recovery events open and resolve incidents, deliver to your notification channels, and are retried on delivery failure.
 - If probing itself stops reporting (for example, the prober was deleted manually), the Console raises a monitoring-silent incident so a dead monitor never masquerades as a healthy endpoint.
@@ -104,7 +104,7 @@ Deleting the stack (or the check) removes the check's probing; the shared prober
 
 The probes run in your account, but the Console decides when a check is down, so it receives:
 
-- **On deploy:** each check's definition: name, URL, method, interval, timeout, redirect setting, assertions, regions, failure and recovery thresholds, and its `notificationChannels`: the `console-channel` name, the `slack-app` channel name and ID, or the email sender and recipient. No channel credential is sent, because uptime checks accept only channels without one.
+- **On deploy:** the project, stage and each check’s name, revision, enabled state, URL, method, interval, timeout, redirect setting, assertions, regions, failure and recovery thresholds. The Console also receives the configured `notificationChannels`, including the `console-channel` name, the `slack-app` channel name, channel ID and connection ID, or the email sender and recipient. No channel credential is sent, because uptime checks accept only channels without one.
 - **From every probe:** the project, stage, check name and region, up or down, the HTTP status, the total latency, the DNS, connect, TLS and time-to-first-byte timings, a failure reason of at most 500 characters, and the TLS certificate's expiry date.
 
 Response bodies are read only inside the prober to evaluate `body-contains` assertions and are not sent.
@@ -112,9 +112,9 @@ Response bodies are read only inside the prober to evaluate `body-contains` asse
 ## Limits
 
 - Probed methods are `GET` and `HEAD`. Checks with request bodies are not supported.
-- At most 100 uptime checks per stack, and at most 5 regions per check. A region's shared prober has a bounded probing budget per minute — with many slow or timing-out endpoints in one region (across all stacks), some probes can be skipped for that tick; keep high-`timeoutSeconds` checks few. A probe that cannot get its full configured timeout is dropped rather than reported as down, and a check that stops getting probed entirely raises a monitoring-silent alert.
+- At most 100 uptime checks per stack, and at most 5 regions per check. A region's shared prober has a bounded probing budget per minute, so with many slow or timing-out endpoints in one region (across all stacks), some probes can be skipped for that tick; keep high-`timeoutSeconds` checks few. A probe that cannot get its full configured timeout is dropped rather than reported as down, and a check that stops getting probed entirely raises a monitoring-silent alert.
 - Response bodies are read up to 512 KB for `body-contains` assertions; the asserted text itself is capped at 2000 characters.
-- Uptime checks are skipped in [dev mode](/local-development/dev-mode-overview) — ephemeral dev stacks would only produce noise.
+- Uptime checks are skipped in [dev mode](/local-development/dev-mode-overview), because ephemeral dev stacks would only produce noise.
 
 ## Viewing results
 

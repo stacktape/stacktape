@@ -2,32 +2,32 @@
 title: 'Lambda Function'
 order: 30
 seoTitle: 'Deploy Lambda Functions with Stacktape | Stacktape Docs'
-seoDescription: 'Deploy serverless Lambda functions on AWS with Stacktape. Zero-config packaging for 8 languages, 12 event triggers, auto-scaling from zero, and pay-per-use pricing.'
+seoDescription: 'Deploy serverless AWS Lambda functions with Stacktape. Auto-packaging, 14 event triggers, function URLs, concurrency controls, and VPC networking.'
 ---
 
 # Lambda Function
 
-A Stacktape Lambda function is a serverless compute resource that runs code in response to events — HTTP requests, queues, schedules, file uploads, and more. Lambda functions scale automatically from zero, bill only for consumed compute time, and require no server management. Underneath, Stacktape deploys to AWS Lambda.
+A Stacktape `LambdaFunction` deploys an AWS Lambda function that runs in response to events such as HTTP requests, queues, schedules, and file uploads. It scales from zero automatically and bills per invocation and GB-second of compute.
 
-**Pricing:** Lambda bills per GB-second of compute time. The `arm64` architecture is ~20% cheaper per GB-second than the default `x86_64`. Provisioned concurrency adds cost even when instances are idle.
+**Pricing:** AWS bills per request and per GB-second. Setting `architecture: 'arm64'` is ~20% cheaper per GB-second than the default `x86_64`. `provisionedConcurrency` bills even while instances sit idle.
 
 ## When to use
 
-A Lambda function is the right default for event-driven code that finishes within minutes, does not need a continuously running process, and can tolerate statelessness between invocations.
+Use a Lambda function for stateless, event-driven code that finishes within 30 minutes and does not need a continuously running process:
 
-- **HTTP APIs with variable traffic** — pair with an [HTTP API Gateway](/resources/networking/http-api-gateway) or enable a function URL for a single-function HTTPS endpoint. Cost approaches zero during quiet periods.
-- **Background event handlers** — react to [SQS](/resources/triggers/sqs-events), [SNS](/resources/triggers/sns-events), [S3](/resources/triggers/s3-events), [DynamoDB stream](/resources/triggers/dynamodb-streams), [Kinesis](/resources/triggers/kinesis-events), [EventBridge](/resources/triggers/event-bus-events), [CloudWatch log](/resources/triggers/cloudwatch-logs), [Kafka topic](/resources/triggers/kafka-topics), or [alarm](/resources/triggers/alarms-as-triggers) events.
-- **Scheduled tasks** — run cron-like cleanup, reporting, or polling with a [schedule trigger](/resources/triggers/schedule-triggers).
-- **Pay-per-use workloads** — functions that sit idle most of the time cost nothing until invoked.
+- **HTTP APIs with variable traffic:** pair with an [HTTP API Gateway](/resources/networking/http-api-gateway) or enable a function URL for a single-function HTTPS endpoint.
+- **Background event handlers:** react to [SQS](/resources/triggers/sqs-events), [SNS](/resources/triggers/sns-events), [S3](/resources/triggers/s3-events), [DynamoDB stream](/resources/triggers/dynamodb-streams), [Kinesis](/resources/triggers/kinesis-events), [EventBridge](/resources/triggers/event-bus-events), [CloudWatch log](/resources/triggers/cloudwatch-logs), [Kafka topic](/resources/triggers/kafka-topics), or [alarm](/resources/triggers/alarms-as-triggers) events.
+- **Scheduled tasks:** run cron or fixed-rate cleanup, reporting, or polling with a [schedule trigger](/resources/triggers/schedule-triggers).
+- **Pay-per-use workloads:** without provisioned concurrency, idle functions incur no Lambda compute charges.
 
 ## When NOT to use
 
-- **Tasks longer than 30 minutes** — the maximum `timeout` is `1800` seconds. For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service). For work that can be split into steps, use a [durable workflow](/resources/compute/durable-workflow).
-- **Background work with several steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Finished steps are not repeated after a failure, and a run can wait for days without running. Start runs from your function with `connectTo`.
-- **Always-on HTTP servers** — use a [web service](/resources/compute/web-service) when you need a continuously running container or a container-native web framework.
-- **VPC access with heavy internet egress** — `joinDefaultVpc` removes direct internet access (S3 and DynamoDB stay reachable via VPC endpoints). Setting `stackConfig.nat` gives VPC functions internet access through NAT; for a workload that pushes a lot of traffic out, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in the public subnets avoids the NAT entirely.
-- **Persistent local state** — `/tmp` is ephemeral per invocation. Use [EFS](/resources/storage/efs-filesystem), an [S3 bucket](/resources/storage/s3-bucket), or a database for persistent data.
-- **Custom OS or daemon requirements** — Stacktape Lambda packaging builds a zip from source (`js-bundle`, `buildpack`) or uses your own zip (`custom-artifact`). If you need image-level control over system packages or daemons, use a [container workload](/resources/compute/multi-container-workload) or [web service](/resources/compute/web-service).
+- **Long-running tasks:** the maximum `timeout` is `1800` seconds (30 minutes). Stacktape rejects timeouts over `840` seconds (14 minutes) for Kafka triggers. For longer work, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service), or split the work into steps in a [durable workflow](/resources/compute/durable-workflow).
+- **Multi-step work with waits or approvals:** use a [durable workflow](/resources/compute/durable-workflow). Completed steps are not repeated after a failure, and a run can wait for days without billing compute. Start runs from a function with `connectTo`.
+- **Always-on HTTP servers:** use a [web service](/resources/compute/web-service) when you need a continuously running container or a container-native web framework.
+- **VPC access with heavy internet egress:** `joinDefaultVpc: true` removes direct internet access (S3 and DynamoDB stay reachable through VPC endpoints). Setting `stackConfig.nat` adds internet access through NAT; for heavy outbound traffic, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in public subnets avoids NAT entirely.
+- **Persistent local state:** `/tmp` is temporary and local to one execution environment. Use [EFS](/resources/storage/efs-filesystem), an [S3 bucket](/resources/storage/s3-bucket), or a database for persistent data.
+- **Custom OS or daemon requirements:** Stacktape Lambda packaging builds a zip from source (`js-bundle`, `buildpack`) or uploads your own zip (`custom-artifact`). If you need custom system packages or background daemons, use a [container workload](/resources/compute/multi-container-workload) or [web service](/resources/compute/web-service).
 
 ## Basic example
 
@@ -75,7 +75,7 @@ export default defineConfig(() => {
   ]}
 />
 
-`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `1800`.
+`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` (also the Stacktape default) allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `20` and the maximum is `1800`.
 
 A minimal TypeScript handler for this route:
 
@@ -320,7 +320,7 @@ export default defineConfig(() => {
 
 ### Custom artifact
 
-The `CustomArtifactLambdaPackaging` class takes a `packagePath` pointing to a pre-built deployment package. If the path points to a directory or a non-zip file, Stacktape zips it before upload. With `custom-artifact`, there is no source file for runtime auto-detection, so you must set `runtime` on the resource and `handler` in the packaging. The handler file must be at the artifact root; see [custom-artifact limitations](/packaging/function/custom-artifact#handler). If you use `architecture: 'arm64'`, pre-compile any native dependencies for that architecture yourself.
+The `CustomArtifactLambdaPackaging` class takes a `packagePath` pointing to a pre-built deployment package. If the path points to a directory or a non-zip file, Stacktape zips it before upload. With `custom-artifact`, there is no source file for runtime auto-detection, so you must set `runtime` on the resource and `handler` in the packaging. Use the path inside the artifact when specifying the [handler](/packaging/function/custom-artifact#handler). If you use `architecture: 'arm64'`, pre-compile any native dependencies for that architecture yourself.
 
 <CodeBlock
   intellisense
@@ -350,13 +350,14 @@ export default defineConfig(() => {
 
 ## Triggers
 
-A Lambda function receives work through its `events` array. Stacktape supports 13 trigger types and auto-configures the permissions for each.
+A Lambda function receives work through its `events` array. Stacktape supports 14 trigger types and configures the required AWS permissions for each.
 
 | Trigger type | Event discriminator | Docs |
 |---|---|---|
 | HTTP API Gateway | `http-api-gateway` | [HTTP triggers](/resources/triggers/http-triggers) |
 | WebSocket API Gateway | `websocket-api-gateway` | [WebSocket API Gateway](/resources/networking/websocket-api-gateway) |
 | Application Load Balancer | `application-load-balancer` | [HTTP triggers](/resources/triggers/http-triggers) |
+| AppSync API | `appsync-api` | [AppSync API](/resources/networking/appsync-api) |
 | Schedule | `schedule` | [Schedule triggers](/resources/triggers/schedule-triggers) |
 | S3 | `s3` | [S3 events](/resources/triggers/s3-events) |
 | SQS | `sqs` | [SQS events](/resources/triggers/sqs-events) |
@@ -408,7 +409,7 @@ export default defineConfig(() => {
   ]}
 />
 
-`batchSize` controls the maximum number of records delivered to one invocation and defaults to `10`. The maximum `batchSize` varies by trigger type (for example, DynamoDB streams cap at `1,000` while SQS and Kinesis accept up to `10,000`). `maxBatchWindowSeconds` waits up to the configured seconds before invoking with a partial batch (maximum `300`). The function is also invoked when the batch reaches the 6 MB payload limit.
+`batchSize` defaults to `10` for SQS and `100` for Kinesis and DynamoDB Streams. The [maximum batch size](https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html) is `10,000` for standard SQS queues and both stream types. When you set `batchSize` above `10`, set `maxBatchWindowSeconds` to at least `1` (maximum `300`). Lambda invokes the function earlier if the batch fills or reaches 6 MB. For SQS FIFO queues, keep `batchSize` at or below `10` and omit the batching window.
 
 A schedule trigger runs the function on a cron expression or fixed rate. `scheduleRate` accepts rate expressions like `rate(5 minutes)` and cron expressions like `cron(0 18 ? * MON-FRI *)` (6-field AWS cron, UTC). See [schedule triggers](/resources/triggers/schedule-triggers) for full syntax.
 
@@ -449,17 +450,17 @@ export default defineConfig(() => {
   ]}
 />
 
-`authMode` defaults to `'NONE'` (public — anyone can call the URL). Set `authMode: 'AWS_IAM'` to restrict access to authenticated AWS users and roles with invoke permission. `cors.enabled: true` without additional settings uses permissive defaults (`*` for origins and methods). `allowedOrigins` and `allowedMethods` narrow CORS to specific browser origins and HTTP methods. Function URL CORS settings override any CORS headers returned by your function code.
+`authMode` defaults to `'NONE'` (public: anyone can invoke the URL). Set `authMode: 'AWS_IAM'` to require signed IAM credentials with invoke permission. `cors.enabled: true` allows `*` for origins and methods by default; set `allowedOrigins` and `allowedMethods` to narrow them. Configure CORS in one place. For [non-preflight requests](https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html), Lambda can return duplicate headers if your handler also sets them.
 
-<Tip>`responseStreamEnabled` streams the response progressively instead of buffering, improving Time to First Byte and increasing the maximum response size from 6 MB to 20 MB. Your handler must use the AWS streaming handler pattern.</Tip>
+Set `url.responseStreamEnabled: true` and use the AWS streaming handler API to send the first bytes before the response is complete. The [response size limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html) rises from 6 MB to 200 MB.
 
 ## Runtime resources
 
-Lambda function runtime resources are controlled by `runtime`, `architecture`, `memory`, `timeout`, and `storage`. These properties determine the language version, CPU allocation, execution limits, and ephemeral disk available to each invocation.
+`runtime`, `architecture`, `memory`, `timeout`, and `storage` control the execution environment of each invocation.
 
-`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging. Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `nodejs26.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used for the build. Set it when you need a specific version, for Rust functions (`provided.al2023`), and with `custom-artifact` packaging, where there is no source file for auto-detection.
+`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging (defaulting to `nodejs24.x` for JS/TS and `python3.13` for Python). Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `nodejs26.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used during the build. Set `runtime` explicitly when you need a specific version, for Rust (`provided.al2023`), or with `custom-artifact` packaging where there is no source file to inspect.
 
-`memory` accepts `128` to `10,240` MB and determines CPU power proportionally: `1,769` MB equals 1 vCPU, `3,538` MB equals 2 vCPUs. For CPU-bound functions, increasing memory often reduces total cost because shorter execution time offsets the higher per-millisecond rate.
+`memory` defaults to `1024` MB and accepts `128` to `10,240` MB. CPU scales proportionally with memory (`1,769` MB = 1 vCPU, `3,538` MB = 2 vCPUs). For CPU-bound functions, raising memory often lowers total cost because shorter runtime offsets the higher per-millisecond rate.
 
 <CodeBlock
   intellisense
@@ -488,18 +489,14 @@ export default defineConfig(() => {
 
 `architecture` is `'x86_64'` by default. `'arm64'` (AWS Graviton) is ~20% cheaper per GB-second and often works without code changes. When using `js-bundle` or `buildpack`, Stacktape builds for the selected architecture automatically; with a custom artifact, you must pre-compile for the target.
 
-`storage` controls the ephemeral `/tmp` directory size from `512` (default) to `10,240` MB. This space is only available during one invocation and is not shared. Use it for temporary downloads or intermediate files, not persistent data.
+`storage` sets the size of `/tmp` in each Lambda execution environment, from `512` MB (default) to `10,240` MB. Files can survive subsequent invocations in the same environment, but Lambda can discard that environment at any time.
 
-<Warning>A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `1800` seconds (30 minutes). For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job), a [worker service](/resources/compute/worker-service) or a [durable workflow](/resources/compute/durable-workflow) split into steps.</Warning>
+<Warning>AWS stops an invocation when it exceeds `timeout`. The Stacktape default is `20` seconds and the maximum is `1800` seconds (30 minutes), or `840` seconds with a Kafka trigger. For longer work, use a [batch job](/resources/compute/batch-job), a [worker service](/resources/compute/worker-service), or split the work into steps in a [durable workflow](/resources/compute/durable-workflow).</Warning>
 
 ## Concurrency
 
-Lambda concurrency controls protect downstream systems and manage cold-start behavior. Two independent knobs control scaling limits and warm instances.
-
-- **`reservedConcurrency`** — caps and reserves execution slots for this function. Other functions in the account cannot use these slots, and this function cannot exceed the cap. No additional cost.
-- **`provisionedConcurrency`** — keeps a configured number of instances pre-warmed. Eliminates cold starts but bills for those instances even when idle and adds ~2–5 minutes to deploy time.
-
-Use `reservedConcurrency` when a database, third-party API, or queue consumer must not receive unlimited parallel traffic. Use `provisionedConcurrency` for latency-sensitive user-facing paths where cold starts are unacceptable. Skip provisioned concurrency for background jobs, cron tasks, and data pipelines where occasional cold starts are tolerable.
+- **`reservedConcurrency`:** caps this function's concurrent executions and reserves those slots exclusively for it so other functions in the account cannot use them. No extra cost. Use it to protect a database, downstream API, or queue consumer from unbounded parallelism.
+- **`provisionedConcurrency`:** keeps the configured number of instances pre-warmed to avoid cold starts. Bills for those instances even when idle and adds ~2–5 minutes to deploy time. Use it on latency-sensitive user paths and skip it on background jobs or cron tasks.
 
 <CodeBlock
   intellisense
@@ -523,13 +520,13 @@ export default defineConfig(() => {
   ]}
 />
 
-`reservedConcurrency: 25` means this function cannot scale beyond 25 concurrent instances, and those 25 slots are reserved exclusively for it. `provisionedConcurrency: 3` keeps three instances warm and ready to handle requests instantly.
+In this example, `checkout` cannot scale past 25 concurrent executions and keeps 3 instances warm at all times.
 
 ## Networking
 
 A Lambda function does not need VPC attachment by default. Set `joinDefaultVpc: true` only when the function must reach VPC-only resources such as a [relational database](/resources/databases/relational-database) with `accessibilityMode: 'vpc'`, a [Redis cache](/resources/databases/redis), or an [EFS filesystem](/resources/storage/efs-filesystem).
 
-The main tradeoff: when `joinDefaultVpc` is enabled, the function loses direct outbound internet access. Stacktape creates VPC endpoints for S3 and DynamoDB, but calls to external APIs (payment providers, AI services, SaaS webhooks) will fail.
+With `joinDefaultVpc` enabled, Stacktape creates VPC endpoints for S3 and DynamoDB. Without NAT, calls to external APIs such as payment providers and SaaS webhooks will fail.
 
 To give VPC functions internet access, set `stackConfig.nat`. Once it is set, every function with `joinDefaultVpc` is placed in the private subnets and reaches the internet through the NAT. Three kinds are available: `ec2` (one small Stacktape-managed instance, about $7 per month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7 per month per zone) and `gateway` (managed NAT Gateways, about $32 per month per zone plus $0.045 per GB). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking) for how to choose. Without it, `stacktape deploy` prints a warning for every VPC function that has no internet access. If you need VPC access and push a lot of traffic to the internet, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in the public subnets avoids NAT costs.
 
@@ -580,7 +577,7 @@ export default defineConfig(() => {
   ]}
 />
 
-For a resource named `database`, Stacktape follows the `STP_[RESOURCE_NAME]_[PARAM]` pattern — for example, the connection string variable is `STP_DATABASE_CONNECTION_STRING`, the host is `STP_DATABASE_HOST`, and the port is `STP_DATABASE_PORT`. The `LOG_LEVEL` environment variable is available alongside the auto-injected `connectTo` variables.
+For the relational database named `database`, Stacktape injects `STP_DATABASE_CONNECTION_STRING`, `STP_DATABASE_HOST`, and `STP_DATABASE_PORT` alongside explicit `environment` entries such as `LOG_LEVEL`.
 
 Use `iamRoleStatements` for AWS services not covered by `connectTo` (e.g., Rekognition, Bedrock, Textract):
 
@@ -615,11 +612,11 @@ export default defineConfig(() => {
 
 A Lambda function has two storage paths: ephemeral `/tmp` and persistent volume mounts via the `volumeMounts` property.
 
-**Ephemeral `/tmp`** is controlled by the `storage` property (`512`–`10,240` MB, default `512`). The contents exist only for the current invocation and are not shared across instances. Use `/tmp` for temporary downloads, intermediate processing files, or cached assets within a single invocation.
+**Ephemeral `/tmp`** is local to each execution environment (`storage` defaults to `512` MB and supports up to `10,240` MB). You can cache files across [warm invocations](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html), but other instances cannot see them.
 
 **Volume mounts** attach persistent file systems through the `volumeMounts` property. Stacktape supports two volume mount types: `efs` (EFS filesystem) and `s3files` (S3 Files access point). EFS mounts are the common path for persistent, shared file storage across Lambda invocations. The `s3files` mount type accepts an existing S3 Files access point ARN; this is an advanced path for teams that already manage S3 Files access points outside Stacktape. Both volume mount types require `joinDefaultVpc: true`, and the `mountPath` must start with `/mnt/`.
 
-Use [EFS](/resources/storage/efs-filesystem) when files must persist across invocations, be shared across multiple functions, or exceed the `/tmp` size limit. Skip EFS when an [S3 bucket](/resources/storage/s3-bucket) or database is a better fit for the data access pattern — EFS adds VPC attachment overhead and cost.
+Use [EFS](/resources/storage/efs-filesystem) when files must persist across invocations, be shared across multiple functions, or exceed the `/tmp` size limit. Skip EFS when an [S3 bucket](/resources/storage/s3-bucket) or database fits better, because EFS adds VPC attachment overhead and storage cost.
 
 <CodeBlock
   intellisense
@@ -661,17 +658,11 @@ export default defineConfig(() => {
   ]}
 />
 
-`efsFilesystemName` references an EFS resource defined in the same config. `rootDirectory` restricts the mount to a subdirectory of the filesystem (defaults to `'/'`). `mountPath` is the path inside the function where the volume appears — it must start with `/mnt/`.
+`efsFilesystemName` references an EFS resource in the same config. `rootDirectory` restricts the mount to a subdirectory (default `'/'`). `mountPath` is where the volume appears inside the function and must start with `/mnt/`.
 
 ## CDN
 
-A Lambda function can be placed behind a CDN by setting the `cdn` property. CloudFront caches responses at edge locations worldwide, reducing function invocations and bandwidth costs for cacheable content.
-
-**When to enable:** The function serves public, repeatable responses (product catalogs, generated pages, static API data) to a geographically distributed audience. CDN reduces both latency and cost.
-
-**When the default is fine:** Functions that return personalized data, handle write operations, or need every request to execute function code should skip CDN.
-
-**Tradeoff:** Adds CloudFront distribution propagation time on first deploy, and stale-cache risk if cache rules are too broad.
+Set `cdn.enabled: true` to put CloudFront in front of your function. Stacktape creates a function URL even if you omit `url.enabled`. The URL is public by default. The default cache policy has a TTL of zero, so return cache headers or set `cdn.cachingOptions.defaultTTL` to cache repeatable public responses and reduce invocations. Skip CDN for personalized responses, writes, or endpoints where every request must run your handler. CloudFront adds distribution propagation time on first deploy and can serve stale data if cache rules are too broad.
 
 <CodeBlock
   intellisense
@@ -701,13 +692,7 @@ export default defineConfig(() => {
 
 ## Deployments
 
-Lambda deployment strategies control how traffic shifts from the previous function version to the new one. Use `deployment.strategy` when you want Stacktape to manage Lambda traffic shifting with canary, linear, or all-at-once behavior. Gradual deployments are most valuable for production functions where an all-at-once failure would affect users.
-
-**When to enable:** Production-facing APIs, payment handlers, or any function where rolling back quickly matters more than deployment speed.
-
-**When the default is fine:** Development stages, internal tools, and batch processors where a brief disruption is acceptable.
-
-Available strategies:
+Set `deployment.strategy` to control how CodeDeploy moves traffic to a new function version. Use a canary or linear rollout to limit how many requests reach a new version at first. `AllAtOnce` switches all traffic immediately.
 
 | Strategy family | Variants | Behavior |
 |---|---|---|
@@ -744,13 +729,9 @@ For the full deployment lifecycle, see [gradual deployments](/deployment-and-lif
 
 ## Destinations
 
-Lambda destinations route the result of an asynchronous invocation to another service — an SQS queue, SNS topic, EventBridge event bus, or another Lambda function. Use `onSuccess` to chain successful results into a downstream workflow and `onFailure` to capture errors for dead-letter processing or alerting.
+`destinations` routes the result of an asynchronous invocation (`aws lambda invoke --invocation-type Event`, or SNS, EventBridge, or S3 triggers) to an SQS queue, SNS topic, EventBridge bus, or another Lambda function. Use `onSuccess` to chain successful results and `onFailure` to send the invocation record, including error details, to a dead-letter queue or alerting system.
 
-**When to use destinations:** You invoke the function asynchronously (via `aws lambda invoke --invocation-type Event`, or from SNS/EventBridge/S3 triggers) and need to route results without polling. Destinations are the simplest way to wire a function into a multi-step event pipeline without adding a state machine.
-
-**When to skip destinations:** Synchronous triggers like API Gateway and Application Load Balancer return the function's response directly to the caller — destinations have no effect on synchronous invocations. Kinesis and DynamoDB stream integrations expose their own `onFailure` destination for failed batches, which handles retries and batch-level failure separately from Lambda destinations. The SQS integration does not expose an `onFailure` property in the Lambda event source configuration.
-
-**Destinations vs. in-function error handling:** With destinations, AWS routes the full invocation result (including error details) to the target automatically. This keeps the function code focused on its own logic. Without destinations, the function would need to catch errors internally and publish to SQS or SNS in application code.
+Destinations have no effect on synchronous triggers such as API Gateway or Application Load Balancer, which return the response directly to the caller. Kinesis and DynamoDB stream integrations have their own `onFailure` property for failed batches; the SQS trigger does not expose `onFailure` on the event source.
 
 <CodeBlock
   intellisense
@@ -789,7 +770,7 @@ export default defineConfig(() => {
 
 Lambda function logs from `stdout` and `stderr` are sent to CloudWatch Logs automatically. View logs with [`stacktape logs`](/cli/logs) or in the Stacktape Console.
 
-`logging.retentionDays` defaults to `90`. Set a shorter retention for high-volume functions when old logs are not needed; keep longer retention for audit-heavy production paths. Setting `logging.disabled: true` disables CloudWatch logging entirely — use this only when another observability path captures the same data.
+`logging.retentionDays` defaults to `90`. Lower it for high-volume functions when old logs are not needed, or raise it for audit-heavy paths. `logging.disabled: true` disables CloudWatch logging entirely.
 
 Lambda functions also support log forwarding to external services (HTTP endpoints, Datadog, Highlight.io) through the `logging.logForwarding` property. See [log forwarding](/observability/log-forwarding) for configuration details.
 
@@ -850,23 +831,23 @@ Yes. A Lambda function only runs when invoked, so idle functions do not consume 
 
 ### Should I use a function URL or an HTTP API Gateway?
 
-Use `url.enabled: true` (a function URL) when the function handles all routing itself — a Hono/Express app behind `handle()`, a webhook receiver, or a single narrow-purpose endpoint. Use an [HTTP API Gateway](/resources/networking/http-api-gateway) when you need route-level `method`/`path` matching or a shared API surface across multiple functions. Note that a function URL defaults to `authMode: 'NONE'`, meaning anyone can call it — set `authMode: 'AWS_IAM'` to restrict access.
+Use `url.enabled: true` when one function handles all routing itself (such as a Hono or Express app behind `handle()`, or a webhook receiver). Use an [HTTP API Gateway](/resources/networking/http-api-gateway) when you need route-level `method`/`path` matching or multiple functions behind one API. A function URL defaults to `authMode: 'NONE'` (public); set `authMode: 'AWS_IAM'` to require IAM credentials.
 
 ### How do I connect a Lambda function to a database?
 
-Use `connectTo` to reference the database resource — Stacktape grants IAM permissions, opens network access, and injects connection-string environment variables. If the database is VPC-only, set `joinDefaultVpc: true`. The tradeoff: the function loses direct outbound internet access. See [connecting resources](/configuration/connecting-resources).
+Add the database to `connectTo`. Stacktape grants the permissions and network access the resource needs and injects its connection parameters. For VPC-only databases, also set `joinDefaultVpc: true`. Set `stackConfig.nat` if the function also needs outbound internet access. See [connecting resources](/configuration/connecting-resources).
 
 ### When should I use a Lambda function instead of a web service?
 
-Use a Lambda function for short-lived, event-driven work that finishes within 30 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
+Use a Lambda function for short-lived, event-driven work that finishes within 30 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads that need both VPC access and heavy internet egress without NAT costs, or tasks needing more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills continuously per running task.
 
 ### How much memory should I allocate, and how do I lower cost?
 
-Lambda CPU scales proportionally with `memory`: `1,769` MB equals 1 vCPU (range `128`–`10,240` MB). Start with the smallest memory that meets your latency target, then raise it for CPU-bound work — higher memory often *reduces* total cost because faster execution offsets the higher per-millisecond rate. For an additional ~20% saving per GB-second, set `architecture: 'arm64'` (AWS Graviton), which usually works without code changes.
+Memory defaults to `1024` MB (range `128`–`10,240` MB) and scales CPU proportionally (`1,769` MB = 1 vCPU). Start with the smallest memory that meets your latency target, then test raising it for CPU-bound work, where faster execution often lowers total cost. Setting `architecture: 'arm64'` (AWS Graviton) cuts compute cost by ~20% per GB-second and usually works without code changes.
 
 ### Why are records being processed more than once from my SQS or stream trigger?
 
-For queue and stream triggers (`sqs`, `kinesis-stream`, `dynamo-db-stream`), a failed batch is retried in full by default, including records that already succeeded. For partial failure handling, enable `reportBatchItemFailures` and return `batchItemFailures`; see [SQS](/resources/triggers/sqs-events), [Kinesis](/resources/triggers/kinesis-events) and [DynamoDB streams](/resources/triggers/dynamodb-streams). Keep handlers idempotent so reprocessing a record is safe. `batchSize` (default `10`) and `maxBatchWindowSeconds` (max `300`) control how many records each invocation receives.
+For queue and stream triggers (`sqs`, `kinesis-stream`, `dynamo-db-stream`), a failed batch is retried in full by default, including records that already succeeded. Enable `reportBatchItemFailures` and return `batchItemFailures` for partial failure handling; see [SQS](/resources/triggers/sqs-events), [Kinesis](/resources/triggers/kinesis-events), and [DynamoDB streams](/resources/triggers/dynamodb-streams). Keep handlers idempotent so reprocessing is safe. `batchSize` defaults to `10` for SQS and `100` for Kinesis and DynamoDB Streams.
 
 ## API Reference
 

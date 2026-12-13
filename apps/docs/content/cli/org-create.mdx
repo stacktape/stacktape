@@ -7,47 +7,33 @@ seoDescription: 'Create a new Stacktape organization from the CLI. Returns an AP
 
 # org create
 
-The `org create` command creates a new organization in your Stacktape account and returns a new API key scoped to it. Organizations are the account boundary Stacktape uses for projects, connected AWS accounts, and user access. Use `org create` when you need a separate organization and API key for a team or workspace.
+Creates a new organization in your Stacktape Console account and returns an API key scoped to it. Organizations separate projects, connected AWS accounts, and team access. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
 
 ## Usage
-
-Run `org create` to create a new organization and receive an API key scoped to it.
 
 ```bash
 stacktape org create
 ```
 
-In interactive mode, Stacktape prompts you for the organization name. To skip the prompt, pass the organization name as an argument (`org create <organization-name>`).
+In a terminal, Stacktape prompts for the organization name if you omit it. Pass the name as a positional argument (`org create <organization-name>`) or via `--organization-name` to skip the prompt.
 
 ```bash
 stacktape org create my-team
 ```
 
-For programmatic or AI-agent usage, pass `--agent` to disable interactive prompts. In agent mode, the organization name is required — the command exits with an error if it is missing.
+Pass the organization name with `--agent` because the CLI cannot prompt for it. Use `--json` for NDJSON output.
 
 ```bash
 stacktape org create my-team --agent
 ```
 
-<Info>
-
-You must be logged in before running this command. Use [`stacktape login`](/cli/login) to configure your API key.
-
-</Info>
-
 ### What the command returns
 
-On success, `org create` outputs three pieces of information:
-
-- **Organization name** — the name you provided.
-- **Organization ID** — a unique identifier assigned by Stacktape.
-- **Organization API key** — a new API key scoped to the created organization. Use this key with [`stacktape login`](/cli/login) to switch your CLI context to the new organization.
-
-In agent mode, Stacktape does not prompt for the organization name, so the organization name argument is required. Use `--json` if you need machine-readable NDJSON output.
+- **Organization name:** the name you provided.
+- **Organization ID:** the unique identifier assigned by Stacktape.
+- **Organization API key:** a new API key scoped to the created organization. Treat it as sensitive credential material (keep it out of chat transcripts and logs), and use it with [`stacktape login`](/cli/login) to switch to the new organization.
 
 ## Flags reference
-
-All flags accepted by `org create` are listed below. None are required in interactive mode.
 
 <CliCommandsApiReference command="org:create" />
 
@@ -61,8 +47,6 @@ stacktape org create production-team --debug
 
 ## Related commands
 
-Commands commonly used alongside `org create`:
-
-- [`org list`](/cli/org-list) — list all organizations accessible with your current user.
-- [`org delete`](/cli/org-delete) — delete the organization of your API key.
-- [`login`](/cli/login) — configure your API key, including switching to the new organization's key.
+- [`org list`](/cli/org-list): list all organizations accessible with your current user.
+- [`org delete`](/cli/org-delete): delete the organization of your current API key.
+- [`login`](/cli/login): sign in or switch to another organization's API key.

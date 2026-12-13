@@ -2,12 +2,12 @@
 title: 'login'
 order: 178
 seoTitle: 'stacktape login — Authenticate the Stacktape CLI | Docs'
-seoDescription: 'Authenticate the Stacktape CLI with interactive sign-in locally or a dedicated API key in CI/CD. Set up login without exposing credentials in chat, logs, or shell history.'
+seoDescription: 'Sign in to the Stacktape CLI in your browser or configure a dedicated API key for CI with STACKTAPE_API_KEY.'
 ---
 
 # login
 
-The `stacktape login` command authenticates the Stacktape CLI on the current system. For local development, run it interactively: you approve the sign-in in your browser, and the CLI keeps the local auth state. For CI/CD, use a dedicated Stacktape API key stored in your CI provider's secret store.
+Authenticates the Stacktape CLI with the Stacktape Console on this machine. Locally, approve sign-in in your browser. In CI/CD, store a dedicated API key as a masked secret and expose it as `STACKTAPE_API_KEY`.
 
 ## Usage
 
@@ -32,22 +32,16 @@ You can create CI keys from the [Stacktape Console's API keys page](/stacktape-c
 
 ## What happens during login
 
-Stacktape performs these steps when you run `login`:
-
-1. **Authenticates you** — through the browser sign-in, which the CLI exchanges for a CLI session for the organization you choose, or by verifying the API key supplied by a CI secret. The short-lived sign-in from the browser is never stored.
-2. **Stores local auth state** — keeps the CLI session in the operating system's credential store on Windows (Credential Manager) and Linux (Secret Service). Where that store is unavailable, as is common in WSL, SSH sessions and containers, the session is kept in `~/.stacktape/persisted-state.json`, readable only by your user. Set `STACKTAPE_CREDENTIAL_STORE=file` to always use the file, for example on a machine whose credential store asks for a password on every command.
-3. **Verifies access** — calls the Stacktape API to confirm your user, organization, and permissions.
-4. **Displays your identity** — prints your user name and the organization the current auth state belongs to.
+1. **Authenticates you:** exchanges the browser sign-in for a CLI session scoped to your chosen organization, or takes the API key you supply. The short-lived browser sign-in is never stored.
+2. **Stores local auth state:** keeps the CLI session or API key in the OS credential store on Windows (Credential Manager) and Linux (Secret Service). Where that store is unavailable (common in WSL, SSH sessions, and containers), it uses `~/.stacktape/persisted-state.json`, readable only by your user. Set `STACKTAPE_CREDENTIAL_STORE=file` to always use the file, for example when a credential store prompts for a password on every command.
+3. **Verifies access:** calls the Stacktape API to confirm your user, organization, and permissions.
+4. **Displays your identity:** prints your user name and active organization.
 
 On macOS, the CLI always uses `~/.stacktape/persisted-state.json`, not the Keychain. The Keychain ties each item to the signature of the program that created it, and released Stacktape binaries are not yet signed with a stable identity. Every CLI update would then ask you to allow access again, and unattended runs, such as the MCP server or `stacktape dev`, would wait until someone answers. As on other systems, the file is readable only by your user.
 
 If the API key is invalid, Stacktape clears the key it attempted to save and reports an authentication error.
 
-An interactive login creates a CLI session for the organization you choose. It ends 90 days after login, or after 30 days without use, whichever comes first; the CLI then asks you to run `stacktape login` again. [`stacktape logout`](/cli/logout) ends it immediately. Console-made API keys for CI keep the expiration chosen when they were created.
-
-<Info>
-The `login` command itself does not require an existing API key — it is one of the commands that can run without prior authentication.
-</Info>
+Browser sign-in creates a CLI session for the organization you choose. It ends 90 days after login, or after 30 days without use, whichever comes first; the CLI then asks you to run `stacktape login` again. [`stacktape logout`](/cli/logout) removes it locally and requests revocation. Console-made API keys for CI keep the expiration chosen when they were created.
 
 ## Non-interactive login
 
@@ -103,10 +97,10 @@ stacktape login
 
 ## Related commands
 
-- [`logout`](/cli/logout) — removes Stacktape authentication state from the current system.
-- [`whoami`](/cli/info-whoami) — displays the current user, organization, and connected AWS accounts.
-- [`org create`](/cli/org-create) — creates a new organization and returns organization credentials.
-- [`org list`](/cli/org-list) — lists all organizations accessible with your current user.
+- [`logout`](/cli/logout): revoke the CLI session and remove local auth state.
+- [`whoami`](/cli/info-whoami): show the active user, organization, and connected AWS accounts.
+- [`org create`](/cli/org-create): create a new organization.
+- [`org list`](/cli/org-list): list all organizations your user can access.
 
 ## FAQ
 
@@ -128,7 +122,7 @@ For local development, run `stacktape login` again and choose the desired accoun
 
 ### Does login expire?
 
-Yes. A CLI session from an interactive login ends 90 days after login, or after 30 days without use, whichever comes first. Manual API keys used in CI expire according to the key's expiration setting. Use [`logout`](/cli/logout) to end the CLI session and remove local auth state.
+Yes. A CLI session from browser sign-in ends 90 days after login, or after 30 days without use, whichever comes first. Manual API keys used in CI expire according to the key's expiration setting. Use [`logout`](/cli/logout) to end the CLI session and remove local auth state.
 
 ### Do I need to log in to deploy?
 
@@ -140,4 +134,4 @@ No. The `login` command only authenticates the Stacktape CLI with Stacktape. AWS
 
 ### Should team members share one API key?
 
-No. Use a separate key per integration point and prefer individual interactive login on developer machines. Sharing a key makes attribution, rotation, and revocation harder. Treat local auth state as credential material — don't read it into chat, copy it into scripts, or use it to hand-build `STACKTAPE_API_KEY` values — and remove it with [`logout`](/cli/logout) when no longer needed.
+No. Use a separate key per integration point and individual interactive login on developer machines. Sharing a key makes attribution, rotation, and revocation harder. Treat local auth state as credential material: do not read it into chat, copy it into scripts, or hand-build `STACKTAPE_API_KEY` values, and remove it with [`logout`](/cli/logout) when no longer needed.

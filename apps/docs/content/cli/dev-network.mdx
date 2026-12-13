@@ -51,6 +51,7 @@ The command also refuses while someone else depends on the network:
 - While a `stacktape dev` session uses it. The command asks the running dev box for its sessions and lists them. A box that has just started may not answer for about a minute; the command then refuses too. `--force` deletes the network anyway, and those sessions lose their connection.
 - While a `stacktape dev` session creates or updates the network. Run the command again when CloudFormation has finished.
 - While [`stacktape tunnel --websockets`](/cli/tunnel#websockets) tunnels use it: delete them first with `stacktape tunnel delete`. Their tunnel gateway, CloudFront's connection to the dev box, is then deleted before the network, which adds about 8 minutes.
+- While dev stages hold `stacktape dev --public --websockets` URLs on the network: delete those stages first with `stacktape delete --stage <stage>`, or start each once with `stacktape dev --public <names> --websockets false --yes` to replace the WebSocket URLs with new addresses outside the dev network.
 
 A `stacktape dev` that starts while the network is being deleted waits for the deletion to finish and then creates a new network.
 
@@ -73,5 +74,5 @@ Pass `--yes` to skip the confirmation prompt, for example in a script.
 
 ## Related commands
 
-- [`dev`](/cli/dev) — Start dev mode, which creates the dev network on first use.
-- [`delete`](/cli/delete) — Delete a dev stage before deleting the network.
+- [`dev`](/cli/dev): start dev mode, which creates the dev network on first use.
+- [`delete`](/cli/delete): delete a dev stage before deleting the network.

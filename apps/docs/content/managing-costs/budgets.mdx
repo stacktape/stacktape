@@ -2,74 +2,61 @@
 title: 'Budgets'
 order: 103
 seoTitle: 'AWS Budget Alerts with Stacktape | Stacktape Docs'
-seoDescription: 'Set a monthly spending limit for a connected AWS account in the Stacktape Console and get alerted when actual or forecasted spend crosses a percentage of it.'
+seoDescription: 'Set a monthly budget for an AWS account or one deployed stage. Get alerts when actual or forecast spend reaches a percentage of your limit.'
 ---
 
 # Budgets
 
-A budget sets a monthly spending limit for one connected AWS account. When the account's spend, or the month's forecast,
-crosses a percentage of that limit, Stacktape sends an alert to the [alert channels](/observability/alert-channels) you
-choose. AWS bills your account directly; the Stacktape subscription fee is separate.
+A budget alerts you when actual or forecast spending reaches a percentage of your monthly limit. It can cover a whole AWS account or one deployed stage. Resources keep running when you go over budget.
 
-Budgets alert you. They do not stop spend.
+AWS bills your account directly. The Stacktape subscription fee is separate.
 
 ## Before you start
 
-- You need the `org:manage-budgets` permission. By default, only owners and admins have it, and the **Budgets** item in
-  the Console's Alerting group is hidden from other members.
-- The AWS account must be [connected](/stacktape-console/connecting-your-aws-account) with deployment access. Accounts
-  connected as read-only cannot be selected.
-- Create at least one [alert channel](/observability/alert-channels). A budget needs a channel to send to.
+- Creating or deleting a budget requires `org:manage-budgets`. Owners and admins have it by default.
+- For a whole AWS account, [connect the account](/stacktape-console/connecting-your-aws-account) with deployment access.
+- For one stage, choose a deployed stage in an active account you can access. Stage budgets require cost reports in USD.
+- Choose an [alert channel](/observability/alert-channels) or use **Email me** if available. This option adds your email as a shared channel in the organization.
 
 ## Creating a budget
 
-1. Open **Budgets** in the Console and click **New budget**.
-2. Fill in the form:
+1. Open **Costs → Budgets** in the Console and click **New budget**.
+2. Choose **Whole AWS account** or **One stage** and fill in the form.
 
 | Field | What it does |
 |-------|--------------|
-| **Name** | A label for the budget, for example "Production account". |
-| **Monthly limit (USD)** | The spend limit for the calendar month. The minimum is $1. |
-| **Alert at percentages** | Percentages of the limit that trigger an alert, separated by commas. Use up to five whole numbers from 1 to 100, in ascending order. The default is `80, 100`. |
-| **Also alert when the month's forecast goes over a percentage** | Also alerts when AWS forecasts that this month's spend will cross one of the percentages. On by default. |
-| **AWS account** | The connected account whose spend the budget watches. |
-| **Alert channels** | Where the alerts go. Choose one or more. |
+| **Name** | A label for the budget, for example "Production budget". |
+| **AWS account** or **Stage** | Select the account or the exact deployment, including its account and region. |
+| **Monthly budget** | The limit in USD. The minimum is $1. |
+| **Alert at** | The defaults are `80%` and `100%`. Use **Add** for more thresholds. You can enter up to five distinct whole numbers from 1 to 100 in any order. |
+| **Forecast alerts** | Also alert when projected month-end spend reaches a threshold. On by default. |
+| **Alert channels** | Choose where to send the alerts. |
 
 3. Click **Create budget**.
 
-Stacktape creates a monthly AWS cost budget in the selected account. It counts the account's whole spend, not only
-spend from Stacktape stacks. Credits and refunds are not subtracted.
+For **Whole AWS account**, Stacktape creates a monthly AWS budget in that account. It includes spending outside Stacktape projects and doesn't subtract credits or refunds.
 
-You cannot edit a budget after creating it. To change the limit, percentages, account or channels, delete the budget and
-create a new one.
+For **One stage**, Stacktape checks the stage's share of the account's cost report and projects month-end spending at the current pace. It doesn't create an AWS budget.
+
+To change the limit, percentages, scope, or channels, delete the budget and create a new one.
 
 ## When alerts arrive
 
-AWS updates budget data a few times a day, so an alert can arrive hours after spend crosses a percentage. Do not rely
-on budgets for real-time cost control.
+AWS updates budget data a few times a day. Stage budgets depend on the daily cost report. In either case, alerts can arrive hours after spend crosses a threshold.
 
 Each percentage alerts at most once a month for actual spend and, with forecast alerts on, once for the forecast. For
 example, with `80, 100` you can get up to four alerts in a month: spend reached 80%, spend reached 100%, forecast
 reaches 80%, forecast reaches 100%. A new month starts again with no alerts.
 
-AWS needs some usage history before it can forecast. On a newly created account, forecast alerts may not arrive until
-AWS has enough data.
+AWS needs usage history to forecast account spending. Forecast alerts may take longer to start on a new account.
 
 ## Checking budgets
 
-The **Budgets** page lists every budget with its state this month, monthly limit, alert percentages and what it applies
-to. The state is the most serious alert of the month: **Over limit**, **Forecast over**, **Reached 80%**,
-**Forecast 80%**, or **No alerts this month**.
+The **Budgets** page shows each budget's scope, limit, and alert percentages. **State** reflects the most serious alert this month. For example, a budget with the default thresholds can show **Reached 80%**, **Forecast 80%**, **Over limit**, **Forecast over**, or **No alerts this month**. The spend or forecast is the amount at the alert, so it can differ from the latest cost report.
 
-Click a budget to open its page. It shows the alert percentages, whether forecast alerts are on, the alert channels, a
-link to this month's costs per stage for the account, and the alerts the budget sent.
+Budgets over their limit or forecast to go over appear at the top and on **Projects**, unless snoozed. Open a budget to see its thresholds, channels, and alert history. **View costs** opens the corresponding account or stage.
 
-The **Alerts sent** section on the Budgets page lists the alerts all budgets sent. The same alerts also appear in
-[Sent alerts](/observability/alert-history). Deleting a budget removes its AWS budget and stops its alerts; its past
-alerts stay in Sent alerts.
-
-The **Budgets** row on the Console Overview turns red when a budget is over its limit or forecast to go over it this
-month.
+The **Sent alerts** section previews recent budget alerts. For the full history, open [Sent alerts](/observability/alert-history) and filter by **Budgets**. Deleting a budget stops its alerts and removes the corresponding AWS budget if it has one. Past alerts stay in Sent alerts.
 
 ## Budgets in Slack
 
@@ -83,24 +70,21 @@ card is updated as higher percentages are crossed and shows the spending pace an
 
 ## Budgets created before v4
 
-Stacktape v3 could filter a budget by project and stage. Stacktape v4 cannot create these budgets. If an older one
-still exists, its **Applies to** column shows the projects and stages instead of **Whole AWS account**. Delete it and
-create a budget for the AWS account instead.
+An older stage budget without a specific AWS account and region appears as **Legacy stage budget** and is inactive. Create a new **One stage** budget for the deployment you want to monitor.
 
 ## Recommended setup
 
 - Create one budget for each AWS account that runs production stages. Set the limit to your expected monthly bill and
   keep the default 80% and 100% alerts.
 - Keep forecast alerts on. They give you warning before the spend actually crosses the limit.
-- To separate production and development spend, run them in separate AWS accounts and give each account its own
-  budget. A budget cannot filter by project or stage.
+- To track production and staging separately in the same AWS account, create a **One stage** budget for each.
 
 Budgets work with the other cost tools in the Console:
 
 | Tool | Use it to |
 |------|-----------|
 | [Dashboards](/managing-costs/dashboards) | See spending trends over time. |
-| **Budgets** (this page) | Get alerted when an account's spend crosses a limit. |
+| **Budgets** (this page) | Get alerted when account or stage spend reaches a threshold. |
 | [Per-resource breakdown](/managing-costs/per-resource-breakdown) | Find the projects, stages and resources that drive costs. |
 | [Optimization tips](/managing-costs/optimization-tips) | Lower your baseline spend. |
 
@@ -113,9 +97,7 @@ deployments, use [guardrails](/guardrails/overview) to restrict resource sizes, 
 
 ### Can I set a budget for one stage, project or database?
 
-No. A budget watches a whole AWS account. To see spend per project, stage or resource, use the
-[per-resource breakdown](/managing-costs/per-resource-breakdown). To alert on one stage's spend, deploy that stage to its
-own AWS account and create a budget for that account.
+You can watch one deployed stage in one account and region. For a project with several stages, create a budget per stage. Use the [per-resource breakdown](/managing-costs/per-resource-breakdown) to check one database's spend.
 
 ### How much do AWS Budgets cost?
 
@@ -124,8 +106,7 @@ AWS may charge for AWS Budgets depending on your account and usage. Check the
 
 ### Why isn't my forecast alert arriving?
 
-Check that the budget's page says it alerts "when the forecast goes over one of them". If it does, AWS probably does
-not have enough usage history for this account yet. Forecasts become available as usage data accumulates.
+Open the budget and check for **and on a forecast** under **Alerts at**. AWS needs usage history to forecast a whole account. For a stage, check that the account has a cost report for this month.
 
 ### Should I use budgets, guardrails, or both?
 
