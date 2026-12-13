@@ -18916,6 +18916,9 @@ On the first full deploy, look for these in the target account and region.
 2. **One CloudFormation stack (`{projectName}-{stage}`):** your declared resources plus the networking, IAM roles, and log groups they need.
 
 
+> Picture: your repository holds the app code (`src/server.ts`) and `stacktape.ts`, which declares `api` (a web service with `connectTo: [mainDb]`) and `mainDb` (Postgres 16). `stacktape deploy`, run with your AWS credentials, creates the CloudFormation stack `my-app-dev` in your AWS account: users reach `api` over HTTPS through an HTTP API and a VPC link, and `api` connects to `mainDb` inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs. Outside the stack, the account also holds the S3 deployment bucket and the ECR image repository. The optional Stacktape Console (deploy history, costs and alerts) is never in the request path.
+
+
 The CLI builds your code, uploads artifacts to S3 or ECR and submits the template to CloudFormation. On later deploys, eligible [code-only changes](/getting-started/develop-and-redeploy) to Lambda functions and ECS services can skip the CloudFormation update.
 
 ## From config to plain CloudFormation
@@ -19055,6 +19058,9 @@ Stacktape looks at files such as package manifests, Dockerfiles and existing dep
 ### 2. Review
 
 On **Review**, compare the architecture diagram with your app. You can edit the config, switch from YAML to TypeScript and inspect the CloudFormation template.
+
+
+> Screenshot: The setup wizard's Review step for an Express app: a Postgres database, the Express service and a database access server with their monthly prices, choices for database access and sleeping, the architecture diagram, and an estimate of $64 a month plus usage Caption: Review for an Express app with Postgres: prices per resource, choices for this app, the diagram and the monthly total.
 
 
 The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
@@ -20159,146 +20165,42 @@ Yes. The `database-engine-restriction` guardrail lets you define an `allowedEngi
 
 ---
 
-# From scratch to production-grade AWS infra in a day. No DevOps knowledge required.
+# The best way to use AWS for startups and small teams.
 
 Source: `apps/docs/content/index.mdx`
 Route: `/`
 
-Stacktape gives you the speed of a PaaS with the control and cost structure of raw AWS. Define your infrastructure in TypeScript, deploy it with one command, and run it in the AWS account you control. The CLI is open source and needs no Stacktape account. Your infrastructure and application data stay in your AWS account; if you add the Stacktape Console, operational data such as error events, check results and security findings goes to it.
+AWS is the best cloud there is. It just wasn't built for a team your size. Stacktape fixes that.
+
+Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.
 
 
-- [Get started](/getting-started/quickstart/)
-- [Star on GitHub](https://github.com/stacktape/stacktape)
-- [Browse examples](/getting-started/starter-projects/)
-
-
-Stacktape is open source. Browse the source at https://github.com/stacktape/stacktape.
-
-
-## Everything you need, in one framework
-
-
-- **Containers & serverless:** Deploy Lambda functions and containers side by side — Fargate for steady workloads, Lambda for spiky ones, EC2 when you need raw control.
-- **Full power of AWS:** SQL and NoSQL databases, load balancers, API gateways, Redis, MongoDB Atlas, queues, buckets and more — all first-class building blocks.
-- **Risk-free:** Extend, override or eject anytime. Everything compiles to plain CloudFormation you can inspect and take with you.
-- **Infrastructure as code:** TypeScript, YAML or JSON — about 97% shorter than writing the equivalent CloudFormation by hand.
-- **Built-in CI/CD:** Push-to-deploy and isolated preview deployments for every pull request, straight out of the box.
-- **Development mode:** Run services locally while connected to real cloud resources — test changes without redeploying every time.
-- **Smart builds:** Zero-config, optimized parallel builds with advanced caching for every function and container.
-- **Security built in:** Secret management, least-privilege permissions and private networking — configured by default.
-- **Cost optimization:** A detailed cost breakdown across all your stacks and accounts. Billed by AWS, with no markup.
-
-
-## A real Stacktape config
-
-A complete HTTP API backed by DynamoDB, with CORS, a custom domain per stage, auto-generated IAM and environment variables:
-
-
-Example (stacktape.ts):
-
-```typescript
-import {
-  defineConfig,
-  DynamoDbTable,
-  HttpApiGateway,
-  HttpApiIntegration,
-  LambdaFunction,
-  JsBundleLambdaPackaging
-} from 'stacktape';
-
-export default defineConfig(({ stage }) => {
-  const database = new DynamoDbTable({
-    primaryKey: { partitionKey: { name: 'id', type: 'string' } }
-  });
-
-  const api = new HttpApiGateway({
-    cors: { enabled: true },
-    customDomains: [{ domainName: stage === 'production' ? 'acme.com' : stage + '-acme.com' }]
-  });
-
-  const myFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
-    events: [new HttpApiIntegration({ httpApiGatewayName: api, method: 'GET', path: '/' })],
-    connectTo: [database],
-    environment: { TABLE_NAME: database.name }
-  });
-
-  return { resources: { api, myFunction, database } };
-});
-```
-
-
-Run `stacktape deploy` and you get a live API Gateway endpoint with your custom domain, a DynamoDB table, and a Lambda with the table name injected and IAM scoped to exactly what it needs — no console clicking, no IAM JSON.
-
-## Quick start
-
-
-### Install Stacktape
-
-
-    Install globally, or locally to your project.
-
-
-Example (npm (global)):
+Example (npm):
 
 ```bash
-npm install -g stacktape
+npx stacktape init
 ```
 
 
-Example (npm (local)):
+Example (pnpm):
 
 ```bash
-npm install stacktape
+pnpm dlx stacktape init
 ```
 
 
-Example (bun (global)):
+Example (bun):
 
 ```bash
-bun add -g stacktape
+bunx stacktape init
 ```
 
 
-Example (bun (local)):
+Example (uv):
 
 ```bash
-bun add stacktape
+uvx stacktape init
 ```
-
-
-Example (pnpm (global)):
-
-```bash
-pnpm add -g stacktape
-```
-
-
-Example (pnpm (local)):
-
-```bash
-pnpm add stacktape
-```
-
-
-Example (uv (global)):
-
-```bash
-uv tool install stacktape
-```
-
-
-Example (uv (local)):
-
-```bash
-uv add --dev stacktape
-```
-
-
-    Python projects can use the `uv` commands, which need no Node.js, or run any command without installing, for example
-    `uvx stacktape init`. Or install the standalone binary, which needs no Node.js, and start `stacktape init` in the same command. The
-    installer picks the build for your processor, including Apple silicon, ARM64 and Alpine Linux. Leave out `init` to
-    only install. For a new project, pass `init --starter-project`.
 
 
 Example (macOS):
@@ -20322,290 +20224,111 @@ iex "& { $(irm https://installs.stacktape.com/windows.ps1) } init"
 ```
 
 
-### Initialize a project
+No sign-up or AWS keys required.
+
+- [Quickstart](/getting-started/quickstart)
+- [Start from a starter](/getting-started/starter-projects)
+- [Set up with your coding agent](/using-with-ai/overview)
 
 
-    If the standalone installer already started init, skip this step. Otherwise, run init in your existing repository. For a new project, add `--starter-project`. Open a new terminal if the installer added Stacktape to your PATH.
+### Infrastructure designed like a senior DevOps team would
+
+AWS has more than 200 services, and your app needs a handful. You declare your services and databases in one file, and Stacktape wires the VPC, security groups, scoped IAM roles, HTTPS routing and CloudWatch logs into plain CloudFormation that you can override or extend with AWS CDK.
+
+[Overrides and escape hatches](/configuration/overrides-and-escape-hatches)
 
 
-Example (npm):
+### Code-only deploys that skip CloudFormation
 
-```bash
-npx stacktape init
-```
+A code change shouldn't wait for an infrastructure deploy. When only your code changed, Stacktape updates Lambda functions and ECS containers directly through AWS APIs: 14.5 s median across 25 changed Lambda functions (vs. 56.7 s on Serverless and 71.8 s on AWS CDK), and 4.1 s for a Node.js Fargate service with [opt-in code swap](/deployment-and-lifecycle/code-swap).
 
-
-Example (Standalone):
-
-```bash
-stacktape init
-```
+[Fast deployments](/deployment-and-lifecycle/deploying-stacks)
 
 
-### Deploy to AWS
+### Cost dashboards show charts. Stacktape sends your team the exact config edit that safely cuts your AWS bill.
+
+[`stacktape cost`](/cli/cost) reads 14 days of usage from your deployed stages and lists each saving with its config change. It puts a dollar amount only on changes it could check are safe. Staging and preview stages can also [sleep](/managing-costs/sleeping-stages) outside working hours or while nobody uses them.
+
+[Managing costs](/managing-costs/overview)
 
 
-    Pick a stage and a region — Stacktape builds, packages and provisions everything into your account with your
-    local AWS credentials. No Stacktape account is needed; see [Use the CLI without an account](/cli/open-source-cli).
+### Your AWS account, no lock-in
+
+Your uptime shouldn't depend on ours: traffic goes straight to AWS and AWS bills you directly, so your credits apply. Everything runs as plain CloudFormation deployed by an MIT-licensed CLI, and your stacks keep running if you disconnect the Console or stop using Stacktape.
+
+[Use the CLI without an account](/cli/open-source-cli)
 
 
-Example (npm):
+## How it works
 
-```bash
-npx stacktape deploy --stage dev --region us-east-1 --project {your-project-name}
-```
+You keep one typed `stacktape.ts` file beside your application code. `stacktape deploy` packages your code and turns those declarations into a CloudFormation stack in your AWS account.
 
 
-Example (Standalone):
-
-```bash
-stacktape deploy --stage dev --region us-east-1 --project {your-project-name}
-```
+> Picture: your repository holds the app code (`src/server.ts`) and `stacktape.ts`, which declares `api` (a web service with `connectTo: [mainDb]`) and `mainDb` (Postgres 16). `stacktape deploy`, run with your AWS credentials, creates the CloudFormation stack `acme-shop-production` in your AWS account: users reach `api` over HTTPS through an HTTP API and a VPC link, and `api` connects to `mainDb` inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.
 
 
-That's it — your app is now running on AWS. 🎉
-
-## Configuration in TypeScript, YAML or JSON
-
-Stacktape supports three configuration formats. Use TypeScript for full type-safety and autocomplete, or YAML/JSON if you prefer. Each tab below defines the same deployable function.
-
-
-Example (stacktape.ts (recommended)):
-
-```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => ({
-  resources: {
-    myFunction: new LambdaFunction({
-      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' })
-    })
-  }
-}));
-```
-
-
-Example (stacktape.yml):
-
-```yaml
-resources:
-  myFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/index.ts
-```
-
-
-Example (stacktape.json):
-
-```json
-{
-  "resources": {
-    "myFunction": {
-      "type": "function",
-      "properties": {
-        "packaging": {
-          "type": "js-bundle",
-          "properties": {
-            "entryfilePath": "./src/index.ts"
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-
-Stacktape finds `stacktape.ts` and `stacktape.yml` (also `stacktape.yaml` and `stacktape.js`) on its own. It does not look for `stacktape.json`, so pass a JSON file explicitly with `--config`, for example `npx stacktape deploy --config stacktape.json --stage dev --region us-east-1`. With the standalone CLI, omit `npx`.
-
-## A development workflow built for speed
-
-### Local development
-
-Run your services in development mode to iterate faster — your code runs locally, connected to real cloud resources, so you can test changes without redeploying every time.
-
-
-Example (npm):
-
-```bash
-npx stacktape dev --stage local --region us-east-1
-```
-
-
-Example (Standalone):
-
-```bash
-stacktape dev --stage local --region us-east-1
-```
-
-
-### Scripts & migrations
-
-Define reusable scripts in your config — they run with the same connectivity and secrets your app has.
+`stacktape deploy` builds the container image, pushes it to ECR in your AWS account and creates the `acme-shop-production` stack, with the VPC, security groups, scoped IAM roles, HTTP API routing and CloudWatch logs it needs. Requests hit AWS directly. The Stacktape Console never sits in the request path.
 
 
 Example (stacktape.ts):
 
 ```typescript
-import { defineConfig, LocalScript, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
+import {
+  $Secret, defineConfig, JsBundleImagePackaging,
+  RdsEnginePostgres, RelationalDatabase, WebService
+} from 'stacktape';
 
-export default defineConfig(() => {
-  const database = new RelationalDatabase({
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } }),
-    credentials: { masterUserPassword: $Secret('database', 'password') }
-  });
+export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, ({ stage }) => {
+  const isProd = stage === 'production';
 
-  return {
-    resources: { database },
-    scripts: {
-      migrate: new LocalScript({
-        executeCommand: 'npm run migrate',
-        connectTo: [database],
-        environment: { DATABASE_URL: database.connectionString }
-      })
-    }
-  };
-});
-```
-
-
-Example (npm):
-
-```bash
-npx stacktape script run migrate --stage dev --region us-east-1
-```
-
-
-Example (Standalone):
-
-```bash
-stacktape script run migrate --stage dev --region us-east-1
-```
-
-
-## Private networking
-
-Increase security by keeping your database private (VPC-only):
-
-
-Example (stacktape.ts):
-
-```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
-
-export default defineConfig(({ stage }) => {
-  const mainDatabase = new RelationalDatabase({
+  const mainDb = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('mainDb', 'password') },
     engine: new RdsEnginePostgres({
-      primaryInstance: {
-        instanceSize: stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro',
-        multiAz: stage === 'production'
-      },
-      version: '18'
+      version: '16',
+      primaryInstance: { instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro', multiAz: isProd }
     }),
-    credentials: {
-      masterUserName: 'master-user',
-      masterUserPassword: $Secret('my-secret-password')
-    },
-    accessibility: { accessibilityMode: 'vpc', forceDisablePublicIp: true }
+    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' }
   });
 
-  return { resources: { mainDatabase } };
-});
-```
-
-
-Then add a bastion resource, so you can perform management tasks through a secure tunnel:
-
-
-Example (stacktape.ts):
-
-```typescript
-import { Bastion, LocalScriptWithBastionTunneling, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
-
-const mainDatabase = new RelationalDatabase({
-  engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } }),
-  credentials: { masterUserPassword: $Secret('database', 'password') }
-});
-
-const bastion = new Bastion({});
-
-const migrationScript = new LocalScriptWithBastionTunneling({
-  executeCommand: 'prisma migrate',
-  connectTo: [mainDatabase]
-});
-```
-
-
-## Override & extend
-
-Need more control? Override or transform any AWS resource:
-
-
-Example (stacktape.ts):
-
-```typescript
-import { LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-
-const myFunction = new LambdaFunction({
-    // ... standard config
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
-    overrides: {
-      lambda: { Description: 'Overridden description' }
-    },
-    transforms: {
-      lambda: (props: any) => ({ ...props, MemorySize: (props.MemorySize ?? 128) * 2 })
-    }
-});
-```
-
-
-Or drop in raw CloudFormation and AWS CDK constructs alongside your Stacktape resources:
-
-
-Example (stacktape.ts):
-
-```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const myFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' })
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
+    resources: { cpu: isProd ? 1 : 0.25, memory: isProd ? 2048 : 512 },
+    connectTo: [mainDb]
   });
 
-  return {
-    resources: { myFunction },
-    cloudformationResources: {
-      mySnsTopic: {
-        Type: 'AWS::SNS::Topic',
-        Properties: { TopicName: 'my-test-topic', DisplayName: 'My Test Topic' }
-      }
-    }
-  };
+  return { resources: { api, mainDb } };
 });
 ```
 
 
-## Open-source CLI, optional Console
+`connectTo: [mainDb]` opens port 5432 in `mainDb`'s security group for `api` only and injects `STP_MAIN_DB_CONNECTION_STRING` into the container. Because `projectName` and `region` are declared in `defineConfig`, deploying takes one command: `npx stacktape deploy --stage production`.
 
-The CLI is open source (MIT) and works without an account. Add the hosted Console when your team wants deploy history, costs, alerts and Git deployments; it is free up to $200 a month of managed AWS spend. See [Billing and subscription](/stacktape-console/billing-and-subscription).
+## Do I need a Stacktape account?
+
+No. The CLI is open source (MIT) and deploys straight to AWS using your own credentials, from your laptop or CI (such as GitHub Actions with AWS OIDC), with no spend cap or seat limit.
+
+Add the optional **Stacktape Console** when your team wants Git push deploys and sleeping PR previews, shared deploy history, AWS cost dashboards and budgets, error tracking and incidents, nightly vulnerability scans, or organization guardrails. `stacktape connect` brings running stacks into the Console without redeploying or renaming anything, and `stacktape logout` returns to account-free mode without changing AWS.
+
+AWS bills your infrastructure directly, so AWS credits apply. The Console is **free up to $200/month** of managed AWS spend per organization (no credit card, unlimited seats); above that, Flexible charges 29% down to 19% of managed AWS spend, never per seat. Crossing $200 never stops running apps: your first overage starts a 7-day grace period, and rollback and delete always keep working. See [Billing and subscription](/stacktape-console/billing-and-subscription).
+
+**What data leaves your AWS account:** App data, full logs, secrets, build artifacts and dependency inventories stay in your AWS account. When connected, the Console stores error summaries (with sensitive values such as tokens and passwords masked first), metrics and uptime check results, security findings, deploy history and cost data. Enterprise runs a single-tenant Console in your AWS account. See [Use the CLI without an account](/cli/open-source-cli) for the full CLI vs. Console breakdown and telemetry opt-out.
+
+## Where to go next
 
 
-See current pricing at https://stacktape.com/pricing.
+- **[Quickstart](/getting-started/quickstart)** Run `npx stacktape init`, review the proposed AWS setup and monthly estimate, deploy a stage, and delete it cleanly.
+- **[How Stacktape works](/getting-started/how-stacktape-works)** Projects, stages, CloudFormation stacks, and what belongs to the open-source CLI vs. the optional Console.
+- **[AWS credentials](/getting-started/aws-credentials)** Connect an existing AWS profile, IAM Identity Center (SSO), or access keys, and fix credential errors.
+- **[Configure your stack](/getting-started/configure-your-stack)** Read and edit `stacktape.ts`, wire resources with `connectTo`, and branch sizing per stage.
+- **[Develop and redeploy](/getting-started/develop-and-redeploy)** Push code-only updates in seconds, inspect logs, and run containers and databases locally with `stacktape dev`.
+- **[Deploy from Git and CI](/getting-started/ci-cd)** Set up Git push deploys and sleeping PR previews in the Console, or deploy from your own CI using AWS OIDC.
+- **[Going to production](/getting-started/going-to-production)** Pre-launch checklist: private databases, deletion locks, secrets, custom domains, alarms, budgets, and guardrails.
+- **[Starter projects](/getting-started/starter-projects)** Scaffold a working Next.js, Hono, FastAPI, Django, or SvelteKit stack with `init --starter-id`.
 
+Also:
 
-## Loved by teams shipping on AWS
-
-
-## Ready to simplify your AWS deployments?
-
-From scratch to production-grade AWS infra in a day — no DevOps knowledge required.
-
-- [Get started](/getting-started/quickstart/)
-- [Browse examples](/getting-started/starter-projects/)
+- **[Using with AI](/using-with-ai/overview)** Connect Claude Code, Codex, Cursor, or four other agents with `stacktape mcp add` and local dev agent mode.
+- **[Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3)** Breaking config renames, CLI changes, and step-by-step migration from Stacktape v3.7.
 
 ---
 

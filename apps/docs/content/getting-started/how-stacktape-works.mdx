@@ -26,7 +26,7 @@ On the first full deploy, look for these in the target account and region.
 1. **Deployment artifacts outside the stack:** an S3 deployment bucket (Lambda bundles and compiled templates) and an ECR repository (container images), created on the first deploy.
 2. **One CloudFormation stack (`{projectName}-{stage}`):** your declared resources plus the networking, IAM roles, and log groups they need.
 
-{/* PICTURE: Architecture diagram showing a developer's repo (app code + stacktape.ts) deploying through the CLI into their own AWS account. Inside the AWS account: a deployment S3 bucket and ECR image repository alongside a CloudFormation stack ({project}-{stage}) containing VPC networking, IAM roles, CloudWatch log groups, and declared resources (API Gateway, compute, database). User requests go straight to AWS. The optional Stacktape Console sits off to the side, outside the request path. */}
+<StackPicture project="my-app" stage="dev" artifacts console />
 
 The CLI builds your code, uploads artifacts to S3 or ECR and submits the template to CloudFormation. On later deploys, eligible [code-only changes](/getting-started/develop-and-redeploy) to Lambda functions and ECS services can skip the CloudFormation update.
 

@@ -9,6 +9,7 @@ import { Footer } from '@/components/Footer/Footer';
 import { SidebarNavigation } from '@/components/Navigation/SidebarNavigation/Sidebar';
 import { MobileHamburgerNavigation } from '@/components/Navigation/MobileHamburgerNavigation/MobileHamburgerNavigation';
 import { TableOfContents } from '@/components/TableOfContents/TableOfContents';
+import PageHead from '@/components/PageHead.astro';
 import PostHogAnalytics from '@/components/PostHogAnalytics.astro';
 import { getNavigationTrail, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
 import bodyFont from '@stacktape/design-tokens/brand/fonts/geist-latin.woff2?url';
@@ -29,10 +30,12 @@ const { title, seo, allDocPages, tableOfContents, currentPath, version = 'v4' } 
 // Separate persistence names per version: a v4 sidebar must never survive onto a v3 page or back.
 const persistSuffix = version === 'v4' ? '' : `-${version}`;
 const isHome = currentPath === '/';
-// The page's section, named as the sidebar names it, above the title.
+// The page's section, named as the sidebar names it, above the title. The Introduction has no such title: its hero's
+// headline is the page's one level-1 heading.
 const sectionTrail = getNavigationTrail(getNavigationTree(allDocPages, version), currentPath);
 // The table of contents lists h2 and deeper. A page without one (a gallery or an index) lends that column to its content.
-const hasToc = tableOfContents.some((item) => (item.level || 1) > 1);
+// The Introduction is a front page: its hero, claims and picture use the whole width.
+const hasToc = !isHome && tableOfContents.some((item) => (item.level || 1) > 1);
 
 // The navigation islands below carry explicit `transition:persist` names. Without them Astro
 // auto-generates names from element order, which can mismatch across pages (different island
@@ -176,10 +179,7 @@ const siteJsonLd = isHome ? [
       />
       <main id="main-content">
         <slot name="before-title" />
-        <header class="page-head">
-          {sectionTrail.length > 0 && <p class="page-eyebrow">{sectionTrail.join(' / ')}</p>}
-          <h1 class="page-title">{title}</h1>
-        </header>
+        {!isHome && <PageHead trail={sectionTrail} title={title} />}
         <article class="mdx-content"><slot /></article>
         <Footer />
       </main>

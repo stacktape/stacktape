@@ -20,6 +20,9 @@ On the first full deploy, look for these in the target account and region.
 2. **One CloudFormation stack (`{projectName}-{stage}`):** your declared resources plus the networking, IAM roles, and log groups they need.
 
 
+> Picture: your repository holds the app code (`src/server.ts`) and `stacktape.ts`, which declares `api` (a web service with `connectTo: [mainDb]`) and `mainDb` (Postgres 16). `stacktape deploy`, run with your AWS credentials, creates the CloudFormation stack `my-app-dev` in your AWS account: users reach `api` over HTTPS through an HTTP API and a VPC link, and `api` connects to `mainDb` inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs. Outside the stack, the account also holds the S3 deployment bucket and the ECR image repository. The optional Stacktape Console (deploy history, costs and alerts) is never in the request path.
+
+
 The CLI builds your code, uploads artifacts to S3 or ECR and submits the template to CloudFormation. On later deploys, eligible [code-only changes](/getting-started/develop-and-redeploy) to Lambda functions and ECS services can skip the CloudFormation update.
 
 ## From config to plain CloudFormation

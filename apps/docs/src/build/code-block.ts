@@ -15,6 +15,8 @@ export type CodeBlockProps = {
   lang?: string | null;
   intellisense?: boolean;
   configExample?: 'complete' | 'fragment';
+  /** On a page without a table of contents, the block takes that column too, for long lines (`.stp-wide`). */
+  wide?: boolean;
   stacktapeConfig?: boolean;
   typescript?: string;
 };

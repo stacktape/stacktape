@@ -1372,11 +1372,6 @@
     margin-bottom: 1rem;
   }
 
-  /* The surface, variants and press behaviour of every button come from the brand controls (`brand-button`). */
-  .stp-doc-button {
-    padding-inline: var(--brand-space-4);
-  }
-
   .stp-clickable-box {
     border: 1px solid var(--docs-sheet-border);
     background: var(--docs-sheet);
@@ -1406,31 +1401,5 @@
   .stp-api-narrow-scrollbar {
     scrollbar-width: thin;
     scrollbar-color: rgb(255 255 255 / 16%) transparent;
-  }
-
-  /* The landing page's accent words: the brand's teal. */
-  .stp-gradient-text {
-    color: var(--brand-teal);
-  }
-
-  /* Landing <Steps>/<Step> — CSS counter numbering + last-connector hiding (children are opaque
-   * MDX nodes, so numbering can't be done by the parent injecting props). */
-  .stp-steps {
-    counter-reset: stp-step;
-  }
-  .stp-steps h3 {
-    margin-top: 0;
-  }
-  .stp-step {
-    counter-increment: stp-step;
-  }
-  .stp-step:last-of-type .stp-step-connector {
-    display: none;
-  }
-  .stp-step:last-of-type .stp-step-body {
-    padding-bottom: 0;
-  }
-  .stp-step-number::before {
-    content: counter(stp-step);
   }
 }

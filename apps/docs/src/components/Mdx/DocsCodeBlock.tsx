@@ -8,14 +8,16 @@ export type RenderedTab = { label: string; lang: string; code: string; html: str
 export default function DocsCodeBlock({
   tabs,
   configExample,
-  intellisense
+  intellisense,
+  wide
 }: {
   tabs: RenderedTab[];
   configExample?: CodeBlockProps['configExample'];
   intellisense?: boolean;
+  wide?: boolean;
 }) {
   return (
-    <div className="docs-code">
+    <div className={wide ? 'docs-code stp-wide' : 'docs-code'}>
       {tabs.length > 1 && (
         <fieldset className="stp-tab-container" aria-label="Code example">
           {tabs.map(({ label }, index) => (

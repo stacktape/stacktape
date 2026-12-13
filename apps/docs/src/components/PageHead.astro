@@ -1,0 +1,11 @@
+---
+/** A page's title, under the section it belongs to as the sidebar names it. */
+type Props = { trail: string[]; title: string };
+
+const { trail, title } = Astro.props;
+---
+
+<header class="page-head">
+  {trail.length > 0 && <p class="page-eyebrow">{trail.join(' / ')}</p>}
+  <h1 class="page-title">{title}</h1>
+</header>

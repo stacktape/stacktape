@@ -41,7 +41,13 @@ Stacktape looks at files such as package manifests, Dockerfiles and existing dep
 
 On **Review**, compare the architecture diagram with your app. You can edit the config, switch from YAML to TypeScript and inspect the CloudFormation template.
 
-{/* PICTURE: Annotated crop of the init wizard Review step showing the architecture diagram beside the editable config file, resource settings (region, sizing, database access), and the local monthly AWS cost breakdown. */}
+<ConsoleScreenshot
+  src="/static/screenshots/init-wizard-review.webp"
+  alt="The setup wizard's Review step for an Express app: a Postgres database, the Express service and a database access server with their monthly prices, choices for database access and sleeping, the architecture diagram, and an estimate of $64 a month plus usage"
+  caption="Review for an Express app with Postgres: prices per resource, choices for this app, the diagram and the monthly total."
+  width={1600}
+  height={1000}
+/>
 
 The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
 

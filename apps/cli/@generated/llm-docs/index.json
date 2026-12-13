@@ -19587,22 +19587,14 @@
       "definitionNames": [],
       "tags": [],
       "chunks": [
-        "page:/#from-scratch-to-production-grade-aws-infra-in-a-day-no-devops-knowledge-required",
-        "page:/#everything-you-need-in-one-framework",
-        "page:/#a-real-stacktape-config",
-        "page:/#quick-start",
-        "page:/#install-stacktape",
-        "page:/#initialize-a-project",
-        "page:/#deploy-to-aws",
-        "page:/#configuration-in-typescript-yaml-or-json",
-        "page:/#a-development-workflow-built-for-speed",
-        "page:/#local-development",
-        "page:/#scripts-migrations",
-        "page:/#private-networking",
-        "page:/#override-extend",
-        "page:/#open-source-cli-optional-console",
-        "page:/#loved-by-teams-shipping-on-aws",
-        "page:/#ready-to-simplify-your-aws-deployments"
+        "page:/#the-best-way-to-use-aws-for-startups-and-small-teams",
+        "page:/#infrastructure-designed-like-a-senior-devops-team-would",
+        "page:/#code-only-deploys-that-skip-cloudformation",
+        "page:/#cost-dashboards-show-charts-stacktape-sends-your-team-the-exact-config-edit-that-safely-cuts-your-aws-bill",
+        "page:/#your-aws-account-no-lock-in",
+        "page:/#how-it-works",
+        "page:/#do-i-need-a-stacktape-account",
+        "page:/#where-to-go-next"
       ]
     },
     {
