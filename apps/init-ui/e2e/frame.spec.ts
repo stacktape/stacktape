@@ -5,7 +5,7 @@ import { test } from './fixtures';
 
 const toReview = async (page: Page) => {
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
 };
 
@@ -62,7 +62,7 @@ test('the project is analyzed again another way, and the new proposal takes the 
   await page.locator('.w-analyzer-select').click();
   await page.getByRole('option', { name: /without AI/ }).click();
   await page.getByRole('button', { name: 'Analyze again' }).click();
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Analyzed without AI')).toBeVisible();
 });
@@ -161,7 +161,7 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
   await expect(page.locator('.ws-status')).toContainText('Stacktape is scanning without AI');
   await expect(withoutAi).toHaveCount(0);
   wizard.release('scan');
-  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Analyzed without AI')).toBeVisible();
 });
@@ -204,7 +204,9 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toHaveCount(0);
 
-  const marks = await page.locator('main .w-info').all();
+  // The total's is among them, over the bar.
+  await page.locator('.w-bar-opener > button').click();
+  const marks = await page.locator('main .w-info:visible').all();
   expect(marks.length).toBeGreaterThan(3);
   const bubble = page.locator('.stp-ui-tooltip');
   /* oxlint-disable no-await-in-loop -- one help bubble at a time */

@@ -1668,8 +1668,16 @@ export const startWizardSession = async ({
             signal: controller.signal,
             onDraft: (found) => {
               if (analysis !== run) return;
-              draft = { services: found.services, resources: compose(found).config.resources };
+              const drafted = compose(found);
+              const proposal = { services: found.services, resources: drafted.config.resources };
+              draft = proposal;
               publish(buildState());
+              // The price follows, as a composition's does.
+              void estimateOnce(renderYaml(drafted), declaredRegion()).then((answer) => {
+                if (draft !== proposal || answer === undefined) return;
+                draft = { ...proposal, price: answer };
+                publish(buildState());
+              });
             }
           }
         ).then(

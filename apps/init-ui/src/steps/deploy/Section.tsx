@@ -27,6 +27,7 @@ export function Section({
   label,
   state,
   summary,
+  missing,
   isOpen,
   onToggle,
   children
@@ -38,6 +39,8 @@ export function Section({
   state: SectionState;
   /** One line for a closed part: what it is set to. */
   summary?: ReactNode;
+  /** What is missing, beside the title of an open part. */
+  missing?: string | undefined;
   isOpen: boolean;
   /** Absent: the part cannot be closed or opened from here. */
   onToggle?: (() => void) | undefined;
@@ -47,7 +50,10 @@ export function Section({
     <li className={`w-check is-${state}${isOpen ? ' is-open' : ''}`} id={`deploy-${id}`}>
       <div className="w-check-head">
         <StatusIcon status={ICON[state]} />
-        <h2 className="w-check-title">{title}</h2>
+        <h2 className="w-check-title">
+          {title}
+          {isOpen && missing !== undefined && <span className="w-check-missing">{missing}</span>}
+        </h2>
         {onToggle !== undefined && (
           <span className="w-check-aside">
             <button

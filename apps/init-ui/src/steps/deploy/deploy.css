@@ -92,9 +92,18 @@
     padding: 0 var(--w-check-x) var(--w-check-y) calc(var(--w-check-x) + 20px + var(--w-check-gap));
   }
 
-  /* What is left to do is not a warning: its ring is grey. Red is for what stops the deploy. */
+  /* What is left to do is where to look, not a warning: the brand's colour. Red is for what stops the deploy. */
+  .w-check.is-todo {
+    box-shadow: inset 2px 0 0 var(--w-brand);
+  }
+
   .w-deploy .w-status.is-todo {
-    border-color: var(--w-subtle);
+    border-color: var(--w-brand);
+  }
+
+  .w-check-missing {
+    color: var(--w-brand);
+    font-size: 13px;
   }
 
   .w-check-title {

@@ -16,7 +16,7 @@ const { flow } = journey('w5-sleep');
 
 flow('Sleep when unused', { project: 'full-stack-fastapi', account: 'signed-out', agents: [] }, async (context) => {
   const { page, start, shoot } = context;
-  const row = page.locator('.rv-setting').filter({ hasText: 'Sleep when unused' });
+  const row = page.locator('.rv-choice').filter({ hasText: 'Sleep when unused' });
   const totals = page.locator('.w-summary-totals');
   await start();
   await toReview(page);
@@ -41,16 +41,18 @@ flow('Sleep when unused', { project: 'full-stack-fastapi', account: 'signed-out'
     note: 'They chose On for “Sleep when unused”.',
     viewportOnly: true,
     reach: async () => {
-      await row.getByRole('tab', { name: /^On/ }).click();
-      await page.locator('.rv-total-asleep').waitFor();
+      await row.locator('label', { hasText: /^On/ }).click();
       await row.scrollIntoViewIfNeeded();
     }
   });
   await shoot({
     title: 'The price of a stage that sleeps',
-    note: 'They scrolled back to the cost.',
+    note: 'They pressed the total in the bar.',
     viewportOnly: true,
-    reach: () => page.locator('.rv-total').evaluate((element) => element.scrollIntoView({ block: 'center' }))
+    reach: async () => {
+      await page.locator('.w-bar-opener > button').click();
+      await page.locator('.rv-total-asleep').waitFor();
+    }
   });
   await shoot({
     title: 'Deploy of a stage that sleeps',

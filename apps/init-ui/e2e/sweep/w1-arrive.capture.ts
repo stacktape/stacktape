@@ -15,7 +15,7 @@ import {
 const { flow } = journey('w1-arrive');
 
 /** What the replay of the findings is on, where the size shows it. */
-const findingOf = (page: Page) => page.locator('.ws-finding, .ws-phone-finding').filter({ visible: true });
+const findingOf = (page: Page) => page.locator('.ws-finding').filter({ visible: true });
 
 const NEW = 'A new developer, no Stacktape account';
 
@@ -217,8 +217,8 @@ flow(
     });
     const workspace = page.locator('.ws');
     await shoot({
-      title: 'Findings, the first one being written',
-      note: 'The analysis is done. The page replays what it found: the first resource (the database) is being typed into stacktape.yml, next to the file that called for it.',
+      title: 'Findings, the first one',
+      note: 'The analysis is done. The page replays what it found: the first resource (the database) joins the list and the diagram, next to the line of code that called for it.',
       moving: true,
       reach: async () => {
         await findingOf(page).first().waitFor({ timeout: 20_000 });
@@ -226,16 +226,8 @@ flow(
       }
     });
     await shoot({
-      title: 'Findings, the first one written and priced',
-      note: 'The first finding is fully written; its monthly price has just appeared.',
-      moving: true,
-      reach: async () => {
-        await page.locator('.ws[data-reveal-written="1"]').waitFor({ timeout: 10_000 });
-      }
-    });
-    await shoot({
       title: 'Findings, the second one',
-      note: 'The second finding (the Next.js site) is being written. Nothing was pressed; it plays by itself.',
+      note: 'The second finding (the Next.js site). Nothing was pressed; it plays by itself.',
       moving: true,
       reach: async () => {
         await findingOf(page).filter({ hasText: 'Next.js site' }).waitFor({ timeout: 10_000 });
@@ -244,7 +236,7 @@ flow(
     });
     await shoot({
       title: 'Findings turning into Review',
-      note: 'The last finding is written; the file tree is giving way to the diagram (a quarter of a second into the change).',
+      note: 'The last finding is told; the file tree is giving way to the rest of Review (a quarter of a second into the change).',
       moving: true,
       reach: async () => {
         await workspace.and(page.locator('[data-phase="review"]')).waitFor({ timeout: 20_000 });
@@ -314,7 +306,7 @@ flow(
     wizard.release('scan');
     await shoot({
       title: 'Findings, the last one, added by Stacktape itself',
-      note: 'The last finding of the Go project: its private database needs an access server, so Stacktape adds one that no line of code asked for. The strip under the tree lists everything found, with what Stacktape does not create (RabbitMQ, NATS).',
+      note: 'The last finding of the Go project: its private database needs an access server, so Stacktape adds one that no line of code asked for.',
       moving: true,
       reach: async () => {
         await findingOf(page)
@@ -357,10 +349,10 @@ flow(
     wizard.release('scan');
     await shoot({
       title: 'Findings, three resources in',
-      note: 'A project with four resources: the third one is being written.',
+      note: 'A project with four resources: the third one has just been found.',
       moving: true,
       reach: async () => {
-        await page.locator('.ws[data-reveal-written="2"]').waitFor({ timeout: 15_000 });
+        await page.locator('.rv-items .rv-item').nth(2).waitFor({ timeout: 15_000 });
         await pause(page, 450);
       }
     });
@@ -648,7 +640,7 @@ flow(
       on: second,
       reach: async () => {
         await second.goto(wizard.url);
-        await second.locator('.rv-row, .w-hero').first().waitFor();
+        await second.locator('.ws[data-phase="review"], .w-hero').first().waitFor();
       }
     });
     await shoot({
@@ -662,7 +654,7 @@ flow(
         const other = await start({ open: false });
         await second.goto(other.url);
         await analyzeButton(second).click();
-        await second.locator('.rv-row').first().waitFor({ timeout: 15_000 });
+        await second.locator('.ws[data-phase="review"]').waitFor({ timeout: 15_000 });
       }
     });
   }

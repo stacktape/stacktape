@@ -8,11 +8,8 @@ import {
   quoteLabel,
   quotedOn,
   revealPlan,
-  resourcePrice,
-  runningPrice,
   stepDuration,
-  storyOf,
-  yamlSegments
+  storyOf
 } from './resource-story';
 
 const YAML = `projectName: shop
@@ -96,20 +93,6 @@ const state = (overrides: Partial<WizardState> = {}): WizardState => ({
   ...overrides
 });
 
-describe('cutting the file into what the reveal types', () => {
-  it('keeps every character, in order', () => {
-    const { header, blocks, trailer } = yamlSegments(YAML);
-    expect(header + blocks.map((block) => block.text).join('') + trailer).toBe(YAML);
-    expect(blocks.map((block) => block.name)).toEqual(['mainDatabase', 'databaseBastion', 'app']);
-    expect(header.endsWith('resources:\n')).toBe(true);
-    expect(trailer.startsWith('scripts:')).toBe(true);
-  });
-
-  it('has no blocks for a file without resources', () => {
-    expect(yamlSegments('projectName: x\n')).toEqual({ header: 'projectName: x\n', blocks: [], trailer: '' });
-  });
-});
-
 describe('the line that shows why', () => {
   it('prefers the line naming the framework over build details', () => {
     expect(bestEvidence(state(), 'app')).toEqual({ file: 'package.json', line: 27, quote: '"next"' });
@@ -131,26 +114,32 @@ describe('the line that shows why', () => {
 });
 
 describe('the reveal', () => {
-  it('tells each resource with its price, and the app with the secrets only the user can supply', () => {
+  it('tells each resource with why it is there and its price', () => {
     const plan = revealPlan(state())!;
-    expect(plan.steps.map((step) => step.story.name)).toEqual(['mainDatabase', 'databaseBastion', 'app']);
-    expect(plan.steps[2]!.story).toMatchObject({
+    expect(plan.steps.map((story) => story.name).toSorted()).toEqual(['app', 'databaseBastion', 'mainDatabase']);
+    expect(plan.steps.find((story) => story.name === 'app')).toMatchObject({
       plainName: 'Next.js site',
       reason: 'Detected Next.js app',
-      priceLabel: 'Pay per use',
-      monthly: 0
+      priceLabel: 'Pay per use'
     });
-    expect(plan.steps[0]!.story).toMatchObject({ plainName: 'Postgres database', priceLabel: '$15/mo', monthly: 15 });
-    expect(plan.steps.flatMap((step) => step.chips.map((chip) => chip.label))).toEqual([
-      'Postgres database',
-      'Database access server',
-      'Next.js site',
-      '2 secrets',
-      'RabbitMQ, not created'
+    expect(plan.steps.find((story) => story.name === 'mainDatabase')).toMatchObject({
+      plainName: 'Postgres database',
+      priceLabel: '$15/mo'
+    });
+  });
+
+  it('goes down the bill: the dearest resource first', () => {
+    const base = state();
+    const resourceFlat = { mainDatabase: 15, databaseBastion: 3.8, app: 20 };
+    const priced = { ...base.composition!, price: { ...base.composition!.price!, resourceFlat } };
+    expect(revealPlan({ ...base, composition: priced })!.steps.map((story) => story.name)).toEqual([
+      'app',
+      'mainDatabase',
+      'databaseBastion'
     ]);
   });
 
-  it('is absent until there is a file with resources', () => {
+  it('is absent until there are resources', () => {
     const { composition: _composition, ...analysing } = state();
     expect(revealPlan({ ...analysing, phase: 'analysing' })).toBeUndefined();
   });
@@ -263,56 +252,6 @@ describe('checking a citation against its file', () => {
     expect(
       storyOf(withBastion, 'databaseBastion', withBastion.composition!.resources.databaseBastion!).designChoice
     ).toBe('to reach your private database');
-  });
-});
-
-describe('the price while the file is written', () => {
-  it.each([
-    [[], 'estimating…'],
-    [[{ priceLabel: 'Pay per use', monthly: 0 }], '$0/mo + usage'],
-    [[{ priceLabel: 'Pay per use', monthly: 0 }, {}], 'estimating…'],
-    [
-      [
-        { priceLabel: 'Pay per use', monthly: 0 },
-        { priceLabel: '$15/mo', monthly: 15.33 }
-      ],
-      '$15/mo + usage'
-    ],
-    [
-      [
-        { priceLabel: '$18/mo', monthly: 18.07 },
-        { priceLabel: '$15/mo', monthly: 15.33 }
-      ],
-      '$33/mo'
-    ]
-  ])('says %j as %p', (written, text) => {
-    expect(runningPrice(written).text).toBe(text);
-  });
-
-  it("ends on the estimate's own total, as Review's bar says it, not on a sum of rounded parts", () => {
-    const parts = [
-      { priceLabel: '$31/mo', monthly: 30.66 },
-      { priceLabel: '$18/mo', monthly: 18.07 },
-      { priceLabel: '$3.80/mo', monthly: 3.8 }
-    ];
-    expect(runningPrice(parts, { total: 54, totalText: '$54', usage: true })).toEqual({
-      text: '$54/mo + usage',
-      amount: 54
-    });
-    expect(runningPrice(parts, { total: 54, totalText: 'From $54', usage: false }).text).toBe('From $54/mo');
-    // No estimate leaves the running sum.
-    expect(runningPrice(parts).text).toBe('$53/mo');
-  });
-
-  it.each([
-    [{ type: 'relational-database', priceLabel: '$31/mo' }, '$31/mo for this database'],
-    [{ type: 'nextjs-web', priceLabel: '$4/mo' }, '$4/mo for this site'],
-    [{ type: 'bastion', priceLabel: '$3.80/mo' }, '$3.80/mo for this server'],
-    [{ type: 'efs-filesystem', priceLabel: 'Pay per use' }, 'Pay per use'],
-    [{ type: 'event-bus', priceLabel: '$1/mo' }, '$1/mo for this resource'],
-    [{ type: 'web-service' }, undefined]
-  ])('says the price of %j as %p, apart from the total', (story, text) => {
-    expect(resourcePrice(story)).toBe(text);
   });
 });
 

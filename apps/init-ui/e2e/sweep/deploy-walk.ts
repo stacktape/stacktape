@@ -7,7 +7,7 @@ import type { FlowContext } from './shoot';
 export const toReview = async (page: Page) => {
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await page
-    .getByRole('button', { name: /^Skip/ })
+    .getByRole('button', { name: /^Go to Review/ })
     .click({ timeout: 15_000 })
     .catch(() => {});
   await page.getByRole('heading', { name: / on AWS$/ }).waitFor({ timeout: 15_000 });

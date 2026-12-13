@@ -25,15 +25,9 @@ export type EditorLabel = { line: number; text: string };
 /** A heading drawn between lines, above `line`: the template's resources, grouped by what they were created for. */
 export type EditorSection = { line: number; content: ReactNode };
 
-/** What the host can drive while the editor is up: the editor itself, for the reveal's typing, and its gutter marks. */
+/** What the host can drive while the editor is up. */
 export type ConfigEditorHandle = {
   editor: MonacoEditorTypes.IStandaloneCodeEditor;
-  /** The block being written: a brand mark in its gutter. */
-  markWriting: (fromLine: number, toLine: number) => void;
-  /** The block is written: its mark dims and stays with its lines while more are added around them. */
-  markWritten: () => void;
-  /** The file is written: every mark fades out. */
-  clearMarks: () => void;
   /**
    * Shows the docs, the same card a hover shows, for the key under the cursor, or on `fallbackLine` while the cursor
    * has not been placed. Without a pointer to hover with, this is how docs are read.
@@ -84,16 +78,6 @@ const bringToTop = (editor: MonacoEditorTypes.IStandaloneCodeEditor, line: numbe
   return () => clearTimeout(timer);
 };
 
-/** A gutter mark that follows its lines as text is inserted around them, and never grows into text typed at its edge. */
-const mark = (from: number, to: number, className: string) => ({
-  range: new monaco.Range(from, 1, to, 1),
-  options: {
-    isWholeLine: true,
-    linesDecorationsClassName: className,
-    stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges
-  }
-});
-
 /** The marks on a model, as the panel says them: errors and warnings, not hints. */
 const problemsOf = (model: MonacoEditorTypes.ITextModel): EditorProblem[] =>
   monaco.editor
@@ -132,7 +116,6 @@ export default function ConfigFileEditor({
   resourceNames,
   showLineNumbers = true,
   lineNumberMap,
-  scrollBeyondLastLine = false,
   docsOnTap = false,
   folding = true,
   stickyScroll = false
@@ -170,8 +153,6 @@ export default function ConfigFileEditor({
   showLineNumbers?: boolean;
   /** The numbers to show for the lines of an excerpt: line `n` shows `lineNumberMap[n - 1]`, its number in the whole. */
   lineNumberMap?: readonly number[];
-  /** Lets the last lines scroll up past the bottom, for a host that positions lines itself. */
-  scrollBeyondLastLine?: boolean;
   /** A touch screen has no hover: a tap on a key opens its docs instead. */
   docsOnTap?: boolean;
   folding?: boolean;
@@ -485,44 +466,8 @@ export default function ConfigFileEditor({
             clearTimeout(tapDocs);
             tapDocs = setTimeout(() => openDocs(instance, selection.startLineNumber, selection.startColumn), 120);
           });
-          // Marks follow their lines as blocks are inserted above them, and never grow into a block typed at their edge.
-          const writing = instance.createDecorationsCollection();
-          const written = instance.createDecorationsCollection();
-          // The key being written carries the accent its line of code carries in the code window.
-          const key = instance.createDecorationsCollection();
-          let current: { from: number; to: number } | undefined;
-          let fade: ReturnType<typeof setTimeout> | undefined;
           onReadyRef.current?.({
             editor: instance,
-            markWriting: (from, to) => {
-              current = { from, to };
-              writing.set([mark(from, to, 'ws-editor-writing')]);
-              key.set([
-                {
-                  range: new monaco.Range(from, 1, from, 1),
-                  options: { isWholeLine: true, className: 'ws-editor-key' }
-                }
-              ]);
-            },
-            markWritten: () => {
-              const range = writing.getRanges()[0];
-              if (range !== undefined && current !== undefined) {
-                written.append([mark(range.startLineNumber, range.endLineNumber, 'ws-editor-written')]);
-              }
-              writing.clear();
-              key.clear();
-              current = undefined;
-            },
-            clearMarks: () => {
-              const container = instance.getContainerDomNode();
-              container.classList.add('ws-editor-marks-fading');
-              key.clear();
-              fade = setTimeout(() => {
-                writing.clear();
-                written.clear();
-                container.classList.remove('ws-editor-marks-fading');
-              }, 700);
-            },
             showDocs: (fallbackLine) => {
               const placed = userSelection.current;
               if (placed !== null) openDocs(instance, placed.positionLineNumber, placed.positionColumn);
@@ -539,7 +484,6 @@ export default function ConfigFileEditor({
             }
           });
           return () => {
-            clearTimeout(fade);
             clearTimeout(tapDocs);
             selections.dispose();
             for (const listener of typing) listener.dispose();
@@ -551,7 +495,7 @@ export default function ConfigFileEditor({
           fontSize: 13,
           lineHeight: 20,
           minimap: { enabled: false },
-          scrollBeyondLastLine,
+          scrollBeyondLastLine: false,
           // Long values wrap under their key rather than running off the edge: after a space, or inside a long name
           // after a hyphen or slash, never inside a word or after the dot of `$Secret('app-db.password')`.
           wordWrap: 'on',

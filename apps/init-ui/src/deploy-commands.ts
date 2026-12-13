@@ -59,9 +59,9 @@ const command = (action: readonly string[], target: StackCommandTarget): string 
     .join(' ');
 
 /** The command that creates one secret. The value is prompted for, so it never lands in shell history. */
-export const secretCommand = (name: string, region: string, awsAccount?: string): string =>
+export const secretCommand = (name: string, region: string, awsAccount?: string, profile?: string): string =>
   cli(
-    `secret set ${name} --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(awsAccount)}`}`
+    `secret set ${name} --region ${region}${profile === undefined ? '' : ` --profile ${quoteArgument(profile)}`}${awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(awsAccount)}`}`
   );
 
 /**

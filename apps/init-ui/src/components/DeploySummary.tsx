@@ -9,7 +9,7 @@ import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
 import { fileSleepOf, sleepOffReason } from '../stage-sleep';
-import { estimateOf, resourcePrice } from '../steps/review-costs';
+import { billOrder, estimateOf, resourcePrice, secretsDetail } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
 import { storiesOf } from '../workspace/resource-story';
 import { InfoTip } from './InfoTip';
@@ -52,7 +52,12 @@ export function DeploySummary({
 }) {
   const identity = state.awsIdentity?.available === true ? state.awsIdentity : undefined;
   const price = state.composition?.price;
-  const parts = resourceOrder(resources);
+  // In the order of Review's bill: dearest first.
+  const parts = billOrder(
+    resourceOrder(resources).map(([name]) => name),
+    (name) => price?.resourceFlat?.[name],
+    []
+  ).order.map((name) => [name, resources[name]!] as const);
   const estimate = estimateOf(
     state,
     parts.map(([name]) => name)
@@ -129,8 +134,10 @@ export function DeploySummary({
           <li>
             <BiKey aria-hidden className="w-summary-key" size={18} />
             <span className="w-summary-part">
-              <span className="w-summary-part-name">Secrets</span>
-              <span className="w-summary-part-kind">AWS Secrets Manager</span>
+              <span className="w-summary-part-name">
+                {estimate.secrets.count} {estimate.secrets.count === 1 ? 'secret' : 'secrets'}
+              </span>
+              <span className="w-summary-part-kind">{secretsDetail(estimate.secrets)}</span>
             </span>
             <span className="w-summary-part-price">{estimate.secrets.text}</span>
           </li>
