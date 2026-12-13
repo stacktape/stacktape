@@ -19,7 +19,7 @@ running its procedure with several models. The agent that runs this skill orches
 | Research          | Two independent runs: Claude Fable and GPT Sol (`codex`, newest `gpt-*-sol`, effort `high`) |
 | Merge and visuals | The orchestrator                                                                            |
 | Copy              | Gemini Neon                                                                                 |
-| Verify            | Claude Fable and GPT Sol, each checking the whole text                                      |
+| Verify            | Claude Fable and a GPT model (Sol or Astra), each checking the whole text                   |
 
 Use the newest version of each model family the host offers. When a named model is unavailable, stop and tell the owner
 which one; do not substitute another model on your own.
@@ -42,10 +42,12 @@ which one; do not substitute another model on your own.
 6. **Visuals.** Make one visual per A item with the checked-in tools the guide names. Look at every image yourself
    before using it.
 7. **Write.** Give the writer the brief, the visuals with their captions, the guide, the blog's authoring reference and
-   one earlier post as an example. It writes `apps/website/src/content/blog/<slug>/index.mdx` and
+   one earlier post as an example. Describe the reader and the moment as the guide's first section does, and tell the
+   writer the length limits. It writes `apps/website/src/content/blog/<slug>/index.mdx` and
    `apps/website/src/content/releases/<version>.md`, and may add no fact that the brief does not contain.
 8. **Verify.** Give each verifier the brief and both texts. Ask for a list of: claims without support in the brief,
-   wrong numbers, dead links, code that does not validate, missing limits, voice-rule violations. Fix what they find, in
-   the copy or, when the brief was wrong, in the brief first. Build the website.
+   wrong numbers, dead links, code that does not validate, text a developer with little AWS knowledge would not
+   understand, and voice-rule violations. Fix what they find, in the copy or, when the brief was wrong, in the brief
+   first. Build the website.
 9. **Hand over.** Open one pull request with the post, the GitHub body and the visuals. Show the owner the rendered
    post. Publishing (merge, website deploy, `gh release edit`) needs the owner's approval each time.

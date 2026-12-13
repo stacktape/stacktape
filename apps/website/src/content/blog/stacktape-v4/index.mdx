@@ -1,22 +1,228 @@
 ---
-title: 'Stacktape v4: what changed'
-description: The announcement of Stacktape v4.
-date: 2026-12-09
+title: Stacktape v4
+description:
+  Deploy your app to your own AWS account without a Stacktape account. Version 4 adds a local setup wizard, automatic
+  fast deploys, local dev with public URLs, cost estimates, sleeping stages, and a redesigned Console for incidents and
+  security.
+date: 2026-12-13
 author: matus
 kind: launch
-draft: true
+draft: false
 ---
 
-This post is being written. Until it is published, the documentation describes v4 as it ships today.
+import deployWithoutAccount from './deploy-without-account.mp4';
+import deployWithoutAccountWebm from './deploy-without-account.webm';
+import deployWithoutAccountPoster from './deploy-without-account.jpg';
+import initReview from './init-review.png';
+import fastDeploy from './fast-deploy.mp4';
+import fastDeployWebm from './fast-deploy.webm';
+import fastDeployPoster from './fast-deploy.jpg';
+import releaseCommandFailed from './release-command-failed.mp4';
+import releaseCommandFailedWebm from './release-command-failed.webm';
+import releaseCommandFailedPoster from './release-command-failed.jpg';
+import devPublic from './dev-public.mp4';
+import devPublicWebm from './dev-public.webm';
+import devPublicPoster from './dev-public.jpg';
+import stageOverview from './stage-overview.png';
+import incidentSignals from './incident-signals.png';
+import securityOverview from './security.png';
 
-## Where to read about v4 now
+Stacktape deploys your web apps, APIs, workers, and databases to your own AWS account from your repository. The CLI is
+free and open source under the MIT license, and the Stacktape Console is an optional hosted dashboard for your team.
 
-- [Configuration in TypeScript](https://docs.stacktape.com/getting-started/configure-your-stack): one typed file for the
-  whole stack.
-- [stacktape init](https://docs.stacktape.com/cli/init): the wizard that reads your project on your machine and writes
-  the configuration for it.
-- [Build runners](https://docs.stacktape.com/ci-cd-and-gitops/build-runners): a dedicated EC2 runner in your AWS account
-  for GitOps deployments.
-- [Observability](https://docs.stacktape.com/observability/overview),
-  [guardrails](https://docs.stacktape.com/guardrails/overview) and
-  [costs](https://docs.stacktape.com/managing-costs/overview) in the Console.
+Version 4 lets you deploy without creating a Stacktape account, generates an AWS setup with monthly prices from your
+existing repo, skips CloudFormation on code-only deploys, and gives small teams one place for costs, incidents, and
+security.
+
+## Deploy to AWS with no Stacktape account
+
+<Badge of="cli" />
+
+You no longer need a Stacktape account to deploy. Install the CLI, point it at your AWS account, and deploy. Your app
+runs in your own AWS account, and deploys don't depend on any Stacktape server.
+
+When your team wants a shared view of deploys, costs, incidents, and security, run `stacktape connect` to link your
+running stacks. Nothing is redeployed or renamed. AWS bills your infrastructure directly, and the Console is free up to
+$200 a month of managed AWS spend. See [pricing](https://stacktape.com/pricing) and
+[using the CLI without an account](https://docs.stacktape.com/getting-started/open-source-cli).
+
+<Video
+  src={deployWithoutAccount}
+  webm={deployWithoutAccountWebm}
+  poster={deployWithoutAccountPoster}
+  caption="Deploying with local AWS credentials and no Stacktape login: the monthly cost estimate, deployment progress, live URL, and a line suggesting stacktape connect."
+/>
+
+## Generate your AWS setup from your repo
+
+<Badge of="cli" />
+
+Moving an existing app to AWS usually means picking services by hand and learning what they cost on next month's bill.
+Run `npx stacktape init` in your repo to open a local setup wizard. Nothing is read until you start analysis, and
+nothing deploys until you confirm your AWS account and region.
+
+The wizard reads Docker Compose, Dockerfiles, Render, Fly.io, Heroku, and common infrastructure configs. If anything is
+unclear, it can ask your local Claude Code or Codex agent with read-only access, or stick to your files alone. Review
+shows each proposed resource, the line of code behind it, and a monthly AWS list-price estimate, and the wizard writes
+YAML or TypeScript for a separate AWS stack. See [stacktape init](https://docs.stacktape.com/cli/init).
+
+<Figure
+  src={initReview}
+  caption="The Review step of stacktape init on a Docker Compose project: the monthly AWS list-price estimate, each proposed resource with its reason, the source lines behind it, and its monthly price."
+/>
+
+## Faster code deploys and safer rollouts
+
+<Badge of="cli" />
+
+A code change shouldn't wait for an infrastructure deploy. When you only edit code in functions or Stacktape-built
+containers, `stacktape deploy` updates them directly instead of running CloudFormation, while still creating a version
+you can roll back to. When infrastructure changes, Stacktape runs CloudFormation and prints why. Opt-in code swap also
+updates supported Node.js and Python web services inside running containers.
+
+Add a release command on a container service, like a database migration, to run once before traffic switches. If it
+fails, the deploy stops and the old version keeps serving. Full deploys also ask before replacing a database or bucket,
+and failed deploys keep what they created so you can resume. See
+[fast deployments](https://docs.stacktape.com/cli/deploy#fast-deployments) and
+[release commands](https://docs.stacktape.com/deployment-and-lifecycle/release-commands).
+
+<Video
+  src={fastDeploy}
+  webm={fastDeployWebm}
+  poster={fastDeployPoster}
+  caption="Two deploys of the same stage: first a configuration change through CloudFormation with the changed resource printed, then a code-only change updated directly."
+/>
+
+<Video
+  src={releaseCommandFailed}
+  webm={releaseCommandFailedWebm}
+  poster={releaseCommandFailedPoster}
+  caption="A failing database migration during a deploy: the migration log lines, exit code 1, and confirmation that no function or service was changed."
+/>
+
+## Local dev with real AWS and public URLs
+
+<Badge of="cli" />
+
+Mocking AWS breaks as soon as your app hits real queues, buckets, or permissions, while deploying every edit slows you
+down. `stacktape dev` runs your containers and databases locally in Docker and starts your frontend's dev server, while
+your functions, queues, and buckets run in a dev stack in AWS. All logs show in one terminal.
+
+You don't need a third-party tunnel for webhooks either. Run `stacktape dev --public all`, or
+`stacktape tunnel --port 5173` for any local port, to get a stable public HTTPS address in your own AWS account with no
+Stacktape server. The address stays the same until you delete the stage or tunnel, and you can protect it with a
+password. See [dev mode](https://docs.stacktape.com/local-development/dev-mode-overview) and
+[stacktape tunnel](https://docs.stacktape.com/cli/tunnel).
+
+<Video
+  src={devPublic}
+  webm={devPublicWebm}
+  poster={devPublicPoster}
+  caption="Running stacktape dev with public URLs: a local container and local PostgreSQL database alongside a function in AWS, the public HTTPS address, and incoming requests in the Logs view."
+/>
+
+## Know your AWS bill and let staging sleep
+
+<Badge of="cli" />
+
+Most teams learn what a change costs when the AWS bill arrives, while staging runs all night for nobody. Every deploy
+and diff prints a monthly AWS list-price estimate and the change from your deployed version, calculated locally without
+traffic or discounts. For running stages, `stacktape cost` scans your usage read-only and suggests safe config edits
+with dollar savings.
+
+Non-production stages can also sleep outside working hours or when idle, pausing most containers and databases and
+waking them before work starts or on a visit. Production stages never sleep, and a stage takes a few minutes to wake up.
+
+```yaml title="stacktape.yml"
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+```
+
+See [cost estimates](https://docs.stacktape.com/managing-costs/cost-estimates),
+[stacktape cost](https://docs.stacktape.com/cli/cost), and
+[sleeping stages](https://docs.stacktape.com/managing-costs/sleeping-stages).
+
+The redesigned Console brings your stages, architecture diagrams, costs, and previews into one place.
+
+<Figure
+  src={stageOverview}
+  framed
+  caption="The redesigned stage overview in the Console, shown with demo data: stage health, the deployed version with Roll back to previous, request and latency metrics, and this month's cost per resource."
+/>
+
+## Incidents, error tracking, and uptime in one Console
+
+<Badge of="console" />
+
+A bad deploy rarely triggers one alert. It sets off an alarm, an error spike, and a failing health check in separate
+tools. The Console groups alarms, production errors, uptime checks, synthetic tests, and unhealthy stacks into one
+incident next to the live release.
+
+Error tracking works without an SDK for supported functions and bundled containers. It reads logs inside your AWS
+account, maps JavaScript stack traces, and sends masked error excerpts to the Console while full logs stay in AWS. You
+can check uptime from several regions, acknowledge incidents or roll back a deploy from Slack, and use your own AI key
+for a short written briefing on each incident. See [incidents](https://docs.stacktape.com/observability/incidents) and
+[error tracking](https://docs.stacktape.com/observability/error-tracking).
+
+<Figure
+  src={incidentSignals}
+  caption="One incident page in the Console, shown with demo data: five grouped signals on one timeline next to the failed deploy marker and mapped stack trace."
+/>
+
+## Security scanning, guardrails, and access control
+
+<Badge of="console" />
+
+Small teams don't have a security engineer, so a public database or vulnerable package can go unnoticed for months.
+Every Console-connected deploy checks your setup for risks like public databases or plain-text secrets, and scans your
+dependencies after deploy and every night without redeploying. Secret values stay in your AWS account.
+
+Scanning only reports findings and never blocks a deploy. To block a problem for good, turn on a guardrail, and every
+deploy in your organization that repeats it is stopped. You can also scope Developers and Viewers to chosen projects and
+AWS accounts, issue expiring CI API keys, sign in with passkeys, add SSO on paid plans, and inspect the Audit log. See
+[security scanning](https://docs.stacktape.com/stacktape-console/security-scanning) and
+[guardrails](https://docs.stacktape.com/guardrails/overview).
+
+<Figure
+  src={securityOverview}
+  framed
+  caption="The Security overview in the Console, shown with demo data: 26 of 26 stacks scanned, score 98 out of 100, and findings with fixes for vulnerable packages, a public database, and overly broad permissions."
+/>
+
+## Upgrading from v3
+
+Your deployed v3 stacks keep running untouched until you deploy them with v4. Version 4 includes breaking changes to
+configuration, packaging, networking, and Console sign-in, so read the
+[v3 to v4 upgrade guide](https://docs.stacktape.com/getting-started/upgrading-from-v3) before your first v4 deploy. Once
+a project moves to v4, upgrade every teammate and CI job together. The v3 docs stay at
+[docs.stacktape.com/v3](https://docs.stacktape.com/v3/).
+
+## Get started
+
+Run the setup wizard in your project folder. No sign-up or AWS keys are needed until you deploy:
+
+```bash
+$ npx stacktape init
+```
+
+You can also run `pnpm dlx stacktape init`, `bunx stacktape init`, `uvx stacktape init`, or install the standalone
+binary:
+
+```bash
+# macOS
+$ curl -fsSL https://installs.stacktape.com/macos.sh | sh -s -- init
+
+# Linux
+$ curl -fsSL https://installs.stacktape.com/linux.sh | sh -s -- init
+```
+
+On Windows PowerShell, run `iex "& { $(irm https://installs.stacktape.com/windows.ps1) } init"`. Existing CLI users can
+update with `stacktape upgrade`.
+
+Read the [documentation](https://docs.stacktape.com), browse the
+[GitHub releases](https://github.com/stacktape/stacktape/releases), and see what
+[Stacktape 4.1.0](/blog/stacktape-4-1-0) and [Stacktape 4.2.0](/blog/stacktape-4-2-0) added since launch.

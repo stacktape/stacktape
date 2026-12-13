@@ -149,8 +149,8 @@ test('the release publishes auth.md, which sends agents to the CLI sign-in', () 
 });
 
 const blogPage = (slug: string) => readFileSync(join(directory, 'blog', slug, 'index.html'), 'utf8');
-const DRAFTS = ['stacktape-v4', 'kitchen-sink'];
-const PUBLISHED = ['stacktape-4-2-0'];
+const DRAFTS = ['kitchen-sink'];
+const PUBLISHED = ['stacktape-v4', 'stacktape-4-2-0', 'stacktape-4-1-0'];
 const LEGACY = ['ecs-enhanced-deployment', 'why-i-do-not-use-load-balancer'];
 
 test('blog posts keep their URLs, and drafts are reachable but hidden from search, the index, the feed and the sitemap', () => {

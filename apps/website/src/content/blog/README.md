@@ -112,8 +112,9 @@ $ ffmpeg -i deploy.mp4 -frames:v 1 -q:v 4 deploy.jpg
 
 ### Callout
 
-`note`, `warning` or `limits`. Every feature section in a release post ends with a `limits` callout. `title` replaces
-the default title.
+`note`, `warning` or `limits`. Use them sparingly: a release post states a surprising limit in one plain sentence
+instead ([release notes guide](../../../../../docs/release-notes.md#feature-sections)). `title` replaces the default
+title.
 
 ```mdx
 <Callout kind="limits">
