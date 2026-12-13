@@ -476,7 +476,13 @@ const ALL_REAL_PROJECT_APPLICATION_CASES = [
       serviceCount: 3,
       httpServiceCount: 2,
       existingDeployments: ['heroku'],
-      requiredConfig: ['type: bucket', 'type: worker-service'],
+      requiredConfig: [
+        'type: bucket',
+        'type: worker-service',
+        'name: ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT',
+        "name: DB_PASS\n          value: $Secret('real-mastodon-mainDatabase.password')"
+      ],
+      forbiddenConfig: ['name: OIDC_CLIENT_SECRET', 'name: LDAP_PASSWORD'],
       requiredGapPatterns: ['Heroku config'],
       forbidCurrentlyHostedDependencies: true
     }

@@ -251,6 +251,20 @@ describe('the port a server listens on', () => {
       port: undefined
     },
     {
+      name: "Deno's own port when Deno.serve names none",
+      files: { 'deno.json': '{}', 'main.ts': 'const app = new Hono();\n\nDeno.serve(app.fetch);' },
+      port: 8000,
+      line: 3
+    },
+    {
+      name: 'a Deno port read only from PORT',
+      files: {
+        'deno.json': '{}',
+        'main.ts': 'Deno.serve({ port: Number(Deno.env.get("PORT")) }, (request) => new Response("ok"));'
+      },
+      port: undefined
+    },
+    {
       name: 'a Go listen address',
       files: {
         'go.mod': 'module api\n',

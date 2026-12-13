@@ -15,8 +15,9 @@
  *   connection string in a compose file is a password on a screen that may be shared.
  */
 
+import { classifyFileAccess, environmentDeclarations } from '@stacktape/config-inference/policy';
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 /** Larger files are named but not shown. */
 export const FILE_VIEW_MAX_BYTES = 200 * 1024;
@@ -93,18 +94,20 @@ export const seenFilePaths = ({
   return seen;
 };
 
-const isEnvironmentFile = (path: string): boolean => /^\.env($|\.)/i.test(basename(path));
-
 /**
  * `.env` text with every value replaced: `KEY=value` becomes `KEY=••••`, `export KEY="a"` becomes `export KEY=••••`,
  * and a commented-out assignment keeps its comment marker. An empty value stays empty: there is nothing to hide, and
  * "this is not set" is what the page may be pointing at. Any other non-comment line (the rest of a multi-line value) is
  * masked whole. Line count and numbering are unchanged, so evidence line numbers still land on the right line.
  */
-export const maskEnvironmentText = (text: string): string =>
-  text
+export const maskEnvironmentText = (text: string): string => {
+  // A line inside a quoted value can look like a comment or a new assignment.
+  const continuations = new Set<number>();
+  environmentDeclarations(text, (index) => continuations.add(index));
+  return text
     .split('\n')
-    .map((line) => {
+    .map((line, index) => {
+      if (continuations.has(index)) return MASKED_VALUE;
       // `KEY=value` or `KEY: value`; in a comment only `# KEY=value`, so prose like "# Note: ..." stays readable.
       const assignment =
         /^(\s*(?:export\s+)?[A-Za-z_][\w.-]*\s*[=:])(.*?)(\r?)$/.exec(line) ??
@@ -117,6 +120,7 @@ export const maskEnvironmentText = (text: string): string =>
       return MASKED_VALUE;
     })
     .join('\n');
+};
 
 /**
  * A URL's user and password masked together: `scheme://<user>:<password>@host` becomes `scheme://••••@host`. Greedy
@@ -155,6 +159,11 @@ export const readSeenFile = async ({
   }
   if (!isInside(root, resolved)) return { path: normalised, status: 'not-shown', reason: 'outside' };
 
+  const requested = classifyFileAccess(normalised);
+  const target = classifyFileAccess(relative(root, resolved).split(sep).join('/'));
+  if (requested === 'blocked' || target === 'blocked')
+    return { path: normalised, status: 'not-shown', reason: 'outside' };
+
   const info = await stat(resolved).catch(() => undefined);
   if (info === undefined) return { path: normalised, status: 'not-shown', reason: 'missing' };
   if (!info.isFile()) return { path: normalised, status: 'not-shown', reason: 'not-a-file' };
@@ -171,7 +180,7 @@ export const readSeenFile = async ({
     return { path: normalised, status: 'not-shown', reason: 'binary' };
   }
 
-  const isEnvironment = isEnvironmentFile(normalised);
+  const isEnvironment = requested === 'names-only' || target === 'names-only';
   const shown = maskUrlCredentials(isEnvironment ? maskEnvironmentText(text) : text);
   const masked = isEnvironment || shown !== text;
   const lines = shown.split('\n');

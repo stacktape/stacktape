@@ -14,6 +14,24 @@ const packageJson = (fields: Record<string, unknown>) =>
 
 const CASES: EvalCase[] = [
   {
+    name: 'a listener and a destructured secret after the first page of a server file',
+    files: {
+      'package.json': packageJson({ scripts: { start: 'node server.js' } }),
+      'server.js': lines(
+        "import { createServer } from 'node:http';",
+        '// route definitions\n'.repeat(260),
+        'const { API_TOKEN } = process.env;',
+        'createServer((req, res) => res.end("ok")).listen(4321);'
+      )
+    },
+    expect: {
+      resources: { fixtureApp: 'web-service' },
+      servicePorts: [{ resource: 'fixtureApp', port: 4321 }],
+      serviceEnvironment: [{ resource: 'fixtureApp', name: 'API_TOKEN', value: "$Secret('api_token')" }]
+    }
+  },
+
+  {
     name: 'F11: a commented-out listen call leaves a heartbeat process a worker',
     files: {
       'package.json': packageJson({ scripts: { start: 'node worker.js' } }),

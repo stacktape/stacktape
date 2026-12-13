@@ -71,7 +71,7 @@ const readTsconfig = async (
   depth = 0
 ): Promise<TsconfigOptions | undefined> => {
   if (!files.has(path) || depth > 3) return undefined;
-  const parsed = parseJson(await readText(context, path, { fullFile: true }));
+  const parsed = parseJson(await readText(context, path));
   if (parsed === undefined) return undefined;
   const directory = posix.dirname(path);
   const extended = stringOf(parsed.extends);
@@ -257,8 +257,7 @@ const dockerfileExecCommand = (raw: string): string | undefined => {
  */
 export const unambiguousStartFile = async (root: string, context: ProbeContext): Promise<string | undefined> => {
   const files = new Set(context.files);
-  const read = async (name: string) =>
-    files.has(join(root, name)) ? readText(context, join(root, name), { fullFile: true }) : undefined;
+  const read = async (name: string) => (files.has(join(root, name)) ? readText(context, join(root, name)) : undefined);
   const manifestRaw = parseJson(await read('package.json'));
   const manifest: Manifest | undefined =
     manifestRaw === undefined

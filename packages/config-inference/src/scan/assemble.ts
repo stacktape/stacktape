@@ -36,8 +36,8 @@ import { enrichEnvironmentUsage } from './environment-usage';
 import { listRepositoryFiles } from './file-tree';
 import { findLocalScripts } from './local-scripts';
 import type { Probe, ProbeContext, ProbeOutput } from './probe';
-import { ENV_NAME_TO_KIND } from './probes/environment';
-import { readSourceFile } from './read-source';
+import { ENV_NAME_TO_KIND, isEnvironmentTemplate } from './probes/environment';
+import { readSourceFile, type SourceRead } from './read-source';
 import { applyStacktapeReferences } from './stacktape-references';
 import { noteDeadLetterRequirements, noteFanoutHints } from './topic-fanout';
 import { markStaticNuxtOutput } from './static-framework-output';
@@ -651,18 +651,16 @@ const attributeDependencies = (
 };
 
 const DATABASE_KINDS: ReadonlySet<DependencyKind> = new Set(['postgres', 'mysql', 'mssql', 'mongodb', 'sqlite']);
-const EXAMPLE_ENVIRONMENT_FILE = /(?:^|\/)(?:\.?)env[-.](?:example|sample|template|defaults?)(?:[-.].*)?$/i;
 
 const hasOnlyExampleEnvironmentEvidence = (dependency: DependencyFact): boolean =>
-  dependency.evidence.length > 0 &&
-  dependency.evidence.every((citation) => EXAMPLE_ENVIRONMENT_FILE.test(citation.file));
+  dependency.evidence.length > 0 && dependency.evidence.every((citation) => isEnvironmentTemplate(citation.file));
 
 const hasSourceUsage = (dependency: DependencyFact, services: readonly ServiceFactInput[]): boolean =>
   services.some((service) =>
     (service.environmentVariables ?? []).some(
       (variable) =>
         variable.dependencyName === dependency.name &&
-        (variable.evidence ?? []).some((citation) => !EXAMPLE_ENVIRONMENT_FILE.test(citation.file))
+        (variable.evidence ?? []).some((citation) => !isEnvironmentTemplate(citation.file))
     )
   );
 
@@ -683,7 +681,7 @@ const hasStrongDependencyEvidence = (dependency: DependencyFact, services: reado
     (service.environmentVariables ?? []).some((variable) => {
       if (variable.dependencyName !== dependency.name) return false;
       return (
-        (variable.evidence ?? []).some((citation) => !EXAMPLE_ENVIRONMENT_FILE.test(citation.file)) &&
+        (variable.evidence ?? []).some((citation) => !isEnvironmentTemplate(citation.file)) &&
         ENV_NAME_TO_KIND.find((entry) => entry.pattern.test(variable.name))?.kind === dependency.kind
       );
     })
@@ -929,22 +927,36 @@ export type CandidateFactsResult = {
   truncated: boolean;
 };
 
-/** Build the probe context for a repository root. */
-export const createProbeContext = (root: string, files: readonly string[]): ProbeContext => ({
-  root,
-  files,
-  read: (repoRelativePath, options) => readSourceFile(root, repoRelativePath, options),
-  readPrivileged: async (repoRelativePath) => {
-    // Even the privileged reader refuses credential material. A probe has no business opening a
-    // private key, so the exception it holds is narrow by construction: environment values only.
-    if (classifyFileAccess(repoRelativePath) === 'blocked') return null;
-    try {
-      return await readFile(join(root, repoRelativePath), 'utf8');
-    } catch {
-      return null;
+/** Every probe and the later enrichment share one read of each file, for this scan only. */
+export const createProbeContext = (root: string, files: readonly string[]): ProbeContext => {
+  const sources = new Map<string, Promise<SourceRead>>();
+  let remainingCharacters = 16_000_000;
+  return {
+    root,
+    files,
+    read: (path) => {
+      const cached = sources.get(path);
+      if (cached) return cached;
+      const pending = readSourceFile(root, path).then((result) => {
+        if (result.kind !== 'contents' || result.contents.length > remainingCharacters) sources.delete(path);
+        else remainingCharacters -= result.contents.length;
+        return result;
+      });
+      sources.set(path, pending);
+      return pending;
+    },
+    readPrivileged: async (repoRelativePath) => {
+      // Even the privileged reader refuses credential material. A probe has no business opening a
+      // private key, so the exception it holds is narrow by construction: environment values only.
+      if (classifyFileAccess(repoRelativePath) === 'blocked') return null;
+      try {
+        return await readFile(join(root, repoRelativePath), 'utf8');
+      } catch {
+        return null;
+      }
     }
-  }
-});
+  };
+};
 
 /**
  * Produce the candidate facts document a repository yields without any AI at all.
@@ -1081,19 +1093,12 @@ export const assembleCandidateFacts = async ({
     dependencies.map((dependency) => [dependency, [...dependency.consumedBy]] as const)
   );
 
-  // After merge and attribution, because it needs the final service names to record consumption
-  // and the final dependency list to link a variable unambiguously. The explicit range lifts the
-  // default first-page budget: a scanner wants the whole file, within the byte ceilings.
-  await enrichEnvironmentUsage({
-    services,
-    dependencies,
-    files: listing.files,
-    read: (path) =>
-      readSourceFile(root, path, {
-        startLine: 1,
-        endLine: Number.MAX_SAFE_INTEGER
-      })
-  });
+  const readWhole = async (path: string) => {
+    if (!listing.files.includes(path)) return undefined;
+    const result = await context.read(path);
+    return result.kind === 'contents' ? result.contents : undefined;
+  };
+  await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: context.read });
 
   const preferredKinds = new Set(outputs.flatMap((output) => output.preferredDependencyKinds ?? []));
   const preferredDatabaseKinds = [...preferredKinds].filter((kind) => DATABASE_KINDS.has(kind));
@@ -1161,47 +1166,17 @@ export const assembleCandidateFacts = async ({
     for (const dependency of dependencies) {
       dependency.consumedBy = [...(consumersBeforeUsage.get(dependency) ?? [])];
     }
-    await enrichEnvironmentUsage({
-      services,
-      dependencies,
-      files: listing.files,
-      read: (path) =>
-        readSourceFile(root, path, {
-          startLine: 1,
-          endLine: Number.MAX_SAFE_INTEGER
-        })
-    });
+    await enrichEnvironmentUsage({ services, dependencies, files: listing.files, read: context.read });
   }
 
-  await markStaticNuxtOutput({
-    services,
-    files: listing.files,
-    read: async (path) => {
-      const result = await readSourceFile(root, path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER });
-      return result.kind === 'contents' ? result.contents : undefined;
-    }
-  });
+  await markStaticNuxtOutput({ services, files: listing.files, read: readWhole });
   applyStacktapeReferences({ services, dependencies });
   const frontendAddresses = linkFrontendApiAddresses(services);
   const linkedAddresses = linkServiceAddresses(services);
   for (const variable of frontendAddresses) linkedAddresses.add(variable);
   linkFunctionReferences(services);
-  await markInternalServices({
-    services,
-    linked: linkedAddresses,
-    files: listing.files,
-    read: async (path) => {
-      if (!listing.files.includes(path)) return undefined;
-      const result = await readSourceFile(root, path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER });
-      return result.kind === 'contents' ? result.contents : undefined;
-    }
-  });
+  await markInternalServices({ services, linked: linkedAddresses, files: listing.files, read: readWhole });
   settleJobQueues(services, dependencies);
-  const readWhole = async (path: string) => {
-    if (!listing.files.includes(path)) return undefined;
-    const result = await readSourceFile(root, path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER });
-    return result.kind === 'contents' ? result.contents : undefined;
-  };
   await noteFanoutHints({ services, dependencies, read: readWhole });
   await noteDeadLetterRequirements({ services, dependencies, read: readWhole });
 
@@ -1212,7 +1187,7 @@ export const assembleCandidateFacts = async ({
     files: listing.files,
     dependencies,
     packageManager,
-    read: (path) => readSourceFile(root, path, { startLine: 1, endLine: Number.MAX_SAFE_INTEGER })
+    read: context.read
   });
 
   const uncertainties = new Map<string, Uncertainty>();
@@ -1282,6 +1257,30 @@ export const assembleCandidateFacts = async ({
     if (owners.length !== 1) continue;
     const key = `${owners[0]!.name}:${migration.tool}`;
     if (!migrationsByKey.has(key)) migrationsByKey.set(key, { ...migration, serviceName: owners[0]!.name });
+  }
+  // A workspace package that is not deployed (`packages/db`) holds the schema of the service that uses the database.
+  // With one such service the migrations are its own, run from that package. With several, nothing says which one
+  // migrates, and a migration without a service can be neither composed nor shown.
+  const deployed = new Set(services.map((service) => service.name));
+  const databaseUsers = [
+    ...new Set(
+      dependencies
+        .filter((dependency) => DATABASE_KINDS.has(dependency.kind))
+        .flatMap((dependency) => dependency.consumedBy)
+        .filter((name) => deployed.has(name))
+    )
+  ];
+  const strayMigrations = [...migrationsByKey].filter(([, migration]) => !deployed.has(migration.serviceName));
+  for (const [key, migration] of strayMigrations) {
+    migrationsByKey.delete(key);
+    const manifest = migration.evidence[0]?.file;
+    const owner = databaseUsers.length === 1 ? databaseUsers[0] : undefined;
+    if (owner === undefined || manifest === undefined || migrationsByKey.has(`${owner}:${migration.tool}`)) continue;
+    migrationsByKey.set(`${owner}:${migration.tool}`, {
+      ...migration,
+      serviceName: owner,
+      directory: migration.directory ?? posix.dirname(manifest)
+    });
   }
   await markMigrationsRunElsewhere(context, migrationsByKey.values(), services);
   const migrations = [...migrationsByKey.values()];

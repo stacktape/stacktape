@@ -111,15 +111,7 @@ const CREDENTIAL_DIRECTORY_NAMES: ReadonlySet<string> = new Set(['.aws', '.docke
  */
 export type FileAccess = 'read' | 'names-only' | 'blocked';
 
-/**
- * Environment files are `names-only` with no exceptions, including `.env.example`.
- *
- * The tempting rule is to allow `.env.example` in full, since by convention it holds placeholders.
- * Convention is not enforcement: example files pick up real values by accident all the time, and a
- * rule with an exception is a rule someone has to get right at every call site. The names are the
- * entire signal we need — `DATABASE_URL` tells us there is a database, and its value would tell us
- * nothing further — so nothing is lost by refusing to look at the right-hand side anywhere.
- */
+/** Examples can contain real credentials. Only the local environment probe inspects values. */
 export const isEnvironmentFileName = (name: string): boolean => {
   const lower = name.toLowerCase();
   // Matched case-insensitively, and on both shapes people actually use. `.ENV` on a case-insensitive
@@ -183,57 +175,40 @@ export const classifyFileAccess = (repoRelativePath: string): FileAccess => {
 };
 
 /**
- * Environment variable names declared by an environment file, without their values.
- *
- * Written to be boring on purpose: it never evaluates, never expands, and never retains anything to
- * the right of the first `=`. Quoted and `export`-prefixed forms are recognised because they are
- * common, not because the parser is trying to be complete — an unrecognised line yields no name,
- * which costs us a signal and leaks nothing.
+ * Local reads only. The scanner uses the line and quote for evidence. Only the Deploy step can
+ * offer the user the values. Both see the same last assignment, including escaped and multiline text.
  */
-export const extractEnvironmentVariableNames = (fileContents: string): string[] => {
-  const names: string[] = [];
-  const seen = new Set<string>();
-  /**
-   * The quote character holding a value open across lines, when one is.
-   *
-   * Multi-line values are common — PEM blocks, JSON blobs, private keys — and skipping them is not
-   * cosmetic. A continuation line that happens to contain `=` would otherwise be read as a
-   * declaration, so a wrapped secret could emit fragments of *itself* as variable names, which is
-   * precisely the leak this function exists to prevent.
-   */
-  let openQuote: string | undefined;
-
-  for (const rawLine of fileContents.split(/\r?\n/)) {
-    if (openQuote !== undefined) {
-      if (rawLine.includes(openQuote)) {
-        openQuote = undefined;
+export const environmentDeclarations = (text: string, onContinuation?: (lineIndex: number) => void) => {
+  const declarations = new Map<string, { line: number; quote: string; value: string }>();
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const match = /^\s*(?:export\s+)?(([A-Za-z_][\w.-]*)\s*=)(.*)$/.exec(lines[index]!);
+    if (!match) continue;
+    const line = index + 1;
+    let value = match[3]!.trimStart();
+    const quote = value[0];
+    if (quote === '"' || quote === "'" || quote === '`') {
+      // Consume continuations here so text inside e.g. a private key cannot become a variable name.
+      const parts: string[] = [];
+      let part = value.slice(1);
+      while (true) {
+        let end = 0;
+        while (end < part.length && part[end] !== quote) end += part[end] === '\\' ? 2 : 1;
+        parts.push(part.slice(0, end));
+        if (end < part.length || index + 1 === lines.length) break;
+        part = lines[++index]!;
+        onContinuation?.(index);
       }
-      continue;
+      value = parts.join('\n');
+      if (quote === '"') value = value.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+    } else {
+      value = match[3]!.replace(/\s+#.*$/, '').trim();
     }
-
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) {
-      continue;
-    }
-    const withoutExport = line.startsWith('export ') ? line.slice('export '.length).trim() : line;
-    const separator = withoutExport.indexOf('=');
-    if (separator <= 0) {
-      continue;
-    }
-
-    const value = withoutExport.slice(separator + 1);
-    const quote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : undefined;
-    if (quote !== undefined && !value.slice(1).includes(quote)) {
-      openQuote = quote;
-    }
-
-    const name = withoutExport.slice(0, separator).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) {
-      continue;
-    }
-    seen.add(name);
-    names.push(name);
+    declarations.set(match[2]!, { line, quote: match[1]!, value });
   }
-
-  return names;
+  return declarations;
 };
+
+/** Environment values never go to an agent, even when the file is a template. */
+export const extractEnvironmentVariableNames = (fileContents: string): string[] =>
+  [...environmentDeclarations(fileContents).keys()].filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));

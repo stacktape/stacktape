@@ -33,7 +33,13 @@ import type { Uncertainty } from '../facts/uncertainty';
 import { resolveAssumptions, type Assumption } from './assumptions';
 import { classifyService, type ServiceResourceType } from './classify';
 import { resolveEngineVersion, type EngineVersionCatalogue } from './engine-versions';
-import { generatedDatabasePasswordSecretReference, secretNameFor, wiringFor } from './env-wiring';
+import {
+  dependencyEnvironmentValue,
+  GENERATED_DATABASE_USERNAME,
+  generatedDatabasePasswordSecretReference,
+  secretNameFor,
+  wiringFor
+} from './env-wiring';
 import { NO_SCHEDULE } from '../facts/apply-answer';
 import { composeLocalScripts } from './local-scripts';
 import { composeMigrationHooks, type ComposedReleaseCommand } from './migrations';
@@ -377,6 +383,30 @@ const pythonStartCommand = (service: ServiceFact): string | undefined => {
   return undefined;
 };
 
+/**
+ * Whether the port a service listens on is a question the repository can still answer. Only a web or private service
+ * routes to a port. Stacktape sets `PORT` (3000 unless the config names another port) and sends traffic there, so
+ * there is nothing to find when the process listens on `PORT`: its code reads it, its start command passes it, or the
+ * server is one that binds it by itself (gunicorn, Bun, and the web server a buildpack puts in front of PHP, Django
+ * or Rails). Asking an agent for such a port costs the user minutes and changes nothing.
+ */
+export const hasOpenPort = (service: ServiceFact): boolean => {
+  if (!service.exposesHttp || service.port !== undefined) return false;
+  const { resourceType } = classifyService(service);
+  if (resourceType !== 'web-service' && resourceType !== 'private-service') return false;
+  const notes = service.listenerNotes ?? [];
+  if (notes.some((note) => note.kind === 'unread-port')) return true;
+  // A Vite or test config that reads `PORT` says nothing about the deployed server.
+  const followsPort = notes.some((note) => note.kind === 'port-variable' && !TOOLING_FILE.test(note.path));
+  if (followsPort || service.javascriptRuntime === 'bun') return false;
+  if (service.containerImage !== undefined || service.dockerfile !== undefined) return true;
+  const start = service.startCommand ?? pythonStartCommand(service);
+  if (start === undefined) {
+    return !(service.language === 'php' || service.framework === 'django' || service.framework === 'rails');
+  }
+  return !(/\$\{?PORT\b/.test(start) || (/\bgunicorn\b/.test(start) && !/\s(?:-b|--bind)[\s=]/.test(start)));
+};
+
 /** Shell operators that make a start command need a shell rather than the image's exec form. */
 const NEEDS_SHELL = /[&|;<>$`'"\\()]/;
 
@@ -567,18 +597,8 @@ const environmentFor = (
       if (variable.name.startsWith('STP_')) continue;
       // `connectTo` grants the access, but it injects `STP_*`-prefixed values — the application
       // reads the name it was written with, so that name gets the parameter explicitly.
-      const wiring = wiringFor(composed.kind, variable.name);
-      if (wiring.kind === 'param') {
-        variables.push({
-          name: variable.name,
-          value: `$ResourceParam('${composed.resourceName}', '${wiring.param}')`
-        });
-      } else if (wiring.kind === 'password-secret') {
-        variables.push({
-          name: variable.name,
-          value: secretReference(projectName, composed.resourceName)
-        });
-      }
+      const value = dependencyEnvironmentValue(variable.name, composed, projectName);
+      if (value !== undefined) variables.push({ name: variable.name, value });
       continue;
     }
     if (variable.role === 'third-party-secret') {
@@ -757,7 +777,7 @@ const composeDependency = (
         type: 'relational-database',
         properties: {
           credentials: {
-            masterUserName: 'stacktape',
+            masterUserName: GENERATED_DATABASE_USERNAME,
             masterUserPassword: secretReference(projectName, dependency.name)
           },
           engine: {
@@ -1819,12 +1839,12 @@ export const composeConfig = ({
       const [setting] = declaredRuntimeSettings;
       gaps.push({
         subject: `${service.name}.${setting!.name}`,
-        message: `${setting!.name} wasn't copied from your deployment file. Stacktape never copies values from deployment files because they can contain credentials. Set the ${setting!.secretName} secret before you deploy.`
+        message: `${setting!.name} wasn't copied from your deployment file. Stacktape copies plain settings, but this value is a credential, a placeholder, a local address or set outside the file. Set the ${setting!.secretName} secret before you deploy.`
       });
     } else if (declaredRuntimeSettings.length > 1) {
       gaps.push({
         subject: `${service.name}.runtime-settings`,
-        message: `${declaredRuntimeSettings.map((setting) => setting.name).join(', ')} weren't copied from your deployment files. Stacktape never copies values from deployment files because they can contain credentials. Before you deploy, set these secrets: ${declaredRuntimeSettings.map((setting) => setting.secretName).join(', ')}.`
+        message: `${declaredRuntimeSettings.map((setting) => setting.name).join(', ')} weren't copied from your deployment files. Stacktape copies plain settings, but these values are credentials, placeholders, local addresses or set outside the files. Before you deploy, set these secrets: ${declaredRuntimeSettings.map((setting) => setting.secretName).join(', ')}.`
       });
     }
 
