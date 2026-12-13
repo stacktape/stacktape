@@ -771,7 +771,7 @@ const readTemplates = async (context: ProbeContext): Promise<Template[]> => {
     const path = queue[index]!;
     if (read.has(path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- each template is a separate app boundary.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw === undefined || (!/AWS::Serverless-2016-10-31/.test(raw) && !referenced.has(path))) continue;
     let parsed: unknown;
     try {

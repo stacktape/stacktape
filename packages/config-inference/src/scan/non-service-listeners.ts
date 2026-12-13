@@ -54,8 +54,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  */
 export const createLoopbackListenerJudge = (context: ProbeContext) => {
   const files = new Set(context.files);
-  const readJson = async (path: string) =>
-    files.has(path) ? parseObject(await readText(context, path, { fullFile: true })) : undefined;
+  const readJson = async (path: string) => (files.has(path) ? parseObject(await readText(context, path)) : undefined);
   let deploymentTexts: Promise<Array<{ path: string; text: string }>> | undefined;
   const readDeploymentTexts = async () => {
     const found: Array<{ path: string; text: string }> = [];
@@ -65,7 +64,7 @@ export const createLoopbackListenerJudge = (context: ProbeContext) => {
       if (!byName && !/\.(?:ya?ml|json)$/.test(name)) continue;
       if (/(?:^|\/)node_modules\//.test(path) || name === 'package.json') continue;
       // oxlint-disable-next-line no-await-in-loop -- policy-controlled reads, one at a time.
-      const text = await readText(context, path, { fullFile: true });
+      const text = await readText(context, path);
       if (text === undefined) continue;
       if (byName || KUBERNETES_WORKLOAD.test(text) || ECS_TASK_DEFINITION.test(text)) found.push({ path, text });
     }

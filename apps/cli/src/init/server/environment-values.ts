@@ -12,6 +12,7 @@
  * - **Nothing kept or logged.** The values are parsed per request and returned; nothing here writes them anywhere.
  */
 
+import { environmentDeclarations } from '@stacktape/config-inference/policy';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
@@ -22,37 +23,8 @@ const ENVIRONMENT_FILE = '.env';
 
 export type EnvironmentValues = { file: string; values: Array<{ name: string; value: string }> } | { file: undefined };
 
-/**
- * `.env` text as the variables it sets, the way dotenv reads it: `KEY=value`, `export KEY=value`, single, double or
- * back quotes around a value (double-quoted `\n` is a newline), and a `#` comment after an unquoted value. A later line
- * wins over an earlier one. Lines that are not assignments are skipped.
- */
-export const parseEnvironmentText = (text: string): Map<string, string> => {
-  const values = new Map<string, string>();
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(lines[index]!);
-    if (match === null) continue;
-    const name = match[1]!;
-    let raw = match[2]!;
-    const quote = raw[0];
-    if (quote === '"' || quote === "'" || quote === '`') {
-      // A quoted value may run over several lines, up to its closing quote.
-      let body = raw.slice(1);
-      let end = body.indexOf(quote);
-      while (end === -1 && index + 1 < lines.length) {
-        index += 1;
-        body += `\n${lines[index]}`;
-        end = body.indexOf(quote);
-      }
-      raw = end === -1 ? body : body.slice(0, end);
-      values.set(name, quote === '"' ? raw.replace(/\\n/g, '\n').replace(/\\"/g, '"') : raw);
-      continue;
-    }
-    values.set(name, raw.replace(/\s+#.*$/, '').trim());
-  }
-  return values;
-};
+export const parseEnvironmentText = (text: string): Map<string, string> =>
+  new Map([...environmentDeclarations(text)].map(([name, { value }]) => [name, value]));
 
 const isInside = (root: string, candidate: string): boolean => {
   const fromRoot = relative(root, candidate);

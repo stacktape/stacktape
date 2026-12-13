@@ -15,6 +15,7 @@
  * though it was derived from a secret.
  */
 
+import { posix } from 'node:path';
 import type { Citation } from '../../facts/citation';
 import {
   defaultDependencyName,
@@ -23,7 +24,7 @@ import {
   type DependencyKind
 } from '../../facts/dependency';
 import type { Uncertainty } from '../../facts/uncertainty';
-import { extractEnvironmentVariableNames, isEnvironmentFileName } from '../../policy/file-access';
+import { environmentDeclarations, isEnvironmentFileName } from '../../policy/file-access';
 import { readText } from '../probe';
 import type { Probe, ProbeContext, ProbeOutput } from '../probe';
 
@@ -98,7 +99,7 @@ export const ENV_NAME_TO_KIND: ReadonlyArray<{
   // this pipeline exists to avoid. It falls through to `AMBIGUOUS_DATABASE_NAMES` and becomes a
   // question — unless some other probe has already settled the engine.
   {
-    pattern: /^(POSTGRES|PG)_?(URL|URI|DSN|HOST|USER|PASSWORD|DB|DATABASE)?$/i,
+    pattern: /^(POSTGRES|PG)_?(URL|URI|DSN|HOST|SERVER|PORT|USER|PASSWORD|DB|DATABASE)?$/i,
     kind: 'postgres'
   },
   { pattern: /^MYSQL_/i, kind: 'mysql' },
@@ -155,45 +156,13 @@ const hostOf = (value: string): string | undefined => {
   return match?.[1];
 };
 
-/**
- * Reduce one environment assignment to what may safely leave this function.
- *
- * Takes a whole `NAME=value` line and returns only enum members. The value is a local, and nothing
- * derived from it other than these two fields is retained.
- */
-const classifyAssignment = (line: string): { kind?: DependencyKind; hosting?: DependencyHosting } => {
-  const separator = line.indexOf('=');
-  if (separator <= 0) return {};
-  const value = line
-    .slice(separator + 1)
-    .trim()
-    .replace(/^["']|["']$/g, '');
-  if (value === '') return {};
-
-  const kind = SCHEME_TO_KIND.find((entry) => entry.pattern.test(value))?.kind;
-  const host = hostOf(value);
-  const hosting = host === undefined ? undefined : hostingForHost(host);
-
-  return {
-    ...(kind === undefined ? {} : { kind }),
-    ...(hosting === undefined ? {} : { hosting })
-  };
-};
-
-const assignmentValue = (line: string): string | undefined => {
-  const separator = line.indexOf('=');
-  if (separator <= 0) return undefined;
-  const value = line
-    .slice(separator + 1)
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .toLowerCase();
-  return value === '' ? undefined : value;
-};
+const DATABASE_SELECTOR = /^(?:DATABASE|DB)_(?:TYPE|ENGINE|DIALECT|CONNECTION)$/i;
+export const DATABASE_SETTING = /^(?:DATABASE|DB)_(?:HOST|SERVER|PORT|NAME|DATABASE|USER(?:NAME)?|PASS(?:WORD|WD)?)$/i;
 
 const DATABASE_SELECTOR_VALUES: Readonly<Record<string, DependencyKind>> = {
   postgres: 'postgres',
   postgresql: 'postgres',
+  pgsql: 'postgres',
   mysql: 'mysql',
   mariadb: 'mysql',
   mssql: 'mssql',
@@ -203,7 +172,9 @@ const DATABASE_SELECTOR_VALUES: Readonly<Record<string, DependencyKind>> = {
   sqlite: 'sqlite'
 };
 
-const ENVIRONMENT_TEMPLATE_PATTERN = /(?:^|\/)(?:\.?)env[-.](?:example|sample|template|defaults?)(?:[-.].*)?$/i;
+export const isEnvironmentTemplate = (path: string): boolean =>
+  /(?:^|[.-])(?:example|sample|template|defaults?)(?:[.-]|$)/i.test(posix.basename(path)) &&
+  isEnvironmentFileName(posix.basename(path));
 
 /**
  * Prefer the one template the root application Dockerfile explicitly copies. Variant examples may
@@ -211,31 +182,16 @@ const ENVIRONMENT_TEMPLATE_PATTERN = /(?:^|\/)(?:\.?)env[-.](?:example|sample|te
  * mode the code supports rather than the mode this build runs.
  */
 const activeEnvironmentFiles = async (context: ProbeContext, envFiles: readonly string[]): Promise<string[]> => {
-  const actual = envFiles.filter((file) => !ENVIRONMENT_TEMPLATE_PATTERN.test(file));
-  const templates = envFiles.filter((file) => !actual.includes(file));
-  if (templates.length < 2 || !context.files.includes('Dockerfile')) return [...envFiles];
+  const actual = envFiles.filter((file) => !isEnvironmentTemplate(file));
+  const templates = envFiles.filter(isEnvironmentTemplate);
+  if (templates.length < 2 || !context.files.includes('Dockerfile')) return [...actual, ...templates];
   const dockerfile = await readText(context, 'Dockerfile');
-  if (dockerfile === undefined) return [...envFiles];
+  if (dockerfile === undefined) return [...actual, ...templates];
   const referenced = templates.filter((file) => {
     const base = file.slice(file.lastIndexOf('/') + 1);
     return dockerfile.includes(file) || dockerfile.includes(base);
   });
-  return referenced.length === 1 ? [...actual, referenced[0]!] : [...envFiles];
-};
-
-/**
- * Cite a variable declaration without quoting its value.
- *
- * The quote stops at the `=`. Everything downstream — the facts document, the wizard, the eval
- * harness, any telemetry — is therefore safe by construction rather than by everyone downstream
- * remembering to redact.
- */
-const citeVariableName = (file: string, lines: readonly string[], name: string): Citation | undefined => {
-  const index = lines.findIndex((line) => {
-    const trimmed = line.trim().replace(/^export\s+/, '');
-    return trimmed.startsWith(`${name}=`);
-  });
-  return index === -1 ? undefined : { file, line: index + 1, quote: `${name}=` };
+  return referenced.length === 1 ? [...actual, referenced[0]!] : [...actual, ...templates];
 };
 
 export const environmentProbe: Probe = {
@@ -251,7 +207,7 @@ export const environmentProbe: Probe = {
 
     const byKind = new Map<DependencyKind, { evidence: Citation[]; hosting?: DependencyHosting; names: string[] }>();
     const uncertainties: Uncertainty[] = [];
-    const ambiguous = new Map<string, Citation | undefined>();
+    const ambiguous = new Map<string, Citation>();
     const preferredDependencyKinds = new Set<DependencyKind>();
     const disabledDependencyKinds = new Set<DependencyKind>();
 
@@ -264,43 +220,50 @@ export const environmentProbe: Probe = {
       }))
     );
 
+    const configured = new Set<string>();
     for (const { file, raw } of contents) {
       if (raw === null) continue;
       // Example/template values describe the required shape and frequently contain realistic
       // provider URLs or account IDs. They can identify a dependency, but they cannot prove that
       // the example resource exists or belongs to this project.
-      const permitsHostingClaim = !ENVIRONMENT_TEMPLATE_PATTERN.test(file);
-      const lines = raw.split(/\r?\n/);
-      const names = extractEnvironmentVariableNames(raw);
+      const actual = !isEnvironmentTemplate(file);
+      const directory = posix.dirname(file);
+      const declarations = environmentDeclarations(raw);
+      // A template can fill gaps, but cannot override a real value in the same service.
+      for (const [name, { value }] of declarations) {
+        const key = posix.join(directory, name);
+        if (!actual && configured.has(key)) declarations.delete(name);
+        if (actual && value !== '') configured.add(key);
+      }
+      const engines = new Set<DependencyKind>();
+      for (const [name, { value }] of declarations) {
+        if (!DATABASE_SELECTOR.test(name) || (!actual && /_CONNECTION$/i.test(name))) continue;
+        const driver = value.toLowerCase();
+        if (!Object.hasOwn(DATABASE_SELECTOR_VALUES, driver)) continue;
+        const kind = DATABASE_SELECTOR_VALUES[driver]!;
+        engines.add(kind);
+        preferredDependencyKinds.add(kind);
+      }
+      // Framework examples often enumerate settings for drivers that the deployed app never selects.
+      const selected = actual && engines.size === 1 ? [...engines][0] : undefined;
 
-      for (const name of names) {
-        const citation = citeVariableName(file, lines, name);
-        const declaration =
-          lines.find((line) =>
-            line
-              .trim()
-              .replace(/^export\s+/, '')
-              .startsWith(`${name}=`)
-          ) ?? '';
-        const { kind: valueKind, hosting } = classifyAssignment(declaration);
-        const value = assignmentValue(declaration);
-        if (/^(?:DATABASE|DB)_(?:TYPE|ENGINE|DIALECT)$/i.test(name) && value !== undefined) {
-          const selected = DATABASE_SELECTOR_VALUES[value];
-          if (selected !== undefined) preferredDependencyKinds.add(selected);
-        }
-        if (/^(?:FILE|STORAGE)_(?:DRIVER|BACKEND)$/i.test(name) && value !== undefined) {
+      for (const [name, { value: literal, line, quote }] of declarations) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+        const citation = { file, line, quote };
+        const value = literal.toLowerCase();
+        if (/^(?:FILE|STORAGE)_(?:DRIVER|BACKEND)$/i.test(name)) {
           if (/^(?:local|file|filesystem|disk)$/.test(value)) disabledDependencyKinds.add('object-storage');
           if (/^(?:s3|object-storage|object_storage)$/.test(value)) preferredDependencyKinds.add('object-storage');
         }
-        if (/^FILESYSTEM_DISK$/i.test(name) && value !== undefined) {
+        if (/^FILESYSTEM_DISK$/i.test(name)) {
           if (/^(?:local|public)$/.test(value)) disabledDependencyKinds.add('object-storage');
           if (value === 's3') preferredDependencyKinds.add('object-storage');
         }
-        if (/^QUEUE_CONNECTION$/i.test(name) && value !== undefined) {
+        if (/^QUEUE_CONNECTION$/i.test(name)) {
           if (/^(?:sync|database|redis|null)$/.test(value)) disabledDependencyKinds.add('queue');
           if (value === 'sqs') preferredDependencyKinds.add('queue');
         }
-        if (/^CACHE_STORE$/i.test(name) && value !== undefined) {
+        if (/^CACHE_STORE$/i.test(name)) {
           if (/^(?:array|database|file|null)$/.test(value)) disabledDependencyKinds.add('redis');
           if (value === 'redis') preferredDependencyKinds.add('redis');
         }
@@ -308,7 +271,13 @@ export const environmentProbe: Probe = {
 
         // A scheme in the value beats a guess from the name: `DATABASE_URL=mysql://…` is a MySQL
         // database no matter what the variable is called.
-        const kind = valueKind ?? nameKind;
+        // JDBC and SQLAlchemy encode the driver alongside the database scheme.
+        const url = literal.replace(/^jdbc:/i, '').replace(/^(postgres(?:ql)?|mysql|mssql|sqlite)\+\w+:\/\//i, '$1://');
+        const valueKind = SCHEME_TO_KIND.find((entry) => entry.pattern.test(url))?.kind;
+        const kind =
+          valueKind ??
+          nameKind ??
+          (DATABASE_SETTING.test(name) || AMBIGUOUS_DATABASE_NAMES.test(name) ? selected : undefined);
 
         if (kind === undefined) {
           if (AMBIGUOUS_DATABASE_NAMES.test(name)) ambiguous.set(name, citation);
@@ -316,8 +285,16 @@ export const environmentProbe: Probe = {
         }
 
         const entry = byKind.get(kind) ?? { evidence: [], names: [] };
-        if (citation && entry.evidence.length < 4) entry.evidence.push(citation);
-        if (permitsHostingClaim && hosting !== undefined) entry.hosting = preferHosting(entry.hosting, hosting);
+        if (entry.evidence.length < 4) entry.evidence.push(citation);
+        if (actual && literal) {
+          const host = url.includes('://')
+            ? hostOf(url)
+            : /(?:HOST(?:NAME)?|_SERVER)$/i.test(name)
+              ? literal.replace(/:\d+$/, '')
+              : undefined;
+          const hosting = host && hostingForHost(host);
+          if (hosting) entry.hosting = preferHosting(entry.hosting, hosting);
+        }
         if (!entry.names.includes(name)) entry.names.push(name);
         byKind.set(kind, entry);
       }
@@ -334,7 +311,7 @@ export const environmentProbe: Probe = {
         kind: 'database-engine-ambiguous',
         id: `database-engine:${name}`,
         blocksDeploy: true,
-        evidence: citation ? [citation] : [],
+        evidence: [citation],
         source: 'probe',
         environmentVariableName: name,
         candidates: ['postgres', 'mysql'],

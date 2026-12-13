@@ -6,12 +6,14 @@ import { parseEnvironmentText, readEnvironmentValues } from './environment-value
 
 describe('parseEnvironmentText', () => {
   it.each([
+    ['KEY="a\\"b" # quoted', 'KEY', 'a"b'],
     ['DOMAIN=localhost', 'DOMAIN', 'localhost'],
     ['export DOMAIN=example.org', 'DOMAIN', 'example.org'],
     ['PROJECT_NAME="Full Stack FastAPI Project"', 'PROJECT_NAME', 'Full Stack FastAPI Project'],
     ["NAME='single # not a comment'", 'NAME', 'single # not a comment'],
     ['SMTP_PORT=587 # the default', 'SMTP_PORT', '587'],
     ['HASH=abc#def', 'HASH', 'abc#def'],
+    ['SMTP_HOST= # unset', 'SMTP_HOST', ''],
     ['SMTP_HOST=', 'SMTP_HOST', ''],
     ['  SPACED = value  ', 'SPACED', 'value'],
     ['KEY="line one\\nline two"', 'KEY', 'line one\nline two']

@@ -20,7 +20,7 @@ const submission = agentSubmissionSchema.parse({
           field: 'port',
           file: 'src/config.js',
           line: 1,
-          quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+          quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
         }
       ],
       environmentVariables: [
@@ -28,7 +28,7 @@ const submission = agentSubmissionSchema.parse({
           name: 'PAYMENTS_API_TOKEN',
           role: 'third-party-secret',
           evidence: [
-            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;" }
+            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;" }
           ]
         }
       ]
@@ -61,7 +61,10 @@ test('the model rubric rejects a completed session without facts rather than cre
     stage: 'verification',
     detail: 'Agent did not complete with accepted facts.'
   });
-  expect(score.failures.some((failure) => failure.detail.includes('PAYMENTS_API_TOKEN'))).toBe(true);
+  // The scan now finds the destructured token. Only the agent resolves the indirect port.
+  expect(score.failures.filter((failure) => failure.stage === 'composition')).toEqual([
+    { stage: 'composition', detail: 'Expected "billing" to route to port 8080.' }
+  ]);
 });
 
 test('the model rubric rejects claims the verifier drops even when the composed config is correct', async () => {

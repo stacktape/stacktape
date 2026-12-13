@@ -10,7 +10,7 @@
 import type { DependencyFact } from '../facts/dependency';
 import type { LocalScriptFact } from '../facts/project-facts';
 import type { ServiceFact } from '../facts/service';
-import { generatedDatabasePasswordSecretReference, wiringFor } from './env-wiring';
+import { dependencyEnvironmentValue } from './env-wiring';
 
 const DATABASE_KINDS: ReadonlySet<DependencyFact['kind']> = new Set(['postgres', 'mysql', 'mssql', 'mongodb']);
 
@@ -45,18 +45,8 @@ export const composeLocalScripts = ({
       const composed = composedDependencies.get(dependencyName);
       if (composed === undefined || environment.some((entry) => entry.name === variableName)) return;
       connectTo.add(composed.resourceName);
-      const wiring = wiringFor(composed.kind, variableName);
-      if (wiring.kind === 'param') {
-        environment.push({
-          name: variableName,
-          value: `$ResourceParam('${composed.resourceName}', '${wiring.param}')`
-        });
-      } else if (wiring.kind === 'password-secret') {
-        environment.push({
-          name: variableName,
-          value: generatedDatabasePasswordSecretReference(projectName, composed.resourceName)
-        });
-      }
+      const value = dependencyEnvironmentValue(variableName, composed, projectName);
+      if (value !== undefined) environment.push({ name: variableName, value });
     };
 
     for (const variable of script.environmentVariables) {

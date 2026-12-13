@@ -538,7 +538,7 @@ const channelLayerAddress = async (
   const settings = context.files.filter((path) => DJANGO_SETTINGS_FILE.test(path)).slice(0, 20);
   for (const path of settings) {
     // oxlint-disable-next-line no-await-in-loop -- a handful of settings files, read in a stable order.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw === undefined) continue;
     const code = maskSource(raw, 'python', { strings: 'keep' });
     const start = CHANNEL_LAYERS.exec(code)?.index;
@@ -836,7 +836,7 @@ const goKeepsRunning = (masked: string): number | undefined => {
 const goWorkers = async (context: ProbeContext): Promise<ServiceFactInput[]> => {
   const modules = context.files.includes('go.mod') ? ['.'] : [];
   if (context.files.includes('go.work')) {
-    const raw = await readText(context, 'go.work', { fullFile: true });
+    const raw = await readText(context, 'go.work');
     for (const module of raw === undefined ? [] : goWorkModules(raw)) {
       if (!modules.includes(module) && context.files.includes(module === '.' ? 'go.mod' : `${module}/go.mod`)) {
         modules.push(module);
@@ -852,8 +852,8 @@ const goWorkers = async (context: ProbeContext): Promise<ServiceFactInput[]> => 
       .slice(0, 40);
     // oxlint-disable-next-line no-await-in-loop -- one module's top-level package at a time, bounded above.
     const [goMod, ...read] = await Promise.all([
-      readText(context, `${prefix}go.mod`, { fullFile: true }).then((raw) => ({ path: `${prefix}go.mod`, raw })),
-      ...sources.map(async (path) => ({ path, raw: await readText(context, path, { fullFile: true }) }))
+      readText(context, `${prefix}go.mod`).then((raw) => ({ path: `${prefix}go.mod`, raw })),
+      ...sources.map(async (path) => ({ path, raw: await readText(context, path) }))
     ]);
     const code = read.flatMap(({ path, raw }) =>
       raw === undefined ? [] : [{ path, raw, masked: maskSource(raw, 'go', { strings: 'blank' }) }]

@@ -80,7 +80,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         // The Blueprint's own production start command, not a FastAPI guess.
         'startCommand: bash scripts/start.sh',
         'uploadDirectoryPath: frontend/dist',
-        'executeCommand: alembic upgrade head',
+        'releaseCommand: cd backend && alembic upgrade head',
         "$Secret('render-full-stack-fastapi-mainDatabase.password')"
       ],
       forbiddenConfig: ['type: worker-service'],
@@ -392,8 +392,7 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       existingDeployments: [],
       requiredConfig: [
         'type: dockerfile',
-        'executeCommand: npm run migration:run',
-        'afterDeploy:',
+        'releaseCommand: npm run migration:run',
         "$Secret('nestjs-procfile-release-mainDatabase.password')"
       ],
       forbiddenConfig: [
@@ -403,6 +402,8 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
         'type: worker-service',
         'Maildev',
         'executeCommand: echo',
+        'releaseCommand: echo',
+        'afterDeploy:',
         'migration:seed',
         "$Secret('nestjs-procfile-release.mainDatabase.password')"
       ],
@@ -467,8 +468,14 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       resourceTypes: { 'web-service': 1 },
       serviceCount: 1,
       httpServiceCount: 1,
-      requiredConfig: ['name: APP_URL', "$ResourceParam('railwayLaravel', 'url')"],
-      forbiddenConfig: ['type: sqs-queue', 'type: redis', 'type: bucket', 'name: QUEUE_CONNECTION'],
+      requiredConfig: ['name: APP_KEY', 'name: APP_URL', "$ResourceParam('railwayLaravel', 'url')"],
+      forbiddenConfig: [
+        'type: sqs-queue',
+        'type: redis',
+        'type: bucket',
+        'name: QUEUE_CONNECTION',
+        'name: POSTMARK_TOKEN'
+      ],
       forbidCurrentlyHostedDependencies: true
     }
   },
@@ -844,7 +851,16 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
     source: 'real-application',
     exercises: ['real-saas', 'rails', 'postgres', 'redis', 'background-worker', 'docker-compose'],
     expect: {
-      resourceTypes: { 'web-service': 1 },
+      // config/database.yml reads split PostgreSQL settings even with hundreds of earlier app/ files.
+      resourceTypes: { 'web-service': 1, 'relational-database': 1, bastion: 1 },
+      dependencyKinds: { postgres: 1 },
+      requiredConfig: [
+        "name: DB_HOST\n          value: $ResourceParam('mainDatabase', 'host')",
+        "name: DB_PORT\n          value: $ResourceParam('mainDatabase', 'port')",
+        "name: POSTGRES_DB\n          value: $ResourceParam('mainDatabase', 'dbName')",
+        'name: POSTGRES_USER\n          value: stacktape',
+        "name: POSTGRES_PASSWORD\n          value: $Secret('real-maybe-finance-mainDatabase.password')"
+      ],
       serviceCount: 1,
       httpServiceCount: 1,
       forbidCurrentlyHostedDependencies: true
@@ -869,8 +885,13 @@ export const REAL_PROJECT_CORPUS: readonly RealProjectCorpusCase[] = [
       serviceCount: 2,
       httpServiceCount: 1,
       existingDeployments: ['kubernetes'],
-      requiredConfig: ['type: nextjs-web', 'type: worker-service'],
-      forbiddenConfig: ['type: hosting-bucket', 'packages/database/src/scripts/wait-for-database.test.ts'],
+      requiredConfig: ['type: nextjs-web', 'type: worker-service', 'name: ENCRYPTION_KEY'],
+      forbiddenConfig: [
+        'type: hosting-bucket',
+        'packages/database/src/scripts/wait-for-database.test.ts',
+        'name: AZUREAD_CLIENT_SECRET',
+        'name: AI_AZURE_API_KEY'
+      ],
       requiredGapPatterns: ['Kubernetes config'],
       forbidCurrentlyHostedDependencies: true
     }

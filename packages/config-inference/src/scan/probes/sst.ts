@@ -106,7 +106,7 @@ const readSstSourceGraph = async (
     if (seen.has(file)) continue;
     seen.add(file);
     // oxlint-disable-next-line no-await-in-loop -- bounded local import graph, kept in source order.
-    const raw = await readText(context, file, { fullFile: true });
+    const raw = await readText(context, file);
     if (raw === undefined) continue;
     sources.push({ file, raw });
     for (const match of raw.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g)) {
