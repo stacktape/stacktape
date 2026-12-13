@@ -524,7 +524,15 @@ describe('stacktape init in the terminal: existing repository to a running artif
         ''
       ].join('\n');
       const sandbox = await sandboxFor({
-        files: (id) => ({ ...ordersApi(id), 'stacktape.yml': handWritten }),
+        // No agent runs here to find the port behind `APP_PORT`, so this copy listens on `PORT`, which Stacktape sets.
+        files: (id) => {
+          const files = ordersApi(id);
+          return {
+            ...files,
+            'src/config.js': files['src/config.js'].replaceAll('APP_PORT', 'PORT'),
+            'stacktape.yml': handWritten
+          };
+        },
         projectDirectoryName: 'orders'
       });
 
