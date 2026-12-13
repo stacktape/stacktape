@@ -7,13 +7,15 @@ import { loadDiagram } from '../components/lazy-diagram';
 import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import { resourceOrder } from '../part-names';
-import type { ConfigTextEdit, Session, WizardState } from '../session';
+import type { ConfigTextEdit, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewBill, ReviewPicture, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
 import { billOrder } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, splitMonthly, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
+import { buildTree } from './file-tree';
 import { revealPlan, storiesOf, type RevealPlan } from './resource-story';
 import { isOverdue, scanTime } from './scan-activity';
+import { TreeWindow } from './TreeWindow';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -26,9 +28,9 @@ const STACKED = '(max-width: 1020px)';
 const FOUND_MS = 320;
 /** How long the resources wait for the prices that order them. */
 const READY_MS = 800;
-/** The last resource found, before the placeholders give way to the rest of the bill. */
+/** The last resource found, before the files give way to the rest of the bill. */
 const REST_MS = 260;
-/** How long that takes (`.rv-bill[data-scan='leaving']` in `review.css`). */
+/** How long that takes (`.rv-files` and `.rv-bill[data-scan='leaving']` in `review.css`). */
 const LEAVE_MS = 420;
 /** The bill's lower edge, or the picture's place, as it comes to rest after that: slow at both ends. */
 const SETTLE = { duration: 560, easing: 'cubic-bezier(0.45, 0, 0.2, 1)' };
@@ -42,11 +44,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * Analyze and Review as one screen, so the page never jumps between them.
  *
  * The analysis happens in Review's own frame, so the page never changes when it ends. One head row spans both panes:
- * the project is being read and for how long, then what the app is. On the left is the bill (`ReviewBill`): placeholder
- * lines, each covered by a resource when it is found, with its price. On the right is the picture (`ReviewPicture`):
- * each resource is drawn when it is found, where it will stay. When the analysis is over, the resources it added join
- * one at a time, lit in the list and in the picture. Then the placeholders fade out, and the region, the choices and the
- * total come in.
+ * the project is being read and for how long, then what the app is. On the left is the bill (`ReviewBill`): each
+ * resource joins it when it is found, with its price, over the project's file tree (`TreeWindow`), which shows that the
+ * project is being read. On the right is the picture (`ReviewPicture`): each resource is drawn when it is found, where
+ * it will stay. When the analysis is over, the resources it added join one at a time, lit in the list and in the
+ * picture, over the tree standing still. Then the tree fades out, and the region, the choices and the total come in.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -138,6 +140,38 @@ export function Workspace({
     void loadDiagram();
   }, []);
 
+  // ── The project's file tree, while it is read ───────────────────────────────────────────────────
+  const [listing, setListing] = useState<RepositoryTree | undefined>(undefined);
+  /** Read once, for the scan and the reveal that follows it; a page that opens on Review never draws the tree. */
+  const needsTree = useRef(phase !== 'review');
+  useEffect(() => {
+    if (!needsTree.current) return;
+    let isCurrent = true;
+    void (async () => {
+      // Without the listing the tree still has the files the analysis opened.
+      const tree = await session.readTree().catch((): RepositoryTree => ({ files: [], truncated: false }));
+      if (isCurrent) setListing(tree);
+    })();
+    return () => {
+      isCurrent = false;
+    };
+  }, [session]);
+  const opened = useMemo(
+    () =>
+      listing?.files.length === 0
+        ? state.timeline.flatMap((entry) =>
+            entry.kind === 'tool' && entry.label.startsWith('read_file ')
+              ? [entry.label.slice('read_file '.length)]
+              : []
+          )
+        : [],
+    [listing, state.timeline]
+  );
+  const tree = useMemo(
+    () => (listing === undefined ? undefined : buildTree([...listing.files, ...opened])),
+    [listing, opened]
+  );
+
   // ── The file, as the user edits it ──────────────────────────────────────────────────────────────
   const draft = useConfigDraft({
     state,
@@ -227,9 +261,9 @@ export function Workspace({
     // The reveal plays once: a new state while it plays (the price arriving) must not start it over.
   }, [phase, find, finishReveal]);
 
-  // What changes size when the placeholders are gone glides there. Side by side, that is the bill's lower edge, which
-  // moves down to make room for the region's other lines and the choices; stacked, the page makes room for Review's
-  // lines and tabs over the picture.
+  // What changes size when the files are gone glides there. Side by side, that is the bill's lower edge, which moves
+  // to make room for the region's other lines and the choices; stacked, the page makes room for Review's lines and tabs
+  // over the picture.
   const leftRef = useRef<HTMLDivElement>(null);
   const topBefore = useRef(0);
   const heightBefore = useRef(0);
@@ -312,6 +346,12 @@ export function Workspace({
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAgent = agent !== undefined && agent.id !== 'none';
   const lastTool = state.timeline.findLast((entry) => entry.kind === 'tool');
+  // The file the agent is reading this moment: the last thing it did was open it.
+  const readingFile =
+    phase === 'scan' && lastTool?.label.startsWith('read_file ') === true
+      ? lastTool.label.slice('read_file '.length)
+      : undefined;
+  const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const hasExisting = state.existingConfig !== undefined;
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
@@ -477,7 +517,22 @@ export function Workspace({
               onSetting(change);
             }}
             resources={resources}
-            scan={phase !== 'review' ? 'running' : leaving ? 'leaving' : undefined}
+            scan={
+              phase === 'review' && !leaving
+                ? undefined
+                : {
+                    status: phase === 'review' ? 'leaving' : 'running',
+                    files: (
+                      <TreeWindow
+                        isScanning={phase === 'scan'}
+                        reading={readingFile}
+                        reducedMotion={reducedMotion}
+                        title={treeTitle}
+                        tree={tree}
+                      />
+                    )
+                  }
+            }
             state={state}
             stories={stories}
           />

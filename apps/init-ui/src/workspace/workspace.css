@@ -1,8 +1,8 @@
 /*
  * The Analyze → Review workspace.
  *
- * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, filling in while the
- * analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette
+ * One two-pane grid under the header (the shared --w-* layout variables): the bill on the left, filling in over the
+ * project's file tree while the analysis runs; the picture on the right, with the file a tab away. Colours are variables. The code palette
  * (--ws-code-*) is read by the Monaco theme too, so the editor follows the brand colours.
  */
 
@@ -37,6 +37,18 @@
     --ws-code-removed-text: rgba(229, 115, 122, 0.14);
     /* The accent of a picked resource's key in the file. */
     --ws-accent: color-mix(in srgb, var(--w-brand) 15%, transparent);
+
+    /* File-type tints, quiet versions of what editors use. */
+    --ws-file-ts: rgb(96, 148, 214);
+    --ws-file-js: rgb(214, 196, 96);
+    --ws-file-json: rgb(196, 168, 92);
+    --ws-file-py: rgb(110, 160, 210);
+    --ws-file-go: rgb(96, 190, 214);
+    --ws-file-yaml: rgb(196, 120, 150);
+    --ws-file-docker: rgb(88, 156, 220);
+    --ws-file-env: rgb(214, 178, 96);
+    --ws-file-prisma: rgb(150, 160, 200);
+    --ws-file-plain: rgb(140, 150, 150);
   }
 }
 
@@ -176,6 +188,197 @@
     border-radius: var(--w-radius);
     background: var(--w-panel-fill);
     box-shadow: var(--w-shadow-rest);
+  }
+
+  /* ── The scan: the project's file tree, under the resources found ───────────────────────────── *
+   * It only shows that the project is being read: no counts, no notes, no marks for files read. */
+
+  .ws-window {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ws-tree-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 40px;
+    padding: 0 var(--rv-x);
+  }
+
+  .ws-tree-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .ws-tree-title svg {
+    flex: none;
+    color: var(--w-faint);
+  }
+
+  .ws-tree-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ws-window-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ws-code-bg);
+  }
+
+  /* A tree that goes on below the window fades out there rather than stopping mid-row. */
+  .ws-window-more {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    height: 40px;
+    background: linear-gradient(to top, var(--ws-code-bg), transparent);
+    pointer-events: none;
+  }
+
+  /* Above the beam: its light passes behind the names, never over them. */
+  .ws-tree {
+    position: relative;
+    z-index: 1;
+    padding: 8px 0;
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  /* One row per folder, file or "+N more". Children sit one step in, their icons under the folder's name. */
+  .ws-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: 24px;
+    padding: 0 var(--rv-x) 0 calc(var(--rv-x) + var(--ws-depth, 0) * 20px);
+    color: var(--w-muted);
+    white-space: nowrap;
+    transition:
+      background-color 300ms var(--w-ease),
+      color 300ms var(--w-ease);
+    animation: ws-row-in 260ms var(--w-ease) both;
+  }
+
+  .ws-tree-row[data-kind='directory'] {
+    color: var(--w-text);
+    font-weight: 500;
+  }
+
+  .ws-tree-chevron {
+    flex: none;
+    margin-left: -1px;
+    color: var(--w-faint);
+  }
+
+  .ws-tree-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ws-tree-empty {
+    margin: 0;
+    padding: 6px var(--rv-x);
+    color: var(--w-subtle);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  /* "+3 more" lines up with the file names above it. */
+  .ws-tree-more {
+    padding-left: 21px;
+    color: var(--w-faint);
+    font-size: 12px;
+  }
+
+  /* The row of the file being read: a faint tint, gone when the agent moves on. */
+  .ws-tree-row[data-reading] {
+    background: color-mix(in srgb, var(--w-brand) 9%, transparent);
+    color: var(--w-text-strong);
+  }
+
+  /* The scanner: a light that sweeps down the tree while the project is read. Its front edge is where the light ends:
+   * a line drawn there would go through the names. */
+  .ws-beam {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 0;
+    height: 96px;
+    margin-top: -96px;
+    background: linear-gradient(to top, color-mix(in srgb, var(--w-brand) 18%, transparent), transparent);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ws-tree-beam {
+    animation: ws-sweep var(--ws-sweep-ms, 3200ms) cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .ws-file-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--ws-file-plain);
+  }
+
+  .ws-file-icon[data-tint='ts'] {
+    color: var(--ws-file-ts);
+  }
+  .ws-file-icon[data-tint='js'] {
+    color: var(--ws-file-js);
+  }
+  .ws-file-icon[data-tint='json'] {
+    color: var(--ws-file-json);
+  }
+  .ws-file-icon[data-tint='py'] {
+    color: var(--ws-file-py);
+  }
+  .ws-file-icon[data-tint='go'] {
+    color: var(--ws-file-go);
+  }
+  .ws-file-icon[data-tint='yaml'],
+  .ws-file-icon[data-tint='toml'] {
+    color: var(--ws-file-yaml);
+  }
+  .ws-file-icon[data-tint='docker'] {
+    color: var(--ws-file-docker);
+  }
+  .ws-file-icon[data-tint='env'] {
+    color: var(--ws-file-env);
+  }
+  .ws-file-icon[data-tint='prisma'] {
+    color: var(--ws-file-prisma);
+  }
+
+  .ws-ghost-row {
+    display: block;
+    max-width: calc(100% - 4ch);
+    height: 8px;
+    margin: 6px 0;
+    border-radius: var(--w-radius-chip);
+    background: rgba(255, 255, 255, 0.07);
+    animation: ws-ghost 1.8s ease-in-out infinite alternate both;
   }
 
   /* The status line's end: the time so far. */
@@ -1055,10 +1258,35 @@
       pointer-events: none;
     }
 
+    .ws-window {
+      flex: none;
+    }
+
     /* The page scrolls, so nothing gives the editor a height: it takes the window's, under the tabs. */
     .ws-editor {
       flex: none;
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
+    }
+
+    /* As many whole rows as fit, in a margin of its own, so a row is never cut at either edge. */
+    .ws-tree-body {
+      flex: none;
+      box-sizing: content-box;
+      height: round(down, clamp(96px, calc(100dvh - var(--w-header-h) - 680px), 360px), 24px);
+      border: solid var(--ws-code-bg);
+      border-width: 8px 0;
+    }
+
+    .ws-tree {
+      padding: 0;
+    }
+
+    .ws-window-more {
+      display: none;
+    }
+
+    .ws-tree-row {
+      padding-left: calc(var(--rv-x) + var(--ws-depth, 0) * 16px);
     }
 
     /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
@@ -1151,7 +1379,7 @@
     }
   }
 
-  /* Reduced motion: nothing slides; final states at once. */
+  /* Reduced motion: no beam, nothing slides; final states at once. */
   @media (prefers-reduced-motion: reduce) {
     .ws *,
     .ws::before,
@@ -1159,6 +1387,10 @@
     .ws-bar-slot * {
       animation: none !important;
       transition: none !important;
+    }
+
+    .ws-beam {
+      display: none;
     }
   }
 }
@@ -1172,6 +1404,40 @@
 @keyframes ws-fade-out {
   to {
     opacity: 0;
+  }
+}
+
+@keyframes ws-ghost {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ws-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* Down the tree and out, then again from the top, while the analysis reads. */
+@keyframes ws-sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  8% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(8px + var(--ws-sweep-h, 240px)));
   }
 }
 

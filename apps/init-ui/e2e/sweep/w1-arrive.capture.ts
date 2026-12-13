@@ -4,8 +4,8 @@ import { analyzeButton, closeOverlay, failRequest, holdRequest, openSelect, paus
 
 const { flow } = journey('w1-arrive');
 
-/** The grey lines that wait for the rest of the bill while the analysis runs. */
-const waiting = (page: Page) => page.locator('.rv-waiting').filter({ visible: true });
+/** The project's file tree under the bill while the analysis runs, once its file names are there. */
+const treeRow = (page: Page) => page.locator('.ws-tree-row[data-kind]').filter({ visible: true }).first();
 
 /** A line of the bill, once the resource is found. */
 const itemOf = (page: Page, name: RegExp | string) => page.locator('.rv-items .rv-item', { hasText: name });
@@ -188,13 +188,13 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await waiting(page).waitFor();
+        await treeRow(page).waitFor();
         await pause(page, 500);
       }
     });
     await shoot({
       title: 'Analyzing, two resources found',
-      note: 'A few seconds in: the database and the Next.js site are on the bill and in the diagram, grey lines wait for the rest. (Plays sped up here; a real analysis takes about a minute.)',
+      note: 'A few seconds in: the database and the Next.js site are on the bill and in the diagram; under them, the project’s file tree with a line sweeping down it. (Plays sped up here; a real analysis takes about a minute.)',
       moving: true,
       reach: async () => {
         await itemOf(page, 'Next.js site').waitFor({ timeout: 15_000 });
@@ -204,7 +204,7 @@ flow(
     const workspace = page.locator('.ws');
     await shoot({
       title: 'Turning into Review',
-      note: 'The analysis is done; the grey lines are giving way to the rest of Review (a quarter of a second into the change).',
+      note: 'The analysis is done; the file tree is giving way to the rest of Review (a quarter of a second into the change).',
       moving: true,
       reach: async () => {
         await workspace.and(page.locator('[data-phase="review"]')).waitFor({ timeout: 20_000 });
@@ -230,7 +230,7 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await waiting(page).waitFor();
+        await treeRow(page).waitFor();
         await pause(page, 20_000);
       }
     });
@@ -241,7 +241,7 @@ flow(
       moving: true,
       reach: async () => {
         await page.reload();
-        await waiting(page).waitFor();
+        await treeRow(page).waitFor();
         await pause(page, 800);
       }
     });
@@ -267,7 +267,7 @@ flow(
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();
-        await waiting(page).waitFor();
+        await treeRow(page).waitFor();
         await pause(page, 800);
       }
     });
@@ -289,14 +289,26 @@ flow(
   { project: 'full-stack-fastapi', account: 'signed-out', agents: ['codex'], scan: 'held' },
   async ({ page, start, shoot }) => {
     const wizard = await start();
+    const releaseTree = await holdRequest(page, '/api/tree*');
+    await shoot({
+      title: 'Analyzing, the file tree not read yet',
+      note: 'They pressed “Analyze my project” and the page has not received the list of files yet (normally a fraction of a second).',
+      sizes: ['desktop', 'phone'],
+      moving: true,
+      reach: async () => {
+        await analyzeButton(page).click();
+        await page.locator('.ws-head').waitFor();
+        await pause(page, 400);
+      }
+    });
+    releaseTree();
     await shoot({
       title: 'Analyzing with Codex',
       note: 'Codex is the only agent installed; a Python and React project. The analysis has just started.',
       sizes: ['desktop', 'phone'],
       moving: true,
       reach: async () => {
-        await analyzeButton(page).click();
-        await waiting(page).waitFor();
+        await treeRow(page).waitFor();
         await pause(page, 1200);
       }
     });

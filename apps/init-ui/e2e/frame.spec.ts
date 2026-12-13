@@ -115,10 +115,13 @@ test('a scan that the CLI left says so instead of scanning on', async ({ page, s
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   const pulse = page.locator('.ws-pulse');
+  const beam = page.locator('.ws-tree-beam');
   await expect(pulse).toBeVisible();
+  await expect(beam).toBeVisible();
   await wizard.stop();
   await expect(page.locator('.w-stopped')).toContainText('Run it again');
   expect(await pulse.evaluate((element) => getComputedStyle(element, '::after').animationPlayState)).toBe('paused');
+  expect(await beam.evaluate((element) => getComputedStyle(element).animationPlayState)).toBe('paused');
 });
 
 test('a step that fails to draw leaves the header, so another step can be opened', async ({ page, startWizard }) => {
