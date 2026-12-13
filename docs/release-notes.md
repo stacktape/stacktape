@@ -40,7 +40,7 @@ what changed without following a link.
 ## Where the files live
 
 - `apps/website/src/content/releases/<version>.md` is the GitHub release body. It is committed so that it is reviewed in
-  the same pull request as the post, and published with `gh release edit <version> --notes-file <file>`.
+  the same pull request as the post, and published with `gh release edit` (see [Procedure](#procedure)).
 - `apps/website/src/content/blog/<slug>/` holds the blog post and its images and videos. The blog's own
   [authoring reference](../apps/website/src/content/blog/README.md) lists the front matter and components.
 - `apps/website/public/release-notes/<version>/` holds the images the GitHub release body shows (see
@@ -208,8 +208,13 @@ the post's folder and commit them with the post.
    authoring reference. It adds no fact that is not in the brief.
 7. **Verify.** The two research models check the texts against the brief: every claim, number, link and code sample, and
    the voice rules. The website build must pass.
-8. **Publish**, after the owner approves the pull request: merge it, deploy the website, then run
-   `gh release edit <version> --notes-file apps/website/src/content/releases/<version>.md`.
+8. **Publish**, after the owner approves the pull request: merge it, deploy the website (`pnpm deploy:web`), then
+   publish the body. GitHub shows every newline of a release body as a line break, so join the wrapped lines first:
+
+   ```bash
+   $ npx prettier --parser markdown --prose-wrap never < apps/website/src/content/releases/<version>.md > /tmp/body.md
+   $ gh release edit <version> --notes-file /tmp/body.md
+   ```
 
 ## The release note line in pull requests
 
