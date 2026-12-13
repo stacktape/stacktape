@@ -75,14 +75,16 @@ Breaking changes belong in the docs: a major release has an upgrade guide, which
 texts summarize, briefly:
 
 - **The major post** has one short section for users of the previous major version: their stacks keep running until they
-  deploy with the new version, and the upgrade guide lists what changes. Two to four sentences, no tables.
+  deploy with the new version, and the upgrade guide lists what changes. Two to four sentences, no tables. It comes
+  after the features, just before "Get started".
 - **The major GitHub body** says the same in one paragraph with the guide link.
-- **A minor or patch GitHub body** has a short "Before you upgrade" paragraph only when a change would hurt a user who
+- **A minor or patch GitHub body** has a short "Before you upgrade" section only when a change would hurt a user who
   upgrades without reading: one plain sentence for each such change, saying what to do. Everything else that changed
   behaviour goes in the collapsed list. The minor post links to it in one sentence.
 
-These always appear somewhere, however small: security fixes, and anything that changes what a user pays or which data
-leaves their AWS account.
+Upgrade notes always go at the end of a text, after the features and the collapsed list, never at the top: the reader
+first learns what they get. These always appear somewhere, however small: security fixes, and anything that changes what
+a user pays or which data leaves their AWS account.
 
 ## Feature sections
 
@@ -90,7 +92,8 @@ An A section in a post is 80 to 150 words:
 
 1. **What the reader can do now, and why it helps**, from their side. "Change one line of code and it's live in seconds,
    because Stacktape updates only the code."
-2. **Show it.** One visual or one short code sample, where it makes the feature click.
+2. **Show it.** One visual, a short code sample or the command to try it. Most A sections have one, so the text does not
+   read as a wall of prose; skip it only when nothing would help the reader.
 3. **A limit that would surprise someone who tries it**, folded into one plain sentence, when there is one. No limits
    callouts.
 4. **A link to the docs page.**
@@ -100,10 +103,11 @@ An A section in a post is 80 to 150 words:
 ### GitHub body, patch and minor
 
 1. One sentence that says what the release brings.
-2. "Before you upgrade", if needed (see above).
-3. The A items: a heading that links to the post's section and two or three sentences each, with one image at most. A
-   patch release has no A items, only a short list of fixes.
-4. A collapsed list (`<details>`) of the B and C items, one plain line each, at most 15 lines.
+2. The A items: a heading that links to the post's section and two or three sentences each, with the post's image (as a
+   GIF for a video), config sample or command where it has one. One visual per item at most. A patch release has no A
+   items, only a short list of fixes.
+3. A collapsed list (`<details>`) of the B and C items, one plain line each, at most 15 lines.
+4. "Before you upgrade", if needed (see above).
 5. The upgrade command.
 
 ### Blog post, minor
@@ -119,8 +123,8 @@ An A section in a post is 80 to 150 words:
 - **The post** introduces the new version to someone who may not know Stacktape: two or three sentences on what
   Stacktape is and what the version changes, at most seven A sections with a visual each, the short section for users of
   the previous major version, and how to start.
-- **The GitHub body** has the summary, the A items as short paragraphs linking to the post, the upgrade paragraph, the
-  collapsed list and how to start.
+- **The GitHub body** has the summary, the A items as short paragraphs linking to the post with a visual each, the
+  collapsed list, the upgrade paragraph and how to start.
 
 ## Rules for facts
 
