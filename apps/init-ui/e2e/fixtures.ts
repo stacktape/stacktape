@@ -50,6 +50,7 @@ export type WizardScenario = {
   awsSignIn?: 'succeed' | 'fail' | 'held';
   awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
   awsBrowser?: 'succeed' | 'held' | 'denied' | 'timeout' | 'permission' | 'cross-device';
+  managedAccounts?: 1 | 2;
   existingSecrets?: string[] | 'denied';
   deployed?: Array<{ name: string; type: string }>;
 };

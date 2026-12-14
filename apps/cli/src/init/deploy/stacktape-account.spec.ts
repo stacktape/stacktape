@@ -31,6 +31,26 @@ describe('the identity the wizard shows after signing in', () => {
     );
   });
 
+  test('names the accounts Stacktape hands credentials out for, also to a user who sees only some', () => {
+    const data = {
+      result: {
+        user: { id: 'user-1' },
+        organization: { id: 'org-1', name: 'Acme' },
+        isAwsAccountScoped: true,
+        connectedAwsAccounts: [
+          { name: 'production', awsAccountId: '111111111111', state: 'ACTIVE', connectionMode: 'PRIVILEGED' },
+          // Connected for costs and alerts only: deploys there need this machine's own AWS credentials.
+          { name: 'shared', awsAccountId: '333333333333', state: 'ACTIVE', connectionMode: 'BASIC' },
+          { name: 'dev', awsAccountId: '222222222222', state: 'PENDING', connectionMode: 'PRIVILEGED' }
+        ]
+      }
+    };
+    expect(identityFrom(data).managedAwsAccounts).toEqual([{ name: 'production', awsAccountId: '111111111111' }]);
+    expect(identityFrom({ result: { ...data.result, connectedAwsAccounts: [] } })).not.toHaveProperty(
+      'managedAwsAccounts'
+    );
+  });
+
   test.each([
     [undefined],
     [null],

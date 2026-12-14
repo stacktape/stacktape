@@ -188,13 +188,28 @@ export type WizardState = {
   region?: string;
   /** Who this machine is to AWS. Absent until the check has answered. */
   awsIdentity?:
-    | { available: true; accountId: string; arn: string; region?: string; profile?: string; accountAlias?: string }
+    | {
+        available: true;
+        accountId: string;
+        /** The IAM principal; absent for a connected account reached through Stacktape. */
+        arn?: string;
+        region?: string;
+        profile?: string;
+        accountAlias?: string;
+        /** Set: the deploy reaches this connected account through Stacktape, with no AWS credentials of this machine. */
+        connectedAccount?: string;
+      }
     | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
   /**
    * The AWS profiles on this machine (names and how they sign in, never keys) and the one picked on this page. Absent
    * `selected`: the profile the CLI picks by itself, which `awsIdentity.profile` names.
    */
   awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
+  /**
+   * Signed in, the connected AWS accounts Stacktape hands short-lived credentials out for, offered while this machine's
+   * own AWS credentials do not work, by their name in Stacktape. `selected`: the one the deploy goes to.
+   */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /** Whether Docker answers on this machine, which a release command on an SSR site needs. Absent until checked. */
   docker?: { available: boolean };
   /**
@@ -588,6 +603,8 @@ export type Session = {
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
   setAwsProfile: (profile: string) => Promise<WizardState>;
+  /** Deploys to a connected AWS account through Stacktape instead of with a profile on this machine. */
+  setAwsConnectedAccount: (name: string) => Promise<WizardState>;
   /** Removes a secret from the configuration (the variables that read it), or puts it back. */
   dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
   /** The repository's file names, for the tree the scan draws. Names only. */
@@ -891,6 +908,15 @@ export const connect = async (): Promise<Session> => {
     },
     setAwsProfile: async (profile) => {
       const switched = await post('/api/aws-profile', { profile });
+      if (!switched.ok) {
+        const problem = (await switched.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't switch to that AWS profile. Try another one.");
+      }
+      publish((await switched.json()) as WizardState);
+      return current;
+    },
+    setAwsConnectedAccount: async (name) => {
+      const switched = await post('/api/aws-connected-account', { name });
       if (!switched.ok) {
         const problem = (await switched.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(problem.error ?? "Couldn't switch to that AWS profile. Try another one.");

@@ -1524,7 +1524,7 @@ describe('signing in to Stacktape from the page', () => {
       connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
     } & Pick<
       Partial<Parameters<typeof startWizardSession>[0]>,
-      'awsAccount' | 'awsIdentity' | 'deploy' | 'onAccountEvent'
+      'awsAccount' | 'awsIdentity' | 'deploy' | 'findSecrets' | 'onAccountEvent'
     > = {}
   ) => {
     let deployCalls = 0;
@@ -1754,6 +1754,99 @@ describe('signing in to Stacktape from the page', () => {
         expect(deployed.consoleConnection).toEqual({ status: 'linked' });
       });
     }
+
+    it('deploys to the only connected account through Stacktape when this machine has no AWS credentials', async () => {
+      const fake = await fakeStacktape();
+      const calls: unknown[] = [];
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            organization: 'Acme',
+            managedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333' }]
+          })
+        },
+        {
+          awsIdentity: async () => ({ available: false, reason: 'no-credentials', detail: 'No AWS credentials.' }),
+          findSecrets: async () => {
+            calls.push('findSecrets');
+            return [];
+          },
+          deploy: async ({ profile, awsAccount, accountFreeRun }) => {
+            calls.push({ profile, awsAccount, accountFreeRun: accountFreeRun?.() });
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      const ready = await page.until((candidate) => candidate.awsIdentity?.available === true);
+      expect(ready.awsIdentity).toEqual({ available: true, accountId: '333333333333', connectedAccount: 'production' });
+      expect(ready.awsAccount).toBe('production');
+      expect(ready.awsConnectedAccounts).toEqual({
+        available: [{ name: 'production', accountId: '333333333333' }],
+        selected: 'production'
+      });
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      // No profile of this machine, and the secrets lookup, which needs local credentials, steps aside.
+      expect(calls).toEqual([{ profile: undefined, awsAccount: 'production', accountFreeRun: undefined }]);
+    });
+
+    it('offers several connected accounts without picking one, and a pick replaces the local profile', async () => {
+      const fake = await fakeStacktape();
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            managedAwsAccounts: [
+              { name: 'production', awsAccountId: '333333333333' },
+              { name: 'staging', awsAccountId: '444444444444' }
+            ]
+          })
+        },
+        { awsIdentity: async () => ({ available: false, reason: 'no-credentials', detail: 'No AWS credentials.' }) }
+      );
+      const offered = await page.until((candidate) => candidate.awsConnectedAccounts !== undefined);
+      expect(offered.awsConnectedAccounts).toEqual({
+        available: [
+          { name: 'production', accountId: '333333333333' },
+          { name: 'staging', accountId: '444444444444' }
+        ]
+      });
+      expect(offered.awsIdentity?.available).toBe(false);
+      // Only a name it offered.
+      expect((await page.post('/api/aws-connected-account', { name: 'other' })).state.awsIdentity?.available).toBe(
+        false
+      );
+      const { state: picked } = await page.post('/api/aws-connected-account', { name: 'staging' });
+      expect(picked.awsIdentity).toEqual({ available: true, accountId: '444444444444', connectedAccount: 'staging' });
+      expect(picked.awsAccount).toBe('staging');
+    });
+
+    it('keeps working AWS credentials of this machine, with connected accounts or without', async () => {
+      const fake = await fakeStacktape();
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            managedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333' }]
+          })
+        },
+        { awsIdentity }
+      );
+      const ready = await page.until(
+        (candidate) => candidate.awsIdentity !== undefined && candidate.stacktapeAccount !== undefined
+      );
+      expect(ready.awsIdentity).toMatchObject({ available: true, accountId: '111111111111' });
+      expect(ready.awsConnectedAccounts).toBeUndefined();
+      expect(ready.awsAccount).toBeUndefined();
+    });
 
     it('keeps a deploy that started signed out as it was when a sign-in finishes meanwhile', async () => {
       const fake = await fakeStacktape();

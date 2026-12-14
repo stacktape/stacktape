@@ -95,6 +95,7 @@ export function DeployStep({
   onConfirmSecrets,
   onAwsKeys,
   onAwsProfile,
+  onAwsConnectedAccount,
   onAwsSignIn,
   onAwsSso,
   onDismissSecret,
@@ -127,6 +128,8 @@ export function DeployStep({
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
   onAwsProfile: (profile: string) => void;
+  /** Deploys to a connected AWS account through Stacktape instead of with a profile on this machine. */
+  onAwsConnectedAccount: (name: string) => void;
   onAwsSignIn: (action: AwsSignInAction) => void;
   onAwsSso: (request: AwsSsoRequest) => void;
   onDismissSecret: (name: string, dismissed: boolean) => Promise<void>;
@@ -792,7 +795,8 @@ export function DeployStep({
                     {(awsProblem === undefined ||
                       isSwitching ||
                       awsProblem !== 'missing' ||
-                      (state.awsProfiles?.available.length ?? 0) > 1) && (
+                      (state.awsProfiles?.available.length ?? 0) > 1 ||
+                      state.awsConnectedAccounts !== undefined) && (
                       <DeployTarget
                         anotherLogin={
                           <AnotherAwsLogin
@@ -809,6 +813,7 @@ export function DeployStep({
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
                         onEditFile={onEditFile}
+                        onConnectedAccount={onAwsConnectedAccount}
                         onProfile={onAwsProfile}
                         onRegion={onRegion}
                         onStageChange={(typed) => {

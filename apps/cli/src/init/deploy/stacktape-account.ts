@@ -30,6 +30,12 @@ export type StacktapeAccount = {
    * sees only some of the organization's accounts, so an account missing here may be connected all the same.
    */
   connectedAwsAccountIds?: string[];
+  /**
+   * The connected AWS accounts Stacktape hands short-lived credentials out for (an active, privileged connection), by
+   * their name in Stacktape: a deploy with `--aws-account <name>` reaches them without AWS credentials on this machine.
+   * From the same list as `connectedAwsAccountIds`, and kept for a user who sees only some accounts.
+   */
+  managedAwsAccounts?: Array<{ name: string; awsAccountId: string }>;
 };
 
 const readString = (container: unknown, key: string): string | undefined => {
@@ -52,19 +58,29 @@ export const identityFrom = (data: unknown): Omit<StacktapeAccount, 'signedIn' |
   const organizationName = readString(organization, 'name');
   const userId = readString(user, 'id');
   const organizationId = readString(organization, 'id');
+  const active = Array.isArray(connectedAwsAccounts)
+    ? connectedAwsAccounts.filter((connection) => readString(connection, 'state') === 'ACTIVE')
+    : undefined;
+  const managedAwsAccounts = active?.flatMap((connection) => {
+    const name = readString(connection, 'name');
+    const awsAccountId = readString(connection, 'awsAccountId');
+    return name !== undefined && awsAccountId !== undefined && readString(connection, 'connectionMode') === 'PRIVILEGED'
+      ? [{ name, awsAccountId }]
+      : [];
+  });
   return {
     ...(email === undefined ? {} : { email }),
     ...(organizationName === undefined ? {} : { organization: organizationName }),
     ...(userId === undefined ? {} : { userId }),
     ...(organizationId === undefined ? {} : { organizationId }),
-    ...(Array.isArray(connectedAwsAccounts) && isAwsAccountScoped !== true
+    ...(active !== undefined && isAwsAccountScoped !== true
       ? {
-          connectedAwsAccountIds: connectedAwsAccounts
-            .filter((connection) => readString(connection, 'state') === 'ACTIVE')
+          connectedAwsAccountIds: active
             .map((connection) => readString(connection, 'awsAccountId'))
             .filter((id) => id !== undefined)
         }
-      : {})
+      : {}),
+    ...(managedAwsAccounts === undefined || managedAwsAccounts.length === 0 ? {} : { managedAwsAccounts })
   };
 };
 

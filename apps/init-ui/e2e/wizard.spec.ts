@@ -1055,6 +1055,89 @@ test('"Use another account" on a working AWS row offers the three ways in, and a
   await expect(another.getByRole('radio')).toHaveCount(0);
 });
 
+test('signed in with a connected account and no AWS sign-in here, the deploy goes through Stacktape', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    aws: 'no-credentials',
+    account: 'signed-in',
+    managedAccounts: 1
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  const aws = page.locator('#deploy-aws');
+  await expect(aws).toContainText('acme-production, through Stacktape', { timeout: 10_000 });
+  await expect(aws).toContainText('Short-lived credentials from Stacktape · Use another account');
+  // Nothing to sign in to: the three ways wait behind "Use another account".
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to AWS to deploy' })).toHaveCount(0);
+  await expect(aws.getByRole('radio')).toHaveCount(0);
+  await page.getByRole('button', { name: 'About the AWS account' }).hover();
+  await expect(
+    page.getByText(
+      'This AWS account is connected to Stacktape (Acme), so the CLI gets short-lived credentials through Stacktape without a local AWS sign-in.'
+    )
+  ).toBeVisible();
+  await waitForTarget(page);
+  // The command names the connected account, and no profile of this machine.
+  await page.getByRole('button', { name: 'Deploy from your terminal instead' }).click();
+  await expect(page.locator('.w-terminal')).toContainText('--aws-account acme-production');
+  await expect(page.locator('.w-terminal')).not.toContainText('--profile');
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test('with several connected accounts and no AWS sign-in here, the account list offers them beside the ways to sign in', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    aws: 'no-credentials',
+    account: 'signed-in',
+    managedAccounts: 2
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  const aws = page.locator('#deploy-aws');
+  // Nothing is picked for the person: the list waits, and the three ways to sign in are under it.
+  await expect(aws.getByText('Choose an account', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(aws.getByRole('radio')).toHaveCount(3);
+  await aws.getByText('Choose an account', { exact: true }).click();
+  await expect(page.getByRole('option', { name: /acme-production/ })).toBeVisible();
+  await page.getByRole('option', { name: /acme-staging/ }).click();
+  await expect(accountControl(page)).toContainText('acme-staging, through Stacktape', { timeout: 10_000 });
+  await expect(aws.getByRole('radio')).toHaveCount(0);
+  await waitForTarget(page);
+  await page.getByRole('button', { name: 'Deploy from your terminal instead' }).click();
+  await expect(page.locator('.w-terminal')).toContainText('--aws-account acme-staging');
+  // Another account is one pick away, and so is signing in here instead.
+  await accountControl(page).click();
+  await page.getByRole('option', { name: /acme-production/ }).click();
+  await expect(accountControl(page)).toContainText('acme-production, through Stacktape', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Use another account' }).click();
+  await expect(page.locator('#deploy-another-account').getByRole('radio')).toHaveCount(3);
+});
+
+test('a machine whose AWS credentials work keeps them, even with connected accounts to choose from', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in-connected', managedAccounts: 2 });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await expect(page.locator('#deploy-aws')).toContainText('Signed in as IAM user dev');
+  await expect(page.locator('#deploy-aws')).not.toContainText('through Stacktape');
+  await accountControl(page).click();
+  await expect(page.getByRole('option', { name: /through Stacktape|acme-staging/ })).toHaveCount(0);
+});
+
 test('a start URL AWS refuses is named under its field', async ({ page, startWizard }) => {
   const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsSso: 'bad-start-url' });
   await page.goto(wizard.url);

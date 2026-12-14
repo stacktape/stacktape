@@ -70,10 +70,16 @@ export type WizardAwsIdentity =
   | {
       available: true;
       accountId: string;
-      arn: string;
       region?: string;
+      /** The IAM principal; absent for a connected account reached through Stacktape. */
+      arn?: string;
       /** The AWS profile these credentials came from, when one was selected rather than environment variables. */
       profile?: string;
+      /**
+       * Set: no credentials of this machine are used. The deploy reaches this connected account through Stacktape's
+       * short-lived credentials (`--aws-account <name>`), by its name in Stacktape.
+       */
+      connectedAccount?: string;
       /** The account's alias (IAM account alias), the name people know it by, when the credentials may read it. */
       accountAlias?: string;
     }
@@ -272,6 +278,12 @@ export type WizardState = {
    * names. Absent when profiles cannot be listed or switched here.
    */
   awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
+  /**
+   * Signed in, the connected AWS accounts Stacktape hands short-lived credentials out for, offered while this machine's
+   * own AWS credentials do not work. `selected` is the one the deploy goes to; with only one and no AWS credentials here
+   * at all, it is picked by itself.
+   */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /**
    * Whether Docker answers on this machine. A release command on an SSR site builds an image, so the page offers it as
    * the migration runner only when it does. Absent until checked.
@@ -547,6 +559,8 @@ export type WizardServerHooks = {
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
   onAwsProfile?: (profile: string) => Promise<WizardState> | WizardState;
+  /** Deploys to a connected AWS account through Stacktape, by its name there, instead of with a profile here. */
+  onAwsConnectedAccount?: (name: string) => Promise<WizardState> | WizardState;
   /**
    * Removes a secret the app does not need from the configuration (its variables and their `$Secret` references), or
    * puts it back. Refused while the file is edited by hand.
@@ -1603,6 +1617,31 @@ export const startWizardServer = async ({
             return;
           }
           json(response, 200, await hooks.onAwsProfile(body.profile));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
+        return;
+      }
+
+      if (
+        url.pathname === '/api/aws-connected-account' &&
+        request.method === 'POST' &&
+        hooks.onAwsConnectedAccount !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { name?: unknown };
+          // Only a name the session offered is used; the shape check keeps anything else out of an argument list.
+          if (typeof body.name !== 'string' || !/^[A-Za-z0-9_.+=@ -]{1,128}$/.test(body.name)) {
+            json(response, 400, { error: "Couldn't use that AWS profile. Pick another AWS profile from the list." });
+            return;
+          }
+          json(response, 200, await hooks.onAwsConnectedAccount(body.name));
         } catch {
           json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }

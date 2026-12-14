@@ -771,7 +771,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         };
       }
     },
-    inspectDeployTarget: async ({ configFile, stage, region, profile, accountFreeRun }) => {
+    inspectDeployTarget: async ({ configFile, stage, region, profile, awsAccount, accountFreeRun }) => {
       const controller = new AbortController();
       const finished = inspectDeployTarget({
         request: {
@@ -782,7 +782,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           region,
           ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
           ...(profile === undefined ? {} : { profile }),
-          ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+          ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount })
         },
         signal: controller.signal
       });
@@ -799,6 +799,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       stage,
       region,
       profile,
+      awsAccount,
       keepPartialProgress,
       targetExpectation,
       urlResourceNames,
@@ -816,7 +817,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         projectName,
         ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
         ...(profile === undefined ? {} : { profile }),
-        ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
+        ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount }),
         ...(targetExpectation === undefined ? {} : { targetExpectation }),
         ...(keepPartialProgress === true ? { keepPartialProgress: true } : {})
       };
@@ -884,7 +885,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 resourceName,
                 ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
                 ...(profile === undefined ? {} : { profile }),
-                ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+                ...((awsAccount ?? options.awsAccount) === undefined
+                  ? {}
+                  : { awsAccount: awsAccount ?? options.awsAccount })
               }
             });
             return url === undefined ? undefined : { resourceName, url };
@@ -902,15 +905,18 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
     templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
-    setSecret: async ({ name, value, region, replace, profile, accountFreeRun }) => {
+    setSecret: async ({ name, value, region, replace, profile, awsAccount, accountFreeRun }) => {
       const stored = await setSecretWithCli({
         name,
         value,
         region,
         replace,
         ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
-        ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
-        ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+        // A connected account is reached through Stacktape: this machine's profile is not used for it.
+        ...(awsAccount !== undefined || (profile ?? options.awsProfile) === undefined
+          ? {}
+          : { profile: profile ?? options.awsProfile }),
+        ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount })
       });
       if (stored.ok) savedSecrets.add(name);
       return stored;

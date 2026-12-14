@@ -360,14 +360,13 @@ export function App() {
           }
           isLocked={isLocked}
           onAwsKeys={(id, secret) =>
-            void run(
-              'aws-keys',
-              () => session.saveAwsKeys(id, secret),
-              "Couldn't save your access keys. Try again, or configure AWS in your terminal."
-            )
+            void run('aws-keys', () => session.saveAwsKeys(id, secret), "Couldn't save your access keys. Try again.")
           }
           onAwsProfile={(profile) =>
             void run('aws-profile', () => session.setAwsProfile(profile), "Couldn't switch to that AWS profile.")
+          }
+          onAwsConnectedAccount={(name) =>
+            void run('aws-profile', () => session.setAwsConnectedAccount(name), "Couldn't switch to that AWS profile.")
           }
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
