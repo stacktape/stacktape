@@ -329,6 +329,23 @@ describe('stacktape-app.com addresses', () => {
     );
   });
 
+  test('a CDN route may point at a stacktape-app.com address of another stack', async () => {
+    const template = await synthesize(
+      {
+        assets: bucket({
+          routeRewrites: [
+            {
+              path: '/api/*',
+              routeTo: { type: 'custom-origin', properties: { domainName: 'api-other-production.stacktape-app.com' } }
+            }
+          ]
+        })
+      },
+      { console: consoleFake({}) }
+    );
+    expect(cloudFrontAliases(template)).toEqual(['assets-cdn-myshop-production.stacktape-app.com']);
+  });
+
   test('a chosen name needs the Console', async () => {
     const message = await refusal(
       { api: httpApi({ customDomains: [{ domainName: 'api-myshop.stacktape-app.com' }] }) },

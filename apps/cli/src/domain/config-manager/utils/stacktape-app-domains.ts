@@ -85,21 +85,42 @@ const invalid = (code: string, message: string, hints?: string[]) =>
 
 const SINGLE_NAME_HINT = 'Use a single name such as `myshop.stacktape-app.com`.';
 
-/** Finds `*.stacktape-app.com` names in places that cannot serve them. */
-const findUnsupportedNames = (value: unknown, path: string, found: { path: string; domainName: string }[]) => {
+/**
+ * Finds `*.stacktape-app.com` names in domain settings that cannot serve them (`customDomains` and `customDomain` of
+ * other resource types). A name elsewhere, such as the `domainName` of a CDN's custom origin, only points at an
+ * address and is fine.
+ */
+const findUnsupportedNames = (
+  value: unknown,
+  path: string,
+  found: { path: string; domainName: string }[],
+  insideDomainSettings = false
+) => {
   if (Array.isArray(value)) {
     value.forEach((item, index) => {
-      if (typeof item === 'string' && isStacktapeAppDomain(normalizeDomainName(item)) && /customDomains$/.test(path)) {
+      if (insideDomainSettings && typeof item === 'string' && isStacktapeAppDomain(normalizeDomainName(item))) {
         found.push({ path: `${path}[${index}]`, domainName: item });
-      } else findUnsupportedNames(item, `${path}[${index}]`, found);
+      } else findUnsupportedNames(item, `${path}[${index}]`, found, insideDomainSettings);
     });
     return;
   }
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
-    if (key === 'domainName' && typeof child === 'string' && isStacktapeAppDomain(normalizeDomainName(child))) {
+    if (
+      insideDomainSettings &&
+      key === 'domainName' &&
+      typeof child === 'string' &&
+      isStacktapeAppDomain(normalizeDomainName(child))
+    ) {
       found.push({ path, domainName: child });
-    } else findUnsupportedNames(child, path ? `${path}.${key}` : key, found);
+    } else {
+      findUnsupportedNames(
+        child,
+        path ? `${path}.${key}` : key,
+        found,
+        insideDomainSettings || key === 'customDomains' || key === 'customDomain'
+      );
+    }
   }
 };
 
