@@ -165,7 +165,7 @@ export const setUpPipelineAccess = async ({
         roleArn: plan.roleArn,
         detail:
           created === undefined
-            ? `Role ${plan.name} was already there. It has the same access again.`
+            ? `Role ${plan.name} was already there. Stacktape set its trust policy and access again.`
             : `Created role ${plan.name}.`
       };
     }
