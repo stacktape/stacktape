@@ -92,6 +92,7 @@
     "test:perf-tools": "bun test scripts/perf scripts/analyze-bundle.spec.ts",
     "test:qualification": "bun test scripts/qualification",
     "test:release-artifact": "bun scripts/verify-release-artifact.ts",
+    "test:release-upgrade": "bun scripts/verify-release-artifact.ts --upgrade",
     "test:code-swap": "bun test scripts/code-swap/*.spec.ts",
     "test:release-security": "bun test scripts/cloudformation-diff-artifact.spec.ts scripts/release/candidate-assets.spec.ts scripts/release/pnpm-pack.spec.ts scripts/release/validate-release-input.spec.ts scripts/release/verify-published-release.spec.ts scripts/release-workflow.spec.ts scripts/platform-runtime.spec.ts scripts/release/npm-package/bin/stacktape.spec.ts scripts/release/pypi-package/launcher.spec.ts scripts/release/dispatch.spec.ts scripts/install-scripts/checksums.spec.ts",
     "test:real-aws-canary": "bun scripts/real-aws/packaging-canary.ts",

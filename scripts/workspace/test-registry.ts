@@ -1837,6 +1837,18 @@ export const lanes: readonly Lane[] = [
     selections: ['release-installation']
   },
   {
+    id: 'release-upgrade',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-upgrade'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/cli/scripts/verify-release-artifact.ts', 'apps/cli/scripts/verify-global-upgrade.ts'],
+    requires: ['network'],
+    release: 'every-candidate',
+    proves:
+      '`stacktape upgrade` run through PATH upgrades global npm, bun and pnpm installations of the release package to the published release, refuses success while an older installation comes first on PATH, and only prints the command for a project dependency.',
+    selections: ['release-installation']
+  },
+  {
     id: 'release-installation-2',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-security'],
     level: 'focused',
@@ -6117,7 +6129,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/release/verify-published-release.spec.ts',
       'apps/cli/src/utils/bin-executable.spec.ts',
       'apps/cli/src/commands/upgrade/upgrade.spec.ts',
-      'apps/cli/scripts/verify-release-artifact.ts'
+      'apps/cli/scripts/verify-release-artifact.ts',
+      'apps/cli/scripts/verify-global-upgrade.ts'
     ],
     lanes: [
       'release-rules',
@@ -6125,6 +6138,7 @@ export const slices: readonly Slice[] = [
       'windows-installer',
       'native-candidate',
       'release-installation',
+      'release-upgrade',
       'release-installation-2',
       'cli-test-characterization-npm',
       'cli-test-npm-declarations'
