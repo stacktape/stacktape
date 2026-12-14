@@ -159,7 +159,7 @@ export const detectInstallationType = async ({
     return classifyPackageInstallation(await withRealPaths([env[LAUNCHER_SCRIPT_ENV], launcherPackageDirectory]));
   }
 
-  // Started without the npm launcher, or by a launcher older than 4.2.1 that does not set the variables above.
+  // Started without the npm launcher, or by an older launcher that does not set the variables above.
   const paths = await withRealPaths([execPath, scriptPath]);
   // The `stacktape` PyPI package (uvx, uv, pipx or pip) runs the release its launcher unpacked into this directory.
   if (paths.some((pathValue) => isWithin(pathValue, localStatePaths.pythonPackageReleasesDirectory()))) {
