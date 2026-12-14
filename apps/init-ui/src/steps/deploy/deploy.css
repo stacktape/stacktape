@@ -120,7 +120,7 @@
   }
 
   .w-check-title > .w-info {
-    margin-left: -3px;
+    --w-info-space: -2px;
   }
 
   .w-check.is-waiting .w-check-title {
@@ -926,7 +926,7 @@
   .w-summary-foot .w-info,
   .w-summary-totals dd .w-info,
   .w-bar.is-deploy .w-bar-note .w-info {
-    margin-left: 5px;
+    --w-info-space: 6px;
   }
 
   /* A deploy that is starting keeps the button's colour: it is the one thing happening. */
@@ -1034,11 +1034,6 @@
   /* Wide enough for "Saving secrets…" and its dots, so the button stays where it is while it works. */
   .w-bar.is-deploy .w-deploy-button {
     min-width: 184px;
-  }
-
-  /* The last word and the help mark after it go to the next line together. */
-  .w-keep {
-    white-space: nowrap;
   }
 
   /* A field the Deploy button goes to comes up between the header and the bar, not under them. */

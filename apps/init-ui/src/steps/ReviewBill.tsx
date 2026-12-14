@@ -426,7 +426,7 @@ export function TotalDetails({
         <div className="rv-traffic">
           <p className="rv-traffic-title">
             With traffic
-            <InfoTip about="traffic estimates" isInBar placement="top-start">
+            <InfoTip about="traffic estimates" isInBar placement="top-start" size="small">
               These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
               visitors separately.
             </InfoTip>

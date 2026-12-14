@@ -193,7 +193,7 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     color: var(--w-text);
     font-size: 14px;
     font-weight: 600;
@@ -225,7 +225,7 @@
   .rv-setting-name {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     color: var(--w-text);
     font-size: 14px;
     font-weight: 600;
@@ -547,6 +547,11 @@
     letter-spacing: 0.08em;
     line-height: 16px;
     text-transform: uppercase;
+  }
+
+  /* Flex lines with a 4 px gap: the help mark keeps its 6 px. */
+  :is(.rv-group-title, .rv-row--plain .rv-row-name strong) > .w-info {
+    --w-info-space: 2px;
   }
 
   .rv-group-count {
@@ -974,7 +979,7 @@
   .rv-choice-name {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     margin: 0 0 4px;
     color: var(--w-text);
     font-size: 14px;
@@ -983,7 +988,7 @@
   }
 
   .rv-flag {
-    margin-left: 4px;
+    margin-left: 2px;
     padding: 0 6px;
     background: var(--w-warn-soft);
     color: var(--w-warn);

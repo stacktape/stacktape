@@ -679,7 +679,7 @@ export function DeployStep({
           AWS bills you once you deploy. One command deletes the{' '}
           <span className="w-keep">
             stack.
-            <InfoTip about="deleting the stack">
+            <InfoTip about="deleting the stack" size="small">
               <span className="w-code">{stackCommand('delete', commandTarget)}</span>
               {isProtected ? ' Turn off database deletion protection first.' : ''}
               {plan.entries.length > 0 ? ' Secrets stay in AWS until you delete them.' : ''}
