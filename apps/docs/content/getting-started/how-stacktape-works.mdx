@@ -17,7 +17,7 @@ Stacktape compiles your config (`stacktape.ts`, `stacktape.yml`, or `stacktape.j
 
 Each stage has its own stack. Updating `my-app-dev` leaves `my-app-production` untouched. You can keep stages in one AWS account or deploy stages like `production` to a separate connected AWS account with `--aws-account <name>`.
 
-{/* INFOGRAPHIC: One project ("my-app") branching into stages (dev, staging, production) -> isolated CloudFormation stacks (my-app-dev, my-app-staging, my-app-production) across one or multiple connected AWS accounts; caption: "Each stage deploys as an isolated CloudFormation stack." */}
+<StageStacksPicture project="my-app" />
 
 When a stack needs a VPC, eligible non-production stages share one per account and region by default, while production stages get their own. Choose before deploying because an existing stage keeps its network. See [Stages and environments](/configuration/stages-and-environments#production-and-non-production-stages).
 

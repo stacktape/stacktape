@@ -1,12 +1,20 @@
 ---
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
 import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
 import DurableRunPicture from '@/components/infographics/DurableRunPicture.astro';
 import BatchJobRunPicture from '@/components/infographics/BatchJobRunPicture.astro';
@@ -85,6 +93,14 @@ const sections = [
   ['docker-layers', 'Docker layer caching'],
   ['shared-layers', 'Shared Lambda layers'],
   ['source-maps', 'Source maps'],
+  ['config-expand', 'Config to CloudFormation'],
+  ['connect-account', 'Connect an AWS account (Quickstart)'],
+  ['stage-live', 'A stage after its first deploy'],
+  ['stage-stacks', 'One stack per stage'],
+  ['resource-logs', 'Logs tab'],
+  ['git-deploy', 'Git deployments'],
+  ['guardrails', 'Guardrails'],
+  ['no-account', 'Without a Stacktape account'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -272,6 +288,22 @@ const stackConfig = {
   <h2 id="source-maps">Source maps</h2>
   <p>{before}</p>
   <SourceMapsPicture />
+  <h2 id="config-expand">Config to CloudFormation</h2>
+  <ConfigExpandPicture />
+  <h2 id="connect-account">Connect an AWS account (Quickstart)</h2>
+  <ConnectAccountPicture />
+  <h2 id="stage-live">A stage after its first deploy</h2>
+  <StageLivePicture />
+  <h2 id="stage-stacks">One stack per stage</h2>
+  <StageStacksPicture />
+  <h2 id="resource-logs">Logs tab</h2>
+  <ResourceLogsPicture />
+  <h2 id="git-deploy">Git deployments</h2>
+  <GitDeployPicture />
+  <h2 id="guardrails">Guardrails</h2>
+  <GuardrailsPicture />
+  <h2 id="no-account">Without a Stacktape account</h2>
+  <NoAccountPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

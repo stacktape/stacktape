@@ -1,9 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
+import { buildGuidePath } from '@/components/Navigation/SidebarNavigation/guide-path';
 import type { TableOfContentsItem } from '@/utils/docs-data';
 
-const INDENT_PX = 12;
+/** The rail of a top-level heading, its step inwards per level, and the room between a heading's rail and its text. */
+const RAIL_X = 0.5;
+const LEVEL_STEP = 12;
+const TEXT_GAP = 13;
 
+type Row = { top: number; height: number; center: number };
+
+/**
+ * The headings of the page, on a rail like the sidebar's: it steps in under an h3 and back out at the next h2, and a
+ * teal mark on it shows the section being read. Every heading reads in full, over as many lines as it needs.
+ */
 export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: TableOfContentsItem[] }) {
   const [activeId, setActiveId] = useState<string>('');
 
@@ -22,63 +32,77 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
       return;
     }
 
-    // The lowest heading that has already scrolled past the header, i.e. the section being read.
-    const lastHeadingAboveFold = () =>
-      headingElements
-        .map((el) => ({ id: el!.id, top: el!.getBoundingClientRect().top }))
-        .filter((heading) => heading.top < 75)
-        .toSorted((a, b) => b.top - a.top)[0];
-
-    const setInitialActiveHeading = () => {
-      const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
-      if (scrollTop < 100) {
-        setActiveId(headingElements[0]!.id);
-        return;
+    // The section being read: the lowest heading above a line a fifth of the way down the window. Measured on scroll,
+    // one frame at a time, so a fast scroll or a jump still lands on the right entry.
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = Math.max(80, window.innerHeight * 0.2);
+      let active = headingElements[0]!.id;
+      for (const element of headingElements) {
+        if (element!.getBoundingClientRect().top > line) break;
+        active = element!.id;
       }
-      setActiveId(lastHeadingAboveFold()?.id ?? headingElements[0]!.id);
+      setActiveId(active);
     };
-
-    const rafId = requestAnimationFrame(setInitialActiveHeading);
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visibleHeadings = entries
-          .filter((entry) => entry.isIntersecting)
-          .toSorted((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-
-        if (visibleHeadings.length > 0) {
-          setActiveId(visibleHeadings[0].target.id);
-          return;
-        }
-        const above = lastHeadingAboveFold();
-        if (above) setActiveId(above.id);
-      },
-      {
-        rootMargin: '-75px 0% -80% 0%',
-        threshold: 0
-      }
-    );
-
-    headingElements.forEach((element) => {
-      if (element) observer.observe(element);
-    });
+    frame = requestAnimationFrame(update);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
 
     return () => {
-      cancelAnimationFrame(rafId);
-      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
     };
   }, [tableOfContents]);
 
-  const minLevel = useMemo(() => Math.min(...tableOfContents.map((item) => item.level || 1)), [tableOfContents]);
+  // How many levels each entry sits below the page's top headings.
+  const depths = useMemo(() => {
+    const levels = tableOfContents.map((item) => item.level || 1);
+    const minLevel = Math.min(...levels);
+    return levels.map((level) => level - minLevel);
+  }, [tableOfContents]);
 
-  // A straight rail with a teal marker on the active entry. Entries wrap to a second line, so the marker takes its place
-  // and height from the active link itself.
+  // Where each entry is, measured once laid out and again when the column's width rewraps them.
   const listRef = useRef<HTMLUListElement>(null);
-  const [marker, setMarker] = useState<{ top: number; height: number }>();
+  const [rows, setRows] = useState<{ rows: Row[]; height: number }>();
   useLayoutEffect(() => {
-    const link = listRef.current?.querySelector<HTMLElement>('a[aria-current="location"]');
-    setMarker(link ? { top: link.offsetTop, height: link.offsetHeight } : undefined);
-  }, [activeId, tableOfContents]);
+    const list = listRef.current;
+    if (!list) return;
+    const measure = () => {
+      const items = [...list.children] as HTMLElement[];
+      setRows({
+        rows: items.map((item) => ({
+          top: item.offsetTop,
+          height: item.offsetHeight,
+          center: item.offsetTop + item.offsetHeight / 2
+        })),
+        height: list.offsetHeight
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [tableOfContents]);
+
+  const guide = useMemo(
+    () =>
+      rows && rows.rows.length === depths.length
+        ? buildGuidePath(
+            depths.map((depth, index) => ({ depth, centerY: rows.rows[index].center })),
+            rows.height,
+            { xBase: RAIL_X, step: LEVEL_STEP }
+          )
+        : null,
+    [rows, depths]
+  );
+
+  const activeIndex = tableOfContents.findIndex((item) => item.href === `#${activeId}`);
+  const activeRow = activeIndex >= 0 ? rows?.rows[activeIndex] : undefined;
 
   // DocsLayout renders this only for pages with h2 headings.
   if (tableOfContents.length === 0) return null;
@@ -87,26 +111,31 @@ export function TableOfContents({ tableOfContents: rawToc }: { tableOfContents: 
     <nav className="docs-toc" aria-label="On this page">
       <p className="docs-toc__label">On this page</p>
       <div className="docs-toc__rail">
-        {marker && (
+        {guide && (
+          <svg aria-hidden className="docs-toc__line" width={guide.width} height={guide.height}>
+            <path d={guide.d} />
+          </svg>
+        )}
+        {activeRow && (
           <span
-            className="docs-toc__marker"
             aria-hidden
-            style={{ transform: `translateY(${marker.top}px)`, height: marker.height }}
+            className="docs-toc__marker"
+            style={{
+              transform: `translate(${RAIL_X + depths[activeIndex] * LEVEL_STEP - 1}px, ${activeRow.top}px)`,
+              height: activeRow.height
+            }}
           />
         )}
-        <ul ref={listRef} className="m-0 p-0">
-          {tableOfContents.map((item) => {
+        <ul ref={listRef}>
+          {tableOfContents.map((item, index) => {
             const isActive = activeId === item.href.replace('#', '');
             return (
-              <li key={item.href} className="list-none">
+              <li key={item.href}>
                 <a
                   href={item.href}
                   aria-current={isActive ? 'location' : undefined}
-                  className={clsx(
-                    'docs-toc__link cursor-pointer no-underline transition-[color] duration-[120ms] hover:text-[var(--brand-text)]',
-                    isActive ? 'text-[var(--brand-text)]' : 'text-fc-light'
-                  )}
-                  style={{ paddingLeft: 14 + ((item.level || 1) - minLevel) * INDENT_PX }}
+                  className={clsx('docs-toc__link', isActive && 'is-active')}
+                  style={{ paddingInlineStart: RAIL_X + depths[index] * LEVEL_STEP + TEXT_GAP }}
                 >
                   {item.text}
                 </a>

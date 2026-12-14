@@ -399,7 +399,7 @@ function TypeBadge({ typeInfo, compact = false }: { typeInfo: ApiTypeInfo; compa
   return (
     <code
       className={clsx(
-        'inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-[5px] border font-mono font-medium leading-[1.5]',
+        'inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap border font-mono font-medium leading-[1.5]',
         compact ? 'px-[7px] py-px text-[11px]' : 'px-2 py-[2px] text-[11.5px]'
       )}
       style={{
@@ -468,7 +468,7 @@ export function PropertyDescription({ property, compact = false }: { property: A
       )}
       {property.longDescription && !compact && (
         <div
-          className="font-sans mt-2 text-[13px] leading-[1.7] [&_p]:my-[6px] [&_p]:mx-0 [&_ul]:my-[6px] [&_ul]:mx-0 [&_ul]:pl-5 [&_li]:my-[3px] [&_li]:mx-0 [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:py-px [&_code]:rounded-[3px] [&_code]:text-[12.5px] [&_code]:font-mono [&_a]:text-[rgb(54_190_190)]"
+          className="font-sans mt-2 text-[13px] leading-[1.7] [&_p]:my-[6px] [&_p]:mx-0 [&_ul]:my-[6px] [&_ul]:mx-0 [&_ul]:pl-5 [&_li]:my-[3px] [&_li]:mx-0 [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[12.5px] [&_code]:font-mono [&_a]:text-[rgb(54_190_190)]"
           style={{ color: tokens.mutedText }}
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
         />
@@ -522,7 +522,7 @@ export function VariantShell({ definitionName, children }: { definitionName: str
   return (
     <section
       id={sectionAnchorId(definitionName)}
-      className="mt-6 mb-7 overflow-hidden rounded-[10px]"
+      className="mt-6 mb-7 overflow-hidden"
       style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
     >
       {children}
@@ -533,7 +533,7 @@ export function VariantShell({ definitionName, children }: { definitionName: str
 export function UnknownDefinition({ name }: { name: string }) {
   return (
     <div
-      className="mt-6 rounded-[8px] p-[14px]"
+      className="mt-6 p-[14px]"
       style={{ color: tokens.text, background: tokens.surface, boxShadow: tokens.panelShadow }}
     >
       Unknown definition <code>{name}</code>.

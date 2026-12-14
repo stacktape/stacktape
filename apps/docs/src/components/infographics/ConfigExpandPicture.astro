@@ -1,0 +1,59 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * "Configure your stack": the page's two declarations and what they become in CloudFormation. A web service runs on
+ * ECS Fargate behind an HTTP API Gateway by default, Postgres on RDS; `connectTo` opens the database's port (5432) to
+ * `api` only and injects `STP_DATABASE_*` variables (`content/configuration/connecting-resources.mdx`), and Stacktape
+ * adds the networking, roles and log groups around them (`content/getting-started/how-stacktape-works.mdx`).
+ */
+type Props = {
+  project?: string;
+  stage?: string;
+};
+
+const { project = 'my-app', stage = 'dev' } = Astro.props;
+---
+
+<Figure
+  label={`stacktape.ts declares a Postgres database and an api web service with connectTo database. At deploy time they become the CloudFormation stack ${project}-${stage}: an ECS Fargate service behind an HTTP API Gateway, an RDS Postgres instance, a security group rule that opens port 5432 to api only, and the VPC, IAM roles and CloudWatch log groups around them.`}
+>
+  <Flow>
+    <Sheet title="stacktape.ts" mono class="config-expand__file">
+      <Code
+        lines={[
+          'const database = new RelationalDatabase({',
+          '  credentials: { … $Secret(…) },',
+          '  engine: new RdsEnginePostgres(…)',
+          '});',
+          'const api = new WebService({',
+          '  packaging: …,',
+          { text: '  connectTo: [database]', kind: 'on' },
+          '});'
+        ]}
+      />
+    </Sheet>
+    <Arrow label="deploy" mono note="compiles to CloudFormation" />
+    <Sheet title={`${project}-${stage}`} mono meta="CloudFormation stack" tone="on">
+      <Rows
+        rows={[
+          { name: 'api', mono: true, icon: 'web-service', detail: 'ECS Fargate service behind an HTTP API Gateway' },
+          { name: 'database', mono: true, icon: 'relational-database', detail: 'RDS Postgres instance' },
+          { name: 'connectTo', mono: true, detail: 'Port 5432 open to api only, STP_DATABASE_* variables', on: true },
+          { name: 'Around them', detail: 'VPC and subnets, IAM roles, CloudWatch log groups', quiet: true }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.config-expand__file) {
+  flex: 1.45 1 0;
+}
+</style>

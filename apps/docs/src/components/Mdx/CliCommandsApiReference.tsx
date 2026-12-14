@@ -46,7 +46,7 @@ export function CliCommandsApiReference({ command }: { command: string }) {
   return (
     <section
       id={`api-ref-${command}`}
-      className="mt-[24px] mb-[28px] overflow-hidden rounded-[10px]"
+      className="mt-[24px] mb-[28px] overflow-hidden"
       style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
     >
       <div

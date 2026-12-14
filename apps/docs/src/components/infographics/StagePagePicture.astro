@@ -1,4 +1,5 @@
 ---
+import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -7,22 +8,19 @@ import type { Row } from './kit/types';
 /*
  * A project's stage page in the Console (`/projects/{project}/{stage}/overview`): the project header with its Git
  * repository, the row of stages with New stage at its end (`ProjectOverview/StageNavigation.tsx`), Deploy stage
- * (`ProjectOverview/DeployStageMenu.tsx`) and the stage's tabs (`ProjectOverview/StageDetailsHeader.tsx`:
- * Overview, Activity, Costs, Configuration, Diagram, Settings). The kit has no tabs or buttons, so this picture draws
- * its own, in the kit's palette.
+ * (`ProjectOverview/DeployStageMenu.tsx`) and the stage's tabs (`ProjectOverview/StageDetailsHeader.tsx`, drawn with
+ * `ConsoleTabs`). Resource states as `StageLivePicture` has them. The kit has no buttons or stage switcher, so this
+ * picture draws its own, in the kit's palette.
  */
 const stages = [
   { text: 'production', css: 'stage__tab stage__tab--on' },
   { text: 'staging', css: 'stage__tab' },
   { text: 'pr-142', css: 'stage__tab' }
 ];
-const tabs = ['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings'].map((text, index) => ({
-  text,
-  css: index === 0 ? 'stage__sub stage__sub--on' : 'stage__sub'
-}));
+const tabs = ['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings'];
 const resources: Row[] = [
-  { name: 'api', mono: true, icon: 'web-service', detail: 'Web service', status: { tone: 'ok', text: 'Deployed' } },
-  { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres', status: { tone: 'ok', text: 'Deployed' } }
+  { name: 'api', mono: true, icon: 'web-service', detail: 'Web service', status: { tone: 'ok', text: 'Serving' } },
+  { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres', status: { tone: 'ok', text: 'Available' } }
 ];
 ---
 
@@ -41,9 +39,7 @@ const resources: Row[] = [
       {stages.map((stage) => <li class={stage.css}>{stage.text}</li>)}
       <li class="stage__new">+ New stage</li>
     </ul>
-    <ul class="stage__subs">
-      {tabs.map((tab) => <li class={tab.css}>{tab.text}</li>)}
-    </ul>
+    <ConsoleTabs tabs={tabs} active="Overview" />
     <Rows rows={resources} />
   </ConsoleWindow>
 </Figure>
@@ -81,15 +77,13 @@ const resources: Row[] = [
 
 .stage__button {
   padding: 0.3125rem 0.75rem;
-  border: 1px solid var(--ig-teal-line);
-  background: var(--ig-teal-ground);
+  border: 1px solid var(--ig-faint);
   color: var(--ig-text);
   font-size: 0.75rem;
   font-weight: 500;
 }
 
-.stage__stages,
-.stage__subs {
+.stage__stages {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.375rem;
@@ -98,17 +92,14 @@ const resources: Row[] = [
   list-style: none;
 }
 
-.stage__stages li,
-.stage__subs li {
+.stage__stages li {
   margin: 0;
   font-size: 0.75rem;
   line-height: 1.4;
 }
 
 .stage__stages li::before,
-.stage__subs li::before,
-.stage__stages li::marker,
-.stage__subs li::marker {
+.stage__stages li::marker {
   content: none;
 }
 
@@ -128,22 +119,5 @@ const resources: Row[] = [
 .stage__new {
   padding: 0.25rem 0.625rem;
   color: var(--ig-quiet);
-}
-
-.stage__subs {
-  gap: 0 1rem;
-  padding-block-end: 0;
-  border-block-end: 1px solid var(--ig-hair);
-}
-
-.stage__sub {
-  padding-block: 0.25rem 0.375rem;
-  color: var(--ig-quiet);
-}
-
-.stage__sub--on {
-  box-shadow: inset 0 -2px 0 var(--ig-text);
-  color: var(--ig-text);
-  font-weight: 500;
 }
 </style>

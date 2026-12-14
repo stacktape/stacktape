@@ -2,7 +2,6 @@
 
 Run through these checks before sending production traffic to your stack.
 
-
 ## 1. Separate production stage or AWS account
 
 Deploy production with `--stage production` (or set `stackConfig: { stageType: 'production' }` if you use another stage name like `main`). Production stages get their own VPC by default. For full IAM and billing isolation, connect a dedicated production account under **Configuration → AWS accounts** and target it with `--aws-account <name>`.

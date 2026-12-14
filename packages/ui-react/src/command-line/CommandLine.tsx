@@ -11,13 +11,15 @@ const COPY_BUTTON_ROOM = 48;
  * Splits one line of a command into the boxes it may wrap between. A flag and its value form one box, so a long command
  * wraps between options and never inside one. A single argument wider than the line still breaks.
  */
-export const wrapGroups = (line: string): string[][] => {
+export const wrapGroups = (line: string, { continued = false }: { continued?: boolean } = {}): string[][] => {
   const words = line.split(' ');
   const groups: string[][] = [];
+  // A line that continues a command has no program: its first word may already be a flag.
+  const firstOption = continued ? 1 : 2;
   words.forEach((word, index) => {
     const previous = words[index - 1];
     // `--file=a.sql` already holds its value, so the word after it is an argument of its own.
-    if (index > 1 && previous?.startsWith('-') && !previous.includes('=') && !word.startsWith('-')) {
+    if (index >= firstOption && previous?.startsWith('-') && !previous.includes('=') && !word.startsWith('-')) {
       groups.at(-1)!.push(word);
     } else {
       groups.push([word]);
@@ -47,6 +49,8 @@ export function CommandLine({
   fill = false,
   className,
   style,
+  copyTooltip,
+  onCopy,
   onCopyFailure
 }: {
   command: string;
@@ -72,6 +76,10 @@ export function CommandLine({
   fill?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** The copy button's tooltip; `null` for none, where the check mark alone answers the click. */
+  copyTooltip?: string | null;
+  /** The command is on the clipboard. */
+  onCopy?: () => void;
   /** The browser refused the clipboard: the host can say how to copy by hand. */
   onCopyFailure?: (message: string) => void;
 }) {
@@ -113,6 +121,8 @@ export function CommandLine({
           className="stp-ui-command-line__copy"
           label={label}
           value={command}
+          {...(copyTooltip === undefined ? {} : { tooltip: copyTooltip })}
+          {...(onCopy === undefined ? {} : { onCopy })}
           {...(onCopyFailure === undefined ? {} : { onFailure: onCopyFailure })}
         />
       </div>
@@ -161,10 +171,14 @@ function CommandSession({
   );
 }
 
+/** A line that is not a command: a `#` comment or a blank line. It has no prompt and is muted. */
+const isNote = (line: string) => !line.trim() || line.trimStart().startsWith('#');
+
 /**
- * The lines of a command, each with its prompt. A hidden one only holds its height (see `reserve`): it draws its words
- * through CSS, so they wrap exactly as the shown command would, but none of them is text on the page that a search, a
- * screen reader or a selection could find.
+ * The lines of a command, each with its prompt. A comment or a blank line has none, and a line that continues the one
+ * before it (after a trailing `\`) is indented under it instead. A hidden one only holds its height (see `reserve`): it
+ * draws its words through CSS, so they wrap exactly as the shown command would, but none of them is text on the page
+ * that a search, a screen reader or a selection could find.
  */
 export function CommandText({
   command,
@@ -178,19 +192,28 @@ export function CommandText({
   className?: string;
 }) {
   const text = (value: string) => (hidden ? <span className="stp-ui-command-line__ghost" data-text={value} /> : value);
+  const lines = command.split('\n');
   return (
     <div
       aria-hidden={hidden || undefined}
       className={['stp-ui-command-line__text', className].filter(Boolean).join(' ')}
       data-hidden={hidden || undefined}
     >
-      {command
-        .split('\n')
-        .map(wrapGroups)
-        .map((groups, lineIndex) => (
+      {lines.map((line, lineIndex) => {
+        const continues = lines[lineIndex - 1]?.trimEnd().endsWith('\\') ?? false;
+        if (!continues && isNote(line)) {
+          return (
+            // oxlint-disable-next-line react/no-array-index-key -- the lines of a command never change order.
+            <p className="stp-ui-command-line__line stp-ui-command-line__note" key={lineIndex}>
+              {text(line)}
+            </p>
+          );
+        }
+        const groups = continues ? wrapGroups(line.trim(), { continued: true }) : wrapGroups(line);
+        return (
           // A flex row, so a wrapped command continues under its first argument, not under the prompt.
           // oxlint-disable-next-line react/no-array-index-key -- the lines of a command never change order.
-          <p className="stp-ui-command-line__line" key={lineIndex}>
+          <p className="stp-ui-command-line__line" data-continued={continues || undefined} key={lineIndex}>
             <span aria-hidden className="stp-ui-command-line__prompt">
               {text(promptOf(shell))}
             </span>
@@ -202,7 +225,7 @@ export function CommandText({
                   {group.map((word, wordIndex) => (
                     <span
                       className={
-                        groupIndex === 0
+                        groupIndex === 0 && !continues
                           ? 'stp-ui-command-line__program'
                           : word.startsWith('-')
                             ? 'stp-ui-command-line__flag'
@@ -219,7 +242,8 @@ export function CommandText({
               ))}
             </span>
           </p>
-        ))}
+        );
+      })}
     </div>
   );
 }

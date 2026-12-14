@@ -12,15 +12,22 @@ import Sheet from './kit/Sheet.astro';
  * and stream their logs to your terminal. `--remote-resources` uses a resource of the stage instead of a local copy.
  *
  * From `apps/docs/content/local-development/dev-mode-overview.mdx` and the CLI's `--remote-resources` option.
+ *
+ * `stage` names the dev mode stage (Getting Started uses `local`, so `dev` stays for regular deploys).
  */
+type Props = {
+  stage?: string;
+};
+
+const { stage = 'dev' } = Astro.props;
 ---
 
 <Figure
-  label="stacktape dev --stage dev runs the web frontend in its dev server, the api container and a local Postgres copy of mainDb in Docker on your machine. They connect to the dev stage in your AWS account: the jobQueue SQS queue, the uploads S3 bucket and the reports Lambda function, which streams its logs to your terminal."
+  label={`stacktape dev --stage ${stage} runs the web frontend in its dev server, the api container and a local Postgres copy of mainDb in Docker on your machine. They connect to the ${stage} stage in your AWS account: the jobQueue SQS queue, the uploads S3 bucket and the reports Lambda function, which streams its logs to your terminal.`}
 >
   <Flow align="stretch">
     <Place name="Your machine" tag="local">
-      <Sheet title="stacktape dev --stage dev" mono>
+      <Sheet title={`stacktape dev --stage ${stage}`} mono>
         <Rows
           rows={[
             { name: 'web', mono: true, icon: 'hosting-bucket', detail: 'Vite dev server', value: ':5173' },
@@ -31,7 +38,7 @@ import Sheet from './kit/Sheet.astro';
       </Sheet>
     </Place>
     <Arrow label="connected" note="no deploy for a code change" />
-    <Place name="Your AWS account" note="stage dev">
+    <Place name="Your AWS account" note={`stage ${stage}`}>
       <Sheet>
         <Rows
           rows={[
