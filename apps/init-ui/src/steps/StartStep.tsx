@@ -132,7 +132,7 @@ export function StartStep({
               <p>
                 {isAgain
                   ? 'A new analysis replaces your current proposal and any edits you made.'
-                  : "Analyzing doesn't change any files or create anything on AWS. You don't need a Stacktape account."}
+                  : "Analyzing doesn't change any files or create anything on AWS. You can deploy with or without a Stacktape account."}
               </p>
             ) : (
               <p className="is-error" role="alert">

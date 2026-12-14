@@ -18,6 +18,7 @@ let deployed: Array<{
   stage: string;
   region: string;
   expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
+  connectAwsAccount?: boolean;
 }> = [];
 let signInActions: WizardSignInAction[] = [];
 let consoleActions: Array<'connect' | 'dismiss'> = [];
@@ -543,7 +544,16 @@ describe('deploying', () => {
   it('passes a valid stage and region through', async () => {
     const { post } = await opened();
     expect((await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } })).status).toBe(200);
-    expect(deployed).toEqual([{ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } }]);
+    expect(deployed).toEqual([
+      { stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: false }
+    ]);
+  });
+
+  it('connects the AWS account first only when the page asks with an explicit true', async () => {
+    const { post } = await opened();
+    await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: true });
+    await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: 'yes' });
+    expect(deployed.map(({ connectAwsAccount }) => connectAwsAccount)).toEqual([true, false]);
   });
 
   it('refuses anything that is not a stage and a region', async () => {

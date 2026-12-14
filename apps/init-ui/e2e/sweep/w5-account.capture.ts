@@ -91,7 +91,7 @@ flow('signing up before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }
     overlay: true,
     reach: async () => {
       await enterCode(page, '191919');
-      await box(page).getByText('That code is not correct').waitFor();
+      await box(page).getByText("That code isn't correct").waitFor();
     }
   });
   await shoot({

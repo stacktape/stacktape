@@ -389,8 +389,9 @@ export const startWizardSession = async ({
    */
   machineRegion?: string;
   /**
-   * Whether this machine is signed in to Stacktape. Neither step needs it: signed in, the deploy is recorded in the
-   * Console and the page links there; signed out, it runs on local AWS credentials and the page offers the Console.
+   * Whether this machine is signed in to Stacktape. Both ways deploy: signed in with the AWS account connected, the
+   * deploy is recorded in the Console and the page links there; otherwise it runs on local AWS credentials and the page
+   * offers the Console.
    */
   stacktapeAccount?: () => Promise<StacktapeAccount>;
   /** Counts what happens around the page's sign-up box. Categories only. */
@@ -403,8 +404,8 @@ export const startWizardSession = async ({
    */
   signIn?: WizardSignInDependencies;
   /**
-   * Connects the AWS account of this machine's credentials to the signed-in organization (`stacktape connect`), so the
-   * stacks deployed without an account appear in the Console. Never redeploys. Absent when the session cannot; the
+   * Connects the AWS account of this machine's credentials to the signed-in organization (`stacktape connect`), so its
+   * stacks appear in the Console, before a deploy or after one that ran without it. Never redeploys. Absent when the session cannot; the
    * page then hands out the command.
    */
   connectConsole?: (input: { profile?: string; timeoutMs?: number }) => Promise<{ ok: boolean; detail: string }>;

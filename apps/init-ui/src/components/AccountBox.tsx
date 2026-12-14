@@ -91,7 +91,8 @@ export function AccountBox({
         <h2 className="w-check-title">
           {TITLE}
           <InfoTip about="the Stacktape account">
-            Stacktape is free up to $200/month of managed AWS spend. You can create an account later.
+            Stacktape is free up to $200/month of managed AWS spend. You can also fix this and deploy again without an
+            account.
           </InfoTip>
         </h2>
         {!isNarrow && <span className="w-check-aside">{switchLink}</span>}
@@ -111,7 +112,8 @@ export function AccountBox({
   );
 }
 
-const FAILED_PITCH = "Without an account, we can't tell this deploy was yours or see its error code to help.";
+const FAILED_PITCH =
+  "Sign in or create a free account if you'd like Stacktape to see failed deploy errors and email you to help.";
 
 /** The two ways to deploy the modal offers. */
 type DeployWay = 'account' | 'no-account';
@@ -542,7 +544,7 @@ function EmailForm({
         ? { email: 'Enter your email address.' }
         : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
           ? {}
-          : { email: 'Enter a valid email address.' }),
+          : { email: 'Enter an email address like name@example.com.' }),
       ...(isAskingEmail
         ? {}
         : password === ''

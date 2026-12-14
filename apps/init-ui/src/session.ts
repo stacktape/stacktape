@@ -170,7 +170,7 @@ export type WizardState = {
   /** Whether Docker answers on this machine, which a release command on an SSR site needs. Absent until checked. */
   docker?: { available: boolean };
   /**
-   * Whether this machine is signed in to Stacktape. Nothing in the wizard needs it: signed out, the deploy runs on this
+   * Whether this machine is signed in to Stacktape. Deploying works either way: signed out, the deploy runs on this
    * machine's AWS credentials alone. Absent while checking. `email` and `organization` are present when the account
    * check could name them. `deploysThroughConsole` is `false` while the AWS account is not connected to that
    * organization: the deploy then runs as it does signed out, and the Console does not record it. `connectsOnDeploy`:
@@ -188,7 +188,7 @@ export type WizardState = {
   signIn?: WizardSignIn;
   /**
    * The Console after a successful deploy. `linked`: the deploy ran signed in, so the stage is already there. Any other
-   * status belongs to a deploy that ran without an account, and says how far connecting it has got.
+   * status belongs to a deploy that ran without a Console connection, and says how far connecting it has got.
    */
   consoleConnection?:
     | { status: 'linked' | 'offered' | 'dismissed' | 'signing-in' | 'connecting' | 'connected' }

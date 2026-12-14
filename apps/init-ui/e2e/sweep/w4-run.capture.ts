@@ -1032,7 +1032,7 @@ flow('live, Console connection fails', { ...NEW_CUSTOMER, connect: 'fail' }, asy
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
       const approval = await tab;
       await approval.getByRole('button', { name: 'Approve' }).click();
-      await page.getByText(/Couldn't connect your AWS account/).waitFor({ timeout: 15_000 });
+      await page.getByText(/Couldn't connect AWS account .* to the Console/).waitFor({ timeout: 15_000 });
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });

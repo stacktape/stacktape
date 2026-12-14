@@ -131,7 +131,7 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
     case 'expired':
       return 'The sign-in code expired. Sign in again to get a new one.';
     case 'denied':
-      return 'Sign-in was denied in the Console. Sign in again if you still want to connect.';
+      return 'Sign-in was denied in the Console. Sign in again if you still want to use your account.';
     case 'network':
       return "Couldn't reach Stacktape. Check your internet connection and try again.";
     case 'failed':
@@ -143,21 +143,21 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
     case 'not-confirmed':
       return `You're signed in, but the wizard couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again", or sign in again.`;
     case 'password-refused':
-      return detail ?? "That password wasn't accepted. Choose a different one.";
+      return detail ?? "Stacktape didn't accept that password. Choose a different one.";
     case 'email-refused':
-      return 'Enter a valid email address.';
+      return 'Enter an email address like name@example.com.';
     case 'wrong-credentials':
       return 'Incorrect email or password. Try Google or GitHub if you signed up that way.';
     case 'needs-browser':
       return 'This account needs more than a password to sign in. Continue in the Console.';
     case 'wrong-code':
-      return 'That code is not correct. Use the code from the most recent email.';
+      return "That code isn't correct. Use the code from the most recent email.";
     case 'code-expired':
       return 'This code has expired. Send a new code.';
     case 'too-many-codes':
       return 'Too many attempts with this code. Send a new code.';
     case 'newer-sign-up':
-      return 'A newer sign-up changed the password for this email, so this code is invalid. Sign up again for a new code.';
+      return 'A newer sign-up changed the password for this email, so this code no longer works. Sign up again for a new code.';
     case 'rate-limited':
       return 'Too many attempts. Wait a few minutes and try again.';
     case 'unknown':

@@ -8,7 +8,6 @@ import { TbLayoutDashboard } from 'react-icons/tb';
 import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
-import { CommandLine } from '@stacktape/ui-react/command-line';
 import { isSignUpUnfinished, UnfinishedSignUp } from './AccountBox';
 import { FailureExplanationText } from './FailureExplanation';
 import { InfoTip } from './InfoTip';
@@ -20,10 +19,11 @@ const icon = <TbLayoutDashboard size={17} />;
 const LABEL = 'Stacktape Console';
 
 /**
- * The Stacktape Console, offered under the live address of a deploy that ran without an account, as a next-step row.
+ * The Stacktape Console, offered under the live address of a deploy that ran without a Console connection, as a
+ * next-step row: deployed without an account, or signed in with connecting switched off or failed.
  *
  * It appears only after the deploy worked, never before or instead of it: the app is live either way, and the Console
- * is what someone running it with a team wants next. One button signs in (or creates an account) and connects the AWS
+ * is one more thing it can have. One button signs in (or creates an account) and connects the AWS
  * account of this machine, so the stage appears as it is, without a redeploy. "Not now" leaves one quiet line with
  * the command for later.
  */
@@ -172,7 +172,7 @@ export function ConsoleOfferCard({
         <span className="w-next-actions">
           {!isFinishingSignUp && (
             <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
-              {failed || signInError !== undefined ? 'Try again' : 'Connect to the Console'}
+              {failed ? 'Try connecting again' : signInError === undefined ? 'Connect to the Console' : 'Try again'}
             </Button>
           )}
           {!isLocked && (
@@ -183,16 +183,20 @@ export function ConsoleOfferCard({
         </span>
       }
       description={
-        <>
-          Git deploys, logs, costs, alerts, and team access are free up to $200/month of Stacktape-managed AWS spend.
-          Connecting adds a role to {account} so Stacktape can deploy and manage the whole account.
-        </>
+        failed ? (
+          <>
+            Your app is live on AWS, and connecting won't redeploy it. Try again here or run{' '}
+            <span className="wizard-code">{cli('connect')}</span> later to add the IAM role to {account}.
+          </>
+        ) : (
+          `Get logs, metrics, costs, deploy history, and Git-push deploys in a web app, free up to $200/month of managed AWS spend. Connecting adds one IAM role to ${account} without redeploying.`
+        )
       }
       icon={icon}
       label={LABEL}
       title={
         <>
-          {title}
+          {failed ? `Couldn't connect ${account} to the Console` : title}
           <InfoTip about="the Stacktape Console" placement="bottom">
             {signedIn ? '' : 'This opens a new tab to sign in or create an account. '}The Console shows every Stacktape
             stack in {account}, not only {stage}. Nothing is redeployed. To remove access later, delete the
@@ -204,20 +208,12 @@ export function ConsoleOfferCard({
       {isFinishingSignUp ? (
         <UnfinishedSignUp isRechecking={isRechecking} onRecheck={onRecheck} onSignIn={onSignIn} state={state} />
       ) : failed ? (
-        <>
-          <Alert tone="danger" title="Couldn't connect your AWS account. Your app is unaffected.">
-            {/* Only why: the advice is about deploying, and the deploy worked. */}
-            {explained.length > 0 && <FailureExplanationText explanations={explained} part="cause" />}
-            <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
-          </Alert>
-          {/* In a terminal it would meet the same refusal from AWS. */}
-          {explained.length === 0 && (
-            <>
-              <p className="w-quiet">You can also run this command in your terminal:</p>
-              <CommandLine command={cli('connect')} label="Copy connect command" />
-            </>
-          )}
-        </>
+        // What AWS or Stacktape said, so a missing permission can be fixed before trying again.
+        <Alert tone="danger">
+          {/* Only why: the advice is about deploying, and the deploy worked. */}
+          {explained.length > 0 && <FailureExplanationText explanations={explained} part="cause" />}
+          <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
+        </Alert>
       ) : needsOrganization ? (
         <Alert tone="danger" title="Couldn't connect. You don't belong to an organization yet.">
           Create an organization in{' '}

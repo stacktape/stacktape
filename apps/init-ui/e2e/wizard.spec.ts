@@ -1065,7 +1065,7 @@ test('signed out, it deploys without an account, then offers the Console and con
 }) => {
   const wizard = await startWizard({ project: 'full-stack-fastapi', account: 'signed-out' });
   await page.goto(wizard.url);
-  await expect(page.getByText(/You don't need a Stacktape account\./)).toBeVisible();
+  await expect(page.getByText(/You can deploy with or without a Stacktape account\./)).toBeVisible();
   await analyzeAndReview(page);
   await continueToDeploy(page);
   // The page itself asks nothing about an account.
@@ -1117,7 +1117,7 @@ test('signed out, it deploys without an account, then offers the Console and con
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const consoleOffer = page.getByRole('region', { name: 'Stacktape Console' });
-  await expect(consoleOffer).toContainText('free up to $200/month of Stacktape-managed AWS spend');
+  await expect(consoleOffer).toContainText('free up to $200/month of managed AWS spend');
   const consoleTab = page.waitForEvent('popup');
   await consoleOffer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
@@ -1166,7 +1166,7 @@ test('signing up from the Deploy button connects the AWS account and deploys onc
   await deployButton(page).click();
   await code.fill('191919');
   await code.press('Enter');
-  await expect(code).toHaveAccessibleDescription(/That code is not correct/);
+  await expect(code).toHaveAccessibleDescription(/That code isn't correct/);
   // Confirming the code deploys: nobody presses Deploy a second time. The deploy connects the AWS account first.
   await code.fill('424242');
   await code.press('Enter');
@@ -1280,7 +1280,7 @@ test('after deploying without an account the offer is on the failed screen, and 
   await fillSecrets(page);
   await deployButton(page).click();
   await deployWithoutAccount(page);
-  await expect(accountBox(page)).toContainText("we can't tell this deploy was yours", { timeout: 15_000 });
+  await expect(accountBox(page)).toContainText('see failed deploy errors and email you to help', { timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Change AWS profile or region' }).click();
@@ -1288,7 +1288,7 @@ test('after deploying without an account the offer is on the failed screen, and 
   await fillSecrets(page);
   await deployButton(page).click();
   await expect(accountModal(page)).toHaveCount(0);
-  await expect(accountBox(page)).toContainText("we can't tell this deploy was yours", { timeout: 15_000 });
+  await expect(accountBox(page)).toContainText('see failed deploy errors and email you to help', { timeout: 15_000 });
 });
 
 test('closing the offer starts nothing and gives the focus back to the Deploy button', async ({
@@ -1419,7 +1419,10 @@ test('a connection that fails before the deploy says so, the deploy completes, a
   wizard.release('deploy');
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
+  await expect(offer.getByText("Couldn't connect AWS account 4815 1623 4200 to the Console")).toBeVisible();
+  await expect(offer).toContainText("Your app is live on AWS, and connecting won't redeploy it.");
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
+  await expect(offer.getByRole('button', { name: 'Try connecting again' })).toBeEnabled();
   await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveCount(0);
 });
 
@@ -1457,7 +1460,7 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
   const approval = await consoleTab;
   await approval.getByRole('button', { name: 'Approve' }).click();
-  await expect(offer.getByText("Couldn't connect your AWS account. Your app is unaffected.")).toBeVisible({
+  await expect(offer.getByText("Couldn't connect AWS account 4815 1623 4200 to the Console")).toBeVisible({
     timeout: 10_000
   });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
