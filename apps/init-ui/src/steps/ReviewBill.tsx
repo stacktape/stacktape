@@ -1,4 +1,5 @@
 import { RadioGroup } from '@stacktape/ui-react/radio-group';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import type { ResourceSetting } from '@stacktape/config-inference/compose/resource-settings';
@@ -10,7 +11,7 @@ import { InfoTip } from '../components/InfoTip';
 import type { WizardState } from '../session';
 import { money, requestCount, SECRET_MONTHLY, secretsDetail, trafficExamples, type Estimate } from './review-costs';
 import { isKnownResourceType, PUBLIC_DATABASE_ABOUT, resourceFacts } from './review-model';
-import { PriceHelp, ResourcePrice, ResourceTile } from './ReviewSettings';
+import { PriceHelp, ResourcePrice } from './ReviewSettings';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 
@@ -123,7 +124,7 @@ export function ResourceLine({
           type="button"
         >
           <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
-          <ResourceTile type={entry.resource.type} />
+          <ResourceShape resourceType={entry.resource.type} size={32} />
           <span className="rv-row-name">
             <strong>{isKnown ? entry.title : entry.name}</strong>
             <small>

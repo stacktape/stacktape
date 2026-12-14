@@ -1,4 +1,4 @@
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -138,7 +138,7 @@ const groupIcon = (
   ) : owner === undefined ? (
     <BiLayer aria-hidden size={size} />
   ) : (
-    <ResourceIcon resourceType={stories[owner]?.type ?? ''} size={size} />
+    <ResourceShape resourceType={stories[owner]?.type ?? ''} size={size} />
   );
 
 /**

@@ -1,7 +1,7 @@
 import { settingsForResource } from '@stacktape/config-inference/compose/resource-settings';
 import { isProductionStageName } from '@stacktape/console-api/stages';
 import { Badge } from '@stacktape/ui-react/badge';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import type { ReactNode } from 'react';
 import { BiNetworkChart, BiKey } from 'react-icons/bi';
 import type { ConfigResources } from '../config-resources';
@@ -111,7 +111,7 @@ export function DeploySummary({
           const cost = resourcePrice(price, name);
           return (
             <li key={name}>
-              <ResourceIcon resourceType={resource.type} size={20} />
+              <ResourceShape resourceType={resource.type} size={24} />
               <span className="w-summary-part">
                 <span className="w-summary-part-name">{stories[name]?.plainName ?? resourceTitle(resource)}</span>
                 <span className="w-summary-part-kind">

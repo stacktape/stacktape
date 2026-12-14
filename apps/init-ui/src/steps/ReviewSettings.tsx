@@ -6,8 +6,6 @@ import {
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
 import { RadioGroup } from '@stacktape/ui-react/radio-group';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { getResourceVisual, RESOURCE_CATEGORY_COLORS } from '@stacktape/ui-react/resource-icon/catalog';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Switch } from '@stacktape/ui-react/switch';
 import { Tabs } from '@stacktape/ui-react/tabs';
@@ -35,10 +33,6 @@ import { awsServiceOf, isKnownResourceType } from './review-model';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 type Resource = { type: string; properties: Record<string, unknown> };
-
-/** A resource's colour: its category's, the same the diagram paints it in. */
-export const categoryColor = (type: string): string =>
-  RESOURCE_CATEGORY_COLORS[getResourceVisual(type)?.category ?? 'neutral'];
 
 // ── One setting ─────────────────────────────────────────────────────────────────────────────────
 
@@ -624,14 +618,5 @@ export function PriceHelp({
         upTo={price?.resourceUpTo?.[name]}
       />
     </InfoTip>
-  );
-}
-
-/** A resource's icon on a tile of its diagram colour. */
-export function ResourceTile({ type }: { type: string }) {
-  return (
-    <span aria-hidden className="rv-tile" style={{ '--rv-tone': categoryColor(type) } as CSSProperties}>
-      <ResourceIcon resourceType={type} size={20} />
-    </span>
   );
 }

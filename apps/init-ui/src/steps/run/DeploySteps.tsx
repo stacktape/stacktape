@@ -1,4 +1,4 @@
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useState, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiNetworkChart, BiX } from 'react-icons/bi';
@@ -326,7 +326,7 @@ const groupTitle = (group: ResourceGroup, context: RunContext): { title: string;
   }
   return {
     title: capitalized(partName(group.name, resource, context.services)),
-    icon: <ResourceIcon resourceType={resource.type} size={16} />
+    icon: <ResourceShape resourceType={resource.type} size={20} />
   };
 };
 

@@ -1,5 +1,5 @@
 import type { StacktapeConfig } from '@stacktape/config';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Suspense, useMemo, type ReactNode } from 'react';
 import { Diagram } from '../../components/lazy-diagram';
@@ -56,7 +56,7 @@ export function RunParts({
         <ul>
           {Object.entries(resources).map(([name, resource]) => (
             <li className={`is-${statuses[name]}`} key={name}>
-              <ResourceIcon resourceType={resource.type} size={18} />
+              <ResourceShape resourceType={resource.type} size={18} />
               <span className="r-part-name">
                 {titles[name]} <span className="r-part-id">{name}</span>
               </span>

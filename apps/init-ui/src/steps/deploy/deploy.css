@@ -798,7 +798,7 @@
 
   .w-summary-parts li {
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     padding: 7px 0;
