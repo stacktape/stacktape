@@ -1,56 +1,40 @@
 # Per-Resource Cost Breakdown
 
-The Stacktape Console attributes daily AWS spend down to each project, stage, and resource so you can see which database, container service, or Lambda function drives a stage's bill. All charges shown come directly from your AWS account; Stacktape's subscription fee is separate.
+The Stacktape Console attributes daily AWS spend to each project, stage, and individual Stacktape resource, so you can see which database, container service, or function drives a stage's bill. All figures come from your AWS account's daily cost reports. Stacktape's [subscription fee](/stacktape-console/billing-and-subscription) is billed separately.
 
-AWS generates cost reports daily, so a newly deployed stage takes about a day to appear.
+Because AWS generates cost reports daily, a newly deployed stage takes about a day to appear.
 
-## Costs per stack
 
-Open **Costs → AWS spend** in the Console. Choose a **Month** from the last 24 UTC months. If you have several active [connected AWS accounts](/stacktape-console/connecting-your-aws-account), you can view them together or select one.
+## Opening a stage's breakdown
 
-Expand a project to see its stages, or use **Project** to narrow both the summary and the table. Projects with one stage show the stage directly. Stage amounts use the currency from the AWS report, or USD if it's missing.
+1. Open **Costs → AWS spend** in the Console (or go straight to a stage under **Projects** and open its **Costs** tab).
+2. Pick a **Month** from the last 24 UTC months, and filter by **AWS account** or **Project** if needed.
+3. Expand a project and click a stage with reported costs to open its **Costs** tab for that month. Projects with only one stage show that stage directly.
 
-Click a stage with reported costs to open its **Costs** tab for that month. If the month has no report yet, try an earlier month.
+Amounts use the currency reported by AWS (defaulting to USD if missing). If the current month has no report yet, select an earlier month.
 
-## Per-resource breakdown
+## What the Costs tab shows
 
-A stage's **Costs** tab breaks the stage total down by Stacktape resource. The header shows the stage's total for the selected month, how it compares with the previous month, when AWS last updated the report, and a **Month** picker covering the last 24 UTC months.
+The header displays the stage's monthly total, comparison with the previous month, last AWS report refresh time, a **Month** picker (24 UTC months), and a link to any open **savings suggestions** on **Costs → Savings**. If the stage has active [spend protection](/managing-costs/spend-protection) alerts or [sleep](/managing-costs/sleeping-stages) controls, a **Spend alerts and sleep** panel appears above the table.
 
-Each row shows:
+Each row in the table (25 rows per page) shows:
 
-- **Resource:** the Stacktape resource name (clicking a deployed resource opens its page; a removed resource expands its AWS details in place).
-- **Type:** the Stacktape resource type for a deployed resource or the AWS type for a removed one. `Other AWS costs` covers charges attributed to the stage but not to a single resource.
-- **Share:** shown for the current month as a bar and percentage of the stage total.
-- **Previous month** (when available) and **selected month:** amounts normally display two decimal places. Positive charges below a cent display up to four.
-- **Change:** shown for a finished month when the previous month is comparable in the same currency.
+| Column | What it shows |
+|---|---|
+| **Resource** | Stacktape resource name. Click a deployed resource to open its page; click a **Removed** resource to expand its AWS type, CloudFormation logical ID, and physical ID in place. |
+| **Type** | Stacktape resource type for deployed resources, or the AWS type for removed ones. **Other AWS costs** covers stage charges AWS didn't tie to a single resource. |
+| **Share** | Shown for the current month as a bar and percentage of the stage total. |
+| **Previous month** & selected month | Normally two decimal places; positive charges below a cent show up to four. |
+| **Change · by size** | Shown for finished months with comparable previous-month data in the same currency, sorting the largest increases and decreases first. |
 
-For the current month, rows sort by cost descending. For a finished month with comparable data, **Change · by size** puts the largest increases and decreases first. The table shows 25 rows per page.
+For the current month, rows sort by cost descending.
 
-## Viewing costs vs. controlling costs
+## Using the breakdown
 
-The per-resource breakdown shows where money went. Pair it with the rest of Stacktape's cost tools:
-
-- **Get alerts:** set [budgets](/managing-costs/budgets) for an account or stage, and enable [spend protection](/managing-costs/spend-protection) to detect spikes on individual resources.
-- **Lower the bill:** apply [optimization tips](/managing-costs/optimization-tips) and [sleeping stages](/managing-costs/sleeping-stages) to the top line items.
-- **Track trends:** use the [cost dashboards](/managing-costs/dashboards) to watch account and project totals over time.
-
-## Using cost data effectively
-
-### Identify expensive resources
-
-In most stacks, one or two resources drive the majority of the bill (typically an always-on relational database, a container service, or a NAT gateway). Start with the top rows in the current month's breakdown.
-
-### Compare stages
-
-Compare your `production` and `staging` totals on **AWS spend**. If staging costs almost as much as production, open each stage's **Costs** tab side by side to spot oversized databases or containers.
-
-### Track cost trends month over month
-
-Choose a finished month with a report for the preceding month in the same currency. Check the largest changes against recent deployments, scaling events, and traffic growth.
-
-### Set budget alerts based on real data
-
-Once you know a stage's baseline, set its [budget](/managing-costs/budgets) a little above the monthly spend you expect.
+- **Spot top drivers fast:** in most stacks, one or two always-on resources (a relational database, container service, or NAT gateway) make up most of the bill. Start with the top rows, then check [Optimization tips](/managing-costs/optimization-tips) and [Sleeping stages](/managing-costs/sleeping-stages).
+- **Compare environments:** compare `production` and `staging` on **AWS spend**. If staging costs nearly as much as production, inspect both **Costs** tabs to spot oversized databases or containers.
+- **Audit month-over-month jumps:** select a finished month to sort by **Change · by size** and match increases against recent deployments, scaling changes, or traffic growth.
+- **Set realistic limits:** once you know a stage's baseline, create a [stage budget](/managing-costs/budgets) just above expected spend and pair it with [spend protection](/managing-costs/spend-protection) for rapid spike alerts.
 
 ## FAQ
 
@@ -58,18 +42,10 @@ Once you know a stage's baseline, set its [budget](/managing-costs/budgets) a li
 
 AWS generates cost reports daily, so a newly deployed stage takes about a day to appear. Also check that you selected the right AWS account and UTC month.
 
-### How far back can I view cost data?
-
-The **Month** selector covers the last 24 UTC months: the current month and the 23 months before it.
-
-### Does this include Stacktape's subscription fee?
-
-No. The per-resource breakdown shows only AWS charges billed to your AWS account. See [Billing and subscription](/stacktape-console/billing-and-subscription) for Stacktape's subscription fee.
-
 ### Why is my database the most expensive resource?
 
-Relational databases (RDS and provisioned Aurora) bill hourly for the instance plus storage and I/O even at zero traffic, unlike pay-per-invocation Lambda functions. See [Relational databases](/resources/databases/relational-database) and [Optimization tips](/managing-costs/optimization-tips#choose-the-right-database-engine) for serverless and sizing options.
+Provisioned relational databases (standard RDS and provisioned Aurora) bill hourly for the instance plus storage and I/O even at zero traffic, unlike pay-per-invocation Lambda functions. See [Choose the right database engine](/managing-costs/optimization-tips#choose-the-right-database-engine) for Aurora Serverless v2 and sizing options.
 
 ### How does this differ from AWS Cost Explorer?
 
-AWS Cost Explorer groups charges by AWS service and tags. Stacktape groups them by project, stage, and resource name so they match your config. The **AWS spend** page lists charges outside your stages separately.
+AWS Cost Explorer groups charges by AWS service and tags. Stacktape maps them to the project, stage, and resource names in your config, and lists charges outside your stages separately on **AWS spend**.

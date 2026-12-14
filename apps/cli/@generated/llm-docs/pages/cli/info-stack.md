@@ -1,6 +1,8 @@
 # status
 
-Displays details of a deployed stack recorded in the Stacktape Console: stack outputs (URLs, endpoints, resource identifiers), Stacktape resource properties, and CloudFormation resources. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Displays details of a deployed stack: stack outputs (URLs, endpoints, resource identifiers), Stacktape resource properties, and CloudFormation resources.
+
+You can also inspect a deployed stage's resources and URLs in the Console under **Projects → `<project>` → `<stage>` → Overview**.
 
 ## Usage
 
@@ -8,17 +10,15 @@ Displays details of a deployed stack recorded in the Stacktape Console: stack ou
 stacktape status --region eu-west-1 --project my-project --stage prod
 ```
 
-Alternatively, pass the stack name directly.
+Or pass the stack name directly:
 
 ```bash
 stacktape status --region eu-west-1 --stack-name my-project-prod
 ```
 
-`--region` is required. Identify the target stack either with `--stack-name` (`<project>-<stage>`) or with both `--project` and `--stage`. Without either, the command fails with `CLI_STACK_TARGET_REQUIRED` (`Provide --stack-name, or provide both --project and --stage.`).
+`--region` is required, plus either `--stack-name` (`<project>-<stage>`) or both `--project` and `--stage`. Otherwise the command fails with `CLI_STACK_TARGET_REQUIRED`. Use `--aws-account` to pick a specific [connected AWS account](/stacktape-console/connecting-your-aws-account).
 
-In human-readable output, `status` omits internal `stp*` stack outputs and lists up to 20 CloudFormation resources (showing how many remain if there are more). With `--agent`, `status` skips the formatted output and emits a versioned `stacktape.info-stack.v1` document at `data.result` in the final JSONL `result` event, containing the stack outputs, Stacktape resource map, and CloudFormation resources. If the serialized data exceeds 512,000 characters, the event reports `data.truncated` instead.
-
-Use `--aws-account` to query a specific AWS account connected in the [Stacktape Console](/stacktape-console/connecting-your-aws-account) when the default account selection is not enough.
+Human-readable output hides internal `stp*` outputs and lists up to 20 CloudFormation resources (showing how many remain). `--agent` emits a versioned `stacktape.info-stack.v1` object at `data.result` in the final JSONL `result` event, containing outputs, resource map, and CloudFormation resources (or sets `data.truncated` if serialized output exceeds 512,000 characters).
 
 ## Command reference
 

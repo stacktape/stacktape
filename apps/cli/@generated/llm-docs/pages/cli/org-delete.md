@@ -1,8 +1,10 @@
 # org delete
 
-Deletes the Stacktape Console organization that your current CLI session or API key belongs to. Deletion cannot be undone and immediately revokes all API keys in that organization, including the one you used. Any unpaid Flexible plan month is still billed on the 7th of the following month.
+Deletes the organization that your current CLI session or API key belongs to. Deletion cannot be undone and immediately revokes all API keys in that organization, including the one you used. Any unpaid Flexible plan month is still billed on the 7th of the following month.
 
-Because an API key acts in one organization, `org delete` can delete only that organization. To delete a different organization you own, run [`login`](/cli/login) for that organization first.
+You can also delete an organization in the Console from the organization menu → **Organization settings** → **Delete organization**.
+
+Because a CLI session acts in one organization, `org delete` deletes only that organization. To delete a different organization you own, run [`login`](/cli/login) for that organization first.
 
 ## Usage
 

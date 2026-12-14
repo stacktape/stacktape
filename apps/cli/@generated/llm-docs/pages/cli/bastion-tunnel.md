@@ -8,13 +8,13 @@
 stacktape bastion tunnel myDatabase --stage prod --region eu-west-1
 ```
 
-The command prints each open `127.0.0.1:<port>` tunnel and stays running until you press `Ctrl+C` (or until the SSM session closes, in which case it exits with `SSM_TUNNEL_CLOSED`). Your stack must include a [bastion](/resources/security/bastion-host) resource, and both the bastion and target resource must be awake if the stage uses sleep.
+Prints each open `127.0.0.1:<port>` tunnel and stays running until you press `Ctrl+C` (exiting with `SSM_TUNNEL_CLOSED` if the SSM session drops). Your stack needs a [bastion](/resources/security/bastion-host) resource, and both the bastion and target must be awake.
 
 ## Important flags
 
-- **`<resource-name>`** (required positional): the target resource name from your Stacktape configuration.
-- **`--bastion-resource`**: picks which bastion to tunnel through when your stack defines more than one.
-- **`--local-tunneling-port`**: sets the starting local port. When omitted, Stacktape picks available ports automatically. If a resource resolves to multiple endpoints (such as primary and reader endpoints), Stacktape opens one session per endpoint and prints each local port.
+- **`<resource-name>`** (required positional): target resource key from your Stacktape config.
+- **`--bastion-resource`**: picks which bastion to tunnel through when the stack defines more than one.
+- **`--local-tunneling-port`**: starting local port (auto-picked when omitted). Resources with multiple endpoints (such as primary and reader endpoints) open one session per endpoint and print each port.
 
 ## Flags reference
 
@@ -42,12 +42,12 @@ The command prints each open `127.0.0.1:<port>` tunnel and stays running until y
 
 | Resource type | Notes |
 |---|---|
-| [relational-database](/resources/databases/relational-database) | Tunnels to the database's primary endpoint and any reader or read replica endpoints. |
-| [redis](/resources/databases/redis) | Tunnels to the Redis cluster's primary (and reader, if present) endpoints. |
-| [application-load-balancer](/resources/networking/application-load-balancer) | Tunnels to the load balancer's listener ports. |
-| [private-service](/resources/compute/private-service) | Tunnels through the private service's nested load balancer (fails if the service has no nested load balancer). |
+| [relational-database](/resources/databases/relational-database) | Primary endpoint plus any reader or read-replica endpoints. |
+| [redis](/resources/databases/redis) | Primary endpoint plus reader endpoint if present. |
+| [application-load-balancer](/resources/networking/application-load-balancer) | Load balancer listener ports. |
+| [private-service](/resources/compute/private-service) | Private service's nested load balancer (fails if none is configured). |
 
-Targeting any other resource type fails with an unsupported-target error.
+Any other resource type fails with an unsupported-target error.
 
 ## Examples
 
@@ -57,11 +57,11 @@ Targeting any other resource type fails with an unsupported-target error.
 stacktape bastion tunnel myDatabase --stage prod --region eu-west-1
 ```
 
-The primary endpoint prints as `- myDatabase primary --> 127.0.0.1:<port>`. Point your database GUI (pgAdmin, DataGrip, DBeaver) at `127.0.0.1` and the printed port with your normal database credentials.
+Point your database GUI (pgAdmin, DataGrip, DBeaver) at `127.0.0.1` and the printed port (`- myDatabase primary --> 127.0.0.1:<port>`) with your normal database credentials.
 
-### Tunnel on a specific local port
+### Pin a local port
 
-Pin the starting local port so saved database connections stay stable across sessions:
+Keep saved database connections stable across sessions:
 
 ```bash
 stacktape bastion tunnel myDatabase --stage prod --region eu-west-1 --local-tunneling-port 5433
@@ -87,33 +87,23 @@ stacktape bastion tunnel myDatabase --stage prod --region eu-west-1 --bastion-re
 
 ## How tunneling works
 
-Stacktape looks up the target and bastion in the deployed stack. If stage sleep stopped either resource, the CLI offers to wake the stage in a terminal. In a script, run [`stage wake`](/cli/stage-wake) if you get `STAGE_ASLEEP`. Stacktape opens one SSM session per endpoint and closes all sessions when you press `Ctrl+C`.
+Stacktape looks up the target and bastion in the deployed stack. If stage sleep stopped either resource, the CLI offers to wake the stage in a terminal (in a script, run [`stage wake`](/cli/stage-wake) on `STAGE_ASLEEP`). It then opens one SSM session per endpoint and closes all sessions on `Ctrl+C`.
 
-
-> **Info:** The tunnel uses AWS SSM Session Manager under the hood, through AWS's [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). You do not install it yourself. The Windows installer includes it; on Linux and macOS, the first command that needs it downloads the version Stacktape pins from AWS, checks its SHA-256 against the checksum that Stacktape release pins, and keeps it under `~/.stacktape/tools` for later commands. On a machine without internet access, place the plugin there beforehand: when the download fails, the error names the URL, the expected checksum and the exact path.
-
+Stacktape manages AWS's [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) automatically: the Windows installer bundles it, and Linux/macOS download the pinned version on first use, verify its SHA-256 checksum, and cache it in `~/.stacktape/tools`. On offline machines, place the plugin there manually (the download error prints the URL, expected checksum, and exact path).
 
 ## FAQ
 
-### Do I need SSH keys to use bastion tunnel?
-
-No. Port forwarding runs over AWS SSM Session Manager, and Stacktape manages the Session Manager plugin automatically (see [How tunneling works](#how-tunneling-works)).
-
 ### How do I connect a database GUI through the tunnel?
 
-Set the host to `127.0.0.1` and the port to the local port printed by `bastion tunnel`. Keep your normal database username, password, and database name.
+Set the host to `127.0.0.1` and the port to the local port printed by `bastion tunnel`, using your regular database username, password, and database name.
 
 ### Why does my private service tunnel fail?
 
-Tunneling to a [private service](/resources/compute/private-service) requires a nested load balancer on that service. If it has none, the command fails.
+Tunneling to a [private service](/resources/compute/private-service) requires a nested load balancer on that service; without one, the command fails.
 
 ### Can I run multiple tunnels at the same time?
 
-Yes. Run each `bastion tunnel` in its own terminal, passing different `--local-tunneling-port` values (or omitting the flag so Stacktape picks free ports).
-
-### Can I tunnel to a publicly accessible database?
-
-You can, though if the database already has a public endpoint, connecting directly is simpler.
+Yes. Run each `bastion tunnel` in its own terminal with different `--local-tunneling-port` values, or omit the flag so Stacktape picks free ports automatically.
 
 ## Related commands
 

@@ -1,6 +1,8 @@
 # incident ack
 
-Acknowledges an open incident in the Stacktape Console ("someone is on it"). The same signal getting worse stops re-paging the team, while a new signal joining the incident still notifies. Acknowledging does not resolve anything; the incident stays active until its signals recover or you resolve it.
+Acknowledges an open incident ("someone is on it"). Repeat pages stop if the same signal worsens, while a new signal joining the incident still notifies. Acknowledging does not resolve the incident; it stays active until its signals recover or you resolve it.
+
+You can also acknowledge an incident in the Console under **Incidents** by opening it and clicking **Acknowledge**.
 
 ## Usage
 
@@ -8,7 +10,7 @@ Acknowledges an open incident in the Stacktape Console ("someone is on it"). The
 stacktape incident ack <incident-id>
 ```
 
-Requires the incident ID (find it with [`incident list`](/cli/incidents)) and a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). Acknowledging an incident that is not `OPEN` changes nothing and reports so.
+Find incident IDs with [`incident list`](/cli/incidents). Acknowledging an incident that is not `OPEN` changes nothing and reports so.
 
 ## Flags reference
 

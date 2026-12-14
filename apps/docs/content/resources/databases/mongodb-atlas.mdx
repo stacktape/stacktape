@@ -126,7 +126,7 @@ const users = db.collection('users');
 
 ### Admin credentials
 
-Workloads using `connectTo` authenticate via IAM and do not need `adminUserCredentials`. Set `adminUserCredentials` only when you want an `atlasAdmin` / `readWriteAnyDatabase` user for local admin tools (also requires matching `accessibility` rules or a [bastion tunnel](/resources/security/bastion-host)).
+Workloads using `connectTo` authenticate via IAM and do not need `adminUserCredentials`. Set `adminUserCredentials` only when you want an `atlasAdmin` / `readWriteAnyDatabase` user for local admin tools (also requires `accessibility` rules that allow your IP).
 
 Create the password secret on the **Secrets** page in the Console (**New secret**) or with [`stacktape secret set`](/cli/secret-set), then reference it with `$Secret()`:
 
@@ -373,7 +373,7 @@ Atlas retired `M2`/`M5` shared tiers and no longer creates them. Use a dedicated
 
 ### Can I connect to my cluster from my local machine?
 
-Yes. Configure `adminUserCredentials` for a username/password login, then allow your IP or tunnel through a [bastion host](/resources/security/bastion-host) when using `vpc` or `scoping-workloads-in-vpc` mode.
+Yes. Configure `adminUserCredentials` for a username/password login, then allow your IP (in `vpc` or `scoping-workloads-in-vpc` mode, add it to `whitelistedIps`).
 
 ### Why does my MongoDB Atlas cluster fail to deploy without provider configuration?
 

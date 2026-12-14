@@ -1,13 +1,26 @@
 # Kafka topics
 
-A `kafka-topic` event lets AWS Lambda poll one Kafka topic and invoke your function with batches of records. The
-simplest source is a Stacktape [Kafka cluster](/resources/messaging/kafka-cluster): Stacktape configures IAM access,
-networking, and the Lambda event-source mapping.
+A `kafka-topic` trigger configures AWS Lambda to poll a Kafka topic and invoke your function with batches of base64-encoded records.
 
-Kafka is an expensive choice if you only need background jobs. Prefer an [SQS queue](/resources/messaging/sqs-queue)
-or [Kinesis stream](/resources/messaging/kinesis-stream) unless Kafka protocol compatibility is a requirement.
+Kafka is expensive for ordinary background jobs. Prefer an [SQS queue](/resources/messaging/sqs-queue) or [Kinesis stream](/resources/messaging/kinesis-stream) unless you specifically need the Kafka protocol.
+
+
+## Choosing a Kafka source
+
+| Source | Config property | Auth | Networking |
+|---|---|---|---|
+| Stacktape [Kafka cluster](/resources/messaging/kafka-cluster) | `kafkaClusterName` | IAM (configured automatically) | Stacktape creates shared Lambda/STS interface VPC endpoints (not supported in reused VPCs) |
+| Existing Amazon MSK (same account & region) | `mskClusterArn` | IAM (`cluster` + `topic` scoped) | You manage cluster security groups, subnets, and poller NAT or Lambda/STS endpoints |
+| Self-managed Kafka | `customKafkaConfiguration` | `BASIC_AUTH`, `SASL_SCRAM_256_AUTH`, `SASL_SCRAM_512_AUTH`, or `MTLS` via Secrets Manager | You provide poller `vpc.subnetIds` and `vpc.securityGroupIds` |
+
+`startFrom` is required on every `kafka-topic` event:
+
+- **`latest`:** processes only records written after the mapping becomes active.
+- **`earliest`:** reads from the oldest retained records (can trigger a large initial burst).
 
 ## Stacktape Kafka cluster
+
+The simplest setup pairs a `kafka-topic` trigger with a Stacktape [Kafka cluster](/resources/messaging/kafka-cluster). Stacktape configures IAM access, VPC networking, and the event-source mapping automatically:
 
 ```yaml
 resources:
@@ -29,23 +42,13 @@ resources:
             startFrom: latest
 ```
 
-`startFrom` is deliberately required:
-
-- `latest` processes records that arrive after the mapping becomes active.
-- `earliest` starts from the oldest retained records and can cause a large first processing burst.
-
-Stacktape creates shared Lambda and STS interface VPC endpoints for an on-demand Lambda poller attached to a native
-cluster. Those endpoints have their own hourly and data-processing charges in every availability zone. The Lambda
-function itself does not need `joinDefaultVpc` merely to consume the trigger; the poller has separate networking.
-The endpoints use private DNS for the shared VPC and their default endpoint policy, so ordinary workload calls remain
-governed by workload IAM rather than being accidentally blocked at the endpoint.
-
-The topic must already exist. MSK Serverless disables automatic topic creation and CloudFormation does not support
-declarative topics for Serverless clusters. See [Create topics](/resources/messaging/kafka-cluster#create-topics).
+- **Topic must already exist:** MSK Serverless disables auto-creation and CloudFormation cannot declare Serverless topics. See [Create topics](/resources/messaging/kafka-cluster#create-topics).
+- **VPC endpoint charges:** Stacktape creates shared Lambda and STS interface VPC endpoints (with private DNS and default endpoint policy) for the on-demand poller. AWS bills those endpoints hourly plus per-GB data processing in every availability zone. Your Lambda function itself does not need `joinDefaultVpc` to consume the trigger.
+- **Reused VPCs:** native Stacktape Kafka clusters in a reused VPC cannot be used as Lambda event sources because Lambda/STS private-DNS endpoints are VPC-global. Use `mskClusterArn` with your own networking, or deploy in a Stacktape-owned VPC outside `us-east-1`.
 
 ## Existing Amazon MSK cluster
 
-Use `mskClusterArn` for an existing cluster in the same AWS account and region:
+Point `mskClusterArn` at an IAM-authenticated MSK cluster in the same AWS account and region (cross-account MSK triggers are not supported):
 
 ```yaml
 events:
@@ -56,23 +59,13 @@ events:
       startFrom: earliest
 ```
 
-This integration assumes the cluster uses IAM authentication. Stacktape scopes access to the cluster and topic.
-For consumer groups, the role covers the specified `consumerGroupId` or all groups on that cluster if you omit it.
-You remain responsible for the existing cluster's security groups, subnets, routes, and
-on-demand poller connectivity. A public subnet and internet gateway alone are not enough: the event-source poller
-needs NAT or private Lambda and STS endpoints. Secret-based SCRAM and mTLS for an existing MSK ARN are not exposed
-here; use the self-managed form when those credentials are required.
-
-Cross-account MSK event sources require an AWS-managed VPC connection and are not supported.
-
-A native Stacktape cluster in a reused VPC can be used by directly connected workloads, but cannot be a Lambda Kafka
-event source. Lambda and STS private-DNS endpoints are VPC-global and Stacktape will not collide with endpoints
-owned by another project. Use an existing `mskClusterArn` after providing its networking yourself, or use a
-Stacktape-owned VPC outside `us-east-1` for the native cluster-and-trigger path.
+- Stacktape scopes IAM access to the cluster, topic, and either `consumerGroupId` or all groups on that cluster when omitted.
+- You manage the cluster's subnets, routes, security groups, and poller connectivity. A public subnet with an internet gateway alone is not enough, because the poller needs NAT or private Lambda and STS endpoints.
+- For SCRAM or mTLS auth against an existing MSK cluster, use the self-managed form below.
 
 ## Self-managed Kafka
 
-For Kafka outside Amazon MSK, provide bootstrap brokers and a Secrets Manager authentication secret:
+Supply `bootstrapServers`, `topicName`, Secrets Manager authentication, and the **poller's** `vpc` subnets and security groups:
 
 ```yaml
 events:
@@ -96,29 +89,10 @@ events:
           - sg-0123456789abcdef0
 ```
 
-The `vpc` block configures the **event-source poller's** network interfaces. Setting `joinDefaultVpc` on the function
-does not make the poller able to reach private brokers. Provide broker-reachable subnets and security groups; multi-AZ
-placement is recommended. The poller's subnets also need NAT or Lambda and STS interface endpoints; add a Secrets Manager endpoint when
-authentication secrets cannot be reached through NAT.
-
-Supported authentication types are `BASIC_AUTH`, `SASL_SCRAM_256_AUTH`, `SASL_SCRAM_512_AUTH`, and `MTLS`. For SASL,
-the secret contains `username` and `password`. For mTLS, configure `clientCertificate` and optionally
-`serverRootCaCertificate` secret ARNs. Stacktape grants secret reads. If a secret is encrypted with a customer-managed
-KMS key, add `kms:Decrypt` for that exact key with `iamRoleStatements`; a key ARN cannot be inferred from the secret ARN.
+- **Poller networking:** `vpc` configures the event-source poller's network interfaces (`joinDefaultVpc` on the function does not help the poller reach private brokers). Use multi-AZ broker-reachable subnets with NAT or Lambda/STS interface endpoints (plus a Secrets Manager endpoint if secrets aren't reachable via NAT).
+- **Authentication:** supports `BASIC_AUTH`, `SASL_SCRAM_256_AUTH`, `SASL_SCRAM_512_AUTH` (secret with `username` and `password`), and `MTLS` (`clientCertificate` and optional `serverRootCaCertificate` secret ARNs). Stacktape grants secret read permissions; if encrypted with a customer-managed KMS key, add `kms:Decrypt` for that exact key via `iamRoleStatements`.
 
 ## Batching and consumer groups
-
-`batchSize` accepts 1–10,000 records. Omit `maxBatchWindowSeconds` to keep Lambda's 500 ms Kafka default. Unlike SQS,
-Kinesis, and DynamoDB mappings, Kafka can use a batch larger than 10 while retaining that sub-second default.
-
-Omit `consumerGroupId` for the safe default: AWS assigns a unique group to the mapping. The advanced explicit value is
-for retaining an existing group identity or controlled migrations. It is immutable, must be unique across mappings,
-and an existing group's committed offsets take precedence over `startFrom`. Sharing an ID with another active consumer
-splits partitions instead of duplicating messages.
-
-Changing a source, topic, start position, or explicit group replaces the mapping. AWS can reject create-before-delete
-replacement when the old mapping still owns the same explicit group. In that case, remove the mapping in one deployment
-and add it back in the next.
 
 ```yaml
 properties:
@@ -130,8 +104,10 @@ properties:
   consumerGroupId: orders-worker-v2
 ```
 
-Kafka event functions can have a maximum timeout of 840 seconds (14 minutes). Records are delivered at least once;
-make handlers idempotent and decode Kafka record keys and values from base64.
+- **`batchSize`:** 1–10,000 records. Omit `maxBatchWindowSeconds` to keep Lambda's 500 ms Kafka default (unlike SQS/Kinesis/DynamoDB, Kafka allows `batchSize > 10` without raising the batch window).
+- **`consumerGroupId`:** omit for the safe AWS-generated unique group. Set it explicitly only when keeping an existing group's committed offsets (which override `startFrom`). Explicit IDs are immutable and unique per mapping; sharing one across active consumers splits partitions rather than duplicating messages.
+- **Mapping replacements:** changing the source, topic, `startFrom`, or `consumerGroupId` replaces the mapping. If AWS rejects create-before-delete because the old mapping still holds an explicit `consumerGroupId`, remove the trigger in one deploy and re-add it in the next.
+- **Handler rules:** max function timeout is 840 seconds (14 minutes). Delivery is at-least-once, so keep handlers idempotent and base64-decode record keys and values.
 
 
 ### Definition: `KafkaTopicIntegration`
@@ -145,5 +121,4 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `properties` | yes | `option-1 \| option-2 \| option-3` | - |
 
 
-See [AWS Lambda Kafka event-source documentation](https://docs.aws.amazon.com/lambda/latest/dg/with-kafka.html) for the
-runtime event shape and current service constraints.
+See [AWS Lambda with Kafka](https://docs.aws.amazon.com/lambda/latest/dg/with-kafka.html) for the runtime event shape and service limits.

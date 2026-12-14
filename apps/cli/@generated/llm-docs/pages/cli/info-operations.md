@@ -1,6 +1,8 @@
 # stack history
 
-Lists recent Stacktape operations recorded in the Stacktape Console, including command, project, stage, region, status (`IN_PROGRESS`, `SUCCESS`, `FAILED`, `UNKNOWN`), timestamp, and up to 5 lines of error details for failed runs. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Lists recent Stacktape operations with command, project, stage, region, status (`IN_PROGRESS`, `SUCCESS`, `FAILED`, `UNKNOWN`), timestamp, and up to 5 lines of error details for failed runs.
+
+You can also view deployment history in the Console under **Activity** (organization-wide) or on a stage's **Activity** tab.
 
 ## Usage
 
@@ -12,33 +14,18 @@ Returns the 25 most recent operations across your organization by default.
 
 ## Filtering results
 
-Filter by project name to see operations for a single project.
+Filter by project, stage, or current user:
 
 ```bash
 stacktape stack history --project my-api
-```
-
-Filter by stage to see operations for a specific stage across all projects.
-
-```bash
 stacktape stack history --stage production
-```
-
-Combine `--project` and `--stage` to narrow results to a single project and stage.
-
-```bash
 stacktape stack history --project my-api --stage production
-```
-
-Show only operations by the current user.
-
-```bash
 stacktape stack history --current-user-only
 ```
 
 ## Controlling output size
 
-By default, `stack history` returns the 25 most recent operations. Use `--limit` to change this.
+Change the default 25-operation limit with `--limit`:
 
 ```bash
 stacktape stack history --limit 50
@@ -46,7 +33,7 @@ stacktape stack history --limit 50
 
 ## Machine-readable output
 
-Use `--agent` or `--json` to get machine-readable output suitable for scripts or AI coding agents. See the flags reference below for details on each output format.
+Pass `--agent` or `--json` for NDJSON output in scripts or coding agents:
 
 ```bash
 stacktape stack history --agent

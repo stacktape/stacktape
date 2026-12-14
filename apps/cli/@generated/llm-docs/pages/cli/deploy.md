@@ -2,13 +2,15 @@
 
 Deploys your stack to AWS. Creates a new stack if none exists for that stage and region, or updates the existing one.
 
+With a Git repository connected, you can also deploy from the Console: on push (**Projects → `<project>` → Project settings → Configure Git deployments**) or with a stage's **Deploy stage** button.
+
 ## Usage
 
 ```bash
 stacktape deploy --stage <stage> --region <region>
 ```
 
-A deploy needs a stage and a region. If you omit `--stage`, Stacktape uses the stage saved with [`defaults set`](/cli/defaults-configure). Without `--region`, Stacktape uses the first region it finds in the config's `region`, `AWS_DEFAULT_REGION`, `defaults set` or your AWS profile. If it finds none, it prompts in a terminal. The command requires a valid Stacktape configuration file (usually `stacktape.ts`, with `stacktape.yml` still supported) in the current directory, or a path passed with `--config`.
+A deploy needs a stage and a region. Without `--stage`, Stacktape uses the default saved with [`defaults set`](/cli/defaults-configure). Without `--region`, it checks the config's `region`, `AWS_DEFAULT_REGION`, `defaults set`, or your AWS profile, and prompts if none is set. Run the command in the directory with your `stacktape.ts` (or `stacktape.yml`), or pass `--config`.
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --config ./infra/stacktape.ts
@@ -16,37 +18,35 @@ stacktape deploy --stage production --region eu-west-1 --config ./infra/stacktap
 
 ## What happens during deploy
 
-1. **Validate:** Reads your config and validates guardrails. Asks before an update deletes or replaces stateful resources, and asks for missing secret and SSM parameter values; database passwords are generated. For CI, see [this example](#non-interactive-deploy-in-cicd).
-2. **Build & package:** Packages workloads for deployment. Cached artifacts are reused when possible.
+1. **Validate:** Reads your config and validates guardrails. Prompts before deleting or replacing stateful resources, and prompts for missing secret or SSM parameter values (database passwords are generated automatically). For CI, see [Non-interactive deploy in CI/CD](#non-interactive-deploy-in-cicd).
+2. **Build & package:** Packages workloads, reusing cached artifacts when unchanged.
 3. **Upload:** Uploads deployment artifacts for the stack.
-4. **Deploy:** Creates or updates a CloudFormation stack. When only code changed, updates the changed functions and container services directly instead (see [Fast deployments](#fast-deployments)). [Release commands](/deployment-and-lifecycle/release-commands) that are due, such as database migrations, run before the workloads that depend on them get the new code. A failed command stops the deploy.
+4. **Deploy:** Creates or updates the CloudFormation stack. When only code changed, Stacktape updates the changed functions and container services directly instead (see [Fast deployments](#fast-deployments)). Due [release commands](/deployment-and-lifecycle/release-commands), such as database migrations, run before dependent workloads get the new code; a failed command stops the deploy.
 5. **Post-deploy:** Syncs hosting buckets, invalidates CDN caches, and prints resource URLs.
 
-After a successful deploy, Stacktape prints short stack information and completion links, including a Stacktape Console URL for the deployed stack when you use the Console.
+After a successful deploy, Stacktape prints a stack summary and the Console URL for the deployed stage.
 
 ## Fast deployments
 
-When only the code of functions or container services changed, `stacktape deploy` updates them directly instead of through CloudFormation. A function update takes seconds; a container service runs a normal rolling deployment. Stacktape decides this on its own for every deployment, using CloudFormation whenever anything else changed. It prints the reason when it does. A fast deployment prints no [cost estimate](/managing-costs/cost-estimates), because only code changed and the estimate is the one already deployed; the `--agent` result still carries it as `price`.
+When only function or container code changed, `stacktape deploy` updates those workloads directly instead of running a CloudFormation update. Function updates take seconds; container services run a normal rolling deployment. Stacktape chooses automatically and prints the reason whenever it falls back to CloudFormation. Fast deployments print no [cost estimate](/managing-costs/cost-estimates) because infrastructure did not change, though `--agent` output still includes `price`.
 
-Code that several functions share is packaged into a Lambda layer. A change to it is a code change too: Stacktape publishes the new layer version itself and gives every function that uses it the new version together with its own code, so a change to shared code deploys as fast as a change to one function.
+Shared function code is packaged into a Lambda layer. Editing shared code counts as a code change: Stacktape publishes the new layer version and updates every function that uses it alongside its handler code. When both a handler and shared code change, Stacktape attaches the new layer first if the old handler can still run with it (for example, adding a new export), or temporarily keeps both generations available when compatibility cannot be proved. A failed code update can leave the old handler on the new layer; deploying again finishes the update.
 
-When both a handler and its shared code change, Stacktape attaches the new layer before switching the handler if the old handler can use it. This includes adding a helper and using it in the new handler. When compatibility cannot be proved, Stacktape temporarily keeps both generations available. A failed code update can leave the old handler on the new layer; deploying again completes the update.
-
-The compatibility check protects the forward deployment. CloudFormation updates code and layers separately during a rollback, so rolling back across an edit that added a used export can briefly fail invocations if the old layer is restored before the new handler is replaced. Stacktape prints a note during the fast deployment when it detects this risk. See [rollback safety](/cli/rollback#safety-warnings).
+This compatibility check protects forward deploys, not CloudFormation rollbacks. Because CloudFormation restores code and layers separately, rolling back across a change that added a used export can briefly fail invocations if the old layer returns before the new handler is replaced. Stacktape prints a warning during the fast deployment when it detects this risk; see [rollback safety](/cli/rollback#safety-warnings).
 
 A deployment uses CloudFormation when:
 
-- the stack is new, or the template changes anything other than function code or container images built by Stacktape (configuration, environment variables, permissions, resources, external images),
-- stack settings changed, such as tags or termination protection,
-- a changed function uses an alias (`deployment` or provisioned concurrency) or a changed container service uses blue/green deployment,
-- the stack has an `after:deploy` [deployment script](/resources/advanced/deployment-scripts), which runs through CloudFormation on every deployment,
+- the stack is new, or anything other than function code or Stacktape-built container images changed (configuration, environment variables, permissions, resources, external images),
+- stack settings changed (such as tags or termination protection),
+- a changed function uses an alias (`deployment` or provisioned concurrency), or a changed container service uses blue/green deployment,
+- the stack has an `after:deploy` [deployment script](/resources/advanced/deployment-scripts), which runs through CloudFormation on every deploy,
 - you pass `--full`.
 
-A fast deployment is a release like any other: it gets the next version number, and [`rollback`](/cli/rollback) can return to it or from it. A deployment that changes nothing creates no release, even with `--full`. If some updates fail, Stacktape still finishes the others and lists which workloads run the new code. Deploying again updates the rest. The CloudFormation template is updated by the next full deployment.
+A fast deployment gets the next release version number and works with [`rollback`](/cli/rollback). A deploy with no changes creates no release, even with `--full`. If some workload updates fail, Stacktape finishes the rest, lists which workloads run the new code, and lets the next deploy update the remaining ones. The next full deployment updates the CloudFormation template.
 
-For eligible Node.js and Python web services on x86 Fargate, `properties.codeSwap: true` enables [in-place code swaps](/deployment-and-lifecycle/code-swap) with the same deploy command ([limits](/deployment-and-lifecycle/code-swap#supported-services)). The opt-in applies in every stage, including production, within the task cap. Failed memory screening or an unsupported change uses an image deploy, with the reason in CLI output. Old and new processes share memory during a swap; a sudden memory increase can fail in-flight requests.
+For eligible Node.js and Python web services on x86 Fargate, setting `properties.codeSwap: true` enables [in-place code swaps](/deployment-and-lifecycle/code-swap) within the task cap in every stage ([limits](/deployment-and-lifecycle/code-swap#supported-services)). Failed memory screening or an unsupported change falls back to an image deploy and prints why. Old and new processes share memory during a swap, so a sudden memory spike can fail in-flight requests.
 
-When the build is the slow part, [`--runner ec2`](#--runner) builds and deploys on your project's EC2 runner. See [Deployment is slow](/deployment-and-lifecycle/deploying-stacks#deployment-is-slow) for more causes.
+If builds are the bottleneck, [`--runner ec2`](#--runner) builds and deploys on your project's EC2 runner. See [Deployment is slow](/deployment-and-lifecycle/deploying-stacks#deployment-is-slow) for other causes.
 
 ## Common flags
 
@@ -118,7 +118,7 @@ stacktape deploy --stage pr-42 --region eu-west-1 --preview
 
 ### `--runner`
 
-`--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and rejects `--auto-rollback` (set `deploymentConfig.autoRollback` in the config instead) and `--preview` (`STACKTAPE_PREVIEW`).
+`--runner ec2` builds and deploys on your project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of locally. It deploys the current Git commit (uncommitted changes are ignored). The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache`, and `--no-layer-optimization`, and rejects `--auto-rollback` (set `deploymentConfig.autoRollback` in config instead) and `--preview` (use `STACKTAPE_PREVIEW`).
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --runner ec2
@@ -172,20 +172,20 @@ Includes secret values, such as database passwords and connection strings with c
 stacktape deploy --stage production --region us-east-1
 ```
 
-### Deploy to the account of an AWS profile
-
-The deploy goes to the AWS account that `my-aws-profile` belongs to. When the CLI is signed in to the Console, that account must be connected to your organization, or the deploy fails.
-
-```bash
-stacktape deploy --stage staging --region eu-west-1 --profile my-aws-profile --project my-app
-```
-
 ### Deploy to a named connected account
 
-With the Console, choose one of the organization's connected AWS accounts by name.
+Choose one of your organization's connected AWS accounts by name:
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --aws-account production
+```
+
+### Deploy to the account of an AWS profile
+
+Deploys to the AWS account that `my-aws-profile` belongs to. That account must be connected to your organization, or the deploy fails.
+
+```bash
+stacktape deploy --stage staging --region eu-west-1 --profile my-aws-profile --project my-app
 ```
 
 ### Deploy through CloudFormation
@@ -200,7 +200,7 @@ stacktape deploy --stage production --region eu-west-1 --full
 stacktape deploy --stage production --region us-east-1 --yes
 ```
 
-The CI job needs AWS credentials, or a Stacktape API key when you use the Console; see [authentication in CI](/ci-cd-and-gitops/custom-ci-cd#authentication). Database passwords are generated. Create the other secrets and SSM parameters the config uses with [`secret set`](/cli/secret-set) or in AWS before the first run: a missing one fails the deploy. If a deploy of the stage is already running, the next one [waits for it](/ci-cd-and-gitops/custom-ci-cd#concurrent-deploys-to-the-same-stage); two first deploys of a new stage can't wait, and one of them stops.
+Set `STACKTAPE_API_KEY` as a CI secret (or pass AWS credentials if deploying [without a Stacktape account](/without-an-account/overview)); see [authentication in CI](/ci-cd-and-gitops/custom-ci-cd#authentication). Database passwords are generated automatically. Create any other secrets and SSM parameters beforehand with [`secret set`](/cli/secret-set) or in the Console: a missing one fails the deploy. If another deploy of the same stage is already running, this run [waits for it](/ci-cd-and-gitops/custom-ci-cd#concurrent-deploys-to-the-same-stage); two simultaneous first deploys of a new stage cannot wait, and one stops.
 
 ### Preview changes before deploying
 

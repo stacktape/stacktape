@@ -1,8 +1,8 @@
 # connect
 
-`stacktape connect` connects the AWS account of your current AWS credentials to your Stacktape organization, so the stacks you deployed with the CLI appear in the [Stacktape Console](/stacktape-console/console-overview). It never redeploys, renames or replaces anything.
+`stacktape connect` connects the AWS account of your local AWS credentials to your Stacktape organization so stacks you already deployed with the CLI appear in the [Stacktape Console](/stacktape-console/console-overview). It never redeploys, renames, or replaces any AWS resource.
 
-Use it when you deployed [without an account](/cli/open-source-cli) and want what the Console adds: deploy history, costs, alerts, error tracking and access control. The Console is free while your organization's managed AWS spend is up to $200 a month.
+Use it when you started [without a Stacktape account](/without-an-account/overview) and want Console features (deploy history, costs, alerts, error tracking, and team access control). The Console is free up to $200/month of managed AWS spend.
 
 ## Usage
 
@@ -10,27 +10,25 @@ Use it when you deployed [without an account](/cli/open-source-cli) and want wha
 stacktape connect
 ```
 
-Run it from a terminal where your AWS credentials are set. The command uses `--profile`, `AWS_PROFILE` or the standard AWS credential chain.
+Uses `--profile`, `AWS_PROFILE`, or the standard AWS credential chain.
 
 ## What happens
 
-1. **Sign-in.** If this machine is not signed in, the command starts the browser sign-in that [`stacktape login`](/cli/login) uses, and you can create an account there. `--no-browser` only prints the address, and `--organization-id` picks the organization when your account belongs to several.
-2. **AWS account.** The command asks AWS which account your credentials belong to. If that account is already connected to your organization, it says so and skips the next step.
-3. **Connection.** The command creates the connection stack in your AWS account, in `eu-west-1`, with your local credentials. The stack creates the IAM role that the Console uses; it is the same connection as [Connecting your AWS account](/stacktape-console/connecting-your-aws-account), named `aws-<account ID>`. Your credentials need permission to create a CloudFormation stack with IAM roles. If creating the stack fails, the command opens the AWS console so you can create it there.
-4. **Existing stacks.** The Console looks for the Stacktape stacks already in the account and adds them as projects and stages. The command prints how many stages of how many projects it found, and the regions it could not read.
-5. **Console address.** The command prints the address of your projects in the Console.
+1. **Sign-in:** if this machine isn't signed in, starts browser sign-in like [`stacktape login`](/cli/login) (`--no-browser` prints the URL only; `--organization-id` picks an organization when you belong to several).
+2. **AWS account check:** reads the account ID from your local AWS credentials and skips creation if that account is already connected to your organization.
+3. **Connection stack:** creates the IAM role CloudFormation stack in `eu-west-1` named `aws-<account ID>` (the same connection as [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Requires permission to create CloudFormation stacks with IAM roles; if creation fails, opens the AWS console so you can create it there. Connecting a new AWS account requires an organization Owner or Admin role.
+4. **Discover existing stacks:** scans the account for Stacktape stacks, imports them as projects and stages, and prints counts plus any unreadable regions.
+5. **Console link:** prints the Console URL for your projects.
 
-Connecting a new AWS account needs a role that can manage AWS accounts in the organization. If yours cannot, the command refuses and asks you to have an Owner or Admin run it. An account that is already connected needs no such role.
-
-From then on, the CLI works with the Console: deploys are recorded, and Console features in your configuration can be used. Running `stacktape connect` again is safe: it finds the connection and looks for new stacks again, which picks up stages you deployed since.
+Running `stacktape connect` again is safe: it reuses the existing connection and discovers any newly deployed stages.
 
 ## In scripts and coding agents
 
-With `--agent`, the command never prompts and never opens a browser. It needs this machine to be signed in already (or `STACKTAPE_API_KEY`), and fails with `STACKTAPE_API_KEY_MISSING` otherwise. When the connection stack cannot be created with your credentials, it fails with `AWS_ACCOUNT_CONNECTION_FAILED` instead of opening the AWS console. The result contains the organization name, the AWS account ID, the Console address and the stacks found.
+With `--agent`, the command never prompts or opens a browser. It requires an existing login or `STACKTAPE_API_KEY` (failing with `STACKTAPE_API_KEY_MISSING` otherwise), fails with `AWS_ACCOUNT_CONNECTION_FAILED` if stack creation fails, and outputs the organization name, AWS account ID, Console URL, and discovered stacks.
 
 ## Go back to working without an account
 
-Run [`stacktape logout`](/cli/logout). Nothing you deployed changes. To remove the connection and the IAM role from your AWS account, see [Revoking access](/stacktape-console/connecting-your-aws-account#revoking-access).
+Run [`stacktape logout`](/cli/logout) (deployed resources aren't affected). To also remove the IAM role from your AWS account, see [Revoking access](/stacktape-console/connecting-your-aws-account#revoking-access).
 
 ## Flags reference
 
@@ -51,4 +49,4 @@ Run [`stacktape logout`](/cli/logout). Nothing you deployed changes. To remove t
 
 - [`login`](/cli/login): sign in to Stacktape without connecting an AWS account.
 - [`logout`](/cli/logout): return the CLI to working without an account.
-- [`whoami`](/cli/info-whoami): show the current user, organization and connected AWS accounts.
+- [`whoami`](/cli/info-whoami): show the current user, organization, and connected AWS accounts.

@@ -1,6 +1,8 @@
 # error ignore
 
-Marks a tracked runtime issue as `IGNORED` in the Stacktape Console. Ignored issues do not reopen on new occurrences and do not trigger alerts. Reopen one later with [`error reopen`](/cli/errors-reopen).
+Marks a tracked runtime issue as `IGNORED`. Ignored issues do not reopen on new occurrences and do not trigger alerts; reopen one later with [`error reopen`](/cli/errors-reopen).
+
+You can also ignore an issue in the Console under **Observability → Error tracking** by opening it and clicking **Ignore**.
 
 ## Usage
 
@@ -8,7 +10,7 @@ Marks a tracked runtime issue as `IGNORED` in the Stacktape Console. Ignored iss
 stacktape error ignore <issue-id>
 ```
 
-Requires a Stacktape Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). Run [`error list`](/cli/errors-list) to find issue IDs.
+Run [`error list`](/cli/errors-list) to find issue IDs.
 
 ## Flags Reference
 

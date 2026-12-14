@@ -1,28 +1,27 @@
 # Kinesis Stream
 
-A Stacktape Kinesis stream creates an Amazon Kinesis Data Stream for ordered, replayable, real-time data ingestion. Producers write records continuously (logs, clickstreams, IoT telemetry, change events), and consumers read them in order per partition key.
+Creates an Amazon Kinesis Data Stream for ordered, replayable, real-time data ingestion. Producers write records continuously and consumers read them in order per partition key.
 
-With On-demand Standard, AWS charges per stream-hour and per GB written and read. For provisioned streams, AWS charges per shard-hour and per 25 KB unit written. Retention beyond 24 hours and enhanced fan-out can add [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
+On-demand Standard bills per stream-hour plus GB written and read; provisioned streams bill per shard-hour plus 25 KB PUT payload units. Retention beyond 24 hours and enhanced fan-out add extra [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
+
 
 ## When to use
 
-Use a Kinesis stream when you need ordered, replayable streaming across one or more consumers:
-
-- **Log and event aggregation**: stream logs, metrics, or application events from many producers into a [Lambda function](/resources/compute/lambda-function) or analytics pipeline.
-- **Clickstream and real-time analytics**: capture user events for dashboards, anomaly detection, or feeds where sub-second delivery matters.
-- **IoT telemetry**: ingest data from devices and process each device's records in order by using the device ID as the partition key.
-- **Change data capture (CDC)**: publish database or domain changes so several independent consumers can read the same stream at their own pace.
+- **Log and event pipelines**: stream logs, metrics, or app events from many producers into [Lambda functions](/resources/compute/lambda-function) or analytics jobs.
+- **Real-time analytics**: capture clickstreams for dashboards or anomaly detection with sub-second delivery.
+- **Ordered IoT telemetry**: process each device's records in order by setting the device ID as the partition key.
+- **Change data capture (CDC)**: let multiple independent consumers read the same change stream at their own pace.
 
 ## When NOT to use
 
-- **Point-to-point task queues**: if each message should be processed once by one consumer (background jobs, emails), use an [SQS queue](/resources/messaging/sqs-queue).
-- **Pub/sub fan-out**: if every subscriber needs a copy of each event without stream replay, use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus).
-- **Request-response**: A write to Kinesis doesn't wait for a consumer's response. If the caller needs a response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
-- **Low-volume, infrequent events**: On-demand Standard and provisioned streams incur hourly charges even when idle. For sporadic events, an [EventBridge event bus](/resources/messaging/event-bus) or [SQS queue](/resources/messaging/sqs-queue) is cheaper.
+- **Task queues**: use an [SQS queue](/resources/messaging/sqs-queue) when each message should be handled once by one consumer.
+- **Simple fan-out without replay**: use an [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus).
+- **Request-response**: writes don't wait for consumers. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+- **Sporadic low-volume events**: Kinesis bills hourly even when idle; [EventBridge](/resources/messaging/event-bus) or [SQS](/resources/messaging/sqs-queue) costs less.
 
 ## Basic example
 
-All properties on `KinesisStream` are optional. Omitting them creates an `ON_DEMAND` stream with 24-hour record retention and server-side encryption disabled.
+All properties are optional. An empty config creates an `ON_DEMAND` stream with 24-hour retention and server-side encryption off.
 
 
 Example (TypeScript):
@@ -43,7 +42,7 @@ export default defineConfig(() => {
 
 ### Analytics pipeline with Lambda consumer
 
-A provisioned Kinesis stream feeding a Lambda function that processes clickstream records in batches. The trigger uses `bisectBatchOnFunctionError` to isolate poison records, `maximumRetryAttempts` to cap retries, and `parallelizationFactor` to process multiple batches per shard concurrently.
+A provisioned stream feeding a Lambda consumer with batch bisection, retry caps, and concurrent per-shard processing:
 
 
 Example (TypeScript):
@@ -93,7 +92,7 @@ export default defineConfig(() => {
 
 ### Event ingestion API with producer Lambda
 
-A Lambda function behind an [HTTP API Gateway](/resources/networking/http-api-gateway) that writes records to an encrypted Kinesis stream. Adding `eventStream` to `connectTo` grants write/read IAM permissions and injects `STP_EVENT_STREAM_NAME` and `STP_EVENT_STREAM_ARN`; this example also maps the stream name to a custom `STREAM_NAME` variable with `$ResourceParam()`.
+An [HTTP API Gateway](/resources/networking/http-api-gateway) Lambda writing to an encrypted stream via `connectTo`:
 
 
 Example (TypeScript):
@@ -145,21 +144,17 @@ export default defineConfig(() => {
 
 ## Capacity modes
 
-Kinesis streams run in either `ON_DEMAND` (default) or `PROVISIONED` mode:
+Start with `ON_DEMAND` (default) unless traffic is steady enough to size shards accurately. Provisioned shards bill every hour even when idle.
 
-| | On-demand | Provisioned |
+| | On-demand (`ON_DEMAND`) | Provisioned (`PROVISIONED`) |
 |---|---|---|
-| **Scaling** | Automatic | Fixed `shardCount` |
+| **Scaling** | Automatic | Fixed `shardCount` (default `1`) |
 | **Write throughput** | Auto-scaled | 1 MB/s per shard (1,000 records/s) |
 | **Read throughput** | Auto-scaled | 2 MB/s per shard (shared across consumers) |
-| **Cost model** | Per stream-hour and per GB written and read (On-demand Standard) | Per shard-hour and per 25 KB PUT payload unit |
+| **Cost model** | Per stream-hour + GB written/read | Per shard-hour + 25 KB PUT payload units |
 | **Best for** | Variable or unpredictable traffic | Steady, predictable workloads |
 
-Start with `ON_DEMAND` unless your traffic is steady enough to size shards accurately. Each provisioned shard bills every hour whether it is busy or idle.
-
 ### Provisioned mode
-
-Set `capacityMode: 'PROVISIONED'` and `shardCount` (default `1`). Each shard gives you 1 MB/s write (1,000 records/s) and 2 MB/s shared read throughput; capacity scales linearly with shard count.
 
 
 Example (TypeScript):
@@ -181,7 +176,7 @@ export default defineConfig(() => {
 
 ## Data retention
 
-Records stay in the stream for 24 hours by default. Set `retentionPeriodHours` up to 8,760 hours (365 days) if consumers need to replay older data after a bug or outage. Keeping records past 24 hours costs extra; 168 hours (7 days) is enough for most incident-recovery windows without paying for month-long storage.
+Records stay in the stream for 24 hours by default, up to 8,760 hours (365 days) via `retentionPeriodHours`. Storage beyond 24 hours costs extra; 168 hours (7 days) covers most incident-recovery windows.
 
 
 Example (TypeScript):
@@ -202,11 +197,9 @@ export default defineConfig(() => {
 
 ## Enhanced fan-out
 
-By default, Lambda polls each shard about once per second and shares the shard's 2 MB/s read throughput with other consumers. With enhanced fan-out, Kinesis pushes records to the consumer over a dedicated connection with up to 2 MB/s per shard.
+By default, Lambda polls each shard about once per second and shares the shard's 2 MB/s read throughput with other consumers. Enhanced fan-out pushes records over a dedicated connection with up to 2 MB/s per shard.
 
-Enhanced fan-out is configured on the consumer's [Kinesis trigger](/resources/triggers/kinesis-events), not on the stream itself: set `autoCreateConsumer: true` (or pass an existing `consumerArn`) on the [Lambda function](/resources/compute/lambda-function). The older `enableEnhancedFanOut` property on `KinesisStream` is deprecated and has no effect.
-
-If polling meets your latency and throughput needs, skip enhanced fan-out. On provisioned streams, AWS charges per consumer-shard-hour and per GB retrieved.
+Configure it on the consumer's [Kinesis trigger](/resources/triggers/kinesis-events) with `autoCreateConsumer: true` (or an existing `consumerArn`). The deprecated `enableEnhancedFanOut` property on `KinesisStream` has no effect. Skip enhanced fan-out unless you need lower latency or dedicated read throughput: on provisioned streams, AWS bills per consumer-shard-hour and per GB retrieved.
 
 
 Example (TypeScript):
@@ -249,7 +242,7 @@ export default defineConfig(() => {
 
 ## Encryption
 
-Set `encryption.enabled: true` to encrypt records at rest with AWS KMS. When `kmsKeyArn` is omitted, Stacktape uses the AWS-managed `alias/aws/kinesis` key at no extra KMS key cost. Pass `kmsKeyArn` when compliance or key-policy control requires a customer-managed key.
+Set `encryption.enabled: true` to encrypt records at rest with AWS KMS. Omitting `kmsKeyArn` uses the AWS-managed `alias/aws/kinesis` key at no extra KMS key fee; pass `kmsKeyArn` when you need a customer-managed key.
 
 
 Example (TypeScript):
@@ -272,19 +265,19 @@ export default defineConfig(() => {
 
 ## Triggering a Lambda function
 
-Attach a [Kinesis trigger](/resources/triggers/kinesis-events) to a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) (`runTimeout` of 1,800 seconds or less). You configure the trigger on the consumer, not on the stream. Pass exactly one of `kinesisStreamName` (a stream in your stack) or `streamArn` (an external stream).
+Attach a [Kinesis trigger](/resources/triggers/kinesis-events) to a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) (`runTimeout` ≤ 1,800 seconds). Pass either `kinesisStreamName` (same stack) or `streamArn` (external stream).
 
-Lambda delivers records in batches. The trigger controls how many records the handler receives and where it starts reading.
+| Option | Behavior |
+|---|---|
+| `batchSize` | Max records per invocation (up to 10,000; [Lambda defaults to 100](https://docs.aws.amazon.com/lambda/latest/dg/services-kinesis-parameters.html)) |
+| `startingPosition` | `TRIM_HORIZON` (default, oldest retained record) or `LATEST` (new records only) |
+| `maxBatchWindowSeconds` | Max wait to fill a batch before invoking (up to 300s) |
+| `autoCreateConsumer` | Dedicated enhanced fan-out consumer (mutually exclusive with `consumerArn`) |
+| `parallelizationFactor` | Concurrent batches processed per shard |
+| `reportBatchItemFailures` | Return `{ batchItemFailures: [{ itemIdentifier }] }` to retry from the first failed sequence number |
+| `bisectBatchOnFunctionError` | Splits a failing batch in half to isolate bad records |
 
-- `batchSize`: maximum records per invocation (up to 10,000). [Lambda defaults to 100](https://docs.aws.amazon.com/lambda/latest/dg/services-kinesis-parameters.html) when you omit it.
-- `startingPosition`: `TRIM_HORIZON` (default, read all retained records) or `LATEST` (new records only).
-- `maxBatchWindowSeconds`: max wait time before invoking with a partial batch (up to 300 seconds).
-- `autoCreateConsumer`: creates a dedicated enhanced fan-out consumer for this trigger (cannot be combined with `consumerArn`).
-- `parallelizationFactor`: number of batches processed concurrently from the same shard.
-- `reportBatchItemFailures`: lets the handler return `{ batchItemFailures: [{ itemIdentifier }] }` with each failed record's sequence number as `itemIdentifier`. Lambda retries from the lowest reported sequence number.
-
-
-> **Warning:** Without `reportBatchItemFailures: true`, an error retries the entire batch, including records that already succeeded. Keep your handler idempotent, and set `bisectBatchOnFunctionError: true` if you want Lambda to split failing batches in half to isolate bad records.
+Without `reportBatchItemFailures: true`, an error retries the entire batch, so keep handlers idempotent.
 
 
 Example (TypeScript):
@@ -327,7 +320,7 @@ export default defineConfig(() => {
 ```
 
 
-The Lambda handler receives records in `event.Records`. Each record's `kinesis.data` is base64-encoded:
+Records arrive in `event.Records` with base64-encoded `kinesis.data`:
 
 ```typescript
 export const handler = async (event: {
@@ -343,16 +336,14 @@ export const handler = async (event: {
 
 ## Connecting to other resources
 
-Adding a Kinesis stream to `connectTo` lets the workload read and write records. The IAM policy lists `PutRecord`, `PutRecords`, `GetRecords`, `GetShardIterator`, `DescribeStream`, `DescribeStreamSummary`, `ListShards`, and `ListStreams` against the stream ARN.
-
-For a stream named `eventStream`, Stacktape injects:
+Adding a Kinesis stream to `connectTo` grants read/write IAM permissions (`PutRecord`, `PutRecords`, `GetRecords`, `GetShardIterator`, `DescribeStream`, `DescribeStreamSummary`, `ListShards`, `ListStreams`) and injects:
 
 | Environment variable | Description |
 |---|---|
 | `STP_EVENT_STREAM_ARN` | Stream ARN |
 | `STP_EVENT_STREAM_NAME` | Physical AWS stream name |
 
-If you prefer your own environment variable name (such as `STREAM_NAME` below), pass `$ResourceParam('eventStream', 'name')` in `environment`.
+Use `$ResourceParam('eventStream', 'name')` in `environment` if you prefer a custom variable name. See [Connecting resources](/configuration/connecting-resources).
 
 
 Example (TypeScript):
@@ -386,7 +377,7 @@ export default defineConfig(() => {
 ```
 
 
-Sending a record from the connected Lambda function:
+Writing a record from the connected function:
 
 ```typescript
 import { KinesisClient, PutRecordCommand } from '@aws-sdk/client-kinesis';
@@ -404,16 +395,14 @@ export const handler = async (event: any) => {
 };
 ```
 
-For more details on `connectTo`, see [Connecting resources](/configuration/connecting-resources).
-
 ## Referenceable parameters
 
-A Kinesis stream exposes the following parameters via the [`$ResourceParam` directive](/configuration/directives). See [Referenceable parameters](/configuration/referenceable-parameters) for details.
+Reference via [`$ResourceParam`](/configuration/referenceable-parameters):
 
 | Parameter | Description | Usage |
 |---|---|---|
-| `arn` | ARN of the Kinesis stream. | `$ResourceParam('<<resource-name>>', 'arn')` |
-| `name` | AWS (physical) name of the Kinesis stream. | `$ResourceParam('<<resource-name>>', 'name')` |
+| `arn` | Stream ARN | `$ResourceParam('<<resource-name>>', 'arn')` |
+| `name` | Physical AWS stream name | `$ResourceParam('<<resource-name>>', 'name')` |
 
 ## API Reference
 
@@ -435,24 +424,16 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use a Kinesis stream vs an SQS queue?
 
-Use a Kinesis stream when you need ordered, replayable records read by one or more independent consumers (analytics pipelines, real-time dashboards, log aggregation). Use an [SQS queue](/resources/messaging/sqs-queue) when each message should be handled once by one consumer with visibility timeouts and dead-letter queues.
-
-### How much does Amazon Kinesis Data Streams cost?
-
-On-demand Standard charges per stream-hour and per GB ingested and retrieved. Provisioned mode charges per shard-hour plus one PUT payload unit for each 25 KB of a record, rounded up. Compare the [AWS rates](https://aws.amazon.com/kinesis/data-streams/pricing/) for your traffic, retention period, and number of enhanced fan-out consumers.
+Use Kinesis when multiple consumers need ordered, replayable records (analytics, logs, CDC). Use [SQS](/resources/messaging/sqs-queue) when one consumer processes each message once with visibility timeouts and dead-letter queues.
 
 ### Can I replay data from a Kinesis stream?
 
-Yes. Records stay in the stream for 24 hours by default, or up to 365 days with `retentionPeriodHours`. A consumer configured with `startingPosition: 'TRIM_HORIZON'` reads from the oldest retained record, while `'LATEST'` reads only new records.
-
-### What is enhanced fan-out and when should I use it?
-
-By default, all consumers share 2 MB/s of read throughput per shard over polling. Setting `autoCreateConsumer: true` on a [Kinesis trigger](/resources/triggers/kinesis-events) gives that consumer up to 2 MB/s of dedicated throughput per shard with lower read latency. Use it when multiple consumers read the same stream and latency matters.
+Yes. Records stay in the stream for 24 hours by default, or up to 365 days with `retentionPeriodHours`. Set `startingPosition: 'TRIM_HORIZON'` on a consumer to read from the oldest retained record.
 
 ### How do I handle failed records in a Kinesis Lambda consumer?
 
-Set `maximumRetryAttempts` on the [Kinesis trigger](/resources/triggers/kinesis-events) to cap retries. With `onFailure`, Lambda sends [metadata about the failed batch](https://docs.aws.amazon.com/lambda/latest/dg/kinesis-on-failure-destination.html) to SQS or SNS. Use the shard ID and sequence numbers to read the records before they expire. Enable `reportBatchItemFailures` to retry from the first reported failure or `bisectBatchOnFunctionError` to split failing batches in half. Keep the handler idempotent.
+Cap retries with `maximumRetryAttempts`, enable `reportBatchItemFailures` or `bisectBatchOnFunctionError` to isolate bad records, and set `onFailure` to send [failed batch metadata](https://docs.aws.amazon.com/lambda/latest/dg/kinesis-on-failure-destination.html) to SQS or SNS. Use the shard ID and sequence numbers to read those records before they expire.
 
-### Why do my consumers keep falling behind the stream?
+### Why are my consumers falling behind the stream?
 
-Check the `GetRecords.IteratorAgeMilliseconds` CloudWatch metric: a growing iterator age means consumers are slower than writes. To catch up, increase `shardCount` (in provisioned mode), raise `parallelizationFactor` on the [Kinesis trigger](/resources/triggers/kinesis-events) to process multiple batches per shard concurrently, or set `autoCreateConsumer: true` for dedicated read throughput. Stacktape does not include a built-in Kinesis alarm trigger, so add CloudWatch alarms on this metric via [overrides](/configuration/overrides-and-escape-hatches).
+A growing `GetRecords.IteratorAgeMilliseconds` CloudWatch metric means consumers are slower than writes. Catch up by raising `parallelizationFactor`, increasing `shardCount` (provisioned mode), or enabling `autoCreateConsumer: true` for dedicated read throughput.

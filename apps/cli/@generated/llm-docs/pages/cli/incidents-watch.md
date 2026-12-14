@@ -1,6 +1,6 @@
 # incident watch
 
-Exits successfully only after a Stacktape Console incident stays `RESOLVED` for the stability window. If a signal recurs and reopens the incident, the window resets. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Waits until an incident stays `RESOLVED` for the stability window, then exits successfully. If a signal recurs and reopens the incident, the stability timer resets. You can also track recovery in the Console under **Incidents**.
 
 ## Usage
 
@@ -8,7 +8,7 @@ Exits successfully only after a Stacktape Console incident stays `RESOLVED` for 
 stacktape incident watch <incident-id>
 ```
 
-By default the command waits up to 900 seconds (`--timeout`) for the incident to stay resolved for 30 continuous seconds (`--stable-for`). Recovery time already recorded by the Console before the command started counts toward the window. `--stable-for` cannot exceed `--timeout` (fails with `INCIDENT_WATCH_INVALID_WINDOW`).
+By default, the command waits up to 900 seconds (`--timeout`) for the incident to stay resolved for 30 continuous seconds (`--stable-for`). Recovery time already recorded before the command started counts toward the window. `--stable-for` cannot exceed `--timeout` (fails with `INCIDENT_WATCH_INVALID_WINDOW`).
 
 ## Flags reference
 

@@ -1,8 +1,8 @@
 # deployment-script run
 
-Re-packages and invokes a single [deployment script](/resources/advanced/deployment-scripts) without running a full [`deploy`](/cli/deploy). The command rebuilds the script's Lambda function from your local source, updates the deployed Lambda's code, resolves `parameters` from your current local config, invokes the function, and prints its response payload or error.
+Re-packages and invokes a single [deployment script](/resources/advanced/deployment-scripts) without running a full [`deploy`](/cli/deploy). It rebuilds the script's Lambda function from local source, updates the deployed Lambda code, resolves `parameters` from your local config, invokes the function, and prints its response payload or error.
 
-Only the Lambda code changes. Stacktape sends `parameters` as the payload for this invocation. Changes to environment variables, memory, timeout, packaging settings, or VPC settings require a full [`deploy`](/cli/deploy).
+Only the Lambda code changes (with locally resolved `parameters` sent as the payload). Changes to environment variables, memory, timeout, packaging, or VPC settings require a full [`deploy`](/cli/deploy).
 
 ## Usage
 
@@ -12,11 +12,11 @@ stacktape deployment-script run runMigrations --stage production --region eu-wes
 
 Required arguments:
 
-- `<resource-name>` (positional): the deployment script resource name in your Stacktape config.
-- `--stage`: the stage where the script is deployed (e.g. `production`, `staging`, `dev`).
-- `--region`: the AWS region of the stack.
+- `<resource-name>` (positional): deployment script name in your config.
+- `--stage`: target stage (for example `production`, `staging`, `dev`).
+- `--region`: AWS region of the stack.
 
-The script must exist in your local config and already be deployed to that stack. If it's missing, add it and run [`deploy`](/cli/deploy) first. If Stacktape detects that stage sleep stopped a resource in the script's `connectTo` list, it offers to wake the stage in a terminal. Without an interactive prompt, the command fails with `STAGE_ASLEEP`.
+The script must already be deployed in that stack; otherwise run [`deploy`](/cli/deploy) first. If stage sleep stopped a resource in the script's `connectTo` list, the CLI offers to wake the stage in a terminal or fails with `STAGE_ASLEEP` non-interactively.
 
 ## Arguments reference
 
@@ -60,7 +60,7 @@ stacktape deployment-script run postDeployHook --stage production --region us-we
 
 ## When to use this vs deploy
 
-Use `deployment-script run` while iterating on a migration, seed routine, or post-deploy hook: it updates the function code, passes the locally resolved `parameters`, and invokes the Lambda directly without updating CloudFormation. Run [`deploy`](/cli/deploy) instead when you add a new script or change its Lambda configuration (environment variables, memory, timeout, packaging, or VPC settings).
+Use `deployment-script run` while iterating on a migration, seed script, or post-deploy hook without waiting on CloudFormation. Use [`deploy`](/cli/deploy) when adding a new script or changing its Lambda configuration.
 
 ## Related commands
 

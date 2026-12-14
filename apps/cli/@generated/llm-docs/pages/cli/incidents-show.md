@@ -1,8 +1,8 @@
 # incident show
 
-Prints an incident's handoff bundle from the Stacktape Console: a self-contained markdown document containing the incident's state, signals and evidence, the release that was live when the incident opened and what changed since the previous release, nearby operations and events, the timeline with page delivery status, scoped Console links, related earlier incidents, the AI assessment (or a note when no AI API key is connected), and any hosted AI run reports.
+Prints an incident's handoff bundle as a self-contained markdown document. It includes the incident state, signals and evidence, the live release and what changed since the previous release, nearby operations and events, the timeline with page delivery status, Console links, related earlier incidents, the AI assessment (or a note when no AI key is connected), and any hosted AI run reports.
 
-The document includes read-only guidance for diagnosing the incident and watching its recovery. It asks for a diagnosis and a recommended next action, and never instructs the reader to deploy or resolve. It matches the **Copy details for agent** output on the Console's incident page.
+The document includes read-only guidance for diagnosing the incident and watching recovery, without instructing the reader to deploy or resolve. It matches **Copy details for agent** on the incident page under **Incidents** in the Console.
 
 ## Usage
 
@@ -10,10 +10,9 @@ The document includes read-only guidance for diagnosing the incident and watchin
 stacktape incident show <incident-id>
 ```
 
-Requires the incident ID (find it with [`incident list`](/cli/incidents)) and a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Find incident IDs with [`incident list`](/cli/incidents).
 
-A coding agent connected through the [Stacktape MCP server](/using-with-ai/mcp-server-setup#incident-tool) gets the
-same document with the `stacktape_incident` tool, using your local Stacktape login.
+A coding agent connected through the [Stacktape MCP server](/using-with-ai/mcp-server-setup#incident-tool) gets the same document via the `stacktape_incident` tool.
 
 ## Flags reference
 

@@ -1,41 +1,42 @@
 # Upstash Redis
 
-`upstash-redis` provisions a serverless Redis database managed by Upstash as part of your stack. You can connect over HTTPS (REST API) or the standard Redis protocol without setting up a VPC. On the [pay-as-you-go plan](https://upstash.com/pricing/redis), you pay per command and for stored data.
+`upstash-redis` provisions a serverless Redis database managed by Upstash as part of your stack. Workloads connect over HTTPS (REST API) or the standard Redis protocol without a VPC, and the [pay-as-you-go plan](https://upstash.com/pricing/redis) bills per command and stored data.
 
 ## When to use
 
-Use Upstash Redis for caching, sessions, or rate limiting in bursty or low-volume serverless apps:
-
-- Your compute is mostly [Lambda functions](/resources/compute/lambda-function): the HTTPS REST API avoids TCP connection-pooling issues across ephemeral invocations.
-- Traffic is uneven or low: on the pay-as-you-go plan, you pay per command instead of paying hourly for an idle [Redis](/resources/databases/redis) cluster.
-- You want minimal config: `UpstashRedisProps` exposes only `enableEviction` (default `false`). Upstash handles sizing, patching, and replication.
-- You don't want to place Lambda functions in a VPC just to reach Redis.
+- **Lambda-heavy apps**: the HTTPS REST API avoids TCP connection-pooling issues across ephemeral [Lambda invocations](/resources/compute/lambda-function), with no VPC setup.
+- **Bursty or low traffic**: pay per command instead of paying hourly for an idle [Redis](/resources/databases/redis) cluster.
+- **Minimal config**: `UpstashRedisProps` exposes only `enableEviction` (default `false`); Upstash manages sizing, patching, and replication.
 
 ## When NOT to use
 
-Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when:
+Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need single-digit-millisecond in-VPC latency, run always-on containers ([web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service)) at sustained high request volume where per-command pricing costs more than an hourly node, or need Redis commands Upstash doesn't support.
 
-- You need low latency over a direct connection inside your VPC.
-- You run containers ([web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service)) at sustained high request rates where per-request pricing costs more than an hourly node.
-- You rely on Redis commands that Upstash doesn't support (check Upstash's command compatibility docs first).
 
 | Criteria | Upstash Redis | Redis (ElastiCache) |
 |---|---|---|
-| Pricing model | Per command plus storage on pay-as-you-go | Per-hour per-node |
-| Connection model | HTTPS REST API or standard Redis protocol | Standard Redis protocol (TCP) |
+| Pricing model | Per command + storage (pay-as-you-go) | Per-hour per-node |
+| Connection model | HTTPS REST API or Redis protocol (TLS) | Redis protocol (TCP) |
 | VPC required | No | Yes |
-| Stacktape configuration surface | Only `enableEviction` | Instance sizing, patching, failover config |
+| Stacktape config | Only `enableEviction` | Instance sizing, patching, failover |
 | Best for | Serverless / bursty workloads | High-throughput container workloads |
 
 ## Provider configuration
 
-Set `providerConfig.upstash` once per stack with your Upstash `accountEmail` and `apiKey` (created under Account > API Keys in the Upstash console). All `upstash-redis` resources in the stack share these credentials. If you omit the block, Stacktape looks for default Upstash credentials in AWS Systems Manager Parameter Store in `eu-west-1`.
+Connect Upstash once per AWS account in the Stacktape Console:
 
-Store `apiKey` as a secret with [`stacktape secret set`](/cli/secret-set) and reference it via [`$Secret()`](/configuration/directives) instead of committing it to config.
+1. Open **Configuration → Third-party providers** and select your AWS account.
+2. Click **Connect** on the **Upstash** row.
+3. Enter your **Account email** and **API key** (from **Account > API Keys** in the Upstash console) and click **Connect**.
+
+Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store in `eu-west-1`. Every stack deployed to that AWS account uses them automatically, so you can omit `providerConfig.upstash` from `stacktape.ts`.
+
+
+To override credentials per stack (or configure them in code without the Console), add `providerConfig.upstash` to `stacktape.ts` with `apiKey` stored as a [secret](/configuration/secrets) (via **Configuration → Secrets → New secret** or [`stacktape secret set`](/cli/secret-set)) and referenced with `$Secret()`.
 
 ## Basic example
 
-`new UpstashRedis({})` uses the default `enableEviction: false`. This example supplies the provider credentials and connects a Lambda function with [`connectTo`](/configuration/connecting-resources).
+`new UpstashRedis({})` uses `enableEviction: false`. This example supplies per-stack credentials and wires a Lambda function with [`connectTo`](/configuration/connecting-resources):
 
 
 Example (TypeScript):
@@ -70,11 +71,14 @@ export default defineConfig(() => {
 ```
 
 
-Adding `cache` to `connectTo` injects its connection environment variables into `api` (listed under [Connecting from workloads](#connecting-from-workloads)).
+If you connected Upstash in **Configuration → Third-party providers**, omit the `providerConfig` block.
 
 ## Eviction
 
-By default (`enableEviction: false`), Upstash rejects writes once the database reaches its size limit. With `enableEviction: true`, Upstash [prioritizes keys with a TTL](https://upstash.com/docs/redis/features/eviction) but can also evict other keys if it still needs space.
+By default (`enableEviction: false`), Upstash rejects writes once the database hits its size limit. With `enableEviction: true`, Upstash [prioritizes keys with a TTL](https://upstash.com/docs/redis/features/eviction) and evicts other keys if it still needs space.
+
+- **Enable eviction** for caches and rate-limit counters (set TTLs so Upstash evicts expiring entries first).
+- **Keep it off (default)** for queues, locks, or sessions where dropping a key breaks app behavior.
 
 
 Example (TypeScript):
@@ -99,14 +103,9 @@ export default defineConfig(() => {
 ```
 
 
-- **Enable eviction** for caches and rate-limit counters where losing entries is acceptable, and set TTLs on entries so Upstash knows what to remove first.
-- **Leave it off (default)** for queues, locks, or persistent sessions where silently dropping a key would break the app.
-
 ## Connecting from workloads
 
-List the Upstash Redis resource in [`connectTo`](/configuration/connecting-resources) on any workload that supports it, such as [Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service), or [multi-container workloads](/resources/compute/multi-container-workload).
-
-For a resource named `cache`, Stacktape injects:
+Add the resource to [`connectTo`](/configuration/connecting-resources) on any workload that supports it ([Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload)). For a resource named `cache`, Stacktape injects:
 
 | Environment variable | Description |
 |---|---|
@@ -118,13 +117,13 @@ For a resource named `cache`, Stacktape injects:
 | `STP_CACHE_REST_URL` | URL for the Upstash REST API |
 | `STP_CACHE_REDIS_URL` | TLS Redis connection URL (`rediss://...`) |
 
-Names follow `STP_<RESOURCE_NAME>_<PARAM>` in `SCREAMING_SNAKE_CASE` (for example, `sessionStore` gives you `STP_SESSION_STORE_HOST` and `STP_SESSION_STORE_REST_URL`).
+Names follow `STP_<RESOURCE_NAME>_<PARAM>` in `SCREAMING_SNAKE_CASE`.
 
 ### Using the REST API
 
-The REST API runs Redis commands over HTTPS without requiring a persistent Redis connection. Prefer it in [Lambda functions](/resources/compute/lambda-function), where traditional TCP clients can exhaust connection limits under high concurrency.
+Prefer the HTTPS REST API in [Lambda functions](/resources/compute/lambda-function) so concurrent invocations don't exhaust TCP connection limits.
 
-You can call the REST API directly with `fetch()`:
+With `fetch()`:
 
 ```typescript
 export const handler = async () => {
@@ -144,7 +143,7 @@ export const handler = async () => {
 };
 ```
 
-The `@upstash/redis` npm package wraps the REST API with a Redis-like TypeScript interface:
+With `@upstash/redis`:
 
 ```typescript
 import { Redis } from '@upstash/redis';
@@ -163,7 +162,7 @@ export const handler = async () => {
 
 ### Using the Redis protocol
 
-Upstash Redis also supports the standard Redis protocol. Use the `STP_CACHE_REDIS_URL` environment variable with any Redis client library like `ioredis`:
+For long-lived containers or existing Redis clients like `ioredis`, connect with `STP_CACHE_REDIS_URL`:
 
 ```typescript
 import { Redis } from 'ioredis';
@@ -177,11 +176,9 @@ export const handler = async () => {
 };
 ```
 
-For Lambda functions, prefer the REST API or `@upstash/redis` over `ioredis` to avoid holding TCP connections open across concurrent invocations.
-
 ## Referenceable parameters
 
-Use [`$ResourceParam()`](/configuration/referenceable-parameters) to pass Upstash Redis values to other parts of your config or to resources that don't support `connectTo`.
+Use [`$ResourceParam()`](/configuration/referenceable-parameters) to reference Upstash Redis values elsewhere in `stacktape.ts`.
 
 
 ## Referenceable Parameters: `upstash-redis`
@@ -214,24 +211,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### When should I use Upstash Redis vs a Redis (ElastiCache)?
 
-Use Upstash Redis for bursty or low-volume serverless workloads (especially [Lambda functions](/resources/compute/lambda-function)) where pay-per-request pricing and zero VPC setup matter. Use [Redis](/resources/databases/redis) (ElastiCache) for container workloads with sustained high throughput or when you need direct in-VPC latency.
-
-### What does Upstash Redis cost?
-
-On the pay-as-you-go plan, you pay per command. Storage charges can continue even when the database is idle. See [Upstash pricing](https://upstash.com/pricing/redis) for rates and plan limits.
-
-### How do I connect to Upstash Redis from a Lambda function?
-
-Add the resource to the function's [`connectTo`](/configuration/connecting-resources) list. Stacktape injects `STP_<RESOURCE_NAME>_REST_URL` and `STP_<RESOURCE_NAME>_REST_TOKEN`, which work directly with `@upstash/redis` or `fetch()`.
-
-### Does Upstash Redis run inside my VPC?
-
-No. Upstash runs outside your AWS VPC, so Lambda functions can reach it without setting `joinDefaultVpc: true`.
+Use Upstash Redis for bursty or low-volume serverless workloads (especially Lambda) where pay-per-command pricing and zero VPC setup matter. Use [Redis](/resources/databases/redis) (ElastiCache) for high-throughput containers or direct in-VPC latency.
 
 ### Should I use the REST API or the Redis protocol?
 
-Use the REST API (`@upstash/redis` or `fetch()`) in Lambda functions to avoid TCP connection limits under concurrency. In long-lived containers, either works, and `ioredis` with `STP_<NAME>_REDIS_URL` fits existing Redis codebases.
+Use the REST API (`@upstash/redis` or `fetch()`) in Lambda functions to avoid holding TCP connections across concurrent invocations. In long-lived containers, either works, and `ioredis` with `STP_<NAME>_REDIS_URL` fits existing Redis codebases.
 
 ### Why does my deploy fail without providerConfig.upstash?
 
-If you omit [`providerConfig.upstash`](#provider-configuration) and there are no default Upstash credentials in Parameter Store, Stacktape can't provision the database. Set `accountEmail` and `apiKey` once for the stack. Reference the API key with `$Secret()`.
+Connect Upstash once in the Console under **Configuration → Third-party providers** (which stores encrypted credentials in SSM Parameter Store in `eu-west-1`), or set `providerConfig.upstash` with `accountEmail` and `apiKey: '$Secret(...)'` in `stacktape.ts`.

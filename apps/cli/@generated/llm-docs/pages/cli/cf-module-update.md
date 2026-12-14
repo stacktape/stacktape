@@ -1,6 +1,6 @@
 # stack update-modules
 
-`stacktape stack update-modules` registers the latest compatible CloudFormation private module types in your AWS account for a single region. Run it when an upstream API change requires updating `atlasMongo`, `upstashRedis`, or `ecsBlueGreen`, or when an error message tells you to update a module.
+`stacktape stack update-modules` registers the latest compatible CloudFormation private module types in your AWS account for one region. Run it when an upstream API change requires updating `atlasMongo`, `upstashRedis`, or `ecsBlueGreen`, or when a deploy error asks you to update a module.
 
 ## Usage
 
@@ -8,13 +8,13 @@
 stacktape stack update-modules --region eu-west-1
 ```
 
-The command is interactive and prompts you to pick one of the three modules:
+The command prompts interactively to pick one of:
 
 - `atlasMongo`
 - `upstashRedis`
 - `ecsBlueGreen`
 
-There is no flag to pass the module name non-interactively. Updates apply per AWS region, so run the command once for each region where you use that module.
+There is no non-interactive flag to pass the module name. Module registrations are per AWS region, so run the command once for each region where you use that module.
 
 ## Arguments reference
 
@@ -39,7 +39,7 @@ Update a module in `us-east-1`:
 stacktape stack update-modules --region us-east-1
 ```
 
-Use a specific AWS profile:
+Use a specific local AWS profile:
 
 ```bash
 stacktape stack update-modules --region eu-west-1 --profile my-aws-profile
@@ -53,6 +53,6 @@ stacktape stack update-modules --region eu-west-1 --debug
 
 ## Related commands
 
-- [`deploy`](/cli/deploy): deploy your stack using the module types registered in your account.
+- [`deploy`](/cli/deploy): deploy your stack using the registered module types.
 - [`stack recover`](/cli/cf-rollback): recover a CloudFormation stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED`.
 - [`synth`](/cli/synth): compile your Stacktape config into a CloudFormation template without deploying.

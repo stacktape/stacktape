@@ -1,23 +1,21 @@
 # Schedule Triggers
 
-A schedule trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) on a recurring time-based schedule using an AWS EventBridge rule (`AWS::Events::Rule`). Use it for cron jobs, periodic cleanup, cache warming, or reports without paying for an always-on container.
+A schedule trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) on a recurring AWS EventBridge rule (`AWS::Events::Rule`). Use it for cron jobs, cleanup, polling, or reports without paying for an always-on container.
 
 ## When to use
 
-- **Periodic background work**: database cleanup, report generation, cache invalidation, digest emails, data aggregation.
-- **Polling external systems**: check an API or sync data on a fixed interval.
-- **Scheduled health checks**: ping endpoints or third-party services every few minutes.
-- **Pay-per-run jobs**: an on-demand Lambda function has no idle compute charge between invocations.
+- **Periodic jobs**: database cleanup, reports, cache warming, digest emails, external API polling, or health checks.
+- **Pay-per-run cost**: on-demand Lambda functions have no idle charge between runs.
 
-## When NOT to use
+**When not to use:**
 
-- **Real-time event processing**: if an incoming message, file upload, or database change starts the work, use [SQS](/resources/triggers/sqs-events), [S3](/resources/triggers/s3-events), or [DynamoDB Streams](/resources/triggers/dynamodb-streams) triggers instead.
-- **Sub-minute intervals**: the minimum interval is one minute. For faster polling, use a stream trigger like [Kinesis](/resources/triggers/kinesis-events) or a container with an internal timer.
-- **Coordinating multiple steps**: a schedule sets the start time. Use a [durable workflow](/resources/compute/durable-workflow) or a [state machine](/resources/orchestration/state-machine) for branches and retries. You can start a durable workflow on a schedule.
+- **Sub-minute intervals**: minimum interval is 1 minute. Use [Kinesis](/resources/triggers/kinesis-events) or a container with an internal timer for faster loops.
+- **Event-driven work**: react directly to queues, uploads, or database changes with [SQS](/resources/triggers/sqs-events), [S3](/resources/triggers/s3-events), or [DynamoDB Streams](/resources/triggers/dynamodb-streams).
+- **Multi-step workflows**: a schedule only starts work. For branches, waits, and step retries, schedule a [durable workflow](/resources/compute/durable-workflow) or [state machine](/resources/orchestration/state-machine).
 
 ## Basic example
 
-Add a `ScheduleIntegration` to the `events` array with a `rate()` or `cron()` expression in `scheduleRate`:
+Add `ScheduleIntegration` to `events` with a `rate()` or `cron()` expression in `scheduleRate`:
 
 
 Example (TypeScript):
@@ -50,15 +48,16 @@ export default defineConfig(() => {
 ```
 
 
-`./src/cleanup.ts` runs once every 24 hours. `memory` and `timeout` are standard [Lambda function](/resources/compute/lambda-function) settings; `ScheduleIntegration` creates the EventBridge rule and grants it permission to invoke the function.
+Stacktape creates the EventBridge rule and grants it permission to invoke `dailyCleanup` every 24 hours.
 
 ## Schedule formats
 
-`scheduleRate` accepts AWS EventBridge **rate** or **cron** expressions.
+`scheduleRate` accepts AWS EventBridge **rate** or **cron** expressions, validated before deploy.
+
 
 ### Rate expressions
 
-Rate expressions run on a fixed interval: `rate(value unit)`, where `unit` is `minute`, `minutes`, `hour`, `hours`, `day`, or `days`. Use the singular unit when the value is `1` (Stacktape validates this before deploying).
+`rate(value unit)` runs on a fixed interval when exact wall-clock time doesn't matter. `unit` is `minute`, `minutes`, `hour`, `hours`, `day`, or `days` (use the singular unit for `1`).
 
 | Expression | Fires |
 |---|---|
@@ -69,11 +68,9 @@ Rate expressions run on a fixed interval: `rate(value unit)`, where `unit` is `m
 | `rate(1 day)` | Once per day |
 | `rate(7 days)` | Once per week |
 
-Use `rate()` when you only care about the interval and not the exact clock time.
-
 ### Cron expressions
 
-AWS EventBridge uses a **6-field** cron format, not the 5-field Unix format. All times are **UTC**.
+AWS EventBridge uses a **6-field** cron format in **UTC** (not 5-field Unix cron):
 
 ```
 cron(minutes hours day-of-month month day-of-week year)
@@ -88,7 +85,7 @@ cron(minutes hours day-of-month month day-of-week year)
 | Day of week | 1–7 or SUN–SAT | `, - * ? L #` |
 | Year | 1970–2199 | `, - * /` |
 
-Set either day-of-month or day-of-week to `?`. AWS rejects cron expressions that use `*` in both day fields at once.
+Set either day-of-month or day-of-week to `?`—AWS rejects `*` in both day fields, and rejects 5-field Unix expressions missing the year field.
 
 | Expression | Fires |
 |---|---|
@@ -129,15 +126,9 @@ export default defineConfig(() => {
 ```
 
 
-This runs every weekday at 6:00 PM UTC. Use `cron()` when the wall-clock time matters, such as business-hour reports or first-of-month billing runs.
-
-### Invalid expressions
-
-Stacktape validates `scheduleRate` during deployment. Two common errors are passing a 5-field Unix cron expression (missing the year field) and putting `*` in both the day-of-month and day-of-week fields (one must be `?`).
-
 ## Multiple schedules
 
-One function can have multiple `ScheduleIntegration` entries in `events`, each with its own `scheduleRate` and optional payload:
+Attach several `ScheduleIntegration` entries to one function and use `input` to distinguish which schedule fired:
 
 
 Example (TypeScript):
@@ -174,19 +165,19 @@ export default defineConfig(() => {
 ```
 
 
-Here `syncJob` runs an incremental sync every 5 minutes and a full sync at 3:00 AM UTC daily. `input` tells the handler which schedule triggered the run.
-
 ## Pausing a schedule
 
-Set `enabled: false` on a schedule to deploy it without running it. The rule stays in your stack with its expression and payload, and setting `enabled` back to `true` (the default) resumes it from the next scheduled time.
+Set `enabled: false` to keep the rule deployed without firing it. Setting `enabled` back to `true` (default) resumes from the next scheduled time.
 
 ## Event payload customization
 
-By default, EventBridge passes its standard scheduled event object (with `id`, `time`, `region`, `account`, and `resources`). You can replace or reshape that payload with `input`, `inputPath`, or `inputTransformer`. Stacktape rejects configs that set more than one of the three on the same schedule.
+By default, EventBridge passes its standard scheduled event (`id`, `time`, `region`, `account`, `resources`). Replace or reshape it with **one** of `input`, `inputPath`, or `inputTransformer` (Stacktape rejects configs that set more than one):
+
+- **`input`**: passes a fixed object or JSON string directly as `event`.
+- **`inputPath`**: extracts a single field from the EventBridge event with a JSONPath expression (such as `$.time`).
+- **`inputTransformer`**: maps fields via `inputPathsMap` into a custom `inputTemplate` using `<variableName>` placeholders.
 
 ### Fixed input
-
-`input` passes a fixed object or a string containing valid JSON as the event payload instead of the default EventBridge event.
 
 
 Example (TypeScript):
@@ -218,11 +209,7 @@ export default defineConfig(() => {
 ```
 
 
-The handler receives `{ task: 'expire-sessions', ttlHours: 24 }` directly as `event`.
-
 ### Input path
-
-`inputPath` extracts one field from the EventBridge event with a JSONPath expression and passes only that value to the function.
 
 
 Example (TypeScript):
@@ -254,11 +241,7 @@ export default defineConfig(() => {
 ```
 
 
-Here the function receives only the `time` string from the EventBridge event. For schedules, `input` or `inputTransformer` is usually more useful because the default EventBridge schedule event carries few fields.
-
 ### Input transformer
-
-`inputTransformer` extracts values from the EventBridge event via `inputPathsMap` and builds a custom payload from `inputTemplate` using `<variableName>` placeholders.
 
 
 Example (TypeScript):
@@ -298,11 +281,9 @@ export default defineConfig(() => {
 ```
 
 
-Use this when you want a custom event shape that still includes dynamic fields like `$.time`.
-
 ## Handler example
 
-With no custom payload options, the handler receives an EventBridge scheduled event (`ScheduledHandler` from `aws-lambda`):
+With no payload customization, type your handler as `ScheduledHandler` from `aws-lambda` (otherwise type `event` to match your custom payload):
 
 ```typescript
 import type { ScheduledHandler } from 'aws-lambda';
@@ -318,11 +299,9 @@ const handler: ScheduledHandler = async (event) => {
 export default handler;
 ```
 
-When you set `input`, `inputPath`, or `inputTransformer`, type `event` to match the payload your handler receives.
-
 ## Monitoring scheduled functions
 
-Inspect logs with [`stacktape logs <functionName>`](/cli/logs). Add [alarms](/observability/alarms) on invocation errors so a broken background job doesn't go unnoticed.
+Open **Logs** (`/logs`) or **Metrics** (`/metrics`) under **Observability** in the Stacktape Console to inspect runs and errors, and set up an [alarm](/observability/alarms) under **Alarms** (`/alarms`) so a failing background job alerts your team. From the CLI, run [`stacktape logs <functionName>`](/cli/logs).
 
 ## API reference
 
@@ -344,24 +323,16 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### What is the minimum schedule interval?
 
-One minute (`rate(1 minute)` or an every-minute cron expression). EventBridge rules do not support sub-minute intervals; for higher frequency, use a stream trigger like [Kinesis](/resources/triggers/kinesis-events) or a long-running container with an internal timer.
+One minute (`rate(1 minute)` or an every-minute cron). EventBridge rules don't support sub-minute schedules; use a container with an internal timer or [Kinesis](/resources/triggers/kinesis-events) for higher frequency.
 
 ### Are schedule times in UTC or local time?
 
-EventBridge scheduled rules use UTC. Account for your UTC offset (and daylight saving changes if needed) in the expression or inside your handler code.
+Always UTC. Adjust for your timezone offset (and daylight saving time if needed) in the expression or in handler code.
 
 ### What happens if my function is still running when the next schedule fires?
 
-The next invocation can overlap the previous one if Lambda has concurrency available. If overlapping runs would corrupt state, make the job idempotent or acquire a lock (for example in DynamoDB or Redis) at the start of the handler.
-
-### How do I pass different payloads for different schedules on the same function?
-
-Add multiple `ScheduleIntegration` entries to `events`, each with its own `scheduleRate` and `input` (or `inputTransformer`). See [Multiple schedules](#multiple-schedules).
+Lambda starts a second overlapping run if concurrency is available. Keep jobs idempotent or acquire a lock (for example in DynamoDB or Redis) at the start of the handler.
 
 ### How much does a scheduled Lambda function cost?
 
-You pay for requests and execution time. If you enable `provisionedConcurrency`, you also pay for warm instances between invocations. EventBridge scheduled rules targeting Lambda have no separate rule charge.
-
-### When should I use a schedule trigger vs a Step Functions state machine?
-
-Use a schedule trigger for single-step periodic jobs like cleanup, polling, or reports. When the job needs branching, parallel steps, long waits, or step-level retries, use a [durable workflow](/resources/compute/durable-workflow) or a [state machine](/resources/orchestration/state-machine).
+You pay only for Lambda requests and execution time (plus warm instances if you set `provisionedConcurrency`). EventBridge scheduled rules targeting Lambda carry no separate rule charge.

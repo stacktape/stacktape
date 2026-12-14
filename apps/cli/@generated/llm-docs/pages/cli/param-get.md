@@ -2,6 +2,8 @@
 
 Reads the runtime value of a [referenceable parameter](/configuration/referenceable-parameters) from a resource in a deployed stack: URLs, connection strings, ARNs, and other stack outputs.
 
+You can also view a stage's resource URLs and outputs in the Console under **Projects → `<project>` → `<stage>` → Overview**.
+
 ## Usage
 
 ```bash
@@ -70,19 +72,11 @@ Available parameter names depend on the resource type; see [referenceable parame
 
 ### How do I find the available parameter names for a resource?
 
-See [referenceable parameters](/configuration/referenceable-parameters) for the list by resource type, or pass any unknown parameter name: the `RESOURCE_PARAMETER_NOT_REFERENCEABLE` error lists every valid parameter name for that resource.
-
-### Does param get require a deployed stack?
-
-Yes. Deploy the stack first with [`deploy`](/cli/deploy); `param get` reads runtime values from the deployed stack.
-
-### How do I capture the value in a shell script or CI step?
-
-Pass `--agent` or `--json` for NDJSON output (one JSON object per line). Default terminal output includes formatting and labels not meant for shell variable capture.
+Check [referenceable parameters](/configuration/referenceable-parameters), or pass any unknown name: the `RESOURCE_PARAMETER_NOT_REFERENCEABLE` error lists every valid parameter for that resource.
 
 ### What is the difference between param get and status?
 
-`param get` reads a single parameter from one resource for scripts and automation. [`status`](/cli/info-stack) requires a Console sign-in. It shows stack outputs and up to 20 CloudFormation resources in the terminal. Use `status --agent` for the full resource list.
+`param get` reads a single parameter from one resource for scripts and automation. [`status`](/cli/info-stack) prints stack outputs and up to 20 CloudFormation resources in a terminal (or the full list with `status --agent`).
 
 ## Related commands
 

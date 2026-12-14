@@ -1,30 +1,18 @@
 # Convex
 
-The `Convex` resource deploys a self-hosted [Convex](https://www.convex.dev) backend in your AWS account: the Rust reactive database server on ECS Fargate (or EC2), an RDS PostgreSQL database, five internal S3 buckets, an Application Load Balancer for HTTPS and WebSocket traffic, and an optional admin dashboard. By default, after deployment Stacktape pushes your Convex functions to the running backend automatically.
+The `Convex` resource deploys a self-hosted [Convex](https://www.convex.dev) backend in your AWS account: the single-process Rust server on ECS Fargate (or EC2), a dedicated RDS PostgreSQL database, five internal S3 buckets, an Application Load Balancer for HTTPS/WebSockets, and an optional admin dashboard. After infrastructure deploys, Stacktape pushes your Convex functions automatically.
 
 The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs roughly **$45–65/month idle**.
 
-Without the Stacktape Console, you must set `customDomains` for `cloud` and `site` (plus `dashboard` unless `dashboard.enabled` is `false`). Otherwise the deploy stops with `CONFIG_NEEDS_CONSOLE`, because the default `*.stacktape-app.com` domain requires the Console.
 
 ## When to use
 
-Self-hosted Convex makes sense when you want Convex's reactive queries, transactional mutations, and file storage on your own AWS account:
-
-- **Data residency or compliance:** your data must stay in a specific AWS region or account you control.
-- **Predictable infrastructure costs:** you prefer fixed Fargate and RDS pricing over usage-based Convex Cloud billing at scale.
-- **Internal or restricted environments:** a third-party SaaS backend isn't allowed.
-- **Unified AWS observability:** CloudWatch logs, metrics, and [alarms](/observability/alarms) live alongside the rest of your Stacktape stack.
-
-## When NOT to use
-
-- **You don't need Convex's reactive model.** A [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service) with a [relational database](/resources/databases/relational-database) or [DynamoDB](/resources/databases/dynamodb) may be simpler for standard REST or GraphQL APIs.
-- **Managed Convex Cloud already fits.** Convex Cloud handles upgrades, backups, and operations for you and includes a free tier.
-- **You need horizontal backend scaling.** Open-source Convex is single-process and cannot run multiple backend replicas against one database. If you outgrow a single backend, consider managed Convex Cloud.
-- **You want near-zero idle cost in dev/staging.** A deployed Convex stage keeps billing even when idle. Consider Convex Cloud's free tier for development.
+- **Use self-hosted Convex** when you want Convex's reactive queries and transactions with AWS data residency, predictable Fargate/RDS pricing, or unified AWS observability alongside the rest of your stack.
+- **Skip it** if you don't need reactive subscriptions (use [Lambda](/resources/compute/lambda-function) or a [web service](/resources/compute/web-service) + [RDS](/resources/databases/relational-database)), if managed Convex Cloud's free tier or multi-process scaling fits better, or if you need near-zero idle cost in dev/staging.
 
 ## Basic example
 
-With the Console connected, only `appDirectory` is required. Point it to the directory containing your Convex functions. Stacktape warns if `schema.ts` is missing, but schema-less apps are valid. `backend.resources` defaults to `{ cpu: 0.5, memory: 1024 }` and `dashboard.resources` defaults to `{ cpu: 0.25, memory: 512 }`, shown explicitly below:
+Only `appDirectory` is required (Stacktape warns if `schema.ts` is missing, though schema-less apps work). `backend.resources` defaults to `{ cpu: 0.5, memory: 1024 }` and `dashboard.resources` defaults to `{ cpu: 0.25, memory: 512 }`:
 
 
 Example (TypeScript):
@@ -55,15 +43,13 @@ export default defineConfig(() => {
 ```
 
 
-With the dashboard enabled (the default), this provisions the backend container on ECS Fargate, a single-AZ RDS PostgreSQL 16 instance (`db.t4g.micro`), five S3 buckets, an Application Load Balancer, and the admin dashboard. Set `dashboard.enabled: false` to omit the dashboard container.
-
-Once the backend is healthy, Stacktape runs `npx convex deploy --codegen disable --typecheck try` to push your functions from `appDirectory`. Stacktape manages the admin key in AWS Secrets Manager and enables ECS Exec on the backend container so it can generate the key after startup.
+Once healthy, Stacktape generates the admin key via ECS Exec, stores it in AWS Secrets Manager, and runs `npx convex deploy --codegen disable --typecheck try` from your project. Set `dashboard.enabled: false` to omit the dashboard container.
 
 ## Examples
 
 ### Production with custom domains
 
-A production setup with [custom domains](/resources/networking/custom-domains), deletion protection, S3 versioning, 7-day database backups, and IP-restricted dashboard access:
+Production setup with [custom domains](/resources/networking/custom-domains), deletion protection, S3 versioning, 7-day RDS backups, and IP-restricted dashboard access:
 
 
 Example (TypeScript):
@@ -107,11 +93,11 @@ export default defineConfig(() => {
 ```
 
 
-`cloud` is where frontend clients connect via `convex-js`. `site` serves your `httpAction()` routes (webhooks, OAuth callbacks). `dashboard` serves the admin UI and is required in `customDomains` whenever `dashboard.enabled` isn't `false` (and rejected if `dashboard.enabled` is `false`). `deletionProtection: true` turns on RDS deletion protection and sets `Retain` policies on all five S3 buckets.
+`cloud` serves `convex-js` clients, `site` serves `httpAction()` routes, and `dashboard` serves the admin UI (required in `customDomains` when enabled, rejected when `dashboard.enabled: false`). `deletionProtection: true` enables RDS deletion protection and sets `Retain` on all five S3 buckets.
 
 ### Passing the Convex URL to other workloads
 
-Pass the Convex cloud origin URL to another workload with `$ResourceParam('myConvex', 'url')`:
+Pass the cloud origin URL to any Lambda, [Next.js](/resources/frontend/nextjs), or [Astro](/resources/frontend/astro) resource via `$ResourceParam('myConvex', 'url')`:
 
 
 Example (TypeScript):
@@ -151,11 +137,9 @@ export default defineConfig(() => {
 ```
 
 
-The same `$ResourceParam('myConvex', 'url')` [directive](/configuration/directives) works in [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), and any other resource's `environment`.
-
 ## Functions deployment
 
-After infrastructure is healthy, Stacktape runs `npx convex deploy --codegen disable --typecheck try` from the project directory, with `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` injected into the environment. Use `functionsDeployment` to customize or disable this step:
+Stacktape runs `npx convex deploy --codegen disable --typecheck try` with `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` injected. If `appDirectory` is `convex` or ends in `/convex`, it runs from the parent directory; otherwise from `appDirectory`. Customize with `command`, `workingDirectory`, or `enabled: false`:
 
 
 Example (TypeScript):
@@ -183,27 +167,23 @@ export default defineConfig(() => {
 ```
 
 
-If `appDirectory` ends in `/convex` or is `convex`, Stacktape runs the command from its parent directory. Otherwise it runs from `appDirectory` itself. Set `workingDirectory` to override this, `command` to use another package manager, or `enabled: false` to deploy functions separately.
-
 ## What gets provisioned
-
-A single `Convex` resource creates these nested AWS resources:
 
 | Component | AWS service | Purpose |
 |---|---|---|
-| Backend | ECS Fargate (or EC2) task | Single-process Rust `convex-backend` serving queries, mutations, subscriptions, and file operations |
+| Backend | ECS Fargate (or EC2) task | Single-process Rust `convex-backend` serving queries, mutations, subscriptions, and files |
 | Dashboard (optional) | ECS Fargate (or EC2) task | Stateless Next.js admin UI (data browser, logs, REPL, env vars, snapshots) |
-| Database | RDS PostgreSQL | Persistent transactional store (default: single-AZ `db.t4g.micro`, PostgreSQL 16) |
-| 5 S3 buckets | S3 | Internal storage for `modules`, `files`, `search`, `exports`, and `snapshot_imports` |
-| Load balancer | Application Load Balancer | Routes HTTPS and WebSocket traffic to `cloud` (3210), `site` (3211), and, when enabled, `dashboard` (6791) |
+| Database | RDS PostgreSQL | Dedicated transactional store (default: single-AZ `db.t4g.micro`, PostgreSQL 16) |
+| 5 S3 buckets | S3 | Internal storage for `modules`, `files`, `search`, `exports`, `snapshot_imports` |
+| Load balancer | Application Load Balancer | Routes HTTPS/WebSockets to `cloud` (3210), `site` (3211), and `dashboard` (6791) |
 
 ## Backend
 
-The backend container runs `convex-backend`. Container logs go to CloudWatch and can be read with [`stacktape logs`](/cli/logs).
+Backend container logs go to CloudWatch; read them with [`stacktape logs`](/cli/logs).
 
 ### Compute resources
 
-`backend.resources` defaults to `{ cpu: 0.5, memory: 1024 }`, which works for development but is undersized for production traffic. `cpu` and `memory` (in MB) follow AWS Fargate's allowed combinations:
+`backend.resources` defaults to `{ cpu: 0.5, memory: 1024 }` (dev-sized) and follows AWS Fargate's allowed CPU/memory pairs:
 
 
 Example (TypeScript):
@@ -231,24 +211,22 @@ export default defineConfig(() => {
 ```
 
 
-Use these sizes as starting points and test with your own queries and subscription counts.
+Starting points (benchmark with your own queries and subscriber counts):
 
 | Use case | CPU | Memory | Notes |
 |---|---|---|---|
 | Dev / hobby | 0.5 vCPU | 1024 MB | A few dozen concurrent users |
-| Production baseline | 1 vCPU | 2048 MB | Hundreds of concurrent reactive subscribers |
+| Production baseline | 1 vCPU | 2048 MB | Hundreds of concurrent subscribers |
 | Heavier production | 2 vCPU | 4096 MB | Thousands of subscribers, vector search |
 | Large-scale | 4 vCPU | 8192 MB | Larger single-process workloads |
 
 ### Single-process constraint
 
-Open-source Convex is single-process. Running two backend instances against the same PostgreSQL database corrupts MVCC transaction validation and breaks reactive query invalidation, so Stacktape locks backend scaling to `minInstances: 1, maxInstances: 1`.
-
-Scale vertically by raising `cpu` and `memory` (or moving to a larger EC2 instance).
+Open-source Convex is single-process: multiple backend replicas against one PostgreSQL database corrupt MVCC validation and reactive subscriptions. Stacktape locks scaling to `minInstances: 1, maxInstances: 1`, so scale vertically via `cpu`/`memory` or a larger EC2 instance.
 
 ### Fargate vs EC2
 
-By default, backend and dashboard tasks run on Fargate using `cpu` and `memory`. To run on EC2 instead, set `instanceTypes` (CPU and memory then come from the instance type):
+Tasks run on Fargate by default. Pass `instanceTypes` to run on EC2 instead (CPU and memory then come from the instance type; `enableWarmPool: true` keeps a standby instance ready for faster replacements when `instanceTypes` has one entry):
 
 
 Example (TypeScript):
@@ -276,23 +254,15 @@ export default defineConfig(() => {
 ```
 
 
-`enableWarmPool: true` keeps a pre-initialized instance ready for faster replacements (requires a single entry in `instanceTypes`). Stick with Fargate unless your container size makes EC2 savings worthwhile.
-
 ### Backend image
 
-Stacktape pins a tested `ghcr.io/get-convex/convex-backend` digest by default. Set `backend.image` only when testing a specific release or rolling back.
-
-
-> **Warning:** Upgrading the Convex backend image can trigger internal data migrations. Test image upgrades on a staging stage before applying them to production.
-
+Stacktape pins a tested `ghcr.io/get-convex/convex-backend` digest by default. Override `backend.image` only to test a release or roll back. Test upgrades on staging first, because new versions can trigger internal data migrations.
 
 ## Dashboard
 
-The admin dashboard is a stateless Next.js container enabled by default. It gives you a data browser, log viewer, function REPL, environment variable editor, and snapshot export/import UI.
+Enabled by default (`{ cpu: 0.25, memory: 512 }`), serving Convex's Next.js admin UI (data browser, logs, REPL, env vars, snapshots). Override `dashboard.image` only when pinning a specific `ghcr.io/get-convex/convex-dashboard` release.
 
 ### Dashboard resources
-
-Defaults to `{ cpu: 0.25, memory: 512 }`, which is enough for almost every team:
 
 
 Example (TypeScript):
@@ -322,7 +292,7 @@ export default defineConfig(() => {
 
 ### Restricting dashboard access
 
-The dashboard has no built-in user login; the admin key you paste on login is its only barrier. Without `dashboard.allowedIpRanges`, the dashboard is internet-reachable (Stacktape prints a warning during deploy). Restrict it to office or VPN CIDRs in production:
+The dashboard has no user login. Only the admin key protects it, and it is internet-reachable by default (Stacktape warns on deploy). Restrict it to office or VPN CIDRs in production:
 
 
 Example (TypeScript):
@@ -350,7 +320,7 @@ export default defineConfig(() => {
 
 ### Disabling the dashboard
 
-Set `dashboard.enabled: false` to omit the dashboard container and manage the deployment through the `npx convex` CLI instead. When disabled, omit `customDomains.dashboard` (validation rejects it if present).
+Set `dashboard.enabled: false` to omit the container and manage deployments with `npx convex`. Omit `customDomains.dashboard` when disabled (validation rejects it).
 
 
 Example (TypeScript):
@@ -375,34 +345,23 @@ export default defineConfig(() => {
 ```
 
 
-### Dashboard image
-
-Stacktape pins a tested `ghcr.io/get-convex/convex-dashboard` digest by default. Set `dashboard.image` only when pinning or testing a specific version.
-
 ## Database
 
-Stacktape provisions a dedicated single-AZ RDS PostgreSQL 16 instance (`db.t4g.micro`, ~$13/month) with 1-day automated backup retention and `scoping-workloads-in-vpc` accessibility, which grants the backend access through the VPC. You cannot point Convex at an existing external PostgreSQL server because Convex expects exclusive ownership of its database instance.
+Stacktape provisions a dedicated single-AZ RDS PostgreSQL 16 instance (`db.t4g.micro`, ~$13/month) with 1-day backup retention and `scoping-workloads-in-vpc` accessibility. Convex requires exclusive ownership of its PostgreSQL instance, so you cannot point it at an existing database.
 
-### Engine options
-
-`database.engine` accepts `RdsEngine`, `AuroraServerlessV2Engine`, or `AuroraEngine` (must be PostgreSQL 13 or later; see [relational database](/resources/databases/relational-database)):
+`database.engine` accepts `RdsEngine`, `AuroraServerlessV2Engine`, or `AuroraEngine` (PostgreSQL 13+; see [relational database](/resources/databases/relational-database)):
 
 | Engine | Best for | Idle cost context |
 |---|---|---|
 | **RDS PostgreSQL** (default) | Predictable workloads, lowest idle cost | ~$13/month for `db.t4g.micro` |
-| **Aurora Serverless v2** | Highly variable traffic, auto-scales ACU | Higher idle cost than `db.t4g.micro` due to minimum ACU billing |
+| **Aurora Serverless v2** | Highly variable traffic, auto-scales ACU | Higher idle cost due to minimum ACU billing |
 | **Aurora** (provisioned) | Multi-AZ failover and high availability | Fixed instance pricing |
 
-### Other database overrides
-
-- **`automatedBackupRetentionDays`:** days to keep automated daily backups (0–35, default `1`).
-- **`preferredMaintenanceWindow`:** UTC window for RDS maintenance (for example `Sun:02:00-Sun:04:00`).
-- **`logging`:** enable PostgreSQL connection, slow-query, or error logs.
-- **`accessibility`:** `accessibilityMode` defaults to `'scoping-workloads-in-vpc'`. Avoid `'internet'`; use the dashboard or `npx convex export` for data access.
+Key overrides: `automatedBackupRetentionDays` (0–35, default `1`), `preferredMaintenanceWindow`, `logging`, and `accessibility` (keep `scoping-workloads-in-vpc`; avoid `internet`).
 
 ## Storage
 
-Convex uses five internal S3 buckets (`modules`, `files`, `search`, `exports`, and `snapshot_imports`). The `storage` property applies shared settings to all five at once (per-bucket overrides aren't exposed). By default, all five buckets are private, encrypted at rest (`encryption: true`), and have `versioning: false`.
+`storage` applies shared settings across all five private, encrypted S3 buckets (`modules`, `files`, `search`, `exports`, `snapshot_imports`). Enable `versioning: true` in production to protect against overwrites or deletes (extra storage cost), and add `lifecycleRules` for expiration or storage-class transitions:
 
 
 Example (TypeScript):
@@ -430,35 +389,26 @@ export default defineConfig(() => {
 ```
 
 
-Enable `versioning: true` in production to keep prior versions of overwritten or deleted objects (at extra storage cost). `lifecycleRules` applies expiration, non-current-version expiration, storage-class transition, or abort-multipart-upload rules across all five buckets.
-
 ## Custom domains
 
-With the dashboard enabled, Convex exposes three HTTPS origins. Without `customDomains`, Stacktape serves them on separate ports of a `*.stacktape-app.com` domain. This requires the Stacktape Console. Without the Console, omitting `customDomains` stops deployment with `CONFIG_NEEDS_CONSOLE`.
+Without `customDomains`, Stacktape serves the three origins on separate ports of a `*.stacktape-app.com` domain (deploying [without a Stacktape account](/without-an-account/overview) requires setting `customDomains`).
 
 | Origin | Default port | Purpose | Example domain |
 |---|---|---|---|
 | **cloud** | 3210 | API and WebSocket endpoint for `convex-js` clients | `api.myapp.com` |
-| **site** | 3211 | User-defined `httpAction()` routes (webhooks, OAuth callbacks) | `webhooks.myapp.com` |
-| **dashboard** | 6791 | Admin dashboard UI | `convex-admin.myapp.com` |
+| **site** | 3211 | `httpAction()` routes (webhooks, OAuth callbacks) | `webhooks.myapp.com` |
+| **dashboard** | 6791 | Admin dashboard UI (required if enabled) | `convex-admin.myapp.com` |
 
-When you set `customDomains`, both `cloud` and `site` are required, plus `dashboard` whenever `dashboard.enabled` isn't `false`.
+Stacktape manages DNS and TLS via Route 53 by default. For [external DNS](/resources/networking/custom-domains#external-dns), set `disableDnsRecordCreation: true` and `customCertificateArn`, then point the hostnames at the load balancer.
 
-By default, Stacktape uses a Route 53 hosted zone in your account to create DNS records and validate TLS certificates. For [external DNS](/resources/networking/custom-domains#external-dns), set both `disableDnsRecordCreation: true` and `customCertificateArn`, then point the hostnames at the load balancer.
+## Deletion protection and alarms
 
-## Deletion protection
-
-Set `deletionProtection: true` (default `false`) in production to turn on RDS deletion protection and set `Retain` policies on all five S3 buckets. To delete a protected stack later, set `deletionProtection: false`, redeploy, and then delete.
-
-## Alarms
-
-`Convex` accepts `ApplicationLoadBalancerAlarm` and `RelationalDatabaseAlarm` [alarm](/observability/alarms) triggers (routing database alarms to the RDS instance and ALB alarms to the load balancer). `disabledGlobalAlarms` excludes [named legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) during migration.
+- **Deletion protection:** set `deletionProtection: true` (default `false`) in production to turn on RDS deletion protection and `Retain` policies on all five S3 buckets. To delete later, set it back to `false` and redeploy first.
+- **Alarms:** accepts `ApplicationLoadBalancerAlarm` and `RelationalDatabaseAlarm` [alarms](/observability/alarms), plus `disabledGlobalAlarms` for [legacy rule migration](/observability/alarms#migrating-legacy-console-alarm-rules).
 
 ## Dev mode
 
-[`stacktape dev`](/local-development/dev-mode-overview) can provision AWS resources for Convex, including the load balancer and S3 buckets. It doesn't start a local Convex backend in Docker.
-
-The CLI accepts `dev.remote: true` in the configuration below, but it doesn't use this flag to select an existing Convex deployment. To test against a running backend, deploy a separate development stage and [pass its URL to your app](#passing-the-convex-url-to-other-workloads).
+[`stacktape dev`](/local-development/dev-mode-overview) provisions AWS resources for Convex (incurring AWS charges) and does not run a local Docker backend. `dev.remote: true` is accepted by the schema but doesn't connect to an existing deployment. Deploy a separate dev stage and [pass its URL to your app](#passing-the-convex-url-to-other-workloads) instead.
 
 
 Example (TypeScript):
@@ -488,7 +438,7 @@ export default defineConfig(() => {
 
 ## Referencing parameters
 
-Use [`$ResourceParam()`](/configuration/directives) to read the Convex URLs. `url` is the cloud origin for `ConvexProvider`. After deployment, Stacktape writes `adminKey` and `instanceSecret` to encrypted Systems Manager parameters. Keep both out of client-side code.
+Use [`$ResourceParam()`](/configuration/directives) to read the Convex URLs (`url` is the cloud origin for `ConvexProvider`). `adminKey` and `instanceSecret` are stored in encrypted SSM parameters; keep both out of client-side code.
 
 
 ## Referenceable Parameters: `convex`
@@ -527,30 +477,18 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## FAQ
 
-### How much does a self-hosted Convex deployment cost on AWS?
+### How much does self-hosted Convex cost on AWS?
 
-Roughly $45–65/month idle for the default setup: the Application Load Balancer, RDS PostgreSQL `db.t4g.micro` (~$13/month), and Fargate compute for the backend and dashboard. Larger backend containers and RDS instances scale up from there.
-
-### Self-hosted Convex vs managed Convex Cloud — when should I self-host?
-
-Self-host when you need AWS data residency, compliance ownership, predictable fixed compute pricing at scale, or no external SaaS dependency. Otherwise Convex Cloud is simpler to operate and offers a free tier.
+Roughly $45–65/month idle for the defaults: ALB, RDS PostgreSQL `db.t4g.micro` (~$13/month), and Fargate compute for the backend and dashboard. Larger containers or RDS instances scale up from there.
 
 ### Can I scale the Convex backend horizontally?
 
-No. Open-source Convex is single-process, and running multiple replicas against one PostgreSQL database corrupts transaction validation and reactive subscriptions. Scale vertically with `backend.resources`.
-
-### How do I restrict access to the Convex dashboard?
-
-Set `dashboard.allowedIpRanges` to your office or VPN CIDR blocks and serve the dashboard over HTTPS on a [custom domain](/resources/networking/custom-domains), since the admin key is its only built-in login barrier. Or disable it completely with `dashboard.enabled: false` and use the `npx convex` CLI.
+No. Open-source Convex is single-process; running multiple replicas against one PostgreSQL database corrupts transactions and reactive subscriptions. Scale vertically with `backend.resources`.
 
 ### How do I back up my Convex data?
 
-RDS automated daily backups are enabled with 1-day retention by default; raise `database.automatedBackupRetentionDays` (up to 35) for production. Use `npx convex export` for portable application snapshots and `storage.versioning: true` for S3 object recovery.
+RDS daily backups run automatically (1-day retention by default; raise `database.automatedBackupRetentionDays` up to 35). Pair that with `storage.versioning: true` for S3 recovery and `npx convex export` for portable snapshots.
 
 ### Can I point Convex at my existing PostgreSQL database?
 
-No. Convex requires exclusive ownership of its PostgreSQL instance, so Stacktape provisions a dedicated database inside the resource. You can switch `database.engine` between RDS PostgreSQL (default), Aurora Serverless v2, and provisioned Aurora (PostgreSQL 13+).
-
-### Does dev mode run against my deployed AWS backend or locally?
-
-The CLI doesn't run a local Convex backend. `stacktape dev` can still incur AWS charges. To use an existing backend, configure your app with that deployment's [cloud URL](#passing-the-convex-url-to-other-workloads).
+No. Convex requires exclusive ownership of its PostgreSQL instance. You can switch `database.engine` between RDS PostgreSQL (default), Aurora Serverless v2, and provisioned Aurora (PostgreSQL 13+).

@@ -1,39 +1,46 @@
 # Destroying Stacks
 
-[`stacktape delete`](/cli/delete) removes a stage's deployment artifacts and deletes its AWS CloudFormation stack. Before deleting anything, Stacktape checks any applicable organization [guardrails](/guardrails/overview), asks for confirmation (unless `--yes` is passed), and verifies that stack termination protection and resource deletion protection are off.
-
-## How deletion works
-
-`stacktape delete` runs in this order:
-
-1. **Load stack and check guardrails**: reads the deployed stack's details, loads organization guardrails when connected to the Console, and rejects the command if a guardrail blocks deletion (or if an unfinished database resize is in progress).
-2. **Confirm deletion**: prompts for confirmation unless `--yes` is passed. Aborting exits without changing anything.
-3. **Check termination protection**: if `deploymentConfig.terminationProtection` is enabled on the stack, stops with an error. You must redeploy with `terminationProtection: false` before deleting.
-4. **Check deletion protection**: if any resource has deletion protection enabled (such as a database with `deletionProtection: true`), lists those resources, prints the AWS CLI command to disable protection on a database, and stops before deleting anything. Stacktape never turns deletion protection off during a delete, so deleting directly through CloudFormation preserves protected databases too.
-5. **Run `beforeDelete` hooks**: if a config file is loaded, runs configured `beforeDelete` [hooks](/configuration/hooks-and-scripts) before deleting artifacts or stack resources.
-6. **Clean up deployment artifacts**: Stacktape removes deployment files and images while it starts scaling down ECS services and disabling CloudFront distributions. It removes the remaining stage records once CloudFormation accepts the request.
-7. **Delete the CloudFormation stack**: CloudFormation removes the stack's resources in dependency order.
-8. **Delete slow resources early**: once CloudFormation starts deleting, Stacktape begins deleting RDS instances, Aurora instances, DynamoDB tables, node-based Redis and Valkey caches, OpenSearch domains, load balancers, and Lambda function URLs directly so they don't wait for services, functions, and CDNs that reference them. It skips any resource whose `DeletionPolicy` isn't `Delete`, that has deletion protection on, or that has read or cross-region replicas, plus any load balancer referenced by an unrecognized resource. Early deletion is skipped entirely when the stack has a `before:delete` deployment script, a custom resource, or a CloudFormation service role (`cloudformationRoleArn`). If the delete fails or is interrupted, Stacktape lists any data stores it already started deleting without final snapshots. If CloudFormation refuses the delete (for example because another stack imports an output), Stacktape skips early deletion and reports CloudFormation's reason. Deployment artifacts may already be gone.
-9. **Finish when only free resources remain**: once only resources eligible for background deletion remain (disabled CloudFront distributions, ECS services with stopped tasks, VPC Lambda network interfaces, empty networks, IAM roles, log groups), the command exits and lists what AWS is still removing in the background. Databases, DynamoDB tables, caches, NAT gateways, SNS topics, non-empty buckets, function URLs, and custom resources are waited on until gone. Dev-mode stages always wait until deletion finishes completely.
-10. **Run `afterDelete` hooks**: the CLI runs these hooks before it exits, even if AWS is still finishing background cleanup.
+Deleting a stage removes its deployment artifacts and tears down its AWS CloudFormation stack. Before anything is deleted, Stacktape checks your organization's [guardrails](/guardrails/overview), asks for confirmation, and verifies that stack termination protection and resource deletion protection are off.
 
 
-> **Warning:** `stacktape delete` has no undo. Export the data you need or verify that you have a backup outside the resources you're deleting. S3 versioning alone won't protect data if the bucket and all its versions are removed.
+> **Warning:** Deleting a stage has no undo. Export any data you need or confirm you have a backup outside the stack first. S3 versioning won't save objects once the bucket and its versions are deleted.
 
 
-## Using the CLI
+## Deleting from the Console
 
-Pass the project name, stage, and region to [`stacktape delete`](/cli/delete):
+Open **Projects** in the Stacktape Console, select your project and stage, and go to its **Settings** tab. Under **Delete this stage**:
+
+- **Git-connected projects**: click **Delete stage**. A confirmation dialog lists the data stores and resources that will be permanently deleted alongside what stays untouched (secrets, shared email identities, DNS zones/certificates, and **Activity** history). Confirm to run the delete and watch live logs.
+- **Projects without a connected repo**: click **Show terminal command** to copy the prefilled CLI command.
+
+Deleting a production stage in the Console requires an **Owner** or **Admin** role.
+
+
+## Deleting from the CLI
+
+Run [`stacktape delete`](/cli/delete) with `--project`, `--stage`, and `--region`:
 
 ```bash
 stacktape delete --project my-app --stage dev --region eu-west-1
 ```
 
-`stacktape delete` does not require a config file when you pass `--project`, `--stage`, and `--region` (note that `beforeDelete` and `afterDelete` hooks run only when a config file is loaded). See the [`stacktape delete` CLI reference](/cli/delete) for all flags.
+You don't need the config file on disk when you pass those flags, though `beforeDelete` and `afterDelete` hooks only run when a config file is loaded. Pass `--yes` in non-interactive pipelines to skip the confirmation prompt.
+
+## How deletion works
+
+1. **Preflight checks**: checks organization [guardrails](/guardrails/overview) (blocking if a **Command restriction** forbids `delete` or if a database resize is in progress), asks for confirmation, and stops if `terminationProtection` or any resource's `deletionProtection` is enabled. Stacktape never disables deletion protection automatically, and prints the AWS CLI command to turn it off on a protected database.
+2. **Pre-delete hooks & artifact cleanup**: runs `beforeDelete` [hooks](/configuration/hooks-and-scripts) (if a config is loaded), removes deployment S3 files, ECR images, and superseded shared Lambda layers while scaling down ECS services and disabling CloudFront distributions.
+3. **CloudFormation delete + early slow-resource delete**: starts deleting the CloudFormation stack. Once CloudFormation accepts the delete, Stacktape also starts deleting slow standalone resources directly (RDS/Aurora instances, DynamoDB tables, node-based Redis/Valkey caches, OpenSearch domains, load balancers, and Lambda function URLs) so they don't wait on services or CDNs that reference them.
+   - Early deletion skips resources with a non-`Delete` `DeletionPolicy`, deletion protection, or read/cross-region replicas, plus load balancers referenced by unrecognized resources.
+   - Early deletion is skipped completely if the stack has a `before:delete` deployment script, a custom resource, or `cloudformationRoleArn`.
+   - If CloudFormation refuses the delete (for example, another stack imports an output), early deletion doesn't run, though deployment artifacts may already be gone.
+4. **Fast exit during background cleanup**: once only free-to-drain resources remain (disabled CloudFront distributions, stopped ECS services, VPC Lambda ENIs, empty networks, IAM roles, log groups), Stacktape runs `afterDelete` hooks and exits while listing what AWS is still finishing in the background. Databases, DynamoDB tables, caches, NAT gateways, SNS topics, non-empty buckets, function URLs, custom resources, and all dev-mode stages are waited on until gone. A new deploy to the same stage waits for background cleanup to finish.
+
+Retained resources, RDS final snapshots, and shared resources are listed in CLI output (and can still bill until removed). If CloudFront replicas delay Lambda@Edge cleanup in `us-east-1`, Stacktape prints the commands to delete the function later.
 
 ## Termination protection
 
-Set `deploymentConfig.terminationProtection: true` to block accidental stack deletion at the AWS CloudFormation level. When enabled, both `stacktape delete` and the AWS Console refuse to delete the stack until you redeploy with `terminationProtection: false`.
+Set `deploymentConfig.terminationProtection: true` on production stages to block accidental deletion at the CloudFormation level (in both Stacktape and the AWS Console). It costs nothing; leave it off on short-lived dev or PR stages so they can be deleted in one step.
 
 
 Example (TypeScript):
@@ -57,79 +64,53 @@ export default defineConfig(() => {
 ```
 
 
-To delete a protected stack later, redeploy with `terminationProtection: false`, then run `stacktape delete`.
+To delete a protected stack later, redeploy with `terminationProtection: false`, then delete the stage.
 
-## When to use termination protection
+### Organization guardrails
 
-Enable `terminationProtection: true` on any stage carrying production data or live traffic. It costs nothing and requires one deliberate redeploy before deletion. Leave it off on short-lived dev or PR preview stages so they can be torn down in one command.
+To enforce protection across projects, open **Security → Guardrails** in the Console and enable:
 
-## Lifecycle hooks
-
-When a config file is loaded, `stacktape delete` runs [`beforeDelete` hooks](/configuration/hooks-and-scripts) before removing deployment artifacts. After a successful delete operation, `afterDelete` runs before the CLI exits. AWS may still be completing background cleanup. Without a config file, neither hook runs.
-
-## Guardrails
-
-When connected to the Stacktape Console, the CLI checks organization [guardrails](/guardrails/overview) before anything is deleted, whether or not a config file is present. A `command-restriction` guardrail blocking `delete` stops the command immediately.
-
-## What gets deleted
-
-`stacktape delete` removes:
-
-- **Deployment artifacts**: the stage's deployment S3 bucket contents, ECR images, and superseded shared Lambda layers.
-- **CloudFormation-managed resources**: the resources in the stack template, subject to their deletion policies.
-
-The CLI lists resources AWS is still deleting and shared resources it retained. Retained resources and snapshots can still incur charges. If CloudFront replicas prevent Lambda@Edge cleanup in `us-east-1`, the CLI prints commands to check and delete the function later. A new deploy to the same stage waits for background deletion to finish.
+- **Command restriction**: block `delete` on production stages (or all stages).
+- **Protect stacks from deletion**: require `terminationProtection: true` in every matching config.
+- **Protect databases from deletion**: require `deletionProtection: true` on SQL databases.
 
 ## Handling failed deletions
 
-If CloudFormation cannot delete a resource (for example, an S3 bucket populated outside Stacktape, a failing `before:delete` deployment script, or AWS-level deletion protection), the stack enters `DELETE_FAILED`. If that happens during background cleanup after `stacktape delete` already exited, the next `stacktape deploy` reports CloudFormation's error and the next `stacktape delete` retries it.
-
-Inspect stack events in the AWS Console or with `aws cloudformation describe-stack-events`, resolve the blocker, and run `stacktape delete` again.
-
-Common causes of deletion failures:
+If CloudFormation can't delete a resource, the stack enters `DELETE_FAILED`. If that happens during background cleanup after the CLI exited, the next deploy reports the error and the next delete retries it. Check the failing resource in the AWS Console (or `aws cloudformation describe-stack-events`), fix the blocker, and delete again:
 
 | Cause | Fix |
 |-------|-----|
-| S3 bucket has objects added outside Stacktape | Empty the bucket manually, then retry delete |
-| Resource has deletion protection enabled at the AWS level | Disable protection via the AWS Console or AWS CLI, then retry |
-| Security group is referenced by a resource in another stack | Delete or update the dependent stack first |
+| S3 bucket has objects added outside Stacktape | Empty the bucket, then retry delete |
+| AWS-level deletion protection is enabled | Disable protection in AWS Console or AWS CLI, then retry |
+| Security group is referenced by another stack | Delete or update the dependent stack first |
 | IAM role is referenced by an external policy | Remove the external reference, then retry |
+| Unhandled error in a `before:delete` deployment script | Fix or catch the error in the script, then retry |
 
-## When to delete vs. when to keep
+## When to delete vs keep
 
-| Scenario | Recommendation | Why |
-|----------|---------------|-----|
-| PR preview stage after merge | Delete immediately | Always-on resources keep billing until removed |
-| Development stage unused for weeks | Delete (or use [sleeping stages](/managing-costs/sleeping-stages)) | Redeploys from config in minutes |
-| Staging environment between releases | Keep (or schedule sleep) | Avoids reseeding test data on every release |
-| Production stage being replaced | Keep until the new stage is verified | Preserves a fast fallback path |
+Running container services, provisioned databases, Lambda provisioned concurrency, and DynamoDB storage keep billing without traffic.
 
-Running [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), and provisioned [database instances](/resources/databases/relational-database) can keep billing without traffic. So can [Lambda provisioned concurrency](/resources/compute/lambda-function) and [DynamoDB storage](/resources/databases/dynamodb).
-
-Automate preview cleanup on branch delete or PR close using the [stacks per git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern).
+| Scenario | What to do | Why |
+|----------|------------|-----|
+| Merged PR preview stage | Delete automatically | Automate teardown on PR close in [Git deployments](/ci-cd-and-gitops/gitops-with-console) |
+| Idle dev stage | Delete or enable [sleeping stages](/managing-costs/sleeping-stages) | Redeploys from config in minutes |
+| Staging between releases | Keep or schedule sleep | Avoids reseeding test data every release |
+| Replaced production stage | Keep until new stage is verified | Preserves a fast fallback |
 
 ## FAQ
 
 ### Can I delete a stack without the original config file?
 
-Yes. Pass `--project`, `--stage`, and `--region` to `stacktape delete`. The `beforeDelete` and `afterDelete` hooks defined in the config file won't run.
+Yes. Pass `--project`, `--stage`, and `--region` to `stacktape delete` (or delete from the stage's **Settings** tab in the Console). `beforeDelete` and `afterDelete` hooks only run when a config file is loaded.
 
 ### What happens to my data when I delete a stack? Can I recover it?
 
-Stacktape can't undo a deletion. Recovery depends on what you retained, such as a database snapshot or a backup outside the stack. Export anything you need first, or run an export in a `beforeDelete` [hook](/configuration/hooks-and-scripts).
-
-### How do I prevent team members from accidentally deleting production?
-
-Set `deploymentConfig.terminationProtection: true` on production so deleting requires a deliberate redeploy with `terminationProtection: false`. For organization-wide enforcement, configure a `command-restriction` or `require-stack-termination-protection` [guardrail](/guardrails/overview) in the Stacktape Console.
+Stacktape can't undo a deletion. Recovery depends on backups kept outside the stack or retained RDS snapshots, so export anything you need beforehand (or in a `beforeDelete` hook).
 
 ### Does stack deletion cost anything?
 
-CloudFormation does not charge for deleting a stack, and resource billing stops once resources finish deleting. Any retained RDS final snapshots can incur RDS snapshot storage charges until you delete them.
-
-### What if my stack is stuck in DELETE_FAILED?
-
-Read the failing resource and error in CloudFormation events (`aws cloudformation describe-stack-events` or the AWS Console), fix the underlying blocker (such as emptying a non-empty bucket or removing a cross-stack reference), and run `stacktape delete` again.
+CloudFormation doesn't charge for deleting a stack, and resource billing stops once resources finish deleting. Retained RDS final snapshots keep incurring snapshot storage charges until deleted.
 
 ### What is the difference between deleting a stack and rolling back?
 
-Deleting tears down the entire stack and its resources. [Rolling back](/deployment-and-lifecycle/rollbacks) restores a stack to a previous release while keeping it running.
+Deleting tears down the entire stack and its resources. [Rolling back](/deployment-and-lifecycle/rollbacks) restores a running stack to an earlier release without destroying it.

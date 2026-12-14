@@ -1,20 +1,18 @@
 # Uptime Checks
 
-Uptime checks probe your HTTP endpoints from multiple AWS regions and alert you when an endpoint stops responding successfully. The probes run inside your own AWS account: Stacktape provisions a small prober Lambda in each monitoring region, so there is no external monitoring vendor and no per-check subscription fee. The Console shows live status, availability and latency history, and an incident timeline for every check.
+Uptime checks probe public HTTP endpoints from multiple AWS regions inside your own AWS account and alert you before users notice an outage. Stacktape runs a small shared prober Lambda in each region, so there is no external monitoring vendor or per-check subscription fee.
 
-## When to use
+Add one check per public-facing production service (APIs, web apps, webhook receivers). For multi-step user flows like sign-in or checkout, use [synthetic tests](/observability/synthetic-tests); for VPC-internal services, probers cannot reach private endpoints over the internet.
 
-Add an uptime check to every public endpoint whose downtime you want to hear about before your users do: production APIs, customer-facing web apps, and webhook receivers. Checks are cheap (a few Lambda invocations per minute), so the practical default is one check per public-facing service in every production stage.
 
-## When NOT to use
+## Viewing results in the Console
 
-- **Verifying business logic:** an uptime check asserts that an endpoint responds; it does not run flows like sign-in or checkout. Use a [synthetic test](/observability/synthetic-tests) for that.
-- **Monitoring internal-only services:** probers reach endpoints over the public internet. A VPC-internal service is not reachable.
-- **Catching application errors:** [error tracking](/observability/error-tracking) groups runtime errors from logs; an endpoint can serve 200s while a background job fails.
+Open **Observability -> Uptime** in the Console to see every check's live status, 24-hour availability strip, average latency, and TLS certificate expiry warnings. Click a check to view its per-region **Regions** table, latency history, **Incidents** timeline, and quick links to **Logs**, **Failed traces**, **Errors**, and **Metrics**.
+
 
 ## Configuration
 
-An uptime check is a standalone resource. The only required property is `url`. A deploy with any uptime check needs the Console and stops with `CONFIG_NEEDS_CONSOLE` without it.
+The only required property is `url`:
 
 ```yaml
 resources:
@@ -24,7 +22,7 @@ resources:
       url: https://api.example.com/health
 ```
 
-A full example with assertions, evaluation thresholds, and notifications:
+A full example with assertions, evaluation thresholds, regions, and notifications:
 
 ```yaml
 resources:
@@ -53,15 +51,18 @@ resources:
             channelName: on-call-slack
 ```
 
-Without `assertions`, a probe succeeds when the response status is 2xx or 3xx. Without `regions`, Stacktape probes from three regions: the stack's region plus two distant ones.
+- **Defaults:** Without `assertions`, any 2xx or 3xx status passes. Without `regions`, Stacktape probes from three regions (the stack's region plus two distant regions).
+- **Pause without losing history:** Set `enabled: false`.
 
-`notificationChannels` accepts three kinds of destinations, none of which puts a credential in your configuration:
+### Notification channels
 
-- `console-channel`: a channel created on the Console's **Channels** page, referenced by name. Use it for Slack with your own bot token, Microsoft Teams, Discord and webhooks. See [alert channels](/observability/alert-channels).
-- `slack-app`: a channel of the Slack workspace connected through the Stacktape Slack app, such as `#alerts`.
-- `email`: a `sender` and a `recipient` address.
+Uptime checks accept three credential-free channel types so bot tokens and webhook URLs never leave your Console settings:
 
-Inline `slack`, `ms-teams`, `discord` and `webhook` channels, which [alarms](/observability/alarms) accept, are rejected on uptime checks. The Stacktape Console decides when a check is down and sends its notifications, so those channels would have to send their bot token or webhook URL to the Console. A `$Secret()` reference does not help: the Console cannot read secrets in your AWS account. Create the channel in the Console once and reference it instead:
+- `console-channel`: references a channel created on **Alerting -> Channels** by name (Slack with own bot token, Microsoft Teams, Discord, webhooks). See [alert channels](/observability/alert-channels).
+- `slack-app`: a channel in your connected Stacktape Slack workspace (for example `#alerts`).
+- `email`: a `sender` and `recipient` address.
+
+Inline `slack`, `ms-teams`, `discord`, and `webhook` blocks (which [alarms](/observability/alarms) accept) are rejected here; create the channel in the Console once and reference it by name instead:
 
 ```yaml
 resources:
@@ -78,37 +79,27 @@ resources:
             channel: '#alerts'
 ```
 
-Without any channel, incidents still appear in the Console but nothing is delivered.
-
-Set `enabled: false` to pause a check without deleting its history.
+Without `notificationChannels`, failures still open [incidents](/observability/incidents) in the Console.
 
 ## How it works
 
-- On deploy, Stacktape provisions one shared prober Lambda per monitoring region in your account and stores each check's definition there. Probes run every 30 or 60 seconds.
-- A check is marked down only when a quorum of regions (at least two, when the check probes from two or more) is failing at the same time (a region counts as failing for up to ten minutes after its last failing report) and the failure has persisted for `consecutiveFailures` consecutive evaluations. This prevents alerts from single-region network blips.
-- Recovery follows the same rule symmetrically: `consecutiveSuccesses` consecutive successful evaluations.
-- Down and recovery events open and resolve incidents, deliver to your notification channels, and are retried on delivery failure.
-- If probing itself stops reporting (for example, the prober was deleted manually), the Console raises a monitoring-silent incident so a dead monitor never masquerades as a healthy endpoint.
-- While a [sleeping stage](/managing-costs/sleeping-stages#alarms-and-uptime-checks) sleeps, its probes count neither as failures nor as successes, so a stage that sleeps every night does not go down every night.
-
-Deleting the stack (or the check) removes the check's probing; the shared prober infrastructure stays idle in the account and costs nothing meaningful.
+- **Multi-region quorum:** A check probes every 30 or 60 seconds and is marked down only when at least two regions fail at the same time (for multi-region checks; a region stays failing for up to 10 minutes after its last failing report) across `consecutiveFailures` consecutive evaluations. Recovery requires `consecutiveSuccesses` consecutive passing evaluations.
+- **Silent-prober detection:** If a prober stops reporting (for example, if deleted manually), the Console opens a monitoring-silent incident so a dead monitor never looks healthy.
+- **Sleeping stages:** Probes on a [sleeping stage](/managing-costs/sleeping-stages#alarms-and-uptime-checks) count neither as failures nor successes.
+- **Cleanup:** Deleting the check or stack stops probing; the idle shared prober Lambda costs nothing meaningful.
 
 ## What leaves your AWS account
 
-The probes run in your account, but the Console decides when a check is down, so it receives:
+| When | Data sent to Stacktape Console |
+|---|---|
+| On deploy | Project, stage, check definition (name, revision, enabled, URL, method, interval, timeout, redirect setting, assertions, regions, thresholds) and credential-free `notificationChannels` metadata. |
+| Every probe | Project, stage, check name, region, up/down result, HTTP status, total latency plus DNS/connect/TLS/TTFB timings, failure reason (up to 500 chars), and TLS cert expiry date. |
 
-- **On deploy:** the project, stage and each check’s name, revision, enabled state, URL, method, interval, timeout, redirect setting, assertions, regions, failure and recovery thresholds. The Console also receives the configured `notificationChannels`, including the `console-channel` name, the `slack-app` channel name, channel ID and connection ID, or the email sender and recipient. No channel credential is sent, because uptime checks accept only channels without one.
-- **From every probe:** the project, stage, check name and region, up or down, the HTTP status, the total latency, the DNS, connect, TLS and time-to-first-byte timings, a failure reason of at most 500 characters, and the TLS certificate's expiry date.
-
-Response bodies are read only inside the prober to evaluate `body-contains` assertions and are not sent.
+Response bodies are evaluated inside the prober Lambda in your AWS account for `body-contains` assertions and are never sent to Stacktape.
 
 ## Limits
 
-- Probed methods are `GET` and `HEAD`. Checks with request bodies are not supported.
-- At most 100 uptime checks per stack, and at most 5 regions per check. A region's shared prober has a bounded probing budget per minute, so with many slow or timing-out endpoints in one region (across all stacks), some probes can be skipped for that tick; keep high-`timeoutSeconds` checks few. A probe that cannot get its full configured timeout is dropped rather than reported as down, and a check that stops getting probed entirely raises a monitoring-silent alert.
-- Response bodies are read up to 512 KB for `body-contains` assertions; the asserted text itself is capped at 2000 characters.
-- Uptime checks are skipped in [dev mode](/local-development/dev-mode-overview), because ephemeral dev stacks would only produce noise.
-
-## Viewing results
-
-The Console's **Uptime** page lists every check with its live status. Opening a check shows availability and latency history per region and the incident timeline.
+- Supports `GET` and `HEAD` only (no request bodies).
+- Up to **100** uptime checks per stack and **5** regions per check. Keep high-`timeoutSeconds` checks few, since each region's shared prober has a bounded per-minute budget (probes that cannot fit their full timeout are dropped rather than falsely marked down).
+- `body-contains` reads up to **512 KB** of response body; asserted text is capped at **2,000** characters.
+- Skipped in [dev mode](/local-development/dev-mode-overview).

@@ -1,6 +1,6 @@
 # error list
 
-Lists runtime errors detected across your deployed functions and containers in the Stacktape Console. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Lists runtime errors detected across your deployed functions and containers. You can also browse and filter issues in the Console under **Observability → Error tracking**.
 
 ## Usage
 

@@ -1,118 +1,78 @@
 # Guardrails Overview
 
-Guardrails are organization-level policies configured in the [Stacktape Console](/stacktape-console/console-overview) that block non-compliant deployments before AWS changes happen. They require a Console connection and are enforced by the CLI across your organization, either on every stage or on production stages only.
+Guardrails are organization-wide rules you configure in the [Stacktape Console](/stacktape-console/console-overview) under **Security → Guardrails**. The CLI checks every active rule before modifying AWS resources, including deploys triggered from the Console. (Guardrails require a Stacktape account; see [using Stacktape without an account](/without-an-account/overview).)
 
-## Guardrails vs alarms
 
-Guardrails prevent bad configurations before a deploy runs. [Alarms](/observability/alarms) monitor running infrastructure and notify you when metrics cross thresholds.
+## Guardrails vs alarms and security scanning
 
-| | Guardrails | Alarms |
-|---|---|---|
-| **When** | Before infrastructure changes | After deployment, at runtime |
-| **Action** | Blocks the operation | Sends a notification |
-| **Scope** | Organization-wide (every stage or production stages) | Per-resource, per-stack |
-| **Purpose** | Prevent policy violations | Detect runtime issues |
-| **Managed in** | [Stacktape Console](/stacktape-console/console-overview) | Stacktape config or Console |
+| | Guardrails | [Security scanning](/stacktape-console/security-scanning) | [Alarms](/observability/alarms) |
+|---|---|---|---|
+| **When** | Before AWS changes | After each deploy | At runtime |
+| **Action** | Blocks the deploy | Reports findings without blocking | Sends an alert |
+| **Scope** | Organization (every stage or production stages) | Organization / stage | Per resource, per stack |
+| **Managed in** | Console (**Security → Guardrails**) | Console (**Security → Overview**) | Stacktape config or Console |
 
-[Security scanning](/stacktape-console/security-scanning) is a third check: it reports risky settings and vulnerable packages after each deploy without blocking it. An owner or admin can promote a finding's rule into a guardrail from the finding's page.
+To turn a recurring security finding into a blocking rule, open the finding under **Security → Overview** and choose **Turn on guardrail** from its menu (Owners and Admins).
 
 ## How guardrails work
 
-When a developer runs a guarded command (`deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, `stack recover`, or `diff`) while connected to the Stacktape Console, the CLI loads the organization's guardrails and checks the operation before modifying AWS resources. Resource checks need a loaded project config. Without one, commands such as `rollback` still check the stage, region, and command. If a policy fails, the command stops and names the guardrail that blocked it.
+When anyone in your organization runs a guarded command (`deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, `stack recover`, or `diff`), the CLI fetches active guardrails and validates the operation before touching AWS. Resource checks require a loaded config; commands without one (such as `rollback`) still enforce stage, region, and command rules. If a rule fails, the CLI stops and names the guardrail and failing resource or parameter.
 
-Every guardrail except **Stage restriction** can be scoped to **Every stage** (the default) or **Production stages** only. A stage counts as production if the current config sets `stackConfig.stageType: 'production'`, if its last successful deploy recorded `production`, if the stage is marked `production` in the Console, or (when unset) if its name contains a production token such as `prod`, `production`, `prd`, or `live` without a non-production token like `dev`, `staging`, or `pre`. Setting `stackConfig.stageType: 'non-production'` in the config does not lift a production guardrail on a stage that the Console or stage name marks as production.
 
-Stacktape has 18 guardrail types, grouped into four areas:
+### Stage scoping
 
-| Section | What it controls |
-|---|---|
-| [Deployment restrictions](/guardrails/deployment) | Stages, regions, commands, resource types, resource count |
-| [Security and data protection](/guardrails/security-and-data-protection) | Network isolation, deletion protection, backups, DLQ, WAF, service redundancy, custom domains |
-| [Resource limits](/guardrails/resource-limits) | Function memory/timeout, container CPU/memory, resource count |
-| [Database restrictions](/guardrails/databases) | Allowed engines, allowed instance sizes, VPC access, deletion protection |
+Every guardrail except **Stage restriction** can apply to **Every stage** or **Production stages** only. A stage counts as production if any of these is true:
 
-## Deployment restrictions
+1. The current config sets `stackConfig.stageType: 'production'`.
+2. Its last successful deploy recorded `production`.
+3. The stage is marked `production` in the Console.
+4. When unset, its name contains a production token (`prod`, `production`, `prd`, or `live`) without a non-production token (such as `dev`, `staging`, `pre`).
 
-These guardrails control where and how your team deploys:
+Setting `stackConfig.stageType: 'non-production'` in `stacktape.ts` does not bypass a production guardrail on a stage that the Console or stage name marks as production.
 
-- **Stage restriction:** allows only stage names in `allowedStages` (for example, `["production", "staging"]`).
-- **Region restriction:** allows only AWS regions in `allowedRegions` (for example, `["eu-west-1", "us-east-1"]`).
-- **Command restriction:** blocks selected commands from `deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, and `stack recover`. You can't select `diff` or `validate` here, but `diff` still enforces the other guardrails.
-- **Require custom domain:** requires [web services](/resources/compute/web-service) and [hosting buckets](/resources/frontend/static-hosting) to configure `customDomains`.
+## Managing guardrails in the Console
 
-For details, see [Deployment guardrails](/guardrails/deployment).
+Open **Security → Guardrails** in the Console. Once at least one rule is active, switch between **On** (active rules) and **All rules** (the full catalog).
 
-## Security and data protection
+- **Toggle rules:** flip the switch, choose **Applies to** (**Production stages** or **Every stage**), review which deployed stacks would currently fail based on reported findings, and click **Turn on guardrail**. Click **Edit** next to an active rule's scope to change it, or flip the switch off to disable it.
+- **Value rules:** flip the switch to open the inline editor, enter the allowed values or limits, choose **Applies to** (where available), and click **Turn on**. For sizing limits, the editor previews which deployed stacks exceed the value you type. Click **Edit** on an active rule to **Save** changes or **Turn off** the rule.
+- **Permissions:** every member with security view access can read active guardrails (so developers can see what blocked a deploy); **Owners and Admins** can change them on desktop. See [Team and access control](/stacktape-console/team-and-access-control).
 
-These guardrails are on/off toggles that enforce network isolation, deletion protection, backups, and resilience:
+## All 18 guardrails
 
-- **Keep SQL and OpenSearch private:** requires [relational databases](/resources/databases/relational-database) and [OpenSearch domains](/resources/databases/opensearch) to use `vpc` or `scoping-workloads-in-vpc` accessibility. Blocks [Aurora DSQL](/resources/databases/dsql) until Stacktape supports its PrivateLink endpoint. Does not check DynamoDB, Redis, or a relational database's public IP and IP allowlist settings.
-- **Protect databases from deletion:** requires `deletionProtection` on every [relational database](/resources/databases/relational-database) and [Aurora DSQL database](/resources/databases/dsql).
-- **Protect stacks from deletion:** requires `deploymentConfig.terminationProtection: true`, so CloudFormation rejects deletion through Stacktape, the AWS Console, or the AWS API until protection is disabled and redeployed.
-- **Require recoverable data stores:** requires automated backups on RDS (`automatedBackupRetentionDays` not set to `0`), point-in-time recovery on DynamoDB (`enablePointInTimeRecovery: true`), and automatic backups on EFS (`backupEnabled: true`). Blocks Aurora DSQL because Stacktape cannot verify its external AWS Backup plan.
-- **Require dead-letter queue:** requires every [SQS queue](/resources/messaging/sqs-queue) to set `redrivePolicy`, except queues named as another queue's dead-letter queue in the same stack.
-- **Require WAF on application load balancers:** requires `useFirewall` to reference a [web application firewall](/resources/security/web-application-firewall) on directly configured [application load balancers](/resources/networking/application-load-balancer) and application load balancers generated for web and private services. Ignores fixed internal load balancers (such as self-hosted Convex).
-- **Require two container instances:** requires `scaling.minInstances` of at least `2` on user-configurable container services (`web-service`, `private-service`, `worker-service`, and `multi-container-workload`). Ignores fixed internal workloads such as self-hosted Convex.
+| Console rule | Category | What it enforces | Details |
+|---|---|---|---|
+| **Stage restriction** | Deployment restrictions | Allows only listed stage names | [Deployment guardrails](/guardrails/deployment#stage-restriction) |
+| **Region restriction** | Deployment restrictions | Allows only listed AWS regions | [Deployment guardrails](/guardrails/deployment#region-restriction) |
+| **Command restriction** | Deployment restrictions | Blocks selected CLI commands (`diff` and `validate` always allowed) | [Deployment guardrails](/guardrails/deployment#command-restriction) |
+| **Require custom domains** | Deployment restrictions | Requires `customDomains` on web services and hosting buckets | [Security & data protection](/guardrails/security-and-data-protection#require-custom-domain) |
+| **Keep SQL and OpenSearch private** | Security & data protection | Requires VPC access mode on relational databases and OpenSearch; blocks Aurora DSQL | [Security & data protection](/guardrails/security-and-data-protection#require-vpc-databases) |
+| **Protect stacks from deletion** | Security & data protection | Requires `deploymentConfig.terminationProtection: true` | [Security & data protection](/guardrails/security-and-data-protection#require-stack-termination-protection) |
+| **Protect databases from deletion** | Security & data protection | Requires `deletionProtection` on relational and Aurora DSQL databases | [Security & data protection](/guardrails/security-and-data-protection#require-deletion-protection) |
+| **Require recoverable data stores** | Security & data protection | Requires RDS backups, DynamoDB PITR, and EFS backups; blocks Aurora DSQL | [Security & data protection](/guardrails/security-and-data-protection#require-recoverable-data-stores) |
+| **Require dead-letter queue** | Security & data protection | Requires `redrivePolicy` on SQS queues (excluding target DLQs in the same stack) | [Security & data protection](/guardrails/security-and-data-protection#require-dead-letter-queue) |
+| **Require WAF on application load balancers** | Security & data protection | Requires `useFirewall` on configurable application load balancers | [Security & data protection](/guardrails/security-and-data-protection#require-waf) |
+| **Require two container instances** | Reliability | Requires `scaling.minInstances >= 2` on configurable container services | [Security & data protection](/guardrails/security-and-data-protection#require-multiple-container-instances) |
+| **Function memory limit** | Resource limits | Caps Lambda and edge function `memory` (`128`–`10240 MB`) | [Resource limits](/guardrails/resource-limits#function-memory-limit) |
+| **Function timeout limit** | Resource limits | Caps Lambda and edge function `timeout` (`1`–`900s`) | [Resource limits](/guardrails/resource-limits#function-timeout-limit) |
+| **Container resource limit** | Resource limits | Caps container vCPU (up to `192`) and memory (`1`–`786432 MB`) | [Resource limits](/guardrails/resource-limits#container-resource-limit) |
+| **Stacktape resource count limit** | Resource limits | Caps declared Stacktape resources per stack (`1`–`10000`) | [Resource limits](/guardrails/resource-limits#resource-count-limit) |
+| **Allowed database engines** | Database restrictions | Allowlist of relational database engine types | [Database guardrails](/guardrails/databases#engine-restriction) |
+| **Allowed database instance sizes** | Database restrictions | Allowlist of provisioned RDS and Aurora instance classes | [Database guardrails](/guardrails/databases#instance-restriction) |
+| **Blocked resource types** | Database restrictions | Blocklist of any Stacktape resource type | [Deployment guardrails](/guardrails/deployment#resource-type-restriction) |
 
-For details, see [Security and data protection guardrails](/guardrails/security-and-data-protection).
-
-## Resource limits
-
-These guardrails cap compute sizing and stack size:
-
-- **Function memory limit:** caps `memory` (in MB, `128` to `10240`) on [Lambda functions](/resources/compute/lambda-function) and [edge functions](/resources/compute/edge-function) via `maxMemoryMB`. The defaults are `1024 MB` for a function and `128 MB` for an edge function.
-- **Function timeout limit:** caps `timeout` (in seconds, `1` to `900`) on [Lambda functions](/resources/compute/lambda-function) and [edge functions](/resources/compute/edge-function) via `maxTimeoutSeconds`. The defaults are `20s` for a function and `3s` for an edge function.
-- **Container resource limit:** caps configured vCPU (`maxCpu`, up to `192`) and memory (`maxMemoryMB`, up to `786432`) on container workloads (`web-service`, `private-service`, `worker-service`, and `multi-container-workload`).
-- **Stacktape resource count limit:** caps the number of Stacktape resources in a stack via `maxResources` (up to `10000`). This includes resources added for self-hosted Convex, but excludes generated CloudFormation resources.
-
-For details, see [Resource limit guardrails](/guardrails/resource-limits).
-
-## Database restrictions
-
-These guardrails restrict which database engines, provisioned sizes, and resource types can be deployed:
-
-- **Allowed database engines:** allowlist (`allowedEngines`) of permitted [relational database](/resources/databases/relational-database) engine identifiers (for example, `["postgres", "aurora-postgresql"]`).
-- **Allowed database instance sizes:** allowlist (`allowedInstanceSizes`) of permitted provisioned RDS and Aurora instance sizes (for example, `["db.t4g.medium", "db.r6g.large"]`). Serverless Aurora v2 is unaffected. Legacy `blockedInstanceSizes` policies stay enforced until replaced.
-- **Blocked resource types:** blocklist (`blockedResourceTypes`) accepting any Stacktape resource type, not just databases (for example, `["open-search-domain", "redis"]`). Legacy `redis-cluster` entries still block `redis`.
-
-For details, see [Database guardrails](/guardrails/databases).
-
-## Managing guardrails
-
-Manage guardrails in the [Stacktape Console](/stacktape-console/console-overview) under your organization settings. Enabling a toggle guardrail creates it; disabling it removes it. Value-based guardrails open a form with Save, Cancel, and Remove actions and show an `active` label with a one-line summary once configured.
-
-For organization roles and permissions, see [Team and access control](/stacktape-console/team-and-access-control).
-
-## When to use
-
-- **Multiple developers deploy independently:** prevent accidental public databases, unapproved regions, or missing backups without relying on manual review.
-- **Compliance requirements:** enforce region residency, VPC isolation, and deletion protection consistently across projects.
-- **Cost control:** cap Lambda and container sizing and allow only reviewed database instance classes.
-- **Production standards:** apply stricter rules (WAF, two instances, termination protection, custom domains) to production stages while keeping development stages flexible.
-
-## When NOT to use
-
-- **Solo developers or early prototypes:** when one person deploys and iterates quickly, guardrails add friction before conventions have settled.
-- **Without the Stacktape Console:** the standalone open-source CLI does not load organization guardrails.
+Start with security and deletion rules scoped to **Production stages** once multiple people deploy or you run production data. Skip guardrails while solo prototyping before conventions settle.
 
 ## FAQ
 
-### What happens when a guardrail is violated?
+### What happens when a guardrail blocks a deploy?
 
-The CLI blocks the command before modifying AWS resources, prints the guardrail's title and which resource or parameter failed, and tells you how to fix it (update the config or ask an organization admin to change the guardrail in the Console).
+The CLI stops before changing AWS resources and prints the guardrail's title, the failing resource or parameter, and what to change. Fix `stacktape.ts` or your command flags and deploy again, or ask an Owner or Admin to adjust the rule in **Security → Guardrails**.
 
-### Can I apply different guardrails to production vs development stages?
+### Can I apply stricter rules to production than development stages?
 
-Yes. Every guardrail except **Stage restriction** can apply to **Production stages** only. See [how guardrails work](#how-guardrails-work) for how the CLI uses the current and last deployed configs, the Console stage type, and the stage name.
+Yes. Every guardrail except **Stage restriction** can be set to **Production stages** only, keeping dev and preview stages fast and inexpensive while enforcing full protection in production.
 
-### Can guardrails prevent accidental stack deletion?
+### Do guardrails block changes made directly in the AWS Console?
 
-Yes. Enable **Protect stacks from deletion** (`require-stack-termination-protection`) and deploy with `deploymentConfig.terminationProtection: true`. CloudFormation then blocks deletion through the AWS Console or AWS API too. Blocking `delete` in **Command restriction** adds an earlier Stacktape-only check, but does not stop direct AWS deletion.
-
-### Can I restrict which AWS regions my team deploys to?
-
-Yes. Configure **Region restriction** with an `allowedRegions` list (for example, `["eu-west-1", "us-east-1"]`). Operations targeting any other region fail before changing infrastructure. See [Deployment guardrails](/guardrails/deployment).
-
-### What is the difference between blocking a resource type and blocking a database engine?
-
-**Blocked resource types** bans an entire Stacktape resource type (for example, blocking `redis` stops anyone from adding a Redis cache). **Allowed database engines** is narrower: it allows [relational databases](/resources/databases/relational-database) while restricting which engine identifiers (such as `postgres` or `aurora-postgresql`) they can use.
+No. Guardrails run in the Stacktape CLI (including Console-triggered deploys). To also block stack deletion from the AWS Console or AWS API, turn on **Protect stacks from deletion** so stacks deploy with CloudFormation `terminationProtection: true`.

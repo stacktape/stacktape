@@ -37,7 +37,7 @@ The MCP server exposes six focused tools that AI agents use to investigate incid
 
 When an MCP client starts the server, Stacktape registers the six tools, listens over stdio immediately, and initializes its bundled docs index asynchronously. `stacktape_incident` runs the same [`incident show`](/cli/incidents-show) and [`incident list`](/cli/incidents) commands you can run yourself. `stacktape_cli` runs Stacktape CLI commands with validation and safety gates. `stacktape_docs` searches the local docs index. `stacktape_project` scans local config files and package scripts. `stacktape_dev` talks to the dev agent HTTP API started by [`stacktape dev`](/cli/dev) for status, logs, rebuilds, local database queries, resets, and stopping sessions.
 
-`stacktape mcp` itself needs no credentials. Commands such as `deploy`, `delete`, `logs`, `metrics`, and `dev` can use local AWS credentials. Console features (incidents, error tracking, connected AWS accounts) need a Console sign-in: the agent can start one with `stacktape_sign_in` (which gives you a link to approve in your browser), or you can run [`stacktape login`](/cli/login). See [Use the CLI without an account](/cli/open-source-cli).
+`stacktape mcp` uses your active CLI login (`stacktape login`), or the agent can start browser sign-in with `stacktape_sign_in`. Without a Stacktape account, docs search, project inspection, and local AWS stack commands still work; see [Using Stacktape without an account](/without-an-account/overview).
 
 ## Client configuration
 
@@ -70,23 +70,13 @@ stacktape mcp --debug
 
 ## FAQ
 
-### Which AI clients support MCP?
-
-[`stacktape mcp add`](/cli/mcp-add) sets up Claude Code, Codex, Cursor, VS Code with GitHub Copilot, GitHub Copilot CLI, Windsurf and OpenCode. Any other client that can start a local stdio MCP server works too.
-
-### Do I need an API key to use the MCP server?
-
-No. Docs search and project inspection need no credentials, and stack commands such as `deploy` and `logs` can run on your local AWS credentials. You only need a Stacktape sign-in (via `stacktape_sign_in` or [`stacktape login`](/cli/login)) for Console features such as incidents, error tracking, and Console-connected AWS accounts. See [Use the CLI without an account](/cli/open-source-cli).
-
 ### Can the MCP server modify my infrastructure?
 
-Yes. The `stacktape_cli` tool can run non-interactive CLI commands with `action: "run"`, such as `deploy`, `delete`, `rollback`, `secret set`, and `logs`. Mutating commands require `confirm: true` before they run. Destructive commands also require direct user confirmation through MCP elicitation when the client supports it; otherwise they fail closed.
-
-For deployment preparation, agents should use `stacktape_cli` with `action: "plan"` and `command: "deploy"` first. Planning is read-only and returns the recommended run arguments, matched package script, inferred config path, working directory, and confirmation requirement without starting a deployment.
+Yes. `stacktape_cli` can run non-interactive commands such as `deploy`, `delete`, `rollback`, and `secret set` with `action: "run"`, requiring `confirm: true` for mutations and direct MCP elicitation for destructive commands (failing closed if the client does not support elicitation). Agents should call `action: "plan"` first to inspect arguments and confirmation requirements without changing anything.
 
 ### Do I need to start `stacktape mcp` myself?
 
-No. Your coding agent spawns the server over stdio when it starts and exits it on disconnect. Run [`stacktape mcp add`](/cli/mcp-add) once to register the server; only run `stacktape mcp --debug` by hand when troubleshooting a connection.
+No. Your coding agent spawns the server over stdio automatically and stops it on disconnect. Run [`stacktape mcp add`](/cli/mcp-add) once to register it, and only run `stacktape mcp --debug` manually when troubleshooting.
 
 ## Related commands
 

@@ -1,16 +1,15 @@
 # secret get
 
-`stacktape secret get` prints a secret's name, creation date, and ARN from AWS Secrets Manager. It prints the secret value only when you pass `--show-secrets`; otherwise the value is `<<OMITTED>>`. Use it to check that a secret exists before referencing it with [`$Secret()`](/configuration/directives).
+`stacktape secret get` prints a secret's name, creation date, and ARN from AWS Secrets Manager. The value stays `<<OMITTED>>` unless you pass `--show-secrets`.
+
+You can also inspect secrets in the Console under **Configuration** → **Secrets** (click a secret or open its row menu → **Show value**).
 
 ## Usage
 
+Without `--agent`, the command always prompts for the secret name. With `--agent`, pass the name as a positional argument:
+
 ```bash
 stacktape secret get --region eu-west-1
-```
-
-Without `--agent`, the command always prompts for the secret name. With `--agent`, pass the secret name as a positional argument (required):
-
-```bash
 stacktape secret get my-api-key --region eu-west-1 --agent
 ```
 
@@ -33,11 +32,10 @@ stacktape secret get my-api-key --region eu-west-1 --agent
 
 ## Output
 
-In interactive mode, the command prints a box with the secret's name, creation date, ARN, and value (`<<OMITTED>>` unless `--show-secrets` is passed). When `--show-secrets` is set and the value is valid JSON, it is pretty-printed.
+- **Interactive mode:** prints name, creation date, ARN, and value. Valid JSON values are pretty-printed when `--show-secrets` is set.
+- **Agent mode (`--agent`):** emits `name`, `arn`, `created` (ISO 8601), and `value` under `data.result`.
 
-With `--agent`, the final result event includes `name`, `arn`, `created` (an ISO 8601 timestamp), and `value` under `data.result`.
-
-Without `--show-secrets`, `value` is `<<OMITTED>>` in both modes. Pass `--show-secrets` only where output stays private, never in a shared CI log or an AI assistant's transcript. The [MCP server](/using-with-ai/mcp-server-setup) never returns the value.
+Pass `--show-secrets` only in a private terminal, never in shared CI logs or an AI transcript. The [MCP server](/using-with-ai/mcp-server-setup) never returns secret values.
 
 ## Examples
 
@@ -53,16 +51,10 @@ Check that a secret exists in agent mode without printing its value:
 stacktape secret get DATABASE_PASSWORD --region eu-west-1 --agent
 ```
 
-Print the value in your own terminal (prompts for the name):
+Print the value in a private terminal (prompts for the name):
 
 ```bash
 stacktape secret get --region eu-west-1 --show-secrets
-```
-
-Use a named AWS profile:
-
-```bash
-stacktape secret get --region eu-west-1 --profile production
 ```
 
 ## Related commands

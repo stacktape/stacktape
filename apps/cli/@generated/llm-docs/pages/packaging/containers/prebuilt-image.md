@@ -1,36 +1,15 @@
 # Prebuilt Image
 
-Prebuilt image packaging deploys an existing container image from Docker Hub, Amazon ECR, GitHub Container Registry, or a private registry without building anything. Use it when your CI pipeline already builds and pushes images, or when running third-party software like Nginx, Redis, or Prometheus.
+`prebuilt-image` packaging (`PrebuiltImagePackaging`) deploys an existing container image from Docker Hub, Amazon ECR, GitHub Container Registry, or a private registry without building anything. Use it when your CI already builds images, when running third-party software (Nginx, Redis, Envoy), or when sharing one image across multiple services with different `command` overrides.
 
-It applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). [AgentCore runtimes](/resources/ai/agentcore-runtime) use only the `image` reference. Set their startup command in the image itself.
+Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime) (AgentCore uses only `image`; set its startup command inside the image).
 
-## Container packaging types
 
-| Type | When to use |
-|------|------------|
-| [`js-bundle`](/packaging/containers/js-bundle) | JavaScript or TypeScript service with one entry file. Stacktape bundles it into a small image. |
-| [`buildpack`](/packaging/containers/buildpack) | Any other language or framework. Stacktape detects the project and builds without a Dockerfile. |
-| [`dockerfile`](/packaging/containers/dockerfile) | Full control over the build using your own Dockerfile and build context. |
-| **`prebuilt-image`** (this page) | The image already exists in a registry; Stacktape skips the build. |
-
-## When to use
-
-Use `prebuilt-image` when:
-
-- **Your CI/CD pipeline already builds images:** reference tagged images pushed by GitHub Actions, GitLab CI, or another pipeline instead of rebuilding in Stacktape.
-- **You run third-party software:** pull images like `nginx`, `redis`, `postgres`, or `grafana/grafana` directly from a public registry.
-- **Multiple services share one image:** reference the same image across resources with different `command` overrides.
-- **You build with external tooling:** build with Bazel, Nix, or Kaniko and hand the pushed image to Stacktape.
-
-## When NOT to use
-
-- **You want Stacktape to build from source:** use [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), or [`dockerfile`](/packaging/containers/dockerfile), which build and upload to a managed ECR repository.
-- **You do not have an external registry or build pipeline yet:** letting Stacktape build from source avoids maintaining separate build infrastructure.
-- **You want every deploy to track source changes automatically.** Stacktape uses the `image` reference you configure. Pushing a new build to the same tag leaves that reference unchanged. To roll out a new version, change the tag or digest in your config and deploy.
+If you want Stacktape to build from source on every deploy, use [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), or [`dockerfile`](/packaging/containers/dockerfile). Pushing a new image to the same mutable tag will not trigger a rollout by itself; change the tag or digest in your config to roll out a new version.
 
 ## Basic example
 
-The smallest valid configuration references a public image by name and tag:
+Pass any valid image reference (Docker Hub short name, full ECR URL, or `ghcr.io/...`):
 
 
 Example (TypeScript):
@@ -55,19 +34,20 @@ export default defineConfig(() => {
 ```
 
 
-The `image` property accepts any valid container image reference: a Docker Hub short name (`httpd:latest`), a full registry URL (`123456789012.dkr.ecr.us-east-1.amazonaws.com/my-repo:v1.2.3`), or a GitHub Container Registry path (`ghcr.io/my-org/my-app:main`).
-
 ## Private registry images
 
-For ECS services that pull from a private registry outside ECR, store your credentials in AWS Secrets Manager and reference the secret ARN via `repositoryCredentialsSecretArn`. The secret must be a JSON object with `username` and `password` keys.
+Amazon ECR in your AWS account needs no extra config: AWS ECS authenticates automatically via the task execution role.
 
-Create the secret with [`stacktape secret set`](/cli/secret-set), passing the secret name and `--value` (or `--file`):
+For **non-ECR private registries on ECS**, store a JSON secret containing `username` and `password` in AWS Secrets Manager and pass its ARN in `repositoryCredentialsSecretArn`:
+
+1. **In the Console:** Open **Configuration -> Secrets**, click **New secret**, save `{"username":"my-user","password":"my-token"}` as JSON, then open the secret and copy its **ARN**.
+2. **Or via the CLI** with [`stacktape secret set`](/cli/secret-set):
 
 ```bash
 stacktape secret set my-registry-creds --region eu-west-1 --value '{"username":"my-user","password":"my-token"}'
 ```
 
-Use the ARN of the secret you created, including its region, account ID and suffix. Replace the sample ARN below with yours.
+Reference the secret's full ARN (including account ID, region, and suffix) in your config:
 
 
 Example (TypeScript):
@@ -94,17 +74,13 @@ export default defineConfig(() => {
 ```
 
 
-AWS ECS uses that secret's `username` and `password` when pulling the image.
-
-Amazon ECR does not need `repositoryCredentialsSecretArn`: AWS ECS authenticates to ECR in your account through the task execution role. Use `repositoryCredentialsSecretArn` only for non-ECR private registries.
-
 ## Overriding startup behavior
 
-You can override the image's default startup instructions without rebuilding it. The `command` and `entryPoint` properties map directly to Docker's `CMD` and `ENTRYPOINT` concepts.
+Container workloads (`PrebuiltImageCwPackagingProps`) support `command` (overrides Docker `CMD`) and `entryPoint` (overrides Docker `ENTRYPOINT`). [Batch jobs](/resources/compute/batch-job) (`PrebuiltImageBjPackagingProps`) support `image` and `command` only.
 
 ### Command override
 
-The `command` property overrides the image's `CMD` instruction. Use this to pass different arguments or run an alternative script:
+Pass exec-form arguments as a string array:
 
 
 Example (TypeScript):
@@ -130,11 +106,9 @@ export default defineConfig(() => {
 ```
 
 
-`command` takes a string array where each element is a separate argument, matching Docker's exec-form `CMD ["arg1", "arg2"]`.
-
 ### Entrypoint override
 
-The `entryPoint` property overrides the image's `ENTRYPOINT` instruction. This is useful when you need to wrap the default process with an init script or switch the executable entirely:
+When both `entryPoint` and `command` are set, `entryPoint` is the executable and `command` passes its arguments:
 
 
 Example (TypeScript):
@@ -161,13 +135,9 @@ export default defineConfig(() => {
 ```
 
 
-When both `entryPoint` and `command` are set, `entryPoint` is the executable and `command` passes its arguments, matching Docker's `ENTRYPOINT` and `CMD` model.
+## Multi-container workloads and batch jobs
 
-Container workloads (`PrebuiltImageCwPackagingProps`) support `image`, `command`, `entryPoint`, and `repositoryCredentialsSecretArn`. Batch jobs (`PrebuiltImageBjPackagingProps`) support `image` and `command` only.
-
-## Multi-container workloads
-
-When using prebuilt images in a [multi-container workload](/resources/compute/multi-container-workload), each container specifies its own packaging independently. This lets you combine prebuilt third-party images (like a sidecar proxy) with application containers built from source:
+In a [multi-container workload](/resources/compute/multi-container-workload), pair prebuilt sidecars (Envoy, Datadog agent, OpenTelemetry collector) with source-built application containers:
 
 
 Example (TypeScript):
@@ -209,47 +179,30 @@ export default defineConfig(() => {
 ```
 
 
-This pattern is common for adding observability sidecars (Datadog agent, OpenTelemetry collector), reverse proxies (Envoy, Nginx), or log forwarders alongside your application container.
-
-## Batch jobs
-
-[Batch jobs](/resources/compute/batch-job) support only `image` and `command` on `prebuilt-image`. Because `entryPoint` and `repositoryCredentialsSecretArn` are not supported on batch jobs, you cannot pull from non-ECR private registries that require username/password credentials.
-
-For a private batch-job image, push it to Amazon ECR in your account (the task execution role authenticates automatically) or use [`dockerfile`](/packaging/containers/dockerfile) packaging.
+For private [batch job](/resources/compute/batch-job) images (since `repositoryCredentialsSecretArn` is not supported on batch jobs), push the image to Amazon ECR in your account or use [`dockerfile`](/packaging/containers/dockerfile).
 
 ## Image tagging strategy
 
-In production, use an image digest or a tag your registry prevents anyone from overwriting. A version number or commit SHA in a tag makes changes easy to review, but the tag can still move unless you enforce [tag immutability](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html).
+In production, pin an image digest or enforce [tag immutability](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html) in your registry so a tag cannot silently move between builds:
 
 | Strategy | Example | Tradeoff |
-|----------|---------|----------|
-| Immutable tags | `my-app:v1.2.3` or `my-app:abc1234` | The registry rejects attempts to overwrite the tag. |
-| `latest` tag | `my-app:latest` | Convenient in dev, but mutable: the same tag can point to different builds over time. |
-| Branch-based tags | `my-app:main` | Useful for staging branches, still mutable. |
-
-For rollout behavior when the image tag changes, see the target resource page ([web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service)).
+|---|---|---|
+| Immutable tag or digest | `my-app:v1.2.3` or `my-app@sha256:...` | Reproducible rollouts; registry blocks overwrites when immutability is enabled. |
+| `latest` / branch tag | `my-app:latest`, `my-app:main` | Convenient in dev, but mutable; pushing to the same tag does not trigger a Stacktape update. |
 
 ## FAQ
 
-### When should I use prebuilt image vs letting Stacktape build the image?
-
-Use `prebuilt-image` when the image already exists in a registry (built by external CI, pulled from a public registry, or shared across services). Use [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), or [`dockerfile`](/packaging/containers/dockerfile) when you want Stacktape to build and push from source during deployment.
-
 ### How do I pull from a private registry?
 
-For an ECS service, store a JSON object with `username` and `password` keys in AWS Secrets Manager and pass its ARN in `repositoryCredentialsSecretArn`. Public images need no credentials, and ECS authenticates to Amazon ECR in your account through the task execution role. Batch jobs and AgentCore runtimes do not use `repositoryCredentialsSecretArn`. For private batch-job images, push to ECR or use [`dockerfile`](/packaging/containers/dockerfile).
+For Amazon ECR in your account, ECS authenticates automatically. For other private registries on ECS, save a JSON secret (`username`, `password`) in **Configuration -> Secrets** (or `stacktape secret set`) and pass its ARN in `repositoryCredentialsSecretArn`. Batch jobs and AgentCore do not support `repositoryCredentialsSecretArn`.
 
-### What's the difference between command and entryPoint?
+### What's the difference between `command` and `entryPoint`?
 
-`command` overrides the image's Docker `CMD` (typically the arguments passed to the main process). `entryPoint` overrides `ENTRYPOINT` (the executable itself). When both are set, `entryPoint` is the executable and `command` supplies its arguments.
+`entryPoint` overrides Docker's `ENTRYPOINT` (the executable), while `command` overrides `CMD` (the arguments passed to it). Batch jobs support `command` only.
 
 ### How do I debug startup failures with a prebuilt image?
 
-Run [`stacktape logs`](/cli/logs) with the resource name (plus `--container` for multi-container workloads). Common causes are a mismatched port, a typo in `command`, missing environment variables, or a process that exits immediately instead of staying alive (always-on services need a long-running foreground process).
-
-### Can I use the same prebuilt image across multiple Stacktape resources?
-
-Yes. Multiple resources can reference the same image tag and override `command` to run different roles (API server, worker, migration runner) from one build.
+Open the service's **Logs** tab in the Console (or run [`stacktape logs`](/cli/logs), adding `--container` for multi-container workloads). Most startup crashes come from a mismatched port, a typo in `command`, missing environment variables, or a process that exits instead of staying in the foreground.
 
 ## API reference
 

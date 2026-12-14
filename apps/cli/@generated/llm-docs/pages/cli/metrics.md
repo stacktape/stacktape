@@ -1,6 +1,8 @@
 # metrics
 
-Fetches CloudWatch metrics for a deployed resource and renders time-series data as a terminal chart. Without a local Stacktape config file, pass `--project` to identify the project.
+Fetches CloudWatch metrics for a deployed resource and renders time-series data as a terminal chart. Without a local config file, pass `--project` to identify the project.
+
+You can also inspect resource charts in the Console under **Observability → Metrics**.
 
 ## Usage
 
@@ -107,26 +109,14 @@ stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 
 ## FAQ
 
-### What resource types support metrics?
-
-The `stacktape metrics` command supports `function` (Lambda functions), [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), `multi-container-workload`, `relational-database`, and `http-api-gateway`. Web framework resources such as `nextjs-web` and `astro-web` show the metrics of their server function. If you pass a resource of another type, the command returns an error listing the supported type keys.
-
-### What is the default time range and aggregation period?
-
-By default, the command fetches the last 1 hour of data with a 300-second (5-minute) aggregation period. Use `--since` to look further back (e.g. `--since 1d` for 24 hours) and `--period` to change the granularity. Shorter periods give more data points but may return empty values for low-traffic resources.
-
 ### Which `--stat` should I use for a given metric?
 
-The default is `Average`, but that is wrong for counts: use `--stat Sum` for count-based metrics like `Invocations`, `Errors`, and `Throttles`, otherwise totals get averaged into misleading per-period values. Keep `Average` (or `Maximum`) for utilization metrics like `CPUUtilization` and `MemoryUtilization`, and use `p99` for latency tail analysis on `Duration` or `Latency`.
+Use `--stat Sum` for counts (`Invocations`, `Errors`, `Throttles`), because the default `Average` distorts totals. Use `Average` or `Maximum` for utilization (`CPUUtilization`, `MemoryUtilization`), and `p99` for tail latency (`Duration`, `Latency`).
 
 ### Can I fetch metrics for resources in a private VPC?
 
-Yes. `metrics` queries AWS CloudWatch directly without connecting to the resource itself, so no [bastion tunnel](/cli/bastion-tunnel) is needed.
+Yes. `metrics` queries AWS CloudWatch directly without connecting to the resource, so no [bastion tunnel](/cli/bastion-tunnel) is needed.
 
 ### How do I see all available metrics for my resource?
 
-For a supported resource type, passing an invalid metric name fails with `METRICS_METRIC_UNSUPPORTED` and lists the valid metrics (for example, `Available metrics: Invocations, Errors, Duration, Throttles, ConcurrentExecutions`). For an unsupported resource type, `METRICS_RESOURCE_TYPE_UNSUPPORTED` lists the supported resource types.
-
-### When should I use metrics vs logs?
-
-Use `stacktape metrics` for aggregate trends: invocation counts, error rates, CPU utilization, and latency percentiles. Use [`stacktape logs`](/cli/logs) for individual request details, stack traces, and application output.
+Passing an unknown metric for a supported resource fails with `METRICS_METRIC_UNSUPPORTED` and lists valid metric names. Passing an unsupported resource fails with `METRICS_RESOURCE_TYPE_UNSUPPORTED` and lists supported resource types.

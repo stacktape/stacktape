@@ -1,6 +1,6 @@
 # whoami
 
-Displays the signed-in Stacktape Console user, organization, connected AWS accounts, and accessible projects for your current CLI session or API key.
+Displays the signed-in user, active organization, connected AWS accounts, and accessible projects for your current CLI session or `STACKTAPE_API_KEY`.
 
 ## Usage
 
@@ -8,31 +8,23 @@ Displays the signed-in Stacktape Console user, organization, connected AWS accou
 stacktape whoami
 ```
 
-Requires a Stacktape Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
-
 The output includes:
 
 - **User:** your name, email, and user ID.
-- **Organization:** the active organization and your role (`Owner`, `Admin`, `Developer`, or `Viewer`).
-- **Connected AWS accounts:** each account's name, AWS account ID, and connection state.
-- **Accessible projects:** the projects you can access in the active organization.
+- **Organization:** active organization and your role (`Owner`, `Admin`, `Developer`, or `Viewer`).
+- **Connected AWS accounts:** account name, AWS account ID, and connection state.
+- **Accessible projects:** projects you can access in the active organization.
 - **Permissions:** project-scoped API key metadata (`isProjectScoped` and `permissions`) when present.
 
 ## Examples
 
-Verify your identity and check which organization you're operating in.
-
-```bash
-stacktape whoami
-```
-
-Get machine-readable JSON output (one JSON object per line) for scripting or CI pipelines.
+Get machine-readable JSONL output for scripts or CI:
 
 ```bash
 stacktape whoami --json
 ```
 
-Enable debug-level logging to troubleshoot API key issues.
+Enable debug logging to troubleshoot API key issues:
 
 ```bash
 stacktape whoami --debug

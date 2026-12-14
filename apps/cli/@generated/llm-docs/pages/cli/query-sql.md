@@ -169,34 +169,18 @@ With `--agent`, the JSON in the query's log message contains these fields.
 
 ## FAQ
 
-### What SQL statements does `query sql` accept?
-
-A single read-only statement starting with `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `DESC`, or `EXPLAIN`. The CLI also checks for writes such as `SELECT INTO` and row locks such as `FOR SHARE`. It allows metadata queries such as `SHOW CREATE TABLE`. Your database must support the statement. For PostgreSQL, query `information_schema` instead of using `psql` meta-commands like `\d`.
-
 ### What database types does it work with?
 
-Deployed Stacktape `relational-database` resources whose SSM connection string uses `postgresql://` or `mysql://`. The driver is selected automatically from the protocol.
-
-### Do I need to know the database password?
-
-No. Stacktape reads the connection string from the deployed stack's SSM parameters.
+Deployed Stacktape `relational-database` resources whose SSM connection string uses `postgresql://` or `mysql://`. The driver is picked automatically from the protocol.
 
 ### When should I use `query sql` vs `bastion tunnel`?
 
-Use `query sql` for quick, one-off read-only checks. Use [`bastion tunnel`](/cli/bastion-tunnel) for a persistent connection with a local client (`psql`, DataGrip, TablePlus), bulk exports, or write queries.
-
-### Can I query a database that is only reachable inside a VPC?
-
-Yes. If your machine can reach the database directly, no tunnel is needed. Otherwise, pass `--bastion-resource` to open a temporary SSM port-forwarding session through a [bastion host](/resources/security/bastion-host) in the stack.
+Use `query sql` for quick, one-off read-only checks. Use [`bastion tunnel`](/cli/bastion-tunnel) for persistent connections with a local client (`psql`, DataGrip, TablePlus), bulk exports, or write queries.
 
 ### What happens if my query returns too many rows?
 
-For a `SELECT` without a numeric `LIMIT`, the CLI requests one extra row to detect truncation. If that row exists, it returns only the first `--limit` rows (default `1000`) and marks the result as truncated. For bulk exports, use [`bastion tunnel`](/cli/bastion-tunnel) with a local client.
+For a `SELECT` without a numeric `LIMIT`, the CLI caps results at `--limit` (default `1000`) and marks the response as truncated when more rows exist. For bulk exports, use [`bastion tunnel`](/cli/bastion-tunnel).
 
 ### Does `query sql` use the reader or writer endpoint?
 
-The CLI uses `readerConnectionString` when available and `connectionString` otherwise. With a bastion, it looks for the corresponding reader or primary tunnel target. If there is no match, it uses the first available target.
-
-### How do I get machine-readable output for scripts or AI agents?
-
-Pass `--agent`. Parse stdout one JSON record per line, then parse the `message` of the `log` record containing the query results to read `rows`, `fields`, `rowCount`, and `truncated`.
+It uses `readerConnectionString` when available and `connectionString` otherwise. With `--bastion-resource`, it picks the matching reader or primary tunnel target (falling back to the first available target).

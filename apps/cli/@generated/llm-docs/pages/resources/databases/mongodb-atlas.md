@@ -1,30 +1,26 @@
 # MongoDB Atlas
 
-A `MongoDbAtlasCluster` provisions and manages a MongoDB Atlas document database as part of your Stacktape stack. Use it when your data has flexible or evolving schemas, such as content management, user profiles, or product catalogs. [Dedicated clusters](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/) start at about $60/month.
+A `MongoDbAtlasCluster` provisions and manages a MongoDB Atlas document database alongside your AWS resources. Use it for flexible or evolving schemas such as CMS content, user profiles, or product catalogs. [Dedicated clusters](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/) start at ~$60/month.
 
 ## When to use
 
-Use MongoDB Atlas when records have varying shapes, schemas change often, or deeply nested documents would require complex SQL joins:
+- **Content management:** articles and metadata whose fields vary by type.
+- **User profiles and product catalogs:** nested attributes that differ per user or category.
+- **Event logs and rapid prototyping:** varied payloads or fast-changing schemas without formal migrations.
 
-- **Content management:** pages, articles, and media metadata whose fields vary by content type.
-- **User profiles and preferences:** nested objects that differ per user or feature set.
-- **Product catalogs:** items with different attribute sets per category.
-- **Event logs and analytics:** append-heavy workloads with varied payloads.
-- **Prototyping:** iterating on an evolving data model without schema migrations.
-
-Choose a dedicated tier (`M10` or higher) for VPC peering, auto-scaling, configurable backups, or custom replication. Sharding requires `M30` or higher.
+Dedicated tiers (`M10+`) support VPC peering, auto-scaling, configurable backups, and custom replication; sharding requires `M30+`.
 
 ## When NOT to use
 
-Use a [relational database](/resources/databases/relational-database) when your data relies on joins, foreign keys, or SQL, or when financial/audit workloads benefit from a strict schema.
-
-Use [DynamoDB](/resources/databases/dynamodb) when you want key-value storage with on-demand billing for reads and writes.
-
-MongoDB Atlas also requires third-party API credentials, unlike AWS-native databases such as RDS or DynamoDB.
+| Need | Use instead |
+|---|---|
+| Joins, foreign keys, SQL, or strict schemas | [Relational database](/resources/databases/relational-database) |
+| Key-value lookups with pay-per-request billing | [DynamoDB](/resources/databases/dynamodb) |
+| Avoiding third-party API credentials | AWS-native RDS or DynamoDB |
 
 ## Basic example
 
-A minimal MongoDB Atlas cluster using a dedicated M10 tier:
+A minimal dedicated `M10` cluster (requires connecting MongoDB Atlas credentials first; see [Provider configuration](#provider-configuration)):
 
 
 Example (TypeScript):
@@ -44,23 +40,26 @@ export default defineConfig(() => {
 ```
 
 
-Choose a dedicated `clusterTier` from `M10` through `M700`. Stacktape defaults `version` to `7.0`. Check [Atlas version availability](https://www.mongodb.com/docs/atlas/atlas-versions/) before deploying an older version.
-
-
-> **Info:** This example omits `providerConfig.mongoDbAtlas` for brevity. See [Provider configuration](#provider-configuration) for where to supply credentials.
-
+Pick a dedicated `clusterTier` from `M10` through `M700`. `version` defaults to `7.0`; check [Atlas version availability](https://www.mongodb.com/docs/atlas/atlas-versions/) before choosing an older version.
 
 ## Provider configuration
 
-Set `publicKey`, `privateKey`, and `organizationId` under `providerConfig.mongoDbAtlas` at the top level of your config. If you omit `privateKey`, Stacktape looks for default Atlas credentials in AWS Systems Manager Parameter Store. Stacktape creates one Atlas project per stack. [Network access](#networking) applies to all clusters in that project.
+Connect MongoDB Atlas once per AWS account in the Console so every stack in that account can deploy clusters without credentials in config:
+
+1. Open **Third-party providers** (under **Configuration** in the Console sidebar) and pick your AWS account.
+2. Click **Connect** next to **MongoDB Atlas**.
+3. Enter your **Organization ID**, **Public key**, and **Private key** (from MongoDB Atlas under Organization Settings > API Keys) and click **Connect**.
+
+Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store (Owners and Admins can view, update, or disconnect them).
 
 
-> **Warning:** Store `privateKey` as a [secret](/configuration/secrets) and reference it with [`$Secret()`](/configuration/directives). Never commit Atlas API keys in plain text.
+To override credentials per config instead, set `publicKey`, `privateKey` (via [`$Secret()`](/configuration/secrets)), and `organizationId` under `providerConfig.mongoDbAtlas`. Never commit Atlas private keys in plain text.
 
+Stacktape creates one Atlas project per stack, and [network access](#networking) applies to every cluster in that project.
 
 ## Connecting to other resources
 
-Stacktape workloads connect to a MongoDB Atlas cluster through the [`connectTo`](/configuration/connecting-resources) mechanism. Adding the cluster's resource name to a workload's `connectTo` list injects the `STP_[RESOURCE_NAME]_CONNECTION_STRING` environment variable with the MongoDB connection URI.
+Add the cluster to a workload's [`connectTo`](/configuration/connecting-resources) list to create an Atlas database user for the workload's IAM role and inject `STP_[RESOURCE_NAME]_CONNECTION_STRING`.
 
 
 Example (TypeScript):
@@ -91,7 +90,7 @@ export default defineConfig(() => {
 ```
 
 
-In this example, the [Lambda function](/resources/compute/lambda-function) receives `STP_MAIN_DB_CONNECTION_STRING` as an environment variable. Configure your driver for [AWS IAM authentication](https://www.mongodb.com/docs/drivers/node/current/security/authentication/aws-iam/) with the workload’s role.
+Configure your driver for [AWS IAM authentication](https://www.mongodb.com/docs/drivers/node/current/security/authentication/aws-iam/):
 
 ```typescript
 import { MongoClient } from 'mongodb';
@@ -106,9 +105,9 @@ const users = db.collection('users');
 
 ### Admin credentials
 
-Set `adminUserCredentials` to create an admin database user (`atlasAdmin` and `readWriteAnyDatabase`) for direct access from your local machine or admin tools. Direct access also requires network reachability through your configured `accessibility` mode or a [bastion tunnel](/resources/security/bastion-host). `connectTo` creates an Atlas database user for the workload’s IAM role, so the workload does not need `adminUserCredentials`.
+Workloads using `connectTo` authenticate via IAM and do not need `adminUserCredentials`. Set `adminUserCredentials` only when you want an `atlasAdmin` / `readWriteAnyDatabase` user for local admin tools (also requires `accessibility` rules that allow your IP).
 
-Store the password as a [secret](/configuration/secrets):
+Create the password secret on the **Secrets** page in the Console (**New secret**) or with [`stacktape secret set`](/cli/secret-set), then reference it with `$Secret()`:
 
 
 Example (TypeScript):
@@ -131,11 +130,11 @@ export default defineConfig(() => {
 ```
 
 
-You can also tunnel to the cluster through a [bastion host](/resources/security/bastion-host) for secure local access. MongoDB Atlas clusters are supported as tunnel targets in [scripts with bastion tunneling](/configuration/hooks-and-scripts).
+MongoDB Atlas clusters also work as tunnel targets in [scripts with bastion tunneling](/configuration/hooks-and-scripts).
 
 ## Cluster tiers
 
-Atlas [retired the shared tiers](https://www.mongodb.com/docs/atlas/flex-migration/) and migrated existing `M2` and `M5` clusters to Flex. Stacktape still accepts the old tier names in config, but Atlas no longer creates those clusters. Stacktape has no Flex tier.
+Atlas [retired the `M2`/`M5` shared tiers](https://www.mongodb.com/docs/atlas/flex-migration/) and no longer creates them (Stacktape has no Flex tier). Use a dedicated tier (`M10+`) for new clusters; higher tiers (`M40+`) also offer Low-CPU (such as `'M40 Low-CPU (R40)'`) and NVMe variants.
 
 
 ## Feature Comparison
@@ -150,11 +149,9 @@ Atlas [retired the shared tiers](https://www.mongodb.com/docs/atlas/flex-migrati
 | Sharding | no | M30+ |
 
 
-**Dedicated tiers (`M10+`)** support VPC peering, auto-scaling, configurable backups, custom disk sizing, point-in-time recovery, custom replication, and BI Connector. Sharding starts at `M30`. Higher tiers (`M40+`) also offer Low-CPU (for example, `'M40 Low-CPU (R40)'`) and NVMe (for example, `'M40_NVME'`) variants. Start with `M10` for production and enable auto-scaling if load varies.
-
 ## Scaling
 
-On dedicated clusters, Atlas can change the compute tier as CPU and memory usage change. Disk scaling is enabled by default, even if you leave compute scaling off.
+On dedicated clusters, set `autoScaling.minClusterTier` and `maxClusterTier` to let Atlas resize compute within a cost ceiling (if you set one bound, the other defaults to `clusterTier`; `M400`/`M700` require a specific variant from the [API Reference](#api-reference)).
 
 
 Example (TypeScript):
@@ -177,20 +174,16 @@ export default defineConfig(() => {
 ```
 
 
-Set `minClusterTier` and `maxClusterTier` to enable compute auto-scaling and bound costs (if you set only one bound, the other defaults to `clusterTier`). The bounds accept `M300`, but for `M400` and `M700` you must choose one of the variants listed in the [API Reference](#api-reference).
-
-- **`disableDiskScaling`:** on dedicated tiers (`M10+`), disk storage expands automatically at 90% usage by default and never shrinks. Set `disableDiskScaling: true` to keep storage fixed.
-- **`disableScaleDown`:** allows scale-up only and prevents scaling back down to a smaller tier during quiet periods.
-
-Set `diskSizeGB` to choose the initial storage size on dedicated tiers (`M10+`).
+- **Disk scaling:** enabled by default on `M10+` (expands at 90% usage and never shrinks). Set `disableDiskScaling: true` to keep storage fixed, and `diskSizeGB` to set initial storage.
+- **`disableScaleDown: true`:** allows scale-up only without scaling back down during quiet periods.
 
 ## Replication
 
-Dedicated tiers (`M10+`) default to 3 electable nodes. Customize the replica set with `replication`:
+Dedicated clusters default to 3 electable nodes, which covers most production workloads. Customize with `replication`:
 
-- **Electable nodes (`numElectableNodes`):** nodes that can become primary (`3`, `5`, or `7`; default `3`).
-- **Read-only nodes (`numReadOnlyNodes`):** scale read throughput without voting in elections.
-- **Analytics nodes (`numAnalyticsNodes`):** isolate heavy reporting or aggregation queries from production traffic.
+- **`numElectableNodes`:** `3`, `5`, or `7` (default `3`).
+- **`numReadOnlyNodes`:** scales read throughput without voting in elections.
+- **`numAnalyticsNodes`:** isolates heavy reporting and aggregations from production traffic.
 
 
 Example (TypeScript):
@@ -214,13 +207,9 @@ export default defineConfig(() => {
 ```
 
 
-For most production workloads, the default 3 electable nodes provide sufficient redundancy. Add read-only nodes when read throughput, not write throughput, is the bottleneck and you're seeing latency on the primary. Add analytics nodes when you run reports or aggregation pipelines that would otherwise slow down production queries.
-
 ## Backups
 
-Set `enableBackups: true` to enable Atlas backups on a dedicated cluster. Check the snapshot schedule and retention in Atlas.
-
-For point-in-time recovery, set `enablePointInTimeRecovery: true` as well. Stacktape rejects this setting unless `enableBackups` is also true.
+Set `enableBackups: true` for Atlas snapshots on dedicated clusters, and add `enablePointInTimeRecovery: true` for continuous second-level recovery (Stacktape rejects PITR unless `enableBackups` is also `true`).
 
 
 Example (TypeScript):
@@ -241,26 +230,23 @@ export default defineConfig(() => {
 ```
 
 
-Enable both `enableBackups` and `enablePointInTimeRecovery` for any production cluster where data loss is unacceptable. The daily snapshot alone gives you coarse recovery points (once per day); PITR fills the gaps with continuous, second-level granularity.
-
 ## Networking
 
-Network access is configured at the stack's Atlas project level under `providerConfig.mongoDbAtlas.accessibility` (not on individual clusters), so all MongoDB Atlas clusters in the stack share the same access mode:
+Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas clusters in the stack share this mode.
+
 
 | Mode | Who can connect | Use case |
-|------|----------------|----------|
-| `internet` (default) | Anyone with credentials (`0.0.0.0/0`) | Development when clients have no fixed IP |
-| `vpc` | Resources in your stack's VPC + `whitelistedIps` | Production dedicated clusters (`M10+`) needing VPC isolation |
-| `scoping-workloads-in-vpc` | Security groups of VPC workloads connected to any cluster in this project via `connectTo` + `whitelistedIps` | Strictest isolation for dedicated clusters (`M10+`) |
-| `whitelisted-ips-only` | Only listed IP addresses/CIDRs | Admin-only access from known IPs |
+|---|---|---|
+| `internet` (default) | Anyone with credentials (`0.0.0.0/0`) | Dev without fixed IPs |
+| `vpc` | Stack VPC resources + `whitelistedIps` | Production dedicated clusters (`M10+`) |
+| `scoping-workloads-in-vpc` | Only VPC workloads connected via `connectTo` + `whitelistedIps` | Strictest isolation (`M10+`) |
+| `whitelisted-ips-only` | Only listed IPs/CIDRs | Known IP allowlist |
 
-`whitelistedIps` adds extra IP addresses or CIDR ranges (for example, your office IP). It has no effect in `internet` mode, adds access outside the VPC in `vpc` and `scoping-workloads-in-vpc` modes, and is the sole allowlist in `whitelisted-ips-only` mode.
-
-For a Lambda function to use the VPC connection, set `joinDefaultVpc: true`.
+`whitelistedIps` adds extra IPs/CIDRs in VPC modes and is ignored in `internet` mode. Lambda functions reaching a VPC-peered cluster must set `joinDefaultVpc: true`.
 
 ## Sharding
 
-Set `numShards` greater than `1` (default `1`) to enable sharded mode for horizontal write scaling. Sharding requires `M30` or higher. On `M10` and `M20`, omit `numShards` entirely. Stacktape rejects even `numShards: 1` on these tiers.
+Set `numShards` above `1` (requires `M30+`) only when a single replica set cannot keep up with writes or storage. Omit `numShards` completely on `M10` and `M20` (Stacktape rejects even `numShards: 1` on those tiers).
 
 
 Example (TypeScript):
@@ -280,13 +266,9 @@ export default defineConfig(() => {
 ```
 
 
-The `numShards` property defaults to 1 (no sharding). In this example, the cluster distributes data across 3 shards.
-
-Most applications do not need sharding. Consider it only when one replica set cannot keep up with write throughput or storage limits, because sharding requires choosing a shard key and can cause scatter-gather queries.
-
 ## BI Connector
 
-Set `biConnector.enabled: true` on a dedicated tier (`M10+`) when BI or reporting tools need SQL access to MongoDB data. `readPreference` chooses which nodes serve BI queries (`'primary'`, `'secondary'`, or `'analytics'`). Setting `readPreference: 'analytics'` requires `replication.numAnalyticsNodes >= 1` or validation fails.
+Set `biConnector.enabled: true` (`M10+`) only when BI tools need SQL access to MongoDB. `readPreference` selects `'primary'`, `'secondary'`, or `'analytics'` (`'analytics'` requires `replication.numAnalyticsNodes >= 1`). BI Connector is CPU-intensive and can degrade performance on `M10`/`M20` clusters unless offloaded to analytics nodes.
 
 
 Example (TypeScript):
@@ -312,14 +294,9 @@ export default defineConfig(() => {
 ```
 
 
-> **Warning:** The BI Connector is CPU-intensive and may degrade performance on M10 and M20 clusters. Consider a higher tier or configure analytics nodes via `replication.numAnalyticsNodes` and set `readPreference: 'analytics'` to offload BI queries.
-
-
-Most teams skip this feature unless they have BI tooling that requires SQL access. If your analytics needs are served by MongoDB's aggregation framework or by exporting data to a data warehouse, you don't need the BI Connector.
-
 ## Referenceable parameters
 
-Use [`$ResourceParam()`](/configuration/referenceable-parameters) to reference MongoDB Atlas cluster parameters in your configuration. For example, `$ResourceParam('mainDb', 'connectionString')` resolves to the cluster's connection URI at deploy time.
+Reference outputs with [`$ResourceParam()`](/configuration/referenceable-parameters), such as `$ResourceParam('mainDb', 'connectionString')`.
 
 
 ## Referenceable Parameters: `mongo-db-atlas-cluster`
@@ -355,28 +332,16 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### What MongoDB versions does Stacktape support?
 
-Stacktape accepts `5.0`, `6.0`, and `7.0` and defaults to `7.0`. Atlas determines which versions you can deploy.
+Stacktape accepts `5.0`, `6.0`, and `7.0` (default `7.0`). Atlas controls which versions are available for new clusters.
 
 ### What's the difference between shared and dedicated MongoDB Atlas tiers?
 
-Atlas no longer creates `M2` or `M5` shared clusters. Use a dedicated tier starting at `M10` for a new Stacktape deployment. Dedicated tiers support auto-scaling, custom disk sizing, and configurable backups. Sharding starts at `M30`.
-
-### When should I use MongoDB Atlas vs a relational database?
-
-Use MongoDB Atlas when your data has variable schemas, deeply nested structures, or when your model evolves frequently without formal migrations. Use a [relational database](/resources/databases/relational-database) when your data has strong relationships relying on joins and foreign keys, you need multi-table ACID transactions, or when SQL is a requirement. For most CRUD APIs with a stable schema, a relational database is simpler to reason about and has lower setup overhead.
-
-### How does my application connect to the MongoDB Atlas cluster?
-
-Add the cluster's resource name to your workload's [`connectTo`](/configuration/connecting-resources) list. Stacktape injects the `STP_[RESOURCE_NAME]_CONNECTION_STRING` environment variable with the MongoDB connection URI. Use a driver that supports `MONGODB-AWS` and enable it as shown in [Connecting to other resources](#connecting-to-other-resources).
-
-### How do I back up my MongoDB Atlas cluster?
-
-Set `enableBackups: true` for snapshots. To restore to a specific time within your Atlas recovery window, also set `enablePointInTimeRecovery: true`.
+Atlas retired `M2`/`M5` shared tiers and no longer creates them. Use a dedicated tier (`M10+`) for new clusters; dedicated tiers include VPC peering, auto-scaling, and configurable backups, with sharding starting at `M30`.
 
 ### Can I connect to my cluster from my local machine?
 
-Set `adminUserCredentials` with a username and password to create an admin user for direct access. Local access also depends on `providerConfig.mongoDbAtlas.accessibility`: in `vpc` or `scoping-workloads-in-vpc` mode, tunnel through a [bastion host](/resources/security/bastion-host) (supported in [scripts with bastion tunneling](/configuration/hooks-and-scripts)). Workloads using `connectTo` do not need admin credentials.
+Yes. Configure `adminUserCredentials` for a username/password login, then allow your IP (in `vpc` or `scoping-workloads-in-vpc` mode, add it to `whitelistedIps`).
 
 ### Why does my MongoDB Atlas cluster fail to deploy without provider configuration?
 
-Stacktape needs Atlas API credentials and an organization ID. If you haven’t stored default credentials in Parameter Store, set `publicKey`, `privateKey`, and `organizationId` under `providerConfig.mongoDbAtlas`. Reference the private key with [`$Secret()`](/configuration/secrets).
+Stacktape needs your Atlas Organization ID and API keys. Connect MongoDB Atlas under **Third-party providers** in the Console (or set `providerConfig.mongoDbAtlas` in your config with `$Secret()`).

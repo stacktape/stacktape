@@ -1,6 +1,8 @@
 # domain add
 
-Adds an already-registered domain to your AWS account so Stacktape can manage Route 53 DNS and AWS ACM TLS certificates for it. Once ready, you can attach names covered by the certificate to [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), [HTTP API Gateways](/resources/networking/http-api-gateway), and [WebSocket API Gateways](/resources/networking/websocket-api-gateway). The command requires `--region` and prints `Domain ready to use in <region>.` when setup is complete.
+Adds an already-registered domain to your AWS account so Stacktape can manage Route 53 DNS and AWS ACM TLS certificates for it. Once ready, you can attach covered names to [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), [HTTP API Gateways](/resources/networking/http-api-gateway), and [WebSocket API Gateways](/resources/networking/websocket-api-gateway).
+
+You can also add domains in the Console under **Configuration → Domains** (**Add domain**), where you can either move DNS to Route 53 or keep DNS at your current provider.
 
 ## Usage
 
@@ -8,7 +10,7 @@ Adds an already-registered domain to your AWS account so Stacktape can manage Ro
 stacktape domain add --region eu-west-1
 ```
 
-This is an interactive wizard. Pass `--region`, then enter the domain name when prompted.
+Interactive wizard. Pass `--region` and enter the domain name when prompted; it prints `Domain ready to use in <region>.` once setup finishes.
 
 ## What it does
 
@@ -61,19 +63,13 @@ If you select `us-east-1`, one certificate serves both regional resources and Cl
 
 ## Examples
 
-Add a domain in the eu-west-1 region:
+Add a domain in `eu-west-1`:
 
 ```bash
 stacktape domain add --region eu-west-1
 ```
 
-Add a domain using a specific AWS profile:
-
-```bash
-stacktape domain add --region us-east-1 --profile production
-```
-
-Add a domain using a named AWS account connected in the Stacktape Console:
+Add a domain in a specific connected AWS account:
 
 ```bash
 stacktape domain add --region eu-west-1 --aws-account my-prod-account
@@ -88,20 +84,12 @@ stacktape domain add --region eu-west-1 --aws-account my-prod-account
 
 ### Can I add a subdomain instead of a root domain?
 
-Yes. Enter the subdomain without a protocol. For example, `api.mydomain.com` is covered by `*.mydomain.com`, but `api.internal.mydomain.com` needs its own certificate. Stacktape checks DNS ownership on `mydomain.com` in both cases. See [custom domains](/resources/networking/custom-domains) for resource-level configuration.
-
-### What happens if my domain is not yet registered?
-
-The command prints a [Route 53](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/domain-register.html) registration link and exits. You can also use another registrar. Registration prices vary by top-level domain; see [Route 53 domain pricing](https://aws.amazon.com/route53/pricing/#Domain_Names). Re-run `domain add` after registering.
+Yes. Enter the bare subdomain without a protocol. `api.mydomain.com` is covered by `*.mydomain.com`, while deeper names like `api.internal.mydomain.com` get their own certificate; Stacktape checks DNS ownership on `mydomain.com` either way.
 
 ### Do I need to run this command in every region?
 
-Run `domain add` in each AWS region where you deploy regional resources (such as load balancers or API Gateways) that use the domain. Stacktape also checks for the `us-east-1` certificate needed for CloudFront.
+Run `domain add` in each AWS region where regional resources (such as load balancers or API Gateways) use the domain. Stacktape also checks and provisions the `us-east-1` certificate required by CloudFront.
 
 ### Is there a cost for adding a domain?
 
-The [ACM certificates](https://aws.amazon.com/certificate-manager/pricing/) requested by `domain add` are free. You pay your registrar for the domain and AWS for the Route 53 hosted zone. [Route 53 query charges](https://aws.amazon.com/route53/pricing/) depend on the record. For example, A and AAAA alias queries to CloudFront distributions and Elastic Load Balancers are free.
-
-### Can I use a domain registered outside AWS?
-
-Yes. If DNS ownership isn't already verified, the command asks whether to move DNS management to Route 53, creates a hosted zone if needed, and prints the name servers to set at your registrar (GoDaddy, Namecheap, Hostinger, and others). Copy existing DNS records into the hosted zone before switching name servers if the domain is already in use, then re-run `domain add` after propagation to provision certificates.
+ACM certificates are free. You pay your registrar for the domain and AWS for the Route 53 hosted zone; [Route 53 query charges](https://aws.amazon.com/route53/pricing/) depend on the record (alias queries to CloudFront and Elastic Load Balancers are free).

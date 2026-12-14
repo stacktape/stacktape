@@ -1,20 +1,16 @@
 # AgentCore Browser
 
-AgentCore Browser provisions a managed, sandboxed browser (`AWS::BedrockAgentCore::BrowserCustom`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useBrowser`; Stacktape injects `STP_AGENTCORE_BROWSER_ID` into the runtime container automatically. An optional `recording` object saves browser sessions to an S3 bucket.
+AgentCore Browser provisions a managed, sandboxed browser (`AWS::BedrockAgentCore::BrowserCustom`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useBrowser`; Stacktape injects `STP_AGENTCORE_BROWSER_ID` automatically. Optional S3 session recording saves browser sessions to a bucket.
+
 
 ## When to use
 
-Use AgentCore Browser when an [AgentCore Runtime](/resources/ai/agentcore-runtime) needs to interact with rendered web pages (JavaScript-heavy sites, forms, screenshots, web research) rather than calling structured APIs.
-
-## When NOT to use
-
-- **Structured API calls:** if the agent only fetches JSON from REST or GraphQL endpoints, call them directly over HTTP or expose them through an [AgentCore Gateway](/resources/ai/agentcore-gateway). A browser adds unnecessary latency and cost.
-- **Server-side rendering for your own app:** use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), or another frontend resource.
-- **CI browser tests:** use Playwright or Cypress in your test suite instead.
+- **Use AgentCore Browser** when an [AgentCore Runtime](/resources/ai/agentcore-runtime) must load rendered web pages (JavaScript-heavy sites, forms, DOM interaction, screenshots).
+- **Skip it** for REST/GraphQL APIs (use direct HTTP or [AgentCore Gateway](/resources/ai/agentcore-gateway)), SSR apps (use [Next.js](/resources/frontend/nextjs) or [Astro](/resources/frontend/astro)), or CI browser tests (use Playwright/Cypress).
 
 ## Basic example
 
-All properties on `AgentCoreBrowser` are optional. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) by setting `useBrowser` to the browser's resource name:
+All `AgentCoreBrowser` properties are optional. Attach it by setting `useBrowser` to the browser's key in `resources`:
 
 
 Example (TypeScript):
@@ -47,15 +43,13 @@ export default defineConfig(() => {
 ```
 
 
-Setting `useBrowser: 'browser'` matches the `browser` key returned in `resources` and automatically injects `STP_AGENTCORE_BROWSER_ID` into the runtime container. The runtime's execution role already includes `bedrock-agentcore:*` permissions.
-
-AgentCore Runtime supports all four [container packaging](/packaging/overview) types (`js-bundle`, `buildpack`, `dockerfile`, and `prebuilt-image`). The examples here use `DockerfilePackaging`, which is common when agent containers need custom system dependencies.
+`useBrowser: 'browser'` injects `STP_AGENTCORE_BROWSER_ID` into the runtime container; its execution role already includes `bedrock-agentcore:*`. AgentCore Runtime accepts all four [container packaging](/packaging/overview) types (`js-bundle`, `buildpack`, `dockerfile`, `prebuilt-image`).
 
 ## Examples
 
 ### Session recording
 
-Set `recording.enabled: true` and supply `recording.bucketName` and an optional `prefix` to save browser sessions to S3. When `recording.bucketName` is set, Stacktape automatically grants the browser's execution role S3 read/write/multipart permissions on that bucket and prefix. You still manage retention rules on the bucket itself, and recordings incur standard S3 storage charges.
+Set `recording.enabled: true` with `bucketName` and an optional `prefix` to save sessions to S3. Stacktape grants the browser role S3 read/write/multipart permissions on that bucket and prefix automatically (you still configure retention policies and pay standard S3 storage rates):
 
 
 Example (TypeScript):
@@ -81,11 +75,11 @@ export default defineConfig(() => {
 ```
 
 
-`recording.bucketName` accepts either a `$ResourceParam()` reference to a Stacktape [Bucket](/resources/storage/s3-bucket) or a literal bucket name. If the target bucket lives in a different AWS account, its bucket policy must also allow access from this stack's browser execution role. See [directives](/configuration/directives) for `$ResourceParam()` syntax.
+`recording.bucketName` takes a [`$ResourceParam()`](/configuration/directives) reference or a literal bucket name. Cross-account buckets must also allow the browser execution role in their bucket policy.
 
 ### Full agent with memory and browser
 
-A research agent combining [AgentCore Memory](/resources/ai/agentcore-memory) for cross-session context with AgentCore Browser for web research:
+Combining [AgentCore Memory](/resources/ai/agentcore-memory) and AgentCore Browser on one runtime:
 
 
 Example (TypeScript):
@@ -134,24 +128,21 @@ export default defineConfig(() => {
 ```
 
 
-Setting `useMemory: 'researchMemory'` and `useBrowser: 'researchBrowser'` injects `STP_AGENTCORE_MEMORY_ID` and `STP_AGENTCORE_BROWSER_ID` into `researchAgent`. `eventRetentionDays` sets how long raw memory events are kept (7–365 days, default 30). In this example, AgentCore keeps events for 45 days. Sessions end after one hour of inactivity or eight hours in total.
+`useMemory` and `useBrowser` inject `STP_AGENTCORE_MEMORY_ID` and `STP_AGENTCORE_BROWSER_ID`. `eventRetentionDays` defaults to 30 (7–365 days), and `lifecycle` ends sessions after 1 hour idle or 8 hours total.
 
-## Overrides
+## Overrides and tags
 
-Use [overrides](/configuration/overrides-and-escape-hatches) to modify properties on the generated `AWS::BedrockAgentCore::BrowserCustom` resource or its IAM execution role. Inspect generated logical IDs with [`stacktape synth`](/cli/synth).
-
-## Tags
-
-Pass `tags` (`{ name, value }[]`) to attach AWS tags alongside Stacktape's default stack tags and any `stackConfig.tags`.
+- **Overrides:** modify the generated `AWS::BedrockAgentCore::BrowserCustom` resource or its IAM role via [overrides](/configuration/overrides-and-escape-hatches). Inspect logical IDs with [`stacktape synth`](/cli/synth).
+- **Tags:** pass `tags` (`{ name, value }[]`) to attach AWS tags alongside `stackConfig.tags` and Stacktape's default stack tags.
 
 ## Referenceable parameters
 
-Use [`$ResourceParam()`](/configuration/directives) to reference browser values elsewhere in your config:
+Available via [`$ResourceParam()`](/configuration/directives):
 
 | Parameter | Description |
 |---|---|
-| `id` | The AWS Bedrock AgentCore browser ID |
-| `arn` | The AWS Bedrock AgentCore browser ARN |
+| `id` | AWS Bedrock AgentCore browser ID |
+| `arn` | AWS Bedrock AgentCore browser ARN |
 
 ## API Reference
 
@@ -171,20 +162,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How do I connect the browser to my agent runtime?
 
-Set `useBrowser` on your [AgentCore Runtime](/resources/ai/agentcore-runtime) to the browser's resource key (for example `useBrowser: 'researchBrowser'`). Stacktape automatically injects `STP_AGENTCORE_BROWSER_ID` into the runtime container.
-
-### Where are session recordings stored?
-
-In the S3 bucket and optional `prefix` configured under `recording`. Stacktape grants the browser's execution role S3 permissions for that bucket and prefix automatically; manage bucket lifecycle and retention policies on the [Bucket](/resources/storage/s3-bucket) resource itself.
+Set `useBrowser` on your [AgentCore Runtime](/resources/ai/agentcore-runtime) to the browser's resource key. Stacktape injects `STP_AGENTCORE_BROWSER_ID` into the runtime container automatically.
 
 ### AgentCore Browser vs AgentCore Code Interpreter — which do I need?
 
-Use AgentCore Browser when the agent needs to load and interact with rendered web pages. Use [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter) when the agent needs to run scripts, compute, or transform files. A single runtime can attach both at the same time via `useBrowser` and `useCodeInterpreter`.
+Use AgentCore Browser for rendered web pages and screenshots; use [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter) to run scripts and compute. One runtime can attach both at the same time via `useBrowser` and `useCodeInterpreter`.
 
 ### How much does AgentCore Browser cost?
 
-Check [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for browser rates in your region. If you enable `recording`, include S3 storage costs.
-
-### When should I use a browser instead of HTTP calls in my agent?
-
-Use a browser only when the target requires a rendered page (JavaScript execution, login flows, DOM interaction, screenshots). For REST or GraphQL APIs, direct HTTP calls or an [AgentCore Gateway](/resources/ai/agentcore-gateway) avoid starting a browser session.
+See [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for browser rates in your region, plus standard S3 storage costs if `recording` is enabled.

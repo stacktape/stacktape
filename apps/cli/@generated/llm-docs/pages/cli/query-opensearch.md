@@ -103,47 +103,9 @@ stacktape query opensearch mySearch --agent --stage prod --region eu-west-1 --op
 
 ## Examples
 
-### Check what indices exist
-
-Start here when exploring an unfamiliar OpenSearch domain. The `indices` operation is the default, so `--operation` can be omitted.
-
-```bash
-stacktape query opensearch mySearch --stage prod --region eu-west-1
-```
-
-### Inspect field mappings for an index
-
-Useful for understanding the schema before writing search queries.
-
-```bash
-stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation mapping --index products
-```
-
-### Count all documents in the domain
-
-Omit `--index` to get a total count across every index.
-
-```bash
-stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation count
-```
-
-### Count documents in a specific index
-
-Pass `--index` to scope the count.
-
-```bash
-stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation count --index orders
-```
-
-### Retrieve a specific document by ID
-
-```bash
-stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation get --index users --id user-42
-```
-
 ### Run a full-text search
 
-The `--query` flag takes OpenSearch Query DSL as a JSON string. This example searches for error-level log entries across the `logs` index.
+Search for error-level entries across the `logs` index:
 
 ```bash
 stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation search --index logs --query "{\"match\": {\"level\": \"error\"}}" --limit 20
@@ -156,8 +118,6 @@ stacktape query opensearch mySearch --stage prod --region eu-west-1 --operation 
 ```
 
 ### Use agent mode for automation
-
-Parse the JSON result programmatically in a CI pipeline or AI coding assistant.
 
 ```bash
 stacktape query opensearch mySearch --agent --stage prod --region eu-west-1 --operation count --index users
@@ -173,22 +133,14 @@ stacktape query opensearch mySearch --agent --stage prod --region eu-west-1 --op
 
 ## FAQ
 
-### Which flags does each operation require?
-
-`mapping` requires `--index`, `get` requires `--index` and `--id`, and `search` requires `--query`. `indices` needs no extra flags, and `count` accepts an optional `--index` (omit it to count across all indices).
-
 ### Do I need a bastion host to query OpenSearch?
 
-No. The command reads the deployed domain endpoint from the stack, connects over HTTPS, and authenticates with the stack's read-only debug role. The role can send only GET and HEAD requests to the stack's own domains, so the command sends searches as GET with the query in the request body. OpenSearch refuses the role any other request, such as indexing, updating or deleting documents. The command also refuses an `--index` that contains `/` or starts with `_`, since that would reach another endpoint rather than an index. When the stack has no such role or it cannot be assumed, the command fails instead of using your configured AWS credentials. Unlike [`query sql`](/cli/query-sql) or [`query redis`](/cli/query-redis), `query opensearch` does not accept a `--bastion-resource` flag.
+No. `query opensearch` connects over HTTPS with the stack's read-only debug role (GET/HEAD only, rejecting `--index` values containing `/` or starting with `_`, and failing rather than falling back to your credentials if the role cannot be assumed). Unlike [`query sql`](/cli/query-sql) and [`query redis`](/cli/query-redis), it has no `--bastion-resource` flag.
 
 ### What format does the --query flag expect?
 
-`--query` expects a JSON object such as `{"match_all": {}}`. Omit the outer `query` field. Invalid JSON or non-object values fail with `CLI_OPENSEARCH_QUERY_INVALID` (`Flag --query must contain valid JSON.` or `Flag --query must contain a JSON object.`). In Bash you can wrap the JSON in single quotes or escape its double quotes as in the examples.
-
-### How is query opensearch different from OpenSearch Dashboards?
-
-`query opensearch` is for quick terminal lookups: checking whether an index exists, counting documents, or running a one-off search. OpenSearch Dashboards provides a web UI with visualizations and saved queries.
+A JSON object containing the Query DSL clause without the outer `query` wrapper, such as `{"match_all": {}}`. Invalid JSON or non-object values fail with `CLI_OPENSEARCH_QUERY_INVALID`.
 
 ### What happens if the OpenSearch domain is not deployed?
 
-If the resource does not exist in the stack, the command fails with `CLI_OPENSEARCH_RESOURCE_NOT_FOUND`. If the resource exists but its endpoint is missing, it fails with `CLI_OPENSEARCH_ENDPOINT_UNAVAILABLE`. Check that the stack is deployed and the resource name matches your config.
+Missing resources fail with `CLI_OPENSEARCH_RESOURCE_NOT_FOUND`, and a resource without an endpoint fails with `CLI_OPENSEARCH_ENDPOINT_UNAVAILABLE`. Check that the stack is deployed and the resource name matches your config.

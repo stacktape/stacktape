@@ -1,10 +1,8 @@
 # S3 Bucket
 
-A Stacktape `Bucket` creates an Amazon S3 bucket for storing files, images, backups, and other unstructured data. S3 provides 99.999999999% (eleven nines) durability and bills per GB stored, per request, and for data transfer out, with no minimum commitment.
+A Stacktape `Bucket` creates an Amazon S3 bucket for files, images, backups, and pipeline data. S3 provides 99.999999999% (eleven nines) durability and bills per GB stored, per request, and for data transfer out, with no minimum commitment.
 
 ## When to use
-
-Use a `Bucket` for arbitrary files that do not need database queries:
 
 - **User uploads:** profile images, documents, and videos.
 - **Application assets:** exports, generated reports, and processed files.
@@ -16,14 +14,14 @@ Use a `Bucket` for arbitrary files that do not need database queries:
 
 | Use case | Better option |
 |---|---|
-| Hosting a static website or SPA | [HostingBucket](/resources/frontend/static-hosting) (bundles CDN, SPA routing, and index handling) |
+| Static website or SPA | [HostingBucket](/resources/frontend/static-hosting) (bundles CDN, SPA routing, and index handling) |
 | Next.js, Astro, Nuxt, or other SSR apps | [NextjsWeb](/resources/frontend/nextjs), [AstroWeb](/resources/frontend/astro), etc. |
 | Structured or queryable data | [RelationalDatabase](/resources/databases/relational-database) or [DynamoDbTable](/resources/databases/dynamodb) |
-| Shared POSIX filesystem mounted by containers or Lambda | [EfsFilesystem](/resources/storage/efs-filesystem) |
+| Shared POSIX filesystem | [EfsFilesystem](/resources/storage/efs-filesystem) |
 
 ## Basic example
 
-All properties in `BucketProps` are optional. An empty config creates a private S3 bucket:
+All `BucketProps` are optional. An empty config creates a private S3 bucket accessible only via IAM permissions (grant compute access with [`connectTo`](/configuration/connecting-resources)):
 
 
 Example (TypeScript):
@@ -40,14 +38,21 @@ export default defineConfig(() => {
 ```
 
 
-This creates a private bucket. Only compute resources and entities with sufficient IAM permissions can access it. Use [`connectTo`](/configuration/connecting-resources) to grant your compute resources access.
+## Browsing and managing files in the Console
+
+Open any bucket in your stage and switch to the **Objects** tab to manage files directly in the Stacktape Console:
+
+- Browse folders, search file names, and preview images, PDFs, or text files (up to 1 MiB).
+- **Download** objects or **Copy 15-minute link** (a temporary signed S3 URL).
+- Click **New folder**, **Upload** (or drag and drop), or **Delete** selected files and folders. Browser uploads and inline text edits talk straight to S3 and require a [CORS](#cors) rule allowing the Console origin.
+
 
 ## Uploading files on deploy
 
-`directoryUpload` mirrors a local directory into the bucket on every deploy, deleting remote files that no longer exist locally. Stacktape also turns on S3 versioning for `directoryUpload` buckets so synced assets can roll back, and adds a 30-day `non-current-version-expiration` lifecycle rule unless you already set `versioning: true` or a `non-current-version-expiration` rule.
+`directoryUpload` mirrors a local directory into the bucket on every deploy, deleting remote files that no longer exist locally. Stacktape automatically enables S3 versioning on `directoryUpload` buckets so synced assets can roll back, and adds a 30-day `non-current-version-expiration` lifecycle rule unless you already configured `versioning: true` or your own `non-current-version-expiration` rule.
 
 
-> **Warning:** `directoryUpload` replaces the bucket's contents on every deploy. Do not use it on buckets that store user uploads or application-generated files.
+> **Warning:** `directoryUpload` replaces the bucket's contents on every deploy. Never enable it on buckets that hold user uploads or application-generated files.
 
 
 Example (TypeScript):
@@ -69,32 +74,29 @@ export default defineConfig(() => {
 ```
 
 
-`headersPreset` sets `Cache-Control` headers during upload. Files marked for CDN caching use `public, max-age=0, s-maxage=31536000, must-revalidate`. Browsers must revalidate them, while shared caches can keep them fresh for a year.
+`headersPreset` sets `Cache-Control` headers during upload. CDN-cached files use `public, max-age=0, s-maxage=31536000, must-revalidate` (revalidated by browsers, cached for 1 year at the CDN):
 
 | Preset | Caching behavior | Best for |
 |---|---|---|
-| `single-page-app` | `**/*.html` cached at CDN (`s-maxage=31536000`) and revalidated in browser (`max-age=0`); `static/**/*` cached immutably for 1 year | React, Vue, Angular SPAs |
-| `static-website` | All files (`**/*`) cached at CDN (`s-maxage=31536000`) and revalidated in browser (`max-age=0`) | Generic static sites |
+| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` immutable for 1 year | React, Vue, Angular SPAs |
+| `static-website` | All files (`**/*`) CDN-cached / browser-revalidated | Generic static sites |
 | `astro-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_astro/**/*` immutable for 1 year | Astro static builds |
 | `sveltekit-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_app/**/*` immutable for 1 year | SvelteKit static builds |
 | `nuxt-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_nuxt/**/*` immutable for 1 year | Nuxt static builds |
-| `gatsby-static-website` | `**/*.html`, `page-data/**/*`, `app-data.json`, and `sw.js` CDN-cached / browser-revalidated; `static/**/*`, `**/*.js` (except `sw.js`), and `**/*.css` immutable for 1 year | Gatsby builds |
+| `gatsby-static-website` | `**/*.html`, `page-data/**/*`, `app-data.json`, `sw.js` CDN-cached / browser-revalidated; `static/**/*`, `**/*.js` (except `sw.js`), `**/*.css` immutable for 1 year | Gatsby builds |
 
-Use `fileOptions` to add custom HTTP headers or tags per glob pattern, and `excludeFilesPatterns` to skip files during sync.
-
-When your deployment region supports S3 Transfer Acceleration, Stacktape enables it on the bucket and uses it for `directoryUpload`. Set `directoryUpload.disableS3TransferAcceleration: true` to upload without Transfer Acceleration and avoid its per-GB surcharge.
+- Use `fileOptions` for custom headers or tags per glob, and `excludeFilesPatterns` to skip files.
+- Stacktape enables S3 Transfer Acceleration for `directoryUpload` in supported regions. Set `directoryUpload.disableS3TransferAcceleration: true` to avoid its per-GB surcharge.
 
 ## Access control
 
-`accessibility.accessibilityMode` controls public access:
-
-| Mode | Who can read | Who can write | Default |
+| `accessibility.accessibilityMode` | Who can read | Who can write | Default |
 |---|---|---|---|
-| `private` | Only resources with IAM permissions | Only resources with IAM permissions | Yes |
-| `public-read` | Anyone on the internet | Only resources with IAM permissions | No |
-| `public-read-write` | Anyone on the internet | Anyone on the internet | No |
+| `private` | IAM-permitted resources only | IAM-permitted resources only | Yes |
+| `public-read` | Anyone (also allows listing objects) | IAM-permitted resources only | No |
+| `public-read-write` | Anyone | Anyone (also allows anonymous deletes) | No |
 
-Keep buckets `private` by default and use [`connectTo`](/configuration/connecting-resources) to grant compute resources read, write, and delete permissions. `public-read` also lets anyone list objects. `public-read-write` allows anonymous deletes as well as uploads. For user uploads, issue presigned URLs from your backend.
+Keep buckets `private` and issue presigned URLs from your backend for user uploads. Add custom bucket policy statements with `accessibility.accessPolicyStatements`.
 
 
 Example (TypeScript):
@@ -115,13 +117,11 @@ export default defineConfig(() => {
 ```
 
 
-For custom bucket policy statements, use `accessibility.accessPolicyStatements`.
-
 ## CORS
 
-Configure CORS when browsers talk directly to the bucket (for example, uploading through presigned URLs). Server-side code in Lambda functions or containers does not need CORS.
+Configure `cors` only when browsers talk directly to S3 (such as presigned uploads or uploading from the Stacktape Console). Server-side code in Lambda or containers does not need CORS.
 
-Setting `cors.enabled: true` without `corsRules` applies a default rule allowing `*` origins, `GET`/`PUT`/`HEAD`/`POST`/`DELETE` methods, and standard S3 headers (`Authorization`, `Content-Length`, `Content-Type`, `Content-MD5`, `Date`, `Expect`, `Host`, `x-amz-content-sha256`, `x-amz-date`, `x-amz-security-token`). For production, add `corsRules` to restrict origins and methods explicitly.
+Setting `cors.enabled: true` without `corsRules` allows `*` origins, `GET`/`PUT`/`HEAD`/`POST`/`DELETE` methods, and standard S3 headers (`Authorization`, `Content-Length`, `Content-Type`, `Content-MD5`, `Date`, `Expect`, `Host`, `x-amz-content-sha256`, `x-amz-date`, `x-amz-security-token`). Restrict origins and methods explicitly in production (rules evaluate in order; first match wins):
 
 
 Example (TypeScript):
@@ -150,11 +150,9 @@ export default defineConfig(() => {
 ```
 
 
-Each rule in `corsRules` can set `allowedOrigins`, `allowedMethods` (`GET`, `POST`, `PUT`, `DELETE`, or `HEAD`), `allowedHeaders`, `exposedResponseHeaders`, and `maxAge` (preflight cache duration in seconds). Rules are evaluated in order and the first match wins.
-
 ## CDN
 
-Adding Amazon CloudFront via `cdn` can lower download latency by caching popular files at the edge. Compare CloudFront request and transfer fees with direct S3 downloads for your traffic.
+Enable `cdn` to put Amazon CloudFront in front of browser-facing files for lower latency (skip it for backend-only buckets). For static sites or SPAs, [HostingBucket](/resources/frontend/static-hosting) wraps a bucket, CDN, SPA routing, and custom domains in one resource.
 
 
 Example (TypeScript):
@@ -180,23 +178,21 @@ export default defineConfig(() => {
 ```
 
 
-`rewriteRoutesForSinglePageApp` serves `index.html` for extensionless paths (such as `/about` or `/dashboard`) while serving files with extensions (`.js`, `.css`, `.png`) normally. Leave it disabled for ordinary file buckets where extensionless keys should resolve to stored objects.
-
-URL normalization is enabled on bucket CDNs by default for clean HTML paths. Set `disableUrlNormalization: true` only when object keys rely on exact raw URL paths.
-
-Enable a CDN when browsers fetch files directly from the bucket; skip it for backend-only buckets read by Lambda or containers. See the [CDN resource page](/resources/networking/cdn) for shared CDN options (`customDomains`, caching, forwarding, and `useFirewall`). If you are deploying a static site or SPA, [HostingBucket](/resources/frontend/static-hosting) wraps a bucket, CDN, SPA routing, and custom domains in one resource.
+- `rewriteRoutesForSinglePageApp` serves `index.html` for extensionless paths (`/about`, `/dashboard`) while serving files with extensions normally. Leave it off for ordinary file buckets.
+- URL normalization is on by default for clean HTML paths; set `disableUrlNormalization: true` only if object keys require exact raw URL paths.
+- See [CDN](/resources/networking/cdn) for `customDomains`, caching, forwarding, and `useFirewall`.
 
 ## Lifecycle rules
 
-`lifecycleRules` automate expiring objects, moving older files to cheaper storage classes, and cleaning up failed multipart uploads:
+`lifecycleRules` expire objects, transition older files to cheaper storage classes, and clean up failed multipart uploads (each rule accepts optional `prefix` and `tags` filters):
 
-| Rule type | What it does |
+| Rule type | Effect |
 |---|---|
-| `expiration` | Delete objects after a set number of days since upload |
-| `non-current-version-expiration` | Delete old object versions after a set number of days (requires versioning) |
-| `class-transition` | Move objects to a cheaper storage class after a set number of days |
-| `non-current-version-class-transition` | Move old versions to a cheaper storage class after they become non-current; requires versioning |
-| `abort-incomplete-multipart-upload` | Clean up incomplete multipart uploads after a set number of days |
+| `expiration` | Delete objects after `daysAfterUpload` |
+| `non-current-version-expiration` | Delete old versions after `daysAfterVersioned` (requires versioning) |
+| `class-transition` | Move objects to a cheaper `storageClass` after `daysAfterUpload` |
+| `non-current-version-class-transition` | Move old versions to a cheaper `storageClass` (requires versioning) |
+| `abort-incomplete-multipart-upload` | Clean up failed multipart uploads after `daysAfterInitiation` |
 
 
 Example (TypeScript):
@@ -237,28 +233,22 @@ export default defineConfig(() => {
 ```
 
 
-This example moves log files to cheaper storage after 30 days, deletes them after a year, and cleans up failed multipart uploads after 7 days. Each rule supports optional `prefix` and `tags` filters to target specific objects.
+Add an `abort-incomplete-multipart-upload` rule (for example, 7 days) to buckets that accept large uploads. Failed multipart uploads leave hidden partial objects that still incur storage charges.
 
 ### Storage classes
 
-The `storageClass` property in transition rules determines where objects move. Cheaper classes have higher retrieval costs or latency:
-
 | Storage class | Access pattern | Retrieval speed | Best for |
 |---|---|---|---|
-| `STANDARD_IA` | Infrequent access | Instant | Backups, older data you still query occasionally |
-| `ONEZONE_IA` | Infrequent, single AZ | Instant (less durable than multi-AZ) | Reproducible data like thumbnails or transcoded media |
-| `INTELLIGENT_TIERING` | Unknown or changing | Instant (auto-tiered by AWS) | Data with unpredictable access patterns |
+| `STANDARD_IA` | Infrequent access | Instant | Backups and older data queried occasionally |
+| `ONEZONE_IA` | Infrequent, single AZ | Instant (lower durability) | Reproducible thumbnails or transcoded media |
+| `INTELLIGENT_TIERING` | Unpredictable | Instant (auto-tiered) | Data with changing access patterns |
 | `GLACIER` | Archive | Minutes to hours | Compliance archives, old logs |
-| `DEEP_ARCHIVE` | Long-term archive | 12+ hours | Data you rarely need but must retain for years |
-
-
-> **Tip:** Add an `abort-incomplete-multipart-upload` rule to every bucket. Large file uploads that fail midway leave invisible partial objects that accumulate storage charges. A 7-day cleanup rule prevents this waste.
-
+| `DEEP_ARCHIVE` | Long-term archive | 12+ hours | Multi-year retention rarely restored |
 
 ## Versioning and encryption
 
-- **Versioning (`versioning: true`):** keeps previous versions of overwritten or deleted objects. Both non-current version rules require versioning. Every retained version adds to storage costs. For `directoryUpload` buckets, see [Uploading files on deploy](#uploading-files-on-deploy) for the automatic expiration rule and its exceptions.
-- **Encryption (`encryption: true`):** explicitly sets AES-256 (`SSE-S3`), which [S3 already uses by default](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingServerSideEncryption.html) for new objects. If you need AWS KMS customer-managed keys, apply [overrides](/configuration/overrides-and-escape-hatches) to the underlying `AWS::S3::Bucket` resource.
+- **Versioning (`versioning: true`):** keeps overwritten and deleted versions (every retained version adds storage cost). Pair it with `non-current-version-expiration` to cap growth.
+- **Encryption (`encryption: true`):** explicitly configures AES-256 (`SSE-S3`), which [S3 already applies by default](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingServerSideEncryption.html). For AWS KMS customer-managed keys, use [overrides](/configuration/overrides-and-escape-hatches) on `AWS::S3::Bucket`.
 
 
 Example (TypeScript):
@@ -286,14 +276,10 @@ export default defineConfig(() => {
 ```
 
 
-When versioning is enabled, pair it with a `non-current-version-expiration` rule to automatically clean up old versions and avoid unbounded storage growth. In this example, old versions are deleted 30 days after they become non-current (i.e., after a newer version replaces them).
-
 ## Event-driven workflows
 
-Two ways to react to object changes:
-
-- **[S3 event triggers](/resources/triggers/s3-events):** invoke a [Lambda function](/resources/compute/lambda-function) directly on object-created, object-removed, object-restore, replication, or reduced-redundancy lost-object events. Configured on the Lambda function side, and simplest for single-consumer tasks like resizing uploads or parsing CSVs.
-- **EventBridge notifications (`enableEventBusNotifications: true`, defaults to `false`):** send bucket events to [EventBridge](/resources/messaging/event-bus) when multiple consumers or content-based routing rules need the same event.
+- **[S3 event triggers](/resources/triggers/s3-events):** invoke a [Lambda function](/resources/compute/lambda-function) directly on object-created, object-removed, object-restore, replication, or reduced-redundancy lost-object events (configured on the Lambda function). Simplest for single-consumer tasks like image resizing.
+- **EventBridge (`enableEventBusNotifications: true`, default `false`):** send bucket events to [EventBridge](/resources/messaging/event-bus) when multiple consumers or content-based rules need the same event.
 
 
 Example (TypeScript):
@@ -314,7 +300,7 @@ export default defineConfig(() => {
 
 ## Connecting to a bucket
 
-Use [`connectTo`](/configuration/connecting-resources) to grant a compute resource ([Lambda function](/resources/compute/lambda-function), container workload, batch job) access to a bucket. `connectTo` grants bucket read, write, and delete object permissions, and injects environment variables with the bucket's name and ARN.
+Add the bucket to a workload's [`connectTo`](/configuration/connecting-resources) list to grant read, write, and delete permissions and inject `STP_<NAME>_NAME` and `STP_<NAME>_ARN`:
 
 
 Example (TypeScript):
@@ -338,14 +324,7 @@ export default defineConfig(() => {
 ```
 
 
-The `processor` function receives these environment variables at runtime:
-
-| Variable | Description |
-|---|---|
-| `STP_UPLOADS_NAME` | The S3 bucket name |
-| `STP_UPLOADS_ARN` | The S3 bucket ARN |
-
-Use the bucket name with any AWS S3 SDK to read and write objects:
+For a bucket named `uploads`, read `STP_UPLOADS_NAME` with the AWS SDK:
 
 ```typescript
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -364,8 +343,6 @@ export default async () => {
 ```
 
 ## Referenceable parameters
-
-Use [`$ResourceParam`](/configuration/referenceable-parameters) to reference bucket properties (such as `name`, `arn`, or CDN URLs when `cdn` is enabled) elsewhere in your config.
 
 
 ## Referenceable Parameters: `bucket`
@@ -402,30 +379,18 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## FAQ
 
-### How do I upload files to an S3 bucket from my application code?
-
-Use the AWS S3 SDK with the `STP_<RESOURCE_NAME>_NAME` environment variable injected by [`connectTo`](/configuration/connecting-resources) (for example, `STP_UPLOADS_NAME` for a bucket named `uploads`). For browser uploads, generate a presigned URL on your server so the client uploads straight to S3, and enable [CORS](#cors) on the bucket.
-
 ### How much does S3 storage cost, and how do I keep it down?
 
-S3 bills for storage, requests, and data transfer out. Use [lifecycle rules](#lifecycle-rules) to move cold data to `STANDARD_IA` after at least 30 days or archive it in `GLACIER` or `DEEP_ARCHIVE`. Expire old logs and abort incomplete multipart uploads. For unpredictable access patterns, consider `INTELLIGENT_TIERING`. See [Managing Costs](/managing-costs/overview) for spend monitoring.
+S3 bills for storage, requests, and outbound transfer. Use [lifecycle rules](#lifecycle-rules) to move cold files to `STANDARD_IA` or `GLACIER`, expire old logs, and abort incomplete multipart uploads. Track bucket size on the resource's **Metrics** tab and spend under **Costs** → **AWS spend** in the Console.
 
 ### When should I use a Bucket vs a HostingBucket?
 
-Use [HostingBucket](/resources/frontend/static-hosting) for static sites and SPAs: it bundles a CDN, SPA routing, and framework caching headers in one resource. Use `Bucket` for backend storage (uploads, backups, data pipelines) or when you want direct control over bucket and CDN settings.
+Use [HostingBucket](/resources/frontend/static-hosting) for static sites and SPAs. It bundles a CDN, SPA routing, and framework caching headers in one resource. Use `Bucket` for backend storage (uploads, backups, pipelines) or direct control over bucket settings.
 
 ### Can I attach a custom domain to a bucket?
 
-Not directly on `BucketProps`. Enable `cdn` and configure `cdn.customDomains` (see [CDN](/resources/networking/cdn) and [custom domains](/resources/networking/custom-domains)). For static sites with a custom domain, [HostingBucket](/resources/frontend/static-hosting) is simpler.
-
-### How do I trigger a Lambda function when a file is uploaded?
-
-Add an [S3 event trigger](/resources/triggers/s3-events) to your [Lambda function](/resources/compute/lambda-function), optionally filtered by key prefix and suffix. If multiple consumers need the same upload event, set `enableEventBusNotifications: true` and subscribe through [EventBridge](/resources/messaging/event-bus).
+Not directly on `BucketProps`. Add your domain under **Configuration** → **Domains** in the Stacktape Console, then enable `cdn` and configure `cdn.customDomains` (see [CDN](/resources/networking/cdn)).
 
 ### S3 vs EFS — when should I use each?
 
-Use S3 for object storage accessed through the AWS SDK. Use [EFS](/resources/storage/efs-filesystem) when containers or Lambda functions need a mounted POSIX directory (`fs.readFile`, `open()`). S3 is cheaper per GB (~$0.023 vs ~$0.30/GB/month) and needs no VPC mount targets.
-
-### Is data in S3 encrypted?
-
-Use HTTPS for data in transit. S3 encrypts new objects at rest by default. Setting `encryption: true` explicitly configures SSE-S3. If you need AWS KMS customer-managed keys, apply [overrides](/configuration/overrides-and-escape-hatches) to the generated `AWS::S3::Bucket` resource.
+Use S3 for object storage accessed via the AWS SDK or presigned URLs. Use [EFS](/resources/storage/efs-filesystem) when containers or Lambda functions require a mounted POSIX directory (`fs.readFile`, `open()`).

@@ -1,6 +1,8 @@
 # aws-profile create
 
-`stacktape aws-profile create` adds an AWS profile to `~/.aws/credentials` on your local machine. Profiles created here work with Stacktape, the AWS CLI, and AWS SDKs.
+`stacktape aws-profile create` adds an IAM access-key profile to `~/.aws/credentials` on your machine. Profiles saved here work with Stacktape, the AWS CLI, and AWS SDKs.
+
+With a Stacktape account, you normally connect AWS accounts in **Configuration → AWS accounts** instead of managing local IAM keys (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Use local profiles when running commands that require local AWS credentials (such as [`stacktape cost`](/cli/cost)) or when using [Stacktape without an account](/without-an-account/overview).
 
 ## Usage
 
@@ -8,13 +10,13 @@
 stacktape aws-profile create
 ```
 
-The command is interactive and takes no required flags. It prompts for:
+The command runs interactively and prompts for:
 
-1. **Profile name:** leave blank for `default` (the fallback when you haven't selected another profile with `--profile`, `AWS_PROFILE` or [`defaults set`](/cli/defaults-configure)).
-2. **AWS_ACCESS_KEY_ID:** the access key ID from your IAM user's security credentials.
-3. **AWS_SECRET_ACCESS_KEY:** the secret access key (input is masked).
+1. **Profile name:** leave blank for `default` (used when `--profile`, `AWS_PROFILE`, and [`defaults set`](/cli/defaults-configure) aren't set).
+2. **AWS_ACCESS_KEY_ID:** your IAM user's access key ID.
+3. **AWS_SECRET_ACCESS_KEY:** your IAM user's secret access key (masked).
 
-Stacktape rejects a name that already has a section like `[staging]` in `~/.aws/credentials` or `~/.aws/config`. A `[profile staging]` section in `~/.aws/config` alone doesn't block creation. To replace existing keys, use [`aws-profile update`](/cli/aws-profile-update).
+Stacktape rejects a name that already has a `[<name>]` section in `~/.aws/credentials` or `~/.aws/config` (a `[profile <name>]` section in `~/.aws/config` alone does not block creation). To replace keys for an existing profile, run [`aws-profile update`](/cli/aws-profile-update).
 
 ## Flags
 
@@ -30,31 +32,21 @@ Stacktape rejects a name that already has a section like `[staging]` in `~/.aws/
 
 ## Examples
 
-Create the `default` profile (press Enter at the profile name prompt):
+Create a profile interactively:
 
 ```bash
 stacktape aws-profile create
 ```
 
-Create a named profile (such as `staging` or `production`) to pass with `--profile staging` on commands like [`deploy`](/cli/deploy):
-
-```bash
-stacktape aws-profile create
-```
-
-Reduce log output to errors only:
+Create a profile with errors-only logging:
 
 ```bash
 stacktape aws-profile create --log-level error
 ```
-
-## Where credentials are stored
-
-Keys are written to `~/.aws/credentials` (the standard AWS shared credentials file). For Console-managed AWS access instead of local IAM keys, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
 ## Related commands
 
 - [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
 - [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.
 - [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.
-- [`login`](/cli/login): sign in to Stacktape Console (separate from AWS credentials).
+- [`login`](/cli/login): sign in to Stacktape Console.

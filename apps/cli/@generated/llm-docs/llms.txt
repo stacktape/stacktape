@@ -6,7 +6,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 
 ## Start Here
 - [Quickstart](/getting-started/quickstart): Review the proposed AWS setup, deploy a test stage and delete it.
-- [AWS credentials](/getting-started/aws-credentials): Choose the AWS profile and verify the target account.
+- [AWS credentials](/without-an-account/aws-credentials): Choose the AWS profile and verify the target account when deploying without a Stacktape account.
 - [Configure your stack](/getting-started/configure-your-stack): Define your first Stacktape project and resources.
 - [Resources](/configuration/resources): Understand resource syntax and the available resource catalog.
 - [Connecting Resources](/configuration/connecting-resources): Wire resources together with IAM permissions and environment variables.
@@ -74,7 +74,6 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [mcp remove](/cli/mcp-remove) - source: apps/docs/content/cli/mcp-remove.mdx
 - [mcp](/cli/mcp) - source: apps/docs/content/cli/mcp.mdx
 - [metrics](/cli/metrics) - source: apps/docs/content/cli/metrics.mdx
-- [Use the CLI Without an Account](/cli/open-source-cli) - source: apps/docs/content/cli/open-source-cli.mdx
 - [org create](/cli/org-create) - source: apps/docs/content/cli/org-create.mdx
 - [org delete](/cli/org-delete) - source: apps/docs/content/cli/org-delete.mdx
 - [org list](/cli/org-list) - source: apps/docs/content/cli/org-list.mdx
@@ -129,7 +128,6 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Release commands](/deployment-and-lifecycle/release-commands) - source: apps/docs/content/deployment-and-lifecycle/release-commands.mdx
 - [Rollbacks](/deployment-and-lifecycle/rollbacks) - source: apps/docs/content/deployment-and-lifecycle/rollbacks.mdx
 - [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3) - source: apps/docs/content/deployment-and-lifecycle/upgrading-from-v3.mdx
-- [AWS credentials](/getting-started/aws-credentials) - source: apps/docs/content/getting-started/aws-credentials.mdx
 - [Deploy from Git and CI](/getting-started/ci-cd) - source: apps/docs/content/getting-started/ci-cd.mdx
 - [Configure your stack](/getting-started/configure-your-stack) - source: apps/docs/content/getting-started/configure-your-stack.mdx
 - [Develop and redeploy](/getting-started/develop-and-redeploy) - source: apps/docs/content/getting-started/develop-and-redeploy.mdx
@@ -257,6 +255,8 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Agent Mode in Dev](/using-with-ai/agent-mode-in-dev) - source: apps/docs/content/using-with-ai/agent-mode-in-dev.mdx
 - [MCP Server Setup](/using-with-ai/mcp-server-setup) - source: apps/docs/content/using-with-ai/mcp-server-setup.mdx
 - [Using Stacktape with AI](/using-with-ai/overview) - source: apps/docs/content/using-with-ai/overview.mdx
+- [AWS credentials](/without-an-account/aws-credentials) - source: apps/docs/content/without-an-account/aws-credentials.mdx
+- [Overview](/without-an-account/overview) - source: apps/docs/content/without-an-account/overview.mdx
 
 ## Machine-Readable Reference
 - [Full documentation and generated configuration reference](/llms-full.txt): all guide content plus the property-level API reference in one file.

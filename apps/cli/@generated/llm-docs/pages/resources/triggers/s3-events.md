@@ -1,22 +1,23 @@
 # S3 Events
 
-An S3 event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when objects are created, deleted, or restored in an [S3 bucket](/resources/storage/s3-bucket). Add an `S3Integration` to the resource's `events` array to react to file changes without polling the bucket.
+An S3 event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when objects are created, deleted, or restored in an [S3 bucket](/resources/storage/s3-bucket). Add `S3Integration` to `events` to react to file changes without polling.
+
 
 ## When to use
 
-- **Image processing**: resize, crop, or convert images on upload.
+- **Image and media processing**: resize, crop, or transcode uploads.
 - **Data ingestion**: parse CSV, JSON, or Parquet files into a database.
 - **File validation**: scan uploads for malware or check formats.
 - **Notifications**: send an alert or webhook when a report finishes writing.
 
-## When not to use
+**When not to use:**
 
-- **Batched processing or rate-limited consumers.** S3 triggers fire per object event and have no batching controls. Put an [SQS queue](/resources/messaging/sqs-queue) between S3 and your consumer when you need batching or a buffer against upload bursts.
-- **Multiple consumers on the same bucket.** S3 rejects overlapping bucket notification rules on the same event type and prefix/suffix. Fan out through [SNS](/resources/messaging/sns-topic) or [EventBridge](/resources/messaging/event-bus) when several independent services need the same uploads.
+- **Batching or rate limits**: S3 triggers fire per object with no batching. Put an [SQS queue](/resources/messaging/sqs-queue) in front of your consumer to batch or buffer spikes.
+- **Multiple consumers on the same bucket**: S3 rejects overlapping notification rules on the same event type and prefix/suffix. Fan out through [SNS](/resources/messaging/sns-topic) or [EventBridge](/resources/messaging/event-bus) instead.
 
 ## Basic example
 
-This example creates a bucket and a Lambda function that runs whenever a new object is uploaded under `uploads/`.
+Run a Lambda function whenever an object is uploaded under `uploads/`:
 
 
 Example (TypeScript):
@@ -58,13 +59,11 @@ export default defineConfig(() => {
 ```
 
 
-`bucketArn` is the ARN of the bucket to watch. For a bucket in the same stack, pass `$ResourceParam('imagesBucket', 'arn')` (see [Directives](/configuration/directives)). For a bucket managed outside the stack, pass its ARN string directly.
-
-`connectTo: [imagesBucket]` grants the function IAM access to read and write the bucket and injects its name as an environment variable. See [Connecting resources](/configuration/connecting-resources).
+Pass `$ResourceParam('imagesBucket', 'arn')` for a bucket in the same stack (see [Directives](/configuration/directives)), or a bucket ARN string for an external bucket. `connectTo: [imagesBucket]` grants read/write IAM access and injects the bucket name as an environment variable (see [Connecting resources](/configuration/connecting-resources)).
 
 ## Event types
 
-`s3EventType` sets which S3 operation fires the trigger:
+`s3EventType` picks which S3 operation fires the trigger. Use `s3:ObjectCreated:*` unless you need to distinguish upload methods.
 
 | Event type | Fires when |
 |---|---|
@@ -86,11 +85,9 @@ export default defineConfig(() => {
 | `s3:Replication:OperationReplicatedAfterThreshold` | Object replicated after time threshold |
 | `s3:ReducedRedundancyLostObject` | Object in Reduced Redundancy storage lost |
 
-Use `s3:ObjectCreated:*` unless you need to distinguish between upload methods (for example, `Put` vs multipart upload).
-
 ## Filtering events
 
-`filterRule` narrows which objects fire the trigger by key `prefix`, `suffix`, or both. When both are set, an object must match both.
+`filterRule` filters on object key `prefix`, `suffix`, or both (when both are set, an object must match both):
 
 
 Example (TypeScript):
@@ -133,14 +130,12 @@ export default defineConfig(() => {
 ```
 
 
-Here only keys that start with `imports/` and end with `.csv` trigger `csvProcessor`.
-
 ## Event payload
 
-The function receives the standard AWS S3 notification payload with a `Records` array. For uploads, each record includes the bucket name, object key, event name, and object size.
+The handler receives AWS's S3 notification payload with a `Records` array.
 
 
-> **Warning:** Object keys in S3 event payloads are URL-encoded: spaces arrive as `+` and special characters are percent-encoded. Decode `record.s3.object.key` before fetching the object from S3.
+> **Warning:** Object keys in S3 event payloads are URL-encoded: spaces arrive as `+` and special characters are percent-encoded. Decode `record.s3.object.key` before fetching the object.
 
 
 ```typescript
@@ -165,49 +160,37 @@ export default handler;
 
 ## Delivery and retries
 
-S3 delivers notifications asynchronously. `S3Integration` has three properties (`bucketArn`, `s3EventType`, and `filterRule`) and does not expose batching, retry, or dead-letter settings.
-
-Under AWS Lambda's default asynchronous invocation behavior, an unhandled error is retried twice (three attempts total). S3 notifications also provide at-least-once delivery, so the same event can occasionally arrive more than once. Write handlers to be idempotent.
+S3 notifications are asynchronous and at-least-once, so duplicate deliveries happen occasionally—make handlers idempotent. `S3Integration` exposes only `bucketArn`, `s3EventType`, and `filterRule`; AWS Lambda's default asynchronous retry policy applies (two retries after an unhandled error, three attempts total).
 
 ## Avoiding infinite loops
 
-If your function writes to the same bucket and the new object matches the trigger's event type and filters, the write triggers the function again. That loop can generate thousands of invocations per second and a large AWS bill.
+Writing back to the same bucket under a key that matches the trigger's event type and filter re-triggers your function in a loop and can run up a large AWS bill fast. Prevent it with one of:
 
-Prevent it in one of three ways:
-
-- **Write to a separate bucket.** Safest option because writes can never re-trigger the input bucket.
-- **Separate prefixes.** Read from `uploads/` and write to `processed/`, with `filterRule: { prefix: 'uploads/' }`.
-- **Filter by suffix.** If input files are `.jpg` and outputs are `.webp`, set `filterRule: { suffix: '.jpg' }`.
+- **Separate output bucket** (safest—writes can never trigger the input bucket).
+- **Separate prefixes**: read from `uploads/` and write to `processed/`, with `filterRule: { prefix: 'uploads/' }`.
+- **Separate suffixes**: filter on `.jpg` and write `.webp`.
 
 
-> **Error:** If you hit a recursive loop, remove the bucket notification or the trigger immediately to stop new invocations.
+> **Error:** If you hit a recursive loop, remove the bucket notification or trigger immediately to stop new invocations.
 
 
 ## FAQ
 
 ### Can I trigger multiple Lambda functions from the same bucket?
 
-S3 rejects overlapping notification rules on the same bucket when event types and prefix/suffix filters intersect. If multiple consumers need the same uploads, route notifications through [SNS](/resources/messaging/sns-topic) or [EventBridge](/resources/messaging/event-bus) instead.
+Not with overlapping rules—S3 rejects overlapping notification rules on the same event type and prefix/suffix. Fan out through [SNS](/resources/messaging/sns-topic) or [EventBridge](/resources/messaging/event-bus) when several consumers need the same uploads.
 
 ### Is S3 event delivery guaranteed exactly once?
 
-No. S3 notifications are at-least-once, so rare duplicates happen. Make your handler idempotent, for example by checking if the output already exists or recording processed keys in a database.
-
-### What happens if my Lambda function fails processing an S3 event?
-
-`S3Integration` does not configure retries or a dead-letter destination. AWS Lambda's default asynchronous retry policy applies: two retries after the initial failure (three attempts total).
+No. Delivery is at-least-once, so check whether output already exists or track processed keys in a database to keep handlers idempotent.
 
 ### Can I filter S3 events by object size or content type?
 
-No. `filterRule` only matches key `prefix` and `suffix`. Check `record.s3.object.size` or object metadata inside your handler and return early when an object doesn't match.
+No. `filterRule` only matches key `prefix` and `suffix`. Check `record.s3.object.size` or object metadata inside your handler and return early.
 
 ### When should I use S3 events vs polling with SQS?
 
-Use S3 triggers directly when you want each file processed within seconds with no extra queue. Put [SQS](/resources/messaging/sqs-queue) in front of your consumer when you want batching, a concurrency cap, or a buffer between upload spikes and a slower downstream service.
-
-### How much does S3 event-driven processing cost?
-
-You pay for the Lambda invocations and duration plus the S3 API requests your handler makes (`GetObject`, `PutObject`). S3 bucket notifications have no separate charge. If you enable `provisionedConcurrency`, you also pay for warm Lambda instances between invocations.
+Use S3 triggers directly to process each file within seconds with no extra queue. Put [SQS](/resources/messaging/sqs-queue) in front when you need batching, a concurrency cap, or a buffer for upload spikes.
 
 ## API reference
 

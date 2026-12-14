@@ -1,6 +1,8 @@
 # project create
 
-Creates a new project in the active Stacktape Console organization and prints its project name and ID. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Creates a new project in your active organization and prints its project name and ID.
+
+You can also create a project in the Console with **New project**.
 
 ## Usage
 
@@ -8,13 +10,11 @@ Creates a new project in the active Stacktape Console organization and prints it
 stacktape project create
 ```
 
-In interactive mode, you are prompted for the project name. Project names must use lowercase letters, numbers, and dashes only. To skip the prompt, pass the name directly.
+In a terminal, you are prompted for the project name (lowercase letters, numbers, and dashes only). Pass the name directly to skip the prompt (required with `--agent`):
 
 ```bash
 stacktape project create my-api
 ```
-
-In agent mode (`--agent`), you must provide the project name as an argument (`project create <project>`). You can also pass an optional `--region` when creating the project.
 
 ## CLI reference
 
@@ -31,18 +31,6 @@ In agent mode (`--agent`), you must provide the project name as an argument (`pr
 
 
 ## Examples
-
-Create a project interactively (you will be prompted for the name):
-
-```bash
-stacktape project create
-```
-
-Create a project non-interactively:
-
-```bash
-stacktape project create payments-service
-```
 
 Create a project with a region and machine-readable output:
 

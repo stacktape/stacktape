@@ -1,16 +1,16 @@
 # help
 
-Displays help for Stacktape CLI commands, command groups, and options. Run `stacktape help deploy` for usage and flags or `stacktape help incident` to list the commands in that group. Requires no API key or AWS credentials.
+Displays help for Stacktape CLI commands, command groups, and options. Run `stacktape help deploy` for usage and flags, or `stacktape help incident` to list commands in that group.
 
 ## Usage
 
-List all available commands with their descriptions:
+List all commands with descriptions:
 
 ```bash
 stacktape help
 ```
 
-Show detailed options for a specific command:
+Show options for a specific command:
 
 ```bash
 stacktape help deploy
@@ -24,13 +24,13 @@ stp help dev
 
 ## Help for one command
 
-Passing a command name prints its usage, positional arguments, options (including required flags, short forms, and descriptions), and global options. Passing a command group (such as `query` or `incident`) lists the commands in that group. `stacktape <command> --help` prints the same output.
+Passing a command name prints its usage, positional arguments, flags (required flags, short forms, and descriptions), and global options. Passing a command group (such as `query` or `incident`) lists the commands in that group. `stacktape <command> --help` prints the same output.
 
 ```bash
 stacktape help delete
 ```
 
-Without arguments, `stacktape help` lists commands by category (Daily, Debug, Data, Costs, Secrets, Account, Coding agents) along with global options (`--help`, `--version`, `--json`, `--debug`, `--quiet`, `--log-level`). It ends with a link to the CLI documentation.
+Without arguments, `stacktape help` lists commands by category (Daily, Debug, Data, Costs, Secrets, Account, Coding agents) and global options (`--help`, `--version`, `--json`, `--debug`, `--quiet`, `--log-level`), ending with a link to the CLI docs.
 
 ## Options reference
 
@@ -47,7 +47,7 @@ Without arguments, `stacktape help` lists commands by category (Daily, Debug, Da
 
 ## Examples
 
-Get help for the [dev](/cli/dev) command to see all development mode flags:
+Check all flags for [dev](/cli/dev):
 
 ```bash
 stacktape help dev
@@ -57,12 +57,6 @@ Check required and optional flags for [logs](/cli/logs):
 
 ```bash
 stacktape help logs
-```
-
-View all commands at a glance:
-
-```bash
-stacktape help
 ```
 
 ## Related commands

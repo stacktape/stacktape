@@ -133,26 +133,14 @@ stacktape query dynamodb eventsTable --stage staging --region us-east-1 --operat
 
 ## FAQ
 
-### Can I query a global secondary index?
-
-Yes. Pass `--index <indexName>` with `--operation query`. The `--pk` attribute must match the GSI's partition key rather than the table's primary partition key. Run `--operation schema` to inspect the index key names.
-
 ### What format does --pk expect?
 
-Pass a JSON object mapping the table or index partition key name to its value, such as `'{"userId": "abc-123"}'`. The same format applies to `--sk`. Malformed JSON or non-object values fail with `CLI_DYNAMODB_KEY_INVALID`.
-
-### What is the default limit for sample and scan?
-
-Both `sample` and `scan` default to `100` items when `--limit` is omitted.
+A JSON object mapping the partition key attribute name to its value, such as `'{"userId": "abc-123"}'` (same format for `--sk`). Malformed JSON or non-object values fail with `CLI_DYNAMODB_KEY_INVALID`.
 
 ### Is this command safe to run against production tables?
 
-Yes. All five operations are read-only and run under the stack's read-only debug role. On large tables with provisioned throughput, keep `--limit` bounded when running `scan` because scans consume read capacity proportional to the data scanned.
+Yes. All five operations are read-only and run under the stack's read-only debug role. Keep `--limit` modest when running `scan` on large provisioned-throughput tables because scans consume read capacity proportional to data scanned.
 
 ### How is this different from aws call, and can I use it on tables not managed by Stacktape?
 
-[`aws call`](/cli/aws-call) accepts supported DynamoDB operations with AWS SDK inputs such as the physical table name. `query dynamodb` resolves the Stacktape resource name and adds `schema` and `sample`. Both commands use the stack's debug role, which limits table reads to that stack. For an external table, use the AWS CLI with credentials that can read it.
-
-### Does this command need a bastion tunnel or VPC access?
-
-No. DynamoDB is a regional AWS API reached over HTTPS rather than inside a VPC, so no bastion tunnel is needed.
+[`aws call`](/cli/aws-call) takes raw AWS SDK inputs (including the physical table name), while `query dynamodb` resolves the Stacktape resource name and adds `schema` and `sample`. Both use the stack's debug role, so they only read tables in that stack; for external tables, use the AWS CLI.

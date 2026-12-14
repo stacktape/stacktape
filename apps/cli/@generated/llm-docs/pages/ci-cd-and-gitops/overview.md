@@ -1,6 +1,7 @@
 # CI/CD and GitOps Overview
 
-Stacktape supports three ways to automate deployments: **GitOps in the Stacktape Console**, **custom CI/CD pipelines** calling the Stacktape CLI, and [**self-hosted GitHub Actions runners**](/ci-cd-and-gitops/self-hosted-github-actions-runners). Choose GitOps when you want Stacktape to own the trigger and build runner; choose custom CI/CD or self-hosted runners when your pipeline needs tests, approvals, or custom steps before deploying.
+Stacktape gives you three ways to automate deployments: **GitOps in the Console**, **custom CI/CD pipelines** calling the Stacktape CLI, and [**self-hosted GitHub Actions runners**](/ci-cd-and-gitops/self-hosted-github-actions-runners). Use Console GitOps when you want branch deploys and PR previews with no pipeline files. Use custom CI/CD or self-hosted runners when you need tests, approvals, or custom steps before deploying.
+
 
 ## Automation options at a glance
 
@@ -18,28 +19,26 @@ Stacktape supports three ways to automate deployments: **GitOps in the Stacktape
 
 ## GitOps with Console
 
-[GitOps with Console](/ci-cd-and-gitops/gitops-with-console) works with repositories on GitHub, GitLab, and Bitbucket. Connect your Git provider in the Console, link the project to its repository, and add one or more **Git deployments**:
+[GitOps with Console](/ci-cd-and-gitops/gitops-with-console) works with GitHub, GitLab, and Bitbucket. Connect your Git provider under **Configuration → Git connections**, link the project to its repository, and add **Git deployments**:
 
-- **Deployment trigger:** **Push to branch** deploys a fixed stage on every push; **Pull request opened** deploys a `pr-<number>` preview for each pull request (merge request on GitLab)
-- **Branch:** the branch pushed to, or the target branch pull requests merge into
-- **Stage:** the Stacktape stage to deploy (previews always use `pr-<number>`)
-- **AWS account and region:** where the stage deploys
+- **Push to a branch:** deploys a fixed stage (such as `production` or `staging`) on every push to an exact branch name.
+- **Pull request opened:** deploys an isolated `pr-<number>` preview stage for each pull request (merge request on GitLab), redeploys on new commits, and deletes it when the pull request closes by default.
 
-A typical project uses several Git deployments: `main` → `production`, `develop` → `staging`, and a pull request rule for previews. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for provider setup and event rules.
+Each rule specifies the target branch, stage (for branch pushes), connected AWS account, and region.
 
 ## When to use GitOps
 
-Use GitOps when you want automated branch deploys and PR previews without writing or maintaining CI workflow files.
+Use GitOps for automated branch deploys and PR previews without writing or maintaining CI workflow files.
 
 ## When NOT to use GitOps
 
-A Git deployment starts from a Git event without a separate CI test or approval step. If you need those steps before deploying, use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd), or require CI checks via branch protection so only tested code merges to the deploying branch. You can also combine both: GitOps for staging and PR previews, custom CI/CD for production.
+A Git deployment runs directly from a Git event with no built-in test or approval step. If you need pre-deploy checks, either require CI status checks via branch protection so only tested code merges, or use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd). You can also mix both: GitOps for staging and PR previews, custom CI/CD for production.
 
 ## Custom CI/CD
 
-[Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) runs Stacktape CLI commands such as [`deploy`](/cli/deploy) and [`delete`](/cli/delete) inside GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or any shell runner.
+[Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) runs CLI commands like [`deploy`](/cli/deploy) and [`delete`](/cli/delete) in GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or any shell runner.
 
-A minimal GitHub Actions workflow using the Console:
+Create an API key under **Organization → API keys** in the Console, store it as `STACKTAPE_API_KEY` in your CI secrets, and call `npx stacktape deploy`:
 
 ```yaml
 name: Deploy
@@ -60,29 +59,29 @@ jobs:
         run: npx stacktape deploy --stage production --region us-east-1 --yes
 ```
 
-Set `STACKTAPE_API_KEY` from [API keys](/stacktape-console/api-keys) in your CI secrets. Without a Stacktape account, give the job AWS credentials instead and omit `STACKTAPE_API_KEY`. `--yes` approves changes such as replacing a database. Without it, a command that needs confirmation fails with `CONFIRMATION_REQUIRED` in CI. See the [custom CI/CD guide](/ci-cd-and-gitops/custom-ci-cd) for full authentication and provider examples.
+Pass `--yes` so prompts (such as confirming a destructive update) don't fail with `CONFIRMATION_REQUIRED` in a non-interactive terminal. If you deploy without a Stacktape account, pass AWS credentials to the job instead (see [Without a Stacktape account](/without-an-account/overview)).
 
 ## When to use custom CI/CD
 
-Use custom CI/CD when you need pre-deploy tests, type checks, lint, manual approval gates, notifications, or non-git triggers.
+Use custom CI/CD when you need pre-deploy tests, type checks, lint, manual approval gates, custom notifications, or non-git triggers.
 
 ## When NOT to use custom CI/CD
 
-If you only want push-to-deploy and have no other pipeline steps, [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) is faster to set up and leaves no workflow files to maintain.
+If you only want push-to-deploy and PR previews, [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) is faster to set up and has no workflow files to maintain.
 
 ## Self-hosted GitHub Actions runners
 
-[Self-hosted GitHub Actions runners](/ci-cd-and-gitops/self-hosted-github-actions-runners) run GitHub Actions jobs for private repositories on your project's EC2 runner in your AWS account (sizes up to 32 vCPU in the Console, persistent build caches, idle stop by default).
+[Self-hosted GitHub Actions runners](/ci-cd-and-gitops/self-hosted-github-actions-runners) run GitHub Actions jobs for private repositories on your project's EC2 runner in your AWS account (up to 32 vCPU, persistent EBS caches, automatic idle stop).
 
-Use them when hosted GitHub runners are too slow on large dependencies or Docker builds, or when high CI volume makes per-second EC2 pricing cheaper than hosted runner minutes. See [Self-hosted GitHub Actions runners](/ci-cd-and-gitops/self-hosted-github-actions-runners) for setup and restrictions.
+Use them when hosted GitHub runners are too slow on Docker builds or large dependencies, or when per-second EC2 pricing beats hosted runner minutes.
 
 ## Build runners
 
-Console GitOps deployments and self-hosted GitHub Actions jobs run on a dedicated EC2 runner per project, AWS account, and region. The runner keeps build caches on a persistent EBS volume and stops after 15 minutes idle by default. See [Build runners](/ci-cd-and-gitops/build-runners) for sizing, caching, and cost details.
+Console GitOps deployments and self-hosted GitHub Actions jobs share one dedicated EC2 runner per project, AWS account, and region. The runner keeps build caches on a persistent EBS volume and stops after 15 minutes idle by default. See [Build runners](/ci-cd-and-gitops/build-runners) for sizing, caches, and costs.
 
 ## Stacks per git branch
 
-The [stacks-per-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) maps branches or pull requests to Stacktape stages, giving each one its own databases, functions, containers, and endpoints.
+The [stacks-per-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) maps branches or pull requests to isolated stages, each with its own databases, compute, and endpoints.
 
 | Pattern | Stage naming | Example |
 |---------|-------------|---------|
@@ -90,7 +89,7 @@ The [stacks-per-branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern)
 | **PR previews** | PR number as stage | PR #42 → `pr-42` |
 | **Feature branches** | Shortened branch name | `feat/auth` → `auth` |
 
-Console Git deployments name PR preview stages `pr-<number>` automatically. In custom CI/CD, derive `--stage` from your CI provider's variables:
+Console Git deployments name PR previews `pr-<number>` automatically. In custom CI/CD, derive `--stage` from your CI provider's variables:
 
 Deploy a PR stage:
 
@@ -104,46 +103,34 @@ Clean up when the PR closes:
 npx stacktape delete --stage "pr-${PR_NUMBER}" --region us-east-1 --yes
 ```
 
-Stage names use lowercase letters, numbers, and dashes (`[a-z0-9-]+`), with at least 2 characters. Sanitize branch names that contain uppercase letters, underscores, or slashes, and keep names short because `{projectName}-{stage}` can be at most 128 characters and appears in generated AWS resource names.
+Stage names must use lowercase letters, numbers, and dashes (`[a-z0-9-]+`), at least 2 characters, and `{projectName}-{stage}` cannot exceed 128 characters.
 
 
-> **Warning:** Each stage can incur AWS charges for its resources. Turn on auto-delete in Console Git deployments or add a `stacktape delete` cleanup job in custom CI/CD so closed PRs do not leave running infrastructure behind.
+> **Warning:** Each deployed stage bills AWS for its running resources. Keep **Delete preview stage when the pull request closes** enabled in Console Git deployments, or add a `stacktape delete` cleanup job in custom CI/CD.
 
 
 ## Choosing the right approach
 
-You can start with **GitOps in the Console** for staging and PR previews, and add **custom CI/CD** when production needs test gates or manual approvals. They can target different stages or regions of the same project:
+Start with **GitOps in the Console** for staging and PR previews, then add **custom CI/CD** for production when they need test or approval gates:
 
 | Environment | Automation | Why |
 |-------------|------------|-----|
 | Staging | GitOps | Every push to `develop` deploys automatically with no pipeline to maintain |
-| PR previews | GitOps | Isolated `pr-<number>` stage per PR, with auto-delete enabled |
-| Production | Custom CI (GitHub Actions) | Run tests and require approval before deploying `main` |
+| PR previews | GitOps | Isolated `pr-<number>` stage per PR, deleted on close |
+| Production | Custom CI (GitHub Actions) | Runs tests and requires approval before deploying `main` |
 
 For a step-by-step first setup, see the [Getting Started CI/CD guide](/getting-started/ci-cd).
 
 ## FAQ
 
-### Do I need AWS credentials in my CI pipeline?
-
-Only without a Stacktape account: then the CLI deploys using the job's AWS credentials. With the Console, set `STACKTAPE_API_KEY` from [API keys](/stacktape-console/api-keys) as a CI secret instead. See the [custom CI/CD guide](/ci-cd-and-gitops/custom-ci-cd) for both paths.
-
-### What stage does a GitOps PR preview deploy to?
-
-A **Pull request opened** Git deployment deploys pull request #42 to `pr-42`. Each pull request gets its own isolated stack. See [Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for naming and cleanup details.
-
 ### Can I run tests before deploying with GitOps?
 
-Git deployments have no separate test or approval step. Run tests in your provider's CI and protect the branch so only tested code merges, or use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) for stages that need gates.
-
-### What stage names should I use for branch-derived stages?
-
-Use lowercase letters, numbers, and dashes only, with at least 2 characters (for example `prod`, `staging`, `pr-42`). Sanitize uppercase letters, underscores, and slashes from branch names, and keep names short to stay within the 128-character `{projectName}-{stage}` stack name limit and downstream AWS resource name limits.
+Git deployments don't run a separate test step. Run tests in your provider's CI and require them to pass via branch protection before merging, or use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) for stages that need gates.
 
 ### How much do automated deployments cost?
 
-Console-managed deployments run on an EC2 runner in your AWS account. You pay AWS for EC2 compute while the runner is active, persistent EBS storage while it exists (about $8.80/month in Ireland for the default 50 GiB root + 50 GiB cache disks), and standard data transfer and logging. See [Build runners](/ci-cd-and-gitops/build-runners) for details.
+Console GitOps and self-hosted GitHub Actions run on an EC2 runner in your AWS account. You pay AWS for EC2 compute while running and persistent EBS storage while the runner exists (about $8.80/month in Ireland for the default 50 GiB root + 50 GiB cache disks). See [Build runners](/ci-cd-and-gitops/build-runners) for details.
 
 ### How do I roll back a failed automated deployment?
 
-With GitOps, push a revert commit to trigger a fresh deploy of the previous code. To roll back directly without a Git commit, run [`stacktape rollback`](/cli/rollback). Both work regardless of how the original deployment started.
+Open the stage's **Activity** tab in the Console and click **Roll back to this** on a previous successful deploy. You can also push a revert commit with GitOps or run [`stacktape rollback`](/cli/rollback) from the CLI.

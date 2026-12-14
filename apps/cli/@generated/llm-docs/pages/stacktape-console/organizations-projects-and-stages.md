@@ -1,153 +1,91 @@
 # Organizations, Projects, and Stages
 
-The Stacktape Console organizes work into three levels: **organizations** contain **projects**, and **projects** contain **stages**. A project represents one application (typically one Git repository). A stage is a separate deployment of that project (such as `production`, `staging`, or `dev`), with its own application resources.
+The Stacktape Console organizes your infrastructure into three levels:
 
-## How the hierarchy works
-
-1. **Organization**: groups projects, connected AWS accounts, team members, billing, and shared settings.
+1. **Organization**: owns projects, connected AWS accounts, team members, billing, and organization-wide runner setup commands.
 2. **Project**: one application, usually mapped 1:1 to a Git repository.
-3. **Stage**: one deployed instance of that project (`production`, `staging`, `dev`, or preview stages).
+3. **Stage**: one deployed instance of a project (`production`, `staging`, `dev`, or PR previews), backed by its own CloudFormation stack.
 
-### Organizations
 
-Switching organizations changes which projects, AWS accounts, costs, alarms, API keys, and team members you see. Your personal [account settings](/stacktape-console/account-settings) apply across organizations.
+Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 
-An organization's setup commands run before every deployment on a build runner, for every project. Manage organizations from the CLI with [`stacktape org create`](/cli/org-create), [`stacktape org list`](/cli/org-list), and [`stacktape org delete`](/cli/org-delete).
+Stages keep separate application resources unless you share them explicitly (non-production stages in the same account and region usually share a VPC; see [Are stages fully isolated from each other?](/configuration/stages-and-environments#are-stages-fully-isolated-from-each-other)). Most projects share one `stacktape.ts` across all stages and vary sizing by stage name.
 
-### Projects
+## Creating projects and stages
 
-The **Projects** page lists the projects you can access in the selected organization. On desktop, each row shows the project name and connected Git repository, stage status and pull-request previews, errors, last deployment activity, and this month's cost. The URL includes your search and status filter, so you can share a filtered list.
+### In the Console
 
-### Stages
+- **New project**: open **Projects** (`/projects`) and click **New project** (`/create-new-project`). Follow the steps to start from your repository or a starter; the project opens automatically once its first deploy starts.
+- **New stage**: open a project and click **New stage** (desktop) to add a stage and deploy from Git or copy the CLI command. For a project with no Git repository connected yet, click **Connect** beside **No Git repository** in the project header (requires `projects:update-settings`).
+- **Redeploy a stage**: open the stage and click **Deploy stage** (requires a connected repository and a prior Git deploy). Pick **Deploy latest commit** or redeploy the previous Git commit, then click **Deploy** to watch build runner logs live.
 
-A stage is a deployment environment with its own CloudFormation stack. Stages have separate application resources unless you explicitly share them. Non-production stages in the same AWS account and region usually share a VPC, and IAM credentials with account-wide permissions can reach every stage. See [Are stages fully isolated from each other?](/configuration/stages-and-environments#are-stages-fully-isolated-from-each-other).
 
-Most projects use one `stacktape.ts` across all stages and vary sizing or settings by stage name (see [Stages and environments](/configuration/stages-and-environments)).
-
-## Getting started
-
-### Step 1 — Create a project
-
-Run [`stacktape init`](/cli/init) in your repository. When you deploy through a connected account, the project appears in the Console. **New project** in the Console shows the CLI commands and opens the project once its first deployment starts.
-
-You can also create an empty project with [`stacktape project create`](/cli/project-create).
-
-### Step 2 — Create a stage
-
-For an empty project, choose the first stage's name and region on the project page and run the command it shows. To add another stage, click **New stage** on desktop. With a connected repository, you can deploy from Git.
-
-### Step 3 — Deploy
-
-Deploy from the terminal with [`stacktape deploy`](/cli/deploy) or automatically on Git push with [GitOps](/ci-cd-and-gitops/gitops-with-console):
+### From the CLI
 
 ```bash
+stacktape init
 stacktape deploy --project my-app --stage production --region eu-west-1
 ```
 
-The stage overview (`/projects/{project}/{stage}/overview`) updates automatically while a deployment runs.
+You can also manage projects and organizations from the terminal with [`stacktape project create`](/cli/project-create), [`stacktape project delete`](/cli/project-delete), and [`stacktape org create`](/cli/org-create) / [`list`](/cli/org-list) / [`delete`](/cli/org-delete).
 
-## Common tasks
+## Navigating projects, stages, and runners
 
-### Filtering and finding projects
+- **Projects list (`/projects`)**: search by project name or repository URL, filter by stage status tab, and star projects to pin them to the top. Problem stages sort first; the URL stores your search and status filter so you can share views.
+- **Stage row**: orders `production` and `staging` first, followed by other deployed stages, PR previews, dev stacks, and undeployed stages. Switching stages keeps your active tab (for example production Costs → staging Costs).
+- **Project settings** (gear icon next to the project name, requires `projects:update-settings`):
+  - **Configure Git deployments** (when a repo is connected) → [GitOps with Console](/ci-cd-and-gitops/gitops-with-console)
+  - **Manage runner** → opens the project's runner on **Runners** (`/runners`, under **Configuration**)
+  - **Delete project** (also requires `projects:delete`)
+- **Build runners (`/runners`)**: click **Setup commands** (`org:manage-runner-settings`, Owners and Admins) to set commands that run before every project's build; open a runner's **Settings** tab for per-project instance size, cache limit, idle timeout, setup commands, and GitHub Actions settings. See [Build runners](/ci-cd-and-gitops/build-runners).
 
-Search by project name or repository URL, or click a status tab to filter by stage health. Star a project to pin it to the top. By default, projects with problems come first within each group, with the most recent activity first for each status.
+## Deleting a stage or project
 
-### Viewing stage details
+- **Delete a deployed stage**: open the stage's **Settings** tab (`/projects/{project}/{stage}/settings`) and click **Delete stage** (Git-connected projects) or **Show terminal command** (non-Git projects). From the CLI, run [`stacktape delete`](/cli/delete).
+- **Remove an undeployed stage**: open its actions menu and click **Remove stage**. This removes only the Console record (check failed deploy logs first if you still need them); AWS resources are untouched.
+- **Delete a project**: click the project settings gear icon → **Delete project**.
 
-The stage row starts with production and staging, followed by other deployed stages, pull-request previews, dev-mode stacks, and stages that haven't deployed yet. The open stage stays visible even when the others move into the overflow menu.
 
-Switching between deployed stages keeps the current tab open when possible. For example, if you're looking at production costs, selecting staging opens staging costs.
+> **Warning:** Deleting a project in the Console while it still has deployed stages removes it from the Console only—those stages keep running and billing in AWS. (The CLI [`stacktape project delete`](/cli/project-delete) refuses while deployed stages exist.)
 
-### Configuring build runners
 
-The **Runners** page lists the build runner of each project. Its **Setup commands** button opens the commands that every project's deployments run before building; Owners and Admins (`org:manage-runner-settings`) edit them there. Each runner's **Settings** tab holds the project's own instance size, build cache limit, idle behavior, setup commands, and GitHub Actions settings.
-
-See [Build runners](/ci-cd-and-gitops/build-runners) for runner lifecycle, sizing, and caching.
-
-### Configuring project settings
-
-From the project view, click the gear icon next to the project name (visible to users with `projects:update-settings`):
-
-| Setting | When visible | What it does |
-|---|---|---|
-| **Configure Git deployments** | Git repository connected | Opens the project's [Git deployments](/ci-cd-and-gitops/gitops-with-console) configuration |
-| **Manage runner** | Always | Opens the project's runner settings on `/runners` (including [GitHub Actions runner](/ci-cd-and-gitops/self-hosted-github-actions-runners) config) |
-| **Delete project** | User also has `projects:delete` | Removes the project from the organization |
-
-### Redeploying a stage
-
-With a connected repository and a previous deploy from Git, click **Deploy stage**. The dialog defaults to the latest commit on the branch. To rerun the previous Git deploy, select its commit instead. Click **Deploy** to confirm. Once the deploy starts, the Console opens the [build runner](/ci-cd-and-gitops/build-runners) logs.
-
-### Deleting a stage or project
-
-Delete a deployed stage with [`stacktape delete`](/cli/delete). In the Console, open the stage's **Settings** and choose **Delete stage** for a Git-connected project or **Show terminal command** for a project without Git.
-
-To delete a project in the Console, open the project settings menu (requires `projects:update-settings`) and select **Delete project** (requires `projects:delete`). If the project still has deployed stages, you have to type the project name to confirm. Those stages disappear from the Console but keep running and incurring charges in AWS.
-
-You can also delete a project from the CLI with [`stacktape project delete`](/cli/project-delete), for example to clean up test projects. Unlike the Console, it refuses while the project still has deployed stages and prints the `stacktape delete` commands for them.
-
-For a stage that never deployed, open its actions menu and choose **Remove stage**. This only removes the Console record. If the first deployment failed, check the logs before removing the stage because you'll lose that deployment history.
-
-## Access control
+## Permissions
 
 | Permission | Controls |
 |---|---|
-| `projects:create` | Creating new projects (Owners and Admins) |
-| `projects:delete` | Deleting a project (Owners and Admins; inside the settings menu) |
+| `projects:create` | Create projects (Owners, Admins) |
+| `projects:delete` | Delete projects (Owners, Admins) |
 | `projects:update-settings` | Project settings menu (Git deployments, runner config) |
-| `deployments:deploy` | Creating and redeploying stages |
-| `deployments:delete-non-production` | Deleting non-production stages and showing **Remove stage** for undeployed stages |
-| `deployments:delete-production` | Deleting production stages (Owners and Admins) |
-| `org:manage-runner-settings` | Editing organization-wide runner setup commands (Owners and Admins) |
+| `deployments:deploy` | Create and redeploy stages |
+| `deployments:delete-non-production` | Delete non-production stages; **Remove stage** for undeployed stages |
+| `deployments:delete-production` | Delete production stages (Owners, Admins) |
+| `org:manage-runner-settings` | Organization-wide runner **Setup commands** (Owners, Admins) |
 
-Owners and Admins can limit Developers and Viewers to specific projects and AWS accounts. See [Team and access control](/stacktape-console/team-and-access-control).
+Owners and Admins can scope Developers and Viewers to specific projects and AWS accounts on [Members](/stacktape-console/team-and-access-control).
 
 ## Troubleshooting
 
-### Failed first deployment
-
-For a runner deployment, choose **View deploy log**. For a terminal deployment, check the output in your terminal. If there's no deployed stack, **Remove stage** clears the failed attempts since the last successful deletion. Earlier history stays in the Console.
-
-### Stages that haven't been deployed
-
-Open a saved stage to finish setting it up, or choose **Remove stage** from its actions menu. Removing a stage that never deployed leaves AWS resources untouched.
-
-### Cost shows $0 for active stage
-
-Cost data comes from AWS Cost and Usage Reports, which AWS delivers a few times a day and can take up to 24 hours after a new deploy to appear.
-
-### Git repository not connected
-
-A project created by a CLI deploy has no repository until you connect one. If you have `projects:update-settings`, click **Connect** beside **No Git repository** to choose a repository from your connected Git providers. Accepting the CLI's offer to deploy on push after a deploy connects the repository as well. Once connected, the project settings dropdown includes **Configure Git deployments**. Without a repository, new stages are deployed from the CLI.
+- **Active stage shows $0 cost**: AWS Cost and Usage Reports deliver a few times per day and can take up to 24 hours after a new deploy.
+- **First deployment failed**: click **View deploy log** for runner deploys (or check terminal output). If no stack exists, **Remove stage** clears the failed attempts since the last deletion while keeping earlier history.
 
 ## FAQ
 
-### What is the difference between a project and a stage in Stacktape?
+### What is the difference between a project and a stage?
 
-A project is an application (usually one Git repository). A stage is an isolated deployment of that project (`production`, `staging`, `dev`) with its own AWS resources.
+A project is one application (usually one Git repository). A stage is an isolated deployment of that project (`production`, `staging`, `dev`) with its own CloudFormation stack and AWS resources.
 
-### Should I use one configuration per project or one per stage?
+### Should I use one config per project or one per stage?
 
-Share one `stacktape.ts` across stages and branch on stage name for differences like smaller dev databases. If stages need different sets of resources, you can also pass a separate file with [`stacktape deploy --config`](/cli/deploy). See [Stages and environments](/configuration/stages-and-environments).
-
-### Why does my active stage show $0 cost?
-
-AWS Cost and Usage Reports can take up to a day to include a newly deployed stage.
-
-### What is the difference between a Stacktape organization and an AWS account?
-
-An organization is a Console boundary for projects, members, roles, and billing. An AWS account is where your infrastructure runs. You connect one or more AWS accounts to an organization (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)).
+Use one `stacktape.ts` per project and branch on stage name for differences like smaller dev databases (see [Stages and environments](/configuration/stages-and-environments)). Pass `--config` to [`stacktape deploy`](/cli/deploy) only if stages need completely different configs.
 
 ### When should I create multiple organizations?
 
-Create separate organizations when you need hard boundaries between clients, billing entities, or teams that should not share settings or billing. If everyone works on the same company's projects, one organization with per-project and per-account access on [Members](/stacktape-console/team-and-access-control) is simpler.
+Create separate organizations when you need hard boundaries between clients, billing entities, or teams. Within one company, a single organization with per-project and per-account access on [Members](/stacktape-console/team-and-access-control) is simpler.
 
 ## Related features
 
-- [Team and access control](/stacktape-console/team-and-access-control): invite members, assign roles, and scope project and AWS account access
-- [GitOps with Console](/ci-cd-and-gitops/gitops-with-console): auto-deploy stages on Git push
-- [Stacks per Git branch](/ci-cd-and-gitops/stacks-per-git-branch-pattern): map branches and PRs to stages
-- [Build runners](/ci-cd-and-gitops/build-runners): EC2 runners for Console-managed deployments
-- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account): connect one or more AWS accounts to deploy stages
-- [Billing and subscription](/stacktape-console/billing-and-subscription): plans and organization billing
-- [Stages and environments](/configuration/stages-and-environments): configure stage-specific settings in `stacktape.ts`
+- [Team and access control](/stacktape-console/team-and-access-control)
+- [GitOps with Console](/ci-cd-and-gitops/gitops-with-console)
+- [Build runners](/ci-cd-and-gitops/build-runners)
+- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)
+- [Stages and environments](/configuration/stages-and-environments)

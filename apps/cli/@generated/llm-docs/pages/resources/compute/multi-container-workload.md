@@ -1,29 +1,28 @@
 # Multi-Container Workload
 
-A `MultiContainerWorkload` runs multiple containers together as one ECS task with shared CPU and memory. Fargate (serverless, `awsvpc` network mode with shared `localhost`) is the default; set `instanceTypes` to run on EC2 instances (`bridge` network mode). Use it when containers must start and stop together, share `localhost` on Fargate, or attach separate containers to different load balancers or API gateways.
+A `MultiContainerWorkload` runs multiple containers together inside one ECS task with shared CPU and memory. Fargate (serverless, `awsvpc` networking with shared `localhost`) is the default; set `instanceTypes` to run on EC2 (`bridge` networking).
 
-**Pricing:** Fargate bills for the shared task (~$9/month for 0.25 vCPU + 512 MB across all containers in `us-east-1`). ARM (`arm64`) tasks cost ~20% less than `x86_64`.
+**Pricing:** Fargate bills for the shared task (~$9/month for 0.25 vCPU + 512 MB across all containers in `us-east-1`). `arm64` tasks cost ~20% less than `x86_64`.
 
 ## When to use
 
-Use a multi-container workload when containers must share compute and lifecycle inside one ECS task:
-
-- **Cooperating processes:** an API server and a metrics collector talking over `localhost:9090` on Fargate without a load balancer in between.
-- **Init/migration containers:** a container that runs database migrations to completion before the main container starts via `dependsOn`.
-- **Multiple traffic paths:** different containers receiving traffic from separate load balancers or API gateways on different ports in the same task.
-- **Per-container traffic routing:** when more than one container needs its own load balancer or API gateway integration, which `sideContainers` on [web-service](/resources/compute/web-service), [worker-service](/resources/compute/worker-service), and [private-service](/resources/compute/private-service) do not support.
+- **Cooperating processes:** an API server and a metrics collector talking over `localhost:9090` on Fargate with no load balancer between them.
+- **Init/migration containers:** a container that runs migrations to completion before the main container starts via `dependsOn`.
+- **Per-container traffic routing:** multiple containers attached to different load balancers or API gateways on different ports (which `sideContainers` on single-container services do not support).
 
 ## When NOT to use
 
-- **Single-container HTTP services:** use [web-service](/resources/compute/web-service), which manages a load balancer, TLS, custom domains, CDN, and CORS for you.
-- **Internal-only single-container services:** use [private-service](/resources/compute/private-service) for VPC-only containers.
-- **Event-driven background workers:** use [worker-service](/resources/compute/worker-service) for queue and event-driven containers.
-- **Short-lived compute:** use a [batch job](/resources/compute/batch-job) for tasks that run to completion.
-- **Independent services:** deploy containers that do not share compute or `localhost` as separate resources. If an essential container crashes, ECS replaces the entire task.
+| Need | Use instead |
+|---|---|
+| Single HTTP container with managed load balancer, TLS, domains, and CDN | [Web service](/resources/compute/web-service) |
+| Internal-only single container | [Private service](/resources/compute/private-service) |
+| Background worker pulling from queues or streams | [Worker service](/resources/compute/worker-service) |
+| Finite task that runs to completion and stops | [Batch job](/resources/compute/batch-job) |
+| Independent services that should not restart together | Separate resources (if an essential container crashes, ECS replaces the whole task) |
 
 ## Basic example
 
-This example runs an API server behind an HTTP API Gateway alongside a metrics exporter reachable from the API server on `localhost`. Both containers share `0.5` vCPU and `1024` MB memory, so size `resources` for peak combined usage.
+An API server behind an HTTP API Gateway alongside a metrics exporter reachable on `localhost:9090`. Both containers share `0.5` vCPU and `1024` MB, so size `resources` for combined peak usage.
 
 
 Example (TypeScript):
@@ -83,16 +82,16 @@ export default defineConfig(() => {
 ```
 
 
-After deploying, `apiGateway` exposes a public URL that forwards HTTP requests to `server`. The `metrics` container is not publicly exposed; `workload-internal` opens port `9090` for connections from other containers in the same workload.
+`apiGateway` exposes a public URL forwarding to `server:3000`. `workload-internal` opens port `9090` on `metrics` for other containers in the same task without exposing it externally.
+
 
 ## Containers
 
-Every entry in `containers` is a peer with its own packaging, environment variables, health check, and traffic events. Two properties control container lifecycle:
+Every entry in `containers` has its own packaging, environment variables, health check, and traffic events.
 
-- **`essential`** (default `true`): if an essential container exits unexpectedly, ECS stops and replaces the whole task. Set `essential: false` for one-shot containers such as migrations.
-- **`dependsOn`:** controls startup order. A container waits until each listed dependency reaches `START` (started), `COMPLETE` (exited with any code), `SUCCESS` (exited with code 0), or `HEALTHY` (passed its first health check).
-
-This example runs database migrations before the API server starts. Marking `migrate` as non-essential keeps ECS from restarting the task when the migration finishes.
+- **`essential`** (default `true`): if an essential container exits, ECS stops and replaces the whole task. Set `essential: false` for one-shot containers such as migrations.
+- **`dependsOn`:** waits for each listed container to reach `START`, `COMPLETE` (any exit code), `SUCCESS` (exit code 0), or `HEALTHY` (first health check pass).
+- **`stopTimeout`** (max `120`s): wait time between `SIGTERM` and `SIGKILL`. Defaults to `30`s on rolling deploys and `2`s when `deployment` (blue/green) is set.
 
 
 Example (TypeScript):
@@ -146,27 +145,23 @@ export default defineConfig(() => {
 ```
 
 
-`essential: false` lets `migrate` exit without restarting the task. `condition: 'SUCCESS'` starts `server` only if `migrate` exits with code 0; a non-zero exit fails the task and ECS retries it.
-
-`stopTimeout` (max `120` seconds) sets how long a container gets after `SIGTERM` to finish in-flight work before ECS sends `SIGKILL`. It defaults to `30` seconds on rolling deployments and `2` seconds when `deployment` (gradual blue/green) is configured.
+`essential: false` lets `migrate` exit without restarting the task; `condition: 'SUCCESS'` starts `server` only after `migrate` exits with code 0.
 
 ## Traffic
 
-Unlike [web-service](/resources/compute/web-service), a multi-container workload does not provision a load balancer automatically. Each container attaches to a load balancer or API Gateway defined elsewhere in your config through its `events` array. Two containers in the same workload cannot map the same `containerPort`. The same container can reuse a port across events.
+Multi-container workloads do not create a load balancer automatically. Attach each container to a gateway or load balancer through `events`. Two containers in the same workload cannot map the same `containerPort`, though one container can reuse a port across events.
 
-Five event types are supported:
-
-| Type | Description |
-|------|-------------|
-| `http-api-gateway` | HTTP traffic from an [HTTP API Gateway](/resources/networking/http-api-gateway) resource |
+| Event type | Description |
+|---|---|
+| `http-api-gateway` | HTTP traffic from an [HTTP API Gateway](/resources/networking/http-api-gateway) |
 | `application-load-balancer` | HTTP/HTTPS traffic from an [Application Load Balancer](/resources/networking/application-load-balancer) with content-based routing |
 | `network-load-balancer` | TCP/TLS traffic from a [Network Load Balancer](/resources/networking/network-load-balancer) |
-| `workload-internal` | Opens a container port for connections from other containers within the same workload |
-| `service-connect` | Exposes a port for service discovery from other container workloads in the stack |
+| `workload-internal` | Opens a port for other containers in the same task |
+| `service-connect` | Exposes a port over private DNS to other container workloads in the stack |
 
 ### HTTP API Gateway
 
-Use `http-api-gateway` for standard HTTP/HTTPS traffic. Both `method` and `path` are required. `httpApiGatewayName` references an `HttpApiGateway` resource defined in your stack. Use `method: '*'` to match any method and `path: '/{proxy+}'` as a catch-all route.
+Both `method` and `path` are required (`method: '*'` and `path: '/{proxy+}'` act as a catch-all).
 
 
 Example (TypeScript):
@@ -210,7 +205,7 @@ export default defineConfig(() => {
 
 ### Application Load Balancer
 
-Use `application-load-balancer` for WebSockets, content-based routing (path, header, query string, or source IP), or a [web application firewall](/resources/security/web-application-firewall). `loadBalancerName` references an `ApplicationLoadBalancer` resource, and rules evaluate in ascending `priority` order (lower numbers match first).
+Use `application-load-balancer` for WebSockets, content-based routing (`paths`, `methods`, `hosts`, `headers`, `queryParams`, `sourceIps`), or a [WAF](/resources/security/web-application-firewall). Lower `priority` values evaluate first.
 
 
 Example (TypeScript):
@@ -257,11 +252,11 @@ export default defineConfig(() => {
 ```
 
 
-ALB rules with lower `priority` numbers run first. Use different values when multiple containers share one listener (for example, `10` for the API and `20` for a dashboard). `loadBalancerHealthCheck` configures ALB health checks for this container: `healthcheckInterval` defaults to `5` seconds and `healthcheckTimeout` defaults to `4` seconds. ALB rules also support `methods`, `hosts`, `headers`, `queryParams`, and `sourceIps` filters.
+`loadBalancerHealthCheck` defaults to `healthcheckInterval: 5` and `healthcheckTimeout: 4`.
 
 ### Network Load Balancer
 
-Use `network-load-balancer` for non-HTTP protocols (TCP/TLS): MQTT brokers, custom database proxies, game servers, or binary protocols. `listenerPort` specifies which NLB listener forwards traffic (e.g., `8883` for MQTTS); `containerPort` is the port the container actually listens on (e.g., `1883` for plain MQTT). The NLB handles TLS termination between the two ports when configured with a certificate.
+Use `network-load-balancer` for TCP/TLS protocols (MQTT, database proxies, game servers). `listenerPort` is the NLB port and `containerPort` is the port your container listens on; the NLB can terminate TLS between them.
 
 
 Example (TypeScript):
@@ -306,9 +301,8 @@ export default defineConfig(() => {
 
 ### Internal and service-connect
 
-**`workload-internal`** opens a container port for other containers in the same workload without exposing it externally, as shown in the basic example above.
-
-**`service-connect`** exposes a container port for other container workloads in the same stack over private DNS (`protocol://alias:containerPort`, for example `http://internal-api:3000`). When `alias` is omitted, it defaults to `{workloadName}-{containerName}` (lowercased). Setting `protocol` (`http`, `http2`, or `grpc`) enables protocol-level metrics such as HTTP 5xx counts.
+- **`workload-internal`:** opens a port for other containers in the same task (shown in the basic example).
+- **`service-connect`:** exposes a port to other container workloads in the stack at `protocol://alias:containerPort` (for example, `http://internal-api:3000`). Omitting `alias` defaults to `{workloadName}-{containerName}` (lowercased). Setting `protocol` (`http`, `http2`, or `grpc`) enables protocol-level metrics such as HTTP 5xx counts.
 
 
 Example (TypeScript):
@@ -342,13 +336,21 @@ export default defineConfig(() => {
 ```
 
 
-Other container workloads in the same stack can now reach this container at `http://internal-api:3000` without provisioning a load balancer.
-
 ## Compute resources
 
-CPU and memory are allocated at the task level and shared across all containers. Two compute engines are supported: **Fargate** (default) and **EC2**.
+CPU and memory are shared across all containers in the task. Choose **Fargate** (default) or **EC2**.
 
-**Fargate:** set `cpu` and `memory`. Allowed `cpu` values are `0.25`, `0.5`, `1`, `2`, `4`, `8`, and `16` vCPU, paired with a compatible memory tier: 0.25 → 512–2048 MB, 0.5 → 1024–4096 MB, 1 → 2048–8192 MB, 2 → 4096–16384 MB, 4 → 8192–30720 MB, 8 → 16384–61440 MB, 16 → 32768–122880 MB. Set `architecture: 'arm64'` for Graviton at ~20% lower cost (default is `'x86_64'`). `architecture` is Fargate-only and fails validation if combined with `instanceTypes`.
+**Fargate:** set `cpu` and a compatible `memory` tier. Set `architecture: 'arm64'` for ~20% lower cost than `'x86_64'` (Fargate-only; fails validation with `instanceTypes`).
+
+| vCPU | Memory range | Approx. monthly cost (`us-east-1`, `x86_64`) |
+|---|---|---|
+| 0.25 | 512–2048 MB | ~$9–$14 |
+| 0.5 | 1024–4096 MB | ~$18–$27 |
+| 1 | 2048–8192 MB | ~$36–$55 |
+| 2 | 4096–16384 MB | ~$71–$110 |
+| 4 | 8192–30720 MB | ~$142–$213 |
+| 8 | 16384–61440 MB | ~$284–$425 |
+| 16 | 32768–122880 MB | ~$569–$851 |
 
 
 Example (TypeScript):
@@ -376,9 +378,9 @@ export default defineConfig(() => {
 ```
 
 
-**EC2:** specify `instanceTypes` (for example, `['t3.medium']`) instead of `cpu`/`memory`. EC2 Auto Scaling tries instance types in the order listed. ECS runs tasks in `bridge` mode, so containers do not share `localhost` and Stacktape skips the tracing collector sidecar. Use EC2 for GPU workloads (`p3`, `g4dn`) or sustained high utilization where Reserved Instances or specific instance families save money.
+**EC2:** set `instanceTypes` instead of `cpu`/`memory` (Auto Scaling tries types in order). Tasks run in `bridge` mode, so containers do not share `localhost` and Stacktape skips the tracing sidecar. Use EC2 for GPUs (`p3`, `g4dn`) or sustained high utilization.
 
-With exactly one entry in `instanceTypes`, set `enableWarmPool: true` to pre-initialize EC2 instances for faster scale-out. Stacktape sets the [warm pool](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-warm-pools.html) to `Stopped`. You pay for EBS storage while instances are stopped. Stacktape sets the total prepared capacity to `scaling.maxInstances`. The pool can be empty if the active group already uses that capacity.
+With a single entry in `instanceTypes`, `enableWarmPool: true` keeps pre-initialized `Stopped` instances (billed for EBS storage) up to `scaling.maxInstances` for faster scale-out.
 
 
 Example (TypeScript):
@@ -405,25 +407,20 @@ export default defineConfig(() => {
 ```
 
 
-Approximate monthly `us-east-1` list prices for a single always-running `x86_64` Fargate task (ARM tasks cost ~20% less). Plan for peak combined usage across all containers in the task:
-
-| vCPU | Memory range | Approximate monthly cost |
-|------|-------------|------------------------|
-| 0.25 | 512–2048 MB | ~$9–$14 |
-| 0.5 | 1024–4096 MB | ~$18–$27 |
-| 1 | 2048–8192 MB | ~$36–$55 |
-| 2 | 4096–16384 MB | ~$71–$110 |
-| 4 | 8192–30720 MB | ~$142–$213 |
-| 8 | 16384–61440 MB | ~$284–$425 |
-| 16 | 32768–122880 MB | ~$569–$851 |
-
 ### Spot instances
 
-Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and is allowed on every stage. Nothing falls back to normal capacity when Spot runs out. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
+Set `resources.useSpotInstances` to run tasks on Fargate Spot (cheaper spare capacity that AWS can reclaim at any time). `true` runs every task on Spot and is allowed only on non-production stages; `{ onDemandInstances: 1 }` keeps that many tasks on normal capacity and is allowed on any stage. Nothing falls back to on-demand when Spot runs out. See [Spot instances](/resources/compute/web-service#spot-instances).
 
 ## Scaling
 
-Multi-container workloads scale horizontally by adding or removing whole tasks, so all containers in the task scale together. The example below keeps at least 2 tasks running and scales up to 10, setting `keepAvgCpuUtilizationUnder: 70` (below the default of 80) to leave burst headroom.
+Tasks scale horizontally as a unit (every container in the task scales together).
+
+| Property | Default | Description |
+|---|---|---|
+| `minInstances` | `1` | Always-running floor (minimum `1` on Fargate and EC2) |
+| `maxInstances` | `1` | Maximum running tasks (equal to `minInstances` disables auto-scaling) |
+| `scalingPolicy.keepAvgCpuUtilizationUnder` | `80` | Target average CPU % across the task |
+| `scalingPolicy.keepAvgMemoryUtilizationUnder` | `80` | Target average memory % across the task |
 
 
 Example (TypeScript):
@@ -455,31 +452,20 @@ export default defineConfig(() => {
 ```
 
 
-| Property | Default | Description |
-|----------|---------|-------------|
-| `minInstances` | 1 | Stacktape requires at least one task on both Fargate and EC2. |
-| `maxInstances` | 1 | Maximum running instances. |
-| `scalingPolicy.keepAvgCpuUtilizationUnder` | 80 | Scale out when avg CPU across the task exceeds this %. |
-| `scalingPolicy.keepAvgMemoryUtilizationUnder` | 80 | Scale out when avg memory across the task exceeds this %. |
-
-
-> **Warning:** Setting `minInstances` and `maxInstances` to the same value disables auto-scaling. You pay for all running instances even during low traffic.
-
-
 ## Packaging
 
-Stacktape multi-container-workload containers independently specify their packaging type. Containers in the same workload can use different types. For example, an init container can use `dockerfile` while the API container uses `js-bundle`. For detailed configuration, see the [packaging overview](/packaging/overview).
+Each container sets its own packaging type (for example, `dockerfile` for migrations and `js-bundle` for the API). See the [packaging overview](/packaging/overview).
 
 | Type | When to use |
-|------|-------------|
-| [`js-bundle`](/packaging/containers/js-bundle) | A JavaScript or TypeScript container with one entry file |
-| [`buildpack`](/packaging/containers/buildpack) | Build from source without a Dockerfile. The language, framework and start command are detected. |
-| [`dockerfile`](/packaging/containers/dockerfile) | Full control over the container environment |
-| [`prebuilt-image`](/packaging/containers/prebuilt-image) | Use an existing image from Docker Hub or a private registry |
+|---|---|
+| [`js-bundle`](/packaging/containers/js-bundle) | JavaScript or TypeScript service with one entry file |
+| [`buildpack`](/packaging/containers/buildpack) | Build from source without a Dockerfile (language and start command auto-detected) |
+| [`dockerfile`](/packaging/containers/dockerfile) | Full control over base image, system packages, and build steps |
+| [`prebuilt-image`](/packaging/containers/prebuilt-image) | Existing image from Docker Hub or a private registry |
 
 ## Connecting to other resources
 
-Stacktape multi-container-workloads use `connectTo` to give all containers access to other stack resources. Stacktape automatically grants IAM permissions, opens security group rules (for databases and Redis), and injects environment variables with connection details into every container. For the full list of injected variables per resource type, see [connecting resources](/configuration/connecting-resources).
+`connectTo` grants IAM permissions, opens security-group rules (for databases and Redis), and injects `STP_[RESOURCE_NAME]_[PARAM]` environment variables into every container in the workload. See [connecting resources](/configuration/connecting-resources).
 
 
 Example (TypeScript):
@@ -518,14 +504,14 @@ export default defineConfig(() => {
 ```
 
 
-When you connect to a relational database, every container in the workload receives `STP_MY_DATABASE_CONNECTION_STRING`, `STP_MY_DATABASE_HOST`, and `STP_MY_DATABASE_PORT` automatically. For permissions not covered by `connectTo` (e.g., Bedrock, Rekognition), use `iamRoleStatements`.
+Every container receives `STP_MY_DATABASE_CONNECTION_STRING`, `STP_MY_DATABASE_HOST`, and `STP_MY_DATABASE_PORT`. Use `iamRoleStatements` for AWS services outside `connectTo` (such as Bedrock or Rekognition).
 
 ## Health checks
 
-Each container can configure two independent health checks:
+Each container supports two health checks:
 
-- **Load balancer health check (`loadBalancerHealthCheck`):** active only when the container has an ALB or NLB event. The load balancer stops routing traffic to unhealthy containers. Defaults: path `/`, interval `5s`, timeout `4s`. For NLB containers, the default protocol is `TCP`; set `healthCheckProtocol: 'HTTP'` for HTTP path checks.
-- **Internal container health check (`internalHealthCheck`):** ECS runs a command inside the container and replaces the whole task if an essential container fails repeatedly.
+- **`loadBalancerHealthCheck`:** active on containers with an ALB or NLB event. Defaults: path `/`, interval `5`s, timeout `4`s (NLB defaults to `TCP`; set `healthCheckProtocol: 'HTTP'` for HTTP path checks).
+- **`internalHealthCheck`:** ECS runs a command inside the container and replaces the whole task if an essential container fails repeatedly. Defaults: `intervalSeconds: 30` (5–300), `timeoutSeconds: 5` (2–60), `retries: 3` (1–10), optional `startPeriodSeconds` (0–300).
 
 
 Example (TypeScript):
@@ -556,11 +542,9 @@ export default defineConfig(() => {
 ```
 
 
-Internal health check defaults: `intervalSeconds` `30` (range 5–300), `timeoutSeconds` `5` (range 2–60), `retries` `3` (range 1–10). The `startPeriodSeconds` grace period (0–300) prevents failures from counting during container startup.
-
 ## EFS storage
 
-Containers in a workload can mount an [EFS filesystem](/resources/storage/efs-filesystem) for persistent storage that survives task replacement, or to share files across containers in the same task (for example, user uploads or model weights shared between an inference container and a preprocessing sidecar). Skip EFS for ephemeral data or files better stored in S3: EFS adds separate storage and throughput charges on top of Fargate, plus network I/O latency.
+Mount an [EFS filesystem](/resources/storage/efs-filesystem) when files must survive task replacement or be shared across containers in the task. Skip EFS for files that fit in S3 because EFS adds separate storage charges and network I/O latency.
 
 
 Example (TypeScript):
@@ -601,17 +585,17 @@ export default defineConfig(() => {
 ```
 
 
-`mountPath` is the absolute path inside the container where the volume appears. `rootDirectory` restricts the mount to a subdirectory of the EFS filesystem (default `/`). Data stored in EFS volumes persists even when containers are replaced. Multiple containers can mount the same filesystem to share files across processes within the task.
+`mountPath` is the absolute path inside the container; `rootDirectory` restricts the mount to a subdirectory (default `/`).
 
 ## Gradual deployments
 
-Set `deployment.strategy` to choose how CodeDeploy shifts traffic to the new version.
+Set `deployment.strategy` to roll traffic to new tasks through CodeDeploy.
 
-- At least one `application-load-balancer` event is required. All such events must use the same container, container port, and listener port.
-- Stacktape rejects `deployment` with `service-connect` or `resources.useSpotInstances`.
-- The default container `stopTimeout` drops to `2` seconds unless set explicitly.
+- Requires at least one `application-load-balancer` event (all ALB events must target the same container, container port, and listener port).
+- Cannot be combined with `service-connect` or `resources.useSpotInstances`.
+- Lowers the default container `stopTimeout` to `2` seconds unless set explicitly.
 
-Use gradual deployments on production services where catching errors early justifies slower deploys (`Canary10Percent5Minutes` waits 5 minutes, `Canary10Percent15Minutes` waits 15 minutes, `Linear10PercentEvery1Minutes` takes ~10 minutes, `Linear10PercentEvery3Minutes` takes ~30 minutes). Skip them on dev/staging stages. See [gradual deployments](/deployment-and-lifecycle/gradual-deployments) for the full lifecycle.
+Available strategies: `Canary10Percent5Minutes`, `Canary10Percent15Minutes`, `Linear10PercentEvery1Minutes`, `Linear10PercentEvery3Minutes`, and `AllAtOnce`. Optional `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` run Lambda validation hooks. See [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
 
 Example (TypeScript):
@@ -656,55 +640,52 @@ export default defineConfig(() => {
 ```
 
 
-Available strategies: `Canary10Percent5Minutes`, `Canary10Percent15Minutes`, `Linear10PercentEvery1Minutes`, `Linear10PercentEvery3Minutes`, and `AllAtOnce`. Use `AllAtOnce` for non-production stages or services that need to deploy as fast as possible. Optionally set `beforeAllowTrafficFunction` and `afterTrafficShiftFunction` to run Lambda-based validation hooks before and after the traffic shift.
-
 ## Private subnets
 
-By default, containers run in public subnets with direct outbound internet access. Keep the default if your workload only calls AWS services or public APIs that do not require IP allowlisting.
-
-Set `usePrivateSubnetsWithNAT: true` to run containers in private subnets without public IPs, routing outbound traffic through the stack's NAT (`stackConfig.nat`) so external APIs see static Elastic IPs.
+Containers run in public subnets by default with direct internet egress. Set `usePrivateSubnetsWithNAT: true` only when external APIs require static egress IPs or your security policy forbids public IPs on tasks.
 
 
-> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (one Stacktape-managed NAT instance, ~$7/month, no failover), `ha-ec2` (one per availability zone, ~$7/month per zone), or `gateway` (AWS NAT Gateways, ~$32/month per zone plus data processing fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 ## Logging
 
-Container `stdout` and `stderr` go to CloudWatch Logs automatically with 90-day default retention. Each container has its own `logging` config (retention, `disabled: true`, or [log forwarding](/observability/log-forwarding)). View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview).
+Container `stdout` and `stderr` go to CloudWatch Logs automatically (90-day default retention). Each container has its own `logging` setting (`retentionDays`, `disabled: true`, or [log forwarding](/observability/log-forwarding)).
+
+In the Console, open the workload and use:
+
+- **Logs** tab: pick a container in the **Source** selector and switch between **History** and **Live tail**.
+- **Tasks** tab: inspect running tasks and crash reasons, with links to logs around stopped tasks.
+- **Metrics** tab: view task CPU and memory utilization.
+
+From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
 ## Remote sessions
 
-Set `enableRemoteSessions: true` to turn on ECS Exec for the service and grant the task role the required SSM permissions. Open a shell with [`stacktape container shell`](/cli/container-session).
+Set `enableRemoteSessions: true` and deploy to enable ECS Exec and SSM permissions for the workload.
+
+In the Console, open the workload's **Shell** tab, pick the **Task** and **Container**, and click **Connect** to open an interactive terminal in the browser. Each session is recorded in the audit log.
+
+
+From the CLI, run [`stacktape container shell`](/cli/container-session).
 
 ## FAQ
 
 ### What's the difference between multi-container-workload and web-service?
 
-A [web-service](/resources/compute/web-service) is built for a single HTTP container and manages the load balancer, TLS, custom domains, CDN, and CORS for you. A multi-container workload runs multiple peer containers that attach to load balancers or gateways you define separately. Use it when multiple containers need independent traffic routing or peer-level configuration.
+A [web service](/resources/compute/web-service) runs a single HTTP container and manages the load balancer, TLS, custom domains, CDN, and CORS for you. A multi-container workload runs multiple peer containers that attach to load balancers or gateways you define separately.
 
 ### Does a multi-container-workload scale to zero?
 
-No. `minInstances` must be at least `1`, so at least one task always runs and bills. For scale-to-zero, use a [Lambda function](/resources/compute/lambda-function).
+No. `minInstances` must be at least `1`, so at least one task runs and bills continuously. Use a [Lambda function](/resources/compute/lambda-function) for scale-to-zero.
 
 ### How do containers in the same workload communicate?
 
-On Fargate (`awsvpc` mode), all containers in a task share one network namespace and talk over `localhost` on any port a container listens on. Use `workload-internal` to declare a port without exposing it externally. On EC2 (`instanceTypes`), tasks run in `bridge` mode and do not share `localhost`.
-
-### How much does a Fargate multi-container task cost?
-
-Fargate bills per vCPU-hour and GB-hour for the task as a whole, not per container. A `0.5 vCPU / 1 GB` task in `us-east-1` costs ~$18/month running 24/7 (`arm64` is ~20% cheaper). Adding containers to the same task does not add per-task charges, but every container draws from the shared CPU and memory budget.
-
-### How do I run database migrations before the main container starts?
-
-Add a migration container to `containers` with `essential: false`, then add a `dependsOn` entry on your main container with `condition: 'SUCCESS'`. ECS waits for the migration container to exit with code 0 before starting the main container; a non-zero exit fails the task and triggers a retry.
-
-### Can I give each container different CPU/memory limits?
-
-No. CPU and memory are allocated at the task level and shared by all containers. Size `resources.cpu` and `resources.memory` for peak combined usage.
+On Fargate (`awsvpc` mode), containers in a task share `localhost` and reach each other on any port they listen on (use `workload-internal` to declare internal ports). On EC2 (`instanceTypes`), tasks use `bridge` mode and do not share `localhost`.
 
 ### What happens when one container in the workload crashes?
 
-If `essential` is `true` (the default), ECS stops the whole task and starts a replacement, restarting every container in the task. If `essential` is `false`, the container can exit without affecting the rest of the task. Failed `internalHealthCheck` checks on an essential container also trigger full task replacement.
+If `essential` is `true` (default), ECS stops and replaces the entire task, restarting every container. If `essential` is `false`, that container can exit without affecting the rest of the task.
 
 ## API Reference
 

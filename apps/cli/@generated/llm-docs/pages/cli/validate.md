@@ -1,24 +1,22 @@
 # validate
 
-`stacktape validate` loads your Stacktape configuration, resolves all resources, checks security posture, and synthesizes the CloudFormation template in memory without changing your stack. Add `--with-package` to also package workloads, `--thorough` to request CloudFormation validation, or `--out` to save the validated YAML template.
+`stacktape validate` loads your config, resolves all resources, checks security posture and missing secrets, and synthesizes the CloudFormation template in memory without changing your stack. Add `--with-package` to package workloads, `--thorough` to also call CloudFormation `ValidateTemplate`, or `--out` to write the validated YAML template to disk.
 
 ## Usage
-
-Pass `--stage` unless you've set a default stage. You can omit `--region` if your config, `AWS_DEFAULT_REGION`, `defaults set`, or AWS profile supplies the region. `deploy` and `diff` check the organization's [guardrails](/guardrails/overview); `validate` skips them.
 
 ```bash
 stacktape validate --stage dev --region eu-west-1
 ```
 
-It does not create, update, or delete any stack resources and does not require a deployed stack.
+Pass `--stage` unless you have a default stage, and `--region` unless your config or defaults set it (with no local AWS credentials and several connected AWS accounts, add `--aws-account`). `validate` leaves AWS resources untouched and skips organization [guardrails](/guardrails/overview), which run during `deploy` and `diff`.
 
 ## Validation levels
 
-`validate` supports three levels, each building on the previous one:
+Three levels, each building on the previous one:
 
 ### Default — config, resources, and template
 
-Loads the config, resolves all resources, checks security findings and missing secrets, and synthesizes the CloudFormation template in memory. Fastest option for catching broken resource references and invalid property values.
+Loads the config, resolves resources, checks security findings and missing secrets, and synthesizes the CloudFormation template in memory. Fastest check for broken references or invalid properties.
 
 ```bash
 stacktape validate --stage dev --region eu-west-1
@@ -26,7 +24,7 @@ stacktape validate --stage dev --region eu-west-1
 
 ### With packaging — add `--with-package`
 
-Also packages every Lambda function and container workload, catching missing entry files or broken build settings.
+Also packages every Lambda function and container workload to catch missing entry files or build errors.
 
 ```bash
 stacktape validate --stage dev --region eu-west-1 --with-package
@@ -34,7 +32,9 @@ stacktape validate --stage dev --region eu-west-1 --with-package
 
 ### Thorough — add `--thorough`
 
-Implies `--with-package` (you do not need both) and calls CloudFormation `ValidateTemplate`. CloudFormation accepts a template of up to 51,200 bytes with the request; a larger one (an ordinary web-service stack is already larger) is uploaded to a temporary object in the stack's deployment bucket, validated from there and deleted. Before the first deploy the stack has no deployment bucket, and `validate` does not create one. A larger template then gets a warning: the `--agent` result reports `checked.cloudformation: false` and lists the warning under `warnings`. The first deploy validates it. This check requires AWS credentials and does not create or modify a stack; its only write is that temporary object.
+Implies `--with-package` and calls CloudFormation `ValidateTemplate`.
+
+Templates up to 51,200 bytes are sent inline. Larger templates (including most web-service stacks) are uploaded to a temporary object in the stack's deployment bucket, validated, and deleted immediately. Before the first deploy, no deployment bucket exists yet, so a larger template skips CloudFormation validation with a warning (`checked.cloudformation: false` in `--agent` output) and is validated on the first deploy instead.
 
 ```bash
 stacktape validate --stage dev --region eu-west-1 --thorough
@@ -42,9 +42,9 @@ stacktape validate --stage dev --region eu-west-1 --thorough
 
 ## Security findings by stage purpose
 
-`validate` also checks the configuration for security findings, the same ones [`deploy`](/cli/deploy) reports to the Stacktape Console: a database reachable from the internet, a public bucket, an IAM statement that allows every action, a credential pasted into an environment variable, and similar. A finding never fails validation.
+`validate` runs the same security posture checks that [`deploy`](/cli/deploy) reports to the Stacktape Console (public databases or buckets, overly wide IAM statements, credentials in environment variables, and similar). Security findings never fail validation.
 
-How severe a finding is depends on whether the stage is production. A password-protected database open to the internet is a reasonable default for a dev or preview stage, so it is `LOW` there and `HIGH` in production. Rules that only matter once real users depend on the stack, such as deletion protection, backups, termination protection and running two container instances, are not reported for other stages; `validate` lists them separately so you know what to fix before production.
+Severity depends on whether the stage is production. Rules that only matter once users depend on the stack (deletion protection, backups, termination protection, multiple container instances) are listed separately under "before production" for non-production stages.
 
 | Finding | Production | Other stages |
 |---------|------------|--------------|
@@ -55,16 +55,16 @@ How severe a finding is depends on whether the stage is production. A password-p
 | Stack without termination protection, container service with one instance | `LOW` | listed under "before production" |
 | Public bucket, wide IAM statement, secret in an environment variable | same in every stage | same in every stage |
 
-Wide IAM statements keep their severity because dev stages often share the AWS account with production, so a role that can do anything in the account reaches production too.
+Wide IAM statements keep their severity on non-production stages because dev stages often share an AWS account with production.
 
-A stage is production when [`stackConfig.stageType`](/configuration/stages-and-environments#production-and-non-production-stages) is `production`. Without that setting, `deploy` uses the type you chose when you created the stage in the Stacktape Console; `validate` does not contact the Console when it runs on local AWS credentials, so it skips this step unless you pass `--aws-account`. Otherwise the stage name decides: `prod`, `production`, `prd` and `live`, alone, as a segment (`prod-eu`) or followed by a number (`prod2`), count as production, and names with a rehearsal marker (`pre-prod`, `prod-test`) do not. The same answer decides incident handling and the delete-production permission in the Console. Set `stageType` when your production stage has another name, so `validate` and `deploy` always agree:
+A stage counts as production when [`stackConfig.stageType`](/configuration/stages-and-environments#production-and-non-production-stages) is `production`. Otherwise Stacktape uses the stage type set in the Console (when `validate` connects to the Console, such as via `--aws-account`), and falls back to the stage name: `prod`, `production`, `prd`, and `live` (alone, as a segment like `prod-eu`, or with a number like `prod2`) count as production, while rehearsal names (`pre-prod`, `prod-test`) do not. Set `stageType` explicitly when your production stage uses another name so `validate` and `deploy` always agree:
 
 ```yaml
 stackConfig:
   stageType: production
 ```
 
-For a non-production stage, the output looks like this:
+Example output for a non-production stage:
 
 ```text
 Security posture: 1 low (stage `dev` is non-production by its name).
@@ -74,45 +74,25 @@ Also fix before production (not reported for this stage):
   [LOW] Production stack without termination protection
 ```
 
-With `--agent`, the result's `security` object carries `stage` (`name`, `purpose` and `decidedBy`: `stackConfig.stageType`, `stacktape-console` or `stage-name`), `findings` with each finding's `severity` for this stage and, when production rates it higher, its `productionSeverity`, `productionOnlyFindings`, and `exposure`. `deploy` returns the same object, reports the stage's `findings` to the Console, and only counts the production-only findings in its output.
+With `--agent`, the result's `security` object includes `stage` (`name`, `purpose`, `decidedBy`: `stackConfig.stageType`, `stacktape-console`, or `stage-name`), `findings` (with `severity` and `productionSeverity` when higher), `productionOnlyFindings`, and `exposure`.
 
 ## Missing secrets
 
-A `$Secret` whose secret does not exist yet in the region is a finding, not a failure: `validate` reports it and checks the rest of the configuration, with a placeholder reference in the template. This is the normal state after [`init`](/cli/init), which keeps a generated database or Redis password in a secret it does not create.
+A `$Secret` that does not exist yet in the region is reported as a warning, not a failure. `validate` uses a placeholder reference so the rest of the config is still checked.
 
 ```text
 [!] Secret my-app-cache does not exist in eu-west-1 yet. It holds a generated database password: stacktape dev creates it when it starts, and stacktape deploy creates it before it deploys (in a terminal it asks first). To create it yourself, run stacktape secret set my-app-cache with a JSON value that has a `password` key.
 ```
 
-For a missing value such as an API key, `deploy` and `dev` prompt in a terminal. In non-interactive runs they stop, so create the secret first with [`secret set`](/cli/secret-set). With `--agent`, `validate` lists missing secrets in `missingSecrets`. Each entry includes `name`, the `jsonKeys` the config reads, and `generated`, which indicates whether Stacktape can generate the value.
+For non-generated secrets (such as API keys), create them in the Console under **Configuration** → **Secrets** or with [`stacktape secret set`](/cli/secret-set) before non-interactive deploys. With `--agent`, missing secrets appear in `missingSecrets` (`name`, `jsonKeys`, `generated`).
 
-## When to use validate
+## Saving the validated template
 
-- **Before deploying:** Catch config errors before CloudFormation runs. Add `--with-package` to check the build too.
-- **In pull-request CI:** Run `validate` (or `validate --thorough`) as a gate before merging to a deploy branch.
-- **After config refactors:** Confirm that renamed stages, reorganized resources, or changed packaging settings still synthesize cleanly.
-
-## Inspecting the validated template
-
-By default, `validate` keeps the template in memory. Add `--out <path>` to write the validated template as YAML once every requested check passes. With `--with-package` or `--thorough`, the written template includes packaged artifact and generated Lambda layer references.
-
-Use [`synth`](/cli/synth) when you only want the faster, un-packaged template file. Use [`diff`](/cli/diff) to compare your config against a live stack.
-
-## Important flags
-
-| Flag | What it does |
-|------|-------------|
-| `--with-package` | Packages Lambda functions and container workloads during validation. |
-| `--thorough` | Implies `--with-package` and calls CloudFormation `ValidateTemplate`. Templates over 51,200 bytes use a temporary object in the stack's deployment bucket; before the first deploy they are skipped with a warning. |
-| `--out` | Writes the validated YAML template to disk once all requested checks succeed. |
-| `--stage` | Required unless saved with `defaults set`. Stage name used for synthesis (for example `dev`, `staging`, `production`). |
-| `--region` | Required unless resolved from config, `AWS_DEFAULT_REGION`, `defaults set`, or AWS profile. |
-| `--config` | Path to your config file if it is not in the default location. |
-| `--agent` | Emits JSONL/NDJSON output and disables the interactive terminal UI. |
+Pass `--out <path>` to write the validated YAML template to disk once all requested checks succeed (including packaged artifact references when `--with-package` or `--thorough` is set). Use [`synth`](/cli/synth) when you only need a fast, un-packaged template file, and [`diff`](/cli/diff) to compare against a deployed stack.
 
 ## Examples
 
-Validate a production stage in `us-east-1`:
+Validate a production stage:
 
 ```bash
 stacktape validate --stage production --region us-east-1
@@ -124,7 +104,7 @@ Validate a config at a custom path:
 stacktape validate --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 ```
 
-Run packaging and CloudFormation validation, then save the validated YAML template:
+Package workloads, run CloudFormation validation, and save the template:
 
 ```bash
 stacktape validate --stage ci --region eu-west-1 --thorough --out ./validated-template.yaml
@@ -160,7 +140,7 @@ stacktape validate --stage dev --region eu-west-1 --agent
 
 ## Related commands
 
-- [`synth`](/cli/synth): writes an un-packaged CloudFormation template immediately (YAML or JSON). Use `validate --with-package --out ...` when you need the packaged template.
+- [`synth`](/cli/synth): writes an un-packaged CloudFormation template immediately (YAML or JSON).
 - [`diff`](/cli/diff): previews changes against an already deployed stack.
 - [`deploy`](/cli/deploy): deploys or updates the stack on AWS.
 - [`package`](/cli/package): packages workloads and writes artifacts to disk for inspection.
@@ -169,20 +149,12 @@ stacktape validate --stage dev --region eu-west-1 --agent
 
 ### Does validate create or modify any AWS resources?
 
-`validate` leaves stack resources unchanged and needs no deployed stack. Initialization reads AWS account identity and metadata used during synthesis. With `--thorough`, CloudFormation's read-only `ValidateTemplate` checks the template; for templates over 51,200 bytes, Stacktape uploads a temporary object to the stack's existing deployment bucket and deletes it right after (or skips the check with a warning if the stack has never been deployed).
+No stack resources are created, updated, or deleted. With `--thorough`, templates over 51,200 bytes are uploaded as a temporary object in the stack's existing deployment bucket and deleted immediately after CloudFormation `ValidateTemplate` runs (or skipped with a warning before the first deploy).
 
 ### How is validate different from synth?
 
-Both synthesize your config into a CloudFormation template. [`synth`](/cli/synth) writes an un-packaged template right away (default `compiled-template.yaml`, YAML or JSON). `validate` runs config, security-posture, missing-secret, and optional packaging/CloudFormation checks first and writes a YAML template only if you pass `--out`.
-
-### Do I need AWS credentials to run validate in CI?
-
-Stacktape normally needs an AWS identity because the account ID is part of deterministic names and synthesized ARNs. When you are signed in and the machine has no AWS credentials, `validate` uses the AWS account connected in the Stacktape Console, as `deploy` does; with more than one connected account, pass `--aws-account`. `--thorough` additionally calls CloudFormation's `ValidateTemplate` API, and for a template over 51,200 bytes writes and deletes a temporary object in the stack's deployment bucket. Use a CI profile scoped to the intended account that can read the stack and write to that bucket.
+[`synth`](/cli/synth) writes an un-packaged template right away (YAML or JSON). `validate` checks config, security posture, missing secrets, and optional packaging or CloudFormation validation first, and writes YAML only when you pass `--out`.
 
 ### What errors does --thorough catch that the default level misses?
 
-Default validation catches config errors and synthesis failures. `--thorough` also catches workload packaging errors and CloudFormation template validation errors (unless the template exceeds 51,200 bytes on an undeployed stack, in which case `checked.cloudformation` is `false` with a warning). A successful check doesn't guarantee that AWS quotas and IAM permissions will allow the deployment.
-
-### Can I use validate with AI agents or in scripts?
-
-Yes. Pass `--agent` for JSONL/NDJSON output (one JSON object per line) with no interactive UI, or `--json` for NDJSON output without agent-specific behaviors.
+Default validation catches config errors and synthesis failures. `--thorough` also catches workload packaging errors and CloudFormation template errors (unless the template exceeds 51,200 bytes on an undeployed stack), though AWS quotas and runtime IAM checks still happen at deploy time.

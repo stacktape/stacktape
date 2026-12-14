@@ -1,10 +1,10 @@
 # Deploy-Time Parameters
 
-Deploy-time parameters let one Stacktape configuration deploy across stages, regions, and CI contexts. Built-in [directives](/configuration/directives) like `$Stage()`, `$CliArgs()`, and `$Secret()` resolve values during [`stacktape deploy`](/cli/deploy), and TypeScript configs can also read deploy context directly from the `defineConfig` callback.
+Deploy-time parameters let one config deploy across stages, regions, and CI runs. Use built-in [directives](/configuration/directives) like `$Stage()`, `$CliArgs()`, and `$Secret()` in any config format, or read deploy context directly from the `defineConfig` callback in TypeScript.
 
 ## TypeScript programmatic config
 
-The `defineConfig` callback receives `stage`, `region`, `command`, `awsProfile`, and `cliArgs`. It also receives `projectName` when configured and `user` when the command authenticates with the Console. You can also use directive strings in your config.
+In `stacktape.ts`, the `defineConfig` callback receives `stage`, `region`, `projectName`, `command`, `awsProfile`, `cliArgs`, and `user`. You can also use directive strings whenever a value must resolve inside AWS during stack creation, such as [secrets](/configuration/secrets) or [resource references](/configuration/referenceable-parameters).
 
 
 Example (TypeScript):
@@ -29,31 +29,25 @@ export default defineConfig(() => {
 ```
 
 
-Use directive strings whenever a value must resolve during CloudFormation stack creation, such as [secrets](/configuration/secrets) or [resource references](/configuration/referenceable-parameters).
+## Directive syntax and resolution phases
 
-## Directive syntax
+Directives use the form `$DirectiveName(param1, param2)`, standalone or combined with `$Format()` / `$CfFormat()`. For parsed files and objects, chain dot notation like `$File('./config.json').database.host`.
 
-Directives are string expressions of the form `$DirectiveName(param1, param2)`. Use them as standalone property values or combine them with `$Format()` / `$CfFormat()`. For parsed files and objects, chain property notation such as `$File('./config.json').database.host`.
+| Phase | When it resolves | Directives |
+|---|---|---|
+| **Config-time** | In the CLI before generating the CloudFormation template (bakes concrete values into the template) | `$Stage`, `$Region`, `$CliArgs`, `$File`, `$FileRaw`, `$Format`, `$GitInfo`, `$AwsAccountId`, `$Profile`, `$StackOutput`, `$Var`, `$This` |
+| **Runtime (CloudFormation-time)** | Inside AWS during stack creation/update via CloudFormation expressions (`Fn::Sub`, `Fn::ImportValue`, Secrets Manager / SSM dynamic references, `Fn::GetAtt` / `Ref`) | `$CfFormat`, `$CfStackOutput`, `$Secret`, `$SsmParam`, `$ResourceParam`, `$CfResourceParam` |
 
-### Resolution phases
 
-Directives resolve in one of two phases:
-
-**Config-time directives** resolve in the CLI before the CloudFormation template is generated, baking a concrete value (string, number, or object) into the template. Config-time directives are `$Stage`, `$Region`, `$CliArgs`, `$File`, `$FileRaw`, `$Format`, `$GitInfo`, `$AwsAccountId`, `$Profile`, `$StackOutput`, `$Var`, and `$This`.
-
-**Runtime directives** (CloudFormation-time) emit CloudFormation expressions that AWS resolves when creating or updating the stack: intrinsic functions (`$CfFormat()` emits `Fn::Sub`, `$CfStackOutput()` emits `Fn::ImportValue`), dynamic references (`$Secret()` and `$SsmParam()` emit Secrets Manager and SSM references), and resource attribute lookups (`$ResourceParam()` and `$CfResourceParam()`). During local workflows such as [`stacktape dev`](/local-development/dev-mode-overview), these directives switch to local resolvers that read from the deployed stack or AWS directly.
-
-See [Directives](/configuration/directives) for the full reference and [Variables and reuse](/configuration/variables-and-reuse) for config composition patterns.
+During [`stacktape dev`](/local-development/dev-mode-overview), runtime directives resolve locally from AWS or the deployed stack. See [Directives](/configuration/directives) for the full reference.
 
 ## Deployment context directives
-
-Four config-time directives expose deployment context:
 
 | Directive | Returns | Source |
 |---|---|---|
 | `$Stage()` | Target stage name | `--stage` flag or saved default |
 | `$Region()` | Target AWS region | `--region` flag, config, `AWS_DEFAULT_REGION`, default, or profile |
-| `$AwsAccountId()` | Target AWS account ID | Active AWS account |
+| `$AwsAccountId()` | Target AWS account ID | Active connected AWS account |
 | `$Profile()` | AWS profile name | `--profile`, `AWS_PROFILE`, saved default, then `default` |
 
 
@@ -78,11 +72,9 @@ export default defineConfig(() => {
 ```
 
 
-Your application reads these from `process.env.STAGE`, `process.env.REGION`, and `process.env.ACCOUNT_ID`.
-
 ## Custom CLI arguments
 
-`$CliArgs(argName, defaultValue?)` reads CLI flags and extra arguments passed to the Stacktape command. If the argument isn't passed, it returns `defaultValue` (or `undefined` if no default is given).
+`$CliArgs(argName, defaultValue?)` reads CLI flags and extra arguments passed to Stacktape, returning `defaultValue` (or `undefined`) when omitted. Always provide a default for required settings, and prefer `$Stage()` / `$Region()` over `$CliArgs()` for stage and region.
 
 
 Example (TypeScript):
@@ -105,11 +97,10 @@ export default defineConfig(() => {
 ```
 
 
-Always supply a default for values your config requires so missing flags don't resolve to `undefined`. Prefer `$Stage()` and `$Region()` over `$CliArgs()` for stage and region.
-
 ## External configuration files
 
-`$File(path)` loads and parses `.env`, JSON, YAML, or INI files at config time, relative to your working directory. Access parsed keys with dot notation, such as `$File('./config.json').database.host`.
+- **`$File(path)`** loads and parses `.env`, JSON, YAML, or INI files relative to your working directory (access nested keys with dot notation, like `$File('./config.json').database.host`). Other file types fail and point you to `$FileRaw()`.
+- **`$FileRaw(path)`** reads a file's raw contents as an unparsed string (for plain text, SQL, or HTML templates).
 
 
 Example (TypeScript):
@@ -132,13 +123,9 @@ export default defineConfig(() => {
 ```
 
 
-If the file isn't `.env`, JSON, YAML, or INI, `$File()` fails and points you to `$FileRaw()`.
-
-**`$FileRaw(path)`** reads the file's raw contents as an unparsed string (useful for plain text, SQL, or HTML templates).
-
 ## Git metadata
 
-`$GitInfo(property)` reads `commit`, `branch`, `username`, or `gitUrl` from Git. For each missing value, Stacktape checks `STP_GIT_*` environment variables, then GitHub Actions, GitLab CI, or Bitbucket Pipelines. The directive fails if the value is missing or empty.
+`$GitInfo(property)` reads `commit`, `branch`, `username`, or `gitUrl` from Git (falling back to `STP_GIT_*`, then GitHub Actions, GitLab CI, or Bitbucket Pipelines environment variables). It fails if the value is missing or empty. Don't use `hasUncommitedChanges` to check for a clean tree, because the CLI rejects a `false` result.
 
 
 Example (TypeScript):
@@ -161,15 +148,12 @@ export default defineConfig(() => {
 ```
 
 
-The CLI also recognizes `hasUncommitedChanges` but rejects a `false` result. Don't use it to test for a clean working tree.
-
 ## String composition
 
-Combine values into one string with `$Format()` (config-time) or `$CfFormat()` (CloudFormation-time). Both replace `{}` placeholders in order with the remaining arguments.
+Both `$Format()` and `$CfFormat()` replace `{}` placeholders in order with the remaining arguments:
 
-### $Format
-
-`$Format()` resolves during config parsing and bakes a static string into the CloudFormation template.
+- **`$Format(...)`** resolves at config time and writes a static string into the template. Use it for config-time values like `$Stage()`.
+- **`$CfFormat(...)`** emits CloudFormation `Fn::Sub` so you can combine runtime directives like [`$ResourceParam()`](/configuration/referenceable-parameters).
 
 
 Example (TypeScript):
@@ -192,19 +176,14 @@ export default defineConfig(() => {
 ```
 
 
-For example, `$Format('api-{}-endpoint', '$Stage()')` resolves to `api-production-endpoint` on the `production` stage.
-
-### $CfFormat
-
-`$CfFormat()` emits a CloudFormation `Fn::Sub` expression resolved during stack creation. Use it when one of the arguments is a runtime directive such as [`$ResourceParam()`](/configuration/referenceable-parameters); for config-time values, use `$Format()` to keep the template simpler. During local resolution (`stacktape dev`), `$CfFormat()` substitutes the `{}` placeholders directly.
-
 ## Cross-stack references
 
-Both directives take the full stack name (`{projectName}-{stage}`) and output name. Deploy the source stack first and set `export: true` on the output.
+Both directives take the full stack name (`{projectName}-{stage}`) and output name. The source stack must be deployed first with `export: true` on the output.
 
-### $StackOutput
-
-`$StackOutput()` reads an exported stack output during CLI execution and bakes its current value into the template as a static string. Pass a third argument to read from a stack in another AWS region: `$StackOutput('shared-infra-production', 'VpcId', 'us-east-1')`.
+| Directive | Resolution | Cross-region? | Locking |
+|---|---|---|---|
+| `$StackOutput(stackName, outputName, region?)` | Config-time CLI lookup (bakes static value) | Yes (pass 3rd arg, e.g. `'us-east-1'`) | None |
+| `$CfStackOutput(stackName, outputName)` | CloudFormation `Fn::ImportValue` | Same region only | AWS blocks deleting or changing the export while imported |
 
 
 Example (TypeScript):
@@ -226,19 +205,12 @@ export default defineConfig(() => {
 ```
 
 
-If the stack is missing, check its full name and region. If the output name doesn't exist, the CLI lists any exported outputs. If the output exists but isn't exported, the CLI asks you to export it.
-
-### $CfStackOutput
-
-`$CfStackOutput()` checks that the output exists and is exported, then emits a CloudFormation `Fn::ImportValue` reference. Because it uses CloudFormation's native import/export mechanism, AWS rules apply (for example, `Fn::ImportValue` works only within the same AWS region, and AWS blocks deleting or changing an export while another stack imports it). Use `$StackOutput()` when you need a cross-region reference or a static deploy-time snapshot.
-
 ## Secrets and SSM parameters
 
-Use runtime directives for sensitive values so plaintext never appears in the CloudFormation template:
+Use runtime directives for sensitive values so plaintext never lands in the CloudFormation template:
 
-**`$Secret(secretName, jsonKey?)`** references an AWS Secrets Manager secret. During deployment, Stacktape verifies the secret exists, pins its current `VersionId`, and emits a Secrets Manager dynamic reference (`{{resolve:secretsmanager:...}}`). For JSON object secrets, pass a second argument for the top-level key (`$Secret('stripeConfig', 'apiKey')`). Stacktape can generate database passwords. For missing values that require input, it prompts in interactive terminals outside agent mode. In CI, create those secrets first with [`stacktape secret set`](/cli/secret-set). See [Secrets](/configuration/secrets).
-
-**`$SsmParam(paramName)`** references an AWS Systems Manager Parameter Store parameter. It emits an `ssm-secure` dynamic reference for `SecureString` parameters and an `ssm` reference for other types, pinning the current parameter version at deploy time.
+- **`$Secret(secretName, jsonKey?)`**: verifies the AWS Secrets Manager secret exists, pins its current `VersionId`, and emits a `{{resolve:secretsmanager:...}}` reference. Pass `jsonKey` for a top-level key in a JSON secret (`$Secret('stripeConfig', 'apiKey')`). Manage secrets in the Console under **Configuration → Secrets** (**New secret**), or with [`stacktape secret set`](/cli/secret-set). Stacktape can auto-generate database passwords and prompts for other missing secrets in interactive terminals outside agent mode.
+- **`$SsmParam(paramName)`**: emits an `ssm-secure` reference for `SecureString` parameters or `ssm` for other types, pinning the current version at deploy time. Manage parameters in the Console under **Configuration → Parameters** (**New parameter**).
 
 
 Example (TypeScript):
@@ -264,11 +236,8 @@ export default defineConfig(() => {
 
 ## Resource references
 
-Two runtime directives read outputs and attributes from resources in the same stack.
-
-### $ResourceParam
-
-`$ResourceParam(resourceName, paramName)` returns a Stacktape resource's [referenceable parameter](/configuration/referenceable-parameters). An unknown resource fails validation. An unknown parameter produces a list of valid names for that resource. During local resolution (such as [`stacktape dev`](/local-development/dev-mode-overview)), it reads from the deployed stack.
+- **`$ResourceParam(resourceName, paramName)`**: reads a Stacktape resource's [referenceable parameter](/configuration/referenceable-parameters) when you want a custom variable name or need a value inside `$CfFormat()` or another property `connectTo` doesn't cover. Unknown names fail validation with the list of valid parameters.
+- **`$CfResourceParam(logicalName, attribute)`**: reads an attribute from a CloudFormation resource by its CloudFormation logical ID (emitting `Fn::GetAtt` or `Ref`). For the `Ref` value, pass the attribute name (such as `FunctionName` or `BucketName`) rather than `Ref`. Invalid names fail with the accepted list (except on `AWS::CloudFormation::CustomResource`, which accepts any name).
 
 
 Example (TypeScript):
@@ -293,40 +262,25 @@ export default defineConfig(() => {
 ```
 
 
-Use `$ResourceParam()` when you want a custom environment variable name or need a value inside `$CfFormat()` or another resource property that `connectTo` doesn't cover. See [Referenceable parameters](/configuration/referenceable-parameters) for parameter names and availability.
-
-### $CfResourceParam
-
-`$CfResourceParam(logicalName, attribute)` reads an attribute from a CloudFormation resource by its CloudFormation logical ID (not its Stacktape resource name) and emits `Fn::GetAtt` or `Ref`. Use it with [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources) or child resources when `$ResourceParam()` doesn't expose the attribute you need. To get the value CloudFormation's `Ref` returns, pass that attribute's name (such as `FunctionName` or `BucketName`) rather than `Ref`. Invalid attributes fail with the list of accepted names, except on `AWS::CloudFormation::CustomResource`, which accepts any attribute name.
-
 ## Variables and self-reference
 
-**`$Var()`** returns the top-level `variables` object so you can read shared values as `$Var().myDomain`. See [Variables and reuse](/configuration/variables-and-reuse).
-
-**`$This()`** returns the raw config object, letting you reference values defined elsewhere in the same config. Both resolve at config time.
+- **`$Var()`**: reads from the top-level `variables` object (`$Var().myDomain`). See [Variables and reuse](/configuration/variables-and-reuse).
+- **`$This()`**: reads values defined elsewhere in the same raw config object. Both resolve at config time.
 
 ## FAQ
 
 ### What is the difference between $Format and $CfFormat?
 
-`$Format()` resolves in the CLI and writes a static string into the template. `$CfFormat()` emits a CloudFormation `Fn::Sub` expression resolved during deployment. Use `$CfFormat()` only when combining runtime directives like `$ResourceParam()`, and use `$Format()` for everything else.
+`$Format()` resolves in the CLI and writes a static string into the template; `$CfFormat()` emits a CloudFormation `Fn::Sub` expression resolved during deployment. Use `$CfFormat()` only when combining runtime directives like `$ResourceParam()`, and `$Format()` for everything else.
 
 ### How do I manage different configurations for development and production?
 
-In TypeScript, destructure `stage` in `defineConfig(({ stage }) => ...)` and branch directly. In YAML or directive strings, use `$Stage()` and `$Format()`, load per-stage files with `$File()`, and keep separate [secrets](/configuration/secrets) per stage. See [Stages and environments](/configuration/stages-and-environments).
-
-### How do I pass secrets to my application at deploy time?
-
-Use `$Secret('secretName')` (or `$Secret('secretName', 'jsonKey')` for a JSON object secret) in `environment`. Stacktape validates the secret, pins its version, and writes a Secrets Manager dynamic reference into the template so plaintext never appears there. Create secrets ahead of time for CI/CD with [`stacktape secret set`](/cli/secret-set).
-
-### Can I reference outputs from a stack in a different AWS region?
-
-Use `$StackOutput('my-stack-production', 'ApiUrl', 'us-east-1')`. Because `$StackOutput()` reads the output in the CLI at config time, cross-region lookups work. `$CfStackOutput()` emits CloudFormation's `Fn::ImportValue`, which AWS restricts to the same region. Either way, the source stack must export the output with `export: true`.
+In TypeScript, destructure `stage` in `defineConfig(({ stage }) => ...)` and branch directly. In YAML, combine `$Stage()`, `$Format()`, per-stage `$File()` lookups, and stage-specific `$Secret()` names. See [Stages and environments](/configuration/stages-and-environments).
 
 ### How do CloudFormation-time directives behave during local development?
 
-During local resolution in [`stacktape dev`](/local-development/dev-mode-overview), `$Secret()` reads from Secrets Manager and `$SsmParam()` reads from SSM Parameter Store. `$ResourceParam()` looks up the deployed value. If a valid parameter has no value yet on a deployed resource, `--no-emulation` allows a placeholder. An unknown parameter or an undeployed resource still fails that lookup.
+In [`stacktape dev`](/local-development/dev-mode-overview), `$Secret()` and `$SsmParam()` read directly from AWS, and `$ResourceParam()` reads from the deployed stack. With `--no-emulation`, a valid parameter that has no value yet gets a placeholder; unknown parameters or undeployed resources still fail.
 
 ### When should I use $File vs $CliArgs for external configuration?
 
-Use `$File()` for structured, version-controlled config files (JSON, YAML, `.env`, INI) with dot-path access like `$File('./config.json').database.host`. Use `$CliArgs()` for one-off CLI overrides passed from a terminal or CI job, and always include a default value so missing arguments don't resolve to `undefined`.
+Use `$File()` for version-controlled config files (JSON, YAML, `.env`, INI) with dot-path access. Use `$CliArgs()` for one-off flags passed from a terminal or CI job, always with a default value.

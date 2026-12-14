@@ -1,6 +1,6 @@
 # mcp add
 
-`stacktape mcp add` connects your coding agents to Stacktape. For each agent you pick, it adds the Stacktape MCP server ([`stacktape mcp`](/cli/mcp)) for your user, then starts the server once to check that it works. Neither `mcp add` nor `mcp` needs a Stacktape API key.
+`stacktape mcp add` connects your coding agents to Stacktape. For each agent you pick, it adds the Stacktape MCP server ([`stacktape mcp`](/cli/mcp)) at user level, then starts the server once to verify it works.
 
 ## Usage
 

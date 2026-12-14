@@ -1,58 +1,45 @@
 # Multi-Region Deployments
 
-Each Stacktape stack deploys to one AWS region. To serve users in multiple geographies with low latency or meet data-residency rules, deploy the same configuration to multiple regions as independent stacks. Each region gets its own CloudFormation stack with its own compute, databases, and networking.
+Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking.
 
-## When to use multi-region
 
-If static asset speed is your main concern, start with a single region and a [CDN](/resources/networking/cdn). Consider multiple regions when:
+Start with a single region plus a [CDN](/resources/networking/cdn) if static asset speed is your main goal. Multi-region multiplies infrastructure spend per region and requires you to configure cross-region data replication and Route 53 routing separately.
 
-- Dynamic API or database round trips are too slow for distant users.
-- You need to keep different customers' data in specific regions.
-- You need active-active redundancy so a regional AWS outage doesn't take your product offline.
+## Deploying to multiple regions
 
-## When NOT to use multi-region
+### From the Console
 
-Most applications don't need multi-region, and the cost and operational overhead are steep:
+In the Stacktape Console, open your project under **Projects**:
 
-- Compute, databases, and networking costs multiply with every region.
-- Cross-region data sync (DynamoDB global tables, Aurora Global Database, S3 replication, or custom sync) is not configured automatically by Stacktape.
-- Monitor each region's CloudWatch logs and alarms separately.
-- You need to configure cross-region DNS routing separately.
+- **Automated deploys**: open **Git deployments** and create one **New Git deployment** rule per target region (mapping the same branch to each region). See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console).
+- **Manual stage creation**: click **New stage**, pick the target region, and deploy a commit from your repository (or copy the generated CLI command).
 
-Start with one region and add a second when latency, data residency, or failover requirements justify the cost.
+### From the CLI or custom CI/CD
 
-## How it works
-
-Run [`stacktape deploy`](/cli/deploy) once per target region with `--region`:
-
-Deploy to Europe:
+Run [`stacktape deploy`](/cli/deploy) once per region (or as a parallel/sequential matrix job in [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd)):
 
 ```bash
 stacktape deploy --stage production --region eu-west-1
 ```
 
-Deploy to North America:
-
 ```bash
 stacktape deploy --stage production --region us-east-1
 ```
 
-Each command creates an independent CloudFormation stack in that region. The two stacks share no state, replication, or failover rules automatically.
+Each command creates an independent CloudFormation stack with no automatic state sync or cross-region rollback. Check that every AWS service in your config is available in each target region.
 
-## Choosing regions
+## Sharing one config across regions
 
-Pick regions close to your users. Check that Stacktape supports each region and that every AWS service your stack uses is available there.
+Reuse the same `stacktape.ts` in every region. If you set a default `region` in `defineConfig({ region: 'eu-west-1' }, ...)`, passing `--region` overrides it for that deploy.
 
-## Sharing configuration across regions
-
-You can reuse the same `stacktape.ts` in each region. This [web service](/resources/compute/web-service) uses `DockerfilePackaging` with 1 vCPU and 2,048 MB of memory. Other packaging options include [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), and [`prebuilt-image`](/packaging/containers/prebuilt-image).
+Destructure `region` in `defineConfig(({ region, stage }) => ...)` when instance sizes, scaling, or domains need to differ per region (in YAML, use [`$Region()`](/deployment-and-lifecycle/deploy-time-parameters)).
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, WebService, DockerfilePackaging } from 'stacktape';
-export default defineConfig(() => {
+export default defineConfig(({ region }) => {
   const api = new WebService({
     packaging: new DockerfilePackaging({
       buildContextPath: '.',
@@ -60,7 +47,7 @@ export default defineConfig(() => {
     }),
     resources: {
       cpu: 1,
-      memory: 2048
+      memory: region === 'us-east-1' ? 4096 : 2048
     }
   });
 
@@ -69,115 +56,63 @@ export default defineConfig(() => {
 ```
 
 
-If you declare a default `region` in `defineConfig({ region: 'eu-west-1' }, ...)`, passing `--region` on the CLI overrides it for that deploy.
-
-The `defineConfig` callback receives `region`, `stage`, `projectName` (when declared or passed via `--project`/defaults), `command`, `awsProfile`, `cliArgs`, and `user` (with `id`, `name`, and `email` when the command authenticates with the Console). Destructure `region` (for example `defineConfig(({ region, stage }) => ...)`) when scaling targets, instance sizes, or domains need to differ per region. For string-only substitutions in YAML, use [`$Region()`](/deployment-and-lifecycle/deploy-time-parameters) or [directives](/configuration/directives).
-
 ## Multi-region patterns
 
-### Active-active
+- **Active-active**: every region serves live traffic simultaneously via Route 53 latency-based or geolocation routing (configured in Route 53 or [raw CloudFormation resources](/configuration/overrides-and-escape-hatches)). Costs scale roughly Nx for N regions and require cross-region data replication.
+- **Active-passive (failover)**: one primary region takes all traffic while a smaller standby region waits behind Route 53 health checks and failover routing. Avoids multi-writer conflicts; failover time depends on health-check speed, DNS TTLs, and standby warm-up.
+- **Region per audience**: route EU customers to `eu-west-1` and US customers to `us-east-1`, keeping each customer's data, backups, and logs in their assigned region.
 
-Every region serves production traffic at the same time. Route 53 latency-based routing favors the region with the lowest estimated latency. Geolocation routing follows the geographic rules you configure.
+## Cross-region data replication
 
-- **Data**: use DynamoDB global tables, Aurora Global Database (single writer with cross-region read replicas), or application-level replication.
-- **DNS**: configure Route 53 policies separately, for example in the AWS Console or with [raw CloudFormation resources](/configuration/overrides-and-escape-hatches).
-- **Tradeoff**: full infrastructure cost in every region (roughly Nx for N regions) plus cross-region data consistency complexity.
-
-### Active-passive (failover)
-
-One primary region handles all traffic while a secondary region stays deployed on standby. Route 53 health checks and failover routing (configured outside Stacktape) shift traffic to the secondary region if the primary goes down.
-
-Because only one region takes writes at a time, you avoid multi-writer conflicts. Failover time depends on how quickly health checks detect the outage, how long clients cache DNS records, and how soon the standby can serve traffic. Smaller standby instances reduce running costs.
-
-### Region per audience
-
-Route each customer to their assigned region (for example, EU customers to `eu-west-1` and US customers to `us-east-1`). Keep their data in that region and check where backups and logs are stored.
-
-## Cross-region data considerations
-
-Deploying the same configuration in two regions doesn't sync their data. Choose an AWS replication option or sync at the application layer.
+Deploying to two regions doesn't sync their data. Configure replication separately (using AWS directly or [overrides](/configuration/overrides-and-escape-hatches) where exposed in CloudFormation):
 
 | Strategy | Service | Consistency | Best for |
 |----------|---------|-------------|----------|
-| DynamoDB global tables | DynamoDB | Eventual or strong, depending on configuration and region support | Session stores, user preferences, feature flags |
-| Aurora Global Database | Aurora PostgreSQL/MySQL | Async replication | Read-heavy workloads with single-region writes |
-| S3 Cross-Region Replication | S3 | Eventual consistency | Static assets, backups, uploaded files |
-| Application-level sync | Custom | You control | Complex business logic, selective replication |
-
-Configure replication separately. You can use [overrides](/configuration/overrides-and-escape-hatches) for replication settings exposed on a generated CloudFormation resource.
+| DynamoDB global tables | DynamoDB | Eventual or strong (depending on config/region) | Sessions, user preferences, feature flags |
+| Aurora Global Database | Aurora PostgreSQL/MySQL | Async replication (single writer) | Read-heavy workloads |
+| S3 Cross-Region Replication | S3 | Eventual | Static assets, backups, uploads |
+| Application-level sync | Custom | You control | Selective replication, custom conflict rules |
 
 
 > **Warning:** Cross-region replication adds AWS charges: replicated write capacity on DynamoDB global tables, secondary reader instances on Aurora Global Database, and PUT requests plus cross-region transfer on S3 CRR.
 
 
-## Automating multi-region deploys
-
-Run one `stacktape deploy --region <region>` job per region in CI/CD or GitOps. You can run them in parallel or deploy one region at a time.
-
-### CI/CD pipelines
-
-Use a matrix job in GitHub Actions, GitLab CI, or another pipeline. See [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) for authentication setup. A CloudFormation rollback in one region doesn't roll back successful deployments in other regions.
-
-### GitOps with Console
-
-See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for configuring per-stage and per-region automated deployments in the Stacktape Console.
-
 ## Restricting allowed regions
 
-In your organization's [Stacktape Console](/stacktape-console/console-overview) settings, configure the [Region restriction guardrail](/guardrails/deployment#region-restriction). Set `allowedRegions` (for example, `eu-west-1` and `eu-central-1`) and choose all stages or production stages only. On a local deploy connected to the Console, the CLI checks the region for those stages after `beforeDeploy` hooks and before packaging.
+In the Stacktape Console, go to **Security → Guardrails**, enable **Region restriction**, choose your **Allowed regions** (such as `eu-west-1` and `eu-central-1`), and pick all stages or production stages only. Stacktape checks the region after `beforeDeploy` hooks and before packaging. See [Region restriction guardrail](/guardrails/deployment#region-restriction).
 
-Other deployment guardrails (`stage-restriction`, `command-restriction`, `resource-type-restriction`) can restrict stages, commands, and resource types the same way. See [Guardrails overview](/guardrails/overview).
 
-## Monitoring multi-region stacks
+## Monitoring and deleting regional stacks
 
-Logs, alarms, and metrics are scoped per region. Pass `--region` to [`stacktape logs`](/cli/logs) to inspect a specific region:
+Logs, metrics, and alarms are scoped per region:
+
+- **Console**: open **Observability → Logs** (the resource picker searches across projects, stages, and regions and labels each entry with its region), or open each regional stage from **Projects**. To delete a regional stage, open its **Settings** tab and click **Delete stage**.
+- **CLI**: pass `--region` to [`stacktape logs`](/cli/logs) and [`stacktape delete`](/cli/delete):
 
 ```bash
 stacktape logs api --stage production --region eu-west-1
 ```
 
 ```bash
-stacktape logs api --stage production --region us-east-1
-```
-
-See [Observability](/observability/overview) for alarms, metrics, and incident tracking.
-
-## Deleting multi-region stacks
-
-Delete each region's stack separately with [`stacktape delete`](/cli/delete):
-
-```bash
 stacktape delete --stage production --region eu-west-1
 ```
 
-```bash
-stacktape delete --stage production --region us-east-1
-```
-
-If you have external Route 53 routing pointing at a region, remove or update those DNS records before deleting the stack so traffic doesn't route to deleted endpoints.
+Remove or update external Route 53 records pointing at a region before deleting its stack so traffic doesn't hit deleted endpoints.
 
 ## FAQ
 
 ### How many regions can I deploy to?
 
-You can deploy to each region supported by Stacktape, enabled in your account, and allowed by your organization's guardrails. Check service availability in each region.
+Any region supported by Stacktape, enabled in your AWS account, and allowed by your organization's **Region restriction** guardrail. Check service availability in each region.
 
 ### Can I use the same stage name in multiple regions?
 
-Yes. Deploying `--stage production` to `eu-west-1` and `us-east-1` creates two regional stacks with the same name. Choose distinct names for globally named resources such as S3 buckets.
-
-### How do I keep databases in sync across regions?
-
-Use DynamoDB global tables, Aurora Global Database (single writer with async cross-region read replicas), S3 Cross-Region Replication, or application-level sync depending on your consistency requirements.
-
-### Do I need multi-region, or is a single region plus a CDN enough?
-
-Start with one region and a [CDN](/resources/networking/cdn) for global static and cacheable responses. Add more regions only when dynamic API latency is unacceptable for distant users, compliance requires regional data residency, or you need active-active disaster recovery.
+Yes. Deploying `--stage production` to `eu-west-1` and `us-east-1` creates two regional stacks with the same name; choose distinct names for globally named resources like S3 buckets.
 
 ### What happens if one region's deployment fails?
 
-Check the failed region's CloudFormation events and [rollback settings](/deployment-and-lifecycle/deploying-stacks#automatic-rollback). Other regional stacks keep their own deployments. If your pipeline stopped early, check which jobs ran before retrying.
+Only that region's stack is affected; other regional stacks keep their own deployments. Check the failed region's CloudFormation events and [rollback settings](/deployment-and-lifecycle/deploying-stacks#automatic-rollback).
 
 ### How do custom domains and DNS routing work with multi-region?
 
-Each regional stack can attach its own [custom domain](/resources/networking/custom-domains), while cross-region Route 53 routing policies (latency, geo-location, weighted, or failover) need separate configuration in Route 53 or [raw CloudFormation resources](/configuration/overrides-and-escape-hatches). Remove a region's DNS records before deleting its stack.
+Each regional stack can attach its own [custom domain](/resources/networking/custom-domains), while cross-region Route 53 policies (latency, geolocation, weighted, or failover) are configured separately in Route 53 or [raw CloudFormation resources](/configuration/overrides-and-escape-hatches).

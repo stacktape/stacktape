@@ -1,15 +1,11 @@
 # Billing and Subscription
 
-The Stacktape CLI is open source and free, and it works without a Stacktape account; see [Use the CLI without an account](/cli/open-source-cli). This page covers the plans of the Stacktape Console: Free, Flexible, and Enterprise. You compare and switch plans on **Subscription Plans** (which uses Paddle for checkout) and view current-month estimates, payment details, and invoices on **Billing**.
+AWS bills you directly for your infrastructure. Stacktape bills separately based on the monthly AWS spend of the stacks it manages—with no per-seat, per-deployment, or per-request fees. (Using the open-source CLI without a Stacktape account is free with no spend limit; see [Without a Stacktape account](/without-an-account/overview).)
 
-## What this part of the Console does
+Open **Billing** (`/billing`) under **Costs** in the Console sidebar to see your plan, current-month fee estimate, payment details, and invoices. Click **Compare plans** or **Upgrade** there to open **Subscription plans** (`/subscription-plans`).
 
-- **Subscription Plans** (`/subscription-plans`): shows the three plans, what Flexible would cost based on your organization's spend, and controls to upgrade, downgrade, or undo a scheduled downgrade. Anyone in the organization can view the page; only Owners and Admins (`org:manage-billing`) can change the plan.
-- **Billing** (`/billing`): shows your active plan, current-month fee estimate, payment details, and invoice history. Requires `org:view-billing` (Owners and Admins).
 
 ## Subscription plans
-
-AWS bills you for the infrastructure. Stacktape bills you separately based on the AWS costs of the stacks it manages. There are no per-seat, per-deployment, or per-request fees from Stacktape.
 
 
 ## Feature Comparison
@@ -24,167 +20,90 @@ AWS bills you for the infrastructure. Stacktape bills you separately based on th
 | Shared Slack channel with the founders | no | yes | yes |
 | Your feature requests come first | no | yes | yes |
 | Single-tenant Console in your AWS account | no | no | yes |
-| Support | — | Shared Slack channel | Up to 24x7 premium |
+| Support | — | Shared Slack channel | Up to 24×7 premium |
 
 
 ### Free plan
 
-The Free plan is the whole Console except single sign-on and SCIM provisioning. It costs $0, needs no credit card and has no member limit. It covers managed AWS spend up to $200 a calendar month (UTC). When an organization passes $200, deploys keep working for 7 days the first time, and then pause until it upgrades or the next month starts (see [Free plan cost limit](#free-plan-cost-limit)).
+$0, no credit card, unlimited team members, and every Console feature except SSO and SCIM. Covers up to **$200/month (UTC)** of managed AWS spend across your organization's connected AWS accounts.
 
 ### Flexible plan
 
-The Flexible plan has no spend limit. Its fee is one rate applied to the whole month's managed AWS spend. The rate depends on how large that spend is:
+No spend limit, no minimum fee, plus [single sign-on](/stacktape-console/single-sign-on) (SAML/OIDC) with SCIM, a shared Slack channel with the founders, and priority for your feature requests (worked on first; no SLA or delivery dates).
 
-| Monthly managed AWS spend | Rate |
-|---|---|
-| Up to $1,000 | 29% |
-| Over $1,000, up to $2,000 | 28% |
-| Over $2,000, up to $3,000 | 27% |
-| Over $3,000, up to $4,000 | 26% |
-| Over $4,000, up to $5,000 | 25% |
-| Over $5,000, up to $7,500 | 24% |
-| Over $7,500, up to $10,000 | 23% |
-| Over $10,000, up to $15,000 | 22% |
-| Over $15,000, up to $20,000 | 21% |
-| Over $20,000, up to $25,000 | 20% |
-| Over $25,000 | 19% |
+One rate applies to the whole month's managed AWS spend, billed on the **7th of the following month (UTC)** via Paddle. Resources in your AWS accounts outside Stacktape-managed stacks are never charged.
 
-For example:
 
-| Managed AWS spend in a month | Stacktape fee |
-|---|---|
-| $500 | $145 (29%) |
-| $1,000 | $290 (29%) |
-| $3,000 | $810 (27%) |
-| $8,000 | $1,840 (23%) |
-| $15,000 | $3,300 (22%) |
-| $40,000 | $7,600 (19%) |
+| Monthly managed AWS spend | Rate | Example fee |
+|---|---|---|
+| Up to $1,000 | 29% | $500 → $145 · $1,000 → $290 |
+| Over $1,000 – $2,000 | 28% | $2,000 → $560 |
+| Over $2,000 – $3,000 | 27% | $3,000 → $810 |
+| Over $3,000 – $4,000 | 26% | $4,000 → $1,040 |
+| Over $4,000 – $5,000 | 25% | $5,000 → $1,250 |
+| Over $5,000 – $7,500 | 24% | $7,500 → $1,800 |
+| Over $7,500 – $10,000 | 23% | $8,000 → $1,840 |
+| Over $10,000 – $15,000 | 22% | $15,000 → $3,300 |
+| Over $15,000 – $20,000 | 21% | $20,000 → $4,200 |
+| Over $20,000 – $25,000 | 20% | $25,000 → $5,000 |
+| Over $25,000 | 19% | $40,000 → $7,600 |
 
-The Subscription Plans page shows what Flexible would cost your organization, in dollars, from its own costs. Stacktape does not charge for resources in your AWS account that exist outside Stacktape-managed stacks.
-
-On top of the Free plan, Flexible adds [single sign-on](/stacktape-console/single-sign-on) (SAML or OIDC) with SCIM provisioning, a shared Slack channel with the founders, and priority for your feature requests. Priority means your requests are worked on first; it comes with no SLA or delivery dates.
+**Subscription plans** estimates what Flexible would cost your organization in dollars from your actual AWS spend.
 
 ### Enterprise plan
 
-The Enterprise plan runs a single-tenant Console in your own AWS account and region, for data residency. It includes single sign-on and SCIM and up to 24x7 premium support, and its price is agreed with you. Click **Schedule a meeting** under the Enterprise plan on the Subscription Plans page to talk to the Stacktape team.
+Runs a single-tenant Console in your own AWS account and region for data residency, with SSO, SCIM, custom pricing, and up to 24×7 premium support. Click **Schedule a meeting** on **Subscription plans** to contact the team.
 
 ## Free plan cost limit
 
-A Free organization can deploy while its managed AWS spend for the current calendar month (UTC) is $200 or less.
+A Free organization deploys freely while its current-month (UTC) managed AWS spend is $200 or less.
 
-- **What counts.** The same managed AWS spend the Flexible fee is based on: the costs of the resources in Stacktape-managed
-  stacks, summed over all AWS accounts connected to the organization, from the AWS billing data Stacktape reads. Other
-  resources in your AWS accounts do not count. The Costs page shows the same numbers.
-- **Grace, once per organization.** The first time the organization is over the limit, Stacktape emails its Owners and
-  Admins and shows a banner in the Console. A 7-day grace period starts at that moment, and deploys keep working during
-  it. In any later month, deploys pause as soon as the organization passes the limit, with no new grace period.
-- **What pauses.** After the grace period, every new deploy: `stacktape deploy`, including code-only (fast) deploys,
-  remote and runner deploys, deploys after a Git push and deploys started from the Console. `stacktape dev` does not
-  start either, because it deploys and updates a dev stack. A deploy that already started finishes normally.
-- **What keeps working.** Your running infrastructure is never touched. Deleting stages, rolling back, running scripts
-  and the rest of the Console keep working.
-- **How it lifts.** Upgrading to the Flexible plan lifts it immediately. Without an upgrade, deploys resume when the next
-  calendar month starts and its costs begin again from zero.
-- **Missing cost data.** AWS delivers billing data a few times a day, and a new connection has none at first. Until
-  Stacktape has this month's costs, deploys are not limited.
+- **What counts**: only AWS costs of resources inside Stacktape-managed stacks across your organization's connected AWS accounts (the same numbers shown on **AWS spend**). Until AWS delivers cost reports for the month, deploys aren't limited.
+- **One-time 7-day grace period**: the first time you pass $200, Stacktape emails Owners and Admins and deploys keep working for 7 days. In any later month, deploys pause immediately upon passing $200.
+- **What pauses**: new deploys (`stacktape deploy`, code-only deploys, Git/Console/runner deploys) and starting `stacktape dev`. In-progress deploys finish normally.
+- **What keeps working**: all running infrastructure, deleting stages, rollbacks, scripts, and the rest of the Console.
+- **How it lifts**: upgrading to Flexible lifts the pause immediately; otherwise deploys resume on the 1st of the next month (UTC).
 
-Every Free organization sees this month's managed AWS spend against the limit in the sidebar of the Console. Once the
-month's spend reaches $150, the Console also shows what Flexible would cost this month in dollars, for example "Day 3 of
-7 over the Free limit. Flexible would cost about $62 this month." While deploys are paused, every Console page opens
-with an upgrade notice, which you can close to keep reading. Members who cannot change the plan see which Owners and
-Admins can.
+Free organizations see their monthly spend meter in the Console sidebar, plus a Flexible dollar estimate once spend reaches $150. The CLI prints a warning line after deploys near or over the limit, and stops refused deploys before touching AWS.
 
-The CLI tells you too. After a successful deploy, it prints one line when the organization is close to or over the
-limit, such as how far into the grace period it is and what Flexible would cost. It stops a refused deploy or dev session
-before it touches AWS and prints the costs, the limit and the link to the Subscription Plans page.
+## Managing your plan
 
-The limit applies to the Console only. The open-source CLI without an account has no limit; see
-[Use the CLI without an account](/cli/open-source-cli).
-
-## Walkthrough: upgrading to the Flexible plan
-
-1. Open **Subscription Plans** in the Stacktape Console.
-2. Click **Upgrade to Flexible** under the Flexible plan.
-3. Complete the Paddle checkout with your payment details.
-4. Once payment succeeds, the Console updates your organization's plan automatically and lifts any Free plan deploy pause immediately.
-
-For Developers and Viewers, **Upgrade to Flexible** is disabled and **Downgrade to Free** is hidden.
-
-## Common tasks
-
-### Viewing invoices
-
-Open **Billing** in the Stacktape Console to view past invoices, current-month estimated fees, and payment details.
-
-### Reviewing billing details
-
-Owners and Admins (`org:manage-billing`) can update payment details through Paddle from the **Billing** page.
-
-### Downgrading to the Free plan
-
-Open **Subscription Plans** and click **Downgrade to Free** under the Free plan. Your organization stays on Flexible until the end of the month (UTC), then moves to Free. Until then, the page shows the date and an **Undo downgrade** button.
-
-After a downgrade, your last month on Flexible is still charged on the 7th of the next month. If you downgrade on 15 December, your organization moves to Free on 1 January, and Stacktape charges December's fee on 7 January. From 1 January, the [Free plan cost limit](#free-plan-cost-limit) applies.
-
-### Viewing current plan status
-
-Your active plan is marked **Current plan** on **Subscription Plans**.
+- **Upgrade to Flexible**: open **Billing** → click **Upgrade** (or **Compare plans**), click **Upgrade to Flexible**, and complete Paddle checkout. Your plan updates automatically and lifts any Free deploy pause immediately.
+- **Downgrade to Free**: on **Subscription plans**, click **Downgrade to Free**. You stay on Flexible until the end of the UTC month (with an **Undo downgrade** button until then); that final month's fee is billed on the 7th of the next month.
+- **Update payment details & invoices**: on **Billing**, click **Update payment details** to edit your card/billing info in Paddle, and download past receipts from **Invoices**.
 
 ## Permissions
 
-- **`org:view-billing`** (Owners and Admins): required to open the **Billing** page and see organization fee estimates and invoices.
-- **`org:manage-billing`** (Owners and Admins): required to upgrade to Flexible, downgrade to Free, undo a downgrade, or update Paddle payment details.
-
-Developers and Viewers can view **Subscription Plans** to see the current plan and limits, but cannot open **Billing** or change the plan. See [Team and access control](/stacktape-console/team-and-access-control).
+- **Owners and Admins** (`org:view-billing`, `org:manage-billing`): can open **Billing**, update Paddle payment details, and upgrade or downgrade plans.
+- **Developers**: can open **Subscription plans** to compare plans, but cannot open **Billing** or change the plan.
+- **Viewers**: cannot open **Billing** or **Subscription plans**.
 
 ## Troubleshooting
 
-### Cannot see the Upgrade or Downgrade button
-
-Changing plans requires `org:manage-billing` (Owner or Admin). Ask an Owner or Admin to make the change or update your role.
-
-### Plan not updating after payment
-
-After Paddle checkout finishes, the Console refreshes your organization status automatically. If the old plan still appears after a few seconds, reload the page.
-
-### Free plan shows as current but no subscription exists
-
-Expected. The Free plan requires no Paddle subscription or credit card.
-
-## Related features
-
-- [Team and access control](/stacktape-console/team-and-access-control): roles and permissions for your organization
-- [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages): how billing scopes to an organization
-- [Managing costs overview](/managing-costs/overview): monitor and control your AWS infrastructure spend
-- [Cost dashboards](/managing-costs/dashboards): per-resource cost breakdown
-- [Budgets](/managing-costs/budgets): spend alerts before costs escalate
+- **Plan hasn't updated after checkout**: Stacktape waits for Paddle's webhook (usually a few seconds). Click **Check again** if prompted, or reload the page.
+- **Checkout or payment window won't open**: allow `cdn.paddle.com` in any ad/content blocker and try again.
 
 ## FAQ
 
-### How does Stacktape pricing work?
-
-The CLI is open source and free. The Console charges based on the AWS costs of the stacks it manages, not per seat, per deployment, or per request. Free covers up to $200/month of managed AWS spend. Flexible charges one rate on the whole month's managed AWS spend: 29% up to $1,000, stepping down to 19% above $25,000 (for example, $1,000 of managed AWS spend costs $290). Enterprise pricing is custom.
-
 ### What counts as "managed AWS spend"?
 
-Only AWS charges for resources inside Stacktape-managed stacks across your connected AWS accounts. Other resources in your AWS accounts do not count.
+Only AWS charges for resources inside Stacktape-managed stacks across your organization's connected AWS accounts. Resources outside Stacktape stacks are never counted.
 
-### Who can manage billing in my organization?
+### What happens if we exceed the Free plan's $200/month limit?
 
-Owners and Admins (`org:view-billing` and `org:manage-billing`). Developers and Viewers cannot access the Billing page or change plans.
+The first time, deploys continue for a 7-day grace period and Owners/Admins are notified. After that (and immediately in later months), new deploys and `stacktape dev` pause until you upgrade to Flexible or the next UTC month starts—running apps, rollbacks, and deletes keep working.
 
-### What happens if I exceed the Free plan's $200/month limit?
+### Can we downgrade from Flexible to Free?
 
-The first time, deploys keep working for 7 days, and Owners and Admins are told by email and in the Console. After that, Stacktape refuses new deploys and `stacktape dev` sessions until the organization upgrades to Flexible or the next calendar month starts. In later months, deploys pause as soon as the limit is passed. Running infrastructure is untouched, and deleting or rolling back stages still works. See [Free plan cost limit](#free-plan-cost-limit).
+Yes. Click **Downgrade to Free** on **Subscription plans** (Owners and Admins). The switch takes effect on the 1st of the next UTC month, and your last Flexible month is charged on the 7th.
 
-### Can I downgrade from Flexible to Free?
+### Where do I find invoices?
 
-Yes. Click **Downgrade to Free** on **Subscription Plans** (requires `org:manage-billing`). The switch takes effect at the end of the current UTC month, and that final month's fee is billed on the 7th of the following month.
+Open **Billing** (`/billing`) under **Costs** in the Console sidebar (Owners and Admins).
 
-### How do I get Enterprise pricing?
+## Related features
 
-Click **Schedule a meeting** under the Enterprise plan on **Subscription Plans** to discuss a single-tenant Console, custom pricing, and premium support.
-
-### Where can I find my invoices?
-
-On the **Billing** page in the Stacktape Console (available to Owners and Admins).
+- [Team and access control](/stacktape-console/team-and-access-control)
+- [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages)
+- [Managing costs overview](/managing-costs/overview)
+- [Budgets](/managing-costs/budgets)

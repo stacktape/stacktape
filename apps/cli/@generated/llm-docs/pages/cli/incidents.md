@@ -1,6 +1,8 @@
 # incident list
 
-Lists incidents in the Stacktape Console: downtime, failing synthetic tests, alarms routed to the Console, production errors, unhealthy stacks, and expiring certificates. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). The default `ACTIVE` view includes both `OPEN` and `ACKNOWLEDGED` incidents.
+Lists incidents: downtime, failing synthetic tests, alarms routed to the Console, production errors, unhealthy stacks, and expiring certificates. The default `ACTIVE` view includes both `OPEN` and `ACKNOWLEDGED` incidents.
+
+You can also view and filter incidents in the Console under **Incidents**.
 
 ## Usage
 

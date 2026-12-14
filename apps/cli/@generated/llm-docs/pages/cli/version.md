@@ -1,6 +1,6 @@
 # version
 
-`stacktape version` prints the installed Stacktape CLI version and exits. It runs locally with no arguments, config file, AWS credentials, or login.
+`stacktape version` prints the installed Stacktape CLI version and exits. It runs offline with no arguments or config file.
 
 ## Usage
 
@@ -30,10 +30,6 @@ stacktape version
 
 ## FAQ
 
-### Does `stacktape version` require an API key or login?
-
-No. It runs offline against the installed CLI binary and does not contact Stacktape or AWS.
-
 ### How do I check if my Stacktape version is out of date?
 
-Run [`stacktape upgrade`](/cli/upgrade). It checks for a newer release and either updates the CLI or prints the command to run for your installation. Run `stacktape version` again to verify the update.
+Run [`stacktape upgrade`](/cli/upgrade). It checks for a newer release and either updates the CLI or prints the command for your installation.

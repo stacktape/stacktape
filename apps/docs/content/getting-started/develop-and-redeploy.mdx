@@ -34,9 +34,9 @@ npx stacktape diff --stage dev
 
 ## Read logs and metrics
 
-**In the Console:** open **Observability → Logs** (or click a resource from your stage's **Overview**) to filter and search CloudWatch logs across stages. Open **Observability → Metrics** for CPU, errors, and latency charts.
+**In the Console:** click a resource on your stage's **Overview** and open its **Logs** tab (or use **Observability → Logs**) to filter and search its CloudWatch logs. Open **Observability → Metrics** for CPU, errors, and latency charts.
 
-{/* SCREENSHOT: Console Observability → Logs page filtered to an API service in the dev stage showing live log events and filter bar */}
+{/* SCREENSHOT: Console resource page of an API service in the dev stage on its Logs tab, showing live log events and the filter bar */}
 
 **In the CLI:** pass a resource name from your config to tail [CloudWatch logs](/cli/logs) (prints up to 100 events from the last hour and follows new lines until `Ctrl+C`):
 

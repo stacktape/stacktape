@@ -240,7 +240,7 @@ For Amazon ECR in your account, ECS authenticates automatically. For other priva
 
 ### How do I debug startup failures with a prebuilt image?
 
-Open **Observability -> Logs** in the Console (or run [`stacktape logs`](/cli/logs), adding `--container` for multi-container workloads). Most startup crashes come from a mismatched port, a typo in `command`, missing environment variables, or a process that exits instead of staying in the foreground.
+Open the service's **Logs** tab in the Console (or run [`stacktape logs`](/cli/logs), adding `--container` for multi-container workloads). Most startup crashes come from a mismatched port, a typo in `command`, missing environment variables, or a process that exits instead of staying in the foreground.
 
 ## API reference
 

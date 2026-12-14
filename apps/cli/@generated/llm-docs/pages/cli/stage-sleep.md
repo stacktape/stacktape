@@ -1,8 +1,10 @@
 # stage sleep
 
-The `stage sleep` command puts a stage that uses [`sleep`](/managing-costs/sleeping-stages) to sleep now and waits until it is asleep. It stops the stage's containers on Fargate, its databases, its NAT instances and its bastion. Functions keep running.
+`stacktape stage sleep` puts a stage that uses [`sleep`](/managing-costs/sleeping-stages) to sleep now and waits until it is asleep. It stops Fargate containers, databases, NAT instances, and the bastion. Functions keep running.
 
-The stage stays asleep until the next start of its `awakeHours`, until someone wakes it, or until a deploy. Without `awakeHours` it sleeps until someone wakes it.
+You can also put a stage to sleep in the Console under **Costs** → **Savings** → **Sleeping stages** (or the stage's **Costs** tab) using **Sleep now**.
+
+The stage stays asleep until the next start of its `awakeHours`, until someone wakes it, or until a deploy. Without `awakeHours`, it sleeps until someone wakes it.
 
 ## Usage
 

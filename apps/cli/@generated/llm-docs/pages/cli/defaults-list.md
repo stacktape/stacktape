@@ -1,6 +1,6 @@
 # defaults list
 
-`stacktape defaults list` prints the CLI defaults for your local user across projects. You don't need to sign in.
+`stacktape defaults list` prints the CLI defaults saved for your local user across projects.
 
 ## Usage
 
@@ -8,7 +8,7 @@
 stacktape defaults list
 ```
 
-It takes no arguments. A fresh installation can show built-in defaults. If the stored settings are empty, the CLI suggests running [`defaults set`](/cli/defaults-configure).
+Takes no arguments. A fresh install may show built-in defaults; if no settings are saved, the CLI suggests running [`defaults set`](/cli/defaults-configure).
 
 ## Command reference
 
@@ -24,13 +24,13 @@ It takes no arguments. A fresh installation can show built-in defaults. If the s
 
 ## What gets displayed
 
-Prints each saved setting as `key: value`, including:
+Prints each saved setting as `key: value`:
 
 - `region`: default AWS region
 - `stage`: default stage name
-- `profile`: default AWS credentials profile
 - `projectName`: default project name
 - `awsAccount`: default Console-connected AWS account
+- `profile`: default local AWS credentials profile
 - `executablePython`, `executableJavascript`: default Python and Node.js executables
 - `apiKey`: printed as `[REDACTED]` when set
 
