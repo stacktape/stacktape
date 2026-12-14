@@ -1,6 +1,16 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -62,8 +72,18 @@ const components = {
   ...reactMdxComponents,
   ApiReference,
   CodeBlock,
+  CodeDeployPicture,
+  ConfigExpandPicture,
+  ConnectAccountPicture,
+  GitDeployPicture,
+  GuardrailsPicture,
   IntroHero,
+  LocalDevPicture,
+  NoAccountPicture,
+  ResourceLogsPicture,
   StackPicture,
+  StageLivePicture,
+  StageStacksPicture,
   StarterProjectGallery,
   Tabs
 };

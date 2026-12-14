@@ -41,7 +41,6 @@ Run [`npx stacktape aws-profile list`](/cli/aws-profile-list) to inspect saved p
 
 Without a Console login, the CLI checks credentials in this order:
 
-
 1. `--profile <name>` (`-p`) on the command
 2. `AWS_PROFILE` environment variable
 3. Environment credentials (`AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, plus `AWS_SESSION_TOKEN` for temporary keys; `AWS_WEB_IDENTITY_TOKEN_FILE` for OIDC; or `AWS_CONTAINER_CREDENTIALS_*`) — these suppress a saved Stacktape default profile

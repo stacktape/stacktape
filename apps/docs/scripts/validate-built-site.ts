@@ -165,7 +165,9 @@ for (const [filePath, html] of htmlByFile) {
     continue;
   }
 
-  const titles = captureAll(html, /<title>([\s\S]*?)<\/title>/g);
+  // The page's own title, in the head: inline SVGs in the body (resource icons in pictures) carry titles of their own.
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? html;
+  const titles = captureAll(head, /<title>([\s\S]*?)<\/title>/g);
   const metaDescriptions = captureAll(html, /<meta\s+name="description"\s+content="([^"]*)"\s*\/?>(?:<\/meta>)?/g);
   const canonicals = captureAll(html, /<link\s+rel="canonical"\s+href="([^"]+)"\s*\/?>(?:<\/link>)?/g);
   const h1Count = (html.match(/<h1\b/g) || []).length;
