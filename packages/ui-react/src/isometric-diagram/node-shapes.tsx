@@ -477,6 +477,21 @@ const glyphMatrix = (origin: ScreenPoint, alongX: ScreenPoint, alongY: ScreenPoi
     .map(round)
     .join(',');
 
+/** Draws a glyph on the parallelogram given by its top-left corner and the ends of its x and y axes. */
+const placeGlyph = (
+  context: DrawContext,
+  glyph: IsoNodeGlyph,
+  opacity: number,
+  [origin, alongX, alongY]: [ScreenPoint, ScreenPoint, ScreenPoint]
+) => {
+  push(
+    context,
+    <g key={key(context)} transform={`matrix(${glyphMatrix(origin, alongX, alongY)})`} opacity={opacity}>
+      {GLYPHS[glyph](context.weight)}
+    </g>
+  );
+};
+
 /**
  * Lays a glyph flat on the floor plane at height `z`, centred on tile (cx, cy), `s` tiles from centre to edge. The
  * glyph's top-left corner sits on the face's back corner, its x axis runs down-right and its y axis down-left; the
@@ -493,15 +508,11 @@ const glyphOnTop = (
     opacity = 0.95
   }: { glyph: IsoNodeGlyph; cx: number; cy: number; s: number; z: number; opacity?: number }
 ) => {
-  const origin = lift(t2s(cx + s, cy + s), z);
-  const alongX = lift(t2s(cx + s, cy - s), z);
-  const alongY = lift(t2s(cx - s, cy + s), z);
-  push(
-    context,
-    <g key={key(context)} transform={`matrix(${glyphMatrix(origin, alongX, alongY)})`} opacity={opacity}>
-      {GLYPHS[glyph](context.weight)}
-    </g>
-  );
+  placeGlyph(context, glyph, opacity, [
+    lift(t2s(cx + s, cy + s), z),
+    lift(t2s(cx + s, cy - s), z),
+    lift(t2s(cx - s, cy + s), z)
+  ]);
 };
 
 /**
@@ -520,15 +531,7 @@ const glyphOnFace = (
     opacity = 0.95
   }: { glyph: IsoNodeGlyph; x: number; y0: number; y1: number; z0: number; z1: number; opacity?: number }
 ) => {
-  const origin = lift(t2s(x, y0), z1);
-  const alongX = lift(t2s(x, y1), z1);
-  const alongY = lift(t2s(x, y0), z0);
-  push(
-    context,
-    <g key={key(context)} transform={`matrix(${glyphMatrix(origin, alongX, alongY)})`} opacity={opacity}>
-      {GLYPHS[glyph](context.weight)}
-    </g>
-  );
+  placeGlyph(context, glyph, opacity, [lift(t2s(x, y0), z1), lift(t2s(x, y1), z1), lift(t2s(x, y0), z0)]);
 };
 
 const lineOnTop = (context: DrawContext, points: ScreenPoint[], width = 2) => {
