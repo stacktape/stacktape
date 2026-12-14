@@ -41,7 +41,7 @@
 
   /* A fixed table takes its column widths from the first row. */
   .w-compare thead td {
-    width: 48%;
+    width: 44%;
     border-bottom-color: var(--w-line-strong);
   }
 
