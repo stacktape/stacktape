@@ -1,0 +1,49 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import LineChart from './kit/LineChart.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+
+/*
+ * One alarm, two ways to answer it. The first alarm on `api` (`lambda-error-rate` above 5 %) enters `ALARM`. With
+ * `notificationChannels` on the alarm, a person gets a message and decides what to do. With a `cloudwatch-alarm`
+ * trigger, EventBridge invokes `alarmHandler`, which runs remediation code.
+ *
+ * Names, the threshold and `alarmName: 'api.alarms.0'`: the configuration example of
+ * `content/resources/triggers/alarms-as-triggers.mdx`. The `slack` channel shape: `notificationChannels` in
+ * `packages/config/src/alarms.ts`. What a handler does: that page's "When to use" list.
+ */
+const errorRate = [0.6, 0.4, 0.8, 0.5, 0.7, 0.4, 0.6, 0.9, 0.5, 2.4, 6.1, 8.3, 7.6, 9.2];
+---
+
+<Figure
+  label="The alarm api.alarms.0 enters ALARM when api's error rate passes 5 %. With notificationChannels on the alarm, a Slack message goes to a person, who decides what to do. With a cloudwatch-alarm trigger, EventBridge invokes the function alarmHandler, which runs code, such as clearing a cache or opening a ticket."
+>
+  <Sheet title="api.alarms.0" mono meta="lambda-error-rate, %">
+    <LineChart values={errorRate} from={9} limit={{ value: 5, label: 'ALARM above 5 %' }} start="14:00" end="14:13" />
+  </Sheet>
+  <Split before="notificationChannels" after="cloudwatch-alarm trigger">
+    <Fragment slot="before">
+      <Sheet title="api" mono meta="Lambda function">
+        <Code
+          lines={['alarms: [{', '  trigger: { … },', '  notificationChannels: [', "    { type: 'slack', … }", '  ]', '}]']}
+        />
+        <Rows rows={[{ name: 'A message in Slack', detail: 'A person reads it and decides what to do' }]} />
+      </Sheet>
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="alarmHandler" mono meta="Lambda function" tone="on">
+        <Code
+          lines={['events: [{', "  type: 'cloudwatch-alarm',", '  properties: {', "    alarmName: 'api.alarms.0'", '  }', '}]']}
+        />
+        <Rows
+          rows={[
+            { name: 'Your code runs', detail: 'Clears a cache, opens a ticket', status: { tone: 'busy', text: 'Invoked' } }
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+  </Split>
+</Figure>

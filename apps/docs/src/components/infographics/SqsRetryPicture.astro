@@ -1,0 +1,49 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * A message that keeps failing, with a dead-letter queue: each receive hides it for the visibility timeout; when the
+ * handler fails and does not delete it, it shows up again. After `maxReceiveCount` receives the queue's redrive policy
+ * moves it to the dead-letter queue, where the `sqs-queue-not-empty` alarm notices it.
+ *
+ * Facts and names from `resources/messaging/sqs-queue.mdx`: the example's `taskQueue`, `deadLetterQueue` and
+ * `maxReceiveCount: 3`, the 30-second default `visibilityTimeoutSeconds`, and the `sqs-queue-not-empty` alarm,
+ * recommended there for dead-letter queues.
+ */
+const failed = { tone: 'error', text: 'Failed' } as const;
+---
+
+<Figure
+  label="The message order-1042 fails three times in taskQueue. Each receive hides it for the 30-second visibility timeout, and it comes back when the handler does not delete it. After maxReceiveCount, 3 receives, the redrive policy moves it to deadLetterQueue, where it is kept for you to inspect; an sqs-queue-not-empty alarm on that queue tells you it arrived."
+>
+  <Flow align="stretch">
+    <Sheet title="taskQueue" mono meta="order-1042" class="sqsretry__queue">
+      <Rows
+        rows={[
+          { name: 'Receive 1', detail: 'Hidden for 30 s; the handler throws', status: failed },
+          { name: 'Receive 2', detail: 'Visible again, received again', status: failed },
+          { name: 'Receive 3', detail: 'The last of maxReceiveCount: 3', status: failed }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="redrivePolicy" mono note="after 3 receives" />
+    <Sheet title="deadLetterQueue" mono meta="SQS queue" tone="on">
+      <Rows
+        rows={[
+          { name: 'order-1042', mono: true, icon: 'sqs-queue', detail: 'Kept here for you to inspect' },
+          { name: 'sqs-queue-not-empty', mono: true, detail: 'An alarm you attach tells you it arrived', quiet: true }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.sqsretry__queue) {
+  flex: 1.2 1 0;
+}
+</style>

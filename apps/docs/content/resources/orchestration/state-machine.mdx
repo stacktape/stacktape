@@ -9,7 +9,7 @@ seoDescription: 'Define multi-step AWS Step Functions workflows with branching, 
 
 A Stacktape state machine deploys an AWS Step Functions workflow for multi-step orchestration with branching, retries, parallel execution, and error handling. You write the workflow in [Amazon States Language (ASL)](https://states-language.net/spec.html), and Stacktape creates the state machine and its execution role. Standard workflows bill per state transition (~$0.025 per 1,000 transitions).
 
-{/* INFOGRAPHIC: Order workflow state machine diagram showing ValidateOrder (Task) -> CheckValidity (Choice) -> ProcessOrder (Task with Retry 3s, 6s backoff) -> Succeed, with Catch/Default branches flowing into OrderFailed (Fail). Caption: Each ASL state runs, branches, or retries independently without chaining Lambda timeouts. */}
+<StateMachinePicture />
 
 ## When to use
 
@@ -272,8 +272,6 @@ Open the state machine in your stage and click **Start execution** to run it wit
 - Filter runs by status (`Failed`, `Running`, `Succeeded`, `Timed out`, `Stopped`).
 - Expand each step to inspect its input, output, retries, and error cause.
 - Click **Stop** on a running execution, **Resume from `<step>`** to redrive a failed run without repeating earlier steps, or **Start with this input** to re-run from the beginning.
-
-{/* SCREENSHOT: State machine resource page in the Stacktape Console on the Executions tab showing step inputs, outputs, and the Start execution button */}
 
 ### From application code
 

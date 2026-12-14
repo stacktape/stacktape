@@ -9,7 +9,7 @@ seoDescription: 'Deploy Amazon EventBridge buses with Stacktape. Route JSON even
 
 Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern rules route each match to [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), [batch jobs](/resources/compute/batch-job), or [durable workflows](/resources/compute/durable-workflow). You pay per event published to a custom bus, with no idle fee.
 
-{/* INFOGRAPHIC: EventBridge content-based fan-out. Left: Producer Lambda calls PutEvents with JSON payload (source: order-service, detail-type: OrderPlaced). Center: Custom EventBus evaluating pattern rules. Right: Matching events fan out to Order Lambda, SQS Queue, Batch Job, and Durable Workflow, with a dashed "delivery failure" arrow to an SQS DLQ. Caption: One published event fans out to every consumer whose pattern matches. */}
+<TopicFanOutPicture kind="event-bus" />
 
 ## When to use
 

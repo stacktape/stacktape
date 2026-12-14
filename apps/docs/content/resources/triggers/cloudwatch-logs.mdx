@@ -9,8 +9,6 @@ seoDescription: 'Trigger Lambda functions from CloudWatch Logs subscription filt
 
 A `cloudwatch-log` trigger attaches a CloudWatch Logs subscription filter that invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) when matching records arrive in a log group.
 
-{/* INFOGRAPHIC: Pipeline showing CloudWatch Log Group (max 2 subscription filters per group) -> optional filter pattern (e.g. { $.level = "error" }) -> base64 + gzipped batch (event.awslogs.data) -> Lambda function (Buffer.from base64 -> gunzipSync -> loop logData.logEvents[]). Caption: CloudWatch batches matching lines into a compressed payload before invoking your handler. */}
-
 ## When to use
 
 - **Error extraction and alerting:** scan log lines for error patterns and send structured alerts to Slack, PagerDuty, or an [SNS topic](/resources/messaging/sns-topic).

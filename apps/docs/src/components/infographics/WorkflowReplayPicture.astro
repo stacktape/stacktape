@@ -1,0 +1,44 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * How a durable workflow run replays, with the guide's own example (`content/resources/orchestration/
+ * durable-workflows-guide.mdx`, "How a run works"): the first invocation runs `load-user` and `send-welcome`, saves
+ * each result as a checkpoint and ends at `wait-a-day`. A day later Lambda calls the function from the top: the two
+ * finished steps return their saved results without running, and `send-tips` runs for the first time.
+ *
+ * "Nothing runs until then. The wait costs nothing." is the Console's sentence for a run waiting on a timer
+ * (`ui/src/pages/ProjectsPage/StageDetails/Workflows/RunPage.tsx` in the Console repository).
+ */
+---
+
+<Figure
+  label="Invocation 1 runs load-user and send-welcome, saves their results and ends at wait-a-day. Nothing runs and nothing is billed during the wait. A day later invocation 2 runs the function from the top: load-user and send-welcome return their saved results, and send-tips runs for the first time."
+>
+  <Flow align="stretch">
+    <Sheet title="Invocation 1" meta="starts the run">
+      <Rows
+        rows={[
+          { name: 'load-user', mono: true, detail: 'Saves its result', value: 'Runs' },
+          { name: 'send-welcome', mono: true, detail: 'Saves its result', value: 'Runs' },
+          { name: 'wait-a-day', mono: true, detail: 'The invocation ends here', value: 'Waits' }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="A day later" note="Nothing runs. The wait costs nothing." />
+    <Sheet title="Invocation 2" meta="replays from the top" tone="on">
+      <Rows
+        rows={[
+          { name: 'load-user', mono: true, detail: 'Returns the saved result', value: 'Skipped', quiet: true },
+          { name: 'send-welcome', mono: true, detail: 'Returns the saved result', value: 'Skipped', quiet: true },
+          { name: 'wait-a-day', mono: true, detail: 'Already over', value: 'Done', quiet: true },
+          { name: 'send-tips', mono: true, detail: 'The first unfinished step', value: 'Runs', on: true }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>

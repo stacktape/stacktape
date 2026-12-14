@@ -9,8 +9,6 @@ seoDescription: 'Add sandboxed code execution to AI agents with Stacktape AgentC
 
 AgentCore Code Interpreter provisions an AWS-managed sandboxed code execution tool (`AWS::BedrockAgentCore::CodeInterpreterCustom`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useCodeInterpreter`; Stacktape injects `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically. See [AWS's guide to invoking the interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-using-directly.html).
 
-{/* INFOGRAPHIC: Horizontal 2-node diagram. Left: `AgentCoreRuntime` container (`useCodeInterpreter` injects `STP_AGENTCORE_CODE_INTERPRETER_ID`) sends model-generated or user-submitted code → Right: `AgentCoreCodeInterpreter` (`AWS::BedrockAgentCore::CodeInterpreterCustom` isolated AWS sandbox) executes scripts, calculations, or chart generation and returns results/files. Caption: "Run untrusted or model-generated code in an isolated AgentCore sandbox." */}
-
 ## When to use
 
 - **Use AgentCore Code Interpreter** when an agent runs model-generated or user-submitted code for data analysis, math/simulations, chart generation, or code tutoring.

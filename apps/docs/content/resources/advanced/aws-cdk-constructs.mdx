@@ -9,7 +9,7 @@ seoDescription: 'Embed AWS CDK constructs in your Stacktape stack to provision A
 
 An `AwsCdkConstruct` synthesizes an AWS CDK v2 construct and merges its CloudFormation resources and outputs into your Stacktape stack. Point `entryfilePath` to a TypeScript or JavaScript class extending `Construct`, and pass values via `constructProperties`.
 
-{/* INFOGRAPHIC: 3-step horizontal flow. Left: `stacktape.ts` (`AwsCdkConstruct` with `entryfilePath` + `constructProperties`) → Middle: Stacktape wraps your `Construct` subclass in an internal CDK `Stack` and synthesizes CloudFormation resources + `CfnOutput`s → Right: Merged into one CloudFormation stack alongside native Stacktape resources. Caption: "CDK constructs synthesize at deploy time and merge into the same CloudFormation template." */}
+<TemplateMergePicture source="cdk" />
 
 ## When to use
 

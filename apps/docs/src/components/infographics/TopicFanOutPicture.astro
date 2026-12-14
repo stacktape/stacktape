@@ -1,0 +1,98 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * One message published once, and who gets it. `sns`: an SNS topic delivers a copy to every subscriber whose
+ * `filterPolicy` matches the message's attributes (no filter matches everything); a subscriber whose filter does not
+ * match is not invoked. `event-bus`: an EventBridge bus runs every rule whose `eventPattern` matches the event's
+ * fields, and each matching rule invokes its target.
+ *
+ * Facts and names from the docs pages: `orderEvents`, `filterPolicy` on `orderType` and SNS's push delivery
+ * (`resources/triggers/sns-events.mdx`); `orderBus`, `source`/`detail-type` patterns and the targets an event bus
+ * integration accepts: functions, batch jobs, durable workflows, SQS queues (`resources/triggers/event-bus-events.mdx`,
+ * `resources/messaging/event-bus.mdx`). Filters match message attributes, not the body (`sns-events.mdx`).
+ */
+type Props = {
+  kind: 'sns' | 'event-bus';
+};
+
+const { kind } = Astro.props;
+const invoked = { tone: 'ok', text: 'Invoked' } as const;
+const skipped = { tone: 'off', text: 'Skipped' } as const;
+
+const sns = {
+  label:
+    'A function publishes one message to the SNS topic orderEvents, with the attribute orderType set to standard. The topic delivers a copy to every subscriber whose filter matches: sendConfirmation and updateInventory are invoked; highValueHandler, which only takes premium and enterprise orders, is skipped.',
+  message: 'One message',
+  lines: ['Message:', "  '{\"orderId\":\"o-1042\"}'", 'MessageAttributes:', "  orderType: 'standard'"],
+  verb: 'Publish',
+  note: 'once, to the topic',
+  name: 'orderEvents',
+  meta: 'SNS topic',
+  head: ['Subscriber', 'This message'] as [string, string],
+  rows: [
+    { name: 'sendConfirmation', mono: true, icon: 'function', detail: 'No filter: gets every message', status: invoked },
+    { name: 'updateInventory', mono: true, icon: 'function', detail: 'No filter: gets every message', status: invoked },
+    {
+      name: 'highValueHandler',
+      mono: true,
+      icon: 'function',
+      detail: "filterPolicy: orderType 'premium' or 'enterprise'",
+      status: skipped
+    }
+  ] satisfies Row[]
+};
+
+const eventBus = {
+  label:
+    'A function puts one event on the event bus orderBus: source my-app.orders, detail type OrderPlaced. Every rule whose pattern matches runs its target: orderProcessor and invoiceJob are invoked; refundWorkflow, which waits for OrderCancelled, is skipped.',
+  message: 'One event',
+  lines: ['{', '  "source": "my-app.orders",', '  "detail-type": "OrderPlaced",', '  "detail": { "orderId": 1042 }', '}'],
+  verb: 'PutEvents',
+  note: 'once, to the bus',
+  name: 'orderBus',
+  meta: 'Event bus',
+  head: ['Rule pattern and target', 'This event'] as [string, string],
+  rows: [
+    { name: 'orderProcessor', mono: true, icon: 'function', detail: 'detail-type: OrderPlaced', status: invoked },
+    { name: 'invoiceJob', mono: true, icon: 'batch-job', detail: 'detail-type: OrderPlaced, OrderPaid', status: invoked },
+    {
+      name: 'refundWorkflow',
+      mono: true,
+      icon: 'durable-workflow',
+      detail: 'detail-type: OrderCancelled',
+      status: skipped
+    }
+  ] satisfies Row[]
+};
+
+const picture = kind === 'sns' ? sns : eventBus;
+---
+
+<Figure label={picture.label}>
+  <Flow>
+    <Sheet title={picture.message} meta="from a connected function" class="fanout__message">
+      <Code lines={picture.lines} />
+    </Sheet>
+    <Arrow label={picture.verb} mono note={picture.note} />
+    <Sheet title={picture.name} mono meta={picture.meta} tone="on" class="fanout__targets">
+      <Rows head={picture.head} rows={picture.rows} />
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.fanout__message) {
+  flex: 1.1 1 0;
+}
+
+:global(.fanout__targets) {
+  flex: 1.2 1 0;
+}
+</style>

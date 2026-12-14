@@ -11,8 +11,6 @@ Creates an Amazon SQS message queue. Producers enqueue work and consumers pull i
 
 SQS bills per request with no monthly minimum (first 1 million requests/month are in the AWS Free Tier). Each 64 KB chunk counts as one request, standard queues cost less than FIFO, and long polling cuts billable empty polls.
 
-{/* INFOGRAPHIC: SQS message lifecycle with dead-letter queue. Left: Producer sends message to SQS Queue. Center: Consumer pulls message, locking it for visibilityTimeoutSeconds (default 30s). Top path (success): Consumer deletes message. Bottom path (failure): Timeout expires, message returns to queue; after maxReceiveCount failures, redrivePolicy moves it to Dead-Letter Queue (with sqs-queue-not-empty alarm). Caption: Failed messages retry until deleted or moved to a dead-letter queue after maxReceiveCount attempts. */}
-
 ## When to use
 
 - **Background jobs**: accept an API request, enqueue work, and return immediately while a [Lambda function](/resources/compute/lambda-function) or worker finishes the job.
@@ -122,6 +120,8 @@ export default defineConfig(() => {
 ## Dead-letter queues
 
 Without a dead-letter queue (DLQ), a message that always fails keeps retrying until its retention expires. Set `redrivePolicy` with `targetSqsQueueName` (same stack) or `targetSqsQueueArn` (external) to move messages to a DLQ after `maxReceiveCount` attempts (3–5 is a common starting point). A FIFO source queue requires a FIFO DLQ.
+
+<SqsRetryPicture />
 
 <CodeBlock
   intellisense

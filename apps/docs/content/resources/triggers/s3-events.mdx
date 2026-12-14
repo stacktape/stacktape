@@ -9,8 +9,6 @@ seoDescription: 'Trigger Lambda functions, batch jobs, or workflows when objects
 
 An S3 event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when objects are created, deleted, or restored in an [S3 bucket](/resources/storage/s3-bucket). Add `S3Integration` to `events` to react to file changes without polling.
 
-{/* INFOGRAPHIC: Left-to-right flow showing S3 Bucket (key uploads/photo.jpg) -> S3Integration (s3EventType: s3:ObjectCreated:*, filterRule prefix: uploads/) -> Lambda Function -> writes output to separate bucket or processed/ prefix (green check), with a crossed-out red return arrow back to uploads/ labeled "Loop risk". Caption: "Filter by prefix or write outputs to another bucket to prevent recursive triggers." */}
-
 ## When to use
 
 - **Image and media processing**: resize, crop, or transcode uploads.
@@ -188,6 +186,8 @@ Writing back to the same bucket under a key that matches the trigger's event typ
 - **Separate output bucket** (safest—writes can never trigger the input bucket).
 - **Separate prefixes**: read from `uploads/` and write to `processed/`, with `filterRule: { prefix: 'uploads/' }`.
 - **Separate suffixes**: filter on `.jpg` and write `.webp`.
+
+<S3TriggerLoopPicture />
 
 <Error>If you hit a recursive loop, remove the bucket notification or trigger immediately to stop new invocations.</Error>
 

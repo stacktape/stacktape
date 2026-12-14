@@ -1,0 +1,52 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * An AgentCore Gateway between agents and the Lambda functions behind its tools, with the names of the page's
+ * "Multi-tool gateway with JWT authorization" example: the tool `orders` (operations `getOrder`, `cancelOrder`) on
+ * `orderFn` and `inventory` (`checkStock`) on `inventoryFn`. An agent runtime with `useGateway` gets the gateway's MCP
+ * URL in `STP_AGENTCORE_GATEWAY_URL`; the gateway checks the caller's JWT (unless `authorizer` is `none`) and invokes the
+ * tool's function, which Stacktape lets it do (`lambda:InvokeFunction`).
+ *
+ * Sources: `packages/config/src/agentcore.ts` (`authorizer` required, `jwt` or `none`; `tools[].function`),
+ * `apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/agentcore/index.ts` (the variable), the
+ * page's Tools section (one `AWS::BedrockAgentCore::GatewayTarget` per tool, the invoke permission).
+ */
+---
+
+<Figure
+  label="Agents such as the AgentCore runtime myAgent call the gateway toolGateway over MCP, at the URL Stacktape injects as STP_AGENTCORE_GATEWAY_URL. The gateway checks the caller's JWT and routes each tool to its Lambda function: orders, with getOrder and cancelOrder, to orderFn, and inventory, with checkStock, to inventoryFn. Stacktape grants the gateway lambda:InvokeFunction."
+>
+  <Flow align="stretch">
+    <Sheet title="Agents">
+      <Rows
+        rows={[
+          { name: 'myAgent', mono: true, icon: 'agentcore-runtime', detail: 'AgentCore runtime' },
+          { name: 'Any MCP client', detail: 'With the gateway URL', quiet: true }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="MCP" mono note="JWT checked, if set" />
+    <Sheet title="toolGateway" mono meta="AgentCore Gateway" tone="on">
+      <Rows
+        rows={[
+          { name: 'orders', mono: true, icon: 'agentcore-gateway', detail: 'getOrder, cancelOrder' },
+          { name: 'inventory', mono: true, icon: 'agentcore-gateway', detail: 'checkStock' }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="Invokes" note="permission granted by Stacktape" tone="quiet" />
+    <Sheet title="Lambda functions">
+      <Rows
+        rows={[
+          { name: 'orderFn', mono: true, icon: 'function' },
+          { name: 'inventoryFn', mono: true, icon: 'function' }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>
