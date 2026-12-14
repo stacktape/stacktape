@@ -8,6 +8,7 @@ import { SLEEP } from './section2';
  * both, so the calendar needs no legend, and Saturday's short block says what woke the stage.
  *
  * Four hours are named under the tracks: the start and end of the day, and the two the working day runs between.
+ * The line under them says how long the first request waits while the stage wakes.
  * While the card plays, the week passes: each day's awake hours fill in from left to right.
  */
 const HOURS = 24;
@@ -51,6 +52,7 @@ const HOURS = 24;
         }
       </li>
     </ol>
+    <p class="sl__foot">{SLEEP.foot}</p>
   </div>
 </Card>
 
@@ -75,8 +77,8 @@ const HOURS = 24;
   .sl__week {
     --sl-name: 2.25rem;
     display: grid;
-    row-gap: 0.3125rem;
-    padding: 0.8125rem 0.875rem 0.6875rem;
+    row-gap: 0.25rem;
+    padding: 0.6875rem 0.875rem 0.5rem;
   }
 
   .sl__day {
@@ -94,7 +96,7 @@ const HOURS = 24;
   /* A day asleep: an empty track. */
   .sl__track {
     position: relative;
-    block-size: 1.125rem;
+    block-size: 0.9375rem;
     background: rgb(255 255 255 / 4.5%);
   }
 
@@ -130,9 +132,9 @@ const HOURS = 24;
     color: var(--s2-quiet);
   }
 
-  /* A short block has no room for its words, which stand after it on the track. */
+  /* A short block has no room for its words, which stand before it on the track. */
   .sl__awake--visit span {
-    inset-inline-start: calc(100% + 0.4375rem);
+    inset-inline: auto calc(100% + 0.4375rem);
     color: var(--s2-soft);
     font-weight: 400;
   }
@@ -160,6 +162,39 @@ const HOURS = 24;
 
   .sl__scale .sl__mark--last {
     translate: -100% 0;
+  }
+
+  /* What waking costs, under a hairline that ends the calendar. */
+  .sl__foot {
+    padding: 0.4375rem 0.875rem 0.5rem;
+    border-block-start: 1px solid rgb(255 255 255 / 8%);
+    color: var(--s2-soft);
+    font-size: 0.6875rem;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  /* A phone: lower rows, so the foot line fits the picture. */
+  @container rail-stage (max-width: 22.5rem) {
+    .sl__track {
+      block-size: 0.8125rem;
+    }
+  }
+
+  /* The narrowest phones: only the working day's two hours are named, and the rows close up for a third foot line. */
+  @container rail-stage (max-width: 18.5rem) {
+    .sl__week {
+      row-gap: 0.125rem;
+    }
+
+    .sl__track {
+      block-size: 0.75rem;
+    }
+
+    .sl__scale .sl__mark--first,
+    .sl__scale .sl__mark--last {
+      display: none;
+    }
   }
 
   /* The week passes: each day's awake hours fill in from left to right, a day after the other. */
