@@ -1,0 +1,28 @@
+---
+/*
+ * A callout: a short label pinned to the part it explains, in the brand's tape. Teal tape is the one point of the
+ * picture (at most one per picture); grey tape names things. `number` turns it into a step marker (1, 2, 3) for
+ * pictures that are read in order.
+ *
+ * Put it in the flow next to what it labels rather than floating over it, so it never covers text on a phone.
+ */
+type Props = {
+  text?: string;
+  number?: number;
+  tone?: 'teal' | 'gray';
+};
+
+const { text, number, tone = 'gray' } = Astro.props;
+---
+
+<span
+  class:list={['ig-callout tape', number === undefined ? 'tape--label' : 'tape--count', tone === 'teal' && 'tape--teal']}
+>{number ?? text}</span>
+
+<style>
+.ig-callout {
+  flex: none;
+  align-self: flex-start;
+  font-size: 0.75rem;
+}
+</style>

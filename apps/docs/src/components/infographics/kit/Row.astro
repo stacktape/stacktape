@@ -1,0 +1,90 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import Status from './Status.astro';
+import type { Row } from './types';
+
+/* One row of `<Rows>`: see there. */
+type Props = Row;
+
+const { name, mono = false, detail, icon, value, status, on = false, quiet = false } = Astro.props;
+---
+
+<div class:list={['ig-row', on && 'ig-row--on', quiet && 'ig-row--quiet', icon && 'ig-row--icon']}>
+  {icon ? <span class="ig-row__icon"><ResourceIcon resourceType={icon} size={14} /></span> : null}
+  <p class="ig-row__name">
+    <b class:list={[mono && 'ig-row__mono']}>{name}</b>
+    {detail ? <span>{detail}</span> : null}
+  </p>
+  <p class="ig-row__end" hidden={!(value || status)}>
+    {value ? <span class="ig-row__value">{value}</span> : null}
+    {status ? <Status {...status} /> : null}
+  </p>
+</div>
+
+<style>
+.ig-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-block-size: 2.5rem;
+  padding: 0.375rem 0.75rem;
+}
+
+.ig-row--icon {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  column-gap: 0.625rem;
+}
+
+.ig-row__icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  filter: grayscale(1) brightness(1.6);
+}
+
+.ig-row__name {
+  display: grid;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.ig-row__name b {
+  color: var(--ig-text);
+  font-weight: 500;
+}
+
+.ig-row__name .ig-row__mono {
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.ig-row__name span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.ig-row__end {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.ig-row__value {
+  color: var(--ig-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ig-row--on .ig-row__value {
+  color: var(--ig-teal);
+  font-weight: 600;
+}
+
+.ig-row--quiet :is(.ig-row__name b, .ig-row__value) {
+  color: var(--ig-quiet);
+}
+</style>

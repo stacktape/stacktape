@@ -80,6 +80,13 @@ export default defineConfig({
   ],
   vite: {
     plugins: [apiReferenceDataPlugin(), tailwindcss(), ...(posthogSourceMapPlugin ? [posthogSourceMapPlugin] : [])],
+    ssr: {
+      // The infographics draw the Console's resource icons, which come from `aws-react-icons`. Its ESM index imports
+      // files without extensions, which Node cannot load from an external package: Vite bundles it, pre-bundled
+      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same.
+      noExternal: ['aws-react-icons'],
+      optimizeDeps: { include: ['@stacktape/ui-react > aws-react-icons'] }
+    },
     resolve: {
       // Force a single React copy. Without this, a mid-session dep re-optimization can momentarily
       // resolve a second React instance for some islands → "Invalid hook call / more than one copy

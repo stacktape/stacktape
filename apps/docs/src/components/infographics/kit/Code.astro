@@ -1,0 +1,88 @@
+---
+import type { DiffLine } from './types';
+
+/*
+ * A few lines of a file: the config the reader writes, or the edit Stacktape suggests. Lines marked `add` are teal on
+ * a teal ground with a `+`, `del` lines red with a `-`, an `on` line (the one to look at) has a teal edge; plain
+ * lines are context. Indent with spaces in the text; long lines wrap rather than scroll, so a phone shows every
+ * character.
+ *
+ * Keep it to the lines that make the point (three to eight), with `...` where the file goes on. Unlike the docs' code
+ * blocks it has no copy button or hovers: it is part of a picture, not an example to paste.
+ */
+type Props = {
+  lines: Array<string | DiffLine>;
+};
+
+const { lines } = Astro.props;
+const SIGN = { add: '+', del: '-', on: ' ', same: ' ' };
+const rows = lines.map((line) => {
+  const { text, kind = 'same' } = typeof line === 'string' ? { text: line } : line;
+  // A wrapped line continues two characters in from where its own text starts.
+  const hang = (text.match(/^ */)?.[0].length ?? 0) + 2;
+  return { text, sign: SIGN[kind], css: `ig-code__line ig-code__line--${kind}`, hang: `--ig-hang: ${hang}ch` };
+});
+---
+
+<div class="ig-code">
+  {rows.map((row) => <code class={row.css} style={row.hang} data-sign={row.sign}>{row.text}</code>)}
+</div>
+
+<style>
+.ig-code {
+  padding-block: 0.5rem;
+  background: var(--ig-inset);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.65;
+}
+
+/* The sign sits in a 1.5rem gutter; a wrapped line hangs under the start of its own text. */
+.ig-code__line {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0 0.75rem 0 calc(1.5rem + var(--ig-hang));
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font: inherit;
+  text-indent: calc(var(--ig-hang) * -1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ig-code__line::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1.5rem;
+  color: var(--ig-faint);
+  text-align: center;
+  text-indent: 0;
+  content: attr(data-sign) / '';
+}
+
+.ig-code__line--add {
+  background: var(--ig-teal-ground);
+  color: var(--brand-text);
+}
+
+.ig-code__line--add::before {
+  color: var(--ig-teal);
+}
+
+.ig-code__line--on {
+  box-shadow: inset 2px 0 0 var(--ig-teal);
+  background: rgb(255 255 255 / 4%);
+  color: var(--brand-text);
+}
+
+.ig-code__line--del {
+  background: var(--ig-red-ground);
+  color: color-mix(in srgb, var(--ig-red), white 30%);
+}
+
+.ig-code__line--del::before {
+  color: var(--ig-red);
+}
+</style>

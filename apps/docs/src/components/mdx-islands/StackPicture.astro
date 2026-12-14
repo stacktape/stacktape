@@ -1,8 +1,6 @@
 ---
 import type { StacktapeConfig } from '@stacktape/config';
-import { IsometricDiagram } from '@stacktape/ui-react/isometric-diagram';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { drawIsometric } from '@/components/infographics/kit/isometric';
 
 /*
  * How Stacktape works, as one picture: the repository with `stacktape.ts` on the left, `stacktape deploy`, and what lands
@@ -46,43 +44,18 @@ const config = {
   }
 } as unknown as StacktapeConfig;
 
-/** The diagram's canvas: the first `<svg>` and everything up to its own closing tag. */
-const canvasOf = (html: string) => {
-  const start = html.indexOf('<svg');
-  let depth = 0;
-  for (const match of html.slice(start).matchAll(/<svg\b|<\/svg>/g)) {
-    depth += match[0] === '</svg>' ? -1 : 1;
-    if (depth === 0) return html.slice(start, start + match.index + match[0].length);
-  }
-  throw new Error('StackPicture: the diagram rendered no complete <svg>');
+const diagram = {
+  config,
+  label: `The ${stack} stack: users reach the api web service over HTTPS through an HTTP API and a VPC link, and api connects to the mainDb Postgres database inside the VPC`,
+  id: 'stack',
+  infrastructure: true,
+  resourceTitles: { api: 'Web service', mainDb: 'Postgres database' }
 };
 
-/**
- * The diagram's SVG at one text scale. The renderer sizes and pans its canvas inside the Console's frame; here the SVG
- * scales with the picture instead. Each copy gets its own prefix for the IDs of its markers and filters.
- */
-const drawDiagram = (textScale: number, variant: string) =>
-  canvasOf(
-    renderToStaticMarkup(
-      createElement(IsometricDiagram, {
-        config,
-        ariaLabel: `The ${stack} stack: users reach the api web service over HTTPS through an HTTP API and a VPC link, and api connects to the mainDb Postgres database inside the VPC`,
-        animateConnectors: false,
-        hint: '',
-        framePadding: 10,
-        layerChoices: ['infrastructure'],
-        layers: { infrastructure: true, access: false },
-        resourceTitles: { api: 'Web service', mainDb: 'Postgres database' },
-        textScale
-      }),
-      { identifierPrefix: `stack-${variant}-` }
-    )
-  )
-    .replace(/ style="[^"]*"/, '')
-    .replace('class="stp-diagram__canvas"', `class="stack-picture__svg stack-picture__svg--${variant}"`);
-
 // A phone shows the picture at about two thirds of its size, so its copy has larger names.
-const diagrams = drawDiagram(1, 'wide') + drawDiagram(1.7, 'phone');
+const diagrams =
+  drawIsometric(diagram, 1, 'stack-picture__svg stack-picture__svg--wide') +
+  drawIsometric(diagram, 1.7, 'stack-picture__svg stack-picture__svg--phone');
 ---
 
 <figure class="stack-picture stp-wide">

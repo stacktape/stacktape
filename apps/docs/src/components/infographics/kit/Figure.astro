@@ -1,0 +1,92 @@
+---
+/*
+ * The frame of every infographic: a quiet stage one step above the page, with the picture's parts (sheets, places,
+ * arrows) on it. It names the container `ig` that every part of the kit measures itself against, so a picture lays
+ * itself out by the room it has (a reading column, a wide page, a phone), not by the viewport. Below 34rem (the
+ * `narrow` breakpoint every part uses) parts stack instead of shrinking their text.
+ *
+ * `label` is what a screen reader hears instead of the parts: one or two sentences that say what the picture shows.
+ * The parts themselves are real text for the eye, but read one by one they would make little sense.
+ */
+type Props = {
+  /** The picture in words, for screen readers. Say what it shows, not what it looks like. */
+  label: string;
+  /** An optional line under the picture. Most pictures need none: the paragraph before them says it. */
+  caption?: string;
+  /** On a page without a table of contents, take that column too. */
+  wide?: boolean;
+};
+
+const { label, caption, wide = false } = Astro.props;
+---
+
+<figure class:list={['ig', wide && 'stp-wide']}>
+  <div class="ig__stage" role="img" aria-label={label}>
+    <slot />
+  </div>
+  {caption ? <figcaption class="ig__caption">{caption}</figcaption> : null}
+</figure>
+
+<style>
+/*
+ * The kit's palette. Every part reads these, so a picture never picks its own greys. Teal marks the one thing the
+ * picture is about; the status colours mean what they mean in the Console.
+ */
+.ig {
+  --ig-stage: #0f1414;
+  --ig-stage-line: rgb(255 255 255 / 8%);
+  --ig-sheet: #161c1c;
+  --ig-sheet-line: rgb(255 255 255 / 9%);
+  --ig-bar: rgb(0 0 0 / 18%);
+  --ig-inset: #0a0e0e;
+  --ig-hair: rgb(255 255 255 / 7%);
+  --ig-text: var(--brand-text);
+  --ig-soft: color-mix(in srgb, var(--brand-text), transparent 24%);
+  --ig-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+  --ig-faint: color-mix(in srgb, var(--brand-text), transparent 66%);
+  --ig-teal: var(--brand-teal);
+  --ig-teal-ground: color-mix(in srgb, var(--brand-teal), transparent 88%);
+  --ig-teal-line: color-mix(in srgb, var(--brand-teal), transparent 55%);
+  --ig-red: #eb6161;
+  --ig-red-ground: color-mix(in srgb, #eb6161, transparent 88%);
+  --ig-amber: #eda03c;
+  --ig-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 16px 28px -18px rgb(0 0 0 / 70%);
+  --ig-gap: 1rem;
+
+  container: ig / inline-size;
+  margin-block: 1.75rem 2rem;
+  color: var(--ig-soft);
+  font-family: var(--brand-font-body);
+  font-size: 0.8125rem;
+  /* Code in a picture shows the characters typed: no `=>` or `===` drawn as one glyph. */
+  font-variant-ligatures: none;
+  line-height: 1.45;
+}
+
+.ig__stage {
+  display: grid;
+  gap: var(--ig-gap);
+  padding: 1.25rem;
+  border: 1px solid var(--ig-stage-line);
+  background: var(--ig-stage);
+}
+
+.ig__caption {
+  margin-block-start: 0.625rem;
+  color: var(--ig-quiet);
+  font-size: var(--brand-type-sm);
+}
+
+/* A phone: the stage keeps a little room at its edges; every part keeps its type size and stacks instead. */
+@container ig (max-width: 34rem) {
+  /* Parts leave out what they have no content for with `hidden`; nothing of theirs may show it again. */
+  .ig :global([hidden]) {
+    display: none !important;
+  }
+
+  .ig__stage {
+    --ig-gap: 0.75rem;
+    padding: 0.75rem;
+  }
+}
+</style>

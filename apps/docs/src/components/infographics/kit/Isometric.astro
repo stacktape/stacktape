@@ -1,0 +1,56 @@
+---
+import { drawIsometric, type IsometricOptions } from './isometric';
+
+/*
+ * The isometric diagram of a config, as the init wizard and the Console draw it: the resource icons of the kit. Give it
+ * the normalized config of the resources the picture is about (two to five read best) and, if the names are terse,
+ * `resourceTitles` in plain words ("Postgres database"). It draws at build time, with no script.
+ *
+ * Its names are SVG text, so they shrink with the drawing. The wide copy is drawn at its natural size (a name is 15 px)
+ * and never grows; give it the stage's whole width, not a column of a flow, or it shrinks below a readable size. Under
+ * 30rem a copy with larger names takes its place, so a phone still reads them at about 12 px.
+ */
+type Props = IsometricOptions;
+
+const options = Astro.props;
+
+/** The copy at one text scale, with its natural width (its viewBox's, in CSS pixels) as its `width`. */
+const copy = (textScale: number, variant: string) => {
+  const svg = drawIsometric(options, textScale, `ig-iso__svg ig-iso__svg--${variant}`);
+  const width = Number(svg.match(/viewBox="[^ ]+ [^ ]+ ([\d.]+)/)?.[1]);
+  if (!width) throw new Error(`Isometric ${options.id}: the diagram has no viewBox`);
+  return svg.replace('<svg ', `<svg width="${Math.round(width)}" `);
+};
+const svg = copy(1.25, 'wide') + copy(2.4, 'phone');
+---
+
+<div class="ig-iso" set:html={svg} />
+
+<style>
+.ig-iso {
+  min-inline-size: 0;
+}
+
+.ig-iso :global(.ig-iso__svg) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline: auto;
+  overflow: visible;
+}
+
+.ig-iso :global(.ig-iso__svg--phone) {
+  display: none;
+  inline-size: 100%;
+}
+
+@container ig (max-width: 30rem) {
+  .ig-iso :global(.ig-iso__svg--wide) {
+    display: none;
+  }
+
+  .ig-iso :global(.ig-iso__svg--phone) {
+    display: block;
+  }
+}
+</style>

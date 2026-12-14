@@ -1,0 +1,74 @@
+---
+/*
+ * A place where things run or live: your repository, your machine, your AWS account, the Stacktape Console. It is a
+ * dashed outline with its name in the heading face, around the sheets that are there. Places tell the reader whose
+ * machine or account each part is on, which is the first question most of these pictures answer.
+ *
+ * `tag` adds a teal tape label after the name, for the one name that matters inside it (a stack, a stage).
+ */
+type Props = {
+  name: string;
+  /** A quieter note after the name, such as a region. */
+  note?: string;
+  tag?: string;
+  class?: string;
+};
+
+const { name, note, tag, class: className } = Astro.props;
+---
+
+<section class:list={['ig-place', className]} aria-label={name}>
+  <p class="ig-place__name">
+    <b>{name}</b>
+    {tag ? <span class="tape tape--label tape--teal ig-place__tag">{tag}</span> : null}
+    {note ? <span class="ig-place__note">{note}</span> : null}
+  </p>
+  <div class="ig-place__body">
+    <slot />
+  </div>
+</section>
+
+<style>
+.ig-place {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 0.75rem;
+  border: 1px dashed rgb(255 255 255 / 16%);
+}
+
+.ig-place__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.ig-place__name b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ig-place__tag {
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.ig-place__note {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.ig-place__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+</style>

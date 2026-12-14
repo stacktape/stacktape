@@ -1,0 +1,74 @@
+---
+import Bars from './kit/Bars.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * The same command, two kinds of change. When the infrastructure changes, `stacktape deploy` updates the CloudFormation
+ * stack, which takes minutes. When only code changed, it updates the Lambda functions and container services through
+ * AWS APIs and skips CloudFormation, which takes seconds (automatic; `--full` forces the full path; see
+ * `apps/cli/src/commands/deploy/index.ts`). The phases are the CLI's own.
+ *
+ * Under them, one measured case from the deploy benchmarks (median of 10 deploys, 22–23 Oct 2026,
+ * `apps/website/src/data/deploy-benchmarks.json`): the same code change to 25 Lambda functions, deployed code-only by
+ * Stacktape and through CloudFormation by AWS CDK.
+ */
+---
+
+<Figure
+  label="When the config changes, stacktape deploy updates the CloudFormation stack, which takes minutes. When only code changes, it updates functions and containers through AWS APIs without CloudFormation, which takes seconds. Changing the code of 25 Lambda functions took a median of 14.5 s, against 71.8 s through CloudFormation with AWS CDK."
+>
+  <Split before="Config changed" after="Only code changed">
+    <Fragment slot="before">
+      <Sheet title="stacktape.ts" mono>
+        <Code
+          lines={[
+            { text: "instanceSize: 'db.t4g.micro'", kind: 'del' },
+            { text: "instanceSize: 'db.t4g.medium'", kind: 'add' }
+          ]}
+        />
+      </Sheet>
+      <Terminal
+        command="stacktape deploy"
+        lines={[
+          { text: 'Build & Package', tone: 'ok' },
+          { text: 'Upload', tone: 'ok' },
+          { text: 'Deploy: CloudFormation stack update', tone: 'run' },
+          { text: 'Done', end: 'minutes', tone: 'on' }
+        ]}
+      />
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="src/orders.ts" mono>
+        <Code
+          lines={[
+            { text: 'charge(order.total);', kind: 'del' },
+            { text: 'charge(order.total, order.currency);', kind: 'add' }
+          ]}
+        />
+      </Sheet>
+      <Terminal
+        command="stacktape deploy"
+        tone="on"
+        lines={[
+          { text: 'Build & Package', tone: 'ok' },
+          { text: 'Upload', tone: 'ok' },
+          { text: 'Deploy: code updated through AWS APIs', tone: 'ok' },
+          { text: 'Done', end: 'seconds', tone: 'on' }
+        ]}
+      />
+    </Fragment>
+  </Split>
+  <Sheet title="25 Lambda functions, each handler changed" meta="median of 10 deploys">
+    <Bars
+      bars={[
+        { label: 'Stacktape', detail: 'code-only deploy', value: 14.5, text: '14.5 s', on: true },
+        { label: 'AWS CDK', detail: 'through CloudFormation', value: 71.8, text: '71.8 s' }
+      ]}
+      note="Measured on AWS on 22–23 October 2026, in Stacktape's public deploy benchmarks."
+    />
+  </Sheet>
+</Figure>

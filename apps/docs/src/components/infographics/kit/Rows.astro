@@ -1,0 +1,56 @@
+---
+import Row from './Row.astro';
+import type { Row as RowData } from './types';
+
+/*
+ * Rows: the list inside a sheet that most pictures need, a stack's resources, a project's stages, a deployment's
+ * steps, a report's findings. A row is its icon (the Console's resource icon, in grey), its name with a detail under
+ * it, and on the right a value and a status. Hairlines part the rows, as in the Console's tables.
+ *
+ * `on` is the row the picture is about: its value turns teal. `quiet` rows step back (what the stack also holds).
+ * `head` names the two columns when the values need it. `flush` drops the rows' side padding, for rows inside
+ * something that has its own (a message).
+ */
+type Props = {
+  rows: RowData[];
+  head?: [string, string];
+  flush?: boolean;
+};
+
+const { rows, head, flush = false } = Astro.props;
+---
+
+<div class:list={['ig-rows', flush && 'ig-rows--flush']}>
+  <p class="ig-rows__head" hidden={!head}>
+    <span>{head?.[0]}</span>
+    <span>{head?.[1]}</span>
+  </p>
+  {rows.map((row) => <Row {...row} />)}
+</div>
+
+<style>
+.ig-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.ig-rows--flush :is(:global(.ig-row), .ig-rows__head) {
+  padding-inline: 0;
+}
+
+.ig-rows__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.375rem 0.75rem;
+  border-block-end: 1px solid var(--ig-hair);
+  color: var(--ig-faint);
+  font-size: 0.75rem;
+}
+
+/* Rows are parted by hairlines, as in the Console's tables. */
+.ig-rows > :global(.ig-row + .ig-row) {
+  border-block-start: 1px solid var(--ig-hair);
+}
+</style>
