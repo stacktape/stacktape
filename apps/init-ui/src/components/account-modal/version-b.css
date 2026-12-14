@@ -1,0 +1,265 @@
+/* B. One ask beside a drawing of the Console: the drawing on the left, flush with the dialog's edges; the ask right. */
+
+@layer components {
+  .w-account-modal.is-b {
+    --stp-dialog-width: 880px;
+    --w-b-picture: 380px;
+  }
+
+  .w-account-modal.is-b .w-account-modal-body {
+    display: grid;
+    grid-template-columns: var(--w-b-picture) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 32px;
+    padding-left: 0;
+  }
+
+  /* The title heads the right column only. */
+  .w-account-modal.is-b .stp-ui-dialog__header {
+    position: static;
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    padding: 0 40px 14px 0;
+    background: none;
+  }
+
+  .w-modal-b-main {
+    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .w-modal-b-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .w-modal-b-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .w-modal-b-actions .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  .w-modal-b-actions:not(:has(.stp-ui-button, .w-modal-skip)) {
+    display: none;
+  }
+
+  /* ── The drawing ─────────────────────────────────────────────────────────────────────────── */
+
+  .w-console-pic {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    margin: calc(-1 * var(--stp-dialog-padding, 28px)) 0;
+    padding: 32px 28px;
+    border-right: 1px solid var(--w-line);
+    background: radial-gradient(120% 70% at 0% 0%, rgba(54, 190, 190, 0.1), transparent 70%), var(--w-chrome);
+  }
+
+  .w-console-pic-window {
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-page);
+    box-shadow: var(--w-shadow-float);
+    font-size: 11px;
+    line-height: 16px;
+    user-select: none;
+  }
+
+  .w-console-pic-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-panel);
+    color: var(--w-muted);
+    white-space: nowrap;
+  }
+
+  .w-console-pic-logo {
+    width: 16px;
+    height: 16px;
+    margin-right: 2px;
+  }
+
+  .w-console-pic-name {
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .w-console-pic-sep {
+    color: var(--w-faint);
+  }
+
+  .w-console-pic-stage {
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-console-pic-region {
+    margin-left: auto;
+    padding-left: 8px;
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 10px;
+  }
+
+  .w-console-pic-tabs {
+    display: flex;
+    gap: 14px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--w-line);
+    color: var(--w-subtle);
+    white-space: nowrap;
+  }
+
+  .w-console-pic-tabs > span {
+    padding: 8px 0 6px;
+    border-bottom: 2px solid transparent;
+  }
+
+  .w-console-pic-tabs > .is-open {
+    border-bottom-color: var(--w-brand);
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .w-console-pic-chart {
+    height: 120px;
+    margin: 12px 12px 4px;
+    border-bottom: 1px solid var(--w-line);
+    background: repeating-linear-gradient(180deg, transparent 0 18px, rgba(255, 255, 255, 0.035) 18px 19px);
+  }
+
+  .w-console-pic-chart > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .w-console-pic-chart .is-line {
+    fill: none;
+    stroke: var(--w-brand);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .w-console-pic-chart .is-fill {
+    fill: rgba(54, 190, 190, 0.14);
+  }
+
+  .w-console-pic-rows {
+    margin: 0;
+    padding: 4px 12px 8px;
+    list-style: none;
+  }
+
+  .w-console-pic-rows > li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--w-line);
+    color: var(--w-text);
+  }
+
+  .w-console-pic-rows > li:last-child {
+    border-bottom: none;
+  }
+
+  .w-console-pic-row-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .w-console-pic-spark {
+    flex: none;
+    width: 48px;
+    height: 14px;
+  }
+
+  .w-console-pic-spark > path {
+    fill: none;
+    stroke: var(--w-brand-text);
+    stroke-width: 1.2;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.8;
+  }
+
+  .w-console-pic > figcaption {
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  /* Under 900px the drawing goes over the ask, as a band across the dialog's top. */
+  @media (max-width: 900px) {
+    .w-account-modal.is-b {
+      --stp-dialog-width: 520px;
+    }
+
+    .w-account-modal.is-b .w-account-modal-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      padding-left: var(--stp-dialog-padding, 28px);
+    }
+
+    .w-console-pic {
+      grid-column: 1;
+      grid-row: 1;
+      margin: calc(-1 * var(--stp-dialog-padding, 28px)) calc(-1 * var(--stp-dialog-padding, 28px)) 24px;
+      /* Room at the top for the close button, which stays over the dialog's corner. */
+      padding: 64px var(--stp-dialog-padding, 28px) 20px;
+      border-right: none;
+      border-bottom: 1px solid var(--w-line);
+    }
+
+    .w-account-modal.is-b .stp-ui-dialog__header {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .w-modal-b-main {
+      grid-column: 1;
+      grid-row: 3;
+    }
+  }
+
+  /* On a phone the drawing keeps the stack's name, the tabs and the resources, so the form starts above the fold. */
+  @media (max-width: 560px) {
+    .w-console-pic-chart,
+    .w-console-pic > figcaption {
+      display: none;
+    }
+
+    .w-console-pic {
+      padding-top: 60px;
+    }
+
+    .w-console-pic-rows {
+      padding-top: 2px;
+    }
+  }
+}

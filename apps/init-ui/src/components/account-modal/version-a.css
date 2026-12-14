@@ -1,0 +1,68 @@
+/* A. One ask: three points with icons over the form. */
+
+@layer components {
+  .w-account-modal.is-a {
+    --stp-dialog-width: 480px;
+  }
+
+  .w-modal-a-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--w-line);
+  }
+
+  .w-modal-points {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .w-modal-points > li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  /* The brand's teal on a square of its own, as the Console marks what it offers. */
+  .w-modal-point-icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--w-brand-line);
+    background: var(--w-brand-soft);
+    color: var(--w-brand-text);
+  }
+
+  .w-modal-point-icon > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .w-modal-point-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .w-modal-point-text > strong {
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .w-modal-point-text > span {
+    color: var(--w-muted);
+  }
+}

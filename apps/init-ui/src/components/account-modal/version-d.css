@@ -1,0 +1,91 @@
+/* D. The two ways side by side in a small table, the account's column marked in the brand's teal. */
+
+@layer components {
+  .w-account-modal.is-d {
+    --stp-dialog-width: 600px;
+  }
+
+  .w-compare {
+    width: 100%;
+    margin-bottom: 24px;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 18px;
+    table-layout: fixed;
+  }
+
+  .w-compare th,
+  .w-compare td {
+    padding: 9px 8px;
+    border-bottom: 1px solid var(--w-line);
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .w-compare tbody th {
+    padding-left: 0;
+    color: var(--w-text);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .w-compare thead th {
+    padding-top: 12px;
+    padding-bottom: 10px;
+    border-bottom-color: var(--w-line-strong);
+    color: var(--w-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  /* A fixed table takes its column widths from the first row. */
+  .w-compare thead td {
+    width: 44%;
+    border-bottom-color: var(--w-line-strong);
+  }
+
+  .w-compare td {
+    color: var(--w-muted);
+  }
+
+  /* The account's column: a band of the brand's teal, topped by a strip of it. */
+  .w-compare .is-picked {
+    background: var(--w-brand-soft);
+    color: var(--w-text-strong);
+  }
+
+  .w-compare thead th.is-picked {
+    box-shadow: inset 0 3px 0 var(--w-brand);
+    color: var(--w-text-strong);
+  }
+
+  .w-compare tbody tr:last-child > * {
+    border-bottom: none;
+  }
+
+  .w-compare-yes {
+    display: inline-flex;
+    color: var(--w-brand-text);
+    vertical-align: middle;
+  }
+
+  .w-compare-no {
+    color: var(--w-faint);
+  }
+
+  @media (max-width: 760px) {
+    .w-compare {
+      font-size: 12px;
+    }
+
+    .w-compare thead td {
+      width: 40%;
+    }
+
+    .w-compare th,
+    .w-compare td {
+      padding: 8px 6px;
+    }
+  }
+}
