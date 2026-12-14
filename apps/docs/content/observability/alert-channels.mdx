@@ -11,7 +11,7 @@ Alert channels are named destinations in the Stacktape Console (**Slack**, **Ema
 
 If you need alarm credentials to stay strictly inside your AWS account instead of Stacktape, configure inline `notificationChannels` directly on your [alarms](/observability/alarms#notification-targets).
 
-{/* SCREENSHOT: Console Alerting → Channels page showing configured channels (Slack, Email, Webhook), what each channel receives, its last delivery status, and the New channel button. */}
+<AlertChannelsPicture />
 
 ## Creating a channel
 
@@ -48,8 +48,6 @@ Each alert type arrives as a single live-updating card:
 - **Deployments & PR previews:** one card per deploy showing trigger, commit/branch, duration, changes link, endpoints or failure text, plus **Redeploy** (`deployments:deploy`) and **Roll back to** (`deployments:rollback`). Enable **Pull request previews** under **Alerts to send** for one live-updated preview-URL card per PR.
 - **Security findings:** one digest card per report listing new critical and high findings with an **Ignore** button (`security:manage`, optional reason; reopen anytime in the Console).
 - **Budgets:** one card per budget per month showing spend, forecast pace, and days left, with **Show drivers** (private reply listing cost-driving stacks) and **Snooze until month end** (`org:manage-budgets`; undo with **Resume alerts** on the budget's Console page).
-
-{/* SCREENSHOT: Slack incident card from the Stacktape app showing the incident title, live release link, metric graph image in thread, and Acknowledge / Mute / Resolve action buttons. */}
 
 #### Reference in stack config
 

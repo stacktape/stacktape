@@ -1,0 +1,98 @@
+---
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A function's Invoke tab in the Console: the test event on the left with its Send button, and on the right what the
+ * run returned (Response, with how long it took and what was billed) and the Logs of this run, with Open in Logs.
+ *
+ * The words are the Console's (`ProjectsPage/StageDetails/Invoke/FunctionInvokeView.tsx`: "Send event", "Response",
+ * "Took … ms", "Billed … ms", "Memory … of … MB", "Logs of this run", "Open in Logs"). The function is the `reports`
+ * Lambda function of the local development picture.
+ */
+---
+
+<Figure
+  label="The Invoke tab of the reports function on the staging stage. A Test event with an orderId is sent with Send event. The Response shows the returned JSON and that the run took 182 ms, billed 183 ms, using 94 of 1024 MB. Logs of this run show the function's log lines, with Open in Logs."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'staging', 'reports', 'Invoke']}>
+    <div class="invoke__panes">
+      <div class="invoke__pane">
+        <p class="invoke__label">Test event</p>
+        <Code lines={['{', '  "orderId": "ord_1042",', '  "format": "pdf"', '}']} />
+        <p class="invoke__send"><span>Send event</span></p>
+      </div>
+      <div class="invoke__pane">
+        <p class="invoke__label">Response <span>Took 182 ms · Billed 183 ms · Memory 94 of 1024 MB</span></p>
+        <Code lines={[{ text: '{ "url": "s3://acme-reports/ord_1042.pdf" }', kind: 'on' }]} />
+        <p class="invoke__label">Logs of this run <b>Open in Logs</b></p>
+        <Code lines={['INFO Rendering report ord_1042', 'INFO Uploaded 214 KB']} />
+      </div>
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.invoke__panes {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.invoke__pane {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.invoke__pane + .invoke__pane {
+  border-inline-start: 1px solid var(--ig-hair);
+}
+
+.invoke__label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+  padding: 0.625rem 0.75rem 0.375rem;
+  color: var(--ig-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.invoke__label span {
+  color: var(--ig-quiet);
+  font-weight: 400;
+}
+
+.invoke__label b {
+  color: var(--ig-teal);
+  font-weight: 500;
+}
+
+.invoke__send {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+}
+
+.invoke__send span {
+  display: inline-block;
+  padding: 0.25rem 0.625rem;
+  background: var(--ig-teal);
+  color: #062424;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+@container ig (max-width: 34rem) {
+  .invoke__panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invoke__pane + .invoke__pane {
+    border-block-start: 1px solid var(--ig-hair);
+    border-inline-start: 0;
+  }
+}
+</style>

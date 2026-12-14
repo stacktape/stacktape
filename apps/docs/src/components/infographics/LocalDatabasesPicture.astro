@@ -1,0 +1,64 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * Where `stacktape dev` runs a stage's databases: the ones it can emulate run in Docker on your machine, bound to a
+ * free port on 127.0.0.1, with their data kept under `.stacktape/dev-data/<stage>/`. Deployed dev Lambda functions
+ * reach them through the dev box; a database with `dev.remote: true` stays the deployed one in AWS.
+ *
+ * From `apps/docs/content/local-development/local-databases.mdx` (supported databases, ports, persistence,
+ * `dev.remote`) and `debugging-lambda-functions.mdx` (the dev box).
+ */
+---
+
+<Figure
+  label="stacktape dev runs mainDb as Postgres, cache as Valkey and ordersTable as DynamoDB Local in Docker on your machine, each on 127.0.0.1, with data kept in .stacktape/dev-data/dev/. In your AWS account, the reports dev Lambda function reaches them through the dev box, and analyticsDb, marked dev.remote: true, stays the deployed database."
+>
+  <Flow align="stretch">
+    <Place name="Your machine" tag="local">
+      <Sheet title="stacktape dev --stage dev" mono>
+        <Rows
+          rows={[
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres in Docker', value: '127.0.0.1' },
+            { name: 'cache', mono: true, icon: 'redis', detail: 'Valkey in Docker', value: '127.0.0.1' },
+            { name: 'ordersTable', mono: true, icon: 'dynamo-db-table', detail: 'DynamoDB Local', value: '127.0.0.1' }
+          ]}
+        />
+      </Sheet>
+      <p class="local-db__note">Data stays in <code>.stacktape/dev-data/dev/</code> between sessions.</p>
+    </Place>
+    <Arrow label="dev box" note="for deployed dev functions" back />
+    <Place name="Your AWS account" note="stage dev">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'reports', mono: true, icon: 'function', detail: 'Dev Lambda function, uses the local mainDb' },
+            { name: 'analyticsDb', mono: true, icon: 'relational-database', detail: 'dev.remote: true, the deployed database', on: true }
+          ]}
+        />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+.local-db__note {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.local-db__note code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+</style>

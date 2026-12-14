@@ -184,8 +184,6 @@ Stacktape 3 offered a hosted MCP server added as a URL. Stacktape 4 replaces it 
 
 ## Available tools
 
-{/* INFOGRAPHIC: MCP tool surface and response envelope — Local "stacktape mcp" server exposing 6 action-grouped tools (stacktape_incident, stacktape_docs, stacktape_project, stacktape_cli, stacktape_dev, stacktape_sign_in) -> every call returns the stacktape.mcp.tool-result.v1 JSON envelope ({ ok, code, message, data }) capped at 30,000 characters; caption: "Six action-grouped tools keep the tool list small and return typed JSON." */}
-
 Six tools cover the workflow, each grouping related operations under an `action` parameter:
 
 | Tool | Actions | Purpose |
@@ -302,7 +300,7 @@ Every CLI command is classified into a safety level:
 | `destructive` | Requires direct user confirmation through the client's confirmation form | [`delete`](/cli/delete), [`secret delete`](/cli/secret-delete) |
 | `interactive` | Rejected; run in your terminal | [`login`](/cli/login), [`dev`](/cli/dev) (use `stacktape_dev`), `bastion shell` |
 
-{/* INFOGRAPHIC: Destructive command confirmation gate — Agent calls stacktape_cli delete -> MCP server pauses and sends confirmation form to MCP client -> User sees "Confirm high-risk Stacktape command: delete" with exact project, stage, and Decline/Accept -> Accepted runs once (single-use, target-bound); Declined, expired, or unsupported client fails closed; caption: "Destructive commands require direct confirmation from you in your client." */}
+<McpConfirmPicture />
 
 - **Human confirmation for deletes:** destructive commands trigger a short-lived, single-use confirmation form bound to the exact command, arguments, and project directory. If declined, expired, or unsupported by your client, the server refuses execution and tells the assistant to ask you to run the command in your terminal.
 - **Read-only diagnostics:** diagnostic query commands reject write statements (`query sql` allows only `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `EXPLAIN`; `aws call` uses the [reviewed read-only allowlist](/cli/aws-call#safety-model)). Returned application data can still be sensitive, so be mindful when querying production.

@@ -1,0 +1,33 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's Alerting → Alarms page: every deployed alarm with its state, what it watches, where, and how often it
+ * fired in the last 7 days. The navigation is the Alerting section in its order (`Navigation.tsx`); the states are
+ * "Firing", "OK" and "No data" (`AlarmsPage/cloudwatch-alarms.ts`), the conditions are written as
+ * `AlarmsPage/alarm-condition.ts` writes them, the firing count as `alarm-parts.tsx` does ("Once", "3 times"), and a
+ * firing alarm links to its incident ("View incident").
+ */
+---
+
+<Figure
+  label="The Console's Alarms page lists every deployed alarm. API error rate above 5% on api in acme-shop production is firing, fired 3 times in the last 7 days and links to its incident. Database CPU above 80% on mainDb is OK. The alarm Queue is not empty, on the failedJobs queue in staging, has no data yet, which is common on a resource with little traffic."
+>
+  <ConsoleWindow
+    crumbs={['Alarms']}
+    nav={['Alarms', 'Channels', 'Sent alerts']}
+    active="Alarms"
+    title="Alarms"
+    meta="Fired in last 7 days"
+  >
+    <Rows
+      rows={[
+        { name: 'API error rate above 5% for 1 min', detail: 'api · View incident · acme-shop / production', value: '3 times', status: { tone: 'error', text: 'Firing' }, on: true },
+        { name: 'Database CPU above 80% for 5 min', detail: 'mainDb · acme-shop / production', value: 'Once', status: { tone: 'ok', text: 'OK' } },
+        { name: 'Queue is not empty', detail: 'failedJobs · acme-shop / staging', value: '0', status: { tone: 'off', text: 'No data' }, quiet: true }
+      ]}
+    />
+  </ConsoleWindow>
+</Figure>

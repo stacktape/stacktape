@@ -1,0 +1,44 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * A synthetic test's page in the Console: its Runs, newest first, each Passed or Failed with how long it took
+ * (`SyntheticsPage/SyntheticTestDetailPage.tsx`), and the failed run opened with its error and the screenshot of the
+ * step that failed. The test is the docs' own example: `checkoutFlow`, a Playwright browser script every 15 minutes
+ * (`apps/docs/content/observability/synthetic-tests.mdx`). The error is Playwright's own wording for a click that
+ * timed out.
+ */
+const waiting = "- waiting for getByRole('button', { name: 'Pay now' })";
+---
+
+<Figure
+  label="The Console's page for the synthetic test checkoutFlow, which runs every 15 minutes. The newest run failed after 18.4 seconds: locator.click timed out after 10 seconds on the Pay now button, and its screenshot of that step opens from the run. The two runs before it passed in about 9 seconds."
+>
+  <ConsoleWindow crumbs={['Synthetics', 'checkoutFlow']} title="Runs" meta="every 15 minutes">
+    <Rows
+      rows={[
+        { name: '14:30', detail: 'Screenshot of the step that failed', value: '18.4 s', status: { tone: 'error', text: 'Failed' }, on: true },
+        { name: '14:15', value: '9.1 s', status: { tone: 'ok', text: 'Passed' }, quiet: true },
+        { name: '14:00', value: '8.8 s', status: { tone: 'ok', text: 'Passed' }, quiet: true }
+      ]}
+    />
+    <p class="synthetic__error">
+      TimeoutError: locator.click: Timeout 10000ms exceeded.<br />{waiting}
+    </p>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.synthetic__error {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-block-start: 1px solid var(--ig-hair);
+  background: var(--ig-red-ground);
+  color: color-mix(in srgb, var(--ig-red), white 25%);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+</style>

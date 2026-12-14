@@ -11,7 +11,7 @@ A budget alerts your team when actual or forecast monthly AWS spend reaches a pe
 
 AWS bills your account directly; Stacktape's [subscription fee](/stacktape-console/billing-and-subscription) is separate.
 
-{/* SCREENSHOT: Console Costs → Budgets page with one over-budget warning banner at the top ("Budgets that need attention" with "View costs" link), the budgets table showing Name, Spend and budget, State, Alerts at, and Applies to columns, and the New budget button. */}
+<BudgetAlertPicture />
 
 ## Before you start
 
@@ -65,8 +65,6 @@ When a budget targets a [Slack app channel](/observability/alert-channels#slack-
 
 - **Show drivers:** replies privately with the stacks driving the month's spend and how each changed from last month.
 - **Snooze until month end:** silences alerts for that budget until the end of the UTC month (requires `org:manage-budgets`). Re-enable anytime with **Resume alerts** on the budget's Console page.
-
-{/* SCREENSHOT: Slack budget alert card showing monthly spend, forecast pace, days remaining in the month, and the "Show drivers" and "Snooze until month end" action buttons. */}
 
 ## Recommended setup
 

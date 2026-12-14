@@ -1,0 +1,169 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's AWS spend page in the middle of December: the month so far, where it ends at that pace, how that
+ * compares with November, the months before as bars (the month in progress has a dashed outline up to its pace), and
+ * the projects that make up the total, with charges outside projects on their own row.
+ *
+ * The words are the Console's: the Costs navigation (`components/Navigation/Navigation.tsx`), the caption, the pace
+ * and comparison lines and the month chart (`CostsAndUsagePage/CostSummary.tsx`, `CostsAndUsagePage.tsx`), the
+ * table's columns and the readable AWS type of the largest charge (`CostTable.tsx`, `aws-console-link.ts`).
+ * The amounts add up: the rows make the total, and the pace is the total over 13 of December's 31 days.
+ */
+const months: { amount: number; pace?: number }[] = [
+  { amount: 2380 },
+  { amount: 2455 },
+  { amount: 2590 },
+  { amount: 2640 },
+  { amount: 2710 },
+  { amount: 1284, pace: 3062 }
+];
+const top = 3600;
+const [jul, aug, sep, oct, nov, dec] = months.map(({ amount, pace }) => ({
+  text: `$${(amount / 1000).toFixed(1)}k`,
+  style: `--spend-bar: ${(amount / top).toFixed(3)}; --spend-pace: ${((pace ?? 0) / top).toFixed(3)}`
+}));
+---
+
+<Figure
+  label="The AWS spend page in December: $1,284.17 so far, $3,062.25 by December 31 at the pace so far, 13% more than November's $2,710.40. Bars show the months since July. The table splits the total into the acme-shop project, the acme-admin project and AWS costs outside projects."
+>
+  <ConsoleWindow
+    crumbs={['Costs', 'AWS spend']}
+    nav={['AWS spend', 'Savings', 'Budgets', 'Billing']}
+    active="AWS spend"
+  >
+    <div class="spend__summary">
+      <div class="spend__total">
+        <p>AWS costs, December so far</p>
+        <p class="spend__amount">$1,284.17</p>
+        <p>By Dec 31, at the pace through Dec 13: <b>$3,062.25</b></p>
+        <p>13% more than November ($2,710.40), at that pace</p>
+      </div>
+      <ol class="spend__chart" aria-hidden="true">
+        <li class="spend__month" style={jul.style}><i data-amount={jul.text} /><small>Jul</small></li>
+        <li class="spend__month" style={aug.style}><i data-amount={aug.text} /><small>Aug</small></li>
+        <li class="spend__month" style={sep.style}><i data-amount={sep.text} /><small>Sep</small></li>
+        <li class="spend__month" style={oct.style}><i data-amount={oct.text} /><small>Oct</small></li>
+        <li class="spend__month" style={nov.style}><i data-amount={nov.text} /><small>Nov</small></li>
+        <li class="spend__month spend__month--now" style={dec.style}><i data-amount={dec.text} /><small>Dec</small></li>
+      </ol>
+    </div>
+    <Rows
+      head={['Project', 'December so far']}
+      rows={[
+        { name: 'acme-shop', mono: true, detail: 'Largest AWS charge: RDS DB instance', value: '$1,031.40' },
+        { name: 'acme-admin', mono: true, detail: 'Largest AWS charge: ECS service', value: '$171.25' },
+        { name: 'Outside projects', detail: 'AWS Support, Route 53', value: '$81.52', quiet: true }
+      ]}
+    />
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.spend__summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.875rem 0.75rem;
+  border-block-end: 1px solid var(--ig-hair);
+}
+
+.spend__total {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.spend__total p {
+  margin: 0;
+}
+
+.spend__total b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.spend__total .spend__amount {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The month chart: a bar per month, its amount on top, the month in progress with a dashed outline up to its pace. */
+.spend__chart {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.375rem;
+  block-size: 7.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spend__month {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.spend__month::before,
+.spend__month::marker {
+  content: none;
+}
+
+.spend__month i {
+  position: relative;
+  align-self: end;
+  block-size: calc(100% * var(--spend-bar));
+  background: color-mix(in srgb, var(--ig-teal), transparent 70%);
+}
+
+.spend__month i::before {
+  position: absolute;
+  inset-inline: -0.25rem;
+  inset-block-end: calc(100% + 0.125rem);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  content: attr(data-amount);
+}
+
+.spend__month small {
+  font-size: 0.75rem;
+}
+
+.spend__month--now {
+  color: var(--ig-text);
+}
+
+.spend__month--now i {
+  background: var(--ig-teal);
+}
+
+.spend__month--now i::after {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 100%;
+  block-size: calc(100% * (var(--spend-pace) - var(--spend-bar)) / var(--spend-bar));
+  border: 1px dashed var(--ig-teal-line);
+  border-block-end: 0;
+  content: '';
+}
+
+@container ig (max-width: 34rem) {
+  .spend__summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

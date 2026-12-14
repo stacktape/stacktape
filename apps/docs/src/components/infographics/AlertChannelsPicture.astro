@@ -1,0 +1,33 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's Alerting → Channels page: each channel with where it delivers, what it receives and its last alert.
+ * A channel whose last delivery failed sorts to the top (`AlertChannels/AlertChannelsPage.tsx`). The words are the
+ * page's: the destination as `channelDestination` writes it ("#alerts", "oncall@… and 1 more"), what it receives as
+ * `receivesSummary` does ("Incidents · Failed deploys · Security findings", "Incidents from all projects, production
+ * stages"), and the last alert as `LastAlertStatus` does ("Sent", "Failed") (`channel-parts.tsx`, `rule-events.ts`).
+ */
+---
+
+<Figure
+  label="The Console's Channels page. The ops Slack channel's last alert failed, so it is listed first. The alerts Slack channel receives incidents, failed deploys and security findings from all projects, and its last alert was sent. The on-call email receives incidents from production stages."
+>
+  <ConsoleWindow
+    crumbs={['Channels']}
+    nav={['Alarms', 'Channels', 'Sent alerts']}
+    active="Channels"
+    title="Channels"
+    meta="Last alert"
+  >
+    <Rows
+      rows={[
+        { name: 'Ops', detail: '#ops · Deploys · From all projects, all stages', status: { tone: 'error', text: 'Failed' } },
+        { name: 'Engineering alerts', detail: '#alerts · Incidents · Failed deploys · Security findings', status: { tone: 'ok', text: 'Sent' }, on: true },
+        { name: 'On-call email', detail: 'oncall@acme.dev and 1 more · Incidents from all projects, production stages', status: { tone: 'ok', text: 'Sent' } }
+      ]}
+    />
+  </ConsoleWindow>
+</Figure>

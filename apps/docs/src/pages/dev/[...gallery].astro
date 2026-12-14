@@ -1,16 +1,46 @@
 ---
+import AlarmRoutesPicture from '@/components/infographics/AlarmRoutesPicture.astro';
+import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
+import AlertChannelsPicture from '@/components/infographics/AlertChannelsPicture.astro';
+import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
+import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
+import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
+import ChannelRulesPicture from '@/components/infographics/ChannelRulesPicture.astro';
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
+import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
+import CostControlsPicture from '@/components/infographics/CostControlsPicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
+import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
+import ErrorPipelinePicture from '@/components/infographics/ErrorPipelinePicture.astro';
+import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
 import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
-import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
-import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
-import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
-import SleepPicture from '@/components/infographics/SleepPicture.astro';
-import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import IncidentSignalsPicture from '@/components/infographics/IncidentSignalsPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
+import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
+import LocalDatabasesPicture from '@/components/infographics/LocalDatabasesPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import LogForwardingPicture from '@/components/infographics/LogForwardingPicture.astro';
+import LogsPicture from '@/components/infographics/LogsPicture.astro';
+import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro';
+import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
+import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
+import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import PublicUrlModesPicture from '@/components/infographics/PublicUrlModesPicture.astro';
+import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
+import SleepDayPicture from '@/components/infographics/SleepDayPicture.astro';
+import SleepingStagesPicture from '@/components/infographics/SleepingStagesPicture.astro';
+import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro';
+import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
+import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
+import TracingPicture from '@/components/infographics/TracingPicture.astro';
+import UptimeRegionsPicture from '@/components/infographics/UptimeRegionsPicture.astro';
 import DocsLayout from '@/layouts/DocsLayout.astro';
 import type { StacktapeConfig } from '@stacktape/config';
 import { getAllDocPages } from '@/utils/docs-data';
@@ -35,6 +65,36 @@ const sections = [
   ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
   ['connect-aws', 'Connect your AWS account'],
+  ['obs-incident-signals', 'Signals into one incident'],
+  ['obs-alarm-routes', 'Where an alarm goes'],
+  ['obs-alarms-list', 'Alarms page'],
+  ['obs-sent-alerts', 'Sent alerts'],
+  ['obs-alert-channels', 'Alert channels'],
+  ['obs-channel-rules', 'Notification rules'],
+  ['obs-tracing', 'Tracing'],
+  ['obs-metrics', 'Metrics page'],
+  ['obs-logs', 'Logs page'],
+  ['obs-uptime', 'Uptime regions'],
+  ['obs-synthetics', 'Synthetic test runs'],
+  ['obs-errors', 'Error tracking pipeline'],
+  ['obs-incident-ai', 'AI on an incident'],
+  ['obs-log-forwarding', 'Log forwarding'],
+  ['cost-controls', 'Cost controls'],
+  ['aws-spend', 'AWS spend'],
+  ['stage-costs', 'Costs of a stage'],
+  ['budget-alert', 'Budget alert'],
+  ['spend-spike', 'Spend protection'],
+  ['sleep-day', 'A sleeping stage day'],
+  ['sleeping-stages', 'Sleeping stages tab'],
+  ['billing-hours', 'Billed hours'],
+  ['public-url-modes', 'Public URL modes'],
+  ['lambda-invoke', 'Invoke a function'],
+  ['dev-box-tunnel', 'Dev box tunnel'],
+  ['container-shell', 'Container shell'],
+  ['local-databases', 'Local databases'],
+  ['mcp-tools', 'MCP tools'],
+  ['mcp-confirm', 'MCP confirmation'],
+  ['dev-agent', 'Dev agent mode'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -114,6 +174,126 @@ const stackConfig = {
   <h2 id="connect-aws">Connect your AWS account</h2>
   <p>{before}</p>
   <ConnectAwsPicture />
+  <p>{after}</p>
+  <h2 id="obs-incident-signals">Signals into one incident</h2>
+  <p>{before}</p>
+  <IncidentSignalsPicture />
+  <p>{after}</p>
+  <h2 id="obs-alarm-routes">Where an alarm goes</h2>
+  <p>{before}</p>
+  <AlarmRoutesPicture />
+  <p>{after}</p>
+  <h2 id="obs-alarms-list">Alarms page</h2>
+  <p>{before}</p>
+  <AlarmsListPicture />
+  <p>{after}</p>
+  <h2 id="obs-sent-alerts">Sent alerts</h2>
+  <p>{before}</p>
+  <SentAlertsPicture />
+  <p>{after}</p>
+  <h2 id="obs-alert-channels">Alert channels</h2>
+  <p>{before}</p>
+  <AlertChannelsPicture />
+  <p>{after}</p>
+  <h2 id="obs-channel-rules">Notification rules</h2>
+  <p>{before}</p>
+  <ChannelRulesPicture />
+  <p>{after}</p>
+  <h2 id="obs-tracing">Tracing</h2>
+  <p>{before}</p>
+  <TracingPicture />
+  <p>{after}</p>
+  <h2 id="obs-metrics">Metrics page</h2>
+  <p>{before}</p>
+  <MetricsPicture />
+  <p>{after}</p>
+  <h2 id="obs-logs">Logs page</h2>
+  <p>{before}</p>
+  <LogsPicture />
+  <p>{after}</p>
+  <h2 id="obs-uptime">Uptime regions</h2>
+  <p>{before}</p>
+  <UptimeRegionsPicture />
+  <p>{after}</p>
+  <h2 id="obs-synthetics">Synthetic test runs</h2>
+  <p>{before}</p>
+  <SyntheticRunsPicture />
+  <p>{after}</p>
+  <h2 id="obs-errors">Error tracking pipeline</h2>
+  <p>{before}</p>
+  <ErrorPipelinePicture />
+  <p>{after}</p>
+  <h2 id="obs-incident-ai">AI on an incident</h2>
+  <p>{before}</p>
+  <IncidentAiPicture />
+  <p>{after}</p>
+  <h2 id="obs-log-forwarding">Log forwarding</h2>
+  <p>{before}</p>
+  <LogForwardingPicture />
+  <p>{after}</p>
+  <h2 id="cost-controls">Cost controls</h2>
+  <p>{before}</p>
+  <CostControlsPicture />
+  <p>{after}</p>
+  <h2 id="aws-spend">AWS spend</h2>
+  <p>{before}</p>
+  <AwsSpendPicture />
+  <p>{after}</p>
+  <h2 id="stage-costs">Costs of a stage</h2>
+  <p>{before}</p>
+  <StageCostsPicture />
+  <p>{after}</p>
+  <h2 id="budget-alert">Budget alert</h2>
+  <p>{before}</p>
+  <BudgetAlertPicture />
+  <p>{after}</p>
+  <h2 id="spend-spike">Spend protection</h2>
+  <p>{before}</p>
+  <SpendSpikePicture />
+  <p>{after}</p>
+  <h2 id="sleep-day">A sleeping stage day</h2>
+  <p>{before}</p>
+  <SleepDayPicture />
+  <p>{after}</p>
+  <h2 id="sleeping-stages">Sleeping stages tab</h2>
+  <p>{before}</p>
+  <SleepingStagesPicture />
+  <p>{after}</p>
+  <h2 id="billing-hours">Billed hours</h2>
+  <p>{before}</p>
+  <BillingHoursPicture />
+  <p>{after}</p>
+  <h2 id="public-url-modes">Public URL modes</h2>
+  <p>{before}</p>
+  <PublicUrlModesPicture />
+  <p>{after}</p>
+  <h2 id="lambda-invoke">Invoke a function</h2>
+  <p>{before}</p>
+  <LambdaInvokePicture />
+  <p>{after}</p>
+  <h2 id="dev-box-tunnel">Dev box tunnel</h2>
+  <p>{before}</p>
+  <DevBoxTunnelPicture />
+  <p>{after}</p>
+  <h2 id="container-shell">Container shell</h2>
+  <p>{before}</p>
+  <ContainerShellPicture />
+  <p>{after}</p>
+  <h2 id="local-databases">Local databases</h2>
+  <p>{before}</p>
+  <LocalDatabasesPicture />
+  <p>{after}</p>
+  <h2 id="mcp-tools">MCP tools</h2>
+  <p>{before}</p>
+  <McpToolsPicture />
+  <p>{after}</p>
+  <h2 id="mcp-confirm">MCP confirmation</h2>
+  <p>{before}</p>
+  <McpConfirmPicture />
+  <p>{after}</p>
+  <h2 id="dev-agent">Dev agent mode</h2>
+  <p>{before}</p>
+  <DevAgentPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

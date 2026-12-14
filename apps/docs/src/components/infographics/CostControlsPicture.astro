@@ -1,0 +1,61 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Step from './kit/Step.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * The four places Stacktape shows what AWS costs, in the order a stage meets them: the estimate a deploy prints, the
+ * daily spend by stage, the alerts when spend jumps (a budget forecast, a resource far above its normal), and the
+ * savings the nightly check finds.
+ *
+ * Each step uses the words and numbers of the section's other pictures: the CLI's estimate lines
+ * (`apps/cli/src/domain/price-estimate/format.ts`, the example on the cost estimates page), the AWS spend and Costs
+ * tab pictures, the budget and spend protection pictures, and the Savings picture.
+ */
+---
+
+<Figure
+  label="Four steps of cost control. Before a deploy, the CLI prints the fixed monthly estimate and the change from the deployed version. Every day, AWS spend shows the month so far by stage. When spend jumps, the Production budget is forecast over and processJobs spends 23 times its normal. Every night, Savings finds ways to save, such as a smaller database instance for about $46.72 a month."
+>
+  <Grid>
+    <Step number={1} title="Before a deploy: the estimate">
+      <Terminal
+        command="stacktape deploy --stage production"
+        lines={[
+          { text: 'Fixed: at least $53/mo' },
+          { text: 'Change from the deployed version v000012: +$13/mo fixed', tone: 'on' }
+        ]}
+      />
+    </Step>
+    <Step number={2} title="Every day: spend by stage">
+      <Sheet title="AWS spend" meta="December so far">
+        <Rows
+          rows={[
+            { name: 'acme-shop / production', value: '$842.60' },
+            { name: 'acme-shop / staging', value: '$188.80' }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={3} title="When spend jumps: an alert">
+      <Sheet title="Budgets and spend protection">
+        <Rows
+          rows={[
+            { name: 'Production budget', detail: 'Forecast $2,009.28 of $1,800.00', status: { tone: 'warn', text: 'Forecast over' } },
+            { name: 'processJobs', mono: true, detail: '$9.80 an hour, 23× its normal', status: { tone: 'error', text: 'Spending far above normal' } }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={4} title="Every night: ways to save">
+      <Sheet title="Savings" meta="Suggestions">
+        <Rows
+          rows={[{ name: 'Move the database mainDb from db.t4g.large to db.t4g.medium.', detail: 'about a month', value: '$46.72', on: true }]}
+        />
+      </Sheet>
+    </Step>
+  </Grid>
+</Figure>

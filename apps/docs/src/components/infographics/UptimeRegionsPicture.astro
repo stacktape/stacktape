@@ -1,0 +1,50 @@
+---
+import Arrow from './kit/Arrow.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * An uptime check probed from three regions of the reader's own AWS account (the stack's region and two distant ones
+ * by default, `packages/config/src/uptime-checks.ts`). The check goes down only when two regions agree
+ * (`quorumFor` in `api/src/services/uptime-ingestion.ts`), so one region's blip never pages anyone; then the Console
+ * opens the incident `Uptime check "apiHealth" is down` (same file). Region states are the Console's "Up" and "Down"
+ * (`UptimePage/uptime-presentation.tsx`).
+ */
+---
+
+<Figure
+  label="The uptime check apiHealth probes https://api.acme.dev/health from eu-west-1, us-east-1 and ap-southeast-1 in your AWS account. When two of the three regions see it down, the Console opens the incident Uptime check apiHealth is down and alerts your channels. One failing region alone never opens an incident."
+>
+  <Flow align="stretch">
+    <Place name="Your AWS account" note="a prober in each region">
+      <Sheet title="GET https://api.acme.dev/health" mono>
+        <Rows
+          rows={[
+            { name: 'eu-west-1', mono: true, detail: '503 three times in a row', status: { tone: 'error', text: 'Down' } },
+            { name: 'us-east-1', mono: true, detail: 'Timed out after 10 s', status: { tone: 'error', text: 'Down' } },
+            { name: 'ap-southeast-1', mono: true, detail: '200 in 212 ms', status: { tone: 'ok', text: 'Up' } }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="2 of 3 regions down" note="one region alone never pages anyone" />
+    <ConsoleWindow crumbs={['Incidents']} title='Uptime check "apiHealth" is down' class="uptime__incident">
+      <Rows
+        rows={[
+          { name: 'Incident opened', detail: 'Your alert channels hear about it', on: true },
+          { name: 'Resolves by itself', detail: 'When two regions see it up again', quiet: true }
+        ]}
+      />
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+:global(.uptime__incident) {
+  flex: 1.15 1 0;
+}
+</style>

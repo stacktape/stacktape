@@ -16,7 +16,7 @@ AWS bills your infrastructure directly to your AWS account, and Stacktape bills 
 | Catch overspend and runaway spikes | Console **Costs → Budgets**, **Costs → Savings**, `stackConfig.spendProtection` | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
 | Cut idle and baseline spend | Console **Costs → Savings → Suggestions**, `stackConfig.sleep` | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
 
-{/* INFOGRAPHIC: Horizontal 4-stage cost control flow for a Stacktape stack. 1) "Before deploy" — CLI `stacktape diff` / `deploy` prints fixed monthly list price + diff. 2) "Daily visibility" — Console **Costs → AWS spend** breaks AWS cost reports down by project, stage, and resource. 3) "Guard & alert" — **Budgets** watch monthly limits (hours) while **Spend protection** spots per-resource spikes (10–20 min) and can pause runaway functions. 4) "Save automatically" — **Costs → Savings** runs nightly checks and **Sleeping stages** stops non-production compute outside working hours. Caption: "Stacktape covers the full cost cycle from pre-deploy estimates to automated savings." */}
+<CostControlsPicture />
 
 ## Stacktape charges vs. AWS charges
 

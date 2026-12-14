@@ -1,0 +1,59 @@
+---
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Tracks from './kit/Tracks.astro';
+
+/*
+ * A Friday and a Saturday of a staging stage with `awakeHours` from 08:00 to 19:00 (weekdays by default): the wake
+ * starts 12 minutes early because the stage stops a database (8 minutes for containers only), so it is up at 08:00; it
+ * goes to sleep within a few minutes after 19:00 and stays asleep all weekend. While it sleeps, browsers get the waking page, API callers a 503 with Retry-After, and its alarms stay
+ * quiet.
+ *
+ * Sources: `scheduledWakeLeadMinutes`, `EXPECTED_WAKE_SECONDS` and the going-to-sleep minutes in
+ * `packages/cost/src/sleep-plan.ts`; the waker's answers and the alarm suppression in
+ * `apps/docs/content/managing-costs/sleeping-stages.mdx`.
+ */
+const hour = (h: number, m = 0) => h + m / 60;
+---
+
+<Figure
+  label="A Friday and a Saturday of the staging stage with awake hours from 08:00 to 19:00 on weekdays. On Friday it starts waking at 07:48, 12 minutes early because of its database, so it is up at 08:00, and it is asleep again by 19:10. On Saturday it sleeps all day. While it sleeps, a browser gets the waking page, an API call gets 503 with Retry-After, and its alarms stay quiet."
+>
+  <Sheet title="staging" mono meta="awakeHours 08:00–19:00, Mon–Fri">
+    <Tracks
+      tracks={[
+        { label: 'Fri', spans: [{ from: hour(7, 48), to: hour(19, 10), text: 'Awake 07:48–19:10' }] },
+        { label: 'Sat', spans: [] }
+      ]}
+      scale={24}
+      marks={[
+        { at: 0, label: '0:00' },
+        { at: 8, label: '8:00' },
+        { at: 19, label: '19:00' },
+        { at: 24, label: '24:00' }
+      ]}
+    />
+    <p class="sleep-day__note">
+      The wake starts 12 minutes early because the database takes longest to start. Weekends sleep through.
+    </p>
+  </Sheet>
+  <Sheet title="While staging sleeps">
+    <Rows
+      rows={[
+        { name: 'A browser', detail: 'gets a waking page that reloads until the app answers' },
+        { name: 'An API call', detail: 'gets 503 Service Unavailable with Retry-After' },
+        { name: 'Its alarms', detail: 'stay quiet while it sleeps and wakes' }
+      ]}
+    />
+  </Sheet>
+</Figure>
+
+<style>
+.sleep-day__note {
+  margin: 0;
+  padding: 0 0.75rem 0.75rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

@@ -11,7 +11,7 @@ Distributed tracing shows how long each step in a request took and where it fail
 
 Use tracing to pinpoint slow downstream calls or failing spans inside a request. For error-rate alerts use [alarms](/observability/alarms); for raw application output use [logs](/observability/logs).
 
-{/* INFOGRAPHIC: Distributed tracing flow: Traced Lambda (bundled OTel wrapper for js-bundle Node.js, or AWS OTel layer for Python/Java/.NET) and ECS containers (app OTel SDK -> localhost:4318 collector sidecar, capped at 256 MB) sending spans to X-Ray Transaction Search -> aws/spans CloudWatch log group (30-day retention) in the user's AWS account -> Stacktape Console Traces waterfall view. Caption: "Spans stay in your AWS account's aws/spans log group and open as request waterfalls in the Console." */}
+<TracingPicture />
 
 ## Viewing traces in the Console
 
@@ -22,8 +22,6 @@ Open **Observability -> Traces** in the Console (default window: **Last 1 hour**
 - Click any trace to inspect its span waterfall (per-service colors, timing, and span attributes), with direct links to **Metrics**, **Errors**, and any **Open incident**.
 
 Because `aws/spans` mixes spans from all projects in an AWS account, viewing **Traces** requires an organization membership not limited to specific projects.
-
-{/* SCREENSHOT: Console Traces detail page showing a multi-span request waterfall with per-service color bars, durations, and selected span attributes */}
 
 ## Configuration
 

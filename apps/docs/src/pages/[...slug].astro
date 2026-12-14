@@ -1,6 +1,40 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import AlarmRoutesPicture from '@/components/infographics/AlarmRoutesPicture.astro';
+import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
+import AlertChannelsPicture from '@/components/infographics/AlertChannelsPicture.astro';
+import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
+import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
+import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
+import ChannelRulesPicture from '@/components/infographics/ChannelRulesPicture.astro';
+import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
+import CostControlsPicture from '@/components/infographics/CostControlsPicture.astro';
+import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
+import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
+import ErrorPipelinePicture from '@/components/infographics/ErrorPipelinePicture.astro';
+import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
+import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
+import IncidentSignalsPicture from '@/components/infographics/IncidentSignalsPicture.astro';
+import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
+import LocalDatabasesPicture from '@/components/infographics/LocalDatabasesPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import LogForwardingPicture from '@/components/infographics/LogForwardingPicture.astro';
+import LogsPicture from '@/components/infographics/LogsPicture.astro';
+import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro';
+import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
+import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
+import PublicUrlModesPicture from '@/components/infographics/PublicUrlModesPicture.astro';
+import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
+import SleepDayPicture from '@/components/infographics/SleepDayPicture.astro';
+import SleepingStagesPicture from '@/components/infographics/SleepingStagesPicture.astro';
+import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro';
+import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
+import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
+import TracingPicture from '@/components/infographics/TracingPicture.astro';
+import UptimeRegionsPicture from '@/components/infographics/UptimeRegionsPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -60,12 +94,46 @@ const seo: DocsSeo = {
 // Static React components plus the `.astro` island wrappers for the interactive ones.
 const components = {
   ...reactMdxComponents,
+  AlarmRoutesPicture,
+  AlarmsListPicture,
+  AlertChannelsPicture,
   ApiReference,
+  AwsSpendPicture,
+  BillingHoursPicture,
+  BudgetAlertPicture,
+  ChannelRulesPicture,
   CodeBlock,
+  ContainerShellPicture,
+  CostControlsPicture,
+  DevAgentPicture,
+  DevBoxTunnelPicture,
+  ErrorPipelinePicture,
+  IncidentAiPicture,
+  IncidentPicture,
+  IncidentSignalsPicture,
   IntroHero,
+  LambdaInvokePicture,
+  LocalDatabasesPicture,
+  LocalDevPicture,
+  LogForwardingPicture,
+  LogsPicture,
+  McpConfirmPicture,
+  McpToolsPicture,
+  MetricsPicture,
+  PublicUrlModesPicture,
+  SavingsPicture,
+  SentAlertsPicture,
+  SleepDayPicture,
+  SleepingStagesPicture,
+  SleepPicture,
+  SpendSpikePicture,
   StackPicture,
+  StageCostsPicture,
   StarterProjectGallery,
-  Tabs
+  SyntheticRunsPicture,
+  Tabs,
+  TracingPicture,
+  UptimeRegionsPicture
 };
 ---
 

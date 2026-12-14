@@ -1,0 +1,82 @@
+---
+import Arrow from './kit/Arrow.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import LineChart from './kit/LineChart.astro';
+import Sheet from './kit/Sheet.astro';
+import Status from './kit/Status.astro';
+
+/*
+ * Spend protection on a queue consumer that started to loop: its Lambda run time jumps from about $0.40 to $9.80 an
+ * hour, and 10 to 20 minutes later Savings shows it under "Needs you now" with the pause it can make. On production it
+ * waits for someone's answer; outside production it can pause on its own (`spendProtection` in the docs page).
+ *
+ * The words are the Console's (`SavingsPage/SavingsPage.tsx` and `savings-parts.tsx`: the panel, the row's label,
+ * title and the two buttons; `savings-model.ts`: "23× its normal", the trigger pause and what it does).
+ */
+const values = [0.4, 0.38, 0.42, 0.4, 0.39, 0.41, 0.4, 0.43, 0.4, 3.1, 7.6, 9.2, 9.8, 9.6, 9.8];
+---
+
+<Figure
+  label="The processJobs function's Lambda run time jumps from about $0.40 to $9.80 an hour. Within 10 to 20 minutes Savings shows it under Needs you now: processJobs spends $9.80 an hour, 23× its normal, with Keep running and Pause trigger. Pausing the trigger stops its queue calling it; messages wait in the queue."
+>
+  <Flow align="stretch">
+    <Sheet title="processJobs" mono meta="Lambda run time, $0.40 → $9.80 an hour">
+      <LineChart values={values} from={8} start="13:00" end="14:10" />
+    </Sheet>
+    <Arrow label="10–20 min" note="after it starts" />
+    <ConsoleWindow crumbs={['Costs', 'Savings']} title="Needs you now" meta="acme-shop / production">
+      <div class="spike__row">
+        <Status tone="error" text="Spending far above normal" />
+        <p class="spike__title">processJobs spends <b>$9.80 an hour</b></p>
+        <p>23× its normal</p>
+        <p>
+          <b>Pause the trigger of processJobs?</b> Its queue or stream stops calling it. Messages wait, and none are
+          lost while the queue or stream keeps them.
+        </p>
+        <p class="spike__buttons"><span>Keep running</span><span>Pause trigger</span></p>
+      </div>
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+.spike__row {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem 0.875rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.spike__row p {
+  margin: 0;
+}
+
+.spike__row b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.spike__row .spike__title {
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+}
+
+.spike__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+}
+
+.spike__buttons span {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: rgb(255 255 255 / 4%);
+  color: var(--ig-text);
+  font-weight: 500;
+}
+</style>

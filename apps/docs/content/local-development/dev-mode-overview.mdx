@@ -9,7 +9,7 @@ seoDescription: 'Run containers, databases, and frontends locally with stacktape
 
 [`stacktape dev`](/cli/dev) runs containers, frontends, and emulated databases on your machine while connecting them to a minimal dev stack in AWS. Containers and databases run in Docker, frontends run through their framework dev servers, and [Lambda functions](/resources/compute/lambda-function) run on real AWS Lambda with logs streamed to your terminal.
 
-{/* INFOGRAPHIC: Split architecture diagram of `stacktape dev`: Left ("Your machine"): Docker container workloads, framework dev servers (SSR frontends & hosting buckets), and local Docker databases on `127.0.0.1`; Right ("AWS dev stack"): Lambda functions, HTTP/WebSocket APIs, SQS/SNS/S3, and optional `--remote-resources`; Center tunnel: "Dev box (SSM)" letting AWS Lambda functions reach local databases with nothing exposed publicly; Optional `--public` HTTPS path from internet to local web service/frontend. Caption: "Containers, frontends, and databases run locally while Lambda functions run on real AWS." */}
+<LocalDevPicture />
 
 ## How dev mode works
 
@@ -107,7 +107,7 @@ Private services, worker services, and multi-container workloads can't use `--pu
 - **Offline when stopped:** stopping dev mode (`Ctrl+C` or `stacktape dev stop`) or starting without `--public` takes the URL offline immediately; visitors see an offline page, and dev mode never forwards traffic to unrelated local ports.
 - **Single holder:** one session serves a public URL at a time. Pass `--take-over` to move it to your session (stopping the previous session). After a crash, wait up to ~1 minute for the old hold to expire.
 
-{/* INFOGRAPHIC: Side-by-side comparison of `--public` modes: HTTP mode (Lambda Function URL -> SQS + DynamoDB -> local dev server; ~150 ms added latency, 6 MB max body, no WebSockets, ~$3.70/M requests + $0.01/day) vs `--websockets` mode (CloudFront -> Dev box -> SSM -> local dev server; WebSockets & HMR supported, no body limit, ~80 ms added latency, ~$0.01/hr dev box + CloudFront). Caption: "Use `--public` for webhooks and HTTP traffic; add `--websockets` for live reload or WebSocket apps." */}
+<PublicUrlModesPicture />
 
 | | `--public` (default HTTP) | `--public` with `--websockets` |
 |---|---|---|

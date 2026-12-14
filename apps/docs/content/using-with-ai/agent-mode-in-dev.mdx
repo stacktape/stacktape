@@ -13,6 +13,8 @@ Agent mode is in active development. Call `GET /` on the running server to see l
 
 Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
 
+<DevAgentPicture />
+
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.
 
 ## When to use
@@ -28,8 +30,6 @@ If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-set
 - **CI/CD pipelines:** use Git deployments in the Console or [`stacktape deploy`](/cli/deploy) in CI.
 
 ## Starting agent mode
-
-{/* INFOGRAPHIC: Dev agent mode local architecture — Coding agent or script sends Bearer-authenticated HTTP requests to 127.0.0.1:7331 (token read from ~/.stacktape/dev-agent-tokens/{port}.token) -> Dev agent HTTP server manages local containers, frontends, local databases (PostgreSQL, MySQL, Redis, DynamoDB, OpenSearch), JSONL log file, and relays to deployed dev Lambda functions and scoped read-only AWS SDK calls via the dev agent IAM role; caption: "Agent mode exposes local workloads, databases, logs, and scoped AWS reads over loopback HTTP." */}
 
 Add `--agent` to [`stacktape dev`](/cli/dev) to launch the HTTP API alongside your workloads:
 
@@ -503,8 +503,6 @@ Common AWS SDK calls:
 Supported services include `lambda`, `dynamodb`, `s3`, `logs`, `cloudformation`, `cloudwatch`, `sqs`, `sns`, `sfn`, `eventbridge`, `secretsmanager`, `ssm`, `sts`, `iam`, `ec2`, `ecs`, `ecr`, `rds`, `ses`, `cognito`, `apigatewayv2`, `xray`, `kinesis`, `firehose`, and more. Call `GET /aws/sdk/services` for the full current list.
 
 ## Typical AI agent workflow
-
-{/* INFOGRAPHIC: Edit-rebuild-test loop in agent mode — Numbered cycle: 1. Edit code -> 2. POST /rebuild/{name} -> 3. Poll GET /status until ready: true -> 4. Call workload URL or POST /functions/{name}/invoke -> 5. Inspect GET /logs & query local DB -> 6. POST /reset/all + POST /scripts/seed/run for clean state -> Deploy when green; caption: "Coding agents iterate through rebuilds, logs, and database checks without an interactive terminal." */}
 
 <FlowDiagram steps={[
   { title: "Write config", description: "AI writes or edits stacktape.ts based on your requirements" },
