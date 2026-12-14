@@ -118,6 +118,7 @@ export const buildUsingCustomArtifact = async ({
       size: null
     };
   }
+  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
 
   let sizeBytes: number;
   try {
