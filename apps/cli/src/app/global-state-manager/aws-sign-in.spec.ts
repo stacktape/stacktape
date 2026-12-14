@@ -126,7 +126,7 @@ describe('ensureAwsSignIn', () => {
     expect(error).toBeInstanceOf(CliError);
     expect((error as CliError).message).toBe('The AWS sign-in for profile "prod" expired.');
     expect((error as CliError).hints).toEqual([
-      'Run "stacktape aws:login --profile prod" to sign in, then run this command again.'
+      'Run "stacktape aws login --profile prod" to sign in, then run this command again.'
     ]);
     expect(lines).toEqual([]);
     expect(fake.calls).not.toContain('/device_authorization');
@@ -149,7 +149,7 @@ describe('ensureAwsSignIn', () => {
     expect(denied).toMatchObject({
       code: 'AWS_SSO_SIGN_IN_FAILED',
       message: 'The sign-in was denied in the browser.',
-      hints: ['Run "stacktape aws:login --profile prod" to try again.']
+      hints: ['Run "stacktape aws login --profile prod" to try again.']
     });
   });
 

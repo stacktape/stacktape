@@ -194,6 +194,8 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'aws-profile:update': { category: 'account', safety: 'mutating' },
   'aws-profile:delete': { category: 'account', safety: 'destructive' },
   'aws-profile:list': { category: 'account', safety: 'readOnly' },
+  // Waits until the person approves the sign-in in their browser; the output carries the address and the code.
+  'aws:login': { category: 'account', safety: 'interactive' },
   login: {
     category: 'account',
     safety: 'interactive',

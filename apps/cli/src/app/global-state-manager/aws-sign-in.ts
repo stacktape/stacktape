@@ -20,7 +20,7 @@ type Environment = Record<string, string | undefined>;
 
 /** The command that signs in to a profile, as a person types it. */
 export const awsLoginCommand = (profile: string | undefined) =>
-  `stacktape aws:login${profile === undefined || profile === 'default' ? '' : ` --profile ${profile}`}`;
+  `stacktape aws login${profile === undefined || profile === 'default' ? '' : ` --profile ${profile}`}`;
 
 export const awsSignInRequired = ({ profile, hadSession }: { profile: string; hadSession: boolean }) =>
   new CliError({
@@ -49,7 +49,14 @@ export type AwsSignInTerminal = {
 };
 
 /** The terminal the CLI runs in: lines through the TUI, a spinner while it waits, and the default browser. */
-export const awsSignInTerminal = ({ interactive }: { interactive: boolean }): AwsSignInTerminal => ({
+export const awsSignInTerminal = ({
+  interactive,
+  openBrowser = true
+}: {
+  interactive: boolean;
+  /** False with `--no-browser`: the address is only printed. */
+  openBrowser?: boolean;
+}): AwsSignInTerminal => ({
   interactive,
   print: (line) => tuiManager.info(line),
   wait: (text) => {
@@ -59,7 +66,7 @@ export const awsSignInTerminal = ({ interactive }: { interactive: boolean }): Aw
         ok ? spinner.success({ text: 'Approved in the browser' }) : spinner.error('Sign-in did not finish')
     };
   },
-  openBrowser: async (url) => (await import('open')).default(url)
+  ...(openBrowser ? { openBrowser: async (url: string) => (await import('open')).default(url) } : {})
 });
 
 /** Sessions being made usable in this process, so concurrent credential loads ask the person once. */
@@ -67,7 +74,7 @@ const ensuring = new Map<string, Promise<void>>();
 
 /**
  * Makes sure the profile's SSO session can be used: does nothing for a profile that is not SSO, renews silently when it
- * can, and otherwise signs in through the browser or fails with `stacktape aws:login`.
+ * can, and otherwise signs in through the browser or fails with `stacktape aws login`.
  */
 export const ensureAwsSignIn = async ({
   profile,
@@ -128,11 +135,37 @@ const signInIfNeeded = async ({
   if (await refreshSsoSession(session, endpoints === undefined ? {} : { endpoints })) return;
   const hadSession = (await readCachedSsoToken(session)) !== undefined;
   if (!terminal.interactive) throw awsSignInRequired({ profile, hadSession });
-  terminal.print(
-    hadSession
+  await signInWithBrowser({
+    session,
+    terminal,
+    endpoints,
+    intro: hadSession
       ? `The AWS sign-in for profile "${profile}" expired. Sign in again in your browser to continue.`
-      : `Profile "${profile}" isn't signed in to AWS yet. Sign in in your browser to continue.`
-  );
+      : `Profile "${profile}" isn't signed in to AWS yet. Sign in in your browser to continue.`,
+    retry: awsLoginCommand(profile)
+  });
+  terminal.print(`Signed in to AWS with profile "${profile}".`);
+};
+
+/**
+ * The browser sign-in as a terminal shows it: one line on why, the address and the code, a spinner while it waits.
+ * Fails with what went wrong and the command that tries again.
+ */
+export const signInWithBrowser = async ({
+  session,
+  terminal,
+  endpoints,
+  intro,
+  retry
+}: {
+  session: SsoSession;
+  terminal: AwsSignInTerminal;
+  endpoints?: SsoEndpoints | undefined;
+  intro: string;
+  /** The command that tries again, for the failure's hint. */
+  retry: string;
+}) => {
+  terminal.print(intro);
   let waiting: { done: (ok: boolean) => void } | undefined;
   const signIn = startSsoSignIn({
     session,
@@ -144,15 +177,21 @@ const signInIfNeeded = async ({
       waiting = terminal.wait?.('Waiting for you to approve the sign-in in the browser');
     }
   });
-  const outcome = await signIn.completed;
-  waiting?.done(outcome.ok);
-  if (outcome.ok === false) {
-    throw new CliError({
-      category: 'CREDENTIALS',
-      code: 'AWS_SSO_SIGN_IN_FAILED',
-      message: outcome.detail,
-      hints: [`Run "${awsLoginCommand(profile)}" to try again.`]
-    });
+  // Ctrl+C stops waiting at once; the application's own signal handler then ends the process.
+  const stop = () => signIn.cancel();
+  process.once('SIGINT', stop);
+  try {
+    const outcome = await signIn.completed;
+    waiting?.done(outcome.ok);
+    if (outcome.ok === false) {
+      throw new CliError({
+        category: 'CREDENTIALS',
+        code: 'AWS_SSO_SIGN_IN_FAILED',
+        message: outcome.detail,
+        hints: [`Run "${retry}" to try again.`]
+      });
+    }
+  } finally {
+    process.off('SIGINT', stop);
   }
-  terminal.print(`Signed in to AWS with profile "${profile}".`);
 };

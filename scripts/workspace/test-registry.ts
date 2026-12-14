@@ -5572,6 +5572,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/info-whoami/**',
       'apps/cli/src/commands/defaults-*/**',
       'apps/cli/src/commands/aws-profile-*/**',
+      'apps/cli/src/commands/aws-login/**',
       'apps/cli/src/commands/org-*/**',
       'apps/cli/src/commands/project-*/**',
       'apps/cli/src/app/operation-invocation-context.ts',
@@ -5584,6 +5585,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/cli/src/aws/sso-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/aws-sign-in.spec.ts',
+      'apps/cli/tests/cli-process/aws-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/api-key-storage.spec.ts',
       'apps/cli/src/app/global-state-manager/credential-store.spec.ts',
       'apps/cli/src/aws/identity.test.ts',
