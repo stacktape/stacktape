@@ -927,7 +927,9 @@ In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`ed
   },
 
   upgrade: {
-    description: `Upgrades Stacktape to the latest version.
+    description: `Upgrades Stacktape to the latest version with the installer or package manager (npm, pnpm, bun or Yarn) that installed it, then checks that the \`stacktape\` command on your PATH runs the new version.
+
+When Stacktape is a dependency of your project, or runs through \`npx\`, it prints the command to run instead.
 
 To install a specific version instead, pass it as an argument, for example \`stacktape upgrade 4.0.1\`.`,
     args: {
