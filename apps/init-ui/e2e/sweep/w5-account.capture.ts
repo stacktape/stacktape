@@ -1,6 +1,14 @@
 import type { Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
-import { accountModal, chooseWay, deployButton, deployFromStart, readyToDeploy, toDeploy } from './deploy-walk';
+import {
+  accountModal,
+  chooseWay,
+  deployButton,
+  withoutAccount,
+  deployFromStart,
+  readyToDeploy,
+  toDeploy
+} from './deploy-walk';
 import { journey } from './shoot';
 
 const { flow } = journey('w5-account');
@@ -313,7 +321,7 @@ flow('deploying without an account', NEW_CUSTOMER, async ({ page, start, shoot }
       await readyToDeploy(page);
       await deployButton(page).click();
       await chooseWay(page, 'Without a Stacktape account');
-      await button(page, 'Deploy to dev without an account').click();
+      await withoutAccount(page).click();
       await page.getByRole('region', { name: 'Stacktape Console' }).waitFor({ timeout: 30_000 });
     }
   });

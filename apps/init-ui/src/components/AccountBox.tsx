@@ -1,17 +1,7 @@
 import { Button } from '@stacktape/ui-react/button';
-import { Dialog } from '@stacktape/ui-react/dialog';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-  type ReactNode
-} from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { BiCheck } from 'react-icons/bi';
 import { FaGithub } from 'react-icons/fa';
@@ -24,7 +14,6 @@ import {
   type WizardState
 } from '../session';
 import { organizationLabel } from '../sign-in';
-import { ChoiceCard } from './ChoiceCard';
 import { useMediaQuery } from '../workspace/use-media-query';
 import { InfoTip } from './InfoTip';
 import { CLI_UNREACHABLE, SignInPanel, startSignInInNewTab } from './SignInPanel';
@@ -39,6 +28,11 @@ export type AccountActions = {
 
 /** The project whose page showed the offer, so that signing up leaves a line on the failed-deploy card and nowhere else. */
 let shownFor: string | undefined;
+
+/** The modal before the first deploy showed the offer for this project. */
+export const markOfferShown = (projectName: string | undefined) => {
+  shownFor = projectName;
+};
 
 const TITLE = 'Stacktape account';
 
@@ -115,172 +109,6 @@ export function AccountBox({
 const FAILED_PITCH =
   "Sign in or create a free account if you'd like Stacktape to see failed deploy errors and email you to help.";
 
-/** The two ways to deploy the modal offers. */
-type DeployWay = 'account' | 'no-account';
-
-/**
- * The choice a person who is not signed in makes when they press the Deploy step's button: deploy with a Stacktape
- * account or without one. The two are equal: same cards, neither chosen at first. The account card holds the sign-up
- * (or sign-in) form; the other holds nothing more. One button at the bottom deploys the way chosen, after the sign-up
- * or sign-in where that is the way. Closing it starts nothing.
- */
-export function AccountModal({
-  state,
-  stage,
-  isOpen,
-  isLocked,
-  busy,
-  onClose,
-  onDeploy,
-  onSignIn,
-  onRecheck,
-  onShown
-}: AccountActions & {
-  state: WizardState;
-  /** The stage the Deploy button names. */
-  stage: string;
-  isOpen: boolean;
-  /** The CLI does not answer, or a deploy is starting. */
-  isLocked: boolean;
-  busy: string | undefined;
-  onClose: () => void;
-  /** Starts the deploy. `withoutAccount`: the person chose to deploy before an account was ready. */
-  onDeploy: (withoutAccount: boolean) => void;
-}) {
-  const [hasAccount, setHasAccount] = useState(false);
-  const [way, setWay] = useState<DeployWay | undefined>();
-  /** Where the form puts its button: at the bottom of the modal, under both cards. */
-  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
-  // Each opening starts with nothing chosen.
-  if (!isOpen && (hasAccount || way !== undefined)) {
-    setHasAccount(false);
-    setWay(undefined);
-  }
-  const isSignedIn = state.stacktapeAccount?.signedIn === true;
-  useEffect(() => {
-    if (!isOpen) return;
-    shownFor = state.projectName;
-    onShown('deploy');
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time it opens.
-  }, [isOpen]);
-  // However the sign-in finished (the form, the Console's page in another tab, an organization chosen), it deploys.
-  useEffect(() => {
-    if (isOpen && isSignedIn) onDeploy(false);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the sign-in completes.
-  }, [isOpen, isSignedIn]);
-
-  const step = state.signIn?.step;
-  const isAtCode = step === 'confirm-code';
-  // The two cards are the same height: the shorter description gets the room of the longer one, at every width.
-  const waysRef = useRef<HTMLFieldSetElement>(null);
-  useLayoutEffect(() => {
-    const ways = waysRef.current;
-    if (!isOpen || ways === null || typeof ResizeObserver === 'undefined') return undefined;
-    const texts = [...ways.querySelectorAll<HTMLElement>('.w-way-text')];
-    const even = () =>
-      ways.style.setProperty('--w-way-text', `${Math.max(...texts.map((text) => text.offsetHeight))}px`);
-    const observer = new ResizeObserver(even);
-    for (const text of texts) observer.observe(text);
-    return () => observer.disconnect();
-  }, [isOpen, isAtCode]);
-  // A sign-in past the form (the Console's page in a new tab, an organization to choose) is the account's way.
-  const chosen = way ?? (step !== undefined && step !== 'signed-out' && !isAtCode ? 'account' : undefined);
-  const steps = (slot: HTMLDivElement | null) => (
-    <SignInSteps
-      actionSlot={slot}
-      hasAccount={hasAccount}
-      isLocked={isLocked}
-      isRechecking={busy === 'recheck'}
-      layout="modal"
-      onRecheck={onRecheck}
-      onSignIn={onSignIn}
-      signIn={state.signIn}
-      stage={stage}
-      switchLink={
-        step === 'signed-out' && (
-          <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
-            {hasAccount ? 'Create an account' : 'I already have an account'}
-          </button>
-        )
-      }
-    />
-  );
-  // The form's own button goes in the slot; the others are the modal's.
-  const ownAction = isAtCode ? (
-    <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
-      {`Deploy to ${stage} and enter the code later`}
-    </Button>
-  ) : chosen === 'no-account' ? (
-    <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="primary">
-      {`Deploy to ${stage} without an account`}
-    </Button>
-  ) : chosen === undefined ? (
-    <Button disabled variant="primary">{`Deploy to ${stage}`}</Button>
-  ) : step === 'signed-out' ? null : (
-    // Signing in on the Console's page, or finishing: the deploy starts by itself once it is done.
-    <Button disabled isLoading={step === 'finishing'} variant="primary">
-      {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
-    </Button>
-  );
-  return (
-    <Dialog
-      actions={
-        <>
-          <div className="w-account-modal-slot" ref={setActionSlot} />
-          {ownAction}
-        </>
-      }
-      bodyClassName="w-account-modal-body"
-      className="w-account w-account-modal"
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      open={isOpen}
-      overlayClassName="w-account-modal-overlay"
-      title={isAtCode ? 'Confirm your email' : 'How do you want to deploy?'}
-    >
-      {isAtCode ? (
-        steps(actionSlot)
-      ) : (
-        <fieldset className="w-choice-cards w-account-ways-choice" ref={waysRef}>
-          <legend className="sr-only">How do you want to deploy?</legend>
-          <ChoiceCard
-            description={
-              <span className="w-way-text">
-                Use the Stacktape Console for logs, metrics, costs, deploy history, and Git-push deploys, and get email
-                help if a deploy fails. Stacktape is free up to $200/month of managed AWS spend, and this deploy
-                connects your AWS account by adding one IAM role.
-              </span>
-            }
-            isChecked={chosen === 'account'}
-            isDisabled={isLocked}
-            label="With a Stacktape account"
-            name="deploy-way"
-            onSelect={() => setWay('account')}
-            value="account"
-          >
-            {steps(chosen === 'account' ? actionSlot : null)}
-          </ChoiceCard>
-          <ChoiceCard
-            description={
-              <span className="w-way-text">
-                Deploy from this machine with your own AWS credentials to create the same app and AWS resources.
-                Stacktape gets no access to your AWS account, and you can add an account later without redeploying.
-              </span>
-            }
-            isChecked={chosen === 'no-account'}
-            isDisabled={isLocked}
-            label="Without a Stacktape account"
-            name="deploy-way"
-            onSelect={() => setWay('no-account')}
-            value="no-account"
-          />
-        </fieldset>
-      )}
-    </Dialog>
-  );
-}
-
 /**
  * A sign-up begun in the box, on the screens after it: while the app deploys, and once it is live. Only for the step
  * that asks for the emailed code and the ones after it, so whoever pressed Deploy first can still finish.
@@ -349,7 +177,7 @@ type FormLayout = 'row' | 'steps' | 'modal';
 type Send = (label: string, request: SignInRequest) => Promise<WizardSignIn | undefined>;
 
 /** The step the CLI says the sign-in is at. */
-function SignInSteps({
+export function SignInSteps({
   signIn,
   layout,
   hasAccount,
@@ -468,6 +296,15 @@ const messageOf = (message: string | undefined) =>
 
 const MIN_PASSWORD_LENGTH = 8;
 
+/** The CLI's end of the `not-confirmed` sentence, which names a "Check again" button of the sign-in panel. */
+const RECHECK_ENDING = ' Click "Check again", or sign in again.';
+
+/** A refusal as the form says it: the form has no "Check again" button, so its sentence ends at signing in again. */
+const withoutRecheck = ({ code, message }: { code: string; message: string }) =>
+  code === 'not-confirmed' && message.endsWith(RECHECK_ENDING)
+    ? `${message.slice(0, -RECHECK_ENDING.length)} Sign in again.`
+    : message;
+
 function EmailForm({
   actionSlot,
   email,
@@ -531,7 +368,7 @@ function EmailForm({
   const passwordProblem = problems.password ?? (refusal?.code === 'password-refused' ? refusal.message : undefined);
   const otherProblem =
     refusal !== undefined && refusal.code !== 'email-refused' && refusal.code !== 'password-refused'
-      ? refusal.message
+      ? withoutRecheck(refusal)
       : undefined;
 
   const submit = async (event: FormEvent) => {

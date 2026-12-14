@@ -282,35 +282,17 @@
     margin-top: -4px;
   }
 
-  /* The two ways: the same cards, the form opening inside the account's, aligned with its text. */
-  .w-account-ways-choice {
-    gap: 10px;
-  }
-
-  .w-account-ways-choice .stp-ui-radio__description {
-    min-height: var(--w-way-text, auto);
-  }
-
-  .w-way-text {
-    display: block;
-  }
-
-  .w-account-ways-choice .w-choice-body {
-    padding-top: 12px;
-    padding-bottom: 16px;
-  }
-
   /* "Or continue in a new tab:" stays one line; the two ways go under it where there is no room beside it. */
-  .w-account-ways-choice .w-account-or {
+  .w-account-modal .w-account-or {
     flex-wrap: wrap;
     row-gap: 4px;
   }
 
-  .w-account-ways-choice .w-account-or > span:first-child {
+  .w-account-modal .w-account-or > span:first-child {
     white-space: nowrap;
   }
 
-  /* One main button under the cards, as wide as they are, staying in view while the body scrolls. */
+  /* One main button under the body, as wide as it is, staying in view while the body scrolls. */
   .w-account-modal .stp-ui-dialog__actions {
     flex-direction: column;
     align-items: stretch;

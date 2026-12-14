@@ -3,7 +3,8 @@ import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
-import { AccountModal, type AccountActions } from '../components/AccountBox';
+import type { AccountActions } from '../components/AccountBox';
+import { AccountModal } from '../components/account-modal/AccountModal';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
@@ -1068,6 +1069,7 @@ export function DeployStep({
         isOpen={isChoosing}
         onClose={() => setChoosing(false)}
         onDeploy={deployFromChoice}
+        region={region}
         stage={stage}
         state={state}
       />

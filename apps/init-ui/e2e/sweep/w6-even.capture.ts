@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
-import { accountModal, chooseWay, deployButton, readyToDeploy, toDeploy } from './deploy-walk';
+import { accountModal, chooseWay, deployButton, withoutAccount, readyToDeploy, toDeploy } from './deploy-walk';
 import { journey } from './shoot';
 
 const { flow } = journey('w6-even');
@@ -136,7 +136,7 @@ flow('deploying without an account', SIGNED_OUT, async ({ page, start, shoot }) 
       await readyToDeploy(page);
       await deployButton(page).click();
       await chooseWay(page, 'Without a Stacktape account');
-      await button(page, 'Deploy to dev without an account').click();
+      await withoutAccount(page).click();
       await live(page);
       await consoleRow(page).scrollIntoViewIfNeeded();
     }

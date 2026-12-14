@@ -527,7 +527,7 @@ const STOPPED_AFTER_MS = 4000;
 const takeTokenFromFragment = (): string | undefined => {
   const match = /(?:^|[#&])token=([^&]+)/.exec(window.location.hash);
   if (match === null) return undefined;
-  window.history.replaceState(null, '', window.location.pathname);
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
   return decodeURIComponent(match[1]!);
 };
 
