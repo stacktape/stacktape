@@ -23,6 +23,7 @@ import {
   LuServer,
   LuShield,
   LuTerminal,
+  LuUnplug,
   LuWallet,
   LuWorkflow,
   LuWrench,
@@ -84,6 +85,7 @@ const siteConfig = {
       '/local-development',
       '/using-with-ai',
       '/stacktape-console',
+      '/without-an-account',
       '/cli'
     ],
     groups: [
@@ -126,7 +128,8 @@ const siteConfig = {
       { order: 10, path: '/local-development', title: 'Local Development', icon: LuLaptop },
       { order: 11, path: '/using-with-ai', title: 'Using with AI', icon: LuBot },
       { order: 12, path: '/stacktape-console', title: 'Stacktape Console', icon: LuLayoutDashboard },
-      { order: 13, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
+      { order: 13, path: '/without-an-account', title: 'Without a Stacktape account', icon: LuUnplug },
+      { order: 14, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
     ] satisfies SidebarGroup[]
   },
   /** Sidebar of the frozen v3 archive: v3's own groups, in v3's order. */

@@ -19,6 +19,8 @@ Define scripts in the top-level `scripts` section. Local scripts can run shell c
 | `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local CLI tools (`prisma`, `psql`, `redis-cli`) against VPC-only resources |
 | `bastion-script` | The bastion EC2 instance in your VPC | Shell commands directly inside the VPC without local tool requirements |
 
+{/* INFOGRAPHIC: Three side-by-side execution paths from "Developer / CI machine" into AWS: (1) "local-script" runs locally and connects directly to public AWS endpoints; (2) "local-script-with-bastion-tunneling" runs local tools (prisma, psql) through an SSM port-forward tunnel via the Bastion host to a VPC-only database or Redis; (3) "bastion-script" sends shell commands over AWS Systems Manager to run directly on the Bastion EC2 instance inside the VPC. Caption: Choose a script type based on where your tools run and whether the target is VPC-only. */}
+
 Start with `local-script`. Switch to `local-script-with-bastion-tunneling` when the target database or Redis has no public endpoint, or `bastion-script` when you want commands to run directly inside the VPC.
 
 ### Local script
@@ -69,7 +71,9 @@ export default defineConfig(() => {
   ]}
 />
 
-`seedBucket` gets `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN` from `connectTo` (see [connecting resources](/configuration/connecting-resources)), and `buildFrontend` runs inside `./frontend` via `cwd`. A local script's `stdioMode` controls its terminal: `capture` (the default) shows its output in Stacktape's progress output, `inherit` hands it the terminal, including input, for interactive programs, and `ignore` discards its output. In captured output and in a failed script's error, Stacktape replaces the secret values it injected into the script, from `$Secret`, `$SsmParam` or the secret parameters of `connectTo` resources, with `[redacted]`.
+- `connectTo` injects `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN` into `seedBucket` (see [connecting resources](/configuration/connecting-resources)), and `cwd` runs `buildFrontend` inside `./frontend`.
+- `stdioMode` controls terminal I/O: `capture` (default) displays output in Stacktape's progress view, `inherit` attaches the terminal for interactive prompts, and `ignore` discards output.
+- In captured output and failed-script errors, Stacktape redacts secret values injected via `$Secret`, `$SsmParam`, or secret `connectTo` parameters as `[redacted]`.
 
 ### Local script with bastion tunneling
 
@@ -241,13 +245,14 @@ To run database migrations, use a [release command](/deployment-and-lifecycle/re
 
 ### When a hook fails
 
-A failed hook stops the command with an error, and the hooks listed after it don't run. A `beforeDeploy` failure stops the stack update. Stacktape may already have created missing secrets or SSM parameters.
+{/* INFOGRAPHIC: Horizontal deploy timeline with four blocks: (1) "beforeDeploy hook" labeled "failure stops the stack update", (2) "releaseCommand" labeled "runs inside VPC before workloads get new code; failure stops rollout", (3) "Workloads updated" labeled "new version goes live", (4) "afterDeploy hook" labeled "failure exits non-zero in CLI/CI, but does NOT roll back". Caption: Use releaseCommand to gate a rollout; afterDeploy runs after the new version is already live. */}
 
-An `afterDeploy` hook runs after the deployment finished. When it fails, the stack stays deployed on the new version and nothing is rolled back, but `stacktape deploy` exits with an error, so a CI job fails. Fix the problem and run the script again with [`stacktape script run`](/cli/script-run).
+A failed hook stops the command with an error and skips any remaining hooks in that list:
 
-In the Console, Slack and email, the deploy is still reported as succeeded, because the new version is live. Everyone who is notified about failed deploys also gets a "Deployed, but a hook failed" message that names the hook.
+- **`beforeDeploy` failure:** stops the stack update before CloudFormation runs (Stacktape may already have created missing secrets or SSM parameters).
+- **`afterDeploy` failure:** the new version stays live and nothing rolls back, while `stacktape deploy` exits non-zero so CI fails. The Console, Slack, and email still mark the deploy as succeeded and send a "Deployed, but a hook failed" alert naming the hook. Fix the issue and re-run the script with [`stacktape script run`](/cli/script-run).
 
-Set `onFailure: continue` on a hook whose failure should not fail the command, such as a notification. The failure is then printed as a warning:
+Set `onFailure: continue` on non-blocking hooks (such as notifications) to print a warning instead of failing the command:
 
 ```yaml
 hooks:
@@ -257,7 +262,7 @@ hooks:
       onFailure: continue
 ```
 
-A hook cannot roll a deployment back. To keep the old version when a check fails, run the check where it can stop the rollout: a [release command](/deployment-and-lifecycle/release-commands) runs before any workload gets the new code, and a [deployment script](/resources/advanced/deployment-scripts) with `deploymentConfig.autoRollback: true` rolls back the infrastructure changes of its deploy.
+Hooks cannot roll a deployment back. To block or reverse a rollout on failure, use a [release command](/deployment-and-lifecycle/release-commands) (runs before workloads get the new code) or a [deployment script](/resources/advanced/deployment-scripts) with `deploymentConfig.autoRollback: true`.
 
 ### Conditional execution
 
@@ -284,22 +289,12 @@ Local scripts also receive `AWS_REGION` and `AWS_DEFAULT_REGION` set to the comm
 
 ### How do I run a database migration on deploy?
 
-Set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on a container service, a function or a server-rendered site. It runs inside the VPC before any workload gets the new code. On a function or site it builds an image of the project, which needs Docker on the machine that deploys.
-
-Without Docker, define a `local-script` (or `local-script-with-bastion-tunneling` for a VPC-only database) that runs your migration tool with `connectTo` pointing at the database, and attach it to `afterDeploy`.
-
-### Can I run multiple scripts in a single hook?
-
-Yes. Each hook accepts an array of script entries and runs them in order.
+Set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on a container service, Lambda function, or SSR site so it runs inside the VPC before workloads get new code (on functions and sites, this builds a container image and needs Docker). Without Docker, run your migration tool in a `local-script` (or `local-script-with-bastion-tunneling` for a VPC-only database) attached to `afterDeploy`.
 
 ### What happens if my afterDeploy hook fails?
 
-The stack stays deployed on the new version, and `stacktape deploy` exits with an error, so a CI job fails. Hooks listed after the failed one don't run. Fix the problem and run the script again with [`stacktape script run`](/cli/script-run). To let a hook fail without failing the deploy, set `onFailure: continue` on it. See [When a hook fails](#when-a-hook-fails).
+The new version stays deployed and `stacktape deploy` exits with an error so CI fails; later hooks in the list are skipped. Fix the issue and re-run with [`stacktape script run`](/cli/script-run), or set `onFailure: continue` on non-blocking hooks.
 
 ### When should I use hooks vs deployment scripts?
 
-Use hooks with local scripts when you need local tools (`npm`, Prisma CLI, `psql`) or local filesystem access. Use [deployment scripts](/resources/advanced/deployment-scripts) with `joinDefaultVpc: true` to run in your VPC without a bastion.
-
-### How do I run a script against a private (VPC-only) database?
-
-Add a [bastion host](/resources/security/bastion-host) to your config and use `local-script-with-bastion-tunneling` when you want local CLI tools (`prisma`, `psql`). Use `bastion-script` if you only need shell commands running directly on the bastion instance.
+Use hooks with local scripts when you need local tools (`npm`, Prisma CLI, `psql`) or local files. Use [deployment scripts](/resources/advanced/deployment-scripts) with `joinDefaultVpc: true` to run directly inside your VPC without a bastion or to trigger `autoRollback` on failure.

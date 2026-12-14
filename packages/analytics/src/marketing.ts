@@ -53,6 +53,7 @@ export const getMarketingCta = (link: LinkAddress, siteHostname: string): CtaCli
   if (
     path === '/getting-started/quickstart' ||
     path === '/getting-started/configure-your-stack' ||
+    path === '/without-an-account/overview' ||
     path === '/cli/open-source-cli'
   ) {
     return 'get_started';

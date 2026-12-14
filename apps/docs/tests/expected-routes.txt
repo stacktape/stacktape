@@ -55,7 +55,6 @@
 /cli/mcp-add
 /cli/mcp-remove
 /cli/metrics
-/cli/open-source-cli
 /cli/org-create
 /cli/org-delete
 /cli/org-list
@@ -110,7 +109,6 @@
 /deployment-and-lifecycle/release-commands
 /deployment-and-lifecycle/rollbacks
 /deployment-and-lifecycle/upgrading-from-v3
-/getting-started/aws-credentials
 /getting-started/ci-cd
 /getting-started/configure-your-stack
 /getting-started/develop-and-redeploy
@@ -237,3 +235,5 @@
 /using-with-ai/agent-mode-in-dev
 /using-with-ai/mcp-server-setup
 /using-with-ai/overview
+/without-an-account/aws-credentials
+/without-an-account/overview

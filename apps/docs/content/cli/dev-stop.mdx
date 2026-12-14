@@ -41,7 +41,11 @@ stacktape dev stop --agent-port 7332
 
 ### --cleanup-containers
 
-A dev session removes its database containers when it stops; their data stays in `.stacktape/dev-data/{stage}/`. A session that crashed or was killed leaves its containers behind. The `--cleanup-containers` flag removes the containers that dev sessions of this project directory left behind: stopped ones, and running ones whose session has ended. With `--stage`, it removes only that stage's. Containers of other projects and Git worktrees stay; add `--all` to remove those of every project on the machine. The result lists the removed containers in `removedContainers`. After cleanup, if neither `--agent-port` nor `--stage` was passed, the command checks lock files for running agents: if none are found, it exits; otherwise normal agent-stop behavior continues (stopping the project's agent, or failing with the list when several stages run).
+A normal stop removes its database containers while keeping data in `.stacktape/dev-data/{stage}/`. Crashed or killed sessions can leave containers behind.
+
+`--cleanup-containers` removes leftover containers for the current project directory (or only one stage with `--stage`). Add `--all` to clean up across all projects and Git worktrees on this machine. The output lists removed containers in `removedContainers`.
+
+If neither `--agent-port` nor `--stage` is passed, cleanup exits when no lock files show a running agent; otherwise normal agent stop runs afterward.
 
 ```bash
 stacktape dev stop --cleanup-containers

@@ -7,29 +7,29 @@ seoDescription: 'Protect load balancers, CloudFront CDNs, and Cognito auth pools
 
 # Web Application Firewall
 
-A Stacktape web application firewall (WAF) creates an AWS WAFv2 web ACL to filter HTTP/HTTPS traffic before it reaches your load balancers, auth pools, or CloudFront distributions. When you omit `rules`, Stacktape applies two AWS-managed rule groups (`AWSManagedRulesCommonRuleSet` and `AWSManagedRulesKnownBadInputsRuleSet`) by default.
+A Stacktape `WebAppFirewall` creates an AWS WAFv2 web ACL to filter HTTP/HTTPS traffic before it reaches your load balancers, auth pools, or CloudFront distributions. When `rules` is omitted, Stacktape applies two AWS-managed rule groups by default (`AWSManagedRulesCommonRuleSet` and `AWSManagedRulesKnownBadInputsRuleSet`).
 
-[AWS WAF pay-as-you-go pricing](https://aws.amazon.com/waf/pricing/) through January 2027 starts at $5 per month per web ACL, $1 per month per rule or rule group, and $0.60 per million requests inspected. Premium protections can cost extra.
+[AWS WAF pay-as-you-go pricing](https://aws.amazon.com/waf/pricing/) through January 2027 starts at $5/month per web ACL, $1/month per rule or rule group, and $0.60 per million requests inspected. Premium protections cost extra.
+
+{/* INFOGRAPHIC: Two-track diagram contrasting scope: 'cdn' (Web ACL automatically deployed in us-east-1 filtering traffic at CloudFront edge before reaching Static Hosting, SSR apps, or CDN-enabled origins) vs scope: 'regional' (Web ACL in stack region filtering traffic at ALB, ALB-backed Web Service, or Cognito User Auth Pool). Caption: Match the firewall scope to where requests enter AWS. */}
 
 ## When to use
 
-Use a WAF on public endpoints that handle untrusted traffic:
-
-- **[Application Load Balancers](/resources/networking/application-load-balancer) and [web services](/resources/compute/web-service):** protect against SQL injection, XSS, and request flooding with a `regional` firewall (or a `cdn` firewall when fronted by CloudFront).
-- **[User auth pools](/resources/security/user-auth-pool#firewall):** attach a `regional` firewall to inspect requests to Cognito endpoints and add per-IP rate limiting.
-- **CloudFront-attached resources:** protect [static hosting](/resources/frontend/static-hosting), SSR web apps, and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), or [Lambda functions](/resources/compute/lambda-function) at the edge with a `cdn` firewall.
-- **Rate limiting:** cap requests per IP in a 5-minute window to block scraping or abuse.
+- **Public [ALBs](/resources/networking/application-load-balancer) and [web services](/resources/compute/web-service):** block SQL injection, XSS, and flooding with a `regional` firewall (or a `cdn` firewall behind CloudFront).
+- **[User auth pools](/resources/security/user-auth-pool#firewall):** rate-limit and filter requests to Cognito endpoints with a `regional` firewall.
+- **CloudFront-fronted resources:** protect [static hosting](/resources/frontend/static-hosting), SSR apps, and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), or [Lambda functions](/resources/compute/lambda-function) at the edge with a `cdn` firewall.
+- **Rate limiting:** cap per-IP requests over a rolling 5-minute window to stop scraping or abuse.
 
 ## When NOT to use
 
-- **Internal-only services:** a [private service](/resources/compute/private-service) or [worker service](/resources/compute/worker-service) with no public endpoint gets no benefit from a WAF.
-- **Low-traffic side projects:** the monthly cost may not be worth it when API Gateway throttling and AWS Shield Standard (free Layer 3/4 protection on all AWS accounts) are enough.
-- **Layer 3/4 network filtering:** AWS WAF inspects HTTP/HTTPS (Layer 7) only. It does not replace security groups, NACLs, or Shield.
-- **[Network Load Balancers](/resources/networking/network-load-balancer) or direct [HTTP API Gateways](/resources/networking/http-api-gateway):** NLBs run at Layer 4 and do not support WAF. AWS HTTP API Gateways only support WAF through CloudFront (`cdn.useFirewall` with `scope: 'cdn'`), not regional WAF.
+- **Internal services:** [private services](/resources/compute/private-service) and [worker services](/resources/compute/worker-service) have no public endpoint.
+- **Low-traffic side projects:** API Gateway throttling and free AWS Shield Standard (Layer 3/4) are often enough without the monthly WAF fee.
+- **Layer 3/4 filtering:** AWS WAF inspects HTTP/HTTPS (Layer 7) only. It does not replace security groups, NACLs, or Shield.
+- **[Network Load Balancers](/resources/networking/network-load-balancer) or direct [HTTP API Gateways](/resources/networking/http-api-gateway):** NLBs run at Layer 4 and do not support WAF. HTTP API Gateways only support WAF through CloudFront (`cdn.useFirewall` with `scope: 'cdn'`).
 
 ## Basic example
 
-Setting only `scope` creates a WAF with `defaultAction: 'Allow'` and two AWS-managed rule groups (`AWSManagedRulesCommonRuleSet` and `AWSManagedRulesKnownBadInputsRuleSet`):
+Setting only `scope` creates a firewall with `defaultAction: 'Allow'` and the two default AWS-managed rule groups:
 
 <CodeBlock
   intellisense
@@ -54,30 +54,26 @@ export default defineConfig(() => {
   ]}
 />
 
-`scope` is required and determines which AWS layer the firewall protects: `'regional'` for ALBs, ALB-backed web services, and user auth pools, or `'cdn'` for CloudFront distributions.
-
 ## Scope
 
-Choose the scope that matches your attachment target. You cannot change `scope` on an already deployed firewall; create a new firewall resource instead.
+`scope` is required and cannot be changed on an already deployed firewall (create a new firewall resource instead).
 
-| Scope | What it protects | Supported targets |
+| Scope | Deployed in | Supported targets |
 |---|---|---|
-| `regional` | Regional AWS resources in your stack's region | [Application Load Balancers](/resources/networking/application-load-balancer), [web services](/resources/compute/web-service) (ALB-backed), [user auth pools](/resources/security/user-auth-pool) |
-| `cdn` | CloudFront distributions at edge locations worldwide | [Static hosting](/resources/frontend/static-hosting), SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`), and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service) |
-
-AWS WAF requires CloudFront web ACLs to live in `us-east-1`. Stacktape handles this automatically: a `scope: 'cdn'` firewall is created in `us-east-1` even when your stack is deployed in another region.
-
-A `regional` firewall inspects traffic once it reaches the ALB or Cognito pool in your region. A `cdn` firewall inspects requests at CloudFront edge locations before they reach your origin. A scope mismatch can cause deployment to fail.
+| `regional` | Your stack's region | [Application Load Balancers](/resources/networking/application-load-balancer), ALB-backed [web services](/resources/compute/web-service), [user auth pools](/resources/security/user-auth-pool) |
+| `cdn` | `us-east-1` automatically (AWS requirement for CloudFront) | [Static hosting](/resources/frontend/static-hosting), SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`), and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service) |
 
 ## Rules
 
-Three rule types are supported: managed rule groups, rate-based rules, and custom rule groups. When `rules` is omitted, Stacktape applies `AWSManagedRulesCommonRuleSet` (priority `0`) and `AWSManagedRulesKnownBadInputsRuleSet` (priority `1`). If you set `rules`, list every rule group you want enforced because Stacktape does not append the defaults to a custom list.
+Stacktape supports three rule types: managed rule groups, rate-based rules, and custom rule groups. Omitting `rules` applies `AWSManagedRulesCommonRuleSet` (priority `0`) and `AWSManagedRulesKnownBadInputsRuleSet` (priority `1`). Once you define `rules`, list every rule group you want, because Stacktape does not append defaults to a custom list.
 
-Every rule requires a unique `priority` (lower numbers run first) and a `name`. For managed rule groups, `name` must match the AWS or Marketplace rule group name paired with `vendorName`.
+Every rule needs a unique `priority` (lower numbers run first) and a `name`.
+
+{/* INFOGRAPHIC: Request evaluation pipeline showing incoming HTTP request passing through Priority 1 (AWSManagedRulesCommonRuleSet) -> Priority 2 (SQLi rule group) -> Priority 10 (Rate-based rule: 2,000 req / 5 min -> 403 Block) -> Fallback defaultAction (Allow or Block). Caption: AWS WAF evaluates rules from lowest priority number to highest and applies defaultAction if none match. */}
 
 ### Managed rule groups
 
-Managed rule groups are pre-built rule sets maintained by AWS or AWS Marketplace vendors for categories such as XSS, SQL injection, IP reputation, and bot control.
+Pre-built rule sets maintained by AWS (`vendorName: 'AWS'`) or AWS Marketplace vendors. AWS updates their contents independently of Stacktape releases; check the [AWS managed rule groups list](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html) for exact coverage.
 
 <CodeBlock
   intellisense
@@ -128,27 +124,22 @@ export default defineConfig(() => {
   ]}
 />
 
-For AWS-managed rule groups, set `vendorName` to `'AWS'`. For non-AWS managed rule groups, provide the vendor name expected by AWS WAF.
-
-**Commonly used AWS-managed rule groups:**
+Common AWS-managed rule groups:
 
 | Rule group | Purpose |
 |---|---|
-| `AWSManagedRulesCommonRuleSet` | General protection: XSS, path traversal, file inclusion, size constraints |
+| `AWSManagedRulesCommonRuleSet` | XSS, path traversal, file inclusion, size constraints |
 | `AWSManagedRulesKnownBadInputsRuleSet` | Known-bad request patterns and exploit payloads |
-| `AWSManagedRulesSQLiRuleSet` | SQL injection patterns in query strings, body, cookies, headers |
+| `AWSManagedRulesSQLiRuleSet` | SQL injection in query strings, bodies, cookies, and headers |
 | `AWSManagedRulesAmazonIpReputationList` | IPs flagged by Amazon threat intelligence |
-| `AWSManagedRulesBotControlRuleSet` | Bot detection and categorization (additional per-request pricing) |
+| `AWSManagedRulesBotControlRuleSet` | Bot detection (carries additional per-request fees) |
 
-<Tip>AWS updates managed rule group contents independently of Stacktape releases. Verify detailed rule coverage in the [AWS WAF managed rule group documentation](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html).</Tip>
-
-**Disabling individual rules:** if a managed rule causes false positives, add its name to `excludedRules` instead of removing the whole group. You can find rule names in the AWS WAF console's sampled requests view or in the AWS documentation.
-
-**Dry-run mode:** set `overrideAction: 'Count'` to count matches without blocking while testing a new rule group, then switch back to `'None'` (the default) to enforce it.
+- **False positives:** add the offending rule name (found in AWS WAF sampled requests) to `excludedRules` instead of removing the whole group.
+- **Dry-run testing:** set `overrideAction: 'Count'` to log matches without blocking, then switch to `'None'` to enforce.
 
 ### Rate-based rules
 
-Rate-based rules apply an approximate per-IP limit over a rolling five-minute window (default action: `'Block'`).
+Enforce an approximate per-IP `limit` (10 to 2,000,000,000) over a rolling five-minute window (so `2000` is ~6–7 requests/second).
 
 <CodeBlock
   intellisense
@@ -193,15 +184,12 @@ export default defineConfig(() => {
   ]}
 />
 
-[AWS WAF accepts](https://docs.aws.amazon.com/waf/latest/APIReference/API_RateBasedStatement.html) a `limit` of 10 to 2,000,000,000 requests per evaluation window. Stacktape uses the five-minute default, so `2000` is roughly 6–7 requests per second. Test with `action: 'Count'` before enforcing `'Block'`.
-
-Use `'Block'` (the default, returns 403), `'Count'` (count matches), `'Captcha'` (show a CAPTCHA), or `'Challenge'` (silent browser check). [AWS WAF rejects `'Allow'` for rate-based rules](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-request-limiting.html).
-
-Set `aggregateBasedOn` explicitly to `'IP'` for the direct client IP or `'FORWARDED_IP'` for the first IP in a proxy header. If you omit `forwardedIPConfig` with `'FORWARDED_IP'`, Stacktape uses `headerName: 'X-Forwarded-For'` and `fallbackBehavior: 'NO_MATCH'`. The [fallback](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-forwarded-ip-address.html) applies to malformed IPs. AWS WAF skips the rule entirely when the header is missing.
+- **`action`:** `'Block'` (default, returns 403), `'Count'` (dry run), `'Captcha'`, or `'Challenge'` (silent browser check). [AWS WAF rejects `'Allow'` on rate-based rules](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-request-limiting.html).
+- **`aggregateBasedOn`:** `'IP'` for the direct client IP or `'FORWARDED_IP'` for the first IP in a proxy header. Omitting `forwardedIPConfig` with `'FORWARDED_IP'` defaults to `headerName: 'X-Forwarded-For'` and `fallbackBehavior: 'NO_MATCH'` (for malformed IPs; missing headers skip the rule).
 
 ### Custom rule groups
 
-Custom rule groups reference an existing AWS WAF rule group by ARN, such as one created in the AWS Console or shared by another team.
+Reference an existing AWS WAF rule group by `arn` and set `overrideAction` to `'Count'` (test) or `'None'` (enforce):
 
 <CodeBlock
   intellisense
@@ -237,41 +225,37 @@ export default defineConfig(() => {
   ]}
 />
 
-Set `overrideAction` explicitly on custom rule groups. Use `'Count'` to test or `'None'` to enforce the group's actions.
-
 ## Default action
 
-`defaultAction` decides what happens to requests that match no rule:
-
-- **`'Allow'` (default):** traffic passes unless a rule blocks it (blocklist mode). Keep this for most applications.
-- **`'Block'`:** requests return 403 unless a rule explicitly allows them (allowlist mode).
+- **`'Allow'` (default):** blocklist mode. Requests pass unless a rule blocks them.
+- **`'Block'`:** allowlist mode. Requests return 403 unless a rule explicitly allows them.
 
 ## Attaching to resources
 
-Define the firewall as its own resource, then reference its name from the target resource. The firewall's `scope` must match the target.
-
 ### Regional attachment
 
-Set `useFirewall: '<firewallName>'` on a regional target using a `scope: 'regional'` firewall:
+Set `useFirewall: '<firewallName>'` with a `scope: 'regional'` firewall:
 
 | Target | Property | Notes |
 |---|---|---|
-| [Application Load Balancer](/resources/networking/application-load-balancer) | `useFirewall` | Protects all traffic routed through the ALB |
-| [Web service](/resources/compute/web-service) | `useFirewall` | Protects an ALB-backed web service directly |
-| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `useFirewall` | Apply the linked example's `ResourceArn` override so the association receives the pool ARN. |
+| [Application Load Balancer](/resources/networking/application-load-balancer) | `useFirewall` | Protects all ALB traffic |
+| [Web service](/resources/compute/web-service) | `useFirewall` | Protects an ALB-backed web service |
+| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `useFirewall` | Requires the linked `ResourceArn` override so WAF receives the pool ARN |
 
 ### CDN attachment
 
 Use a `scope: 'cdn'` firewall for CloudFront distributions:
 
-- On [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service) with CDN enabled, set `cdn.useFirewall`.
-- On [static hosting](/resources/frontend/static-hosting) and SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`), set top-level `useFirewall`.
+- Set `cdn.useFirewall` on CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service).
+- Set top-level `useFirewall` on [static hosting](/resources/frontend/static-hosting) and SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`).
 
-<Warning>The firewall's `scope` must match how it is attached. A `regional` firewall cannot attach to a CloudFront distribution, and a `cdn` firewall cannot attach directly to a regional ALB, web service, or user auth pool.</Warning>
+<Warning>
+Firewall `scope` must match the target: `regional` cannot attach to CloudFront, and `cdn` cannot attach directly to a regional ALB, web service, or user auth pool.
+</Warning>
 
 ## Custom response bodies
 
-AWS WAF returns a generic 403 response by default. The following example shows the `customResponseBodies` syntax, but Stacktape currently ignores this setting.
+AWS WAF returns a generic 403 response by default. The syntax below is accepted by the config types, but Stacktape currently ignores `customResponseBodies` and `tokenDomains`:
 
 <CodeBlock
   intellisense
@@ -302,26 +286,23 @@ export default defineConfig(() => {
   ]}
 />
 
-Each entry maps a key to a `contentType` and `content`. Stacktape doesn't send `customResponseBodies` or `tokenDomains` to AWS WAF, and its rules have no response body selector. For custom block responses, define an `AWS::WAFv2::WebACL` via [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources).
+If you need custom block responses, define an `AWS::WAFv2::WebACL` via [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources).
 
 ## CAPTCHA and challenge immunity
 
-When a `'Captcha'` or `'Challenge'` rule triggers, AWS WAF issues a token after the client passes verification so they are not challenged again during the immunity window:
+After a client solves a `'Captcha'` or `'Challenge'` rule, AWS WAF issues a token valid for:
 
-- **`captchaImmunityTime`:** seconds a solved CAPTCHA stays valid (default: `300`, 5 minutes).
-- **`challengeImmunityTime`:** seconds a solved silent challenge stays valid (default: `300`, 5 minutes).
+- **`captchaImmunityTime`:** default `300` seconds (5 minutes).
+- **`challengeImmunityTime`:** default `300` seconds (5 minutes).
 
 ## Metrics and request sampling
 
-CloudWatch metrics are enabled by default at both the firewall and rule level (`disableMetrics` defaults to `false`). Leave metrics enabled in production so you can see rule hits and blocked traffic.
-
-Request sampling (`sampledRequestsEnabled`) saves samples of matched requests for inspection in the AWS WAF console. At the firewall level, `sampledRequestsEnabled` defaults to `true`; on individual rules, it defaults to `false` (set `sampledRequestsEnabled: true` on a rule to inspect samples for that rule).
+- **CloudWatch metrics:** enabled by default at both firewall and rule levels (`disableMetrics: false`).
+- **Request sampling (`sampledRequestsEnabled`):** defaults to `true` on the firewall and `false` on individual rules. Enable it on a specific rule to inspect matched requests in the AWS WAF console.
 
 ## Referenceable parameters
 
 <ReferenceableParams resource="web-app-firewall" />
-
-Use [`$ResourceParam`](/configuration/directives) (for example, `$ResourceParam('firewall', 'arn')`) to pass the WAF ARN into [CloudFormation overrides](/configuration/overrides-and-escape-hatches) or [stack outputs](/configuration/variables-and-reuse).
 
 ## API Reference
 
@@ -329,30 +310,18 @@ Use [`$ResourceParam`](/configuration/directives) (for example, `$ResourceParam(
 
 ## FAQ
 
-### What rules does Stacktape apply by default?
-
-When `rules` is omitted, Stacktape applies `AWSManagedRulesCommonRuleSet` and `AWSManagedRulesKnownBadInputsRuleSet`. If you define `rules`, include every rule group you want enforced; Stacktape does not add the defaults automatically.
-
 ### How much does AWS WAF cost?
 
-Through January 2027, the default web ACL and two managed rule groups cost about $7 per month before requests. AWS lists a different pricing model from February 2027. See [AWS WAF pricing](https://aws.amazon.com/waf/pricing/) and [managing costs](/managing-costs/overview).
+Through January 2027, the default web ACL plus two managed rule groups costs about $7/month before request charges ($0.60 per million requests). Track actual spend under **Costs** → **AWS spend** in the Stacktape Console, and check [AWS WAF pricing](https://aws.amazon.com/waf/pricing/) for the February 2027 pricing update.
 
-### What's the difference between regional and cdn scope?
+### How do I test rules or fix false positives without blocking real traffic?
 
-A `regional` firewall inspects traffic in your stack's AWS region on an ALB, ALB-backed web service, or user auth pool. A `cdn` firewall inspects traffic at CloudFront edge locations before requests reach your origin, and works with static hosting, SSR web apps, and CDN-enabled buckets, ALBs, HTTP API Gateways, Lambda functions, and web services.
-
-### How do I test WAF rules without blocking real traffic?
-
-Set `overrideAction: 'Count'` on managed or custom rule groups, or `action: 'Count'` on rate-based rules. Enable `sampledRequestsEnabled: true` on the rules you are testing to review matched requests in the AWS WAF console before switching to `'None'` or `'Block'`.
+Set `overrideAction: 'Count'` (rule groups) or `action: 'Count'` (rate-based rules) with `sampledRequestsEnabled: true` to review matches in the AWS WAF console first. If a managed rule flags legitimate traffic, add its rule name to `excludedRules` before switching back to `'None'` or `'Block'`.
 
 ### Can I use third-party managed rule groups from AWS Marketplace?
 
-Yes. Subscribe to the rule group in the AWS Marketplace, then reference it with `type: 'managed-rule-group'`, `vendorName`, and `name`. Marketplace rule groups carry additional vendor subscription fees.
-
-### How do I handle false positives from managed rule groups?
-
-Enable `sampledRequestsEnabled: true` on the managed rule group to see which rule is matching legitimate requests in the AWS WAF console, then add that rule's name to `excludedRules`.
+Yes. Subscribe to the rule group in AWS Marketplace, then reference it with `type: 'managed-rule-group'`, `vendorName`, and `name`. Marketplace groups carry separate vendor fees.
 
 ### Why is my CloudFront-attached firewall failing to deploy?
 
-Check that the firewall uses `scope: 'cdn'` and is attached to a CloudFront-backed target (via `cdn.useFirewall` or top-level `useFirewall` on static hosting and SSR web resources). CloudFront requires a `cdn` firewall. Stacktape rejects changes to `scope` on a deployed firewall. You do not need to deploy your stack in `us-east-1`: Stacktape automatically creates `cdn`-scoped firewalls in `us-east-1`.
+Confirm the firewall uses `scope: 'cdn'` and is attached via `cdn.useFirewall` (or top-level `useFirewall` on static hosting and SSR resources). Stacktape automatically deploys `cdn` firewalls in `us-east-1`, and rejects changing `scope` on an existing firewall.

@@ -7,11 +7,15 @@ seoDescription: '$ResourceParam reference for Stacktape: look up URLs, ARNs, con
 
 # Referenceable Parameters
 
-The `$ResourceParam` [directive](/configuration/directives) reads deployment-time outputs (URLs, ARNs, hostnames, ports, connection strings) from resources in your stack. Use it in environment variables, stack outputs, or config properties that accept CloudFormation expressions when [`connectTo`](/configuration/connecting-resources) doesn't fit what you need.
+The `$ResourceParam` [directive](/configuration/directives) reads deploy-time outputs (URLs, ARNs, hostnames, ports, connection strings) from resources in your stack. Use it in environment variables, stack outputs, or config properties when [`connectTo`](/configuration/connecting-resources) doesn't fit what you need.
+
+To inspect live values for a deployed resource in the Stacktape Console, open the stage, click the resource, and open its **Outputs** tab. It shows every parameter value (revealing sensitive ones if your role can view parameters) and a copyable `$ResourceParam(...)` reference. From the CLI, run [`stacktape param get`](/cli/param-get) (pass `--show-secrets` to reveal sensitive parameters stored in SSM Parameter Store).
+
+{/* SCREENSHOT: Resource detail page on the Outputs tab in the Console showing a resource's parameter names, live values (with a sensitive value hidden), and copyable $ResourceParam() references */}
 
 ## Syntax
 
-Pass two arguments: the resource name (its key in `resources`) and the parameter name.
+Pass the resource name (its key in `resources`) and the parameter name. An unknown parameter fails validation with the list of accepted names for that resource.
 
 <CodeBlock
   intellisense
@@ -49,13 +53,11 @@ export default defineConfig(() => {
   ]}
 />
 
-Use `$ResourceParam` in environment variables, script inputs, or [stack outputs](/configuration/configuration-files). Stacktape stores sensitive parameters such as database connection strings in SSM Parameter Store. [`stacktape param get`](/cli/param-get) hides them unless you pass `--show-secrets`. Keep credentials out of your own stack outputs.
+Keep credentials out of your own `stackConfig.outputs`. Stacktape stores sensitive parameters like database connection strings in SSM Parameter Store so they stay out of plain CloudFormation outputs.
 
-Some parameters exist only when a feature is configured (for example, `customDomainUrl` appears only when you add a custom domain). Additional resources such as [Aurora DSQL](/resources/databases/dsql), [SQS queues](/resources/messaging/sqs-queue), [SNS topics](/resources/messaging/sns-topic), [Kafka clusters](/resources/messaging/kafka-cluster), [email senders](/resources/messaging/email-sender), [WebSocket API Gateways](/resources/networking/websocket-api-gateway), [AppSync APIs](/resources/networking/appsync-api), [durable workflows](/resources/compute/durable-workflow), and [edge functions](/resources/compute/edge-function) also expose parameters.
+Some parameters exist only when a feature is configured (for example, `customDomainUrl` appears only when you add a custom domain). Other resources, including [Aurora DSQL](/resources/databases/dsql), [SQS queues](/resources/messaging/sqs-queue), [SNS topics](/resources/messaging/sns-topic), [Kafka clusters](/resources/messaging/kafka-cluster), [email senders](/resources/messaging/email-sender), [WebSocket API Gateways](/resources/networking/websocket-api-gateway), [AppSync APIs](/resources/networking/appsync-api), [durable workflows](/resources/compute/durable-workflow), and [edge functions](/resources/compute/edge-function), also expose parameters on their own pages.
 
 ## Compute resources
-
-Compute resources expose ARNs, URLs, domains, and log group ARNs through `$ResourceParam`.
 
 ### Lambda function
 
@@ -75,17 +77,15 @@ Compute resources expose ARNs, URLs, domains, and log group ARNs through `$Resou
 
 ### Worker service
 
-Worker services do not currently expose referenceable parameters. Use [`connectTo`](/configuration/connecting-resources) for workload-to-resource wiring.
+Worker services don't expose referenceable parameters. Use [`connectTo`](/configuration/connecting-resources) for workload wiring.
 
 ### Multi-container workload
 
-Multi-container workloads do not currently expose referenceable parameters. Use [`connectTo`](/configuration/connecting-resources) for workload-to-resource wiring.
+Multi-container workloads don't expose referenceable parameters. Use [`connectTo`](/configuration/connecting-resources) for workload wiring.
 
 ## Frontend resources
 
-Frontend resources expose their URLs through `$ResourceParam`. Static [hosting buckets](/resources/frontend/static-hosting) also expose bucket names, ARNs, and CDN parameters.
-
-A website's `url` is always one URL: the first of its `customDomains`, or its CDN URL when it has none. `customDomainUrls` lists every custom domain URL, comma-separated, in the order they are configured. It exists only when the website has custom domains.
+A website's `url` is always a single URL: the first of its `customDomains`, or its CDN URL when it has none. `customDomainUrls` lists every configured custom domain URL, comma-separated, and exists only when custom domains are configured.
 
 ### Next.js
 
@@ -121,8 +121,6 @@ A website's `url` is always one URL: the first of its `customDomains`, or its CD
 
 ## Databases
 
-Database resources expose connection strings, hostnames, ports, and identifiers through `$ResourceParam`. Use them when you need a specific value (such as a reader connection string) under a custom environment variable name.
-
 ### Relational database
 
 Standard [RDS engines](/resources/databases/relational-database) expose host, port, and connection strings. Aurora engines add reader endpoints (`readerHost`, `readerPort`, `readerConnectionString`, `readerJdbcConnectionString`), and read replica parameters appear when replicas are configured.
@@ -151,15 +149,13 @@ Standard [RDS engines](/resources/databases/relational-database) expose host, po
 
 ## Storage
 
-Buckets expose their name and ARN, plus CDN parameters when a CDN is attached.
-
 ### Bucket
 
 <ReferenceableParams resource="bucket" />
 
 ## Networking
 
-[HTTP API Gateways](/resources/networking/http-api-gateway) and [Application Load Balancers](/resources/networking/application-load-balancer) expose default domains, custom domain lists, and CDN parameters. [Network Load Balancers](/resources/networking/network-load-balancer) expose domain and custom domain parameters and do not support CDN attachment.
+[HTTP API Gateways](/resources/networking/http-api-gateway) and [Application Load Balancers](/resources/networking/application-load-balancer) expose default domains, custom domain lists, and CDN parameters. [Network Load Balancers](/resources/networking/network-load-balancer) expose domain and custom domain parameters and don't support CDN attachment.
 
 ### HTTP API Gateway
 
@@ -175,8 +171,6 @@ Buckets expose their name and ARN, plus CDN parameters when a CDN is attached.
 
 ## Messaging and orchestration
 
-Event buses expose their ARN and, when configured, their archive ARN. State machines and Kinesis streams expose both a name and an ARN.
-
 ### Event bus
 
 <ReferenceableParams resource="event-bus" />
@@ -191,8 +185,6 @@ Event buses expose their ARN and, when configured, their archive ARN. State mach
 
 ## Security
 
-Security resources expose pool IDs, client IDs, and firewall ARNs through `$ResourceParam`.
-
 ### User auth pool
 
 <ReferenceableParams resource="user-auth-pool" />
@@ -205,17 +197,17 @@ Security resources expose pool IDs, client IDs, and firewall ARNs through `$Reso
 
 ### EFS filesystem
 
-An [EFS filesystem](/resources/storage/efs-filesystem) exposes both `id` and `arn`. `connectTo` injects both values but does not mount the filesystem; configure an explicit EFS volume mount when the workload needs filesystem access.
+An [EFS filesystem](/resources/storage/efs-filesystem) exposes `id` and `arn`. `connectTo` injects both values but doesn't mount the filesystem; configure an explicit EFS volume mount when a workload needs filesystem access.
 
 ### Convex
 
-[Convex](/resources/compute/convex) exposes backend URLs, dashboard URL, and sensitive credentials through `$ResourceParam`. `adminKey` and `instanceSecret` are never auto-injected by `connectTo`; reference them explicitly with `$ResourceParam` when needed.
+[Convex](/resources/compute/convex) exposes backend URLs, dashboard URL, and sensitive credentials. `adminKey` and `instanceSecret` are never auto-injected by `connectTo`; reference them with `$ResourceParam` when needed.
 
 <ReferenceableParams resource="convex" />
 
 ### AgentCore
 
-[AgentCore](/resources/ai/agentcore-runtime) resources expose these parameters through `$ResourceParam`:
+[AgentCore](/resources/ai/agentcore-runtime) resources expose:
 
 - **AgentCore Runtime**: `id`, `arn`, `endpointName`, `endpointArn` ([docs](/resources/ai/agentcore-runtime))
 - **AgentCore Memory**: `id`, `arn` ([docs](/resources/ai/agentcore-memory))
@@ -227,9 +219,7 @@ An [EFS filesystem](/resources/storage/efs-filesystem) exposes both `id` and `ar
 
 ### Environment variables
 
-Use `$ResourceParam` in `environment` when you want your own variable name instead of the `STP_*` prefix injected by `connectTo`, or when you need a parameter that `connectTo` doesn't inject.
-
-Here, `connectTo` grants `processor` IAM permissions on `uploads`, while `$ResourceParam` maps the bucket ARN to `UPLOAD_BUCKET_ARN`:
+Use `$ResourceParam` in `environment` when you want your own variable name instead of `connectTo`'s `STP_*` prefix, or when you need a parameter `connectTo` doesn't inject. Here, `connectTo` grants `processor` IAM permissions on `uploads`, while `$ResourceParam` maps the bucket ARN to `UPLOAD_BUCKET_ARN`:
 
 <CodeBlock
   intellisense
@@ -264,7 +254,7 @@ export default defineConfig(() => {
 
 ### Stack outputs
 
-Use `$ResourceParam` in `stackConfig.outputs` to expose deployment values in the terminal, in the stack info file, or to other stacks.
+Use `$ResourceParam` in `stackConfig.outputs` to expose values in the terminal, stack info file, or to other stacks (add `export: true` to read them from other stacks with `$CfStackOutput()` or `$StackOutput()`):
 
 <CodeBlock
   intellisense
@@ -295,36 +285,30 @@ export default defineConfig(() => {
   ]}
 />
 
-Set `export: true` on a stack output to make it readable from other stacks with `$CfStackOutput()` or `$StackOutput()`.
-
 ### Difference from connectTo
 
-[`connectTo`](/configuration/connecting-resources) can grant IAM permissions, open security group rules for VPC-backed resources such as databases and Redis, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables automatically.
+| | `connectTo` | `$ResourceParam` |
+|---|---|---|
+| IAM permissions | Granted automatically for supported targets | None |
+| VPC security group rules | Opened automatically (databases, Redis) | None |
+| Environment variables | Injects `STP_<RESOURCE_NAME>_<PARAM>` | You pick the variable name or target property |
 
-`$ResourceParam` reads a single value with no side effects: no IAM permissions are granted and no security groups change. Use `$ResourceParam` when you need a custom environment variable name, a value outside `environment` (such as in stack outputs or another resource's properties), or a parameter that `connectTo` doesn't inject. Start with `connectTo` for normal workload wiring, and add `$ResourceParam` for specific values.
+Start with [`connectTo`](/configuration/connecting-resources) for workload wiring, and add `$ResourceParam` when you need a custom variable name, a stack output, or a parameter `connectTo` doesn't inject.
 
 ## FAQ
 
-### How is $ResourceParam different from connectTo?
-
-`connectTo` wires IAM permissions, VPC security groups, and `STP_*` environment variables for supported targets. `$ResourceParam` only resolves a single value without changing permissions or networking.
-
 ### Can I reference resources from other stacks?
 
-No, `$ResourceParam` only targets resources in the same stack. To share values across stacks, export them in `stackConfig.outputs` with `export: true` and read them from the other stack using `$CfStackOutput()` (CloudFormation `ImportValue`) or `$StackOutput()` (CLI-time lookup).
-
-### What happens if I reference a parameter that doesn't exist?
-
-Validation fails with an error listing the resource's accepted parameter names.
+No, `$ResourceParam` works only within the same stack. Export the value in `stackConfig.outputs` with `export: true` and read it from the other stack using `$CfStackOutput()` or `$StackOutput()`.
 
 ### Are CDN parameters always available?
 
-CDN parameters (`cdnUrl`, `cdnDomain`, `cdnCanonicalDomain`, `cdnCanonicalUrl`, `cdnCustomDomains`, `cdnCustomDomainUrls`) are available on resources with a CDN, such as [buckets](/resources/storage/s3-bucket), [hosting buckets](/resources/frontend/static-hosting), [Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [Application Load Balancers](/resources/networking/application-load-balancer), and [HTTP API Gateways](/resources/networking/http-api-gateway). `cdnUrl` is exposed only when the CDN has no custom domains; `cdnCustomDomains` and `cdnCustomDomainUrls` exist only when custom domains are configured.
+Only on resources with a CDN configured ([buckets](/resources/storage/s3-bucket), [hosting buckets](/resources/frontend/static-hosting), [Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [Application Load Balancers](/resources/networking/application-load-balancer), and [HTTP API Gateways](/resources/networking/http-api-gateway)). `cdnUrl` exists only without custom domains; `cdnCustomDomains` and `cdnCustomDomainUrls` exist only when custom domains are configured.
 
 ### How do relational database parameters differ between engine types?
 
-PostgreSQL, MySQL, and MariaDB expose `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`. SQL Server omits `dbName`. Aurora engines add reader endpoint parameters (`readerHost`, `readerPort`, `readerConnectionString`, `readerJdbcConnectionString`) and `hosts`. Read replica parameters (`readReplicaHosts`, `readReplicaConnectionStrings`, `readReplicaJdbcConnectionStrings`, and one port per replica, starting at `readReplica0Port` and going up to `readReplica14Port`) appear only when read replicas are configured.
+PostgreSQL, MySQL, and MariaDB expose `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`; SQL Server omits `dbName`. Aurora adds reader endpoints (`readerHost`, `readerPort`, `readerConnectionString`, `readerJdbcConnectionString`) and `hosts`, and read replicas add `readReplicaHosts`, `readReplicaConnectionStrings`, `readReplicaJdbcConnectionStrings`, and `readReplica0Port` through `readReplica14Port`.
 
 ### Can I use $ResourceParam in hooks and scripts?
 
-Yes. [Script](/configuration/hooks-and-scripts) `environment` blocks and deployment-script `parameters` accept `$ResourceParam()`, which resolves at deploy time (or from the deployed stack when running a local script). A service's [`releaseCommand`](/deployment-and-lifecycle/release-commands) inherits the service's own environment variables.
+Yes. [Script](/configuration/hooks-and-scripts) `environment` blocks and deployment-script `parameters` accept `$ResourceParam()`. A service's [`releaseCommand`](/deployment-and-lifecycle/release-commands) inherits the service's own environment variables.

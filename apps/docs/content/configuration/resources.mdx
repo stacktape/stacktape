@@ -7,17 +7,13 @@ seoDescription: 'Define AWS infrastructure with Stacktape resources: typed abstr
 
 # Resources
 
-A Stacktape resource is a named piece of AWS infrastructure (an API, database, container service, or queue) declared under `resources` in your configuration. Stacktape generates the underlying CloudFormation resources, IAM roles, security groups, and connection environment variables for you.
+A Stacktape resource is a named piece of AWS infrastructure (an API, database, container service, or queue) declared under `resources` in your config. From one declaration, Stacktape generates the underlying CloudFormation resources, IAM roles, VPC security groups, and connection environment variables. When you need a CloudFormation property a resource doesn't expose, reach through with [overrides or transforms](/configuration/overrides-and-escape-hatches).
 
-## Why resources exist
-
-A [web service](/resources/compute/web-service) runs containers on Fargate by default, or EC2 when configured. Stacktape creates the ECS task definition, service, and IAM roles from a single declaration.
-
-When you hit a CloudFormation setting that a resource doesn't expose, reach through to the underlying template with [overrides or transforms](/configuration/overrides-and-escape-hatches).
+{/* INFOGRAPHIC: One Stacktape WebService + RelationalDatabase wired with connectTo compiling into underlying AWS resources: ECS Task Definition, ECS Service, HTTP API Gateway, RDS DBInstance, VPC security group rule, IAM Role, and injected STP_DATABASE_CONNECTION_STRING env var. Caption: One resource block generates the CloudFormation template, IAM permissions, networking, and environment variables. */}
 
 ## Defining resources
 
-Add resources to the `resources` object returned by `defineConfig`. Each key is the resource's name, used in `connectTo` environment variable prefixes (such as `STP_MY_API_URL`) and `$ResourceParam('myApi', 'url')` references.
+Add resources to the `resources` object returned by `defineConfig`.
 
 <CodeBlock
   intellisense
@@ -56,13 +52,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The resource name matters because:
+Resource names must be alphanumeric (`/^[a-z0-9]+$/i`: letters and numbers only, no hyphens or underscores; use short camelCase). The key matters because it:
 
-- It sets the prefix for injected environment variables (`uploads` produces `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN`).
-- It is the key used in `$ResourceParam('uploads', 'arn')` references.
-- Renaming it replaces the underlying CloudFormation resources on the next deploy, which can destroy data in stateful resources like databases and buckets.
-
-Resource names must be alphanumeric (`/^[a-z0-9]+$/i`): letters and numbers only, no hyphens or underscores. Use short camelCase names. Stacktape rejects invalid names during validation.
+- Sets the prefix for injected `connectTo` variables (`uploads` becomes `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN`).
+- Identifies the resource in `$ResourceParam('uploads', 'arn')`.
+- Maps to the CloudFormation logical ID. **Renaming a stateful resource replaces it on the next deploy**, which can destroy data in databases and buckets.
 
 ## Resource categories
 
@@ -81,11 +75,7 @@ Resource names must be alphanumeric (`/^[a-z0-9]+$/i`): letters and numbers only
 
 ## Connecting resources
 
-Add target resources to a workload's `connectTo` array to wire them together. For supported targets, Stacktape:
-
-- Grants scoped IAM permissions (read/write on S3, CRUD on DynamoDB, invoke on Lambda).
-- Opens security group rules for VPC resources like relational databases and Redis.
-- Injects connection environment variables named `STP_<RESOURCE_NAME>_<PARAM>`.
+Add target resources to a workload's `connectTo` array to grant scoped IAM permissions, open VPC security group rules (for databases and Redis), and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables automatically.
 
 <CodeBlock
   intellisense
@@ -115,16 +105,14 @@ export default defineConfig(() => {
   ]}
 />
 
-Here, `processOrder` gets IAM access to `invoiceBucket` plus `STP_INVOICE_BUCKET_NAME` and `STP_INVOICE_BUCKET_ARN` in its environment.
+Here, `processOrder` gets IAM access to `invoiceBucket` plus `STP_INVOICE_BUCKET_NAME` and `STP_INVOICE_BUCKET_ARN`. In TypeScript pass resource instances (`[invoiceBucket]`); in YAML pass resource name strings.
 
-In TypeScript `defineConfig`, pass resource instances directly (`[invoiceBucket]`); in YAML, pass resource name strings. Common injected suffixes include (some appear only when the corresponding option is enabled):
-
-| Resource type | Injected variables |
-|---------------|-------------------|
+| Resource type | Injected `STP_<RESOURCE_NAME>_*` suffixes |
+|---------------|-------------------------------------------|
 | **Bucket** | `NAME`, `ARN` |
 | **DynamoDbTable** | `NAME`, `ARN` (plus `STREAM_ARN` when streams are enabled) |
-| **RelationalDatabase** | `CONNECTION_STRING`, `JDBC_CONNECTION_STRING`, `HOST`, `PORT`, `DB_NAME` (except on SQL Server). Aurora adds `READER_CONNECTION_STRING`, `READER_JDBC_CONNECTION_STRING`, `READER_HOST`, `READER_PORT` |
-| **Redis** | `HOST`, `PORT`, `CONNECTION_STRING` (plus `READER_HOST`, `READER_PORT`, `READER_CONNECTION_STRING` on serverless and non-sharded node-based caches) |
+| **RelationalDatabase** | `CONNECTION_STRING`, `JDBC_CONNECTION_STRING`, `HOST`, `PORT`, `DB_NAME` (omitted on SQL Server). Aurora adds `READER_CONNECTION_STRING`, `READER_JDBC_CONNECTION_STRING`, `READER_HOST`, `READER_PORT` |
+| **Redis** | `HOST`, `PORT`, `CONNECTION_STRING` (plus `READER_HOST`, `READER_PORT`, `READER_CONNECTION_STRING` on serverless and non-sharded node caches) |
 | **MongoDbAtlasCluster** | `CONNECTION_STRING` |
 | **UpstashRedis** | `HOST`, `PORT`, `PASSWORD`, `REST_TOKEN`, `REST_URL`, `REDIS_URL` |
 | **SqsQueue** | `ARN`, `NAME`, `URL` |
@@ -138,13 +126,11 @@ In TypeScript `defineConfig`, pass resource instances directly (`[invoiceBucket]
 | **EmailSender** | `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`, `FEEDBACK_TOPIC_ARN` |
 | **KafkaCluster** | `ARN`, `NAME`, `BOOTSTRAP_SERVERS` |
 
-All injected variables follow `STP_<RESOURCE_NAME>_<PARAM>`. See [Connecting resources](/configuration/connecting-resources) for the full per-resource reference.
-
-Use the native [Email sender](/resources/messaging/email-sender) resource for SES: it verifies or reuses the identity, injects the sending values, and scopes permissions to that identity and configuration set.
+See [Connecting resources](/configuration/connecting-resources) for the full per-resource reference.
 
 ## Resource references with directives
 
-Use `$ResourceParam` when you need a resource's output under your own environment variable name or inside another resource property where `connectTo` doesn't apply.
+Use `$ResourceParam` when you need a resource's output under your own environment variable name or inside another property where `connectTo` doesn't apply.
 
 <CodeBlock
   intellisense
@@ -180,63 +166,52 @@ export default defineConfig(() => {
   ]}
 />
 
-In TypeScript `defineConfig`, `environment` takes a key-value object (`{ QUEUE_URL: ... }`); in YAML, it takes an array of `{ name, value }` entries.
+In TypeScript, `environment` takes a key-value object (`{ QUEUE_URL: ... }`); in YAML, it takes an array of `{ name, value }` entries. See [Directives](/configuration/directives) and [Referenceable parameters](/configuration/referenceable-parameters).
 
-See [Directives](/configuration/directives) for all built-in directives and [Referenceable parameters](/configuration/referenceable-parameters) for parameter names and availability.
+## Inspecting resources and how they map to AWS
 
-## How resources map to AWS
+In the Stacktape Console, open a stage's **Overview** tab to see every resource's status, or open its **Diagram** tab to see how resources connect. Click any resource to inspect its **Outputs** (`$ResourceParam` values) and **AWS** tab (every underlying CloudFormation child resource and its AWS Console link).
 
-Each Stacktape resource compiles into one or more CloudFormation resources. When you run [`stacktape deploy`](/cli/deploy), Stacktape resolves variables, directives, and secrets, translates each resource into CloudFormation definitions with its IAM roles and security groups, and submits the template to AWS.
+{/* SCREENSHOT: Stage Diagram tab in the Console showing a stack's connected compute, database, and storage resources */}
 
-Inspect the generated template locally with [`stacktape synth`](/cli/synth) before deploying, or check deployed resources with [`stacktape status`](/cli/info-stack).
+From the CLI, run [`stacktape synth`](/cli/synth) to inspect the compiled CloudFormation template locally before deploying, or [`stacktape status`](/cli/info-stack) for a deployed stack.
 
-Stacktape sets `stp:project-name`, `stp:stage`, and `stp:stack-name` on the CloudFormation stack. AWS propagates stack tags to supported resources. Add your own tags under `stackConfig.tags`. Stacktape reserves the `stp:` prefix and rejects custom keys that use it.
+Stacktape tags each stack with `stp:project-name`, `stp:stage`, and `stp:stack-name` (propagated by AWS to supported resources). Add your own tags under `stackConfig.tags`; Stacktape reserves the `stp:` prefix and rejects custom keys that start with it.
 
 ## Overrides
 
-Most Stacktape resources accept `overrides` (and, in TypeScript, `transforms`) to customize their underlying CloudFormation child resources. Some resources don't support overrides, including third-party services (`mongo-db-atlas-cluster`, `upstash-redis`), `email-sender`, `kafka-cluster`, `convex`, `uptime-check`, `aws-cdk-construct`, `custom-resource-*`, and `deployment-script`.
-
-Overrides take child logical IDs with nested objects or dot-notation property paths. Find logical IDs with `stacktape synth` or `stacktape status`. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches) for details.
+Most Stacktape resources accept `overrides` (and `transforms` in TypeScript) to customize their underlying CloudFormation child resources. Resources without overrides include third-party services (`mongo-db-atlas-cluster`, `upstash-redis`), `email-sender`, `kafka-cluster`, `convex`, `uptime-check`, `aws-cdk-construct`, `custom-resource-*`, and `deployment-script`. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
 
 ## The stack as a unit
 
-Every resource in one configuration file deploys as one CloudFormation stack:
+Every resource in one config file deploys as one CloudFormation stack (typically one stack per [stage](/configuration/stages-and-environments)):
 
-- All resources in the stack share one lifecycle (deploy, update, delete).
-- Stacktape handles VPC networking automatically when a stack includes VPC resources (reusing an existing VPC when `stackConfig.vpc.reuseVpc` is set).
-- Cross-resource references resolve at deploy time.
-- By default, a failed deployment keeps what it created or updated so the next deploy continues from the failure. Set `deploymentConfig.autoRollback: true` (or pass `--auto-rollback`) to roll back instead.
-
-One stack per [stage](/configuration/stages-and-environments) is the standard layout: the same config deploys independent `dev`, `staging`, and `production` stacks.
+- All resources share one lifecycle (deploy, update, delete) and resolve cross-references at deploy time.
+- Stacktape creates a VPC automatically when the stack includes VPC resources (databases, Redis). Serverless resources like Lambda (without `joinDefaultVpc`), DynamoDB, and S3 run without one. Reuse an existing VPC with `stackConfig.vpc.reuseVpc`.
+- By default, a failed deploy keeps what it created or updated so the next deploy continues from the failure. Set `deploymentConfig.autoRollback: true` (or pass `--auto-rollback`) to roll back instead.
 
 ## Resources vs cloudformationResources
 
-`resources` holds Stacktape's typed abstractions (IntelliSense, `connectTo`, automatic IAM wiring, lifecycle management). `cloudformationResources` accepts raw CloudFormation definitions for AWS services Stacktape doesn't abstract.
-
-Raw CloudFormation resources don't work with `connectTo`. To share their values with other stacks, expose them in `stackConfig.outputs` with `export: true` and read them with `$CfStackOutput()` or `$StackOutput()`.
+| | `resources` | `cloudformationResources` |
+|---|---|---|
+| Typing & IntelliSense | Full Stacktape types | Raw CloudFormation JSON/YAML |
+| `connectTo` & auto IAM | Supported | Manual roles, policies, and env vars |
+| When to use | Any built-in Stacktape resource | AWS services without a built-in type (or use `AwsCdkConstruct` for multi-resource setups) |
 
 <Warning>
-Renaming a stateful resource can cause data loss. For example, renaming `ordersDb` to `mainDatabase` can create an empty database and delete the old one. Run [`stacktape diff`](/cli/diff) before deploying structural changes. Set `deletionProtection: true` on production databases and `deploymentConfig.terminationProtection: true` to block deletion of the entire stack.
+Renaming a stateful resource (such as `ordersDb` to `mainDatabase`) can create a new empty database and delete the old one. Run [`stacktape diff`](/cli/diff) before structural changes, and set `deletionProtection: true` on production databases plus `deploymentConfig.terminationProtection: true` on production stacks.
 </Warning>
 
 ## FAQ
 
 ### How many resources can I put in one stack, and when should I split?
 
-CloudFormation allows up to 500 resources in one template. A single Stacktape resource can generate several, including IAM roles, log groups, and security groups. Count the entries under `Resources` in the output of `stacktape synth`. Split into separate stacks when you approach the limit or need independent deploy schedules or failure isolation.
+CloudFormation allows up to 500 resources per template, and one Stacktape resource can generate several (IAM roles, log groups, security groups). Count the entries under `Resources` in `stacktape synth`, and split into separate stacks when you approach the limit or want independent deploy schedules.
 
 ### Do resources cost money when idle?
 
-Running containers, provisioned database instances, and node-based caches keep billing even without traffic. On-demand DynamoDB tables can still incur storage charges, and Lambda provisioned concurrency costs money even without invocations. Check each resource's page for its cost model.
+Running containers, provisioned databases, node-based caches, and Lambda provisioned concurrency keep billing without traffic, and on-demand DynamoDB still bills for storage. Check each resource's page for its cost model.
 
 ### Can I reference resources across different stacks?
 
-Yes. Export values in `stackConfig.outputs` with `export: true`, then read them from another stack with `$CfStackOutput()` or `$StackOutput()`. This works well for shared infrastructure like a VPC or database used by multiple services.
-
-### Can I use AWS services that Stacktape doesn't have a built-in resource for?
-
-Yes. Add [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources) under `cloudformationResources`, or embed [AWS CDK constructs](/resources/advanced/aws-cdk-constructs) with `AwsCdkConstruct`. Both deploy as part of the same stack.
-
-### How does Stacktape handle VPC networking?
-
-Stacktape sets up a VPC automatically when your stack includes resources that need private networking, such as relational databases or Redis caches. Serverless resources that don't need a VPC (Lambda functions without `joinDefaultVpc`, DynamoDB, S3) run without one. To reuse an existing VPC across stacks, configure `stackConfig.vpc.reuseVpc`.
+Yes. Export values in `stackConfig.outputs` with `export: true`, then read them from another stack with `$CfStackOutput()` or `$StackOutput()`.

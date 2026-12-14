@@ -7,29 +7,28 @@ seoDescription: 'Deploy internal AWS ECS containers reachable only inside your s
 
 # Private Service
 
-A `PrivateService` runs always-on ECS containers with no public endpoint, reachable only from other resources in your stack or VPC. Use it for internal microservices, gRPC backends, or APIs that should never be exposed to the internet. Stacktape configures service discovery and horizontal scaling; add `internalHealthCheck` if you want ECS to check container health in the default Service Connect mode.
+A `PrivateService` runs always-on ECS containers with no public endpoint, reachable only from other resources in your stack or VPC. Use it for internal microservices, gRPC backends, or internal APIs.
 
-**Pricing:** A minimal `x86_64` Fargate task (0.25 vCPU, 512 MB) costs ~$9/month in `us-east-1` (`arm64` is ~20% cheaper). Default `service-connect` networking adds ~$0.50/month; `application-load-balancer` adds ~$18/month in base fees.
+**Pricing:** A minimal `x86_64` Fargate task (0.25 vCPU, 512 MB) costs ~$9/month in `us-east-1` (`arm64` is ~20% cheaper). Default `service-connect` adds ~$0.50/month; `application-load-balancer` adds ~$18/month base.
 
 ## When to use
 
-Use a private service for internal services that other workloads call over HTTP, gRPC, or TCP without exposing a public URL:
-
-- **Internal microservices:** payment processors, auth validators, or email senders called only by your own services.
-- **gRPC backends:** low-latency RPC services consumed by other containers in the same stack.
-- **Data pipelines:** aggregation or transformation services invoked by other workloads.
-- **Internal APIs:** services called by other stack resources rather than end users.
+- **Internal microservices:** payment processors, auth validators, or email services called only by your own stack.
+- **gRPC backends:** low-latency RPC services called by other containers.
+- **Internal data APIs:** aggregation or transformation services kept off the public internet.
 
 ## When NOT to use
 
-- **Public-facing APIs:** use a [web service](/resources/compute/web-service) for a public HTTPS endpoint.
-- **Background workers without inbound calls:** use a [worker service](/resources/compute/worker-service) to avoid load balancing overhead.
-- **Sporadic or event-driven workloads:** use a [Lambda function](/resources/compute/lambda-function) for scale-to-zero and pay-per-request pricing.
-- **One-off or batch workloads:** use a [batch job](/resources/compute/batch-job) for tasks that run to completion and stop.
+| Need | Use instead |
+|---|---|
+| Public HTTPS URL, TLS, custom domain, or CDN | [Web service](/resources/compute/web-service) |
+| Background worker with no inbound requests | [Worker service](/resources/compute/worker-service) |
+| Sporadic or event-driven work with scale-to-zero | [Lambda function](/resources/compute/lambda-function) |
+| One-off tasks that run to completion | [Batch job](/resources/compute/batch-job) |
 
 ## Basic example
 
-This example deploys an internal API using [`js-bundle`](/packaging/containers/js-bundle) packaging. Stacktape injects `PORT` (default `3000`) and `HOST=0.0.0.0`. See [how to pass the service address to a caller](#connecting-to-other-resources).
+An internal API using [`js-bundle`](/packaging/containers/js-bundle) packaging. Stacktape injects `PORT` (default `3000`) and `HOST=0.0.0.0`. See [passing the service address to a caller](#connecting-to-other-resources).
 
 <CodeBlock
   intellisense
@@ -62,11 +61,11 @@ export default defineConfig(() => {
 
 ## Compute resources
 
-Every private service task runs with a fixed CPU and memory allocation. Stacktape supports two compute engines: Fargate (default) and EC2.
+Choose **Fargate** (default) or **EC2**.
 
 ### Fargate
 
-**Fargate** is the default. Set `cpu` (`0.25` to `16` vCPU) and a compatible `memory` tier (see the [API reference](#api-reference) for allowed combinations). Set `architecture: 'arm64'` for AWS Graviton at ~20% lower cost than the default `x86_64`. `architecture` applies only to Fargate and fails validation if set together with `instanceTypes`.
+Set `cpu` (`0.25` to `16` vCPU) and a compatible `memory` tier (see [API Reference](#api-reference)). Set `architecture: 'arm64'` for ~20% lower cost than `'x86_64'` (Fargate-only; fails validation with `instanceTypes`).
 
 <CodeBlock
   intellisense
@@ -97,11 +96,11 @@ export default defineConfig(() => {
   ]}
 />
 
-Fargate bills per vCPU-hour and per GB-hour (~$7.29/month per 0.25 vCPU plus ~$1.60/month per 512 MB in `us-east-1`, so 0.25 vCPU + 512 MB runs ~$9/month; `arm64` is ~20% less). Stacktape requires `minInstances` of at least `1`, so idle tasks still incur compute charges.
+In `us-east-1`, `x86_64` Fargate bills ~$7.29/month per 0.25 vCPU plus ~$1.60/month per 512 MB (~$9/month minimum). Because `minInstances` is at least `1`, idle tasks keep billing.
 
 ### EC2
 
-Specify `instanceTypes` (for example, `t3.medium` or `c6g.large`) instead of `cpu`/`memory` when you need a specific instance family, GPUs, or sustained-scale EC2 pricing. Start with Fargate unless you have a concrete EC2 requirement.
+Set `instanceTypes` instead of `cpu`/`memory` only when you need GPUs, a specific instance family, or sustained-scale EC2 pricing.
 
 <CodeBlock
   intellisense
@@ -132,11 +131,11 @@ export default defineConfig(() => {
 
 ### Spot instances
 
-Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and is allowed on every stage. Nothing falls back to normal capacity when Spot runs out. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
+Set `resources.useSpotInstances` to run tasks on Fargate Spot (cheaper spare capacity AWS can reclaim at any time). `true` runs every task on Spot and is allowed only on non-production stages; `{ onDemandInstances: 1 }` keeps that many tasks on normal capacity and is allowed on any stage. Nothing falls back to on-demand when Spot runs out. See [Spot instances](/resources/compute/web-service#spot-instances).
 
 ## Scaling
 
-Private services scale horizontally by adding or removing tasks based on average CPU and memory utilization. Defaults are `minInstances: 1`, `maxInstances: 1`, and `80`% for both CPU and memory targets.
+Tasks scale horizontally on average CPU and memory utilization. Defaults: `minInstances: 1`, `maxInstances: 1`, and `80`% targets for both CPU and memory. Setting `minInstances` equal to `maxInstances` disables auto-scaling.
 
 <CodeBlock
   intellisense
@@ -171,13 +170,13 @@ export default defineConfig(() => {
   ]}
 />
 
-`minInstances` sets the always-running floor (at least `1`), and `maxInstances` caps scale-out. `keepAvgCpuUtilizationUnder` and `keepAvgMemoryUtilizationUnder` set the target utilization percentages (default `80`); lowering CPU target to `70` leaves headroom for bursts.
-
-<Warning>Setting `minInstances` and `maxInstances` to the same value disables auto-scaling. You pay for all running instances even during low traffic.</Warning>
+Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroom.
 
 ## Load balancing
 
-Two internal load balancing modes are available: `service-connect` (default) and `application-load-balancer`.
+Choose between `service-connect` (default) and `application-load-balancer`.
+
+{/* INFOGRAPHIC: Side-by-side comparison inside a VPC (no public internet access). Left: service-connect (~$0.50/mo) with container workloads calling PrivateService directly over ECS Service Connect mesh. Right: application-load-balancer (~$18/mo base) showing VPC Lambda, bastion host, EC2, and containers all routing through an internal HTTP ALB to PrivateService tasks. Caption: Choose Service Connect for container-only callers, or an internal ALB when Lambdas or EC2 need to reach the service. */}
 
 <FeatureComparisonTable
   columns={['Service Connect', 'Application Load Balancer']}
@@ -190,9 +189,8 @@ Two internal load balancing modes are available: `service-connect` (default) and
   ]}
 />
 
-**Service Connect (default)** costs ~$0.50/month and gives direct container-to-container service discovery and load balancing. Container workloads in the same stack can use the Service Connect name. The security group allows traffic from across the VPC on the service port (the dynamic host port range on EC2). Service discovery alone does not isolate the service.
-
-**Application Load Balancer** provisions an internal HTTP ALB (~$18/month base plus usage) that clients in the same VPC can use, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
+- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. Note that the security group allows VPC traffic on the service port (dynamic host port range on EC2), so Service Connect does not isolate access by itself.
+- **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
 
 ### Using Service Connect
 
@@ -224,7 +222,7 @@ export default defineConfig(() => {
   ]}
 />
 
-Set an environment variable on the calling container with `$ResourceParam('internalApi', 'address')`. The CLI rejects a private service as a workload’s `connectTo` target.
+Pass `$ResourceParam('internalApi', 'address')` as an environment variable on the calling container. The CLI rejects a private service inside another workload's `connectTo`.
 
 ### Using an Application Load Balancer
 
@@ -256,18 +254,18 @@ export default defineConfig(() => {
   ]}
 />
 
-In `application-load-balancer` mode, callers need network access to the internal HTTP ALB. The `address` parameter returns the load balancer’s DNS name and listener port (`dnsName:port`).
+In `application-load-balancer` mode, the `address` parameter returns the internal ALB's `dnsName:port`.
 
 ## Packaging
 
-Stacktape supports four container packaging types. Choose the one that fits your workflow. For detailed configuration, see the [packaging overview](/packaging/overview).
+See the [packaging overview](/packaging/overview) for full options.
 
 | Type | When to use |
-|------|-------------|
-| [`js-bundle`](/packaging/containers/js-bundle) | A JavaScript or TypeScript service with one entry file. Stacktape bundles it into a small image. |
-| [`buildpack`](/packaging/containers/buildpack) | Build from source without a Dockerfile. Detects Node.js frameworks, Python, Go, Rust, Java, PHP, Ruby, .NET and more. |
-| [`dockerfile`](/packaging/containers/dockerfile) | Full control over the base image, system packages, build steps, entrypoint and command |
-| [`prebuilt-image`](/packaging/containers/prebuilt-image) | Deploy an image already built by another pipeline or stored in a registry |
+|---|---|
+| [`js-bundle`](/packaging/containers/js-bundle) | JavaScript or TypeScript service with one entry file |
+| [`buildpack`](/packaging/containers/buildpack) | Build from source without a Dockerfile (Node.js, Python, Go, Rust, Java, PHP, Ruby, .NET) |
+| [`dockerfile`](/packaging/containers/dockerfile) | Full control over base image, system packages, and entrypoint |
+| [`prebuilt-image`](/packaging/containers/prebuilt-image) | Existing image from Docker Hub or a private registry |
 
 ### Using a Dockerfile
 
@@ -297,13 +295,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `dockerfilePath` is relative to `buildContextPath`. Set it when the Dockerfile is not at the root of the build context directory.
+`dockerfilePath` is relative to `buildContextPath`.
 
 ## Connecting to other resources
 
-Use `connectTo` to give your private service access to other resources in your stack. Stacktape automatically grants IAM permissions, opens network access (security groups for databases and Redis), and injects environment variables with connection details. For the full list of injected variables per resource type, see [connecting resources](/configuration/connecting-resources).
-
-The following example shows a complete wiring pattern: the private service connects to a bucket, and a public-facing [web service](/resources/compute/web-service) connects to the private service.
+Use `connectTo` on the private service to grant IAM permissions, open security groups (databases, Redis), and inject `STP_[RESOURCE_NAME]_[PARAM]` variables. To call the private service from another workload, pass its `address` parameter via `environment`.
 
 <CodeBlock
   intellisense
@@ -348,11 +344,11 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `internalApi` receives `STP_DATA_BUCKET_NAME` and `STP_DATA_BUCKET_ARN` as environment variables from connecting to `dataBucket`. The `publicApi` web service reads the address from `INTERNAL_API_ADDRESS`. The address is `host:port` without a scheme, so an HTTP client calls `http://${INTERNAL_API_ADDRESS}`, and a gRPC client uses it as it is. In a config value, build the URL with `$CfFormat('http://{}', $ResourceParam('internalApi', 'address'))`. For permissions not covered by `connectTo` (e.g., accessing AWS Bedrock), add raw IAM statements via `iamRoleStatements`.
+`address` is `host:port` without a scheme, so HTTP clients call `http://${INTERNAL_API_ADDRESS}` (or build it with `$CfFormat('http://{}', $ResourceParam('internalApi', 'address'))`) and gRPC clients use it directly. Add `iamRoleStatements` for AWS services outside `connectTo`. See [connecting resources](/configuration/connecting-resources).
 
 ## Health checks
 
-Configure `internalHealthCheck` so ECS runs a command inside the container on an interval and replaces the container after repeated failures, catching hung processes that do not exit on their own.
+Add `internalHealthCheck` so ECS replaces hung containers that do not exit on their own (especially useful in the default Service Connect mode, which has no ALB health checks).
 
 <CodeBlock
   intellisense
@@ -386,17 +382,15 @@ export default defineConfig(() => {
   ]}
 />
 
-`intervalSeconds` sets how often ECS runs the command (default `30`), `timeoutSeconds` sets how long it waits for a result (default `5`), and `retries` sets how many consecutive failures trigger replacement (default `3`). `startPeriodSeconds` gives the container a startup grace period before failures count.
-
-When `loadBalancing.type` is `application-load-balancer`, the ALB also runs HTTP health checks against the targets. Customize the ALB health check path, interval, or timeout through [overrides](/configuration/overrides-and-escape-hatches) on the target group CloudFormation resource.
+Defaults: `intervalSeconds: 30`, `timeoutSeconds: 5`, `retries: 3`, plus optional `startPeriodSeconds` for startup grace time. In `application-load-balancer` mode, the ALB also runs HTTP health checks (customize them via [overrides](/configuration/overrides-and-escape-hatches) on the target group).
 
 ## Side containers
 
-Use `sideContainers` to run helper containers alongside the main container in the same ECS task.
+Use `sideContainers` to run helper containers inside the same ECS task.
 
 ### Using run-on-init sidecars
 
-A `run-on-init` sidecar runs to completion before the main container starts (useful for migrations or cache warming). It must exit with code 0; a non-zero exit aborts the task.
+Runs to completion before the main container starts (migrations, cache warming). Must exit with code 0; a non-zero exit aborts the task.
 
 <CodeBlock
   intellisense
@@ -434,9 +428,7 @@ export default defineConfig(() => {
 
 ### Using always-running sidecars
 
-An `always-running` sidecar runs alongside the main container for the lifetime of the task (for log forwarders, monitoring agents, or sidecar proxies) and communicates over `localhost` on Fargate.
-
-<Warning>Always-running sidecars are marked essential. If one crashes, ECS stops and replaces the entire task, including the main container.</Warning>
+Runs alongside the main container for the task's lifetime (log forwarders, monitoring agents) over `localhost` on Fargate. Always-running sidecars are essential: if one crashes, ECS replaces the entire task.
 
 <CodeBlock
   intellisense
@@ -479,55 +471,51 @@ export default defineConfig(() => {
 
 ## Private subnets
 
-By default, private service containers run in public subnets with direct outbound internet access (they still have no inbound public endpoint). Set `usePrivateSubnetsWithNAT: true` to run containers in private subnets without public IPs and route outbound traffic through the stack's NAT (`stackConfig.nat`) so external APIs see static egress IPs.
+By default, tasks run in public subnets with direct internet egress (still with no inbound public endpoint). Set `usePrivateSubnetsWithNAT: true` only if external APIs require static egress IPs or security policy forbids public IPs on containers.
 
-<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (one Stacktape-managed NAT instance, ~$7/month, no failover), `ha-ec2` (one per availability zone, ~$7/month per zone), or `gateway` (AWS NAT Gateways, ~$32/month per zone plus data processing fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
-
-Leave `usePrivateSubnetsWithNAT` unset unless an external API requires IP allowlisting or your security policy forbids public IPs on containers.
+<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
 
 ## Logging
 
-Container `stdout` and `stderr` go to CloudWatch Logs automatically with 90-day default retention. View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview), or configure [log forwarding](/observability/log-forwarding).
+Container `stdout` and `stderr` go to CloudWatch Logs automatically (90-day default retention), or to other tools with [log forwarding](/observability/log-forwarding).
 
-In `service-connect` mode, set the top-level `protocol` property (`http`, `http2`, or `grpc`) to enable protocol-specific Service Connect metrics such as HTTP 5xx counts.
+In the Console, open the service to inspect:
+
+- **Logs** tab: search **History** or stream **Live tail**.
+- **Tasks** tab: check running task health and stopped-task crash reasons.
+- **Metrics** tab: CPU and memory utilization.
+
+{/* SCREENSHOT: Private service page in the Stacktape Console on the Tasks tab, showing running tasks with Healthy status and a stopped task entry with its stop reason and log link */}
+
+From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
 ## Remote sessions
 
-Set `enableRemoteSessions: true` to turn on ECS Exec for the service and grant the task role the SSM permissions needed by [`stacktape container shell`](/cli/container-session). Remote sessions are disabled by default.
+Remote sessions are off by default. Set `enableRemoteSessions: true` and deploy to turn on ECS Exec.
+
+In the Console, open the service's **Shell** tab, pick a **Task** and **Container**, and click **Connect**. From the CLI, run [`stacktape container shell`](/cli/container-session).
 
 ## FAQ
 
 ### When should I use `application-load-balancer` vs `service-connect`?
 
-Use `service-connect` (default, ~$0.50/month) when only container workloads in the same stack call the service. Switch to `application-load-balancer` (~$18/month base) when non-container VPC resources also need to reach it, such as VPC Lambda functions, a [bastion host](/resources/security/bastion-host), or EC2 instances.
+Use `service-connect` (default, ~$0.50/month) when only containers in the same stack call the service. Switch to `application-load-balancer` (~$18/month base) when non-container VPC clients need to reach it (VPC Lambdas, bastion hosts, EC2).
 
 ### Does a private service scale to zero?
 
-No. `minInstances` must be at least `1`, so at least one task always runs and bills. For infrequently called internal work, a [Lambda function](/resources/compute/lambda-function) scales to zero.
-
-### How much does a private service cost to run?
-
-In `us-east-1`, `x86_64` Fargate compute costs ~$7.29/month per 0.25 vCPU plus ~$1.60/month per 512 MB (~$9/month for a minimal 0.25 vCPU / 512 MB task; `arm64` is ~20% less). Default `service-connect` adds ~$0.50/month; `application-load-balancer` adds ~$18/month base plus usage.
+No. `minInstances` must be at least `1`, so at least one task runs and bills continuously. Use a [Lambda function](/resources/compute/lambda-function) for scale-to-zero.
 
 ### Can I run a gRPC server as a private service?
 
-Yes. Set `port` to your gRPC port (for example, `50051`) and set top-level `protocol: 'grpc'` (in `service-connect` mode) for protocol-level metrics. Pass `$ResourceParam('internalApi', 'address')` to the calling container and use the returned `host:port` directly.
+Yes. Set `port` (for example, `50051`) and top-level `protocol: 'grpc'` (in `service-connect` mode) for protocol metrics, then pass `$ResourceParam('internalApi', 'address')` to callers as `host:port`.
 
-### Private service vs worker service — which should I use?
+### Private service vs worker service: which should I use?
 
-Use a **private service** when other resources send it inbound requests over HTTP, gRPC, or TCP. Use a [worker service](/resources/compute/worker-service) when the container only pulls work from a queue, stream, or schedule and accepts no inbound connections.
-
-### How do I run database migrations before the main container starts?
-
-Add a `sideContainers` entry with `containerType: 'run-on-init'`. It runs to completion (exit code 0) before the main container starts.
-
-### Can I expose a private service to the public internet later?
-
-Not on the same resource: a private service has no public endpoint option. Use a [web service](/resources/compute/web-service) if the service needs a public URL.
+Use a **private service** when other resources send it inbound HTTP, gRPC, or TCP requests. Use a [worker service](/resources/compute/worker-service) when the container only pulls work from queues, streams, or schedules.
 
 ## EFS in local development
 
-EFS `volumeMounts`, `rootDirectory` and `readOnly` configure the deployed ECS task. `stacktape dev` does not automatically mount or emulate them. Use explicit local test storage and verify persistence, directory isolation and read-only enforcement in a deployed stage. See [EFS storage](/resources/compute/web-service#efs-storage).
+EFS `volumeMounts`, `rootDirectory`, and `readOnly` apply to deployed ECS tasks; `stacktape dev` does not mount or emulate them. Test persistence and directory isolation in a deployed stage. See [EFS storage](/resources/compute/web-service#efs-storage).
 
 ## API Reference
 

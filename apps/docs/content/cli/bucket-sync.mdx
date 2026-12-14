@@ -7,25 +7,25 @@ seoDescription: 'Mirror a local directory to an S3 bucket with Stacktape. Delete
 
 # bucket sync
 
-`stacktape bucket sync` mirrors a local directory into an S3 bucket and deletes objects in the bucket that no longer exist locally. Target either a bucket resource from your deployed Stacktape stack or any S3 bucket by ID.
+`stacktape bucket sync` mirrors a local directory into an S3 bucket and deletes bucket objects that no longer exist locally. Target either a bucket resource in your deployed stack or any S3 bucket by ID.
+
+<Warning>
+This is a one-way mirror, not an additive upload: objects in the bucket that are not in the local directory are deleted.
+</Warning>
 
 ## Usage
 
-**From your Stacktape config:** pass the bucket resource name and `--stage`. Stacktape resolves the bucket from the deployed stack and reads `directoryUpload.directoryPath`, `excludeFilesPatterns`, `fileOptions`, `headersPreset`, and `disableS3TransferAcceleration` from your config:
+**From your Stacktape config:** pass `<resource-name>` and `--stage`. Stacktape resolves the bucket and uses `directoryUpload.directoryPath`, `excludeFilesPatterns`, `fileOptions`, `headersPreset`, and `disableS3TransferAcceleration` from your config:
 
 ```bash
 stacktape bucket sync myHostingBucket --stage production --region eu-west-1
 ```
 
-**By bucket ID directly:** pass `--bucket-id` (the S3 bucket name or physical ID) and `--source-path`. This mode does not require a Stacktape config file and cannot be combined with `--stage` or `<resource-name>`:
+**By bucket ID directly:** pass `--bucket-id` and `--source-path` (no config file needed; cannot be combined with `--stage` or `<resource-name>`):
 
 ```bash
 stacktape bucket sync --bucket-id my-app-assets-bucket --source-path ./dist --region eu-west-1
 ```
-
-<Warning>
-This is a one-way mirror, not an additive upload: any file in the bucket that is not in the source directory is deleted.
-</Warning>
 
 ## Argument reference
 
@@ -35,7 +35,7 @@ This is a one-way mirror, not an additive upload: any file in the bucket that is
 
 ### `--invalidate-cdn-cache`
 
-Starts an invalidation for `/*` on CloudFront distributions connected to the bucket. It can take a few seconds for the change to reach all edge locations.
+Invalidates `/*` on CloudFront distributions connected to the bucket (propagation takes a few seconds):
 
 ```bash
 stacktape bucket sync website --stage production --region eu-west-1 --invalidate-cdn-cache
@@ -43,16 +43,16 @@ stacktape bucket sync website --stage production --region eu-west-1 --invalidate
 
 ### `--headers-preset`
 
-Sets HTTP cache headers on uploaded files. In config mode, this overrides `directoryUpload.headersPreset`.
+Applies HTTP cache headers to uploaded files (overrides `directoryUpload.headersPreset` in config mode):
 
 | Preset | Behavior |
 |--------|----------|
-| `static-website` | Browsers revalidate every request. Shared caches can keep files for a year. |
-| `single-page-app` | Browsers revalidate HTML. Files under `static/` are marked immutable for a year. |
-| `gatsby-static-website` | Browsers revalidate HTML and page data. Files under `static/` are marked immutable for a year. |
-| `astro-static-website` | `_astro/**` assets marked immutable |
-| `sveltekit-static-website` | `_app/**` assets marked immutable |
-| `nuxt-static-website` | `_nuxt/**` assets marked immutable |
+| `static-website` | Browsers revalidate every request; shared caches keep files for a year. |
+| `single-page-app` | Browsers revalidate HTML; files under `static/` are immutable for a year. |
+| `gatsby-static-website` | Browsers revalidate HTML and page data; files under `static/` are immutable for a year. |
+| `astro-static-website` | `_astro/**` assets marked immutable. |
+| `sveltekit-static-website` | `_app/**` assets marked immutable. |
+| `nuxt-static-website` | `_nuxt/**` assets marked immutable. |
 
 ```bash
 stacktape bucket sync --bucket-id my-spa-bucket --source-path ./build --region us-east-1 --headers-preset single-page-app
@@ -60,11 +60,11 @@ stacktape bucket sync --bucket-id my-spa-bucket --source-path ./build --region u
 
 ### `--source-path`
 
-Local directory to sync (absolute or relative to the current working directory). Valid only with `--bucket-id`; passing `--source-path` without `--bucket-id` fails with `CLI_BUCKET_SYNC_INPUT_INVALID`. In config mode, the directory always comes from `directoryUpload.directoryPath`.
+Local directory to mirror (valid only with `--bucket-id`; passing it without `--bucket-id` fails with `CLI_BUCKET_SYNC_INPUT_INVALID`). In config mode, the directory always comes from `directoryUpload.directoryPath`.
 
 ### `<resource-name>`
 
-Bucket resource name from your Stacktape configuration, used with `--stage` to look up the bucket and its `directoryUpload` settings.
+Bucket resource key from your Stacktape config, used with `--stage` to load the bucket and its `directoryUpload` settings.
 
 ## Examples
 
@@ -80,7 +80,7 @@ Sync directly to an S3 bucket with the Astro preset (`excludeFilesPatterns` and 
 stacktape bucket sync --bucket-id my-astro-site-bucket --source-path ./dist --region us-east-1 --headers-preset astro-static-website
 ```
 
-Sync with a specific AWS profile:
+Sync using a specific local AWS profile:
 
 ```bash
 stacktape bucket sync assets --stage staging --region eu-central-1 --profile my-aws-profile

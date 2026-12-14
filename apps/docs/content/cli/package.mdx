@@ -43,12 +43,6 @@ Package using a specific AWS profile:
 stacktape package --stage prod --region eu-west-1 --profile my-aws-profile
 ```
 
-Package using a configuration file in a subdirectory:
-
-```bash
-stacktape package --stage dev --region eu-west-1 --config ./infra/stacktape.ts
-```
-
 ## Command reference
 
 <CliCommandsApiReference command="package" />
@@ -62,26 +56,14 @@ stacktape package --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 
 ## FAQ
 
-### When should I use `package` instead of just running `deploy`?
-
-Use `package` to verify that functions bundle, dependencies resolve, and container images build before deploying to AWS.
-
 ### How is `package` different from `validate --with-package`?
 
-[`validate`](/cli/validate) checks your config, resolves resources, and synthesizes the CloudFormation template in memory; adding `--with-package` runs workload packaging as part of that check. `package` runs only the packaging step.
-
-### Does `package` use caching?
-
-`package` disables Stacktape's workload artifact cache. Build tools such as Docker can still use their own caches.
+[`validate`](/cli/validate) checks your config, resolves resources, and synthesizes the CloudFormation template in memory; adding `--with-package` also packages workloads. `package` runs only the packaging step.
 
 ### Does `package` require AWS credentials?
 
-Only when your configuration reads something from AWS. `package` builds on your machine, so a typical project packages without AWS credentials and without any request to AWS. Credentials are loaded when packaging needs them: for a directive such as [`$Secret`](/configuration/directives), `$StackOutput` or `$AwsAccountId`, or for a web framework build whose environment references deployed resources. Stacktape then uses the profile selected with `--profile` or `AWS_PROFILE`, or the standard AWS credential chain.
+Only when your config reads from AWS (for example [`$Secret`](/configuration/directives), `$StackOutput`, `$AwsAccountId`, or a web framework build referencing deployed resources). Otherwise it builds purely locally without contacting AWS; when credentials are needed, it uses `--profile`, `AWS_PROFILE`, or the standard AWS credential chain.
 
 ### Can I package only specific workloads?
 
-Yes. By default `package` builds every compute resource in your config. Pass `--only-workloads` with a comma-separated list of workload names (for example, `--only-workloads myFunction,myContainer`) to skip the rest.
-
-### What is the difference between `package` and `synth`?
-
-[`synth`](/cli/synth) compiles your config into a CloudFormation template without building application code. `package` builds your compute resources (using each resource's [packaging mode](/packaging/overview)) without writing a template.
+Yes. Pass `--only-workloads` with a comma-separated list of workload names (such as `--only-workloads myFunction,myContainer`) to skip the rest.

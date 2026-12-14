@@ -2,16 +2,54 @@
 title: 'Deploying Stacks'
 order: 84
 seoTitle: 'Deploy Stacks to AWS with Stacktape | Stacktape Docs'
-seoDescription: 'Learn how Stacktape deploys infrastructure to AWS with CloudFormation, fast code-only deployments, change plans, and what happens when a deployment fails.'
+seoDescription: 'Deploy Stacktape stacks from the Console or CLI: CloudFormation deploys, fast code-only updates, change plans, and failure recovery.'
 ---
 
 # Deploying Stacks
 
-The [`stacktape deploy`](/cli/deploy) command prepares your application artifacts, generates a CloudFormation template from your configuration, uploads artifacts, and asks CloudFormation to create or update the stack. Each stage of a project maps to one CloudFormation stack in your AWS account. By default, a failed deploy keeps the resources it created or updated. See [When a deployment fails](#when-a-deployment-fails) for recovery and rollback options.
+Each stage of a project deploys as one AWS CloudFormation stack in your AWS account. You can deploy automatically on Git push, trigger deploys manually from the Stacktape Console, or run [`stacktape deploy`](/cli/deploy) from your terminal or CI pipeline. By default, a failed deploy keeps what it created or updated so the next deploy continues from the failure (see [When a deployment fails](#when-a-deployment-fails)).
+
+## Deploying from the Console
+
+In the Stacktape Console, open your project under **Projects**:
+
+- **Automatic deploys on Git push & PR previews**: open your project's **Git deployments** page, connect your repository, and map branches or pull requests to stages. Deploys run on your project's [EC2 runner](/ci-cd-and-gitops/build-runners). See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console).
+- **Manual deploy**: open a stage and click **Deploy stage** to ship the **Deploy latest commit** on the stage's branch or **Redeploy last attempted commit**. The dialog shows what currently runs and whether automatic rollback is enabled.
+- **Create a new stage**: click **New stage** in the project's stage bar, choose a name, AWS account, and region, and deploy a commit from your repo (or run the generated CLI command).
+- **Live progress & history**: open a stage's **Activity** tab to watch deploy logs, inspect config diffs, or roll back (**Roll back to this**).
+
+{/* SCREENSHOT: Stage Deploy dialog in the Console ("Deploy to production?") showing the currently running commit, "Deploy latest commit" / "Redeploy last attempted commit" radio options, the "If it fails" rollback summary, and the Deploy button */}
+
+## Deploying from the CLI
+
+Run [`stacktape deploy`](/cli/deploy) with a `--stage` and `--region` (or save defaults with [`stacktape defaults set`](/cli/defaults-configure)):
+
+```bash
+stacktape deploy --stage dev --region eu-west-1
+```
+
+Stage names must be at least 2 characters using lowercase letters, numbers, and hyphens. Pass `--config` if your config file isn't in the current directory. For custom CI/CD pipelines, see [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
+
+### Key CLI options
+
+| Flag | Description |
+| --- | --- |
+| `--stage` (`-s`) | Stage name (`dev`, `staging`, `production`). Required unless saved in defaults. |
+| `--region` (`-r`) | AWS region. Falls back to config `region`, `AWS_DEFAULT_REGION`, saved default, then AWS profile. |
+| `--config` | Path to your [config file](/configuration/configuration-files) (`stacktape.ts` or `stacktape.yml`). |
+| `--full` | Force a full CloudFormation deploy even when only code changed. |
+| `--yes` (`-y`) | Skip confirmation prompts for destructive changes (required for risky non-interactive CI deploys). |
+| `--auto-rollback` | Roll back the stack if this deploy fails instead of keeping partial changes. |
+| `--no-cache` | Ignore build caches and package from scratch. |
+| `--keep-temp-files` | Keep generated CloudFormation templates on disk for inspection. |
+| `--log-level` | Log verbosity (`info`, `debug`, or `error`). |
+| `--aws-account` | Connected AWS account name to deploy to. |
+| `--profile` (`-p`) | Local AWS profile (deploys to the matching connected AWS account when `--aws-account` is omitted). |
+| `--project` | Stacktape project name. |
+
+See the [`deploy` CLI reference](/cli/deploy) for all flags.
 
 ## How deployment works
-
-A deployment runs through six phases: validation, packaging, planning, upload, deployment, and post-deploy tasks.
 
 <FlowDiagram
   steps={[
@@ -24,68 +62,18 @@ A deployment runs through six phases: validation, packaging, planning, upload, d
   ]}
 />
 
-### Validate and prepare
-
-Stacktape validates your configuration and can generate missing database passwords. In an interactive terminal outside agent mode, it prompts for missing [secrets](/configuration/secrets) and SSM parameters that require input. On a local deploy connected to the Console, the CLI checks organization [guardrails](/guardrails/overview) after `beforeDeploy` hooks and before packaging.
-
-### Package and prepare template
-
-Stacktape packages workloads in parallel: [Lambda functions](/resources/compute/lambda-function) are bundled and [container workloads](/resources/compute/web-service) build OCI images. Stacktape then resolves all resources and generates the CloudFormation template.
-
-### Upload
-
-Stacktape uploads packaged artifacts to the stage's S3 deployment bucket and pushes container images to ECR.
-
-### Deploy
-
-For a new stack, Stacktape creates the CloudFormation stack. For an existing stack, it submits the updated template and CloudFormation creates, updates, or deletes resources in dependency order. For eligible code-only changes, Stacktape updates those Lambda functions and container services directly through AWS APIs instead (see [Fast deployments](#fast-deployments)).
-
-An update is finished once the new resources are in place. Resources the update removed or replaced, such as a CDN distribution or a database you took out of the config, are then deleted by CloudFormation in the background, which can take several minutes. The CLI says when this happens. The next deploy, delete or rollback of the stage waits until the deletion has finished. The first of them to see an old resource AWS could not delete reports it once, because that resource then stays in your account.
-
-### Release commands
-
-A [release command](/deployment-and-lifecycle/release-commands) runs before any workload gets the new code, on full and on fast deployments. A failed command stops the deploy.
-
-### Post-deploy
-
-Once the stack is updated, Stacktape syncs [hosting buckets](/resources/frontend/static-hosting) with local build output, invalidates [CDN](/resources/networking/cdn) caches when needed, runs `afterDeploy` [hooks](/deployment-and-lifecycle/deployment-scripts-and-hooks), writes stack info to disk if configured, and sends notifications to configured [alert channels](/observability/alert-channels). On the first deploy with a Console connection, the CLI offers to set up [CI/CD](/ci-cd-and-gitops/overview) if it detects a supported Git repository and branch and can prompt you interactively outside agent mode.
-
-## Running a deployment
-
-Every deployment targets a **stage** (such as `dev`, `staging`, or `production`) and an AWS **region**. Set them with flags or use the defaults described below.
-
-```bash
-stacktape deploy --stage dev --region eu-west-1
-```
-
-Stage names must have at least two characters and use lowercase letters, numbers, and hyphens (see [Stages and environments](/configuration/stages-and-environments)). Stacktape looks for your config in the current directory. Pass `--config` to use another path.
-
-<Tip>
-Run [`stacktape defaults set`](/cli/defaults-configure) to save a default stage, region, and AWS profile so you can run `stacktape deploy` without flags during development.
-</Tip>
-
-### Key options
-
-| Flag | Description |
-| --- | --- |
-| `--stage` (`-s`) | Stage name (`dev`, `staging`, `production`). Required unless you saved a default. |
-| `--region` (`-r`) | AWS region. If omitted, Stacktape checks the project config (for example `defineConfig({ region: 'eu-west-1' }, ...)`), `AWS_DEFAULT_REGION`, the saved default, then the AWS profile. |
-| `--config` | Path to your [configuration file](/configuration/configuration-files), such as `stacktape.ts` or `stacktape.yml`. |
-| `--full` | Deploy through CloudFormation even when only code changed. |
-| `--yes` (`-y`) | Skip confirmation prompts for destructive changes. Required for risky non-interactive CI/CD deploys. |
-| `--auto-rollback` | Roll back the stack if this deploy fails instead of keeping what it created. |
-| `--no-cache` | Ignore build caches and package from scratch. |
-| `--keep-temp-files` | Keep generated CloudFormation templates on disk for inspection. |
-| `--log-level` | Log verbosity (`info`, `debug`, or `error`). |
-| `--aws-account` | Connected AWS account to deploy to. |
-| `--profile` (`-p`) | Local AWS profile. For Console deployments without `--aws-account`, deploys to the connected account this profile belongs to. |
-| `--project` | Stacktape project name. |
-
-See the [`deploy` CLI reference](/cli/deploy) for all flags and aliases.
+1. **Validate & prepare**: validates your config, generates missing database passwords, prompts interactively for other missing secrets/SSM parameters (outside agent mode), and checks organization [guardrails](/guardrails/overview) after `beforeDeploy` hooks and before packaging.
+2. **Package & prepare template**: bundles [Lambda functions](/resources/compute/lambda-function) and builds container images in parallel, then resolves resources into a CloudFormation template.
+3. **Plan & upload**: computes the change plan, uploads packaged artifacts to the stage's S3 deployment bucket, and pushes container images to ECR.
+4. **Release commands**: any configured [release command](/deployment-and-lifecycle/release-commands) runs before workloads receive new code (on both full and fast deploys). A failure stops the deploy.
+5. **Deploy**: creates or updates the CloudFormation stack in dependency order, or updates changed code directly on a [fast deployment](#fast-deployments). An update finishes as soon as the new resources are live; removed or replaced resources (like a CDN or removed database) finish deleting in the background, and the next deploy, delete, or rollback waits for that cleanup.
+6. **Post-deploy**: syncs [hosting buckets](/resources/frontend/static-hosting), invalidates [CDN](/resources/networking/cdn) caches when needed, runs `afterDeploy` [hooks](/deployment-and-lifecycle/deployment-scripts-and-hooks), writes stack info if configured, and notifies your [alert channels](/observability/alert-channels). On a first CLI deploy from a Git repo, the CLI offers to set up Console [CI/CD](/ci-cd-and-gitops/overview).
 
 ## Deployment modes
 
-Every `stacktape deploy` picks one of two modes on its own: a full deployment through CloudFormation, or a fast deployment that updates only the changed code directly. When workloads or infrastructure change, both create a release that [`rollback`](/cli/rollback) can return to.
+Every deploy automatically picks either a **full deployment** through CloudFormation or a **fast deployment** that updates changed code directly. Both create a versioned release you can roll back to when workloads or infrastructure change.
+
+{/* INFOGRAPHIC: Decision flow splitting Full deploy vs Fast deploy: Only function code or Stacktape-built container images changed (no aliases, blue/green, or after:deploy script) -> Fast deploy (direct Lambda update in seconds, or ECS rolling update); Infrastructure, config, IAM, tags, aliases, blue/green, after:deploy script, or --full -> Full deploy through CloudFormation. Caption: Stacktape automatically picks fast code updates when no infrastructure changed. */}
 
 <FeatureComparisonTable
   columns={['Full deploy', 'Fast deploy']}
@@ -101,82 +89,70 @@ Every `stacktape deploy` picks one of two modes on its own: a full deployment th
 
 ### Full deployment
 
-Stacktape generates a CloudFormation template and lets CloudFormation create, update, or delete resources as needed. CloudFormation handles dependency ordering, parallelizes independent resource operations, and can roll back the entire stack if any resource fails.
+CloudFormation creates, updates, or deletes resources in dependency order and can roll back the whole stack if anything fails. Force a full deploy anytime with `--full`:
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --full
 ```
 
-Full deploys are the only mode that can add or remove resources, change IAM permissions, update API routes, or modify resource configuration like memory and timeouts.
-
 ### Fast deployments
 
-For eligible code-only updates to functions or container services, `stacktape deploy` updates them directly instead of through CloudFormation. A function update takes seconds. A container service runs a normal rolling deployment, and Stacktape finishes a few seconds after the new containers are healthy and registered with the load balancer or API Gateway, while the old ones drain and shut down in the background ([details](/resources/compute/web-service#how-deploys-replace-containers)). Behind an HTTP API, give the service an `internalHealthCheck`: without one, nothing shows when the new containers are ready, so the deploy waits about 3 more minutes for the old containers to stop. Stacktape decides this on its own for every deployment, using CloudFormation whenever anything else changed. It prints the reason when it does.
+For eligible code-only updates, Stacktape updates Lambda functions and container services directly instead of going through CloudFormation:
 
-A deployment uses CloudFormation when:
+- **Lambda functions** update in seconds.
+- **Container services** run a rolling deployment and finish a few seconds after new containers are healthy and registered, while old containers drain in the background ([details](/resources/compute/web-service#how-deploys-replace-containers)). Behind an HTTP API Gateway, add an `internalHealthCheck`; without one, the deploy waits about 3 extra minutes for old containers to stop.
 
-- the stack is new, or the template changes anything other than function code or container images built by Stacktape (configuration, environment variables, permissions, resources, external images),
-- stack settings changed, such as tags or termination protection,
-- a changed function uses an alias (`deployment` or provisioned concurrency) or a changed container service uses blue/green deployment,
-- the stack has an `after:deploy` [deployment script](/resources/advanced/deployment-scripts), which runs through CloudFormation on every deployment,
-- you pass `--full`.
+Stacktape falls back to CloudFormation (and prints why) when:
 
-A fast deployment is a release like any other: it gets the next version number, and [`rollback`](/cli/rollback) can return to it or from it. A deployment that changes nothing creates no release, even with `--full`. If some updates fail, Stacktape still finishes the others and lists which workloads run the new code. Deploying again updates the rest. The CloudFormation template is updated by the next full deployment.
+- The stack is new, or anything changed beyond function code or Stacktape-built container images (config, env vars, IAM, resources, external images, stack tags, termination protection).
+- A changed function uses an alias (`deployment` or provisioned concurrency) or a changed container uses blue/green deployment.
+- The stack has an `after:deploy` [deployment script](/resources/advanced/deployment-scripts).
+- You pass `--full`.
+
+A no-op deploy creates no release (even with `--full`). If a fast deploy fails on one workload, Stacktape finishes the others and lists which ones run the new code; deploy again to update the rest. The next full deploy brings the CloudFormation template back in sync.
 
 ## When a deployment fails
 
-By default, a failed full deployment keeps everything it created or updated, and the next deployment continues from the failure:
+By default, a failed full deployment keeps what it created or updated so you don't lose slow resources like a newly created database:
 
-- A failed **first deployment** leaves the stack in `CREATE_FAILED`. Resources that were created stay, for example a database that took several minutes. Fix the error and run `stacktape deploy` again: it updates the stack, creates only what is missing and retries what failed. To remove everything instead, run [`stacktape delete`](/cli/delete).
-- A failed **update** leaves the stack in `UPDATE_FAILED`. Resources that updated successfully keep their new configuration, and the ones that failed return to their previous state. Fix the error and deploy again, or return the whole stack to the last successful deployment with [`stacktape stack recover`](/cli/cf-rollback).
+- **Failed first deploy (`CREATE_FAILED`)**: created resources stay. Fix the error and deploy again to retry only what failed, or run [`stacktape delete`](/cli/delete) to remove everything.
+- **Failed update (`UPDATE_FAILED`)**: updated resources keep their new config; failed ones stay on their previous state. Fix the error and deploy again, or undo the whole update with [`stacktape stack recover`](/cli/cf-rollback).
 
-The CLI prints which state the stack is in and these options when a deployment fails. A deployment over a failed stack always goes through CloudFormation, even when only code changed. When it succeeds, Stacktape removes the deployment artifacts that the failed attempts left behind.
+The Console deploy detail page (under **Activity**) shows the failure reason and the exact next step (redeploying the same commit, pushing a fix, or running a CLI fix). Deploying over a failed stack always goes through CloudFormation, and cleans up failed-attempt artifacts once it succeeds.
 
-CloudFormation can replace a resource (for example a container's task definition, which every container change replaces) only in a deployment it may roll back. Stacktape therefore handles replacements this way:
+Because CloudFormation allows resource replacements (like an ECS task definition) only when rollback is permitted:
 
-- An update of a healthy stack that replaces resources rolls back if it fails. The CLI says so before it deploys.
-- When the fix for a failed deployment replaces resources that the failed deployment created (for example the task definition of a new container service that did not start), Stacktape first removes those resources and everything that depends on them, then deploys the full configuration, which creates them again. They have not served traffic yet, so this interrupts nothing. It stops instead if this would remove a database or another data store.
-- When the fix would replace resources of the last successful deployment, Stacktape stops before changing anything. Run [`stacktape stack recover`](/cli/cf-rollback) (or [`stacktape delete`](/cli/delete) for a stack that was never deployed successfully), then deploy again.
+- An update to a healthy stack that replaces resources automatically rolls back if it fails (the CLI tells you beforehand).
+- When fixing a failed deploy requires replacing a resource that the failed attempt itself created (and hasn't served traffic yet), Stacktape removes that resource and its dependents first, then deploys cleanly. If doing so would remove a database or data store, it stops instead.
+- When the fix would replace a resource from the last successful deploy, Stacktape stops before changing anything: run [`stacktape stack recover`](/cli/cf-rollback) (or `stacktape delete` for a stack that never succeeded), then deploy again.
 
 <Warning>
-A failed stack can run a mix of old and new configuration. On production stacks, fix the issue and redeploy promptly, or recover the stack with [`stacktape stack recover`](/cli/cf-rollback).
+A failed stack in `UPDATE_FAILED` can run a mix of old and new config. On production stacks, fix and redeploy promptly or recover with [`stacktape stack recover`](/cli/cf-rollback).
 </Warning>
 
 ### Automatic rollback
 
-Set `deploymentConfig.autoRollback: true`, or pass `--auto-rollback` for one deployment, to have CloudFormation undo a failed deployment instead. A failed update then returns the whole stack to its previous state, and a failed first deployment deletes the new stack and the deployment bucket and image repository Stacktape created for it. Automatic rollback is on whenever `deploymentConfig.triggerRollbackOnAlarms` or `monitoringTimeAfterDeploymentInMinutes` is set, because rollback alarms need it.
+Set `deploymentConfig.autoRollback: true` (or pass `--auto-rollback` for one deploy) to have CloudFormation revert failed deploys automatically: failed updates return to the previous working state, and failed first deploys delete the new stack, deployment bucket, and ECR repository. Automatic rollback is always on when `deploymentConfig.triggerRollbackOnAlarms` or `monitoringTimeAfterDeploymentInMinutes` is configured.
 
-When a rollback happens, Stacktape also removes the deployment artifacts of the rolled-back attempt. The exception is stack-monitoring failures: when monitoring loses track of the deployment outcome, artifacts are kept because the deployment may have succeeded.
+Rolled-back attempt artifacts are cleaned up automatically (except when stack monitoring loses track of the deploy outcome). A stack already in `CREATE_FAILED` or `UPDATE_FAILED` cannot roll back on its next retry, even with `autoRollback: true`.
 
-A stack already left in `CREATE_FAILED` or `UPDATE_FAILED` can only be continued without rollback, so the next deployment over it never rolls back, even with automatic rollback turned on.
+## Deployment confirmation and change plans
 
-## Deployment confirmation
+Every local full CloudFormation deploy computes a versioned `stacktape.change-plan.v1` plan before uploading artifacts (binding the target account, region, stack identity, template/build digests, resource counts, and any protected stateful resources at risk, while omitting templates, secrets, and local paths).
 
-Every local, full CloudFormation deploy computes a versioned change plan after the final template is ready and before deployment artifacts are uploaded. The plan binds the resolved AWS account, region, project, stage, stack identity, previous and candidate semantic template digests, workload build digests, Stacktape resource-change counts, and protected stateful resources at risk. Stacktape prints a short plan ID; a successful JSONL/agent result also includes the complete `stacktape.change-plan.v1` object at `data.result.changePlan`. The plan contains target identifiers, but omits templates, resolved property values, credentials, and local paths.
-
-Ordinary creates and updates continue without an extra confirmation. Stacktape asks you to confirm only when the final local diff shows that a protected stateful resource—such as a database, DynamoDB table, S3 bucket, user pool, OpenSearch domain, or EFS file system—will be destroyed or replaced. 
-
-The default deploy path still submits the template directly to CloudFormation; creating the local plan adds no AWS change-set request and no second packaging pass. Use [`stacktape diff`](/cli/diff) when you want AWS's property-level replacement assessment before deploying. Its plan records `aws-change-set` as its evidence source; the faster deploy plan records `local-template-diff`.
-
-In non-interactive CI/CD, explicitly skip the protected-resource confirmation with `--yes`:
+- Ordinary creates and updates run with no extra prompt.
+- Stacktape asks you to confirm only when the local diff shows a **protected stateful resource** (database, DynamoDB table, S3 bucket, user pool, OpenSearch domain, or EFS filesystem) will be destroyed or replaced.
+- In CI/CD, pass `--yes` only when approval happens outside Stacktape (without `--yes`, a risky non-interactive deploy fails closed):
 
 ```bash
 stacktape deploy --stage production --region eu-west-1 --yes
 ```
 
-<Tip>
-Pass `--yes` only in a pipeline where deployment approval is handled outside Stacktape. Without it, a risky non-interactive deployment fails closed instead of waiting for input.
-</Tip>
-
-<Info>
-The plan ID is a same-invocation audit fingerprint of semantic templates, workload build inputs, target identity, and the displayed Stacktape resource changes. It is not a checksum of uploaded bytes, a signature, or a reusable cross-job approval token. Portable approvals, signed plans, and immutable cross-account artifact promotion are separate workflows.
-</Info>
-
-Fast deployments do not emit a CloudFormation change plan because they update selected Lambda or ECS targets directly. EC2 runner deployments still use their existing launcher-level confirmation in this version; their remote execution is not yet bound to a returned plan ID.
+The plan ID is a same-invocation audit fingerprint (available in JSONL/agent output at `data.result.changePlan`), not a reusable approval token. Fast deploys don't emit a CloudFormation change plan, and EC2 runner deploys use launcher-level confirmation.
 
 ## Previewing changes
 
-The [`stacktape diff`](/cli/diff) command generates the CloudFormation template and computes the diff against the currently deployed stack without updating your application resources. It can create missing secret/parameter inputs, upload a preview template, and create a temporary CloudFormation change set. Use it to verify that your config changes produce the expected infrastructure changes before committing to a deploy.
+Run [`stacktape diff`](/cli/diff) to inspect AWS's property-level replacement assessment via a temporary CloudFormation change set (`aws-change-set`) without updating your stack:
 
 ```bash
 stacktape diff --stage dev --region eu-west-1
@@ -186,38 +162,22 @@ See [Previewing changes](/deployment-and-lifecycle/previewing-changes) for detai
 
 ## CloudFormation stack states
 
-Use the stack state to decide whether to redeploy, wait, or recover from a failed update.
-
-| State | Meaning | What you can do |
+| State | Meaning | What to do |
 | --- | --- | --- |
-| `CREATE_COMPLETE` | Stack created and healthy | Deploy updates, delete |
-| `UPDATE_COMPLETE` | Last update succeeded | Deploy updates, delete |
-| `UPDATE_ROLLBACK_COMPLETE` | Last update failed and rolled back | Deploy again (fix the issue first), delete |
-| `CREATE_FAILED` | First deployment failed; created resources were kept | Fix and redeploy, or delete |
-| `UPDATE_FAILED` | Update failed; updated resources were kept | Fix and redeploy, or [recover with `stack recover`](/cli/cf-rollback) |
-| `ROLLBACK_COMPLETE` | First deployment failed and was rolled back | Delete the stack and try again |
+| `CREATE_COMPLETE` / `UPDATE_COMPLETE` | Stack is healthy | Deploy updates or delete |
+| `UPDATE_ROLLBACK_COMPLETE` | Last update failed and rolled back | Fix the issue and deploy again |
+| `CREATE_FAILED` | First deploy failed; created resources kept | Fix and deploy again, or delete |
+| `UPDATE_FAILED` | Update failed; updated resources kept | Fix and deploy again, or run [`stacktape stack recover`](/cli/cf-rollback) |
+| `ROLLBACK_COMPLETE` | First deploy failed and rolled back (empty shell) | Delete the stack first, then deploy again |
 | `*_IN_PROGRESS` | Operation running | Wait for it to finish |
 | `DELETE_COMPLETE` | Stack deleted | Deploy to create a new stack |
 
-## Deploying from the Stacktape Console
-
-The [Stacktape Console](/stacktape-console/console-overview) provides GitOps deployments: connect a Git repository, map branches to stages, and deploy on push, including preview environments for pull requests. See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for setup.
-
-To deploy from an existing CI/CD system instead, run `stacktape deploy` directly in your pipeline. See [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
-
 ## Dev mode and deployment
 
-[`stacktape dev`](/cli/dev) creates a dev-mode stack managed differently from deployed stacks. `stacktape deploy` refuses to deploy over a dev-mode stack, so use separate stage names for dev mode and regular deploys (or delete the dev stack first with `stacktape delete`).
-
-Run dev mode on its own stage:
+`stacktape deploy` refuses to deploy over a stack created by [`stacktape dev`](/cli/dev). Keep dev mode on its own stage name (or delete the dev stack first):
 
 ```bash
 stacktape dev --stage dev-local --region eu-west-1
-```
-
-Then deploy to a separate stage:
-
-```bash
 stacktape deploy --stage dev --region eu-west-1
 ```
 
@@ -225,40 +185,33 @@ stacktape deploy --stage dev --region eu-west-1
 
 ### Stack is in ROLLBACK_COMPLETE state
 
-A `ROLLBACK_COMPLETE` state means the initial stack creation failed and CloudFormation rolled back all provisioned resources. The stack itself is an empty shell that blocks the name. Delete it first:
+The failed first deploy left an empty stack shell that blocks the name. Delete it first, then deploy again:
 
 ```bash
 stacktape delete --stage dev --region eu-west-1
-```
-
-Once the delete completes, deploy again:
-
-```bash
 stacktape deploy --stage dev --region eu-west-1
 ```
 
 ### Stack name too long
 
-The full stack name, `{projectName}-{stage}`, must fit within 128 characters. Individual AWS resources have their own limits. Stacktape shortens resource names that would exceed those limits and adds a hash. Keep the project and stage short if you want readable names.
+`{projectName}-{stage}` must be 128 characters or fewer. Individual AWS resources that exceed AWS limits are automatically shortened with a hash.
 
 ### No changes to deploy
 
-CloudFormation detected that your template matches the currently deployed stack. Verify that you saved your config file, that you're deploying the right stage, and that your changes affect Stacktape-managed resources. Changes to raw [CloudFormation overrides](/configuration/overrides-and-escape-hatches) follow the same template-based diff logic.
+Your compiled template matches the deployed stack. Check that your config file is saved and you targeted the right stage.
 
 ### Deployment is slow
 
-Common causes of slow deployments:
+Common causes (run with `--log-level debug` to see where time goes):
 
 - **Large container images**: use multi-stage Docker builds or [`js-bundle` packaging](/packaging/containers/js-bundle) for Node.js services.
 - **Many resources**: CloudFormation serializes dependent resources.
-- **Slow local builds**: improve package and Docker caching, use a faster machine, or deploy through Console GitOps on its [dedicated EC2 runner](/ci-cd-and-gitops/build-runners).
-- **First deploy of a stage**: Stacktape creates the stage's deployment bucket and ECR repository directly while your workloads build (a few seconds), then creates the whole stack in one CloudFormation operation after the upload. For a new CDN, it also looks up the default domain certificate and creates the version of Stacktape's edge functions (URL normalization, single-page-app rewrites) in `us-east-1` during the build, so CloudFormation starts the distribution without waiting for them.
-
-Run with `--log-level debug` to see where time is spent.
+- **Slow local builds**: improve Docker/package caching, or deploy on your project's [Console EC2 runner](/ci-cd-and-gitops/build-runners).
+- **First deploy of a stage**: creates the deployment bucket and ECR repo in parallel with your build, and for a new CDN provisions edge functions in `us-east-1` during the build before starting CloudFormation.
 
 ### Missing secrets in CI/CD
 
-If your config references missing `$Secret()` values that require input, the CLI prompts you to create them in an interactive terminal outside agent mode. Without a terminal or with `--agent`, the deploy fails when it finds them. Create secrets before deploying using [`secret set`](/cli/secret-set) or the [Stacktape Console](/configuration/secrets):
+Interactive terminals prompt for missing `$Secret()` values, but CI and `--agent` mode fail closed. Create secrets ahead of time in the Console under **Configuration → Secrets** (**New secret**), or with [`stacktape secret set`](/cli/secret-set):
 
 ```bash
 stacktape secret set mySecret --region eu-west-1
@@ -268,20 +221,12 @@ stacktape secret set mySecret --region eu-west-1
 
 ### How long does a Stacktape deployment take?
 
-It depends on resource count, resource types (databases and CDNs take several minutes to provision on first deploy), and build/upload size. Fast code-only updates for Lambda functions take seconds. Container services normally take one rolling deployment. Eligible services with [code swap](/deployment-and-lifecycle/code-swap) enabled can update in place.
-
-### What happens if a CloudFormation deployment fails midway?
-
-By default, the stack keeps what the deployment created or updated and stays in `CREATE_FAILED` or `UPDATE_FAILED`. Fix the error and deploy again to continue from the failure. With [automatic rollback](#automatic-rollback), CloudFormation reverts the stack to its previous working state, and Stacktape cleans up artifacts from the failed attempt. See [Rollbacks](/deployment-and-lifecycle/rollbacks) for manual rollback options.
-
-### Can I deploy multiple stages from the same config?
-
-Yes. Run `stacktape deploy --stage dev` and `stacktape deploy --stage production` from the same `stacktape.ts` to create independent stacks with separate AWS resources. Branch on `stage` in `defineConfig(({ stage }) => ...)` (or `$Stage()` in YAML) to vary sizing and settings per stage.
+First deploys with databases or CDNs take several minutes. Fast code-only updates take seconds for Lambda functions and one rolling deploy for container services (or faster with [code swap](/deployment-and-lifecycle/code-swap)).
 
 ### Do I have to choose between a fast and a full deployment?
 
-No. `stacktape deploy` updates code directly for eligible code-only changes and uses CloudFormation for everything else. Pass `--full` to always use CloudFormation.
+No. `stacktape deploy` picks fast updates automatically for eligible code-only changes and uses CloudFormation for everything else. Pass `--full` whenever you want to force CloudFormation.
 
 ### Do fast deployments cause CloudFormation drift?
 
-Briefly. After a fast deployment, the functions and services it updated run code the CloudFormation template does not reference yet. The next full deployment brings the template up to date. [`rollback`](/cli/rollback) restores a release's exact code either way.
+Temporarily. Updated workloads run newer code than the last CloudFormation template references until the next full deploy updates it. Rollback restores a release's exact code either way.

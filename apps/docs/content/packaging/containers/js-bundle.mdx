@@ -7,26 +7,22 @@ seoDescription: 'Build container images from a JavaScript or TypeScript entry fi
 
 # JS Bundle for Containers
 
-The `js-bundle` packaging type (`JsBundleImagePackaging`) builds a container image from a JavaScript or TypeScript entry file. Stacktape bundles the entry file and everything it imports into one file, installs only the dependencies that cannot be bundled, and uploads the image to a managed ECR repository. No Dockerfile is needed.
+`js-bundle` packaging (`JsBundleImagePackaging`) builds a container image directly from a JavaScript or TypeScript entry file with no Dockerfile. Stacktape bundles the entry file and its imports into one file, installs only dependencies that cannot be bundled, and uploads the image to a managed ECR repository.
 
-It applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job) and [AgentCore runtimes](/resources/ai/agentcore-runtime).
+Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-`js-bundle` supports JavaScript and TypeScript only. For Python, Java, Go, Ruby, PHP, .NET, Rust and other languages, use [`buildpack`](/packaging/containers/buildpack).
+{/* INFOGRAPHIC: Container js-bundle pipeline: Single JS/TS entry file -> Bundler (single minified bundle + source maps) + Docker install of native/excluded dependencies -> Minimal runtime image (Node.js Alpine by default, Debian glibc with requiresGlibcBinaries, or Bun/Deno slim) -> managed Amazon ECR repository. Caption: "One entry file becomes a minimal container image without writing a Dockerfile." */}
 
 ## When to use
 
-Use `js-bundle` for Node.js services with a single entry file: Express, Hono, Fastify, NestJS or plain Node.js workers. The image is small because it contains one bundled file and the few dependencies that must stay on disk.
-
-Use another packaging type when:
-
-- **Your app is not a single bundled entry file.** Frameworks such as Next.js, Nuxt or Remix produce their own build output. Use [`buildpack`](/packaging/containers/buildpack), which runs the framework's build and start commands.
-- **The project is not JavaScript or TypeScript.** Use [`buildpack`](/packaging/containers/buildpack).
-- **You need full control over the image.** Use [`dockerfile`](/packaging/containers/dockerfile) for a custom base image, multi-stage builds or a custom entrypoint.
-- **The image already exists.** Use [`prebuilt-image`](/packaging/containers/prebuilt-image).
+- **Use `js-bundle`** for single-entry Node.js, Bun, or Deno services (Express, Hono, Fastify, NestJS, workers).
+- **Use [`buildpack`](/packaging/containers/buildpack)** for frameworks with their own build output (Next.js, Nuxt, Remix) or non-JS languages (Python, Go, Rust, Java, PHP, Ruby, .NET).
+- **Use [`dockerfile`](/packaging/containers/dockerfile)** for custom base images, multi-stage builds, or custom entrypoints.
+- **Use [`prebuilt-image`](/packaging/containers/prebuilt-image)** when the image already exists in a registry.
 
 ## Basic example
 
-`entryfilePath` is the only required property. It is relative to the Stacktape configuration file.
+`entryfilePath` (relative to your Stacktape config file) is the only required property:
 
 <CodeBlock
   intellisense
@@ -74,27 +70,21 @@ export default defineConfig(() => {
   ]}
 />
 
-The `cpu` and `memory` values belong to the web service, not to packaging. See [web service](/resources/compute/web-service) for valid values.
+`cpu` and `memory` belong to the compute resource, not packaging. See [web service](/resources/compute/web-service) for valid values.
 
-## How the image is built
+## What goes into the image
 
-1. Stacktape bundles the entry file and its imports into one file with source maps.
-2. Dependencies that cannot be bundled are installed in Docker. These are packages with native binaries and packages listed in `dependenciesToExcludeFromBundle`.
-3. The bundle and those dependencies go into the runtime image, which defaults to Node.js on Alpine.
-4. The image is pushed to a managed ECR repository.
+1. Stacktape bundles `entryfilePath` and its imports into one minified file with source maps.
+2. Packages with native binaries (or listed in `dependenciesToExcludeFromBundle`) are installed inside Docker.
+3. The bundle and external packages are placed in a minimal runtime image (Node.js on Alpine by default) and pushed to a managed ECR repository. Unchanged inputs reuse the cached image.
 
-The image holds the runtime and your code, with nothing else installed:
+Minimal-image details:
 
-- **No init process in the image.** ECS and AWS Batch start one as PID 1 (`initProcessEnabled`). It passes the stop signal to your server and reaps orphaned processes. An AgentCore runtime cannot start one, so its image gets `tini`.
-- **curl only for health checks.** When the container's `internalHealthCheck` command calls `curl`, the image installs it. BusyBox `wget` is always available on Alpine.
-- **OpenSSL.** The Alpine image already has the OpenSSL 3 libraries that Prisma and other native packages load. When your code, or a package installed beside the bundle, uses Prisma, it also gets the `openssl` command, which Prisma 5 needs to choose its query engine. The glibc image (`requiresGlibcBinaries`) installs `openssl`. Install anything else, such as the `openssl` command for your own code, with `customDockerBuildCommands`.
-- **Prisma query engine.** Prisma's client is bundled, and the image gets only the query engine its platform loads. With Prisma 5 or 6, add that engine to `binaryTargets` in `schema.prisma`: `linux-musl-openssl-3.0.x` for the Alpine image, `debian-openssl-3.0.x` for the glibc, Bun and Deno images, and `linux-musl-arm64-openssl-3.0.x` or `linux-arm64-openssl-3.0.x` on arm64. Prisma 7 needs no engine.
-
-Artifacts are cached by a checksum of their inputs. When the code and dependencies have not changed, Stacktape does not build the image again.
+- **Init process:** ECS and AWS Batch provide PID 1 (`initProcessEnabled`); AgentCore images include `tini`.
+- **`curl`:** Installed only when the container's `internalHealthCheck` calls `curl` (BusyBox `wget` is always present on Alpine).
+- **OpenSSL and Prisma:** Alpine includes OpenSSL 3 libraries (plus the `openssl` CLI when Prisma is detected); glibc images (`requiresGlibcBinaries: true`) include `openssl`. Prisma's client is bundled and only the target query engine is kept: for Prisma 5/6, add `linux-musl-openssl-3.0.x` (Alpine), `debian-openssl-3.0.x` (glibc/Bun/Deno), or the `arm64` variant to `binaryTargets` in `schema.prisma` (Prisma 7 needs no engine).
 
 ## Bundling options
-
-All options are properties of `JsBundleImagePackaging` next to `entryfilePath`.
 
 <CodeBlock
   intellisense
@@ -130,19 +120,23 @@ export default defineConfig(() => {
   ]}
 />
 
-`dependenciesToExcludeFromBundle: ['dd-trace']` is an example: an APM agent instruments other modules as they load from `node_modules`. List the packages your application cannot bundle, or omit the property. Native packages, packages that read their own files and Prisma's client work without it.
-
-### Module format
-
-`outputModuleFormat` sets the bundle output to CommonJS (`'cjs'`) or ES Modules (`'esm'`). When omitted, Node.js 24 and later use ESM and earlier versions use CommonJS. ESM enables top-level `await`. Some npm packages do not support ESM, and ESM stack traces can be less readable.
-
-### Node.js version
-
-`nodeVersion` selects the Node.js major version of the image. Supported values are `16` to `26`. The default is `24`.
+| Option | Behavior |
+|---|---|
+| `nodeVersion` | Node.js major version (`16`–`26`, default `24`). Does not select the Bun or Deno image. |
+| `outputModuleFormat` | `'esm'` or `'cjs'`. Defaults to `'esm'` on Node.js 24+ and `'cjs'` on earlier versions. |
+| `tsConfigPath` | `tsconfig.json` used to resolve TypeScript path aliases (such as `@/lib/db`). |
+| `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps. |
+| `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (use for APM agents like `dd-trace`, dynamic-import ORMs, or `__dirname` readers; native packages and Prisma work without it). `['*']` excludes all dependencies. |
+| `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the image (`['*']` drops all). |
+| `disableSourceMaps` / `outputSourceMapsTo` | Source maps are enabled by default. `disableSourceMaps: true` omits them; `outputSourceMapsTo` writes them to a local directory for Sentry/external tools (CloudWatch stack traces then stay unmapped). |
+| `minify` / `minifyIdentifiers` | Minifies whitespace/syntax by default while preserving function names. Setting `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Bun and Deno
 
-`runtime` selects the JavaScript runtime of the image: `node` (default), `bun` or `deno`. With `bun`, the bundle targets Bun, installs non-bundled dependencies on `oven/bun:1`, and runs on `oven/bun:1-slim` with `bun index.js`. With `deno`, the bundle runs on the pinned `denoland/deno:debian-2.9.7` image with `deno run --allow-all index.js`. Dependencies that cannot be bundled are installed with the runtime's own package manager (`bun add`, `deno add npm:`). The `nodeVersion` setting does not select the Bun or Deno image version. Lambda `js-bundle` packaging runs on Node.js and has no packaging-level `runtime` option.
+Set `runtime` to `'bun'` or `'deno'` (default `'node'`):
+
+- **`bun`:** Installs non-bundled dependencies on `oven/bun:1` with `bun add` and runs on `oven/bun:1-slim` (`bun index.js`).
+- **`deno`:** Runs on `denoland/deno:debian-2.9.7` (`deno run --allow-all index.js`) and installs non-bundled packages with `deno add npm:`.
 
 <CodeBlock
   intellisense
@@ -175,33 +169,11 @@ export default defineConfig(() => {
   ]}
 />
 
-### TypeScript decorator metadata
-
-Set `emitTsDecoratorMetadata: true` if the project uses decorators with runtime metadata, such as NestJS or TypeORM with `reflect-metadata`. Source maps are disabled when this option is enabled because the decorator transform and bundler cannot compose mappings accurately.
-
-### TypeScript path aliases
-
-`tsConfigPath` points to the `tsconfig.json` that the bundler reads to resolve path aliases such as `@/lib/db`.
-
-### Native and excluded dependencies
-
-`dependenciesToExcludeFromBundle` keeps packages out of the bundle. They are installed in the image instead. Use it for packages that break when bundled: ORMs with dynamic imports, packages that locate files through `__dirname`, and native add-ons. `['*']` excludes all dependencies from the bundle.
-
-`dependenciesToExcludeFromDeploymentPackage` removes non-bundled packages from the image entirely. Use it only for packages that are never needed at runtime. `['*']` removes all non-bundled dependencies.
-
-### Source maps
-
-Source maps are generated by default. `disableSourceMaps: true` skips them, which makes the image smaller and production errors harder to read. `outputSourceMapsTo` saves the maps to a local directory for an external error tracker such as Sentry; CloudWatch stack traces are then not mapped.
-
-### Minification
-
-The bundle is minified by default. Whitespace and syntax are shortened, but local function and variable names are kept, so stack traces stay readable. `minifyIdentifiers: true` also shortens those names for a slightly smaller image. The names then change with every build, and Stacktape Console cannot group the same error across deployments. `minify: false` deploys the code unminified.
-
-## Image customization
+## Image customization and files
 
 ### Using glibc instead of Alpine musl
 
-The default Node.js image uses Alpine Linux and musl libc. Some native dependencies need glibc, for example `sharp`, `canvas`, `bcrypt` and `puppeteer`. Set `requiresGlibcBinaries: true` to use a glibc-based image. The image is larger, so enable it only when you see errors such as `Error loading shared library` or `GLIBC_X.XX not found`.
+If native packages (`sharp`, `canvas`, `bcrypt`, `puppeteer`) fail with `GLIBC_X.XX not found` or `Error loading shared library`, switch to the Debian glibc image:
 
 <CodeBlock
   intellisense
@@ -236,7 +208,7 @@ export default defineConfig(() => {
 
 ### Custom Docker build commands
 
-`customDockerBuildCommands` adds shell commands to the image build. Each string runs as a `RUN` instruction. Use it to install system packages or add build-time files.
+Run extra `RUN` instructions during the image build (use `apk add` on Alpine, or `apt-get` with `requiresGlibcBinaries: true`, `bun`, or `deno`):
 
 <CodeBlock
   intellisense
@@ -269,11 +241,9 @@ export default defineConfig(() => {
   ]}
 />
 
-`apk add` works on the default Alpine image. With `requiresGlibcBinaries: true` (or `runtime: 'bun'` / `'deno'`), the image is Debian-based, so use `apt-get` instead.
+### File inclusion and exclusion
 
-## File inclusion and exclusion
-
-`includeFiles` and `excludeFiles` take glob patterns relative to the Stacktape configuration file. `excludeDependencies` removes named packages from the image.
+Use `includeFiles` (files read at runtime via `fs`), `excludeFiles` (tests/dev files), and `excludeDependencies` (packages unused at runtime), with globs relative to your config file:
 
 <CodeBlock
   intellisense
@@ -308,33 +278,25 @@ export default defineConfig(() => {
   ]}
 />
 
-- **`includeFiles`** adds files that the code reads at runtime but does not import, such as templates or static assets.
-- **`excludeFiles`** removes files the service does not need, such as tests and development configuration.
-- **`excludeDependencies`** removes packages that are not needed at runtime.
-
 ## Comparison with other container packaging types
 
 | | `js-bundle` | [`buildpack`](/packaging/containers/buildpack) | [`dockerfile`](/packaging/containers/dockerfile) | [`prebuilt-image`](/packaging/containers/prebuilt-image) |
 |---|---|---|---|---|
-| Languages | JavaScript, TypeScript | Detected: Node.js, Python, Go, Rust, Java, PHP, Ruby, .NET and more | Any | Any |
+| Languages | JavaScript, TypeScript | Node.js, Python, Go, Rust, Java, PHP, Ruby, .NET, and more | Any | Any |
 | Dockerfile needed | No | No | Yes | No |
-| Input | Entry file | Project directory | Dockerfile and build context | Image reference |
-| Start command | Generated from the bundle | Detected or `startCommand` | `command`, `entryPoint` | `command`, `entryPoint` |
-| Base image | Alpine (or glibc) | Debian | Your choice | Your choice |
+| Input | Entry file | Project directory | Dockerfile + context | Image reference |
+| Start command | Generated from bundle | Detected or `startCommand` | `command`, `entryPoint` | `command`, `entryPoint` |
+| Base image | Alpine (or Debian glibc/Bun/Deno) | Debian | Your choice | Your choice |
 
 ## FAQ
 
 ### Where are built images stored, and what does it cost?
 
-Stacktape uploads each image to a managed ECR repository. You do not create or configure it. ECR charges for image storage and data transfer out, so smaller images cost less. Keep the default Alpine image unless a dependency needs glibc, and remove tests and development files with `excludeFiles`.
+Stacktape uploads images to a managed Amazon ECR repository automatically. ECR bills for image storage and data transfer out, so keeping the default Alpine image and trimming unused files with `excludeFiles` keeps costs low.
 
 ### Can I set a custom start command?
 
-No. The container runs the bundled entry file. If you need a different start command, use [`buildpack`](/packaging/containers/buildpack) with `startCommand`, or [`dockerfile`](/packaging/containers/dockerfile) with `command` and `entryPoint`.
-
-### How do I install system packages in the image?
-
-Use `customDockerBuildCommands`. On the default Alpine image, use `apk add --no-cache <package>`. This covers tools such as `ffmpeg`, native crypto libraries and database clients.
+No. The container always runs the bundled entry file. Use [`buildpack`](/packaging/containers/buildpack) (`startCommand`) or [`dockerfile`](/packaging/containers/dockerfile) (`command` / `entryPoint`) if you need a custom start command.
 
 ## API reference
 

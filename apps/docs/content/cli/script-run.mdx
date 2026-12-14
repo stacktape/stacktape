@@ -17,7 +17,7 @@ If `sleep` stopped a resource in `connectTo` or the script's bastion, the CLI of
 stacktape script run myMigration --stage production
 ```
 
-Pass the script name as a positional argument. Include `--stage` unless you've set a default stage. Pass `--region` when it is not set in your config, `AWS_DEFAULT_REGION`, [`defaults set`](/cli/defaults-configure), or your AWS profile.
+Pass the script name as a positional argument. Omit `--stage` when you have a default stage, and `--region` when your config or [`defaults set`](/cli/defaults-configure) sets it.
 
 <CliCommandsApiReference command="script:run" />
 
@@ -29,19 +29,19 @@ Specify a region explicitly:
 stacktape script run migrate --stage staging --region eu-west-1
 ```
 
-Repeating `--env` passes a list of `NAME=value` strings to `cliArgs.env` in `stacktape.ts`. To expose them to the script, map the entries to the script's `environment` in your config. The runner doesn't add them automatically.
+Pass `NAME=value` entries with repeated `--env` flags. They arrive in `cliArgs.env` in `stacktape.ts`; map them to the script's `environment` in your config if you want them exported to the script process:
 
 ```bash
 stacktape script run seed --stage dev --env SEED_FILE=./data/seed.json --env VERBOSE=true
 ```
 
-Assume a deployed resource's IAM role so the script runs with its AWS permissions. When `assumeRoleOfResource` is also set in the script config, the CLI flag wins:
+Assume a deployed resource's IAM role (overrides `assumeRoleOfResource` in config):
 
 ```bash
 stacktape script run exportData --stage production --assume-role-of-resource dataProcessor
 ```
 
-Point to a config file outside the default location:
+Use a config file outside the default location:
 
 ```bash
 stacktape script run cleanup --stage dev --config ./infra/stacktape.ts
@@ -49,7 +49,7 @@ stacktape script run cleanup --stage dev --config ./infra/stacktape.ts
 
 ## Errors
 
-If the name does not match a key in `scripts`, the command fails with a config validation error stating that the script is not defined in the `scripts` section.
+If the script name is not a key in `scripts`, the command fails with a config validation error.
 
 ## Related commands
 

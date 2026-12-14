@@ -100,7 +100,7 @@ export const V3_TO_V4: Record<string, string> = {
   '/security-resources/secrets': '/configuration/secrets/',
   '/security-resources/user-auth-pools': '/resources/security/user-auth-pool/',
   '/security-resources/web-app-firewalls': '/resources/security/web-application-firewall/',
-  '/user-guides/configure-aws-profile': '/getting-started/aws-credentials/',
+  '/user-guides/configure-aws-profile': '/without-an-account/aws-credentials/',
   '/user-guides/connect-aws-account': '/stacktape-console/connecting-your-aws-account/',
   '/user-guides/development-mode': '/local-development/dev-mode-overview/',
   '/user-guides/vpcs': '/configuration/connecting-resources/',

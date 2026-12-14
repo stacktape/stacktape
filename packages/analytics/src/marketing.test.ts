@@ -16,7 +16,7 @@ describe('links that count as a call to action', () => {
     ['https://docs.stacktape.com', 'docs'],
     ['https://docs.stacktape.com/cli/init', 'docs'],
     ['https://docs.stacktape.com/getting-started/quickstart/', 'get_started'],
-    ['https://docs.stacktape.com/cli/open-source-cli', 'get_started'],
+    ['https://docs.stacktape.com/without-an-account/overview', 'get_started'],
     ['https://docs.stacktape.com/getting-started/starter-projects', 'starter_projects'],
     ['https://stacktape.com/pricing/', 'pricing'],
     ['https://stacktape.com/#install', 'get_started'],

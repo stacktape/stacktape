@@ -15,6 +15,8 @@ Some config values do not exist when you write the file (a database host is assi
 
 ## Local vs runtime directives
 
+{/* INFOGRAPHIC: Two-phase horizontal timeline: Phase 1 "Config parse time (Local)" listing $Stage(), $Region(), $File(), $CliArgs(), $StackOutput() -> arrow into "Synthesized CloudFormation template" -> Phase 2 "CloudFormation deploy time (Runtime)" listing $Secret(), $SsmParam(), $ResourceParam(), $CfFormat(), $CfStackOutput(). A crossed-out arrow from Phase 2 back into Phase 1 labeled "Local directives cannot wrap runtime values — use $CfFormat()". Caption: Local directives resolve before synthesis; runtime directives resolve during CloudFormation deployment. */}
+
 | Category | Resolved when | Use for |
 |----------|---------------|---------|
 | **Local** | Stacktape parses your config (before deployment) | Stage name, region, file contents, string formatting, CLI args, Git info, local stack output lookup |
@@ -278,7 +280,7 @@ In a CloudFormation template, `$Secret` and `$SsmParam` normally produce dynamic
 
 ### $Secret()
 
-References a secret in AWS Secrets Manager. Create secrets with [`stacktape secret set`](/cli/secret-set) or in the [Stacktape Console](/configuration/secrets).
+References a secret in AWS Secrets Manager. Create secrets in the Console under **Configuration** → **Secrets** (**New secret**), or with [`stacktape secret set`](/cli/secret-set).
 
 <CodeBlock
   intellisense
@@ -346,19 +348,19 @@ export default defineConfig(() => {
   ]}
 />
 
-The Stacktape 3 form `$Secret('secret-name.key')` still works and reads the same secret as before: the text before the first `.` is the secret name, and the next segment is the JSON key. Use the two-argument form in new configurations, and always for a secret whose name contains a dot.
+The Stacktape 3 form `$Secret('secret-name.key')` still works (the segment before the first `.` is the secret name and the next is the JSON key). Use the two-argument form in new configs, and always when a secret name contains a dot.
 
-Create a JSON secret with the CLI:
+Create a JSON secret in the Console under **Configuration** → **Secrets** (**New secret**), or from the CLI:
 
 ```bash
 stacktape secret set --region us-east-1
 ```
 
-When prompted, provide a name (e.g., `api-keys`) and a JSON value (e.g., `{"stripe": "sk_...", "sendgrid": "SG..."}`).
+When prompted, enter a name (e.g., `api-keys`) and a JSON object (e.g., `{"stripe": "sk_...", "sendgrid": "SG..."}`).
 
 ### $SsmParam()
 
-References a parameter from AWS Systems Manager Parameter Store. Stacktape reads the parameter at deploy time, emits a `ssm-secure` dynamic reference for `SecureString` parameters or `ssm` for `String` parameters, and pins the current parameter version. Updating the parameter in AWS requires a redeploy for running stacks to pick up the new version.
+References a parameter from AWS Systems Manager Parameter Store. Create and edit parameters in the Console under **Configuration** → **Parameters** (**New parameter**), or let an interactive deploy prompt for missing ones. Stacktape emits an `ssm-secure` dynamic reference for `SecureString` or `ssm` for `String` and pins the current version, so redeploy stacks after updating a parameter.
 
 <CodeBlock
   intellisense
@@ -391,7 +393,7 @@ export default defineConfig(() => {
   ]}
 />
 
-SSM parameters support hierarchical paths (such as `/myapp/prod/database/host`) and can be created during an interactive deploy. Use `$Secret` for credentials and secrets in AWS Secrets Manager, and `$SsmParam` for configuration parameters or values managed in SSM Parameter Store.
+SSM parameters support hierarchical paths such as `/myapp/prod/database/host`. Use `$Secret` for credentials in Secrets Manager and `$SsmParam` for configuration values in SSM Parameter Store.
 
 ### $ResourceParam()
 
@@ -570,6 +572,8 @@ Pass the full CloudFormation `stackName` and `outputName` (`OutputKey`). The Typ
 | `$StackOutput()` | Config parse time (local) | None | You want a snapshot or cross-region lookup; source stack can be deleted independently |
 | `$CfStackOutput()` | CloudFormation deploy time | Referenced stack is locked | You want CloudFormation to prevent deleting the shared stack while this stack imports from it |
 
+{/* INFOGRAPHIC: Two-column comparison of Stack B reading an output from Stack A: left column "$StackOutput()" shows a one-time snapshot arrow at config parse time (works across regions, Stack A unlocked for deletion); right column "$CfStackOutput()" shows a CloudFormation Fn::ImportValue link with a lock icon (same region only, Stack A blocked from deletion while imported). Caption: Use $StackOutput() for loose or cross-region lookups and $CfStackOutput() when CloudFormation should lock the shared stack. */}
+
 ## Directive nesting
 
 You can nest directives inside other directive arguments (for example `$CfFormat('{}/v1', $ResourceParam('api', 'url'))`). Stacktape resolves inner directives before the outer directive that consumes them.
@@ -651,32 +655,20 @@ export default defineConfig(() => {
 
 ### What's the difference between $Secret and $SsmParam?
 
-`$Secret` reads AWS Secrets Manager (for passwords, API keys, and tokens). `$SsmParam` reads AWS Systems Manager Parameter Store (`String` or `SecureString`, commonly used for config values, feature flags, or values managed by other AWS tools).
-
-### Can I use $ResourceParam to reference a resource in a different stack?
-
-No. `$ResourceParam` only references resources in the same stack. For another stack, use `$StackOutput` (local lookup, works cross-region, no deletion lock) or `$CfStackOutput` (same-region CloudFormation `ImportValue`, prevents deleting the source stack). Both require the output to be exported.
+`$Secret` reads AWS Secrets Manager (for passwords, API keys, and tokens). `$SsmParam` reads AWS Systems Manager Parameter Store (`String` or `SecureString`, commonly used for config values and feature flags).
 
 ### Can I use $Secret in the variables section?
 
-Yes. Set `variables.token` to `$Secret('name')` and use `$Var().token` in a resource's `environment`. Stacktape passes the reference through to the template. The secret value isn't available to local directives such as `$Format()`. In TypeScript, you can also assign `$Secret('name')` to a constant.
-
-### How do I pass custom values at deploy time without changing the config?
-
-Pass them after `--` as `--name value` (for example `stacktape deploy --stage prod -- --dbSize db.r6g.large`) and read them with `$CliArgs('dbSize', 'db.t4g.micro')`.
+Yes. Assign `$Secret('name')` to a variable (or TypeScript constant) and pass it into a resource's `environment`; Stacktape forwards the runtime reference to CloudFormation. Local directives like `$Format()` still cannot consume it.
 
 ### What happens if a referenced secret doesn't exist?
 
-During `deploy` and `dev`, Stacktape can generate database passwords and prompts for missing values such as API keys and SSM parameters in a terminal. Without prompts, missing values that Stacktape can't generate stop the command. Create the secrets with [`stacktape secret set`](/cli/secret-set) and the parameters in SSM before retrying.
-
-### How does $CfStackOutput prevent accidental deletion?
-
-It emits CloudFormation `Fn::ImportValue`. AWS blocks deleting any stack whose exported output is imported by another stack until you remove the reference or delete the consuming stack first.
+During `deploy` and `dev`, Stacktape can generate database passwords and prompts for missing API keys or SSM parameters in a terminal. Non-interactive runs stop until you create them in the Console (**Configuration** → **Secrets** or **Parameters**) or via [`stacktape secret set`](/cli/secret-set).
 
 ### Can I import an output from a stack in another region?
 
-Use `$StackOutput('stackName', 'outputName', 'us-east-1')`. Because `$StackOutput` reads the value locally at config-parse time, it works across regions. `$CfStackOutput` emits `Fn::ImportValue`, which CloudFormation restricts to the same region.
+Use `$StackOutput('stackName', 'outputName', 'us-east-1')`, which resolves locally at config-parse time and works across regions. `$CfStackOutput` emits `Fn::ImportValue`, which CloudFormation limits to the same region.
 
 ### How do I access JSON properties from $Secret?
 
-Pass the top-level key as the second argument: `$Secret('my-secret', 'apiKey')`. The secret must be a JSON object containing that key. Stacktape treats dots in the key literally and doesn't traverse nested objects.
+Pass the top-level key as the second argument: `$Secret('my-secret', 'apiKey')`. Dots in the key are treated literally; Stacktape does not traverse nested JSON objects.

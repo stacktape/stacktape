@@ -7,25 +7,18 @@ seoDescription: 'Add persistent cross-session memory to AWS Bedrock AgentCore ag
 
 # AgentCore Memory
 
-AgentCore Memory provisions a managed persistent memory store (`AWS::BedrockAgentCore::Memory`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useMemory`; Stacktape automatically injects `STP_AGENTCORE_MEMORY_ID` into the runtime container so your agent can store and recall conversation history, preferences, and context across sessions.
+AgentCore Memory provisions a managed persistent memory store (`AWS::BedrockAgentCore::Memory`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useMemory` to inject `STP_AGENTCORE_MEMORY_ID` automatically so your agent can store and recall context across sessions.
+
+{/* INFOGRAPHIC: Diagram showing cross-session memory access. Left: `AgentCoreRuntime` (`useMemory` injects `STP_AGENTCORE_MEMORY_ID`) and `LambdaFunction` (`connectTo` injects `STP_<NAME>_ID` / `_ARN`) reading/writing across Session 1 and Session 2 → Right: `AgentCoreMemory` (`AWS::BedrockAgentCore::Memory`, `eventRetentionDays`: 7–365d, optional `memoryStrategies`, optional customer KMS `encryptionKeyArn`). Caption: "Persist conversation context across sessions without managing a separate database." */}
 
 ## When to use
 
-Use AgentCore Memory when an [AgentCore Runtime](/resources/ai/agentcore-runtime) agent needs cross-session memory without running a separate database:
-
-- **Conversational agents** recalling prior exchanges across separate sessions.
-- **Support agents** tracking customer preferences, prior issues, and handoff context.
-- **Knowledge-accumulating agents** building domain context over time using AgentCore memory strategies.
-
-## When NOT to use
-
-- **General-purpose application data:** use a [DynamoDB table](/resources/databases/dynamodb) or [relational database](/resources/databases/relational-database).
-- **Files or blobs:** use an [S3 bucket](/resources/storage/s3-bucket).
-- **Single-session state:** keep it in memory or pass it in the request payload instead of provisioning a memory store.
+- **Use AgentCore Memory** when an agent needs cross-session conversation history, customer preferences, or AgentCore memory strategies without designing a database schema.
+- **Skip it** for general app data (use [DynamoDB](/resources/databases/dynamodb) or a [relational database](/resources/databases/relational-database)), files (use [S3](/resources/storage/s3-bucket)), or single-session state (keep in memory or the request payload).
 
 ## Basic example
 
-All properties on `AgentCoreMemory` are optional (event retention defaults to 30 days):
+All `AgentCoreMemory` properties are optional (`eventRetentionDays` defaults to 30):
 
 <CodeBlock
   intellisense
@@ -48,13 +41,11 @@ export default defineConfig(() => {
   ]}
 />
 
-A [Lambda function](/resources/compute/lambda-function) can also use this store. Add [`connectTo: [agentMemory]`](/configuration/connecting-resources#agentcore-resources) to the function to grant access to memory events and records and inject `STP_AGENT_MEMORY_ID` and `STP_AGENT_MEMORY_ARN`.
+A [Lambda function](/resources/compute/lambda-function) can also access this store via [`connectTo: [agentMemory]`](/configuration/connecting-resources#agentcore-resources), which grants memory permissions and injects `STP_AGENT_MEMORY_ID` and `STP_AGENT_MEMORY_ARN`.
 
 ## Connecting to an AgentCore Runtime
 
-Set `useMemory` on an [AgentCore Runtime](/resources/ai/agentcore-runtime) to the key of your `AgentCoreMemory` resource. Stacktape automatically injects `STP_AGENTCORE_MEMORY_ID` into the runtime container. If your code expects a different variable name (such as `MEMORY_ID` below), pass it with [`$ResourceParam()`](/configuration/directives).
-
-This example uses [`dockerfile`](/packaging/containers/dockerfile) packaging. AgentCore Runtime also accepts [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), and [`prebuilt-image`](/packaging/containers/prebuilt-image).
+Set `useMemory` on an [AgentCore Runtime](/resources/ai/agentcore-runtime) to inject `STP_AGENTCORE_MEMORY_ID` automatically, or pass a custom variable name via [`$ResourceParam()`](/configuration/directives). AgentCore Runtime supports all four [container packaging types](/packaging/overview).
 
 <CodeBlock
   intellisense
@@ -96,7 +87,7 @@ export default defineConfig(() => {
   ]}
 />
 
-In a Node.js runtime, read `process.env.STP_AGENTCORE_MEMORY_ID` (injected automatically by `useMemory`) or your custom variable:
+Read `process.env.STP_AGENTCORE_MEMORY_ID` (injected by `useMemory`) or your custom variable in application code:
 
 ```typescript
 const memoryId = process.env.MEMORY_ID;
@@ -104,7 +95,7 @@ const memoryId = process.env.MEMORY_ID;
 
 ## Memory expiration
 
-`eventRetentionDays` sets how many days AgentCore keeps raw memory events before deleting them. It defaults to `30`; AWS accepts 7 to 365 days.
+`eventRetentionDays` sets how many days AWS keeps raw memory events before deleting them (7–365 days, default `30`):
 
 <CodeBlock
   intellisense
@@ -131,11 +122,11 @@ export default defineConfig(() => {
 
 ## Memory strategies
 
-`memoryStrategies` passes raw `MemoryStrategies` objects straight through to the `AWS::BedrockAgentCore::Memory` CloudFormation resource. See the [CloudFormation memory strategy reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrockagentcore-memory-memorystrategy.html) for supported strategy types and their CloudFormation schema.
+`memoryStrategies` forwards raw `MemoryStrategies` objects straight to `AWS::BedrockAgentCore::Memory`. See the [CloudFormation memory strategy reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrockagentcore-memory-memorystrategy.html) for supported schemas.
 
 ## Encryption
 
-Set `encryptionKeyArn` to a customer-managed AWS KMS key ARN when your compliance policy requires key auditing or custom rotation. Omit it to use AWS's default encryption. Replace the placeholder ARN below with your own KMS key ARN:
+Pass a customer-managed AWS KMS key ARN in `encryptionKeyArn` when compliance requires custom key auditing or rotation; omit it for AWS default encryption:
 
 <CodeBlock
   intellisense
@@ -165,7 +156,7 @@ export default defineConfig(() => {
 
 ### Encrypted memory with custom retention
 
-A memory store with a customer-managed KMS key, 180-day retention, and a compliance tag (replace the placeholder KMS ARN with your own):
+Customer-managed KMS key, 180-day retention, and a compliance tag (replace the placeholder KMS ARN):
 
 <CodeBlock
   intellisense
@@ -195,7 +186,7 @@ export default defineConfig(() => {
 
 ### AgentCore Runtime with dedicated memory
 
-An `AgentCoreMemory` attached to a bundled TypeScript [AgentCore Runtime](/resources/ai/agentcore-runtime) via `useMemory`:
+Attaching `AgentCoreMemory` to a bundled TypeScript [AgentCore Runtime](/resources/ai/agentcore-runtime):
 
 <CodeBlock
   intellisense
@@ -239,20 +230,10 @@ export default defineConfig(() => {
 
 Available via [`$ResourceParam()`](/configuration/directives):
 
-| Parameter | Description |
+| Parameter | Usage |
 |---|---|
-| `id` | The AWS Bedrock AgentCore memory ID |
-| `arn` | The full ARN of the memory resource |
-
-For example, pass the memory ID or ARN into a workload's `environment`:
-
-```typescript
-environment: { MEMORY_ID: "$ResourceParam('myMemory', 'id')" }
-```
-
-```typescript
-environment: { MEMORY_ARN: "$ResourceParam('myMemory', 'arn')" }
-```
+| `id` | `$ResourceParam('myMemory', 'id')` |
+| `arn` | `$ResourceParam('myMemory', 'arn')` |
 
 ## API Reference
 
@@ -260,26 +241,14 @@ environment: { MEMORY_ARN: "$ResourceParam('myMemory', 'arn')" }
 
 ## FAQ
 
-### How do I connect AgentCore Memory to an AgentCore Runtime?
+### AgentCore Memory vs DynamoDB — which should I use?
 
-Set `useMemory` on your [AgentCore Runtime](/resources/ai/agentcore-runtime) to the memory resource's key in `resources`. Stacktape automatically injects `STP_AGENTCORE_MEMORY_ID` into the runtime container. If your code expects a different variable name, pass `$ResourceParam('memoryResourceName', 'id')` in `environment`.
-
-### How do I configure memory strategies?
-
-Pass an array of CloudFormation `MemoryStrategies` objects to `memoryStrategies`. Stacktape forwards them directly to `AWS::BedrockAgentCore::Memory`. Check the [CloudFormation memory strategy reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrockagentcore-memory-memorystrategy.html) for the strategy schemas AWS supports.
-
-### Can I encrypt AgentCore Memory with my own KMS key?
-
-Yes. Set `encryptionKeyArn` to the ARN of a customer-managed KMS key in your AWS account. When omitted, AWS handles encryption with its default key.
-
-### AgentCore Memory vs DynamoDB for agent state — which should I use?
-
-Use AgentCore Memory when your agent runs on [AgentCore Runtime](/resources/ai/agentcore-runtime) and you want managed session history and memory strategies without designing a table schema. Use [DynamoDB](/resources/databases/dynamodb) when you want full schema and query control.
+Use AgentCore Memory for managed session history and built-in memory strategies on [AgentCore Runtime](/resources/ai/agentcore-runtime) without designing tables. Use [DynamoDB](/resources/databases/dynamodb) when you need full schema and query control.
 
 ### How do I delete or reset stored memories?
 
-To delete the entire memory store, remove the resource from your config and redeploy, or delete the stack with [`stacktape delete`](/cli/delete). To delete individual events or memory records without deleting the store, use the AWS Bedrock AgentCore SDK or API directly.
+Removing the resource from config and redeploying (or deleting the stage) deletes the entire memory store and everything agents remembered. To delete individual events or records without removing the store, call the AWS Bedrock AgentCore SDK/API directly.
 
-### Can multiple AgentCore Runtimes reference the same memory resource?
+### Can multiple AgentCore Runtimes share one memory resource?
 
-Yes, Stacktape allows multiple runtimes to set `useMemory` to the same `AgentCoreMemory` resource name, injecting the same `STP_AGENTCORE_MEMORY_ID` into each. Use distinct session or actor IDs in your Bedrock AgentCore SDK calls to keep conversations separate. Enforce access to those IDs in your application.
+Yes. Multiple runtimes can set `useMemory` to the same resource key and receive the same `STP_AGENTCORE_MEMORY_ID`. Isolate conversations with distinct session or actor IDs in your SDK calls and enforce access to those IDs in your code.

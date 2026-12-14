@@ -7,11 +7,13 @@ seoDescription: 'Reopen a resolved or ignored runtime issue in Stacktape, restor
 
 # error reopen
 
-Sets a `RESOLVED` or `IGNORED` runtime issue back to `OPEN` in the Stacktape Console. Use it to restore an ignored issue (ignored issues never reopen automatically) or to reopen a resolved issue early without waiting for the error to recur.
+Sets a `RESOLVED` or `IGNORED` runtime issue back to `OPEN`. Use it to restore an ignored issue (ignored issues never reopen automatically) or reopen a resolved issue early.
+
+You can also reopen an issue in the Console under **Observability → Error tracking** by opening it and clicking **Reopen**.
 
 ## Usage
 
-Requires the issue ID (positional argument or `--issue-id`) and a Stacktape Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Pass the issue ID as a positional argument or with `--issue-id` (find IDs with [`error list`](/cli/errors-list)):
 
 ```bash
 stacktape error reopen clx9r4w1m000008l8d3g7k2p5
@@ -21,13 +23,7 @@ On success, prints `Issue <issueId> reopened.`
 
 ## Examples
 
-Reopen an issue by its ID:
-
-```bash
-stacktape error reopen clx9r4w1m000008l8d3g7k2p5
-```
-
-Reopen in agent mode for programmatic consumption:
+Reopen in agent mode for scripted workflows:
 
 ```bash
 stacktape error reopen clx9r4w1m000008l8d3g7k2p5 --agent

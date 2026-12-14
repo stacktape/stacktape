@@ -2,41 +2,42 @@
 title: 'Deployment Scripts and Hooks'
 order: 89
 seoTitle: 'Deployment Scripts and Hooks | Stacktape Docs'
-seoDescription: 'Automate work around deployments with Stacktape hooks and deployment scripts. Run database migrations, builds, and cleanup tasks during your deploy lifecycle.'
+seoDescription: 'Automate builds, database migrations, and cleanup around Stacktape deployments using lifecycle hooks, scripts, and Lambda deployment scripts.'
 ---
 
 # Deployment Scripts and Hooks
 
-Use a hook to run your existing migration CLI. Use a deployment script to run a Lambda function as part of the CloudFormation operation.
+Use a **hook** to run your existing build or migration CLI before or after a command. Use a **deployment script** to run a Lambda function inside AWS as part of the CloudFormation deploy or delete operation.
 
-- **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`. Scripts can run locally, on a CI runner, or on a bastion host.
+- **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`, on your machine, a CI runner, or a bastion host.
 - **Deployment scripts** run as AWS Lambda functions inside CloudFormation during `after:deploy` or `before:delete`.
 
-## When to use hooks vs deployment scripts
+{/* INFOGRAPHIC: Deploy and delete lifecycle timeline showing when each mechanism runs: beforeDeploy hook (local/CI) -> CloudFormation stack update -> releaseCommand (container image in VPC, before traffic shifts) -> after:deploy deployment script (AWS Lambda inside CloudFormation) -> afterDeploy hook (local/CI). Beneath it, delete flow: beforeDelete hook -> before:delete deployment script -> CloudFormation stack delete -> afterDelete hook. Caption: Where hooks, release commands, and deployment scripts run in the deploy and delete lifecycle. */}
 
-A hook failure affects the CLI command. A deployment script failure affects the CloudFormation operation.
+## Hooks vs deployment scripts
+
+A hook failure fails the CLI command; a deployment script failure fails the CloudFormation operation.
 
 | | Hooks + scripts | Deployment scripts |
 |---|---|---|
 | **Runs on** | Your machine, CI runner, or bastion host | AWS Lambda |
 | **Triggered by** | CLI commands (`deploy`, `delete`, `dev`) | CloudFormation lifecycle (`after:deploy`, `before:delete`) |
-| **Failure after deployment** | `afterDeploy` fails the CLI command by default. Deployed resources stay live. | `after:deploy` fails the CloudFormation deployment. [Rollback rules](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) apply. |
-| **Failure before deletion** | `beforeDelete` stops the command by default. | An unhandled `before:delete` error can leave the stack in `DELETE_FAILED`. |
+| **Failure after deployment** | `afterDeploy` fails the CLI command by default; deployed resources stay live | `after:deploy` fails the CloudFormation deploy; [rollback rules](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) apply |
+| **Failure before deletion** | `beforeDelete` stops the command by default | Unhandled `before:delete` error can leave the stack in `DELETE_FAILED` |
 | **Max timeout** | None | 900 seconds (AWS Lambda limit) |
 | **VPC access** | Run on a bastion or tunnel through one | Join the VPC and configure access to the target |
 | **Local file access** | On the machine running the script | Packaged files only |
 
-**Use hooks** when you need local files or tools already installed on your machine or CI runner (builds, linters, Prisma/Drizzle CLIs).
-
-**Use deployment scripts** when you need a Lambda function inside your VPC or an error should stop the CloudFormation operation. An `after:deploy` deployment script makes every `stacktape deploy` go through CloudFormation.
+- **Use hooks** when you need local files or CLIs already installed on your machine or CI runner (builds, linters, Prisma/Drizzle).
+- **Use deployment scripts** when code must run inside AWS/VPC or an error should fail the CloudFormation operation. Note that an `after:deploy` deployment script forces every `stacktape deploy` through CloudFormation (no fast code-only deploys).
 
 ## Hooks
 
-Hooks run scripts from the top-level `scripts` section before or after CLI commands. To let a hook fail without stopping the command, set `onFailure: 'continue'` on its entry. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for all hook points and entry options.
+Hooks run scripts declared under top-level `scripts`. Set `onFailure: 'continue'` on a hook entry to keep going if it fails. See [Hooks and scripts configuration](/configuration/hooks-and-scripts) for all hook points and options.
 
 ### Basic hook example
 
-This config builds the app before deploy and runs database migrations after:
+This runs a build before packaging (`beforeDeploy`) and database migrations after a successful deploy (`afterDeploy`), with database connection env vars injected via `connectTo`:
 
 <CodeBlock
   intellisense
@@ -97,11 +98,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `beforeDeploy` hook runs the build before packaging. Stacktape asks for missing inputs and checks for destructive changes first. If a change needs confirmation and the CLI can't prompt, the command stops unless you passed `--yes`. The `afterDeploy` hook then runs migrations after a successful deploy. The `migrate` script receives the database connection details through `connectTo`.
+Stacktape checks for missing inputs and destructive changes before `beforeDeploy` runs (stopping in non-interactive runs unless `--yes` is passed).
 
 ### Skipping hooks in CI or locally
 
-Use `skipOnCI` or `skipOnLocal` on a hook entry when a step only makes sense in one environment (such as opening a browser locally or posting to Slack from CI):
+Set `skipOnCI: true` or `skipOnLocal: true` on a hook entry when a step only makes sense in one environment:
 
 <CodeBlock
   intellisense
@@ -151,13 +152,17 @@ export default defineConfig(() => {
 
 ## Scripts
 
-Scripts are named commands or `.js`/`.ts`/`.py` files defined under `scripts`. Run them manually with [`stacktape script run`](/cli/script-run) or attach them to [hooks](#hooks).
+Scripts are named commands or `.js`/`.ts`/`.py` files under `scripts`. Attach them to hooks or run them on demand with [`stacktape script run`](/cli/script-run):
+
+```bash
+stacktape script run migrate --stage staging
+```
+
+All three script types share `connectTo` (injects `STP_<RESOURCE_NAME>_<PARAM>` env vars), `environment` (accepts `$ResourceParam()` and `$Secret()`), and `assumeRoleOfResource` (assumes a deployed resource's IAM role and injects temporary AWS credentials).
 
 ### Local scripts
 
-A local script runs on the machine executing the Stacktape command (your laptop or a CI runner). Each script specifies one of `executeCommand`, `executeScript`, `executeCommands`, or `executeScripts`.
-
-`connectTo` injects connection environment variables for each listed resource using the `STP_<RESOURCE_NAME>_<PARAM>` pattern (for example, `STP_DATABASE_CONNECTION_STRING`). See [hooks and scripts configuration](/configuration/hooks-and-scripts) for all script properties.
+Run on your machine or CI runner using `executeCommand`, `executeScript`, `executeCommands`, or `executeScripts`:
 
 <CodeBlock
   intellisense
@@ -222,7 +227,7 @@ export default defineConfig(() => {
 
 ### Bastion scripts
 
-A bastion script runs on a [bastion host](/resources/security/bastion-host) inside your VPC, giving it direct network access to VPC-only resources. Set `bastionResource` to the name of the bastion resource.
+Run directly on a [bastion host](/resources/security/bastion-host) inside your VPC (`bastionResource` names the bastion):
 
 <CodeBlock
   intellisense
@@ -281,7 +286,7 @@ export default defineConfig(() => {
 
 ### Local scripts with bastion tunneling
 
-A local script with bastion tunneling runs on your machine while tunneling traffic to private VPC resources (databases, Redis) through a [bastion host](/resources/security/bastion-host). Use it to run local tools like Prisma or Drizzle against a database that isn't publicly accessible.
+Run local tools like Prisma or Drizzle on your machine while tunneling traffic to private VPC resources (databases, Redis) through a [bastion host](/resources/security/bastion-host):
 
 <CodeBlock
   intellisense
@@ -338,34 +343,16 @@ export default defineConfig(() => {
   ]}
 />
 
-### Shared script properties
-
-All three script types (`LocalScript`, `BastionScript`, `LocalScriptWithBastionTunneling`) share:
-
-- **`connectTo`**: injects `STP_<RESOURCE_NAME>_<PARAM>` environment variables for the listed resources.
-- **`environment`**: extra environment variables; accepts [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives).
-- **`assumeRoleOfResource`**: assumes the IAM role of a deployed resource and injects temporary AWS credentials for AWS SDKs and CLIs. The target resource must already be deployed. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for supported resource types.
-
-### Running scripts manually
-
-Run any named script directly with [`stacktape script run`](/cli/script-run):
-
-```bash
-stacktape script run migrate --stage staging
-```
-
 ## Deployment scripts
 
-A [deployment script](/resources/advanced/deployment-scripts) is a resource that runs as an AWS Lambda function during CloudFormation stack updates or deletions.
+A [deployment script](/resources/advanced/deployment-scripts) is a stack resource that runs as an AWS Lambda function during CloudFormation stack updates (`after:deploy`) or deletions (`before:delete`).
 
-### Triggers
-
-- **`after:deploy`** runs once the stack resources it depends on are ready. If it fails, the deployment fails. Enable [automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) to undo changes to a previously healthy stack.
-- **`before:delete`** runs during stack deletion. If it throws an unhandled error, CloudFormation marks the script resource `DELETE_FAILED`. For best-effort cleanup, catch and log the error in the handler.
+- **`after:deploy`**: runs once the resources it depends on are ready. A failure fails the CloudFormation deploy (enable [automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) to revert changes to a healthy stack).
+- **`before:delete`**: runs during stack deletion. Catch and log errors for best-effort cleanup, because an unhandled error can leave the stack in `DELETE_FAILED`.
 
 ### Basic example
 
-This deployment script runs a database migration after each deploy, reading the connection string via [`$ResourceParam()`](/configuration/directives) and joining the VPC with `joinDefaultVpc: true`:
+This runs a migration after each deploy inside the VPC (`joinDefaultVpc: true`). If the database restricts access to specific workloads, also add `connectTo: [database]`.
 
 <CodeBlock
   intellisense
@@ -424,8 +411,6 @@ export default defineConfig(() => {
   ]}
 />
 
-This example raises `timeout` from 10 to 120 seconds and sets `memory` to 512 MB. `joinDefaultVpc: true` puts the function in the VPC. For a database that restricts access to specific workloads, also add `connectTo: [database]` to the deployment script.
-
 ```typescript
 // scripts/migrate.ts
 import { Client } from 'pg';
@@ -449,11 +434,13 @@ export const handler = async () => {
 };
 ```
 
-<Warning>Enabling `joinDefaultVpc` connects the Lambda function to the default VPC and removes direct internet access. If your script also calls external APIs, configure a NAT gateway on the VPC.</Warning>
+<Warning>
+`joinDefaultVpc: true` removes direct internet access from the Lambda function. Configure a NAT gateway on the VPC if your script also calls external APIs.
+</Warning>
 
 ### Passing parameters
 
-Use `parameters` to pass non-sensitive structured data as the Lambda handler's `event` payload. Values accept [directives](/configuration/directives) like `$ResourceParam()`. For secrets and credentials, use `environment` with [`$Secret()`](/configuration/directives) instead because Stacktape logs the parameters when it invokes the function.
+Pass non-sensitive structured data in `parameters`, which the Lambda handler receives as its `event` payload. Never put secrets in `parameters` (Stacktape logs them on invocation); pass secrets in `environment` with [`$Secret()`](/configuration/directives).
 
 <CodeBlock
   intellisense
@@ -495,8 +482,6 @@ export default defineConfig(() => {
   ]}
 />
 
-The handler receives the `parameters` object as the Lambda event payload:
-
 ```typescript
 // scripts/cleanup.ts
 import { S3Client, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
@@ -519,38 +504,32 @@ export const handler = async (event: { bucketName: string }) => {
 
 ### Running deployment scripts manually
 
-Use [`stacktape deployment-script run`](/cli/deployment-script-run) to execute a deployment script outside of the normal deploy lifecycle. This is useful during development or when a migration needs to be re-applied. See the [CLI reference](/cli/deployment-script-run) for the available flags.
+Re-run a deployment script without redeploying using [`stacktape deployment-script run`](/cli/deployment-script-run):
 
 ```bash
 stacktape deployment-script run migrate --stage staging --region eu-west-1
 ```
 
-### Memory, timeout, and storage
+### Limits and packaging
 
 | Property | Range | Default | Notes |
 |----------|-------|---------|-------|
-| `memory` | 128–10,240 MB | 128 MB (AWS default) | CPU scales proportionally; 1,769 MB = 1 vCPU. |
-| `timeout` | 1–900 seconds | 10 seconds | 15-minute Lambda maximum; increase for migrations. |
-| `storage` | 512–10,240 MB | 512 MB | Ephemeral `/tmp` storage. |
-| `runtime` | — | Auto-detected | Inferred from the entry file extension when omitted. |
+| `memory` | 128–10,240 MB | 128 MB | CPU scales with memory (1,769 MB = 1 vCPU) |
+| `timeout` | 1–900 seconds | 10 seconds | Raise for migrations |
+| `storage` | 512–10,240 MB | 512 MB | Ephemeral `/tmp` storage |
+| `runtime` | — | Auto-detected | Inferred from entry file extension |
 
-### Packaging
-
-Deployment scripts support the same three Lambda packaging types: **`js-bundle`** (`JsBundleLambdaPackaging`) for JavaScript/TypeScript, **`buildpack`** (`BuildpackLambdaPackaging`) for Python, Java, Go, Ruby, .NET, and Rust, and **`custom-artifact`** (`CustomArtifactLambdaPackaging`) for pre-built zips or directories. See [Lambda packaging](/packaging/overview).
+Deployment scripts support the same Lambda packaging types as functions: `js-bundle`, `buildpack`, and `custom-artifact`. See [Lambda packaging](/packaging/overview).
 
 ## Common patterns
 
-### Database migrations — choosing the right approach
+### Database migrations
 
-Stacktape supports three ways to run migrations:
-
-- **Release command (preferred for container services)**: set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on the service. It runs inside your deployed image in the VPC before any workload gets new code, works on both fast and full deploys, and stops the deploy if it fails.
-- **Hook**: attach a [local script with `connectTo`](#local-scripts) (or `LocalScriptWithBastionTunneling` for private databases) to `afterDeploy`. Runs your existing migration CLI (Prisma, Drizzle, Knex) directly on your machine or CI runner.
-- **Deployment script**: use a [deployment script](#basic-example) with `trigger: 'after:deploy'`. A failed migration fails the deployment. [Automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) can undo CloudFormation changes to a healthy stack. It won't undo SQL changes the script already committed.
+- **Container services (preferred)**: set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on the service. It runs inside your deployed image in the VPC before traffic shifts, works on fast and full deploys, and stops the deploy on failure.
+- **Local/CI migration CLI**: attach a `LocalScript` (or `LocalScriptWithBastionTunneling` for private databases) to `afterDeploy`.
+- **Inside CloudFormation**: use an `after:deploy` `DeploymentScript`. Automatic rollback can undo CloudFormation changes, but won't undo SQL already committed.
 
 ### Build before deploy
-
-Run local checks or a build step before Stacktape packages your code:
 
 <CodeBlock
   intellisense
@@ -591,9 +570,9 @@ export default defineConfig(() => {
   ]}
 />
 
-### Using assumeRoleOfResource
+### Assuming a workload's IAM role
 
-When a local script needs the same AWS permissions as a deployed workload (to interact with AWS services directly), use `assumeRoleOfResource` instead of configuring IAM permissions separately. The script assumes the IAM role of the specified resource, and Stacktape injects temporary AWS credentials that AWS SDKs pick up automatically. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for the list of supported resource types.
+Set `assumeRoleOfResource` so a local script inherits temporary AWS credentials from an already-deployed workload's IAM role instead of duplicating IAM permissions:
 
 <CodeBlock
   intellisense
@@ -641,46 +620,36 @@ export default defineConfig(() => {
   ]}
 />
 
-The script inherits the `api` function's IAM role, which has DynamoDB access through `connectTo`. The specified resource must be deployed before the script runs.
+## Viewing logs
 
-## Debugging
-
-View logs from the Lambda function behind the `migrate` deployment script using [`stacktape logs`](/cli/logs):
+In the Stacktape Console, open **Observability → Logs** (or click the deployment script resource on the stage's **Overview** tab and open its **Logs** tab) to inspect deployment script output. From the CLI:
 
 ```bash
 stacktape logs migrateScriptFunction --stage staging --region eu-west-1
 ```
 
-Local script and bastion script output is visible in your terminal when running the script. See [hooks and scripts configuration](/configuration/hooks-and-scripts) for any output-handling options exposed by each script type.
+Local and bastion scripts stream output directly to the terminal (or to the stage's deploy log in **Activity** when run on a Console runner).
 
 ## FAQ
 
 ### When should I use a hook vs a deployment script for database migrations?
 
-If you deploy a container service, prefer [`releaseCommand`](/deployment-and-lifecycle/release-commands) so the migration runs before any container receives new code. Otherwise, use a **hook** when you want to run your local migration CLI (Prisma, Drizzle, Knex) from your machine or CI runner, and use a **deployment script** (paired with `deploymentConfig.autoRollback: true`) when you want a failed migration to roll back the CloudFormation deploy automatically.
+For container services, prefer [`releaseCommand`](/deployment-and-lifecycle/release-commands) so migrations finish before any container gets new code. Otherwise, use a hook to run your existing local/CI migration CLI (Prisma, Drizzle, Knex), or a deployment script with `deploymentConfig.autoRollback: true` when a failed migration should roll back the CloudFormation deploy.
 
 ### What happens when a deployment script fails?
 
-An `after:deploy` failure fails the deployment. By default, CloudFormation keeps the changes so you can fix the script and redeploy. Set `deploymentConfig.autoRollback: true` or pass `--auto-rollback` to roll back a failed update to a healthy stack. [Rollback rules](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) differ for replacements and retries of failed stacks. An unhandled `before:delete` failure can stop deletion with `DELETE_FAILED`.
+An `after:deploy` failure fails the deploy; by default CloudFormation keeps completed changes so you can fix and redeploy, unless [automatic rollback](/deployment-and-lifecycle/deploying-stacks#automatic-rollback) is on. An unhandled `before:delete` failure can leave the stack in `DELETE_FAILED`.
 
 ### How long can a deployment script run?
 
-Up to 900 seconds (15 minutes), which is the AWS Lambda limit. The default is 10 seconds, so raise `timeout` for migrations. For jobs longer than 15 minutes, use a hook script on your machine or CI runner instead.
-
-### Can I pass secrets to deployment scripts?
-
-Pass secrets in `environment` using [`$Secret()`](/configuration/directives). Stacktape logs `parameters` before invoking the script.
-
-### Can I re-run a deployment script without redeploying?
-
-Yes. Run [`stacktape deployment-script run`](/cli/deployment-script-run) to invoke the script Lambda directly without triggering a full deploy.
+Up to 900 seconds (15 minutes, the AWS Lambda limit), defaulting to 10 seconds. For longer jobs, use a hook script on your machine or CI runner.
 
 ### How do I access a private database from a deployment script?
 
-Set `joinDefaultVpc: true` on the deployment script. Because VPC-attached Lambda functions have no direct internet access, configure a NAT gateway if the script also calls external APIs.
+Set `joinDefaultVpc: true` (and `connectTo: [database]` if the database restricts access). Add a NAT gateway if the script also makes outbound internet requests.
 
 ## API reference
 
-The full property reference for the `DeploymentScript` resource. For script and hook entry properties (`LocalScript`, `BastionScript`, `LocalScriptWithBastionTunneling`, hook entries), see [hooks and scripts configuration](/configuration/hooks-and-scripts).
+Full property reference for `DeploymentScript`. For `LocalScript`, `BastionScript`, `LocalScriptWithBastionTunneling`, and hook entry options, see [Hooks and scripts configuration](/configuration/hooks-and-scripts).
 
 <ApiReference definitionName="DeploymentScriptProps" />

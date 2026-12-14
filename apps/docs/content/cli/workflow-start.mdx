@@ -7,7 +7,9 @@ seoDescription: 'Start a Stacktape durable workflow with a JSON payload. Set a r
 
 # workflow start
 
-The `workflow start` command starts a run of a deployed durable workflow. The payload is the run's input as JSON. The run starts in the background; the command prints its ID and status.
+`stacktape workflow start` starts a run of a deployed durable workflow in the background with a JSON payload, then prints its ID and status.
+
+You can also start a run in the Console under **Observability** → **Workflows** → open the workflow → **Start run**.
 
 ## Usage
 
@@ -15,11 +17,9 @@ The `workflow start` command starts a run of a deployed durable workflow. The pa
 stacktape workflow start <workflow> --stage <stage> --region <region> --payload '<json>'
 ```
 
-Give the run an ID with `--run-id` when the same work must not run twice, for example `onboarding-<userId>`. Starting the same ID with the same payload again returns the existing run and starts nothing new (`outcome: "existing"` and `started: false` in JSON output). The same ID with a different payload is refused. Payloads are compared as JSON: whitespace and key order do not matter, and numbers compare by their exact digits (`1` and `1.0` differ). When two starts of one ID run at the same moment, only the one that created the run reports `outcome: "started"`. In the rare case the CLI can't tell, it reports `outcome: "started-or-existing"`; there is still one run. AWS keeps the ID of a finished run until its history retention ends, so to run the same work again later, use [`workflow rerun`](/cli/workflow-rerun).
-
-With `--wait`, the command waits up to 15 minutes for the run to finish and prints its output. It fails when the run fails, and stops with `WORKFLOW_RUN_PAUSED` when the run pauses; a paused run has not failed and can be resumed with [`workflow resume`](/cli/workflow-resume).
-
-On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+- **Idempotency (`--run-id`):** Pass a run ID such as `onboarding-<userId>` when the same work must not run twice. Re-sending the same ID and JSON payload returns the existing run (`outcome: "existing"`, `started: false` in JSON); a different payload is refused. JSON comparison ignores whitespace and key order, but distinguishes number syntax (`1` vs `1.0`). When two simultaneous starts race, only the creator reports `outcome: "started"` (or `started-or-existing` if indeterminate; there is still one run). AWS retains finished run IDs until history retention expires; use [`workflow rerun`](/cli/workflow-rerun) to run the work again later.
+- **Waiting (`--wait`):** Waits up to 15 minutes and prints the run's output. Fails if the run fails, and stops with `WORKFLOW_RUN_PAUSED` if the run pauses (resume it with [`workflow resume`](/cli/workflow-resume)).
+- **Confirmation:** On a production stage, the command asks for confirmation (`--yes` confirms; required with `--agent`).
 
 ## Flags reference
 

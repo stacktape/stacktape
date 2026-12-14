@@ -41,7 +41,9 @@ The `dev` command can run the following resource types locally:
 
 ### --resources / --skip-resources
 
-Select Lambda functions, local containers, frontends and emulated databases. Without these flags, an interactive picker appears. Unselected functions remain in the dev stack with their configured triggers removed. Selection limits session rebuild/watch. A dev-stack update does not build unselected functions: they keep the code they run, which may not match your source, and status lists them with when that code was deployed. They are built when the dev stack has no code for them yet or their configuration changed, and then an unselected function that does not build fails the start. Batch jobs cannot be selected or skipped: they run in AWS when triggered, and their images update only when dev mode starts. Use a dev-specific configuration to omit a job or disable its triggers.
+Select which Lambda functions, containers, frontends, and local databases to run and watch. Without either flag, an interactive picker appears.
+
+Unselected functions stay in the dev stack without their triggers and keep their previously deployed code (rebuilt only if they have no deployed code yet or their config changed). Batch jobs cannot be selected or skipped: they run in AWS when triggered, and their images rebuild on dev startup.
 
 Run all resources without prompting:
 
@@ -103,21 +105,21 @@ stacktape dev --stage dev --region eu-west-1 --take-over
 
 ### --public
 
-Gives local web services and frontends a public HTTPS address while dev mode runs: `all`, or comma-separated resource names. Deployed functions that reference them reach the services on your machine, and webhooks and other devices reach them too. The address stays the same until you delete the stage. See [Public URLs](/local-development/dev-mode-overview#public-urls).
+Gives local web services and frontends a stable public HTTPS URL (`all` or comma-separated resource names) while dev mode runs, so deployed functions, webhooks, and other devices can reach them. The URL stays the same until you delete the stage; see [Public URLs](/local-development/dev-mode-overview#public-urls).
 
 ```bash
 stacktape dev --stage dev --region eu-west-1 --public api,web
 ```
 
-`--password` (or the `STACKTAPE_TUNNEL_PASSWORD` environment variable) asks every visitor for a password. With `--take-over`, a public URL that another session serves moves to this one.
+Use `--password` (or `STACKTAPE_TUNNEL_PASSWORD`) to require a password. `--take-over` moves an active public URL from another session to this one.
 
-These addresses carry HTTP only. Add `--websockets` for WebSockets, for example a chat or a dev server's hot reload:
+Default public URLs carry HTTP only. Add `--websockets` for WebSocket support (such as chat or dev-server hot reload):
 
 ```bash
 stacktape dev --stage dev --region eu-west-1 --public api,web --websockets
 ```
 
-Each address is then a CloudFront distribution that reaches your machine through the [dev network](/cli/dev-network). It costs about $0.01 per hour while dev mode runs. The first start in an account and region takes up to about 20 minutes and happens once; later starts take a few seconds more. An address keeps its kind on later starts, with or without the flag. Changing the kind (`--websockets` on an address without WebSockets, `--websockets false` on one with them) replaces the address, so dev mode asks first; in agent mode or outside a terminal, add `--yes`. See [WebSockets](/local-development/dev-mode-overview#websockets).
+WebSocket URLs use CloudFront over the [dev network](/cli/dev-network) (about $0.01/hour while running; first setup in an account and region takes up to ~20 minutes once, then seconds). An address keeps its kind across restarts; switching between HTTP and WebSockets replaces the URL and prompts (pass `--yes` outside a terminal or with `--agent`). See [WebSockets](/local-development/dev-mode-overview#websockets).
 
 ### --no-emulation
 
@@ -196,28 +198,15 @@ stacktape dev --stage dev --region eu-west-1 --fresh-db
 
 ### Does `stacktape dev` require Docker?
 
-Dev mode uses Docker to emulate databases (PostgreSQL, MySQL, MariaDB, DynamoDB, OpenSearch) and Redis locally. You need Docker installed and running for local database emulation. If you use `--remote-resources` for all databases, Docker is not required for database emulation, though container workloads may still use it for local builds.
-
-### When should I use `stacktape dev` vs `stacktape deploy`?
-
-Use [`stacktape dev`](/cli/dev) while iterating locally: it runs containers and frontends on your machine and emulates databases without a full deployment cycle. Use [`stacktape deploy`](/cli/deploy) to ship to AWS for staging, integration testing, or production.
-
-### How can I connect to a real deployed database instead of the local one?
-
-Use `--remote-resources` with a comma-separated list of resource names (for example `--remote-resources myPostgres,myRedis`). Databases and Redis run locally by default; this flag points the selected ones at their deployed AWS counterparts when local emulation is insufficient or you need to test against real data.
+Yes, if you emulate databases (PostgreSQL, MySQL, MariaDB, DynamoDB, OpenSearch) or Redis locally. If you pass `--remote-resources` for every database, Docker is only needed for container workloads that build locally.
 
 ### What is agent mode and when should I use it?
 
-Agent mode (`--agent`) runs dev mode as a detached daemon with an HTTP server for programmatic control. It uses JSONL output and disables the interactive terminal UI. Use agent mode when integrating with AI coding agents, automation tools, or any workflow that needs to control dev mode programmatically. Stop a running agent with [`dev stop`](/cli/dev-stop).
+`--agent` runs dev mode as a detached daemon with a local HTTP control API and JSONL output instead of the interactive TUI. Use it with AI coding agents or scripts, and stop it with [`dev stop`](/cli/dev-stop).
 
 ### Why does `stacktape dev` stop with "Free Plan Limit Reached"?
 
-Dev mode deploys and updates a dev stack in your AWS account, so it follows the same
-[Free plan cost limit](/stacktape-console/billing-and-subscription#free-plan-cost-limit) as
-[`stacktape deploy`](/cli/deploy#free-plan-cost-limit). When a Free organization's managed AWS spend this month is
-above $200 and the grace period no longer applies, dev mode stops before it creates or deploys anything and prints the costs and the upgrade link. Upgrading
-to the Flexible plan lifts the limit immediately. Running infrastructure is not affected, and
-[`dev stop`](/cli/dev-stop) and [`delete`](/cli/delete) keep working.
+Dev mode deploys a dev stack to AWS, so it shares the [Free plan cost limit](/stacktape-console/billing-and-subscription#free-plan-cost-limit) ($200/month of managed AWS spend after the grace period). Upgrading to the Flexible plan lifts the pause immediately; running infrastructure, [`dev stop`](/cli/dev-stop), and [`delete`](/cli/delete) keep working.
 
 ## Related commands
 

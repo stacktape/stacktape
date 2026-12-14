@@ -17,18 +17,16 @@ stacktape login
 
 In interactive mode (the default), the command asks how you want to sign in:
 
-- **Sign in with the browser** (recommended). The CLI prints an address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, or create an account. Check that the Console shows the same code as your terminal, then approve. The CLI continues by itself. Never approve a code that someone else sent you.
-- **Enter API key manually**. Paste an API key created in the [Stacktape Console](/stacktape-console/api-keys).
+- **Sign in with the browser** (recommended). Opens the Console in your browser with a verification code. Check that the code matches your terminal, approve, and the CLI finishes automatically. Never approve a code someone else sent you.
+- **Enter API key manually**. Paste an API key created in the Console under **Organization → API keys** ([API keys](/stacktape-console/api-keys)).
 
-Over SSH, in a container or on a machine without a browser, the browser sign-in still works: open the printed address on any device. Pass `--no-browser` to only print it. If your account belongs to several organizations, choose the one this machine works in on the page that approves the sign-in, or name it up front with `--organization-id <id>`. After successful authentication, Stacktape displays your user name and organization.
+Over SSH, in a container, or on a headless machine, pass `--no-browser` and open the printed URL on any device. If you belong to multiple organizations, choose one on the approval page or pass `--organization-id <id>`.
 
-For CI/CD, prefer setting `STACKTAPE_API_KEY` as a masked secret in the runner environment. If you need an explicit login step, pass the key from the CI secret variable. Never paste an API key into an AI chat, issue tracker, shell transcript, or log.
+For CI/CD, store a dedicated API key as a masked secret named `STACKTAPE_API_KEY`. The CLI reads it directly, so an explicit `login` step is usually unnecessary. Never paste an API key into chat, issue trackers, or logs.
 
 ```bash
 stacktape login --api-key "$STACKTAPE_API_KEY" --agent
 ```
-
-You can create CI keys from the [Stacktape Console's API keys page](/stacktape-console/api-keys). Manual API keys are bearer secrets and should be treated as shown-once credentials.
 
 ## What happens during login
 
@@ -45,13 +43,7 @@ Browser sign-in creates a CLI session for the organization you choose. It ends 9
 
 ## Non-interactive login
 
-For CI/CD pipelines and automated scripts, set `STACKTAPE_API_KEY` as a masked CI secret. The CLI can read this environment variable directly, so an explicit `login` step is often unnecessary. If your workflow does use `login`, pass the key from the secret variable and combine with `--agent` for programmatic output.
-
-```bash
-stacktape login --api-key "$STACKTAPE_API_KEY" --agent
-```
-
-Do not hardcode the key in workflow YAML. Reference the CI secret.
+In CI/CD, expose `STACKTAPE_API_KEY` as a masked secret rather than hardcoding it in workflow files. If your pipeline needs an explicit `login` step, reference the secret and add `--agent`:
 
 ```bash
 stacktape login --api-key "$STACKTAPE_API_KEY" --agent
@@ -63,17 +55,7 @@ stacktape login --api-key "$STACKTAPE_API_KEY" --agent
 
 ## Examples
 
-### Interactive login
-
-Run `login` with no flags to start the interactive authentication flow. Choose the browser sign-in, or enter an API key manually.
-
-```bash
-stacktape login
-```
-
 ### Login with an API key in CI
-
-Pass the API key directly, typically from a CI secret or environment variable.
 
 ```bash
 stacktape login --api-key "$STACKTAPE_API_KEY"
@@ -81,7 +63,7 @@ stacktape login --api-key "$STACKTAPE_API_KEY"
 
 ### Verify your identity after login
 
-After logging in, use [`whoami`](/cli/info-whoami) to verify your local Stacktape CLI authentication state and display the current user, organization, connected AWS accounts, and accessible projects.
+Check the active user, organization, connected AWS accounts, and projects with [`whoami`](/cli/info-whoami):
 
 ```bash
 stacktape whoami
@@ -89,7 +71,7 @@ stacktape whoami
 
 ### Switch to a different user or organization
 
-For local development, run `stacktape login` again and choose the user or organization you want to use. In CI, update the `STACKTAPE_API_KEY` secret to a key from the target organization.
+Locally, run `stacktape login` again and choose the target organization. In CI, update `STACKTAPE_API_KEY` to a key from that organization.
 
 ```bash
 stacktape login
@@ -106,32 +88,20 @@ stacktape login
 
 ### Where do I find my Stacktape API key?
 
-Create CI/API keys from the [Stacktape Console's API keys page](https://console.stacktape.com/api-keys). Manual keys are scoped to an organization, expire by default, and are shown only once. See [API keys](/stacktape-console/api-keys) for details on managing keys.
+Create API keys in the Console under **Organization → API keys** (`https://console.stacktape.com/api-keys`). Keys are scoped to one organization, expire by default, and are shown only once; see [API keys](/stacktape-console/api-keys).
 
 ### Do I need an explicit `login` step in CI/CD?
 
-Usually no. If you store a dedicated API key as a CI secret and expose it as `STACKTAPE_API_KEY`, the CLI reads that environment variable directly, so commands like `deploy` work without a separate `login` step. If your workflow does use `login`, pass the key from the secret variable and combine with `--agent` for output optimized for programmatic consumption. See the [custom CI/CD guide](/ci-cd-and-gitops/custom-ci-cd) for full pipeline setup.
-
-### What happens if I log in with an invalid API key?
-
-If verification fails during `login`, Stacktape clears the API key it attempted to save and reports an authentication error. You can then retry with the correct key.
-
-### How do I switch between organizations?
-
-For local development, run `stacktape login` again and choose the desired account or organization. For CI, create a key in the target organization and update the `STACKTAPE_API_KEY` secret. Use [`org list`](/cli/org-list) to list organizations accessible with the current Stacktape user.
+Usually no. When `STACKTAPE_API_KEY` is set in the runner environment, commands like `deploy` authenticate with it directly. See [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
 
 ### Does login expire?
 
-Yes. A CLI session from browser sign-in ends 90 days after login, or after 30 days without use, whichever comes first. Manual API keys used in CI expire according to the key's expiration setting. Use [`logout`](/cli/logout) to end the CLI session and remove local auth state.
+Yes. Browser sign-in sessions expire after 90 days or after 30 days of inactivity, whichever comes first. Manual API keys follow the expiration set when they were created.
 
 ### Do I need to log in to deploy?
 
-No. Without a login, the CLI deploys with your local AWS credentials and does not use the Stacktape Console. Log in to use the Console. See [Use the CLI without an account](/cli/open-source-cli).
+No. You can deploy with local AWS credentials without a Stacktape account, though you lose Console features; see [Using Stacktape without an account](/without-an-account/overview).
 
 ### Does `login` connect my AWS account?
 
-No. The `login` command only authenticates the Stacktape CLI with Stacktape. AWS account connection is separate from login; see [connecting your AWS account](/stacktape-console/connecting-your-aws-account) for details. `stacktape connect` does both: it signs you in if needed and connects the AWS account of your current AWS credentials. Deploying is handled by [`deploy`](/cli/deploy).
-
-### Should team members share one API key?
-
-No. Use a separate key per integration point and individual interactive login on developer machines. Sharing a key makes attribution, rotation, and revocation harder. Treat local auth state as credential material: do not read it into chat, copy it into scripts, or hand-build `STACKTAPE_API_KEY` values, and remove it with [`logout`](/cli/logout) when no longer needed.
+No. `login` only authenticates the CLI with your Stacktape organization. Connect AWS accounts in the Console under **Configuration → AWS accounts** ([Connecting your AWS account](/stacktape-console/connecting-your-aws-account)) or run [`stacktape connect`](/cli/connect).

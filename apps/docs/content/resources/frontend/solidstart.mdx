@@ -7,23 +7,25 @@ seoDescription: 'Deploy SolidStart apps on AWS with Stacktape. SSR on Lambda, S3
 
 # SolidStart
 
-`solidstart-web` builds a SolidStart app with the Nitro `aws-lambda` preset and deploys it with AWS Lambda for SSR, S3 for static assets, and a CloudFront CDN.
+`solidstart-web` builds a SolidStart app with the Nitro `aws-lambda` preset and deploys AWS Lambda for SSR and server functions, S3 for static assets, and a CloudFront CDN.
+
+{/* INFOGRAPHIC: Architecture diagram of solidstart-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_build/** immutable, public/, prerendered pages) + Nitro aws-lambda SSR Lambda (dynamic pages & server functions; direct function URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and routes dynamic SSR and server functions to Lambda." */}
 
 ## When to use
 
-- **Server-rendered SolidStart apps**: dashboards, portals, and apps that render pages or run server functions on AWS Lambda.
-- **Monorepos**: point `appDirectory` at the SolidStart workspace instead of the repository root.
+- **Server-rendered SolidStart apps**: dynamic pages and server functions running on AWS Lambda.
+- **Monorepos**: point `appDirectory` at the SolidStart workspace.
 
 ## When NOT to use
 
-- **Static-only sites**: use [static hosting](/resources/frontend/static-hosting) when your Solid app exports static files and doesn't need SSR.
-- **Custom long-lived servers**: use a [web service](/resources/compute/web-service) for a containerized Node server or WebSockets.
+- **Static-only sites**: use [static hosting](/resources/frontend/static-hosting).
+- **Custom long-lived servers or WebSockets**: use a [web service](/resources/compute/web-service).
 - **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
 - **Other frameworks**: use [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [TanStack Start](/resources/frontend/tanstack-start), or [Remix](/resources/frontend/remix).
 
 ## Basic example
 
-`appDirectory` defaults to `.` (the Stacktape project root) and should point to the SolidStart app directory (the one with its `package.json` and Vite config). In a monorepo, set it to the workspace directory:
+`appDirectory` defaults to `.` and should point to the SolidStart directory containing `package.json` and the Vite config:
 
 <CodeBlock
   intellisense
@@ -50,9 +52,9 @@ export default defineConfig(() => {
 
 ## Build and dev
 
-Stacktape runs `vite build` (with `NITRO_PRESET=aws-lambda`) during deployment and `vite dev` during [`stacktape dev`](/local-development/dev-mode-overview). SolidStart 1 apps that still have an `app.config.*` file use `vinxi build` and `vinxi dev` automatically.
+Stacktape runs `vite build` (`NITRO_PRESET=aws-lambda`) on deploy and `vite dev` during [`stacktape dev`](/local-development/dev-mode-overview). SolidStart 1 apps with an `app.config.*` file use `vinxi build` and `vinxi dev` automatically.
 
-Set `buildCommand` or `dev.command` to run a custom script in `appDirectory`.
+Override with `buildCommand` or `dev.command` (both run in `appDirectory`):
 
 <CodeBlock
   intellisense
@@ -81,7 +83,7 @@ export default defineConfig(() => {
 
 ## Server Lambda
 
-`serverLambda` configures the SSR function's memory, timeout, runtime, reserved concurrency, VPC access, and logging. Defaults: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
+Defaults for `serverLambda`: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
 
 <CodeBlock
   intellisense
@@ -108,17 +110,15 @@ export default defineConfig(() => {
   ]}
 />
 
-Raise `memory` when SSR is CPU-bound or loads large dependencies, and lower `timeout` to fail slow renders sooner. Set `serverLambda.joinDefaultVpc: true` when connecting to VPC-only resources ([Redis](/resources/databases/redis) or relational databases with `vpc` or `scoping-workloads-in-vpc` accessibility). Joining the VPC removes direct internet access, so set `stackConfig.nat` if SSR code also calls external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
-
-View SSR logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview), and configure retention or forwarding under `serverLambda.logging`.
+- Set `serverLambda.joinDefaultVpc: true` when connecting to [Redis](/resources/databases/redis) or databases in `vpc` / `scoping-workloads-in-vpc` mode. Joining the VPC removes direct internet access, so enable `stackConfig.nat` if SSR also calls external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
+- View SSR logs in the Console on the resource's **Logs** tab (or **Observability → Logs**), or run [`stacktape logs`](/cli/logs). Adjust retention or [log forwarding](/observability/log-forwarding) under `serverLambda.logging`.
 
 ## Custom domains and firewall
 
-`customDomains` attaches hostnames to the CloudFront distribution, and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`.
+`customDomains` attaches hostnames to CloudFront (omit `https://`), and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) with `scope: 'cdn'` (WAF bills per web ACL, rule, and request). CloudFront requires an issued ACM certificate in `us-east-1`.
 
-For Route 53, run `stacktape domain add --region <your region>` and enter the full hostname (such as `www.example.com`) before deploying. If the command creates a hosted zone, copy any existing DNS records there before changing the nameservers at your registrar. Once DNS resolves through Route 53, rerun the command to request any missing certificates. CloudFront needs an issued certificate in `us-east-1` before the deploy can proceed.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point your subdomain at CloudFront with a CNAME. For a root domain, use an alias or CNAME flattening if your provider supports it. See [custom domains](/resources/networking/custom-domains) for both paths.
+1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
+2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
 <CodeBlock
   intellisense
@@ -147,11 +147,9 @@ export default defineConfig(() => {
   ]}
 />
 
-Write `domainName` without `https://`. AWS WAF adds per-web-ACL, per-rule, and per-request charges on top of CloudFront, so enable `useFirewall` on public apps that need edge filtering or rate limiting and skip it on prototypes.
-
 ## Static files
 
-By default, Stacktape sets `Cache-Control: public,max-age=31536000,immutable` on `_build/**` and `public,max-age=0,s-maxage=31536000,must-revalidate` on other static files uploaded to S3. Use `fileOptions` to add other headers to files matching `includePattern`. Stacktape applies its `Cache-Control` rules last, so the `assets/**` rule below leaves the default revalidation policy in place.
+By default, `_build/**` gets `Cache-Control: public,max-age=31536000,immutable` and other static files get `public,max-age=0,s-maxage=31536000,must-revalidate`. Use `fileOptions` to add other headers to files matching `includePattern` (Stacktape applies its `Cache-Control` rules last, so the `assets/**` rule below leaves the default revalidation header in place).
 
 <CodeBlock
   intellisense
@@ -180,11 +178,13 @@ export default defineConfig(() => {
   ]}
 />
 
-Use `cdn.pathCachingOverrides` to change how long CloudFront caches a path. Only mark assets as immutable if their URLs change when their contents change.
+Only mark assets immutable when their URLs change with their contents.
 
 ## CDN
 
-SSR routes default to `defaultTTL: 0` on CloudFront, and Stacktape invalidates the CDN cache after each deploy unless `cdn.disableInvalidationAfterDeploy: true`. Use `cdn` to cache infrequently changing SSR pages at the edge (reducing Lambda invocations at the cost of serving cached content until the TTL expires) or to attach security headers.
+SSR routes default to `defaultTTL: 0`, and Stacktape invalidates CloudFront after every deploy unless `cdn.disableInvalidationAfterDeploy: true`. To clear cached files manually, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**).
+
+Use `cdn.defaultCachingOptions` and `cdn.pathCachingOverrides` to cache infrequently changing SSR pages at the edge (CloudFront uses `defaultTTL` when responses omit `Cache-Control`/`Expires`):
 
 <CodeBlock
   intellisense
@@ -222,11 +222,16 @@ export default defineConfig(() => {
   ]}
 />
 
-CloudFront uses `defaultTTL` when the response has no `Cache-Control` or `Expires` header. Here, `cdn.pathCachingOverrides` sets that default to 300 seconds for `/marketing/*`. For other SSR routes, `cdn.defaultCachingOptions` sets it to `0`. The maximum TTLs are 600 and 60 seconds respectively.
+## Request routing and security
+
+- **Static files**: prerendered pages, `public/`, and `_build/` files serve from S3 via CloudFront (`/about` resolves to `about/index.html` or `about.html`) without invoking Lambda. Where a server route shares a directory with static files, CloudFront checks S3 first and falls back to Lambda. Non-`GET`/`HEAD` requests always hit Lambda, and on paths with custom cache policies only files come from S3.
+- **Origin lock**: CloudFront sends a per-stack secret header that Lambda checks; direct hits to the function URL return `403`.
+- **Security headers and TLS**: set `cdn.securityHeaders: true` for the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) or `cdn.responseHeadersPolicyId` for a custom policy. Custom domains enforce TLS 1.2+ (`TLSv1.2_2021`).
+- **Runtime and concurrency**: configure `serverLambda.runtime` (default `nodejs24.x`) and `serverLambda.reservedConcurrency`.
 
 ## Connecting resources
 
-List Stacktape resources in `connectTo` to grant IAM permissions, open security group access where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function. See [connecting resources](/configuration/connecting-resources) for the variable names per resource type.
+Add Stacktape resources to `connectTo` to grant IAM permissions, open security groups where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function (see [connecting resources](/configuration/connecting-resources)).
 
 <CodeBlock
   intellisense
@@ -260,11 +265,11 @@ export default defineConfig(() => {
   ]}
 />
 
-With `connectTo: ['mainDatabase']`, the SSR function receives `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, `STP_MAIN_DATABASE_PORT`, and the other database parameters. Because `mainDatabase` uses default `internet` accessibility in this snippet, `joinDefaultVpc` isn't needed. If you restrict the database to `vpc` or `scoping-workloads-in-vpc` (or connect to [Redis](/resources/databases/redis)), also set `serverLambda.joinDefaultVpc: true`.
+`mainDatabase` uses default `internet` accessibility here; if you switch it to `vpc` or `scoping-workloads-in-vpc` (or connect to [Redis](/resources/databases/redis)), also set `serverLambda.joinDefaultVpc: true`.
 
 ## Environment variables
 
-Use `environment` for explicit runtime values on the SSR function, including directives such as `$ResourceParam()` and `$Secret()`.
+Use `environment` for explicit SSR runtime values, `$ResourceParam()`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
 
 <CodeBlock
   intellisense
@@ -288,48 +293,19 @@ export default defineConfig(() => {
   ]}
 />
 
-Prefer `connectTo` for Stacktape-managed resources so permissions and connection variables stay wired automatically. Store credentials in [secrets](/configuration/secrets) with `$Secret()`.
-
 ## FAQ
-
-### Where should `appDirectory` point?
-
-Point `appDirectory` (default `.`) to the SolidStart app directory containing its `package.json` and Vite config (or `app.config.*` for SolidStart 1). In a monorepo, set it to the workspace path (such as `./apps/web`).
-
-### Can I use a custom domain with SolidStart?
-
-Yes. Add `customDomains`, run `stacktape domain add`, and wait for the `us-east-1` certificate to be issued. Stacktape creates the Route 53 DNS record and attaches that certificate by default. If DNS lives outside Route 53, set `disableDnsRecordCreation: true` and provide your own `us-east-1` `customCertificateArn`. See [custom domains](/resources/networking/custom-domains).
 
 ### How do I connect to a database from SolidStart server functions?
 
-Add the [database](/resources/databases/relational-database) to `connectTo`. For `mainDatabase`, read `process.env.STP_MAIN_DATABASE_CONNECTION_STRING` in server functions. Aurora also provides `STP_MAIN_DATABASE_READER_HOST` and `STP_MAIN_DATABASE_READER_CONNECTION_STRING`. If the database uses `vpc` or `scoping-workloads-in-vpc` accessibility, also set `serverLambda.joinDefaultVpc: true`. See [connecting resources](/configuration/connecting-resources).
-
-### How much does hosting SolidStart on Lambda and CloudFront cost?
-
-AWS bills Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront requests and data transfer. Track deployed spend in [cost dashboards](/managing-costs/dashboards).
+Add the [database](/resources/databases/relational-database) to `connectTo` and read `process.env.STP_<RESOURCE_NAME>_CONNECTION_STRING` (Aurora also injects `STP_<RESOURCE_NAME>_READER_HOST` and `STP_<RESOURCE_NAME>_READER_CONNECTION_STRING`). If the database uses `vpc` or `scoping-workloads-in-vpc` accessibility, also set `serverLambda.joinDefaultVpc: true`.
 
 ### When should I use static hosting instead of the SolidStart resource?
 
-Use [static hosting](/resources/frontend/static-hosting) when your site exports static files and needs no SSR or server functions. CloudFront serves the files from S3 without invoking Lambda.
+Use [static hosting](/resources/frontend/static-hosting) when your site exports static files and needs no SSR or server functions. Track deployed AWS spend under **Costs → AWS spend** (see [cost dashboards](/managing-costs/dashboards)).
 
 ### When should I use a web service instead of the SolidStart resource?
 
-Use a [web service](/resources/compute/web-service) when you need a persistent container server or long-lived WebSockets rather than Lambda-based SSR.
-
-## Request routing and security
-
-- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
-  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
-  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
-  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
-- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
-  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
-  be configured.
-- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
-  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
-- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
-  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+Use a [web service](/resources/compute/web-service) when you need a persistent container server or long-lived WebSockets rather than Lambda SSR.
 
 ## API Reference
 

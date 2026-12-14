@@ -2,42 +2,36 @@
 title: 'Metrics'
 order: 94
 seoTitle: 'CloudWatch Metrics for AWS Resources | Stacktape Docs'
-seoDescription: 'View CloudWatch metrics for Lambda, ECS, RDS, and API Gateway in the Stacktape Console or with stacktape metrics.'
+seoDescription: 'View AWS CloudWatch metrics across your stack in the Stacktape Console or query individual metrics with stacktape metrics.'
 ---
 
 # Metrics
 
-View AWS CloudWatch metrics in the Stacktape Console or with [`stacktape metrics`](/cli/metrics). Neither requires an SDK or agent in your application. The CLI queries Lambda, ECS, RDS, and HTTP API Gateway metrics.
+View AWS CloudWatch metrics in the Console or with [`stacktape metrics`](/cli/metrics) with no SDK or agent required in your application.
 
-## Console metrics dashboard
+## Viewing metrics in the Console
 
-The Console's metrics view renders charts for Lambda, ECS (container workloads), RDS (relational databases), API Gateway, DynamoDB, S3, Cognito (user auth pools), Redis, and CloudFront when the stage has metric entries for those resources.
+Open **Observability -> Metrics** in the Console for a fleet-wide view across all deployed projects and stages:
 
-### Time range presets
+{/* SCREENSHOT: Observability Metrics page showing the four KPI summary tiles (Requests, Errors, API latency, Database CPU) with trend sparklines, time range picker, and the resource metrics table below */}
 
-Use the toolbar presets to change the time window (default: **7d**). Switching presets recalculates each chart's start time, end time, and aggregation period.
-
-### Filtering by resource
-
-When you view metrics for a single resource, the Console filters the stage’s charts by resource name.
+- **Summary tiles:** Four clickable KPI tiles track **Requests**, **Errors**, **API latency**, and **Database CPU**. Clicking a tile narrows the table below to the resources contributing to it.
+- **Time range:** Defaults to **Last 24 hours**. Switch between 12 relative presets (`5m` to `30d`) or pick a custom **From** / **To** window; CloudWatch aggregation periods adjust automatically to stay within retention limits.
+- **Per-resource charts:** Click any resource row (or open a resource's **Metrics** tab) to see detailed CloudWatch charts. The Console renders charts for 15 AWS service categories: Lambda, ECS, RDS, API Gateway, ALB, DynamoDB, S3, Cognito, CloudFront, SQS, SNS, Step Functions, Redis, EventBridge, and SES (email sending is account-wide and visible to Owners and Admins).
 
 ## CLI: stacktape metrics
 
-[`stacktape metrics`](/cli/metrics) fetches one CloudWatch metric for a deployed resource and renders a sparkline chart in your terminal.
-
-### Basic usage
-
-Pass the resource name from your Stacktape config and the CloudWatch metric name (as positional arguments or via `--resource-name` and `--metric`), along with `--stage` and `--region`:
+Use [`stacktape metrics`](/cli/metrics) for terminal sparklines, scripts, or agent workflows. Pass the resource name and CloudWatch metric name (or `--resource-name` and `--metric`), along with `--stage` and `--region`:
 
 ```bash
 stacktape metrics api Invocations --stage prod --region eu-west-1
 ```
 
-If the metric name is invalid for that resource type, the error lists the supported metrics. For a composite web resource with a server function (such as `nextjs-web`), pass the parent name to chart that function or name a nested function directly (for example `web.serverFunction`).
+For composite web resources (such as `nextjs-web`), pass the parent name or the nested function name (for example `web.serverFunction`). Pass `--agent` to output JSON (`resource`, `metric`, `period`, `stat`, `unit`, and timestamped `datapoints`).
 
-### Supported resource types
+### Supported CLI resource types and metrics
 
-The CLI looks up the deployed resource type to choose the available metrics. It supports seven resource types across four AWS metric categories.
+The CLI queries seven deployed resource types across four AWS categories (use the Console for the other categories):
 
 | Resource type | Deployed `resourceType` | Available metrics |
 |---|---|---|
@@ -46,113 +40,67 @@ The CLI looks up the deployed resource type to choose the available metrics. It 
 | [Relational database](/resources/databases/relational-database) | `relational-database` | `CPUUtilization`, `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency`, `WriteLatency` |
 | [HTTP API Gateway](/resources/networking/http-api-gateway) | `http-api-gateway` | `Count`, `4xx`, `5xx`, `Latency`, `IntegrationLatency` |
 
-For DynamoDB, S3, CloudFront, Cognito, and Redis metrics, use the Console dashboard.
+### Time range, period, and statistic flags
 
-### Time range
-
-By default, the CLI fetches the last 1 hour of data. Use `--since` to set the start of the time window and `--until` to set the end.
-
-`--since` accepts either a relative duration or an absolute ISO 8601 timestamp. Relative durations use a number followed by a unit: `s` (seconds), `m` (minutes), `h` (hours), or `d` (days).
-
-Fetch the last 30 minutes of CPU data for an ECS workload:
+- `--since` / `--until`: Defaults to the last 1 hour until now. Accepts relative shorthand (`s`, `m`, `h`, `d`) or ISO 8601 timestamps.
+- `--period`: Aggregation window in seconds (default `300`).
+- `--stat`: CloudWatch statistic (default `Average`). Use `Sum` for counts (`Invocations`, `Errors`, `Throttles`), `Average` or `Maximum` for utilization/latency, `Minimum`, or `p99` where supported.
 
 ```bash
 stacktape metrics backend CPUUtilization --stage prod --region eu-west-1 --since 30m
 ```
 
-Fetch metrics from a specific absolute time window:
-
 ```bash
 stacktape metrics api Errors --stage prod --region eu-west-1 --since "2025-05-16T08:00:00Z" --until "2025-05-16T12:00:00Z"
 ```
-
-`--until` takes an absolute timestamp and defaults to now. A relative `--since` counts back from that time.
-
-### Aggregation and statistics
-
-The `--period` flag sets the aggregation window in seconds (default: `300`, or 5 minutes). Smaller periods return more datapoints only if CloudWatch retains them at that granularity.
-
-The `--stat` flag sets the CloudWatch statistic (default: `Average`). The CLI passes the statistic to CloudWatch. Use `Sum` for counts (`Invocations`, `Errors`, `Throttles`), `Average` or `Maximum` for utilization and latency, and `p99` for tail latency when the metric supports percentiles. `Minimum` is also available.
-
-Fetch maximum Lambda duration with 60-second granularity over the last hour:
 
 ```bash
 stacktape metrics api Duration --stage prod --region eu-west-1 --stat Maximum --period 60 --since 1h
 ```
 
-### Output formats
-
-Outside agent mode, the command renders a terminal chart. With `--agent`, it outputs JSON with `resource`, `metric`, `period`, `stat`, `unit` (from the CloudWatch result label), and timestamped `datapoints`.
-
-## Console vs CLI
-
-Use the Console for stage-wide monitoring across all nine service categories, and the CLI for targeted or scripted queries on one metric at a time:
-
-<FeatureComparisonTable
-  columns={["Console dashboard", "CLI metrics"]}
-  features={[
-    { name: "Interaction", values: { "Console dashboard": "Visual charts", "CLI metrics": "Terminal sparkline or JSON" } },
-    { name: "Scope", values: { "Console dashboard": "All supported metric categories at once", "CLI metrics": "One resource, one metric per invocation" } },
-    { name: "Metric categories", values: { "Console dashboard": "9 (Lambda, ECS, RDS, API Gateway, DynamoDB, S3, CloudFront, Cognito, Redis)", "CLI metrics": "4 (Lambda, ECS, RDS, HTTP API Gateway)" } },
-    { name: "Time range", values: { "Console dashboard": "Presets (default: 7d)", "CLI metrics": "Relative or absolute start, absolute end" } },
-    { name: "Custom statistic", values: { "Console dashboard": false, "CLI metrics": "CloudWatch statistic (default: Average)" } },
-    { name: "Scriptable output", values: { "Console dashboard": false, "CLI metrics": "JSON in agent mode" } },
-    { name: "Best for", values: { "Console dashboard": "Daily monitoring, team visibility", "CLI metrics": "Debugging, CI scripts, quick checks" } }
-  ]}
-/>
-
-## Understanding key metrics
-
-### Lambda function metrics
-
-[Lambda functions](/resources/compute/lambda-function) expose `Invocations`, `Errors`, `Duration` (in milliseconds), `Throttles` (invocations rejected by concurrency limits), and `ConcurrentExecutions` (instances running at the same time). If `Duration` rises, check for slower downstream calls or a recent code change. If throttles increase, check execution time and concurrency limits.
-
-Check for throttled invocations over the last 24 hours:
-
 ```bash
 stacktape metrics api Throttles --stage prod --region eu-west-1 --stat Sum --since 24h
 ```
 
-### Container workload metrics
+## Console vs CLI
 
-ECS container services (`web-service`, `private-service`, `worker-service`, and `multi-container-workload`) expose `CPUUtilization` and `MemoryUtilization` as percentages of allocated resources. Sustained CPU above 80% can indicate a need for more CPU or more tasks. If memory usage approaches the container limit, check [logs](/observability/logs) for out-of-memory errors and restarts.
+<FeatureComparisonTable
+  columns={["Console dashboard", "CLI metrics"]}
+  features={[
+    { name: "Interaction", values: { "Console dashboard": "KPI tiles and detailed charts", "CLI metrics": "Terminal sparkline or JSON" } },
+    { name: "Scope", values: { "Console dashboard": "All visible resources or one resource", "CLI metrics": "One resource, one metric per call" } },
+    { name: "AWS service categories", values: { "Console dashboard": "15 (Lambda, ECS, RDS, API GW, ALB, DynamoDB, S3, Cognito, CloudFront, SQS, SNS, Step Functions, Redis, EventBridge, SES)", "CLI metrics": "4 (Lambda, ECS, RDS, HTTP API Gateway)" } },
+    { name: "Time range", values: { "Console dashboard": "12 presets (default: Last 24 hours) + custom", "CLI metrics": "Relative or ISO timestamps (default: 1h)" } },
+    { name: "Custom statistic", values: { "Console dashboard": false, "CLI metrics": "Any CloudWatch stat (default: Average)" } },
+    { name: "Scriptable output", values: { "Console dashboard": false, "CLI metrics": "JSON with --agent" } }
+  ]}
+/>
 
-### Database metrics
+## What to watch on key resources
 
-[Relational databases](/resources/databases/relational-database) expose `CPUUtilization`, `DatabaseConnections` (spikes often point to a connection leak), `FreeStorageSpace` (in bytes; hitting zero halts writes), and `ReadLatency` / `WriteLatency` (in seconds). If read or write latency stays high, check query patterns and instance capacity.
+| Resource | Key signals | What a spike usually means |
+|---|---|---|
+| **Lambda** | `Duration`, `Throttles`, `Errors` | Slower downstream calls, concurrency limit reached, or a bad deploy |
+| **Containers (ECS)** | `CPUUtilization`, `MemoryUtilization` | Sustained CPU above 80% needs more CPU or tasks; high memory risks OOM restarts |
+| **Relational database** | `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency` / `WriteLatency` | Connection leaks, disk nearing full (0 bytes halts writes), or unindexed queries |
+| **HTTP API Gateway** | `4xx`, `5xx`, `Latency` vs `IntegrationLatency` | Gap between `Latency` and `IntegrationLatency` is gateway/authorizer overhead; both rising together points to the backend |
 
-### API Gateway metrics
-
-[HTTP API Gateway](/resources/networking/http-api-gateway) exposes `Count` (total requests), `4xx` (client errors), `5xx` (server errors), `Latency` (end-to-end time including gateway overhead), and `IntegrationLatency` (time spent calling the backend). If `Latency` is much higher than `IntegrationLatency`, check gateway settings and authorizers. If both rise together, investigate the backend.
-
-## Using metrics with alarms
-
-To alert automatically when a metric crosses a threshold (for example, Lambda error rate or database CPU), define [alarms](/observability/alarms) on the resource and connect [alert channels](/observability/alert-channels).
-
-For cost monitoring, see [Managing Costs](/managing-costs/overview).
+To alert automatically on any metric threshold, attach [alarms](/observability/alarms) to your resources and connect [alert channels](/observability/alert-channels). For cost tracking, see [Managing Costs](/managing-costs/overview).
 
 ## FAQ
 
 ### How much do CloudWatch metrics cost?
 
-AWS CloudWatch includes standard service metrics at no extra charge for most services. Detailed monitoring and custom metrics incur per-metric charges. See [Managing Costs](/managing-costs/overview).
-
-### Why does the Console support more resource types than the CLI?
-
-The Console renders charts for nine AWS service categories (Lambda, ECS, RDS, API Gateway, DynamoDB, S3, CloudFront, Cognito, and Redis). [`stacktape metrics`](/cli/metrics) queries Lambda, ECS, RDS, and HTTP API Gateway.
+Standard AWS service metrics are included at no extra charge for most services. Detailed monitoring and custom metrics incur per-metric charges; see [Managing Costs](/managing-costs/overview).
 
 ### What is the difference between Latency and IntegrationLatency for API Gateway?
 
-`Latency` is total time from when API Gateway receives a request until it returns the response. `IntegrationLatency` is only the time spent waiting on the backend (Lambda or container). The gap between them is gateway overhead (routing, authorization, mapping).
+`Latency` is the total time from receiving the request to returning the response. `IntegrationLatency` is only the time spent waiting on your backend (Lambda or container); the difference is gateway overhead such as routing and authorizers.
 
 ### How far back can I view metrics?
 
-AWS CloudWatch retains 1-minute datapoints for 15 days, 5-minute datapoints for 63 days, and 1-hour datapoints for 455 days (about 15 months). The Console uses presets (default `7d`). The CLI accepts a relative start (such as `--since 60d`) or ISO 8601 timestamps. For data older than 63 days, use `--period 3600` to match [CloudWatch retention](https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_GetMetricData.html).
+CloudWatch retains 1-minute datapoints for 15 days, 5-minute datapoints for 63 days, and 1-hour datapoints for 455 days (about 15 months). In the Console, aggregation periods widen automatically; in the CLI, pass `--period 3600` for data older than 63 days.
 
 ### Can I create custom application metrics?
 
-[`stacktape metrics`](/cli/metrics) queries only the built-in AWS service metrics listed above. To publish custom application metrics, call CloudWatch `PutMetricData` from the AWS SDK in your application code.
-
-### When should I use metrics vs logs for debugging?
-
-Metrics show *what* changed (error counts, latency, memory) and *when*. [Logs](/observability/logs) show *why* (stack traces, failing requests, slow queries). Use metrics to pinpoint the affected resource and time window, then run [`stacktape logs`](/cli/logs) for that window.
+[`stacktape metrics`](/cli/metrics) queries built-in AWS service metrics only. To publish custom application metrics, call CloudWatch `PutMetricData` from the AWS SDK in your application code.

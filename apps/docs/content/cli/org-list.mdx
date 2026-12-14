@@ -7,7 +7,9 @@ seoDescription: 'List all Stacktape organizations accessible with your API key. 
 
 # org list
 
-Lists every Stacktape Console organization accessible to your signed-in user, along with your role, connected AWS account count, and which organization is active for your current CLI session. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Lists every organization accessible to your user, along with your role, connected AWS account count, and which organization is active for your current CLI session.
+
+You can also view and switch organizations from the organization menu in the Console header.
 
 ## Usage
 
@@ -15,31 +17,22 @@ Lists every Stacktape Console organization accessible to your signed-in user, al
 stacktape org list
 ```
 
-When organizations are found, the command prints a table with the following columns. If you have no organizations, it prints "No organizations found for this user."
+No flags are required. In a terminal, prints a table (or `"No organizations found for this user."` if empty):
 
 | Column | Description |
 |--------|-------------|
-| Organization | The organization name |
-| Role | Your organization role, such as Owner, Admin, Developer, or Viewer. Unrecognized roles are displayed as returned by Stacktape |
+| Organization | Organization name |
+| Role | Your role (`Owner`, `Admin`, `Developer`, `Viewer`, or the raw role string if unrecognized) |
 | Connected AWS | Number of AWS accounts connected to the organization |
-| Current | Whether this organization is the active one for your API key |
-| ID | The organization's unique identifier |
-
-No flags are required.
+| Current | Whether this organization is active for your CLI session |
+| ID | Organization unique identifier |
 
 ## Output formats
 
-When Stacktape detects an interactive terminal (TTY), `org list` renders a table. In CI or other non-TTY contexts, the output format is auto-detected. Use `--json` or `--agent` for machine-readable output.
-
-Machine-readable JSONL output:
+In non-TTY contexts output format is auto-detected. Pass `--json` or `--agent` for NDJSON output:
 
 ```bash
 stacktape org list --json
-```
-
-Agent mode (JSONL output with no interactive UI):
-
-```bash
 stacktape org list --agent
 ```
 
@@ -49,16 +42,10 @@ stacktape org list --agent
 
 ## Examples
 
-List all organizations with debug-level logging:
+List organizations with debug logging:
 
 ```bash
 stacktape org list --debug
-```
-
-Pipe organization data into another tool:
-
-```bash
-stacktape org list --json
 ```
 
 ## Related commands

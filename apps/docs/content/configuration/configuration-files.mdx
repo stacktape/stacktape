@@ -11,7 +11,7 @@ A Stacktape configuration file declares the AWS resources your app needs (APIs, 
 
 ## Choosing a format
 
-Use TypeScript (`stacktape.ts`) for most projects: you get type checking, IDE autocompletion, per-stage branching with normal `if`/ternary expressions, loops, and multi-file imports. YAML works for small, static stacks with no branching.
+Use TypeScript (`stacktape.ts`) for most projects: you get type checking, IDE autocompletion, per-stage branching with standard `if`/ternary expressions, loops, and multi-file imports. YAML works for small, static stacks with no branching.
 
 <FeatureComparisonTable
   columns={["TypeScript", "YAML"]}
@@ -26,13 +26,7 @@ Use TypeScript (`stacktape.ts`) for most projects: you get type checking, IDE au
   ]}
 />
 
-## When to use TypeScript
-
-Default to TypeScript when you have more than a few resources, size stages differently (`dev` vs `production`), or want shared helper functions across projects. Typos in property names and invalid option values fail in your editor before you run a deploy.
-
-## When to use YAML
-
-YAML fits small, static setups such as a single Lambda function behind an API gateway or a static hosting bucket with a custom domain. If you switch to TypeScript, keep the same resource names and properties and check the proposed changes with [`stacktape diff`](/cli/diff).
+If you migrate a deployed YAML stack to TypeScript, keep the same resource names and properties and verify the result with [`stacktape diff`](/cli/diff).
 
 ## TypeScript configuration
 
@@ -89,17 +83,19 @@ export default defineConfig(({ stage }) => {
 
 ### The defineConfig callback
 
-The `defineConfig` function receives a callback whose argument provides deploy-time context. Use these values for per-stage branching without separate config files.
+`defineConfig` passes deploy-time context to your callback so you can branch by stage or region without separate config files.
+
+{/* INFOGRAPHIC: One stacktape.ts file calling defineConfig(({ stage, region }) => ...) branching into two AWS stacks: left branch labeled "stage: dev" (db.t4g.micro, shared non-production VPC) and right branch labeled "stage: production" (db.t4g.medium, dedicated VPC). Caption: One TypeScript config deploys differently sized stages without duplicating files. */}
 
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
 | `stage`       | `string`   | Current stage name (e.g. `dev`, `production`)                |
 | `region`      | `string`   | AWS region for this deployment (e.g. `eu-west-1`)            |
-| `projectName` | `string`   | Project name: `--project`, the settings object, or the machine-wide default |
-| `command`     | `string`   | The CLI command being run (`deploy`, `delete`, `dev`, etc.)  |
-| `cliArgs`     | `Readonly<Record<string, unknown>>` | The options of the current command, as typed on the command line. See [Command-line options in the config](#command-line-options-in-the-config) |
-| `awsProfile`  | `string`   | The local AWS profile the command uses                       |
-| `user`        | `{ id, name, email }` or `undefined` | The signed-in Stacktape user. Local commands such as `package`, `synth` and `validate` have none |
+| `projectName` | `string`   | Project name from `--project`, the settings object, or machine defaults |
+| `command`     | `string`   | CLI command being run (`deploy`, `delete`, `dev`, etc.)  |
+| `cliArgs`     | `Readonly<Record<string, unknown>>` | Options of the current command. See [Command-line options in the config](#command-line-options-in-the-config) |
+| `awsProfile`  | `string`   | Active local AWS profile name, if used                       |
+| `user`        | `{ id, name, email }` or `undefined` | Signed-in Stacktape user (undefined in local-only commands like `package`, `synth`, and `validate`) |
 
 ### Command-line options in the config
 
@@ -175,9 +171,9 @@ resources:
   ]}
 />
 
-Stacktape reads these two values before it runs the config, because choosing credentials and the AWS region comes first. Write them as plain strings: a variable, an environment variable or another computed value is rejected with the supported form. Return everything else from the callback; the callback always receives the effective `projectName` and `region`.
+Stacktape reads `projectName` and `region` before running your callback, so both must be plain strings (variables and computed expressions are rejected). The callback always receives the effective `projectName` and `region`.
 
-A `--project` or `--region` flag overrides the config for one command. Without a value in the config, the region comes from `AWS_DEFAULT_REGION`, the machine-wide default (`stacktape defaults set region`) and then the AWS profile, in that order. Commands that do not use the config, such as `stacktape secret get`, take only the region from it and never fail because of it.
+`--project` and `--region` override the config for a single command. Without a `region` in config, Stacktape falls back to `AWS_DEFAULT_REGION`, `stacktape defaults set region`, and then your AWS profile. Commands that do not require a config (such as `stacktape secret get`) still read `region` from it when present.
 
 ### Conditional logic and loops
 
@@ -412,30 +408,18 @@ Common mappings between TypeScript classes and YAML types (not exhaustive; see i
 
 ## FAQ
 
-### Should I use TypeScript or YAML for my Stacktape config?
-
-Use TypeScript for most projects: you get type checking, IDE autocompletion, conditionals, loops, and multi-file imports. YAML also works well for small, static stacks.
-
 ### Can I switch from YAML to TypeScript?
 
-Yes. Keep the resource names and properties the same when translating them to TypeScript. Remove or rename `stacktape.yml` before running [`stacktape validate`](/cli/validate), or pass `--config stacktape.ts` to avoid `CONFIG_FILE_AMBIGUOUS`. For a deployed stack, use [`stacktape diff`](/cli/diff) to check what would change.
-
-### Can I use JavaScript instead of TypeScript?
-
-Yes. Stacktape auto-detects `stacktape.js`. Its default export can be a plain config object or a function that returns one.
+Yes. Keep the same resource names and properties, remove or rename `stacktape.yml` (or pass `--config stacktape.ts`) to avoid `CONFIG_FILE_AMBIGUOUS`, and run [`stacktape diff`](/cli/diff) on deployed stacks to confirm nothing unexpected changes.
 
 ### How do I pass per-stage values without duplicating config?
 
-In TypeScript, branch on the `stage` argument in `defineConfig(({ stage }) => ...)` (for example, `stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, combine `variables` with `$Stage()` and `$Format()`.
+In TypeScript, branch on `stage` inside `defineConfig(({ stage }) => ...)` (for example, `stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, combine `variables` with `$Stage()` and `$Format()`.
 
 ### How do I keep secrets out of my config file?
 
-Store them in AWS Secrets Manager with [`stacktape secret set`](/cli/secret-set) and reference them with `$Secret('secret-name')` (or `$Secret('secret-name', 'key')` for JSON secrets). See [Secrets](/configuration/secrets).
-
-### How do I validate my configuration before deploying?
-
-Run [`stacktape validate`](/cli/validate) to check config, resources, security findings, and template synthesis without updating the stack. Add `--thorough` to package workloads and request CloudFormation validation. Before the first deploy, templates larger than 51,200 bytes skip that check with a warning. Use [`stacktape synth`](/cli/synth) to inspect the compiled template on disk.
+Create them in the Console under **Configuration** → **Secrets** (**New secret**), or with [`stacktape secret set`](/cli/secret-set), and reference them with `$Secret('secret-name')` (or `$Secret('secret-name', 'key')` for JSON secrets). See [Secrets](/configuration/secrets).
 
 ### Can I use raw CloudFormation alongside Stacktape resources?
 
-Yes. Add raw CloudFormation definitions under `cloudformationResources`; Stacktape merges them into the synthesized template alongside Stacktape-managed resources. See [Raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources).
+Yes. Add raw CloudFormation definitions under `cloudformationResources`; Stacktape merges them into the synthesized template alongside managed resources. See [Raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources).

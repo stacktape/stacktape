@@ -9,7 +9,7 @@ seoDescription: 'Remove stored Stacktape CLI credentials with stacktape logout. 
 
 Removes the credentials stored by [`stacktape login`](/cli/login) on this machine. For a browser sign-in, `logout` also tries to revoke the CLI session on the server. It takes no required flags.
 
-Logging out leaves deployed stacks unchanged. Unless you supply another key (for example, through `STACKTAPE_API_KEY`), stack commands such as `deploy`, `delete`, and `logs` use local AWS credentials and Console commands require a new sign-in. See [Use the CLI without an account](/cli/open-source-cli).
+Logging out leaves deployed stacks unchanged. Unless `STACKTAPE_API_KEY` is set, Console commands require signing in again (and stack commands fall back to local AWS credentials; see [Using Stacktape without an account](/without-an-account/overview)).
 
 ## Usage
 
@@ -17,10 +17,10 @@ Logging out leaves deployed stacks unchanged. Unless you supply another key (for
 stacktape logout
 ```
 
-Once Stacktape revokes a CLI session, it stops working everywhere.
+Once revoked, a browser CLI session stops working everywhere.
 
-- If Stacktape cannot be reached (10-second timeout), the CLI still removes the local session and warns you; the session stays valid until it expires or you revoke it on the Console's [API keys page](/stacktape-console/api-keys).
-- If the stored key is a Console-made API key passed via `login --api-key`, the CLI only removes it locally. The key stays valid for any pipeline using it until it expires or you revoke it in the Console.
+- If Stacktape cannot be reached (10-second timeout), the CLI removes the local session and warns you; revoke it under **Organization → API keys** ([API keys](/stacktape-console/api-keys)).
+- If the stored credential is a Console-made API key passed via `login --api-key`, `logout` removes it locally only; the key remains active until it expires or you revoke it in the Console.
 
 ## When to use
 

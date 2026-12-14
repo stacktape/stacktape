@@ -7,29 +7,28 @@ seoDescription: 'Add managed user auth with Amazon Cognito in Stacktape: sign-up
 
 # User Authentication Pool
 
-A Stacktape user authentication pool wraps Amazon Cognito to handle user sign-up, sign-in, token issuance, and access control. It supports email and phone verification, MFA, social login, OIDC enterprise SSO, and OAuth 2.0 flows.
+A Stacktape `UserAuthPool` creates an Amazon Cognito user pool, app client, Hosted UI domain, and SMS IAM role for sign-up, sign-in, MFA, social login, OIDC SSO, and JWT API protection.
 
-[Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together. SAML and OIDC federation have separate monthly active user rates.
+[Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together; SAML and OIDC federation have separate monthly active user rates.
+
+{/* INFOGRAPHIC: Authentication and API protection flow: User -> Cognito Hosted UI / Social Provider (Google, Facebook, Amazon, OIDC) -> issues JWT -> HTTP API Gateway (cognito authorizer validates token; rejects invalid requests with 401) -> Lambda handler. Caption: Cognito issues JWTs and HTTP API Gateway validates them before invoking your code. */}
 
 ## When to use
 
-Use a user authentication pool when your app needs managed user accounts, password resets, verification, or MFA:
-
-- **Web or mobile apps with user accounts:** Cognito handles sign-up, sign-in, token issuance, and refresh tokens.
-- **Social login and SSO:** sign users in with Google, Facebook, Amazon, or an OIDC provider.
-- **Protecting API routes:** pair the pool with an [HTTP API Gateway](/resources/networking/http-api-gateway) to validate JWTs before your handler runs.
-- **Admin-only account creation:** set `allowOnlyAdminsToCreateAccount: true` to disable public sign-ups for internal tools or invite-only B2B apps.
+- **Web or mobile user accounts:** sign-up, sign-in, password resets, verification, and refresh tokens.
+- **Social login and SSO:** Google, Facebook, Amazon, or any OIDC provider.
+- **JWT-protected API routes:** pair with an [HTTP API Gateway](/resources/networking/http-api-gateway) `cognito` authorizer to reject unauthenticated requests before your handler runs.
+- **Invite-only or internal apps:** set `allowOnlyAdminsToCreateAccount: true` to block public sign-ups.
 
 ## When NOT to use
 
-- **Machine-to-machine auth only:** API keys or IAM credentials are simpler; Cognito is built for human sign-in flows.
-- **Existing third-party identity provider:** if you already use Auth0, Clerk, Supabase Auth, or Firebase Auth and are happy with it, migrating only helps if you want to consolidate on AWS.
-- **Fine-grained authorization:** Cognito proves who a user is, but complex permission checks belong in your application code or a policy engine.
-- **No user-facing sign-in:** if only backend services or scheduled jobs call your app, skip the user pool.
+- **Machine-to-machine auth only:** API keys or IAM credentials are simpler.
+- **Existing third-party provider:** if Auth0, Clerk, Supabase Auth, or Firebase Auth already works for you, migrate only if you want to consolidate on AWS.
+- **Fine-grained permissions:** Cognito handles identity; enforce complex role or resource rules in application code.
 
 ## Basic example
 
-All `UserAuthPool` properties are optional. Stacktape creates the Cognito user pool, an app client, a Hosted UI domain, and an SNS IAM role for SMS delivery. Most apps set `userVerificationType` explicitly to control how new users verify their email or phone.
+All `UserAuthPool` properties are optional. Set `userVerificationType` explicitly to control how new users verify their email or phone.
 
 <CodeBlock
   intellisense
@@ -54,11 +53,11 @@ export default defineConfig(() => {
   ]}
 />
 
-This creates a pool where new users verify their email address with a one-time code. If you omit `userVerificationType`, Stacktape still asks Cognito to verify email addresses. By default, users can sign in with either email or phone number (`allowEmailAsUserName` and `allowPhoneNumberAsUserName` default to `true`), and `unusedAccountValidityDays` defaults to `31`.
+Even if you omit `userVerificationType`, Stacktape asks Cognito to verify email addresses. By default, users can sign in with email or phone (`allowEmailAsUserName` and `allowPhoneNumberAsUserName` default to `true`), and `unusedAccountValidityDays` defaults to `31`.
 
 ### Admin-only accounts
 
-Set `allowOnlyAdminsToCreateAccount: true` to block public sign-ups. Your backend can create accounts through Cognito's `AdminCreateUser` API.
+Set `allowOnlyAdminsToCreateAccount: true` to disable public sign-ups. Create accounts from the Console's **Users** tab (**Invite user**) or via Cognito's `AdminCreateUser` API.
 
 <CodeBlock
   intellisense
@@ -85,11 +84,21 @@ export default defineConfig(() => {
   ]}
 />
 
-`unusedAccountValidityDays` is Cognito's legacy setting for temporary password validity. Stacktape defaults it to 31 days. For new pools, use `passwordPolicy.temporaryPasswordValidityDays`, which [takes precedence](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_AdminCreateUserConfigType.html).
+For new pools, prefer `passwordPolicy.temporaryPasswordValidityDays` over the legacy `unusedAccountValidityDays`, since it [takes precedence](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_AdminCreateUserConfigType.html).
+
+## Managing users in the Console
+
+Open the user pool in your stage and switch to the **Users** tab (available to Developers, Admins, and Owners) to manage accounts directly against Cognito:
+
+- Filter by status (`All users`, `Unverified`, `Invited`, `Disabled`) or search by email prefix.
+- Click **Invite user** to create an account.
+- Open row actions on any user to **Disable** (which also signs them out globally), **Enable**, **Reset password**, edit **Groups**, or **Delete** them.
+
+{/* SCREENSHOT: User Auth Pool resource page in the Stacktape Console on the Users tab showing status filter, email prefix search, user list, and Invite user button */}
 
 ## Connecting to resources
 
-Add the user pool to a compute resource's [`connectTo`](/configuration/connecting-resources) list to grant `cognito-idp:*` permissions on the pool ARN and inject its connection parameters as environment variables.
+Add the pool to a compute resource's [`connectTo`](/configuration/connecting-resources) list to grant `cognito-idp:*` permissions on the pool ARN and inject its parameters as environment variables.
 
 <CodeBlock
   intellisense
@@ -137,7 +146,7 @@ export default defineConfig(() => {
   ]}
 />
 
-For a resource named `auth`, `connectTo` injects its referenceable parameters as environment variables:
+For a pool named `auth`, `connectTo` injects:
 
 | Variable | Description |
 |---|---|
@@ -146,13 +155,11 @@ For a resource named `auth`, `connectTo` injects its referenceable parameters as
 | `STP_AUTH_ARN` | User Pool ARN |
 | `STP_AUTH_PROVIDER_URL` | Cognito OIDC provider URL |
 | `STP_AUTH_DOMAIN` | Hosted UI or custom domain |
-| `STP_AUTH_CLIENT_SECRET` | Client secret (injected only when `generateClientSecret: true`) |
-
-For example, use the pool ID for admin operations in `@aws-sdk/client-cognito-identity-provider`. To read the Hosted UI domain in your config, use `$ResourceParam('auth', 'domain')`. Keep client secrets on the server.
+| `STP_AUTH_CLIENT_SECRET` | Client secret (only when `generateClientSecret: true`; keep server-side) |
 
 ## Protecting API routes
 
-Pair a user pool with an [HTTP API Gateway](/resources/networking/http-api-gateway) `cognito` authorizer to validate JWTs before your handler runs. Unauthorized requests receive a `401` automatically.
+Attach a `cognito` authorizer to an [HTTP API Gateway](/resources/networking/http-api-gateway) integration to validate JWTs before your handler runs. Unauthorized requests receive `401` automatically.
 
 <CodeBlock
   intellisense
@@ -206,43 +213,35 @@ export default defineConfig(() => {
   ]}
 />
 
-Stacktape uses `userPoolName` to set the JWT audience to the pool's app client ID and the issuer URL from the pool and AWS region. By default, API Gateway reads the token from the `Authorization` header. To use a different header, set `identitySources` on the authorizer, for example `['$request.header.X-Token']`.
-
-For authorization logic beyond JWT checks (such as API keys, database permission lookups, or another identity provider), use a `lambda` authorizer. See [HTTP triggers](/resources/triggers/http-triggers) for all authorizer types.
+API Gateway reads the token from the `Authorization` header by default; override it with `identitySources` (for example, `['$request.header.X-Token']`). For custom checks like API keys or database lookups, use a `lambda` authorizer (see [HTTP triggers](/resources/triggers/http-triggers)).
 
 ## Verification
 
-Set `userVerificationType` to choose how new users confirm their email address or phone number:
-
-| Strategy | Behavior |
+| `userVerificationType` | Behavior |
 |---|---|
-| `email-code` | Cognito emails a short numeric code the user enters during sign-up |
-| `email-link` | Cognito emails a clickable verification link |
-| `sms` | Cognito sends a verification code via SMS to the user's phone number |
-| `none` | No email or phone verification is required during sign-up |
+| `email-code` | Emails a one-time numeric code during sign-up (no extra setup) |
+| `email-link` | Emails a clickable verification link |
+| `sms` | Sends a verification code via SMS |
+| `none` | Skips verification (use only for trusted internal tools) |
 
-`email-code` works without extra setup. `email-link` lets users click instead of copying a code. Use `sms` when phone numbers are the primary identifier, and `none` only for trusted internal tools.
-
-Set `emailConfiguration.sesAddressArn` to a verified SES identity before customizing verification messages. The CLI currently requires it for any `userVerificationMessageConfig` override, including `smsMessage`. Without SES, Cognito's built-in email sender has lower daily sending limits.
+Set `emailConfiguration.sesAddressArn` to a verified SES identity before customizing `userVerificationMessageConfig` (the CLI requires it for any message override, including `smsMessage`).
 
 <Warning>
-`requireEmailVerification` and `requirePhoneNumberVerification` are reserved for forward compatibility and do not change verification behavior. Set `userVerificationType` instead.
+`requireEmailVerification` and `requirePhoneNumberVerification` are reserved and have no effect. Always set `userVerificationType`.
 </Warning>
 
 ## Identity providers
 
-External identity providers let users sign in with existing accounts instead of creating new credentials:
-
-| Provider type | Use case |
+| Provider type | Status / use case |
 |---|---|
 | `Google` | Consumer and business apps |
 | `Facebook` | Consumer apps |
-| `SignInWithApple` | The config type accepts this value, but the CLI cannot generate the provider yet. |
 | `LoginWithAmazon` | E-commerce or Alexa-integrated apps |
 | `OIDC` | Any OpenID Connect provider (Okta, Azure AD, etc.) |
-| `SAML` | The config type accepts this value, but the CLI cannot generate the provider yet. |
+| `SignInWithApple` | Accepted by config types, not yet generated by the CLI |
+| `SAML` | Accepted by config types, not yet generated by the CLI |
 
-Get `clientId` and `clientSecret` from your provider's developer console. Both are required for each `identityProviders` entry. Pass additional provider-specific Cognito settings through `providerDetails`. Store secrets with [`$Secret`](/configuration/directives) rather than committing them (see [secrets](/configuration/secrets) or [`stacktape secret set`](/cli/secret-set)).
+Every `identityProviders` entry requires `clientId` and `clientSecret`. Store credentials in **Configuration** → **Secrets** (**New secret**) in the Stacktape Console (or with [`stacktape secret set`](/cli/secret-set)) and reference them with [`$Secret`](/configuration/directives).
 
 <CodeBlock
   intellisense
@@ -278,30 +277,26 @@ export default defineConfig(() => {
   ]}
 />
 
-For each supported provider, Stacktape creates an `AWS::Cognito::UserPoolIdentityProvider` resource and registers it in the client's `SupportedIdentityProviders`. Unless you set `attributeMapping`, Stacktape maps `email` to Cognito's `email` attribute.
-
-For `Google`, `Facebook`, `LoginWithAmazon`, and `OIDC`, Stacktape sets default scopes when `authorizeScopes` is omitted. Set `authorizeScopes` explicitly when you need extra scopes (for example, Google Calendar access).
-
-After adding an external provider, set `allowOnlyExternalIdentityProviders: true` to hide native Cognito sign-in on the Hosted UI. This removes `COGNITO` from `SupportedIdentityProviders`. [Local users can still authenticate through the Cognito API](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateUserPoolClient.html#CognitoUserPools-CreateUserPoolClient-request-SupportedIdentityProviders).
+- Stacktape maps `email` to Cognito's `email` attribute unless you set `attributeMapping`, and applies default scopes unless you set `authorizeScopes`.
+- Pass provider-specific Cognito settings through `providerDetails`.
+- Set `allowOnlyExternalIdentityProviders: true` to hide native Cognito sign-in on the Hosted UI ([local users can still authenticate via the Cognito API](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateUserPoolClient.html#CognitoUserPools-CreateUserPoolClient-request-SupportedIdentityProviders)).
 
 ## Lambda hooks
 
-`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers (mapped to `LambdaConfig` on the user pool, with invoke permissions added automatically). Use [`$ResourceParam`](/configuration/referenceable-parameters) to reference a function in the same stack:
+`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers and adds invoke permissions automatically. Use [`$ResourceParam`](/configuration/referenceable-parameters) for functions in the same stack:
 
 | Hook | When it runs | Common use case |
 |---|---|---|
-| `preSignUp` | Before a new user is created | Validate input, auto-confirm trusted domains, block sign-ups |
-| `postConfirmation` | After account confirmation | Create records in your database, provision resources |
-| `preAuthentication` | Before credential validation | Block sign-in by IP, device, or user state |
-| `postAuthentication` | After successful sign-in | Update last-login timestamps, record analytics |
-| `preTokenGeneration` | Before tokens are issued | Add custom claims (roles, permissions) to JWTs |
-| `customMessage` | Before sending email/SMS | Customize message content, localize text |
-| `userMigration` | When an unknown user signs in | Import users on-the-fly from a legacy system |
-| `createAuthChallenge` | During custom auth flow | Generate a custom challenge (e.g., OTP) |
-| `defineAuthChallenge` | During custom auth flow | Decide whether a challenge is needed |
-| `verifyAuthChallengeResponse` | During custom auth flow | Validate the user's challenge response |
-
-Each hook value must be a Lambda function ARN. Stacktape maps the configured hooks to the Cognito user pool `LambdaConfig`.
+| `preSignUp` | Before user creation | Validate input, auto-confirm trusted domains, block sign-ups |
+| `postConfirmation` | After account confirmation | Create database profile records |
+| `preAuthentication` | Before credential check | Block sign-in by IP, device, or user state |
+| `postAuthentication` | After successful sign-in | Record last-login timestamps or analytics |
+| `preTokenGeneration` | Before issuing tokens | Add custom claims (roles, tenant IDs) to JWTs |
+| `customMessage` | Before sending email/SMS | Customize or localize verification messages |
+| `userMigration` | When an unknown user signs in | Migrate users on the fly from a legacy system |
+| `createAuthChallenge` | During custom auth | Generate a custom challenge (e.g., OTP) |
+| `defineAuthChallenge` | During custom auth | Decide whether a challenge is needed |
+| `verifyAuthChallengeResponse` | During custom auth | Validate the challenge response |
 
 <CodeBlock
   intellisense
@@ -340,19 +335,15 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `createProfile` runs after each user confirms their account (for example, to write a row to your database), with `$ResourceParam('createProfile', 'arn')` resolved at deploy time.
-
 ## Multi-factor authentication
 
-MFA adds a second verification step during sign-in. Stacktape supports three factor types:
+Set `mfaConfiguration.status` to `ON` (required for all users), `OPTIONAL` (users opt in; good for rolling MFA out to existing users), or `OFF`.
 
-| Factor | How it works | Requirements |
+| Factor (`enabledTypes`) | How it works | Requirements / cost |
 |---|---|---|
-| `SOFTWARE_TOKEN` | Time-based one-time codes from an authenticator app (Google Authenticator, Authy) | None |
-| `SMS` | One-time codes sent via text message | Stacktape creates the SNS IAM role automatically; AWS SNS SMS limits and per-message charges apply |
-| `EMAIL_OTP` | One-time codes sent via email | Requires `emailConfiguration.sesAddressArn` with a verified SES identity |
-
-`mfaConfiguration.status` controls enforcement: `ON` requires MFA for all users, `OPTIONAL` lets users opt in, and `OFF` disables it. Starting with `OPTIONAL` lets existing users enroll before you switch to `ON`.
+| `SOFTWARE_TOKEN` | TOTP codes from an authenticator app | None; no per-message cost |
+| `SMS` | Codes sent via text message | Stacktape creates the SNS role; AWS SMS limits and per-message fees apply |
+| `EMAIL_OTP` | Codes sent via email | Requires `emailConfiguration.sesAddressArn` with a verified SES identity |
 
 <CodeBlock
   intellisense
@@ -381,11 +372,9 @@ export default defineConfig(() => {
   ]}
 />
 
-`SOFTWARE_TOKEN` has no per-message cost, works globally, and needs no SES setup. Use `SMS` when users may not have an authenticator app (keeping per-message SNS SMS charges in mind). Use `EMAIL_OTP` if you already have SES configured and want a second factor without a separate app.
-
 ## Hosted UI
 
-Stacktape creates a Hosted UI domain for every pool. You can use Cognito's login and registration pages without setting `enableHostedUi`. Set `callbackURLs` and `logoutURLs` explicitly for OAuth redirects.
+Stacktape creates a Hosted UI domain for every pool, so you can use Cognito's login and registration pages without setting `enableHostedUi`. Set `callbackURLs` and `logoutURLs` explicitly for OAuth redirects.
 
 <CodeBlock
   intellisense
@@ -416,13 +405,13 @@ export default defineConfig(() => {
   ]}
 />
 
-The `hostedUiDomainPrefix` sets the first part of the Hosted UI URL: `https://<prefix>.auth.<region>.amazoncognito.com`. Choose a prefix that matches your project name. Cognito accepts 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit, and rejects a prefix that contains `aws`, `amazon` or `cognito`; Stacktape checks this before deploying. Without `hostedUiDomainPrefix`, the prefix is `<stack name>-<pool name>`. When Cognito would reject that, for example for a pool named `cognitoPool`, a new pool gets the same name without the rejected parts and with a short hash. A deployed pool keeps the prefix it has. Use `hostedUiCSS` to provide custom CSS for the Hosted UI, applied via Cognito's `AWS::Cognito::UserPoolUICustomizationAttachment` resource.
-
-**When to enable the Hosted UI:** ship auth quickly without building custom forms, especially with social login providers where the Hosted UI handles OAuth redirects. **When to skip it:** if you want full control over login UI and form validation, build your own screens and call Cognito through the AWS SDK directly.
+- **Domain prefix:** `hostedUiDomainPrefix` sets `https://<prefix>.auth.<region>.amazoncognito.com` (1–63 lowercase letters, digits, or hyphens; cannot contain `aws`, `amazon`, or `cognito`). When omitted, Stacktape uses `<stack name>-<pool name>` and sanitizes rejected words with a short hash for new pools.
+- **Custom CSS:** pass `hostedUiCSS` to style the Hosted UI.
+- Skip the Hosted UI and call Cognito through the AWS SDK directly if you want full control over login forms.
 
 ### Custom domain
 
-By default, the Hosted UI uses a Cognito subdomain. Set `customDomain` to serve it on your own domain (for example, `auth.example.com`):
+Serve the Hosted UI on your own domain (such as `auth.example.com`) by adding the domain under **Configuration** → **Domains** (**Add domain**) in the Stacktape Console, then setting `customDomain`:
 
 <CodeBlock
   intellisense
@@ -453,25 +442,19 @@ export default defineConfig(() => {
   ]}
 />
 
-**When to use a custom domain:** when users see the auth URL during login redirects and you want your own brand (`auth.yourcompany.com`) instead of an `amazoncognito.com` subdomain. **When the default is fine:** for prototypes, internal tools, or apps using custom UI where users never see the Cognito domain, the default subdomain avoids DNS setup and propagation delays.
-
-Cognito requires an ACM certificate in **us-east-1** for the custom domain. By default, Stacktape looks up the certificate and creates the Route 53 record for a verified domain. To manage both outside Stacktape, set `customDomain.disableDnsRecordCreation: true` and supply `customDomain.customCertificateArn`.
+Cognito requires an ACM certificate in **us-east-1**. Stacktape looks up the certificate and creates the Route 53 record for verified domains automatically. To manage DNS and certificates yourself, set `customDomain.disableDnsRecordCreation: true` and `customDomain.customCertificateArn`.
 
 ## OAuth
 
-Configure the app client's OAuth flows, scopes, and redirect URLs when using the Hosted UI or external identity providers:
-
-- **`allowedOAuthFlows`:** `code` (Authorization Code), `implicit`, or `client_credentials` (server-to-server). Defaults to `['code', 'implicit']`; for most web apps, restrict this to `['code']`.
-- **`allowedOAuthScopes`:** scopes the client can request (defaults to `['email', 'openid', 'profile']`). For external provider scopes such as Google Calendar, set `authorizeScopes` on the provider entry in `identityProviders` instead.
-- **`callbackURLs`:** allowed redirect URLs after sign-in (must match your app exactly). Defaults to `['http://localhost:3000/api/auth/callback/cognito']`, so set your production URL explicitly before deploying.
-- **`logoutURLs`:** allowed redirect URLs after sign-out (defaults to `[]`).
-- **`generateClientSecret`:** set to `true` for server-side apps that can keep a secret safe (defaults to `false`).
-
-For server-rendered apps or backend-mediated OAuth flows, use `code` with `generateClientSecret: true`. For single-page apps calling Cognito directly from the browser, use `code` with PKCE and no client secret.
+- **`allowedOAuthFlows`:** `code`, `implicit`, or `client_credentials` (defaults to `['code', 'implicit']`; restrict web apps to `['code']`).
+- **`allowedOAuthScopes`:** defaults to `['email', 'openid', 'profile']`.
+- **`callbackURLs`:** defaults to `['http://localhost:3000/api/auth/callback/cognito']`. Set your production URL before deploying.
+- **`logoutURLs`:** defaults to `[]`.
+- **`generateClientSecret`:** defaults to `false`. Use `true` for server-side OAuth flows; keep `false` with PKCE for SPAs.
 
 ## Password policy
 
-Use `passwordPolicy` to set `minimumLength`, character requirements (`requireLowercase`, `requireUppercase`, `requireNumbers`, `requireSymbols`), and `temporaryPasswordValidityDays`.
+Stacktape applies no custom defaults for `passwordPolicy` (AWS Cognito defaults apply), so configure requirements explicitly in production.
 
 <CodeBlock
   intellisense
@@ -503,19 +486,15 @@ export default defineConfig(() => {
   ]}
 />
 
-`temporaryPasswordValidityDays` sets how long an admin-created user's temporary password stays valid. It supersedes `unusedAccountValidityDays`.
-
-Stacktape sets no custom defaults for `passwordPolicy` (AWS Cognito's own defaults apply if you omit it), so set these fields explicitly in production.
-
 ## Client restrictions
 
-By default, Stacktape enables admin password, custom, user password, SRP, and refresh token flows. Use these settings to restrict sign-in and attribute access for the app client.
+By default, Stacktape enables admin password, custom, user password, SRP, and refresh token flows. Restrict the app client with:
 
-| Property | Limits |
+| Property | Controls |
 |---|---|
-| `allowedAuthFlows` | Which sign-in flows the client accepts, for example `ALLOW_USER_SRP_AUTH` and `ALLOW_REFRESH_TOKEN_AUTH` only |
-| `readAttributes` | Which user attributes tokens and `GetUser` return through the client |
-| `writeAttributes` | Which attributes users can set through the client, for example to keep `custom:role` admin-only |
+| `allowedAuthFlows` | Allowed sign-in flows (for example `['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']`) |
+| `readAttributes` | Attributes returned in tokens and `GetUser` |
+| `writeAttributes` | Attributes users can modify themselves (keep `custom:role` admin-only) |
 
 ```typescript
 new UserAuthPool({
@@ -527,13 +506,11 @@ new UserAuthPool({
 
 ## Token lifetimes
 
-Stacktape lets you control how long tokens issued by the user pool remain valid:
-
-| Property | Controls | Allowed values | Default |
+| Property | Controls | Allowed range | Default |
 |---|---|---|---|
-| `accessTokenValiditySeconds` | How long access tokens (used for API authorization) are valid | 300 to 86400 seconds | 3600 (1 hour) |
-| `idTokenValiditySeconds` | How long ID tokens (containing user profile claims) are valid | 300 to 86400 seconds | 3600 (1 hour) |
-| `refreshTokenValidityDays` | How long refresh tokens can obtain new access/ID tokens | 1 to 3650 days | 30 |
+| `accessTokenValiditySeconds` | Access token lifetime (API auth) | 300–86400 s | 3600 (1 hour) |
+| `idTokenValiditySeconds` | ID token lifetime (profile claims) | 300–86400 s | 3600 (1 hour) |
+| `refreshTokenValidityDays` | Refresh token lifetime | 1–3650 days | 30 |
 
 <CodeBlock
   intellisense
@@ -561,11 +538,7 @@ export default defineConfig(() => {
   ]}
 />
 
-Shorter access token lifetimes reduce the window for token theft at the cost of more frequent refresh calls. Longer refresh token lifetimes keep users signed in longer but extend the window for session hijacking. The defaults, 1 hour for access and ID tokens and 30 days for refresh tokens, are a common starting point.
-
-Before Stacktape v4, Cognito read `accessTokenValiditySeconds` and `idTokenValiditySeconds` in hours, so only values from 1 to 24 deployed. Such a value still means that many hours, and the CLI warns you to write it in seconds instead: `accessTokenValiditySeconds: 1` becomes `accessTokenValiditySeconds: 3600`.
-
-The client's `TokenValidityUnits` are seconds for access and ID tokens and days for refresh tokens. An `overrides` entry that sets `AccessTokenValidity` or `IdTokenValidity` on the client is read in seconds too, so a value written in hours before v4 fails to deploy. Set the unit you mean in the same override; the other units stay as they are:
+Before v4, Cognito read `accessTokenValiditySeconds` and `idTokenValiditySeconds` in hours (1–24). Values from 1 to 24 still deploy as hours with a CLI warning; switch them to seconds (`1` becomes `3600`). Because v4 sets `TokenValidityUnits` to seconds for access/ID tokens and days for refresh tokens, any `overrides` entry that sets `AccessTokenValidity` or `IdTokenValidity` in hours must also specify its unit:
 
 ```yaml
 resources:
@@ -582,7 +555,7 @@ resources:
 
 ## Custom attributes
 
-The `schema` property lets you define custom attributes stored on each user record. These are useful for data like `role`, `plan`, `tenantId`, or `companyName` that you want attached to the user profile and optionally included in JWT claims (via the `preTokenGeneration` hook).
+Define custom user fields (`role`, `tenantId`, `plan`) in `schema`. Set `developerOnlyAttribute: true` for backend-only fields.
 
 <CodeBlock
   intellisense
@@ -629,17 +602,13 @@ export default defineConfig(() => {
   ]}
 />
 
-Each attribute specifies a `name`, `attributeDataType` (such as `String` or `Number`), and optional constraints (`required`, `mutable`, `stringMinLength`, `stringMaxLength`). Attributes marked `developerOnlyAttribute: true` are only accessible from backend code, not end users.
-
 <Warning>
-Cognito user pool custom attribute schemas are difficult to change after creation. Plan the schema before deploying to production.
+Cognito custom attribute schemas cannot easily be changed after creation. Finalize attribute names and types before deploying to production.
 </Warning>
 
 ## Firewall
 
-Attach a regional [web application firewall](/resources/security/web-application-firewall) to inspect requests to the Hosted UI and Cognito token endpoints by setting `useFirewall` to the name of a `WebAppFirewall` resource in your stack.
-
-Use `scope: 'regional'` for Cognito. The current CLI puts the pool ID in the generated association's `ResourceArn` field. The [override](/configuration/overrides-and-escape-hatches) below supplies the ARN that AWS WAF requires. If you rename `auth`, check the association's logical ID with [`stacktape synth`](/cli/synth).
+Attach a regional [web application firewall](/resources/security/web-application-firewall) (`scope: 'regional'`) via `useFirewall` to rate-limit or filter Hosted UI and token requests. The current CLI writes the pool ID into `ResourceArn`, so include the `AuthWebAclAssociation` override below (verify the logical ID with [`stacktape synth`](/cli/synth) if you rename `auth`):
 
 <CodeBlock
   intellisense
@@ -672,17 +641,15 @@ export default defineConfig(() => {
   ]}
 />
 
-For public sign-in pages, consider rate limits or IP filtering to reduce credential stuffing. See [AWS WAF pricing](https://aws.amazon.com/waf/pricing/) for costs.
-
 ## Email configuration
 
-By default, Cognito sends verification codes, password resets, and invites through its built-in sender, which has low daily limits. For production, or whenever you customize email text in `userVerificationMessageConfig` or `inviteMessageConfig`, set `emailConfiguration.sesAddressArn` to a verified SES identity:
+Cognito's built-in email sender has low daily limits. For production, or whenever you customize `userVerificationMessageConfig` or `inviteMessageConfig`, configure `emailConfiguration`:
 
-- **`sesAddressArn`:** ARN of a verified SES email or domain. Switches Cognito into `DEVELOPER` email sending mode; required for `EMAIL_OTP` MFA and for custom email templates.
-- **`from`:** the "From" address shown to recipients (must be verified in SES).
-- **`replyToEmailAddress`:** where replies go (defaults to `from` or the Cognito sender).
+- **`sesAddressArn`:** ARN of a verified SES identity. Switches Cognito to `DEVELOPER` mode; required for `EMAIL_OTP` MFA and custom templates.
+- **`from`:** verified SES sender address shown to recipients.
+- **`replyToEmailAddress`:** reply-to address.
 
-Use `inviteMessageConfig` to customize the email and SMS sent when an administrator creates an account, with `{username}` and `{####}` placeholders for the username and temporary password.
+`inviteMessageConfig` supports `{username}` and `{####}` placeholders for admin-created accounts.
 
 ## API Reference
 
@@ -692,34 +659,20 @@ Use `inviteMessageConfig` to customize the email and SMS sent when an administra
 
 <ReferenceableParams resource="user-auth-pool" />
 
-`connectTo` injects all referenceable parameters (`STP_<RESOURCE_NAME>_ID`, `_CLIENT_ID`, `_ARN`, `_PROVIDER_URL`, `_DOMAIN`, plus `_CLIENT_SECRET` when `generateClientSecret: true`) as environment variables. You can also reference any of them in config with [`$ResourceParam`](/configuration/referenceable-parameters).
-
 ## FAQ
 
-### When should I use a user auth pool vs a third-party auth service like Auth0?
+### When should I use a user auth pool vs Auth0 or Clerk?
 
-Use a user auth pool when you need IAM permissions, API Gateway JWT validation, or Lambda hooks for sign-in. Consider Auth0 or Clerk if you want a provider independent of AWS or prebuilt components for several web frameworks.
+Use a user auth pool when you want native AWS IAM integration, API Gateway JWT validation, and Lambda lifecycle hooks in your own AWS account. Use Auth0 or Clerk if you want drop-in UI components across multiple frameworks or a provider outside AWS.
 
 ### How much does Amazon Cognito cost?
 
-[Amazon Cognito](https://aws.amazon.com/cognito/pricing/) bills by monthly active user. Direct and social sign-ins share a pricing tier. SAML and OIDC federation have separate rates.
-
-### How do I protect API routes with the user pool?
-
-Add a `cognito` authorizer to your [HTTP API Gateway](/resources/networking/http-api-gateway) integration and set `authorizer.properties.userPoolName` to your pool name. API Gateway validates the JWT before your handler runs and returns `401` for unauthorized requests. For auth beyond JWT validation (API keys, database permission lookups), use a `lambda` authorizer. See [HTTP triggers](/resources/triggers/http-triggers) for details.
-
-### Which social and enterprise identity providers are supported?
-
-Use `Google`, `Facebook`, `LoginWithAmazon`, or `OIDC`. The CLI cannot yet generate `SignInWithApple` or `SAML` providers. See [Identity providers](#identity-providers) for credentials and Hosted UI settings.
+[Amazon Cognito](https://aws.amazon.com/cognito/pricing/) bills per monthly active user. Direct and social sign-ins share a tier, while SAML and OIDC federation have separate rates.
 
 ### Can I migrate users from another auth system?
 
-Yes. Attach a `userMigration` Lambda hook that checks credentials against your legacy system. When a user signs in and does not yet exist in Cognito, the hook validates them against the old store and returns their profile, and Cognito creates the user automatically.
+Yes. Attach a `userMigration` Lambda hook that verifies credentials against your legacy store; on first sign-in, Cognito creates the user from the profile your hook returns.
 
 ### How do I add custom claims (roles, tenant IDs) to JWT tokens?
 
-Use the `preTokenGeneration` Lambda hook to customize ID token claims. Cognito sends a version 1 event by default. To customize access token claims, configure [event version 2 or 3](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html) through a [CloudFormation override](/configuration/overrides-and-escape-hatches).
-
-### Why does my Hosted UI custom domain fail to deploy?
-
-Cognito serves custom domains through CloudFront, so the ACM certificate must be in **us-east-1**. If you manage both DNS and the certificate outside Stacktape, set `customDomain.disableDnsRecordCreation: true` and provide `customDomain.customCertificateArn`. Otherwise, check that Stacktape has verified the domain.
+Attach a `preTokenGeneration` Lambda hook to modify ID token claims. To customize access token claims as well, configure [event version 2 or 3](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html) through a [CloudFormation override](/configuration/overrides-and-escape-hatches).

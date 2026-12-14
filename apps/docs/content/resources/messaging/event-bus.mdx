@@ -2,32 +2,32 @@
 title: 'Event Bus'
 order: 59
 seoTitle: 'Event Bus - EventBridge Event Routing | Stacktape Docs'
-seoDescription: 'Deploy Amazon EventBridge buses with Stacktape. Route events to Lambda functions, SQS queues, batch jobs, and durable workflows using pattern rules.'
+seoDescription: 'Deploy Amazon EventBridge buses with Stacktape. Route JSON events to Lambda, SQS, batch jobs, and durable workflows using pattern rules.'
 ---
 
 # Event Bus
 
-A Stacktape event bus creates an Amazon EventBridge bus. Producers publish structured JSON events, and pattern rules route each event to one or more targets: [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), [batch jobs](/resources/compute/batch-job), or [durable workflows](/resources/compute/durable-workflow). You pay per event published to a custom bus, with no capacity to manage.
+Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern rules route each match to [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), [batch jobs](/resources/compute/batch-job), or [durable workflows](/resources/compute/durable-workflow). You pay per event published to a custom bus, with no idle fee.
+
+{/* INFOGRAPHIC: EventBridge content-based fan-out. Left: Producer Lambda calls PutEvents with JSON payload (source: order-service, detail-type: OrderPlaced). Center: Custom EventBus evaluating pattern rules. Right: Matching events fan out to Order Lambda, SQS Queue, Batch Job, and Durable Workflow, with a dashed "delivery failure" arrow to an SQS DLQ. Caption: One published event fans out to every consumer whose pattern matches. */}
 
 ## When to use
 
-Use an event bus when multiple independent consumers need to react to events based on their content:
-
-- **Fan-out by event type**: an order service publishes `OrderPlaced`, `OrderShipped`, and `OrderCancelled` events, and separate [Lambda functions](/resources/compute/lambda-function) subscribe to each type without the producer knowing about them.
-- **Cross-service decoupling**: add new consumers to existing event patterns without changing the producer.
-- **AWS service events**: react to infrastructure events (EC2 state changes, CodePipeline status, and similar) on the default AWS event bus.
-- **Third-party SaaS integrations**: receive events from EventBridge partners (such as Zendesk, Auth0, or Datadog) through a partner event source.
+- **Content-based fan-out**: publish `OrderPlaced`, `OrderShipped`, and `OrderCancelled` to one bus and let separate consumers match the types they care about.
+- **Decoupled services**: add new consumers without changing the producer.
+- **AWS service events**: react to EC2 state changes, CodePipeline events, and other AWS events on the default bus.
+- **SaaS partner events**: receive events from EventBridge partners (Zendesk, Auth0, Datadog) through a partner event source.
 
 ## When NOT to use
 
-- **Point-to-point task queues**: for one producer and one consumer working through queued jobs, use an [SQS queue](/resources/messaging/sqs-queue). SQS gives you visibility timeouts, message polling, and dead-letter queues.
-- **Simple pub/sub without content filtering**: if every subscriber receives every message, an [SNS topic](/resources/messaging/sns-topic) is a simpler option.
-- **High-throughput ordered streams**: for continuous, ordered, replayable data ingestion, use a [Kinesis stream](/resources/messaging/kinesis-stream).
-- **Synchronous request-response**: EventBridge is asynchronous. If the caller needs an immediate answer, call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+- **One-to-one job queues**: use an [SQS queue](/resources/messaging/sqs-queue) for visibility timeouts, polling, and dead-letter queues.
+- **Simple broadcast**: if every subscriber gets every message, an [SNS topic](/resources/messaging/sns-topic) is simpler.
+- **Ordered, replayable streams**: use a [Kinesis stream](/resources/messaging/kinesis-stream) for continuous, ordered ingestion.
+- **Synchronous calls**: EventBridge is one-way. Use direct calls or an [HTTP API Gateway](/resources/networking/http-api-gateway) when the caller needs a response.
 
 ## Basic example
 
-An event bus needs no properties. Stacktape creates a custom EventBridge bus named for your stack and resource.
+No properties are required. Stacktape creates a custom EventBridge bus named for your stack and resource.
 
 <CodeBlock
   intellisense
@@ -52,9 +52,12 @@ export default defineConfig(() => {
 
 ## Event archiving
 
-Event archiving stores events published to the bus so you can replay them later through your current rules, for incident recovery, debugging, or backfilling a new consumer.
+Archiving stores events published to the bus so you can replay them later for recovery, debugging, or backfilling a new consumer.
 
-Archiving is off by default (`archivation.enabled: false`). When enabled, archived events stay forever unless you set `retentionDays`. Setting `archivation.enabled` back to `false` deletes the archive. When archiving is on, the archive ARN is exposed as `$ResourceParam('orderBus', 'archiveArn')`.
+- Off by default (`archivation.enabled: false`).
+- Archived events stay indefinitely unless you set `retentionDays`.
+- Turning `archivation.enabled` back to `false` deletes the archive.
+- Exposes the archive ARN as `$ResourceParam('orderBus', 'archiveArn')`.
 
 <CodeBlock
   intellisense
@@ -84,7 +87,7 @@ export default defineConfig(() => {
 
 ## Partner event sources
 
-Set `eventSourceName` only when you are connecting a third-party SaaS partner event source (such as Zendesk, Auth0, or Datadog) that gives you a partner source name. Stacktape passes it to EventBridge as both `EventSourceName` and the bus name. For events between your own services, omit `eventSourceName`.
+Set `eventSourceName` only when connecting a third-party SaaS partner event source (such as Zendesk, Auth0, or Datadog). Stacktape passes it as both `EventSourceName` and the bus name. Omit it for events between your own services.
 
 <CodeBlock
   intellisense
@@ -111,14 +114,14 @@ export default defineConfig(() => {
 
 ## Subscribing to events
 
-Subscriptions live on the consumer resource, not on the bus. Four resource types accept an [event bus trigger](/resources/triggers/event-bus-events) in their `events` list:
+Subscriptions live on the consumer, not on the bus. Four resource types accept an [event bus trigger](/resources/triggers/event-bus-events) in `events`:
 
 - [Lambda functions](/resources/compute/lambda-function): invoked for each matching event.
 - [Batch jobs](/resources/compute/batch-job): started for each matching event.
-- [SQS queues](/resources/messaging/sqs-queue): matching events are delivered as queue messages.
-- [Durable workflows](/resources/compute/durable-workflow): a new run starts in the background for each matching event.
+- [SQS queues](/resources/messaging/sqs-queue): matching events arrive as queue messages.
+- [Durable workflows](/resources/compute/durable-workflow): starts a new run in the background for each matching event.
 
-On each trigger, pick the bus with exactly one of `eventBusName` (a bus in the same stack), `eventBusArn` (an external bus), or `useDefaultBus: true` (the AWS default bus). Set `eventPattern` to filter by `source`, `detail-type`, `detail`, or other fields. See the [event bus trigger reference](/resources/triggers/event-bus-events) for the full pattern syntax.
+On each trigger, choose the bus with one of `eventBusName` (same stack), `eventBusArn` (external bus), or `useDefaultBus: true` (AWS default bus), and filter with `eventPattern`. See the [event bus trigger reference](/resources/triggers/event-bus-events) for the full pattern syntax.
 
 <CodeBlock
   intellisense
@@ -166,7 +169,7 @@ export default defineConfig(() => {
   ]}
 />
 
-By default, EventBridge passes the event object to the Lambda handler, with your payload in `event.detail`:
+EventBridge passes the event object to the Lambda handler with your payload in `event.detail`:
 
 ```typescript
 export const handler = async (event: {
@@ -180,26 +183,24 @@ export const handler = async (event: {
 };
 ```
 
-<Warning>Rules run independently. If two Lambda functions match the same event, both receive a copy. Make each handler safe to retry.</Warning>
+Rules run independently. If two functions match the same event, both get a copy, so make every handler safe to retry.
 
 ### Delivery failures
 
-If EventBridge exhausts its delivery retries, it drops the event unless you set `onDeliveryFailure` on the trigger to route it to an [SQS queue](/resources/messaging/sqs-queue). Pass exactly one of `sqsQueueName` (a queue in the same stack) or `sqsQueueArn` (an external queue).
-
-You can also reshape the event before delivery with one of `input`, `inputPath`, or `inputTransformer`. See the [event bus trigger reference](/resources/triggers/event-bus-events) for details.
+After EventBridge exhausts its delivery retries, it drops the event unless you set `onDeliveryFailure` on the trigger with `sqsQueueName` (same stack) or `sqsQueueArn` (external queue). You can also reshape payloads before delivery using `input`, `inputPath`, or `inputTransformer` (see the [event bus trigger reference](/resources/triggers/event-bus-events)).
 
 ## Connecting to other resources
 
-Add an event bus to `connectTo` on a workload (such as a [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [batch job](/resources/compute/batch-job)) to grant `events:PutEvents` on that bus and inject its environment variables.
+Add an event bus to `connectTo` on any compute workload ([Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [worker service](/resources/compute/worker-service), or [batch job](/resources/compute/batch-job)) to grant `events:PutEvents` and inject its environment variables.
 
-For a bus named `orderBus`, Stacktape injects:
+For a bus named `orderBus`:
 
 | Environment variable | Description |
 |---|---|
-| `STP_ORDER_BUS_ARN` | Event bus ARN to pass as `EventBusName` in the AWS SDK |
-| `STP_ORDER_BUS_ARCHIVE_ARN` | Event archive ARN (only injected when `archivation.enabled` is `true`) |
+| `STP_ORDER_BUS_ARN` | Bus ARN to pass as `EventBusName` in the AWS SDK |
+| `STP_ORDER_BUS_ARCHIVE_ARN` | Archive ARN (only when `archivation.enabled` is `true`) |
 
-See [Connecting resources](/configuration/connecting-resources) for how `connectTo` works across resource types.
+See [Connecting resources](/configuration/connecting-resources) for details.
 
 <CodeBlock
   intellisense
@@ -236,7 +237,7 @@ export default defineConfig(() => {
   ]}
 />
 
-Publishing an event from the connected Lambda function:
+Publishing from the connected function:
 
 ```typescript
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
@@ -267,30 +268,18 @@ export const handler = async () => {
 
 ## FAQ
 
-### When should I use an event bus vs an SQS queue?
+### When should I use an event bus vs SQS or SNS?
 
-Use an event bus when multiple consumers need different subsets of events based on content. Use an [SQS queue](/resources/messaging/sqs-queue) when one consumer processes queued jobs and needs visibility timeouts, retries, and a dead-letter queue. You can combine both by routing EventBridge rules into per-consumer SQS queues.
-
-### When should I use an event bus vs an SNS topic?
-
-Use an event bus when you need pattern matching on source, event type, and nested payload fields. Use an [SNS topic](/resources/messaging/sns-topic) when every subscriber gets every message, attribute filtering is enough, or you need email/SMS delivery.
-
-### How does Amazon EventBridge pricing work?
-
-You pay per event published to a custom bus, with no baseline hourly charge. Enabling [event archiving](#event-archiving) adds storage and replay charges, so set `retentionDays` to bound archive growth. For sustained high-throughput streams, a [Kinesis stream](/resources/messaging/kinesis-stream) can cost less.
-
-### What is the maximum event size for EventBridge?
-
-The entries in one `PutEvents` request must total [less than 1 MiB](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-putevents.html), even when you batch several events. For larger payloads, write the data to an [S3 bucket](/resources/storage/s3-bucket) and put the object key in `detail`.
+Use an event bus when multiple consumers filter events by payload fields. Use [SQS](/resources/messaging/sqs-queue) for a single consumer that needs visibility timeouts and a dead-letter queue, or [SNS](/resources/messaging/sns-topic) for simple fan-out and email/SMS delivery. You can combine EventBridge with per-consumer SQS queues.
 
 ### How do I subscribe to events on the default AWS event bus?
 
-Set `useDefaultBus: true` on an [event bus trigger](/resources/triggers/event-bus-events) instead of `eventBusName`. You do not need an `EventBus` resource in your stack. Pair it with an `eventPattern` on `source`, `detail-type`, and `detail` so your handler only runs for the AWS events you want.
+Set `useDefaultBus: true` on an [event bus trigger](/resources/triggers/event-bus-events) without declaring an `EventBus` resource. Add an `eventPattern` on `source` and `detail-type` so your handler only runs for the AWS events you want.
 
-### What happens if an event fails to reach a target?
+### What is the maximum event size for EventBridge?
 
-EventBridge drops it after its delivery retries fail. Set `onDeliveryFailure` on the [event bus trigger](/resources/triggers/event-bus-events) with `sqsQueueName` or `sqsQueueArn` to capture failed events in an [SQS queue](/resources/messaging/sqs-queue) for inspection and retry.
+All entries in one `PutEvents` call must total [less than 1 MiB](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-putevents.html). For larger payloads, store the data in an [S3 bucket](/resources/storage/s3-bucket) and pass the object key in `detail`.
 
 ### Can container services subscribe to event bus events?
 
-Not directly. Route matching events from the bus to an [SQS queue](/resources/messaging/sqs-queue) with an event bus trigger on the queue, connect the container service ([web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service)) to that queue with `connectTo`, and poll the queue with the AWS SDK.
+Not directly. Route matching events to an [SQS queue](/resources/messaging/sqs-queue) with an event bus trigger on the queue, add that queue to `connectTo` on your container service, and poll it with the AWS SDK.

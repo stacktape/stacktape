@@ -7,21 +7,23 @@ seoDescription: 'Define multi-step AWS Step Functions workflows with branching, 
 
 # State Machine
 
-A Stacktape state machine uses AWS Step Functions to run multi-step workflows with branching, retries, parallel execution, and error handling. You write the workflow in [Amazon States Language (ASL)](https://states-language.net/spec.html), and Stacktape creates the state machine and its execution role. Standard workflows bill per state transition (~$0.025 per 1,000 transitions).
+A Stacktape state machine deploys an AWS Step Functions workflow for multi-step orchestration with branching, retries, parallel execution, and error handling. You write the workflow in [Amazon States Language (ASL)](https://states-language.net/spec.html), and Stacktape creates the state machine and its execution role. Standard workflows bill per state transition (~$0.025 per 1,000 transitions).
+
+{/* INFOGRAPHIC: Order workflow state machine diagram showing ValidateOrder (Task) -> CheckValidity (Choice) -> ProcessOrder (Task with Retry 3s, 6s backoff) -> Succeed, with Catch/Default branches flowing into OrderFailed (Fail). Caption: Each ASL state runs, branches, or retries independently without chaining Lambda timeouts. */}
 
 ## When to use
 
-Use a state machine instead of chaining [Lambda function](/resources/compute/lambda-function) calls manually when you need execution history, built-in retries, or branching logic across steps:
+Use a state machine when you need execution history, per-step retries, or branching logic across steps:
 
 - **Multi-step pipelines:** order processing, ETL, or ingestion flows where each step depends on the previous output.
 - **Conditional branching:** approval flows or moderation pipelines that take different paths based on intermediate results.
-- **Automatic retries:** payment processing or third-party API calls that fail transiently and need exponential backoff.
-- **Long-running workflows:** processes that span minutes, hours, or days (AWS Standard workflows can run for up to one year).
-- **Parallel fan-out and fan-in:** running multiple branches at once and combining their results.
+- **Automatic retries:** payment or third-party API calls that fail transiently and need exponential backoff.
+- **Long-running workflows:** Standard workflows can run for up to one year.
+- **Parallel fan-out and fan-in:** running branches concurrently and combining their results.
 
 ## When NOT to use
 
-For simple async work, single-step operations, or basic fan-out, lighter resources cost less and need less configuration. At high volume, ~$0.025 per 1,000 state transitions adds up quickly.
+At high volume, ~$0.025 per 1,000 state transitions adds up fast. Use a lighter resource for single-step or simple async work:
 
 | Scenario | Better alternative |
 |---|---|
@@ -35,22 +37,22 @@ For simple async work, single-step operations, or basic fan-out, lighter resourc
 
 ## State machine or durable workflow
 
-Both run work in steps, retry failed steps and can wait for up to a year. They differ in where the steps live.
+Both run work in steps, retry failed steps, and can wait up to a year. Pick a state machine when the flow is mostly direct AWS service calls or non-developers need to inspect the diagram; pick a [durable workflow](/resources/compute/durable-workflow) when the steps are your own code.
 
 | | State machine | [Durable workflow](/resources/compute/durable-workflow) |
 |---|---|---|
-| Steps are written in | Amazon States Language (JSON); each task is a Lambda function or an AWS service call | TypeScript or Python in one function, with AWS's durable SDK |
-| Branches and loops | `Choice` and `Map` states | `if`, `for` and `try` in code |
+| Steps are written in | Amazon States Language (JSON); each task is a Lambda function or AWS service call | TypeScript or Python in one function, with AWS's durable SDK |
+| Branches and loops | `Choice` and `Map` states | `if`, `for`, and `try` in code |
 | AWS service calls | Direct integrations, no code | AWS SDK calls inside steps |
 | Waiting for a person | Task tokens | `waitForCallback`, answered with `approve()` from `@stacktape/workflows` |
 | Tests | Deploy and run, or AWS's `TestState` API for one state | Unit tests with AWS's testing library, waits skipped |
 | Price | Per state transition (~$25 per million) | Per operation ($8 per million) plus Lambda compute |
 
-Pick a state machine when the flow is mostly calls to AWS services, or when people who do not read code should see the flow as a diagram. Pick a durable workflow when the steps are your own code, and you want to write, test and review them like the rest of your app. The [durable workflows guide](/resources/orchestration/durable-workflows-guide) explains how they run.
+See the [durable workflows guide](/resources/orchestration/durable-workflows-guide) for how durable runs work.
 
 ## Basic example
 
-This example defines two [Lambda functions](/resources/compute/lambda-function) orchestrated by a state machine. The workflow validates an order, branches on the result, and either processes the order or fails. Task states reference each function's ARN with `$ResourceParam`, which resolves at deploy time.
+This example wires two [Lambda functions](/resources/compute/lambda-function) into an order workflow. `$ResourceParam` resolves each function's ARN at deploy time.
 
 <CodeBlock
   intellisense
@@ -124,34 +126,32 @@ export default defineConfig(() => {
   ]}
 />
 
-A state machine definition requires `StartAt` and `States`. `StartAt` names the first state to execute, and `States` maps state names to state objects, each with a `Type` field. Most states use `Next` to continue or `End: true` to finish. A `Choice` state selects the next state through its rules or `Default`. `Succeed` and `Fail` end execution without `Next` or `End`.
-
-Using `$ResourceParam('validateOrder', 'arn')` references the function by its Stacktape resource name, so you do not need to look up CloudFormation logical IDs.
+Every `definition` requires `StartAt` and `States`. Most states continue with `Next` or finish with `End: true`; `Choice` routes via `Choices`/`Default`, and `Succeed`/`Fail` terminate without either.
 
 ## Workflow definition
 
-`StateMachine` takes a `definition` written in [Amazon States Language (ASL)](https://states-language.net/spec.html). Alongside `StartAt` and `States`, you can set `Comment` for a description, `Version` for the ASL version, and `TimeoutSeconds` for the whole workflow.
+Alongside `StartAt` and `States`, `definition` accepts `Comment`, `Version`, and top-level `TimeoutSeconds`.
 
 ### State types
 
-The `StateMachine` config type models eight ASL state types:
+`StateMachine` models eight ASL state types:
 
 | State type | Purpose | Key properties |
 |---|---|---|
-| **Task** | Invokes a Lambda function or another supported ASL task target | `Resource`, `Retry`, `Catch`, `TimeoutSeconds`, `HeartbeatSeconds`, `Parameters` |
-| **Choice** | Branches based on input conditions | `Choices` (condition rules), `Default` (fallback state) |
-| **Parallel** | Runs multiple branches concurrently and waits for all to complete | `Branches` (each a `StartAt`/`States` workflow), `Retry`, `Catch` |
-| **Map** | Iterates over an array, running a sub-workflow per item | `ItemProcessor` (or the older `Iterator`), `ItemsPath`, `MaxConcurrency` |
-| **Wait** | Pauses execution for a duration or until a timestamp | `Seconds`, `Timestamp`, `SecondsPath`, `TimestampPath` |
+| **Task** | Invokes a Lambda function or another supported ASL target | `Resource`, `Retry`, `Catch`, `TimeoutSeconds`, `HeartbeatSeconds`, `Parameters` |
+| **Choice** | Branches on input conditions | `Choices`, `Default` |
+| **Parallel** | Runs branches concurrently and waits for all to finish | `Branches`, `Retry`, `Catch` |
+| **Map** | Iterates over an array, running a sub-workflow per item | `ItemProcessor` (or legacy `Iterator`), `ItemsPath`, `MaxConcurrency` |
+| **Wait** | Pauses for a duration or until a timestamp | `Seconds`, `Timestamp`, `SecondsPath`, `TimestampPath` |
 | **Pass** | Passes input to output, optionally injecting or transforming data | `Result`, `Parameters`, `ResultPath` |
-| **Succeed** | Marks successful completion and terminates the workflow | — |
-| **Fail** | Terminates execution with an error | `Error`, `Cause` |
+| **Succeed** | Marks successful completion | — |
+| **Fail** | Ends execution with an error | `Error`, `Cause` |
 
-Stacktape checks the state types and the fields listed above. Other ASL fields, such as `QueryLanguage`, `Arguments` or `Assign`, are passed to AWS unchanged, and a path set to `null` (for example `OutputPath: null`) is kept. See the [ASL specification](https://states-language.net/spec.html) for full syntax details.
+Other ASL fields such as `QueryLanguage`, `Arguments`, or `Assign` pass through to AWS unchanged, and `null` path values (like `OutputPath: null`) are preserved. See the [ASL specification](https://states-language.net/spec.html) for full syntax.
 
 ### Referencing Lambda functions
 
-Task states use the `Resource` property to identify a Lambda function or another supported ASL task target. For a function in the same config, use the [`$ResourceParam` directive](/configuration/directives) with the function's resource name and its `arn` parameter. Stacktape resolves it to the function's ARN at deploy time.
+Reference a same-stack function with [`$ResourceParam`](/configuration/directives) using its `arn` parameter:
 
 ```yaml
 resources:
@@ -174,20 +174,18 @@ resources:
             End: true
 ```
 
-Use a plain string when you already have a concrete Task `Resource` value, such as the ARN of a function outside this config or an [ASL service integration](https://states-language.net/spec.html) URI. An object with a CloudFormation intrinsic function, such as `Fn::GetAtt`, also works when you need one.
-
-You can also set `TimeoutSeconds` on a Task state to limit how long the state machine waits for the task to complete, and `HeartbeatSeconds` to require periodic heartbeat signals from long-running tasks. The `Parameters` property lets you reshape the input before passing it to the task.
+For an external function or an [ASL service integration](https://states-language.net/spec.html) URI, pass a plain string (or a CloudFormation intrinsic such as `Fn::GetAtt`). Task states also accept `TimeoutSeconds`, `HeartbeatSeconds`, and `Parameters` to bound runtime or reshape input.
 
 ### Workflow timeout
 
-Set `TimeoutSeconds` at the top level of `definition` to cap the execution time of the whole workflow. Without it, AWS Standard Step Functions workflows can run for up to one year.
+Set top-level `TimeoutSeconds` on `definition` to cap the whole execution. Without it, Standard workflows can run for up to one year.
 
 ## Error handling
 
-`Task`, `Parallel`, and `Map` states accept `Retry` and `Catch` blocks so failure handling lives in the workflow definition rather than inside your Lambda code.
+`Task`, `Parallel`, and `Map` states accept `Retry` and `Catch` blocks so failure logic stays out of your Lambda code:
 
-- **Retry** checks rules in order and uses the first match in `ErrorEquals`. Set the initial delay with `IntervalSeconds`, the retry limit with `MaxAttempts`, and the delay multiplier with `BackoffRate`.
-- **Catch** checks `ErrorEquals` when retries run out or no retry rule matches. A matching rule sends execution to the state named in `Next`.
+- **Retry:** matches `ErrorEquals` in order using `IntervalSeconds`, `MaxAttempts`, and `BackoffRate`.
+- **Catch:** routes to `Next` once retries run out or no retry rule matches.
 
 <CodeBlock
   intellisense
@@ -263,13 +261,23 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `ChargePayment` retries up to 3 times on failure with exponential backoff (5s, 10s, 20s). If all retries fail, `Catch` redirects to `NotifySupport`, which alerts the support team before the workflow terminates with a `Fail` state. Without the retry block, any transient error would immediately fail the workflow.
-
-Retry and Catch match error strings in `ErrorEquals`. Common ASL error names include `States.ALL`, `States.TaskFailed`, `States.Timeout`, and `States.HeartbeatTimeout`. You can also match custom error strings thrown by your Lambda functions. See the [ASL specification](https://states-language.net/spec.html) for the complete list and matching rules.
+Common ASL error strings include `States.ALL`, `States.TaskFailed`, `States.Timeout`, and `States.HeartbeatTimeout`, alongside custom error names thrown by your functions.
 
 ## Starting executions
 
-To start executions from application code, add the state machine to the workload's [`connectTo`](/configuration/connecting-resources) list and call Step Functions with the AWS SDK. For Standard workflows, the generated IAM policy lets you start, list, and describe executions. To stop one, grant `states:StopExecution` on the execution ARN. You can also bind the state machine ARN to a custom environment variable with [`$ResourceParam`](/configuration/directives).
+### From the Stacktape Console
+
+Open the state machine in your stage and click **Start execution** to run it with a JSON input. On the **Executions** tab you can:
+
+- Filter runs by status (`Failed`, `Running`, `Succeeded`, `Timed out`, `Stopped`).
+- Expand each step to inspect its input, output, retries, and error cause.
+- Click **Stop** on a running execution, **Resume from `<step>`** to redrive a failed run without repeating earlier steps, or **Start with this input** to re-run from the beginning.
+
+{/* SCREENSHOT: State machine resource page in the Stacktape Console on the Executions tab showing step inputs, outputs, and the Start execution button */}
+
+### From application code
+
+Add the state machine to a workload's [`connectTo`](/configuration/connecting-resources) list to inject `STP_<NAME>_ARN` and `STP_<NAME>_NAME` and grant start, list, and describe permissions for Standard workflows (add `states:StopExecution` separately if your code stops executions).
 
 <CodeBlock
   intellisense
@@ -319,9 +327,7 @@ export default defineConfig(() => {
   ]}
 />
 
-With `connectTo: [orderWorkflow]`, `startOrder` receives `STP_ORDER_WORKFLOW_ARN` and `STP_ORDER_WORKFLOW_NAME` automatically. The `environment` entry above additionally sets `ORDER_WORKFLOW_ARN` using `$ResourceParam('orderWorkflow', 'arn')`.
-
-Use the ARN in your handler to start executions:
+Call Step Functions with `@aws-sdk/client-sfn`:
 
 ```typescript
 import { Hono } from 'hono';
@@ -353,13 +359,13 @@ app.get('/orders/status/:executionArn{.+}', async (c) => {
 export default handle(app);
 ```
 
-The handler uses `@aws-sdk/client-sfn` to start a Standard workflow, return its execution ARN, and poll its status. To expose these routes over HTTP, attach `startOrder` to an [HTTP API Gateway](/resources/networking/http-api-gateway) or [Application Load Balancer](/resources/networking/application-load-balancer).
+Attach `startOrder` to an [HTTP API Gateway](/resources/networking/http-api-gateway) or [Application Load Balancer](/resources/networking/application-load-balancer) to expose these routes over HTTP.
 
 ## Overrides
 
-`StateMachineProps` exposes only `definition`. Any other `AWS::StepFunctions::StateMachine` CloudFormation property, such as logging or `StateMachineType`, must be set with [overrides](/configuration/overrides-and-escape-hatches). Run [`stacktape synth`](/cli/synth) first to confirm the CloudFormation logical name for your state machine (for `orderWorkflow`, this is `OrderWorkflowStateMachine`).
+`StateMachineProps` exposes only `definition`. Set other `AWS::StepFunctions::StateMachine` properties, such as logging or `StateMachineType`, through [overrides](/configuration/overrides-and-escape-hatches). Run [`stacktape synth`](/cli/synth) to confirm the CloudFormation logical ID (for `orderWorkflow`, `OrderWorkflowStateMachine`).
 
-For a new Express workflow, set `StateMachineType` to `EXPRESS`. Express workflows run for up to five minutes and bill by request and duration. [Changing the type requires replacement](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-stepfunctions-statemachine.html#cfn-stepfunctions-statemachine-statemachinetype). Stacktape gives the state machine a physical name, so create a new resource with a different name and move callers to it if you already deployed the Standard workflow.
+Express workflows run for up to five minutes and bill by request and duration. [Changing `StateMachineType` requires replacement](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-stepfunctions-statemachine.html#cfn-stepfunctions-statemachine-statemachinetype), and because Stacktape assigns a physical name, you must create a differently named resource to move an already deployed Standard workflow to Express.
 
 <CodeBlock
   intellisense
@@ -392,11 +398,9 @@ export default defineConfig(() => {
   ]}
 />
 
-Override keys are CloudFormation logical names, and each entry sets properties inside the resource's `Properties` block (do not prefix paths with `Properties.`). `StateMachineType` accepts `STANDARD` (default) or `EXPRESS`. See [overrides](/configuration/overrides-and-escape-hatches) for full syntax details.
+Override entries set keys directly inside CloudFormation `Properties` (do not prefix with `Properties.`).
 
 ## Referenceable parameters
-
-State machines expose `arn` and `name` as [referenceable parameters](/configuration/referenceable-parameters) for use with [`$ResourceParam`](/configuration/directives) or `connectTo`.
 
 <ReferenceableParams resource="state-machine" />
 
@@ -406,30 +410,18 @@ State machines expose `arn` and `name` as [referenceable parameters](/configurat
 
 ## FAQ
 
-### How do I reference Lambda functions in a state machine definition?
+### How do I switch to an Express workflow?
 
-Put `$ResourceParam('processOrder', 'arn')` in the Task state's `Resource` field, where `processOrder` is the function's name in your config. Stacktape resolves it to the function's ARN at deploy time.
-
-### How do I pass the state machine ARN to a Lambda function?
-
-Add the state machine to the function's [`connectTo`](/configuration/connecting-resources) list. That grants the Step Functions IAM permissions and injects `STP_<RESOURCE_NAME>_ARN` and `STP_<RESOURCE_NAME>_NAME` automatically. If you want a custom variable name, add an `environment` entry using [`$ResourceParam`](/configuration/directives), such as `MY_WORKFLOW_ARN: "$ResourceParam('myWorkflow', 'arn')"`.
-
-### How do I switch to an Express workflow (or change other CloudFormation settings)?
-
-For a new workflow, override `StateMachineType` with `'EXPRESS'` as shown in [Overrides](#overrides). For an existing Standard workflow, create a separately named Express workflow and update callers to use its ARN. CloudFormation can't change the type in place.
+For a new workflow, override `StateMachineType: 'EXPRESS'` as shown in [Overrides](#overrides). For an already deployed Standard workflow, create a separately named Express workflow and switch callers to its ARN because CloudFormation cannot change the type in place.
 
 ### How much do AWS Step Functions cost?
 
-Standard workflows bill per state transition (~$0.025 per 1,000 transitions), so cost scales with how many states each execution passes through. For simple single-step async work at high volume, a [Lambda function](/resources/compute/lambda-function) behind an [SQS queue](/resources/messaging/sqs-queue) or [SNS topic](/resources/messaging/sns-topic) is cheaper. Express workflows bill by request count and duration. See [How do I switch to an Express workflow](#how-do-i-switch-to-an-express-workflow-or-change-other-cloudformation-settings) and the [AWS Step Functions pricing page](https://aws.amazon.com/step-functions/pricing/) for current rates.
-
-### How long can a Step Functions execution run?
-
-Standard workflows can run for up to one year. Set top-level `TimeoutSeconds` to cap the whole workflow, `TimeoutSeconds` on individual Task states to bound a single step, and `HeartbeatSeconds` on tasks that report progress periodically.
+Standard workflows bill ~$0.025 per 1,000 state transitions, while Express workflows bill by request count and duration. For high-volume single-step async work, an [SQS queue](/resources/messaging/sqs-queue) with a Lambda consumer is cheaper. Check [AWS Step Functions pricing](https://aws.amazon.com/step-functions/pricing/) for current rates.
 
 ### When should I use a state machine vs an SQS queue?
 
-Use a state machine when you need branching, multi-step ordering, per-step retries with backoff, or execution history. Use an [SQS queue](/resources/messaging/sqs-queue) when a single consumer handles each message independently. SQS is simpler and cheaper at high throughput.
+Use a state machine for multi-step ordering, branching, per-step retries, or visual execution history. Use an [SQS queue](/resources/messaging/sqs-queue) when one consumer processes independent messages; SQS is simpler and cheaper at high volume.
 
 ### When should I use a state machine vs direct Lambda-to-Lambda invocation?
 
-Direct invocation works for simple two-function chains. Use a state machine when you need retries, fallbacks, branching, parallel steps, or execution history. State machines also avoid cascading timeouts: if function A calls B which calls C, A's timeout has to cover the whole chain, whereas a state machine enforces each step's timeout independently.
+Direct invocation works for a simple two-function call, but chains tie the caller's timeout to every downstream function. A state machine enforces each step's timeout independently and handles retries, branches, and error catches outside your code.

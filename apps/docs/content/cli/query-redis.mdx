@@ -85,14 +85,6 @@ stacktape query redis myRedis --stage prod --region eu-west-1 --operation ttl --
 stacktape query redis myRedis --stage prod --region eu-west-1 --operation type --key "user:42"
 ```
 
-### Query through a bastion tunnel
-
-When your Redis cache is VPC-only, pass `--bastion-resource` to route the connection through a bastion host.
-
-```bash
-stacktape query redis myRedis --stage prod --region eu-west-1 --bastion-resource myBastion --operation get --key "config:feature-flags"
-```
-
 ## Agent mode
 
 Pass `--agent` to disable the interactive UI. The CLI writes the Redis response as JSON text in the `message` of an NDJSON `log` record. It contains `ok`, `resource`, `operation`, and the operation-specific fields. The final `result` record has `data.result` set to `null`.

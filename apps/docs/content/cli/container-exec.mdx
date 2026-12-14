@@ -9,21 +9,19 @@ seoDescription: 'Run a one-off command inside a deployed ECS container and get J
 
 `stacktape container exec` runs a single non-interactive command inside a deployed ECS container and prints the result as JSON. It works with [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), and [multi-container workloads](/resources/compute/multi-container-workload).
 
-## When to use
-
-Use `container exec` to inspect a file, check environment variables, or run a diagnostic check from a script or coding agent without opening a shell. For an interactive terminal session, use [`container shell`](/cli/container-session); for application logs, use [`stacktape logs`](/cli/logs).
+Use `container exec` for scripts, checks, and coding agents. For an interactive shell, open the resource's **Shell** tab in the Console or run [`container shell`](/cli/container-session); for application logs, use [`stacktape logs`](/cli/logs).
 
 ## Usage
 
-Pass the resource name and shell command as positional arguments (`container exec <resource-name> <command>`) along with `--stage` and `--region`:
+Pass `<resource-name>` and `<command>` positionally along with `--stage` and `--region` (no local config file needed):
 
 ```bash
 stacktape container exec myService "ls -la /app" --stage prod --region eu-west-1
 ```
 
-No local Stacktape config file is required. Pass `--project` (or configure defaults with [`defaults set`](/cli/defaults-configure)) and `--aws-account` or `--profile` when needed to identify the stack.
+Pass `--project` (or set [defaults](/cli/defaults-configure)) and `--aws-account` or `--profile` when needed to identify the stack.
 
-The command prints a JSON object with the execution result:
+Output is a JSON object:
 
 ```json
 {
@@ -36,15 +34,15 @@ The command prints a JSON object with the execution result:
 }
 ```
 
-`exitCode` is the exit status of the local Session Manager plugin. Don't use it to infer the exit status of the command inside the container. If the plugin returns a non-zero status, Stacktape prints the JSON object and then reports `CONTAINER_EXEC_FAILED`.
+`exitCode` is the exit status of the local AWS Session Manager plugin, not the command inside the container. When the plugin returns non-zero, Stacktape prints the JSON object and reports `CONTAINER_EXEC_FAILED`.
 
 ## Important flags
 
-- **`<resource-name>`** (required, first positional): the container workload resource name from your Stacktape configuration.
-- **`<command>`** (required, second positional): the shell command to run inside the container. Quote multi-word commands.
-- **`--container`**: container name to target. Optional when the task definition has one container; required for [multi-container workloads](/resources/compute/multi-container-workload) with multiple containers (omitting it fails and lists the available names).
-- **`--task-arn`**: full ECS task ARN or complete task ID after the last `/` to target when multiple tasks are running. Defaults to the first running task.
-- **`--agent`**: emits strict JSONL records (`type: "log"`, `type: "result"`, etc.) and disables interactive UI. In JSONL mode, the JSON payload above is in the `message` field of the `info` log record.
+- **`<resource-name>`** (required, 1st positional): container workload key from your Stacktape config.
+- **`<command>`** (required, 2nd positional): shell command to run inside the container (quote multi-word commands).
+- **`--container`**: container name to target. Required for [multi-container workloads](/resources/compute/multi-container-workload) with multiple containers (omitting it fails and lists available names).
+- **`--task-arn`**: full ECS task ARN or complete task ID after the last `/` (partial IDs don't match). Defaults to the first running task.
+- **`--agent`**: emits JSONL records; the JSON payload above sits in the `message` field of the `info` log record.
 
 ## Command reference
 
@@ -66,8 +64,6 @@ stacktape container exec apiService "env" --stage prod --region eu-west-1
 
 ### Target a specific task in a scaled-out service
 
-Pass the full ARN or the entire task ID after the last `/`. A partial ID won't match.
-
 ```bash
 stacktape container exec apiService "ps aux" --stage prod --region eu-west-1 --task-arn abc123def
 ```
@@ -80,31 +76,16 @@ stacktape container exec myWorkload "cat /var/log/sidecar.log" --stage prod --re
 
 ### Use in scripts or CI pipelines
 
-With `--agent`, parse the JSON payload from the JSONL `info` log record:
-
 ```bash
 stacktape container exec apiService "cat /app/version.txt" --stage prod --region eu-west-1 --agent | jq -r 'select(.type == "log" and .level == "info") | .message | fromjson? | .output // empty'
 ```
 
 ## Common errors
 
-### Resource is not a container workload
-
-Only [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), and [multi-container workloads](/resources/compute/multi-container-workload) are supported. Check that the resource name matches a deployed ECS workload in the target stage and region.
-
-### Multiple containers require the `--container` flag
-
-The task definition has more than one container. Re-run with `--container <name>` using one of the names listed in the error.
-
-### No running tasks found
-
-`CONTAINER_TASK_NOT_RUNNING` means the service has no running tasks. Check that the service finished deploying and hasn't scaled to zero.
-
-If stage sleep stopped the service, the CLI offers to wake the stage in a terminal. In a script, `STAGE_ASLEEP` means you need to run [`stage wake`](/cli/stage-wake) and retry.
-
-### Task not found
-
-`--task-arn` did not match any running task (`CONTAINER_TASK_NOT_FOUND`). Pick one of the task IDs listed in the error.
+- **Resource is not a container workload:** only ECS workloads (`web-service`, `private-service`, `worker-service`, `multi-container-workload`) are supported, not Lambda functions.
+- **Multiple containers require `--container`:** re-run with `--container <name>` using one of the names printed in the error.
+- **No running tasks (`CONTAINER_TASK_NOT_RUNNING`):** check that the service deployed and isn't scaled to zero. If stage sleep stopped it, accept the interactive wake prompt or run [`stage wake`](/cli/stage-wake) on `STAGE_ASLEEP`.
+- **Task not found (`CONTAINER_TASK_NOT_FOUND`):** pass a full ARN or exact task ID from the list printed in the error.
 
 ## Related commands
 
@@ -117,18 +98,10 @@ If stage sleep stopped the service, the CLI offers to wake the stage in a termin
 
 ## FAQ
 
-### What is the difference between `container exec` and `container shell`?
-
-`container exec` runs one command non-interactively and returns JSON output for scripts and agents. [`container shell`](/cli/container-session) opens an interactive terminal session.
-
-### Which resource types work with `container exec`?
-
-ECS-based workloads only: [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), and [multi-container workloads](/resources/compute/multi-container-workload). Lambda functions are not supported.
-
 ### Does `container exec` modify the running container?
 
-Yes. Writes affect the running task. Files on the task's local disk disappear when the task is replaced. Changes on a mounted EFS volume persist.
+Yes. Commands run inside the live task: local container disk writes disappear when the task is replaced, while writes to a mounted EFS volume persist.
 
 ### How does `container exec` connect to the container?
 
-Over AWS ECS Exec using Systems Manager Session Manager and the AWS Session Manager plugin (managed automatically by Stacktape). No SSH keys or open inbound ports are needed.
+Over AWS ECS Exec and Systems Manager Session Manager using the AWS Session Manager plugin (downloaded and managed automatically by Stacktape), with no SSH keys or open inbound ports.

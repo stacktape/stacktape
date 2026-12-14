@@ -9,7 +9,7 @@ seoDescription: 'Give a local port a stable public HTTPS address in your AWS acc
 
 `stacktape tunnel` gives an app that runs on your machine a public HTTPS address. Anyone with the address can open it, and their requests reach your app on `localhost` while the command runs. Use it to receive webhooks from Stripe or GitHub, to show work in progress to someone, or to open your app on a phone.
 
-The address belongs to your AWS account: it is a Lambda function URL, and the requests travel through an SQS queue and a DynamoDB table that the command creates for it. Nothing runs on a server of ours, and you need no Stacktape account, only AWS credentials.
+The address belongs to your AWS account: it is a Lambda function URL backed by an SQS queue and a DynamoDB table that the command creates. Nothing runs on Stacktape's servers.
 
 ## Usage
 

@@ -1069,7 +1069,10 @@ const writeLlmsFiles = async (pages: LlmDocPage[], outputDirectory: string) => {
   const configReferencePages = pages.filter((page) => page.docKind === 'config-reference');
   const curatedPages = [
     ['/getting-started/quickstart', 'Review the proposed AWS setup, deploy a test stage and delete it.'],
-    ['/getting-started/aws-credentials', 'Choose the AWS profile and verify the target account.'],
+    [
+      '/without-an-account/aws-credentials',
+      'Choose the AWS profile and verify the target account when deploying without a Stacktape account.'
+    ],
     ['/getting-started/configure-your-stack', 'Define your first Stacktape project and resources.'],
     ['/configuration/resources', 'Understand resource syntax and the available resource catalog.'],
     ['/configuration/connecting-resources', 'Wire resources together with IAM permissions and environment variables.'],

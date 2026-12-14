@@ -7,9 +7,11 @@ seoDescription: 'Resolve a Stacktape incident manually after deploying and verif
 
 # incident resolve
 
-Resolves an incident manually in the Stacktape Console. Use it after deploying and verifying a fix for signals that cannot observe their own recovery, such as production error groups: seeing no new error does not prove the defect is gone, so Stacktape leaves that judgment to you. A recurring signal reopens the incident automatically.
+Resolves an incident manually. Use it after deploying and verifying a fix for signals that cannot detect their own recovery, such as production error groups. A recurring signal reopens the incident automatically.
 
-Stateful signals (uptime checks, synthetic tests, alarms) resolve on their own once their recovery criteria are met, and the incident resolves automatically when all of its stateful signals recover. Prefer automatic recovery; use manual resolution only when a signal cannot recover by itself.
+Stateful signals (uptime checks, synthetic tests, alarms) recover on their own, and the incident resolves automatically once every stateful signal recovers. Prefer automatic recovery when available.
+
+You can also resolve an incident in the Console under **Incidents** by opening it and clicking **Resolve**.
 
 ## Usage
 
@@ -17,7 +19,7 @@ Stateful signals (uptime checks, synthetic tests, alarms) resolve on their own o
 stacktape incident resolve <incident-id>
 ```
 
-Requires the incident ID (find it with [`incident list`](/cli/incidents)) and a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`). Resolving an incident that is already resolved changes nothing and reports so.
+Find incident IDs with [`incident list`](/cli/incidents). Resolving an already-resolved incident changes nothing and reports so.
 
 ## Flags reference
 

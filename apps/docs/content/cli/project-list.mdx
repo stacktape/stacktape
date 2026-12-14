@@ -7,7 +7,9 @@ seoDescription: 'List all Stacktape projects with deployed stages, deployment st
 
 # project list
 
-Lists all projects in your active Stacktape Console organization along with their deployed and undeployed stages, deployment status, and current and previous month costs. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Lists all projects in your active organization with their deployed and undeployed stages, deployment status, and current and previous month costs.
+
+You can also browse projects, stages, and spend in the Console under **Projects**.
 
 ## Usage
 
@@ -15,7 +17,7 @@ Lists all projects in your active Stacktape Console organization along with thei
 stacktape project list
 ```
 
-The command requires no arguments. You must be [logged in](/cli/login) to Stacktape, and the output reflects the organization your CLI session is scoped to. Run [`whoami`](/cli/info-whoami) to verify which organization you're authenticated against.
+No arguments are required. Run [`whoami`](/cli/info-whoami) to see which organization your CLI session targets.
 
 ## Output
 
@@ -54,19 +56,13 @@ stacktape project list --output-format plain
 
 ## Examples
 
-Check all projects and their cost at a glance:
-
-```bash
-stacktape project list
-```
-
 Pipe JSONL output into `jq` for scripting:
 
 ```bash
 stacktape project list --agent | jq .
 ```
 
-Suppress info-level CLI log messages, showing only errors from the CLI framework itself:
+Show only CLI framework errors:
 
 ```bash
 stacktape project list --log-level error

@@ -7,129 +7,91 @@ seoDescription: 'Connect an AWS account to the Stacktape Console from CloudForma
 
 # Connecting Your AWS Account
 
-Stacktape deploys into your own AWS account through a cross-account IAM role created by a single CloudFormation stack. Once connected, Stacktape assumes short-lived credentials automatically, with no static AWS access keys to store or rotate. Your projects can deploy to any supported AWS region.
+Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
 
-## Overview
+Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
-Open **AWS accounts** (`/aws-accounts`) in the Stacktape Console to connect and manage AWS accounts for your organization. Each row shows the account name and AWS account ID, status and access mode (**Can deploy** or **Read-only**), project count, regions, and when it was added. You can connect multiple AWS accounts to one organization, such as separate production and development accounts.
+{/* INFOGRAPHIC: Three-step connection flow: 1. Name the account on AWS accounts (/aws-accounts) -> 2. Approve pre-filled CloudFormation Quick Create stack in eu-west-1 (creates IAM role + CUR S3 bucket) -> 3. Console auto-polls and marks Connected; deploys work in any AWS region. Caption: "Connecting takes about a minute and uses temporary STS credentials with no static keys." */}
 
-Connecting an account is free, and it changes nothing already running in your account. AWS charges for the infrastructure you deploy and for S3 usage in the cost report bucket. For the exact CloudFormation resources and IAM permissions created, see [AWS permissions](/stacktape-console/aws-permissions).
+## Connect from the Console
 
-If you already deploy with the CLI without an account, you can connect from the terminal instead: [`stacktape connect`](/cli/open-source-cli#connect-the-console-later) signs you in, connects the AWS account of your current AWS credentials, and prints a link to your projects in the Console. The Stacktape stacks already in that account appear as projects and stages, without a redeploy.
+Requires **Owner** or **Admin** (`org:manage-aws-accounts`).
 
-The Console needs a connected account; the open-source CLI does not. Without a Stacktape account, the CLI deploys with your own AWS credentials. See [Use the CLI without an account](/cli/open-source-cli).
+1. Open **AWS accounts** (`/aws-accounts`) under **Configuration** in the sidebar. (If you have no accounts yet, the form opens directly; otherwise click **Connect an AWS account**.)
+2. Enter an **Account name** your team recognizes (for example `production` or `client-acme`—you also pass this to `--aws-account` in the CLI).
+3. Click **Open AWS CloudFormation**. AWS opens a pre-filled Quick Create Stack page in `eu-west-1`. Tick the IAM acknowledgement checkbox and click **Create stack**.
+4. Return to the Console. Stack creation takes about a minute; the Console polls automatically (and immediately when you return to the tab) and flips the row to **Connected**.
 
-## Walkthrough
+<Warning>Keep the connection stack in `eu-west-1` (the Quick Create link selects it automatically). Your projects can still deploy to any supported AWS region.</Warning>
 
-Connecting an AWS account requires `org:manage-aws-accounts` (Owners and Admins).
+{/* SCREENSHOT: AWS accounts page (/aws-accounts) showing connected accounts table with Account name and ID, Status (Connected · Can deploy), Projects count, Regions, and Connect an AWS account button */}
 
-1. **Open the connection form.** Go to **AWS accounts** (`/aws-accounts`). If the organization has no accounts yet, the form opens directly on the page; otherwise click **Connect an AWS account**.
-2. **Name the account.** Enter a label for Stacktape, such as `production` or `client-acme`.
-3. **Create the stack in AWS.** Click **Open AWS CloudFormation**. AWS opens a pre-filled Quick Create Stack page in `eu-west-1`. Tick the box acknowledging that the stack creates IAM resources, then click **Create stack**.
-4. **Return to the Console.** Stack creation takes about a minute. The Console checks for completion automatically (every 3 seconds for the first 10 minutes, then every 30 seconds up to an hour, and immediately when you switch back to the tab) and flips the status to **Connected** once AWS reports back.
+### Connect from the CLI
 
-> **Warning:** The connection CloudFormation stack must stay in **eu-west-1** (the link targets `eu-west-1` automatically). Your projects and stacks can still deploy to any supported AWS region.
+If you already have local AWS credentials for the account, run [`stacktape connect`](/cli/connect). It signs you in, connects that AWS account, and brings existing Stacktape stacks in the account into the Console without a redeploy. On an already connected account, you can also run **Find existing stacks** from its row menu on `/aws-accounts`.
 
-## Connection States
+## Connection states
 
-| State (UI / API) | Meaning | Action needed |
-|------------------|---------|---------------|
-| **Connected** (`ACTIVE`) | Stacktape can assume the role. Also shows **Can deploy** (`PRIVILEGED`) or **Read-only** (`BASIC`). | None. If **Update available** appears, click it to update the stack for named audit logs; if **Allow deploys** appears on a read-only account, click it to upgrade access. |
-| **Connecting** or **Setup not finished** (`PENDING`) | AWS hasn't confirmed the connection. After 3 minutes, the label changes to **Setup not finished**. | Choose **Finish setup** to reopen AWS CloudFormation, or remove the unfinished attempt. |
-| **Could not connect** (`PENDING`) | The setup failed. | Check **Status** for the reason. Choose **Finish setup** if available. If the account is already connected elsewhere, remove this attempt. |
-| **No access** (`BLOCKED`) | Stacktape can't assume the role. | Check the role and trust policy in AWS. If the role was deleted, choose **Disconnect** and connect the account again. |
+| Status in Console (API) | Meaning | Next step |
+|---|---|---|
+| **Connected** (`ACTIVE`) | Role is reachable; shows **Can deploy** (`PRIVILEGED`) or **Read-only** (`BASIC`). | None. Click **Update available** to update older stacks for named audit logs, or **Allow deploys** on read-only accounts. |
+| **Connecting** / **Setup not finished** (`PENDING`) | AWS hasn't confirmed the stack yet (flips to **Setup not finished** after 3 minutes). | Click **Finish setup** to reopen AWS CloudFormation, or **Remove** the attempt from the row menu. |
+| **Could not connect** (`PENDING`) | Stack creation failed or the AWS account is already connected elsewhere. | Check **Status** for the reason; click **Finish setup** or **Remove**. |
+| **No access** (`BLOCKED`) | Stacktape can't assume the role. | Check the role and trust policy in AWS, or click **Disconnect** and reconnect if the role was deleted. |
 
-## Common Tasks
+## Multiple AWS accounts
 
-### Connecting multiple AWS accounts
+Click **Connect an AWS account** on `/aws-accounts` to add more accounts (for example separate dev and production accounts, or one per agency client). Each account gets its own CloudFormation stack and IAM role.
 
-Click **Connect an AWS account** on `/aws-accounts` and repeat the flow for each AWS account (for example, one account per client or separate dev and production accounts). Each account gets its own CloudFormation stack and IAM role.
+The **Regions** column shows primary regions found by a one-time scan of CloudTrail, EC2, and Lambda (hover for the full list; **None** means none found, **Not checked** means the scan hasn't run).
 
-### Choosing the account for a CLI command
+## Choosing the account for a CLI command
 
-CLI commands that work with a deployed stack, such as `deploy`, `delete` and `rollback`, run in one connected account. The CLI picks it in this order:
+CLI commands such as `deploy`, `delete`, and `rollback` pick a connected AWS account in this order:
 
-1. `--aws-account <name>`, the account's name in the Console.
-2. The account your local AWS credentials belong to: `--profile`, then `AWS_PROFILE`, then `AWS_ACCESS_KEY_ID` in the environment. The CLI reads the account ID from the profile's `sso_account_id` or `role_arn` when it can, and otherwise asks AWS STS.
+1. `--aws-account <name>` (the account's name in the Console).
+2. The AWS account your local credentials belong to (`--profile`, then `AWS_PROFILE`, then `AWS_ACCESS_KEY_ID`—read from `sso_account_id`/`role_arn` or via STS).
 3. The default saved with [`stacktape defaults set`](/cli/defaults-configure).
 4. Your organization's only connected account.
 
-If the local credentials belong to an account that is not connected, the command stops before it changes anything and lists the connected accounts. It also stops when their account cannot be determined, for example when an SSO session has expired, and when a profile and environment keys point to different accounts. To deploy anyway, pass `--aws-account`, unset the profile, or connect the account.
+If local credentials point to an unconnected account, an expired SSO session, or conflicting profile/environment keys, the command stops before changing anything and lists your connected accounts. Pass `--aws-account`, unset the profile, or connect the account.
 
-`--aws-account` takes precedence over a profile; the CLI prints a line saying the profile is ignored. AWS credentials in environment variables are still used for the deployment when they are set, so they must belong to the selected account.
+`--aws-account` overrides a local profile (the CLI notes the profile is ignored), but AWS credentials in environment variables are still used when set and must belong to the chosen account. Every command prints the account it uses, for example `AWS credentials loaded via Stacktape for account production (222222222222)`.
 
-Each of these commands prints the account it uses, for example `AWS credentials loaded via Stacktape for account production (222222222222)`.
+## Revoking access
 
-### Revoking access
+- **In the Console (recommended)**: open the row menu on **AWS accounts** (`/aws-accounts`) and click **Disconnect account**. Stacktape requests deletion of `stacktape-<connectionId>` in `eu-west-1` and stops all deploys and reads. Deployed apps keep running untouched.
+- **In AWS CloudFormation**: delete `stacktape-<connectionId>` in `eu-west-1` and confirm it finishes (empty the cost report bucket first if reports remain, because [CloudFormation can't delete a nonempty bucket](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html)).
 
-You can revoke Stacktape's access in either of two ways:
-
-- **Disconnect in the Stacktape Console**: open the row menu on `/aws-accounts` and click **Disconnect account**. Stacktape starts deleting its connection stack in `eu-west-1` and stops deploying to or reading from the account. Apps already deployed there keep running.
-- **Delete the connection stack in AWS**: delete `stacktape-<connectionId>` in AWS CloudFormation (`eu-west-1`). Verify that deletion completes. If the cost report bucket still contains reports, [CloudFormation can't delete it](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html).
-
-### Checking which regions an account uses
-
-The **Regions** column shows the primary regions from a one-time scan of CloudTrail activity, EC2 instances, and Lambda functions. Hover over the first region to see the rest. **None** means the scan found no primary regions. **Not checked** means the scan hasn't run.
+Disconnecting in the Console is blocked while Git deployments target the account, a build runner job is running, or a runner is still retiring. Turn off those Git deployment rules or wait for the runner first.
 
 ## Troubleshooting
 
-### Account stuck in PENDING
-
-If the status changes from **Connecting** to **Setup not finished** after 3 minutes:
-
-1. Click **Finish setup** and check whether you clicked **Create stack** in AWS CloudFormation (`eu-west-1`).
-2. If you already created it, open AWS CloudFormation in `eu-west-1`, find `stacktape-<connectionId>`, and check its **Events** tab for the error. Delete the failed stack in AWS, then open AWS again from **Finish setup**.
-3. If you want to start over, remove the unfinished attempt from the row menu.
-
-### Cannot delete a connected AWS account
-
-Stacktape blocks disconnecting an account while:
-
-- one or more projects target it in their Git deployments (remove those Git deployment rules first; the error names the projects),
-- a build runner job is currently running in that account, or
-- Stacktape is still retiring a Git deployment runner in that account.
-
-### Account shows BLOCKED
-
-Read the **Status** cell for the account. If it says **Cannot reach it**, check the role and trust policy in AWS. If it says **Role deleted in AWS**, choose **Disconnect** and connect the account again.
-
-### "You do not have permission to manage AWS accounts"
-
-Connecting and disconnecting accounts requires `org:manage-aws-accounts` (Owners and Admins). Ask an Owner or Admin to connect the account or update your role. See [Team and access control](/stacktape-console/team-and-access-control).
-
-## Related Features
-
-- [AWS permissions](/stacktape-console/aws-permissions): exact CloudFormation resources and IAM policies created
-- [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages): how connected accounts relate to projects and stages
-- [GitOps with Console](/ci-cd-and-gitops/gitops-with-console): auto-deploy to connected accounts on push
-- [Quickstart](/getting-started/quickstart): deploy and delete your first test stage
+- **Stuck in Connecting / Setup not finished**: click **Finish setup** to verify you clicked **Create stack** in `eu-west-1`. If you did, inspect `stacktape-<connectionId>`'s **Events** tab in AWS CloudFormation (`eu-west-1`), delete any rolled-back stack, and retry from **Finish setup**.
+- **No access (`BLOCKED`)**: if **Status** says **Role deleted in AWS**, click **Disconnect** and connect the account again; if it says **Cannot reach it**, check the role and trust policy in AWS.
+- **No "Connect an AWS account" button**: only Owners and Admins (`org:manage-aws-accounts`) can connect or disconnect accounts; other roles see a note naming who can.
 
 ## FAQ
 
 ### Do I need to create AWS access keys for Stacktape?
 
-No. Stacktape assumes the cross-account IAM role with temporary STS credentials.
+No. Stacktape assumes the cross-account IAM role with short-lived STS credentials.
 
 ### Can I deploy to any AWS region after connecting?
 
-The connection stack lives in `eu-west-1`. You can deploy projects in any supported region your account has enabled.
+Yes. Only the connection stack lives in `eu-west-1`; your projects deploy to any supported region enabled in your AWS account.
 
-### Is connecting my AWS account free?
+### How do I revoke Stacktape's access?
 
-Stacktape doesn't charge for connecting an account. AWS charges for the resources you deploy and for S3 usage in the cost report bucket.
+Click **Disconnect account** on **AWS accounts** (`/aws-accounts`) or delete `stacktape-<connectionId>` in AWS CloudFormation (`eu-west-1`). Your deployed application stacks stay untouched and keep running.
 
-### How do I revoke Stacktape's access to my AWS account?
+### Why can't I disconnect an AWS account?
 
-Click **Disconnect account** in the Console (which also starts deleting the connection stack in `eu-west-1`), or delete the `stacktape-<connectionId>` stack directly in AWS CloudFormation. Your deployed application stacks stay untouched and keep running.
+Disconnecting is blocked while Git deployments target the account or a build runner is active or retiring. Turn off the listed Git deployment rules or wait for the runner to finish, then disconnect again.
 
-### Why can't I see "Connect an AWS account"?
+## Related features
 
-Only Owners and Admins (`org:manage-aws-accounts`) can connect or disconnect AWS accounts. Other roles see a note naming who can connect accounts instead of the button. See [Team and access control](/stacktape-console/team-and-access-control).
-
-### Why won't my account stay connected (stuck in PENDING)?
-
-**Setup not finished** (`PENDING`) means the CloudFormation stack in `eu-west-1` has not reported completion back to Stacktape. Click **Finish setup** to reopen AWS CloudFormation, or inspect `stacktape-<connectionId>` in AWS CloudFormation's `eu-west-1` Events tab if creation failed.
-
-### Why can't I delete a connected AWS account?
-
-Disconnecting is blocked while Git deployments target the account, a build runner job is active, or a runner is still being retired. Remove the listed Git deployment rules or wait for the runner, then disconnect again.
+- [AWS permissions](/stacktape-console/aws-permissions)
+- [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages)
+- [GitOps with Console](/ci-cd-and-gitops/gitops-with-console)
+- [Quickstart](/getting-started/quickstart)

@@ -7,7 +7,9 @@ seoDescription: 'Mark a runtime issue as resolved with stacktape error resolve. 
 
 # error resolve
 
-Marks a tracked runtime issue as `RESOLVED` in the Stacktape Console. If the same error occurs again in your deployed functions or containers, Stacktape reopens the issue automatically. To silence new occurrences until you manually reopen the issue, use [`error ignore`](/cli/errors-ignore) instead.
+Marks a tracked runtime issue as `RESOLVED`. If the same error occurs again in your deployed functions or containers, Stacktape reopens the issue automatically. To silence new occurrences until you reopen manually, use [`error ignore`](/cli/errors-ignore).
+
+You can also resolve an issue in the Console under **Observability → Error tracking** by opening it and clicking **Resolve**.
 
 ## Usage
 
@@ -15,7 +17,7 @@ Marks a tracked runtime issue as `RESOLVED` in the Stacktape Console. If the sam
 stacktape error resolve clx9r4w1m000008l8d3g7k2p5
 ```
 
-Requires the issue ID (find it with [`error list`](/cli/errors-list)) and a Stacktape Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`).
+Find issue IDs with [`error list`](/cli/errors-list).
 
 ## Flags reference
 

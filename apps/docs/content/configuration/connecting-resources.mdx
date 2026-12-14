@@ -131,6 +131,8 @@ export default defineConfig(() => {
 
 ## What connectTo does
 
+{/* INFOGRAPHIC: A workload ("api" LambdaFunction with connectTo: [myDatabase, uploads]) fanning out three labeled arrows: (1) "IAM policy" -> S3 bucket "uploads" (read/write/list/delete), (2) "Security group rule" -> RDS "myDatabase" (port 5432), (3) "STP_* env vars" -> STP_MY_DATABASE_CONNECTION_STRING and STP_UPLOADS_NAME injected into process.env. Caption: One connectTo entry wires IAM permissions, VPC security groups, and STP_* environment variables together. */}
+
 Depending on the target resource type, `connectTo` performs up to three actions:
 
 1. **Grants IAM permissions:** Adds policy statements to the consumer's execution role for AWS API targets (S3, DynamoDB, SQS, SNS, Lambda, Durable Workflows, AgentCore, Kafka, and others).
@@ -643,13 +645,15 @@ Lambda functions placed in a VPC lose direct internet access. If your function n
 
 ### NAT: internet access from private subnets
 
-Workloads in the private subnets reach the internet through the stack's NAT, and their outbound traffic leaves through one static Elastic IP per availability zone, which you can allowlist with external services. Three kinds of resources use it:
+{/* INFOGRAPHIC: Outbound traffic from private subnets (Fargate service with usePrivateSubnetsWithNAT, VPC Lambda with joinDefaultVpc, AgentCore Runtime) flowing through a stackConfig.nat box showing three options side-by-side ("ec2 ~$7/mo", "ha-ec2 ~$7/mo/AZ", "gateway ~$32/mo/AZ + $0.045/GB") out through static Elastic IPs to External APIs. Caption: Pick a single NAT instance, one per AZ, or AWS NAT Gateway based on failover and throughput needs. */}
 
-- container workloads with `usePrivateSubnetsWithNAT: true`; they cannot run without NAT, so that flag requires `stackConfig.nat`;
-- Lambda functions (and SSR frontends) with `joinDefaultVpc: true`, which have no internet access at all until `stackConfig.nat` is set, and use it automatically once it is;
-- AgentCore runtimes that connect to a VPC-only database or Redis.
+Workloads in private subnets reach the internet through the stack's NAT, leaving via one static Elastic IP per availability zone (ready for external allowlists). Three resource types use it:
 
-`stackConfig.nat` chooses the kind of NAT:
+- Container workloads with `usePrivateSubnetsWithNAT: true` (requires `stackConfig.nat`).
+- Lambda functions and SSR frontends with `joinDefaultVpc: true` (no internet access until `stackConfig.nat` is set; uses it automatically once set).
+- AgentCore runtimes connected to a VPC-only database or Redis.
+
+`stackConfig.nat` chooses the NAT mode:
 
 ```yaml
 stackConfig:
@@ -658,15 +662,17 @@ stackConfig:
 
 | | `ec2` | `ha-ec2` | `gateway` |
 | --- | --- | --- | --- |
-| What it is | One small EC2 instance (`t4g.nano` by default), managed by Stacktape | One such instance per availability zone (two by default) | AWS-managed NAT Gateway per zone |
-| Cost | About $7 per month, no per-GB charge | About $7 per month per zone, no per-GB charge | About $32 per month per zone, plus $0.045 per GB processed |
-| Throughput | 5 Gbps burst on `t4g.nano`; pick a larger `instanceSize` for sustained load | Same, per zone | Up to 100 Gbps |
-| When an instance fails | AWS replaces it; about three minutes without outbound internet | Stacktape routes that zone through another zone's instance within about a minute, then back once the replacement is healthy. Outbound calls from that zone fail during that minute and open connections are reset | AWS handles it, no visible impact |
-| Updates | The instance is replaced when a newer Amazon Linux image or a new `instanceSize` is deployed, with the same short outage | Zones are replaced one at a time, with the same short failover per zone | None needed |
+| What it is | One small EC2 instance (`t4g.nano` by default), managed by Stacktape | One instance per availability zone (two by default) | AWS-managed NAT Gateway per zone |
+| Cost | ~$7/month, no per-GB charge | ~$7/month per zone, no per-GB charge | ~$32/month per zone + $0.045/GB processed |
+| Throughput | 5 Gbps burst on `t4g.nano` (pick a larger `instanceSize` for sustained load) | Same, per zone | Up to 100 Gbps |
+| Instance failure | AWS replaces it (~3 min outage) | Fails over to another zone within ~1 min, then back once healthy (open connections reset) | AWS-managed, no visible impact |
+| Updates | Replaced on new Amazon Linux image or `instanceSize` (~3 min outage) | One zone at a time (~1 min failover per zone) | None needed |
 
-Use `ec2` for development stages, `ha-ec2` for production stacks whose outbound traffic is moderate and can tolerate a minute of failed outbound calls once in a long while, and `gateway` for high sustained throughput or when every minute of outbound connectivity matters. You can switch kinds on a deployed stack: the VPC, subnets and route tables stay, the previous NAT keeps serving until the new one is ready, and the switch itself only resets the connections open at that moment. The Elastic IPs change, so update any allowlists afterwards.
+- Use `ec2` for dev stages, `ha-ec2` for most production stacks, and `gateway` for high sustained throughput or zero-failover requirements.
+- You can switch NAT types on a deployed stack without replacing the VPC: the old NAT serves until the new one is ready, only open connections reset, and the outbound Elastic IPs change (update any external allowlists).
+- Failovers open an incident in the Console showing the affected zone and recovery. Instances use AWS Systems Manager only (no SSH).
 
-The object form sets the instance size (`ec2`, `ha-ec2`) and the number of zones (`ha-ec2`, `gateway`):
+Use the object form to customize `instanceSize` (`ec2`, `ha-ec2`) or `availabilityZones` (`ha-ec2`, `gateway`):
 
 ```yaml
 stackConfig:
@@ -676,70 +682,59 @@ stackConfig:
     availabilityZones: 3
 ```
 
-Each failover raises an incident in the Console that says what happened, which zone was affected and that it recovered on its own, so nobody has to go looking in AWS. Stacktape reaches the instances through AWS Systems Manager only; they have no SSH access.
-
 ### Shared network for non-production stages
 
-Non-production stages of an AWS account and region share one VPC, the `stacktape-network` stack, instead of creating a VPC each. A new stage's first deploy skips creating a VPC, subnets and an internet gateway, and a team with many preview and feature stages stays under the AWS default limit of 5 VPCs per region. When a stage in it needs outbound internet (`stackConfig.nat`), it uses one shared NAT instance, the `stacktape-network-nat` stack: one `t4g.nano` for every non-production stage, about $7.70 per month in total. The first stage that needs each shared stack creates it while the stage builds, which takes about a minute for the network and about three minutes for the NAT; later stages only use them, and the shared stacks are removed after a day without stages. The shared NAT's size is fixed, so a stage's `nat.instanceSize` does not apply in the shared network.
+{/* INFOGRAPHIC: Split comparison: on the left, "Non-production stages" (dev, staging, pr-42) sharing one "stacktape-network" VPC and one shared "stacktape-network-nat" (~$7.70/mo total), each isolated by its own stage security group; on the right, "Production stage" (prod) running in its own dedicated VPC and NAT. Caption: Non-production stages share one VPC and NAT instance while keeping stage-level security group isolation. */}
 
-Every deploy prints where the stage runs and why:
+Non-production stages in an AWS account and region share one VPC (`stacktape-network`) instead of creating a VPC per stage. First deploys skip VPC setup, teams with many preview stages stay under AWS's default limit of 5 VPCs per region, and stages needing `stackConfig.nat` share one `t4g.nano` NAT (`stacktape-network-nat`, about $7.70/month total; `nat.instanceSize` does not apply on the shared NAT).
+
+The first stage to need each shared stack creates it during build (~1 minute for the network, ~3 minutes for the NAT). Every deploy prints where the stage runs and why:
 
 ```text
 Network: shared non-production network `stacktape-network` (the stage name `pr-42` marks a non-production stage).
 Network: own VPC (the stage name `acme` does not say whether it is production). Set `stackConfig.stageType` or `stackConfig.vpc.shared` to choose.
 ```
 
-**How a stage is placed.** The first deploy that creates networked resources decides, in this order:
+**How placement is decided** on the first deploy with networked resources:
 
-1. `stackConfig.vpc.shared: true` or `false` decides.
-2. Otherwise `stackConfig.stageType`, then the stage type chosen in the Stacktape Console: non-production stages join the shared network, production stages get a VPC of their own.
-3. Otherwise the stage name: names with `dev`, `staging`, `test`, `qa`, `uat`, `preview`, `sandbox`, `pr`, `feature`, `feat`, `e2e` or `ci` join the shared network; `prod`, `production`, `prd` and `live` get their own VPC.
-4. A name that says neither (`main`, `acme`, or one with both kinds of word, such as `pre-prod`) asks once, "Is stage acme production?", when you deploy from a terminal. In CI, agents, MCP and remote runners nothing is asked: the stage gets a VPC of its own, and the output says how to choose. The answer is not stored for you: add the `stackConfig.stageType` line the deploy prints so paging, permissions and security checks classify the stage the same way.
+1. `stackConfig.vpc.shared: true` or `false` takes precedence.
+2. Otherwise `stackConfig.stageType`, then the stage type chosen in the Console: non-production stages join `stacktape-network`; production stages get their own VPC.
+3. Otherwise the stage name: `dev`, `staging`, `test`, `qa`, `uat`, `preview`, `sandbox`, `pr`, `feature`, `feat`, `e2e`, or `ci` join the shared network; `prod`, `production`, `prd`, and `live` get their own VPC.
+4. Ambiguous names (`main`, `acme`, `pre-prod`) prompt once in a terminal and default to their own VPC in CI, agents, MCP, and remote runners. Add the printed `stackConfig.stageType` line to your config so paging, permissions, and security checks agree.
 
-Stages with `vpc.reuseVpc`, [MongoDB Atlas](/resources/databases/mongodb-atlas) clusters, Kafka clusters with function triggers, or `stackConfig.nat` set to `gateway` or `ha-ec2` always get a VPC of their own, and the output says why.
+Stages using `vpc.reuseVpc`, [MongoDB Atlas](/resources/databases/mongodb-atlas), Kafka clusters with function triggers, or `stackConfig.nat` set to `gateway` or `ha-ec2` always get their own VPC.
 
-**Placement is fixed.** Stages deployed before this behavior existed keep their VPC. A deployed stage cannot move between the shared network and a VPC of its own, because its databases, caches, load balancers and functions would be replaced; to move it, delete the stage and deploy it again. A stage that later becomes production (through `stageType`, the Console or a rename) keeps running in the shared network, and every deploy warns about it until you set `stackConfig.vpc.shared: true` to keep it there.
+**Key rules and trade-offs:**
 
-**Isolation.** Each stage keeps its own security groups, and every workload of the stage also carries a stage security group. In the shared network, databases, Redis and OpenSearch in `accessibilityMode: vpc`, internal load balancers and Service Connect ports admit only that stage group, so one stage cannot reach another stage's resources by private IP. `connectTo` works as before. What you give up in the shared network: reaching another stage's resources by private IP (use `reuseVpc` for that), choosing the CIDR, peering or a transit gateway per stage, and a NAT IP of the stage's own. Anyone who can deploy to the account can still change the shared network; the separation prevents accidental access, not a hostile deployer.
+- **Placement is fixed after first deploy:** Moving a deployed stage between the shared network and its own VPC requires deleting and redeploying it. A stage later marked production stays on the shared network with a warning until you set `stackConfig.vpc.shared: true`.
+- **Stage isolation:** Each stage keeps its own security groups. Databases, Redis, OpenSearch (`accessibilityMode: vpc`), internal load balancers, and Service Connect ports admit only their own stage group, so stages cannot reach each other by private IP (`connectTo` works as usual). You give up cross-stage private IP access (use `reuseVpc`), custom CIDRs, per-stage VPC peering/transit gateways, and a dedicated NAT IP. This prevents accidental cross-stage access, not a hostile deployer with account permissions.
+- **Fast VPC Lambda deploys:** In the shared network, a `joinDefaultVpc` Lambda that reaches nothing private (no database/Redis/OpenSearch/Kafka `connectTo`, no EFS mount, and no private stage endpoints) runs in a shared no-access security group kept warm by two hourly keeper functions (`stacktape-network-keeper-public` and `stacktape-network-keeper-private`). Sharing network interfaces avoids AWS's ~4-minute ENI creation and up to 20-minute deletion delays; existing functions keep their current group until their connections change.
+- **Automatic cleanup:** An hourly janitor Lambda (`/aws/lambda/stacktape-network-janitor`) deletes `stacktape-network-nat` after 24 hours with no stages using it, and deletes `stacktape-network` (including its keeper functions and itself) 24 hours after the last stage is removed. Deleting a stage never waits for this; any shared stack holding manually added AWS resources is left untouched and logged.
 
-**Functions that reach nothing private deploy in seconds.** AWS creates network interfaces for each combination of subnets and security groups that VPC functions use. A new combination takes about 4 minutes on the first deploy, and deleting its last function waits up to 20 minutes for AWS to release them. In the shared network, a function with `joinDefaultVpc` therefore runs in the network's no-access security group when it connects to nothing private: no `connectTo` target that admits functions by security group (database, Redis, OpenSearch, Kafka) and no EFS mount, in a stage with no `accessibilityMode: vpc` database, Redis or OpenSearch, no internal load balancer and no Service Connect port. Nothing admits that group, so such a function reaches no stage's private resources, its own stage's included; its outbound access does not change. Every such function in the account and region shares the same network interfaces, so it is created in seconds and deleting it waits for nothing. Other functions keep the stage's security groups. A deployed function keeps its security group, because moving it would create network interfaces again; it moves to the no-access group only when its group changes anyway, for example when it is new or its connections change. The network keeps two idle functions in that group, `stacktape-network-keeper-public` and `stacktape-network-keeper-private`, and the janitor invokes them every hour, because AWS removes the network interfaces of functions that are not invoked for about 14 days. They cost nothing in practice.
+**Permissions for restricted CI roles:** Deploys through the Stacktape Console and its runners use the connected account's role and need nothing extra. A custom stage-scoped CI role using the shared network also needs:
 
-**The shared stacks go away on their own.** The network stack includes a small function, the janitor, that checks the shared stacks every hour. Once no stage has used the shared NAT for 24 hours, it removes the NAT; once no stage has used the network for 24 hours, it deletes the network's idle keeper functions and, on a later run once AWS has released their network interfaces, removes the network, its own function included. Deleting a stage never waits for this. The day of grace keeps the NAT for preview and feature stages that come and go, instead of creating it again, about three minutes, for the next one. A stage uses a shared stack while its stack imports it, which lasts until AWS has deleted the stage completely, and each deploy of a stage in the shared network counts as a use too. A failed first deploy, or a stage that stops using `nat`, is cleaned up the same way. The janitor keeps a shared stack whose VPC holds something Stacktape did not create, such as an instance or an endpoint you added, and says so in its log group, `/aws/lambda/stacktape-network-janitor`. A deploy that starts while a shared stack is being removed waits for the removal and creates the stack again. The janitor runs within the Lambda free tier and costs well under a cent per month without it.
+- `cloudformation:DescribeStacks`, `CreateStack`, `UpdateStack`, and `UpdateTerminationProtection` on `arn:aws:cloudformation:<region>:<account>:stack/stacktape-network*/*`
+- `ssm:PutParameter` on `arn:aws:ssm:<region>:<account>:parameter/stacktape/shared-network/*`
+- Network creation: `ec2:CreateVpc`, `ModifyVpcAttribute`, `CreateSubnet`, `ModifySubnetAttribute`, `CreateRouteTable`, `AssociateRouteTable`, `CreateRoute`, `CreateInternetGateway`, `AttachInternetGateway`, `CreateVpcEndpoint`, `CreateTags`, `ec2:Describe*`
+- Janitor and no-access group: `iam:CreateRole`, `PutRolePolicy`, `GetRole`, `PassRole`, `lambda:CreateFunction`, `GetFunction`, `UpdateFunctionCode`, `UpdateFunctionConfiguration`, `InvokeFunction`, `logs:CreateLogGroup`, `PutRetentionPolicy`, `scheduler:CreateSchedule`, `GetSchedule`, `ec2:CreateSecurityGroup`
+- Shared NAT: `ec2:AllocateAddress`, `CreateNetworkInterface`, `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, `AuthorizeSecurityGroupEgress`, `CreateLaunchTemplate`, `RunInstances`, `autoscaling:CreateAutoScalingGroup`, `autoscaling:Describe*`, `iam:CreateRole`, `PutRolePolicy`, `AttachRolePolicy`, `PassRole`, `lambda:CreateFunction`, `GetFunction`, `InvokeFunction`, `ssm:PutParameter`, `ssm:GetParameters`
 
-**Permissions for CI with stage-scoped IAM.** Deploys through the Stacktape Console and its runners use the connected account's role and need nothing more. A CI role limited to its own stacks also needs, for the shared stacks:
-
-- `cloudformation:DescribeStacks`, `CreateStack`, `UpdateStack` and `UpdateTerminationProtection` on `arn:aws:cloudformation:<region>:<account>:stack/stacktape-network*/*`;
-- `ssm:PutParameter` on `arn:aws:ssm:<region>:<account>:parameter/stacktape/shared-network/*`, where each deploy records that it uses the shared stacks;
-- the EC2 actions the network creates: `ec2:CreateVpc`, `ModifyVpcAttribute`, `CreateSubnet`, `ModifySubnetAttribute`, `CreateRouteTable`, `AssociateRouteTable`, `CreateRoute`, `CreateInternetGateway`, `AttachInternetGateway`, `CreateVpcEndpoint`, `CreateTags` and `ec2:Describe*`;
-- for the janitor and the no-access group, which the network gets when it is created or on the next deploy of a stage that uses it: `iam:CreateRole`, `PutRolePolicy`, `GetRole`, `PassRole`, `lambda:CreateFunction`, `lambda:GetFunction`, `lambda:UpdateFunctionCode`, `lambda:UpdateFunctionConfiguration`, `lambda:InvokeFunction`, `logs:CreateLogGroup`, `logs:PutRetentionPolicy`, `scheduler:CreateSchedule`, `scheduler:GetSchedule` and `ec2:CreateSecurityGroup`;
-- for the NAT: `ec2:AllocateAddress`, `CreateNetworkInterface`, `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, `AuthorizeSecurityGroupEgress`, `CreateLaunchTemplate`, `RunInstances`, `autoscaling:CreateAutoScalingGroup`, `autoscaling:Describe*`, `iam:CreateRole`, `PutRolePolicy`, `AttachRolePolicy`, `PassRole`, `lambda:CreateFunction`, `lambda:GetFunction`, `lambda:InvokeFunction`, `ssm:PutParameter` and `ssm:GetParameters`.
-
-The CI role needs no delete actions: the janitor removes the shared stacks with its own role, which can delete only `stacktape-network` and `stacktape-network-nat`, and whose delete actions on their resources apply only while CloudFormation uses it for those deletes.
-
-If you would rather not grant them, set `stackConfig.vpc.shared: false`; the stage then creates its own VPC as before.
+No delete actions are needed (the janitor deletes the shared stacks with its own scoped role). To avoid granting these, set `stackConfig.vpc.shared: false` so the stage creates its own VPC.
 
 ## FAQ
 
-### How does connectTo differ from manually setting environment variables?
-
-Manual `environment` entries pass values (for example via `$ResourceParam()`), but do not add IAM policies or open security group rules. `connectTo` manages permissions, security groups, and `STP_*` variables together.
-
 ### What is the difference between IAM permissions and security groups?
 
-IAM controls which AWS API calls a role can make (such as `s3:GetObject` or `dynamodb:Query`). Security groups control TCP network traffic inside a VPC (such as allowing port 5432 to PostgreSQL). API services like S3 and DynamoDB need IAM; VPC databases and Redis need security groups; MSK Kafka needs both.
+IAM controls which AWS API calls a role can make (such as `s3:GetObject` or `dynamodb:Query`), while security groups control TCP traffic inside a VPC (such as port 5432 to PostgreSQL). API services like S3 and DynamoDB need IAM; VPC databases and Redis need security groups; MSK Kafka needs both.
 
 ### Can I connect to resources in a different stack?
 
-Not with `connectTo`, which only targets resources in the same Stacktape config. For cross-stack resources, read exported outputs with [`$StackOutput()` or `$CfStackOutput()`](/configuration/directives#stackoutput) into `environment` and add the required `iamRoleStatements`.
+Not with `connectTo`, which only targets resources in the same config. Read exported outputs from another stack with [`$StackOutput()` or `$CfStackOutput()`](/configuration/directives#stackoutput) into `environment` and add the needed `iamRoleStatements`.
 
 ### What happens if I remove a resource from connectTo?
 
-On the next deploy, Stacktape removes the permissions, security group rules and `STP_*` variables that depended only on that connection. The target stays deployed. Check for other settings that still grant access, such as a VPC-wide rule or explicit `iamRoleStatements`.
-
-### Can I grant read-only (or otherwise narrower) access with connectTo?
-
-No. `connectTo` grants a fixed policy per resource type. For narrower access (such as read-only S3), omit that target from `connectTo`, pass its parameters via `$ResourceParam()`, and grant only the needed actions in `iamRoleStatements`. You can still use `connectTo` for other targets on the same workload.
+On the next deploy, Stacktape removes the permissions, security group rules, and `STP_*` variables created for that connection while leaving the target deployed. Check for any separate VPC rules or `iamRoleStatements` that still grant access.
 
 ### Why can't my Lambda function reach the database I connected to?
 
-For a VPC-only database or Redis cache, the Lambda function must also join the VPC (`joinDefaultVpc: true`). Putting a Lambda in a VPC removes direct internet access, so configure `stackConfig.nat` if the function also calls external APIs.
+For a VPC-only database or Redis cache, the Lambda function must also set `joinDefaultVpc: true`. Joining a VPC removes direct internet access, so enable `stackConfig.nat` if the function also calls external APIs.

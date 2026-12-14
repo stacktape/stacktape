@@ -7,7 +7,7 @@ seoDescription: 'Check CloudWatch alarm states for a deployed Stacktape stack fr
 
 # alarm list
 
-`stacktape alarm list` shows the current state of CloudWatch alarms belonging to a deployed stack: which alarms are firing, which are healthy, and when each last changed state.
+To view and filter alarms in the Console, open **Alerting → Alarms**. Use `stacktape alarm list` to check the current state of a deployed stack's CloudWatch alarms from your terminal or scripts.
 
 ## Usage
 
@@ -15,13 +15,13 @@ seoDescription: 'Check CloudWatch alarm states for a deployed Stacktape stack fr
 stacktape alarm list --stage prod --region eu-west-1
 ```
 
-The table shows the Stacktape resource (or the alarm name if there’s no match), state, metric, threshold, comparison operator and last state change. For firing alarms, the CLI also prints the reason when CloudWatch provides one.
+Prints each alarm's Stacktape resource (or alarm name when unmatched), state, metric, threshold, comparison operator, and last state change, plus CloudWatch's state reason for firing alarms when available.
 
 ## Filtering
 
 ### Filter by resource
 
-Pass `--resource-name` with a resource key from your Stacktape config to show alarms for that resource only:
+Show alarms for one resource from your Stacktape config:
 
 ```bash
 stacktape alarm list --stage prod --region eu-west-1 --resource-name myApi
@@ -29,15 +29,11 @@ stacktape alarm list --stage prod --region eu-west-1 --resource-name myApi
 
 ### Filter by state
 
-Pass `--state` with `OK`, `ALARM`, or `INSUFFICIENT_DATA`.
-
-Show only firing alarms:
+Filter by `OK`, `ALARM`, or `INSUFFICIENT_DATA`:
 
 ```bash
 stacktape alarm list --stage prod --region eu-west-1 --state ALARM
 ```
-
-Show only healthy alarms:
 
 ```bash
 stacktape alarm list --stage prod --region eu-west-1 --state OK
@@ -51,7 +47,7 @@ stacktape alarm list --stage prod --region eu-west-1 --resource-name myApi --sta
 
 ## Agent mode
 
-With `--agent`, the CLI writes JSON Lines. Parse the `message` field of the `info` log record as JSON to get the `alarms` array. Each entry includes `name`, `resource` (when matched), `state`, `metric`, `threshold`, `comparison`, `lastUpdated` and, for firing alarms, `reason` when available.
+With `--agent`, the CLI outputs JSON Lines. Parse the `message` field of the `info` log record as JSON for the `alarms` array (`name`, `resource`, `state`, `metric`, `threshold`, `comparison`, `lastUpdated`, and `reason` for firing alarms):
 
 ```bash
 stacktape alarm list --stage prod --region eu-west-1 --agent
@@ -71,18 +67,14 @@ stacktape alarm list --stage prod --region eu-west-1 --agent
 
 ### What alarms does this command show?
 
-`alarm list` looks up names starting with the stack name and a dash, then keeps only `AWS::CloudWatch::Alarm` resources owned by that CloudFormation stack. Alarms from other stages (even those sharing a stack name prefix) and alarms created outside the stack are excluded. See [Alarms](/observability/alarms) for configuring alarm rules.
+Only `AWS::CloudWatch::Alarm` resources owned by that CloudFormation stack whose names start with `<stackName>-`. Alarms from other stages or created outside the stack are excluded. See [Alarms](/observability/alarms) for configuring alarm rules.
 
 ### What do the alarm states mean?
 
 - `OK`: the metric is within its threshold.
-- `ALARM`: the metric breached the threshold for the required number of evaluation periods.
-- `INSUFFICIENT_DATA`: CloudWatch does not have enough data points to evaluate the alarm, common for newly created alarms or idle resources.
-
-### How do I check from a script whether any alarms are firing?
-
-Combine `--state ALARM` with [`--agent`](#agent-mode). An empty `alarms` array means no matching alarms are firing.
+- `ALARM`: the metric breached the threshold for the required evaluation periods.
+- `INSUFFICIENT_DATA`: CloudWatch doesn't have enough data points yet (common on new alarms or idle resources).
 
 ### How is this different from `stacktape metrics`?
 
-[`metrics`](/cli/metrics) returns raw CloudWatch metric data points (such as Lambda invocations or RDS connections) to inspect trends. `alarm list` shows the evaluated state of your configured alarm rules.
+[`metrics`](/cli/metrics) returns raw CloudWatch metric data points to inspect trends, while `alarm list` shows the evaluated state of your configured alarm rules.

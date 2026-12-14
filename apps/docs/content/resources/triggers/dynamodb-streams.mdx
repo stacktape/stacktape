@@ -7,32 +7,28 @@ seoDescription: 'Trigger Lambda functions on DynamoDB item changes in Stacktape 
 
 # DynamoDB Streams
 
-A `dynamo-db-stream` trigger invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) in batches whenever items are created, updated, or deleted in a [DynamoDB table](/resources/databases/dynamodb). Stacktape creates the Lambda event-source mapping and grants the function IAM permissions to read the stream (and publish to `onFailure` if configured).
+A `dynamo-db-stream` trigger invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) in batches whenever items are inserted, updated, or deleted in a [DynamoDB table](/resources/databases/dynamodb). Stacktape creates the event-source mapping and grants read permissions on the stream (plus publish permissions for `onFailure` when configured).
+
+{/* INFOGRAPHIC: Stream processing pipeline showing DynamoDB Table (INSERT / MODIFY / REMOVE) -> DynamoDB Stream shards (24h retention) -> Lambda Event-Source Mapping (batchSize, maxBatchWindowSeconds, parallelizationFactor) -> Lambda handler; error branch showing bisectBatchOnFunctionError / reportBatchItemFailures -> after maximumRetryAttempts, discarded batch metadata sent to onFailure SQS/SNS. Caption: Lambda polls stream shards in batches and isolates poison records with bisection, partial failure reporting, and an onFailure destination. */}
 
 ## When to use
 
-Use a DynamoDB stream trigger when you need to react to table mutations as they happen:
-
 - **Audit trails:** record inserts, updates, and deletes with before/after item images.
-- **Materialized views:** keep a search index, cache, or secondary table in sync with table writes.
-- **Downstream notifications:** trigger emails, webhooks, or analytics updates without coupling writers to consumers.
-- **Data synchronization:** replicate changes to another system with low latency.
+- **Materialized views:** sync a search index, cache, or secondary table on writes.
+- **Downstream notifications:** trigger emails, webhooks, or analytics without coupling writers to consumers.
+- **Data synchronization:** replicate mutations to another store with low latency.
 
 ## When NOT to use
 
-- **High-throughput multi-consumer fan-out:** [AWS recommends](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html) at most two simultaneous readers per shard on single-region tables and one on global tables to avoid throttling. For more consumers or retention beyond 24 hours, use a [Kinesis stream](/resources/triggers/kinesis-events).
-- **Request-response APIs:** stream delivery is asynchronous; use an [HTTP trigger](/resources/triggers/http-triggers) when the caller needs an immediate answer.
+- **Many concurrent readers or >24h retention:** [AWS recommends](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html) at most two readers per shard on single-region tables and one on global tables; use a [Kinesis stream](/resources/triggers/kinesis-events) for more consumers or longer retention.
+- **Request-response APIs:** stream triggers are asynchronous; use an [HTTP trigger](/resources/triggers/http-triggers) when callers wait for a response.
 - **Content-based routing across many consumers:** use an [EventBridge event bus](/resources/triggers/event-bus-events).
 
 ## Enabling streams on the table
 
-Enable streams on the [DynamoDB table](/resources/databases/dynamodb) via `streamType` before attaching the trigger. `streamType` decides what each stream record contains: choose `NEW_AND_OLD_IMAGES` for audit diffs, or `KEYS_ONLY` if your handler reloads the item anyway and you want smaller records.
-
-Pass the table's stream ARN to `DynamoDbIntegration.streamArn`. For a table in the same stack, use `$ResourceParam('tableName', 'streamArn')`; for an external table, pass the ARN string directly.
+Set `streamType` on the [DynamoDB table](/resources/databases/dynamodb) before attaching a trigger (`NEW_AND_OLD_IMAGES` for diffs, `NEW_IMAGE` for current state, or `KEYS_ONLY` for minimal records). Pass the stream ARN to `DynamoDbIntegration.streamArn`, using `$ResourceParam('tableName', 'streamArn')` for a table in the same stack.
 
 ## Same-stack table stream to Lambda example
-
-This config creates a DynamoDB table with streams enabled and a Lambda function that processes every change:
 
 <CodeBlock
   intellisense
@@ -79,26 +75,22 @@ export default defineConfig(() => {
   ]}
 />
 
-`streamArn` is required. `$ResourceParam('ordersTable', 'streamArn')` resolves the stream ARN of `ordersTable` at deploy time.
-
-`startingPosition` defaults to `TRIM_HORIZON` (reads all records still in the stream, up to 24 hours old). Set `LATEST` to process only new writes from the point Lambda starts polling.
+`startingPosition` defaults to `TRIM_HORIZON` (reads all records still in the 24-hour stream). Set `LATEST` to process only writes arriving after Lambda starts polling.
 
 ## Dev mode
 
-In [dev mode](/local-development/dev-mode-overview), DynamoDB tables normally run on your machine in DynamoDB Local, which has no stream that Lambda can read. A stream trigger needs the deployed table, so when a deployed function has a stream trigger on a table, `stacktape dev` deploys that table in the dev stack automatically and says so when it starts. Your local containers and functions then read and write the deployed table, with the permissions their `connectTo` grants, and the stream trigger fires on their writes.
-
-A function left out with `--skip-resources` has no triggers in the dev stack, but the table stays deployed, so skipping the function does not delete the table and its data.
+In [dev mode](/local-development/dev-mode-overview), DynamoDB tables normally run locally in DynamoDB Local, which has no stream Lambda can poll. When a deployed function subscribes to a table's stream, `stacktape dev` deploys that table to the dev stack automatically so local writes fire the trigger. Skipping the function with `--skip-resources` disables the trigger without deleting the deployed table or its data.
 
 ## Batching and throughput
 
-Lambda invokes the handler when the batch fills, the batching window expires, or the [payload reaches 6 MB](https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html).
+Lambda invokes your handler as soon as the batch fills, the batching window expires, or the [payload hits 6 MB](https://docs.aws.amazon.com/lambda/latest/dg/with-ddb.html).
 
 | Property | Default | Maximum | Effect |
 |---|---|---|---|
-| `batchSize` | 100 | 10,000 | Maximum records per invocation |
-| `maxBatchWindowSeconds` | 0 s | 300 s | Wait time to accumulate a larger batch before invoking |
+| `batchSize` | 100 | 10,000 | Max records per invocation |
+| `maxBatchWindowSeconds` | 0 s | 300 s | Wait time to accumulate records before invoking |
 
-By default, Lambda invokes the function as soon as it polls records. If you explicitly set `batchSize` above 10, [set `maxBatchWindowSeconds` to at least 1](https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html).
+If you explicitly set `batchSize` above 10, [set `maxBatchWindowSeconds` to at least 1](https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html).
 
 <CodeBlock
   intellisense
@@ -147,15 +139,20 @@ export default defineConfig(() => {
   ]}
 />
 
-This example waits up to 30 seconds for 500 records. Lambda invokes the handler sooner if it reaches the record or payload limit.
-
 ### Parallelization
 
-By default, each shard is processed one batch at a time (`parallelizationFactor: 1`). Increasing `parallelizationFactor` processes multiple batches from the same shard concurrently, raising throughput while allowing records within the same shard to run out of order. Use it only when your handler is idempotent and does not depend on strict ordering across the shard.
+Increasing `parallelizationFactor` above `1` raises throughput by processing multiple batches from the same shard concurrently (records with different partition keys can run in parallel, while write order per item is preserved). Only raise it when your handler is idempotent and does not require strict shard-wide ordering.
 
 ## Retry and failure handling
 
-By default, Lambda retries the whole batch when a handler throws, including records that already succeeded. To retry starting from the first failed record instead, set `reportBatchItemFailures: true` and return `{ batchItemFailures: [{ itemIdentifier }] }` with that record's sequence number (batch jobs ignore `reportBatchItemFailures`).
+By default, throwing an error retries the whole batch. Configure these options to avoid a single bad record stalling a shard:
+
+| Property | Effect |
+|---|---|
+| `reportBatchItemFailures` | When `true`, return `{ batchItemFailures: [{ itemIdentifier }] }` with the first failed sequence number to retry only from that record (ignored by batch jobs) |
+| `maximumRetryAttempts` | Caps retries on a failing batch before discarding it |
+| `bisectBatchOnFunctionError` | Splits a failing batch in half on error to isolate a single poison record |
+| `onFailure` | Sends [metadata about discarded batches](https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-errors.html) (not the raw items) to an [SQS queue](/resources/messaging/sqs-queue) or [SNS topic](/resources/messaging/sns-topic); requires `arn` and `type` (`'sqs'` or `'sns'`) |
 
 <CodeBlock
   intellisense
@@ -213,19 +210,13 @@ export default defineConfig(() => {
   ]}
 />
 
-| Property | Effect |
-|---|---|
-| `maximumRetryAttempts` | Number of times to retry a failed batch before giving up. |
-| `bisectBatchOnFunctionError` | Splits a failed batch in half and retries each half separately. Helps isolate a single "poison" record without blocking the entire batch. |
-| `onFailure` | Sends [metadata about discarded batches](https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-errors.html) to an [SQS queue](/resources/messaging/sqs-queue) or [SNS topic](/resources/messaging/sns-topic) for later investigation. Requires both `arn` and `type` (`'sqs'` or `'sns'`). |
-
-<Warning>Even with `reportBatchItemFailures`, throwing an exception fails the whole batch. Return the failed sequence number to report partial success, and use each record's `eventID` to deduplicate retries.</Warning>
-
-<Tip>Pair `maximumRetryAttempts` with `onFailure`. If you need the original records, read them from the stream before the 24-hour retention period ends. SQS and SNS receive only metadata.</Tip>
+<Warning>
+Even with `reportBatchItemFailures: true`, an uncaught exception retries the whole batch. Return the failed sequence number instead, deduplicate retries by `eventID`, and recover discarded records from the stream before the 24-hour retention expires because `onFailure` only receives metadata.
+</Warning>
 
 ## Processing stream records
 
-Your Lambda handler receives an event with a `Records` array. Each record includes `eventName` (`INSERT`, `MODIFY`, or `REMOVE`) and a `dynamodb` object containing the key attributes and item images. Which images are present depends on the stream view type you configured on the table.
+Each invocation receives `event.Records` with `eventName` (`INSERT`, `MODIFY`, `REMOVE`) and `dynamodb` (`Keys`, plus `NewImage` / `OldImage` depending on `streamType`). Use `unmarshall` from `@aws-sdk/util-dynamodb` to convert DynamoDB attribute objects (`{ S: 'hello' }`) into plain JavaScript objects:
 
 ```typescript
 const handler = async (event: { Records: Array<{
@@ -254,11 +245,9 @@ const handler = async (event: { Records: Array<{
 export default handler;
 ```
 
-Item images use DynamoDB's attribute value format (e.g., `{ S: 'hello' }` for strings, `{ N: '42' }` for numbers). Use the `@aws-sdk/util-dynamodb` package's `unmarshall` function to convert to plain JavaScript objects, or write a lightweight converter for the attribute types you use.
-
 ## Using an external table stream
 
-To consume changes from a DynamoDB table not managed by your Stacktape stack, pass the stream ARN directly as a string.
+Pass an external table's stream ARN directly as a string. Stacktape grants your function's role read access; for [cross-account streams](https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-eventsourcemapping.html), the source account must also allow that role in the stream's resource policy.
 
 <CodeBlock
   intellisense
@@ -297,34 +286,20 @@ export default defineConfig(() => {
   ]}
 />
 
-<Warning>Stacktape grants the function's role read access to `streamArn`. For [cross-account streams](https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-eventsourcemapping.html), the source account must also grant that role access in the stream's resource policy. For tables in the same stack, use `$ResourceParam` to reference the stream ARN.</Warning>
-
 ## API reference
 
 <ApiReference definitionName="DynamoDbIntegrationProps" />
 
 ## FAQ
 
-### What is the retention period for DynamoDB stream records?
+### How long are DynamoDB stream records retained?
 
-24 hours. If your handler cannot process records within that window because of errors or throttling, the records expire and are lost. Configure `maximumRetryAttempts` and `onFailure` to identify discarded batches. The destination receives metadata, so recover any records you need before they expire.
-
-### What is the difference between LATEST and TRIM_HORIZON?
-
-`LATEST` processes only new changes from the point Lambda starts polling. `TRIM_HORIZON` (the default) starts from the oldest record still in the stream (up to 24 hours back), which helps for backfills or reprocessing.
+24 hours. If errors or throttling prevent processing within that window, records expire permanently. Set `maximumRetryAttempts` and `onFailure` so discarded batches are flagged in time to recover them.
 
 ### When should I use a Kinesis stream instead of a DynamoDB stream?
 
-Use a [Kinesis stream](/resources/triggers/kinesis-events) if you need more than 24 hours of retention or more readers than DynamoDB Streams can serve without throttling. For routing changes to multiple consumers by content, publish events to an [EventBridge event bus](/resources/triggers/event-bus-events).
+Use a [Kinesis stream](/resources/triggers/kinesis-events) if you need more than 24 hours of retention or more concurrent consumers than DynamoDB Streams supports without throttling. For content-based fan-out, publish to an [EventBridge event bus](/resources/triggers/event-bus-events).
 
-### Why must my stream handler be idempotent?
+### How much do DynamoDB Streams triggers cost?
 
-Lambda can retry records your handler has already processed. Deduplicate by `eventID` so you can still process successive updates to the same item. Use `bisectBatchOnFunctionError`, `maximumRetryAttempts`, and `onFailure` to isolate bad records and limit how long they block the shard.
-
-### Does the stream trigger process records in order?
-
-DynamoDB Streams preserves write order for each item (partition key and sort key, if present). With `parallelizationFactor` above 1, Lambda can process records with different partition keys from the same shard concurrently.
-
-### How much does DynamoDB Streams cost?
-
-DynamoDB Streams read requests from AWS Lambda are free. You pay only for the Lambda invocations and execution time. Increasing `batchSize` and setting `maxBatchWindowSeconds` can reduce invocation count and cost.
+Stream read requests from AWS Lambda are free. You pay only for Lambda invocations and duration. Raising `batchSize` and `maxBatchWindowSeconds` reduces invocation count.

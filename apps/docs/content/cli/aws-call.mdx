@@ -7,71 +7,47 @@ seoDescription: 'Inspect resources in a deployed Stacktape stack through explici
 
 # aws call
 
-The `aws call` command sends a reviewed read-only AWS SDK v3 operation against resources in a deployed Stacktape
-stack. Use it when Stacktape's purpose-built inspection commands do not expose the AWS data you need.
+`stacktape aws call` runs a reviewed read-only AWS SDK v3 operation against resources in a deployed Stacktape stack. Use it when Stacktape's built-in inspection commands don't expose the AWS API field you need.
 
 ## Safety model
 
-Stacktape uses an explicit allowlist for every supported AWS service. A command is accepted only when its exact
-service and operation pair has been reviewed and appears in that service's list.
+### Explicit operation allowlist
 
-This is not a prefix check. An operation is not accepted merely because its name begins with `Get`, `List`,
-`Describe`, `Head`, or `Batch`. For example, Stacktape rejects:
+Every supported AWS service has an explicit allowlist of reviewed operations, never a verb-prefix check (`Get`, `List`, `Describe`, `Head`, `Batch`). Operations with side effects are rejected (such as DynamoDB `BatchWriteItem`, SQS `ReceiveMessage`, and Step Functions `GetActivityTask`). Unlisted services and operations fail with an error listing the operations allowed for that service.
 
-- DynamoDB `BatchWriteItem`, because it writes data.
-- SQS `ReceiveMessage`, because it hides messages from their consumers for the visibility timeout.
-- Step Functions `GetActivityTask`, because it claims work and starts the task timeout.
+One accepted operation starts a billable AWS job: CloudWatch Logs `StartQuery` runs a Logs Insights query (billed by data scanned; `StopQuery` is not allowlisted).
 
-Unknown services and unlisted operations are rejected. The error includes the operations that `aws call` accepts for
-the selected service. Coverage is deliberately incomplete: a genuinely read-only operation remains unavailable until
-it has been reviewed and added to the service's allowlist.
+### Secret blocking and redaction
 
-The explicit secret-value reads are not on the list either, because the caller is often a coding agent whose context
-and transcript would keep the value: Secrets Manager `GetSecretValue` and the SSM Parameter Store reads `GetParameter`,
-`GetParameters`, `GetParametersByPath` and `GetParameterHistory`. Their metadata operations, such as `DescribeSecret`,
-`ListSecrets` and `DescribeParameters`, remain. To see a secret's value, run [`secret get --show-secrets`](/cli/secret-get) in your
-own terminal.
+Because coding agents often call `aws call`, secret-value reads are excluded from the allowlist: Secrets Manager `GetSecretValue` and SSM Parameter Store `GetParameter`, `GetParameters`, `GetParametersByPath`, and `GetParameterHistory`. Metadata reads (`DescribeSecret`, `ListSecrets`, `DescribeParameters`) stay allowed. To read a secret value in your terminal, run [`secret get --show-secrets`](/cli/secret-get).
 
-Lambda function configurations, ECS task definitions and Batch job definitions come back with environment variable
-values replaced by `[redacted]`; variable names and the other settings stay. Cognito `DescribeUserPoolClient` redacts
-the client secret. CloudFormation `GetTemplate` returns the template's structure without any value, as JSON whether
-the stack was deployed from JSON or YAML: logical IDs, resource types, conditions, dependencies, property names and
-what `Ref`, `Fn::GetAtt`, `Fn::Sub` and `Fn::If` reference stay, and every literal value reads `[value]`. Parameters,
-mappings and outputs keep their names only. Other accepted reads return application data as it is: log
-events, S3 objects and DynamoDB items contain whatever the application wrote. Read them when a diagnosis needs that
-data.
+Responses also redact sensitive fields automatically:
 
-One accepted operation starts a job rather than only reading: CloudWatch Logs `StartQuery` runs a Logs Insights query,
-which AWS charges for by the data it scans. `StopQuery` is not accepted.
+- **Lambda function configs, ECS task definitions, and Batch job definitions:** environment variable values become `[redacted]` while variable names and other settings stay visible.
+- **Cognito `DescribeUserPoolClient`:** redacts the client secret.
+- **CloudFormation `GetTemplate`:** returns template structure as JSON (logical IDs, resource types, conditions, dependencies, property names, and intrinsic references `Ref`, `Fn::GetAtt`, `Fn::Sub`, `Fn::If`) with every literal value replaced by `[value]` and only parameter/mapping/output names kept.
+- **Application data:** log events, S3 objects, and DynamoDB items return whatever your application wrote.
 
-Stacktape enforces the allowlist where the AWS request is sent, so the dev mode agent's
-[`/aws/sdk` endpoint](/using-with-ai/agent-mode-in-dev#aws-sdk-access) applies the same list. It is a read-only guard,
-not an IAM permission boundary. The call runs with the deployed stack's read-only debug role, assumed with the
-caller's selected AWS credentials. The role reads only the stack's own resources in the stack's region: it identifies
-them by the stack-name tag CloudFormation puts on every resource, or by their identifiers in the template. CloudWatch
-metric and alarm reads cover the whole region, because metrics belong to no stack. A read of another stack, another
-region, the account-wide `aws/spans` trace log group or a Secrets Manager or SSM Parameter Store value returns
-AccessDenied. If the stack has no debug role or it cannot be assumed, the command fails with
-`CLI_DEBUG_AGENT_ROLE_MISSING` or `CLI_DEBUG_AGENT_ROLE_ASSUME_FAILED` instead of using your own, broader credentials;
-redeploy the stack to create or repair the role. A stack whose first deployment failed before it had outputs has no
-role yet: there, only CloudFormation reads of that stack are accepted, and they run with your selected credentials.
+### Stack-scoped IAM debug role
+
+The allowlist runs wherever the AWS request is sent (including the dev mode agent's [`/aws/sdk` endpoint](/using-with-ai/agent-mode-in-dev#aws-sdk-access)), and AWS enforces permissions through the deployed stack's read-only debug role:
+
+- Your selected AWS credentials assume the stack's debug role, which can read only that stack's resources in that region (matched by CloudFormation's stack-name tag or template identifiers).
+- CloudWatch metric and alarm reads cover the region because metrics aren't stack-scoped. Reads of another stack, another region, the account-wide `aws/spans` trace log group, or Secrets Manager/SSM values return `AccessDenied`.
+- If the stack has no debug role or it can't be assumed, `aws call` fails with `CLI_DEBUG_AGENT_ROLE_MISSING` or `CLI_DEBUG_AGENT_ROLE_ASSUME_FAILED` instead of falling back to your broader credentials. Redeploy the stack to create or repair the role.
+- On a stack whose first deploy failed before producing outputs (so no debug role exists yet), only CloudFormation reads of that stack are accepted, using your selected credentials.
 
 ## Target stack and credentials
 
-`aws call` always initializes services for an existing deployed Stacktape stack. It does not require a local
-`stacktape.ts` file, but it does require enough information to identify a deployed stack:
+No local `stacktape.ts` file is required, but the command must identify an existing deployed stack:
 
 - `--region` is required.
-- `--project` and `--stage` may be omitted only when your configured Stacktape defaults already identify the
-  target stack.
-- Otherwise, provide the missing `--project` and `--stage` values explicitly.
-
-Use `--profile` to select a local AWS profile or `--aws-account` to select a connected Stacktape AWS account. These
-credentials assume the deployed stack's debug role; the AWS request itself runs with the role.
+- Pass `--project` and `--stage` unless your configured [defaults](/cli/defaults-configure) identify the stack.
+- Use `--aws-account` to pick a connected Stacktape AWS account (or `--profile` for a local AWS profile). Those credentials only assume the stack's debug role.
 
 ## Basic usage
 
-Read the configuration of one of the stack's Lambda functions:
+Read a Lambda function's configuration:
 
 ```bash
 stacktape aws call lambda GetFunctionConfiguration \
@@ -81,7 +57,7 @@ stacktape aws call lambda GetFunctionConfiguration \
   --input '{"FunctionName":"my-project-production-api"}'
 ```
 
-Pass command input as JSON:
+Scan a DynamoDB table:
 
 ```bash
 stacktape aws call dynamodb Scan \
@@ -91,7 +67,7 @@ stacktape aws call dynamodb Scan \
   --input '{"TableName":"my-table","Limit":10}'
 ```
 
-If project and stage defaults are configured, you can omit those two flags:
+Omit `--project` and `--stage` when configured in defaults:
 
 ```bash
 stacktape aws call logs FilterLogEvents \
@@ -99,13 +75,11 @@ stacktape aws call logs FilterLogEvents \
   --input '{"logGroupName":"/aws/lambda/my-function","limit":20}'
 ```
 
-The command prints the AWS response as JSON. In agent mode, the response is wrapped in a structured object containing
-`ok`, `service`, `command`, and `data`.
+Prints the AWS response as JSON. With `--agent`, the output is wrapped in `{ ok, service, command, data }`.
 
 ## Choosing the right command
 
-Prefer Stacktape's resource-aware commands when one exists. They resolve Stacktape resource names, apply
-resource-specific validation, and usually provide more useful output.
+Prefer Stacktape's resource-aware commands when one fits, since they resolve Stacktape resource names automatically:
 
 | Task                                    | Preferred command                           |
 | --------------------------------------- | ------------------------------------------- |
@@ -123,29 +97,18 @@ resource-specific validation, and usually provide more useful output.
 
 ## Troubleshooting
 
-### The service is not supported
+### The service or operation is rejected
 
-The service has no reviewed operations in the `aws call` allowlist. Use a Stacktape purpose-built command, use the AWS
-CLI directly when appropriate, or request review of the specific read-only operation you need.
-
-### The operation is rejected
-
-The exact service and operation pair is not allowlisted. The error lists the operations accepted for that service.
-Do not infer support from the operation's verb prefix.
+Only reviewed service/operation pairs are allowlisted (never inferred from verb prefixes). For an unlisted operation on a supported service, the error lists accepted operations. Use a purpose-built Stacktape command or the AWS CLI for unsupported services.
 
 ### The target stack cannot be found
 
-Confirm that the stack is already deployed in the selected region. Then provide `--project` and `--stage`, or
-configure defaults that identify that same stack.
+Confirm the stack is deployed in `--region`, then pass `--project` and `--stage` explicitly or set them in defaults.
 
 ### The call returns AccessDenied
 
-The debug role does not allow the operation for the requested resource. It reads only the target stack's resources in
-the stack's region, and it cannot list resources account-wide, as `ListFunctions` or `ListTables` would. Verify the
-selected AWS account/profile and target stack. The allowlist prevents known state-changing operations; it does not
-grant IAM permissions.
+The stack's debug role only reads resources belonging to the target stack in its region and blocks account-wide list operations (such as `ListFunctions` or `ListTables`). Verify your `--aws-account` / `--profile` and target stack.
 
 ### Can I use `aws call` without a Stacktape project?
 
-No. A local configuration file is optional, but a deployed target stack is not. Use the AWS CLI or an AWS SDK directly
-for resources that are not associated with a deployed Stacktape stack.
+No. A local config file is optional, but a deployed Stacktape stack is required. Use the AWS CLI directly for resources outside Stacktape stacks.

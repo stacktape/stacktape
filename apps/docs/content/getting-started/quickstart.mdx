@@ -2,16 +2,38 @@
 title: 'Quickstart'
 order: 2
 seoTitle: 'Quickstart: Deploy Your App to AWS | Stacktape Docs'
-seoDescription: 'Run npx stacktape init to inspect a proposed AWS setup and monthly cost estimate, deploy to your own AWS account, open the live URL, and delete the test stage.'
+seoDescription: 'Connect your AWS account in the Stacktape Console, sign in to the CLI, run npx stacktape init, and deploy your first stage to AWS.'
 ---
 
 # Quickstart
 
-Run `npx stacktape init` in your app folder to see the AWS setup Stacktape proposes and its estimated monthly cost before anything deploys. No Stacktape account or AWS credentials are needed to review the proposal.
+Connect your AWS account in the Stacktape Console, generate a config with `npx stacktape init`, and deploy your first stage in a few minutes. Want to deploy without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).
+
+## Sign up and connect your AWS account
+
+1. Create an account at [console.stacktape.com](https://console.stacktape.com). The Console is free up to $200 a month of managed AWS spend.
+2. Open **Configuration → AWS accounts** (or **Connect one** on the empty **Projects** page).
+3. Enter an **Account name** your team recognizes (for example, `acme-aws`) and click **Open AWS CloudFormation**.
+4. AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
+5. Return to the Console. Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
+
+{/* SCREENSHOT: Console AWS accounts page showing the Connect an AWS account panel with the Account name field and Open AWS CloudFormation button */}
+
+## Sign in to the CLI
+
+The CLI does not share your browser session with the Console. Sign in once from your terminal:
+
+```bash
+npx stacktape login
+```
+
+Choose **Sign in with the browser (Recommended)** (or **Enter API key manually**). Your browser opens the Console's approval page with a verification code. Approve it and select your organization if you belong to more than one. The CLI saves an API key on your machine for future commands.
+
+When your organization has one connected AWS account, `stacktape deploy` and other CLI commands pick it automatically and request temporary credentials through the cross-account IAM role — no local AWS keys are needed. If you have multiple connected accounts, pass `--aws-account <name>` (matching the name from step 1) or save a default with [`npx stacktape defaults set`](/cli/defaults-configure).
 
 ## Run `init` in your app
 
-From your project's root directory, run the command for your package manager or operating system. To try a sample app, [start with the Hono example](#try-a-sample-app-instead).
+From your project's root directory, run the command for your package manager or operating system. To try a sample app instead, jump to [Try a sample app instead](#try-a-sample-app-instead).
 
 <CodeBlock
   tabs={[
@@ -25,21 +47,15 @@ From your project's root directory, run the command for your package manager or 
   ]}
 />
 
-On a desktop, the CLI opens a local wizard in your browser (if it doesn't open, follow the link in your terminal). In CI or on Linux without a display, the CLI uses terminal-only setup. Keep the terminal open while using the wizard. It stops when you press `Ctrl+C` or after 30 minutes idle with no page connected.
+If your organization has multiple connected AWS accounts, pass `--aws-account <name>` so the commands `init` prints target that account.
 
-For terminal-only setup, `npx stacktape init --headless` analyzes your app and writes a config without deploying. To give a coding agent access to the CLI, see [MCP setup](/using-with-ai/mcp-server-setup).
+On a desktop, `init` opens a local setup wizard in your browser (keep the terminal open; it stops when you press `Ctrl+C` or after 30 minutes idle). For terminal-only config generation, run `npx stacktape init --headless`.
 
-## Walk through the wizard
+### Analyze and review
 
-### 1. Analyze
-
-Check the folder and pick an analyzer. Claude Code and Codex can send the files they read to their model provider under your plan. Choose **Stacktape, without AI** to keep the scan local. Click **Analyze my project**.
-
-Stacktape looks at files such as package manifests, Dockerfiles and existing deployment configs. It uses those files to propose resources without changing your running app or migrating data.
-
-### 2. Review
-
-On **Review**, compare the architecture diagram with your app. You can edit the config, switch from YAML to TypeScript and inspect the CloudFormation template.
+1. Pick an analyzer — Claude Code, Codex (both run on your own plan), or **Stacktape, without AI** (local scan) — and click **Analyze my project**.
+2. On **Review**, compare the proposed architecture diagram and monthly cost estimate (fixed charges vs. usage) with your app. Switch from YAML to TypeScript if you prefer `stacktape.ts`, and try changing the region or database size to see the estimate update.
+3. Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote).
 
 <ConsoleScreenshot
   src="/static/screenshots/init-wizard-review.webp"
@@ -49,59 +65,48 @@ On **Review**, compare the architecture diagram with your app. You can edit the 
   height={1000}
 />
 
-The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
+## Deploy and open your stage in the Console
 
-Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` detects an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote). You can stop here if you only want the config.
-
-### 3. Deploy (optional)
-
-The default stage is `dev`. For a project named `my-app`, that gives you the stack `my-app-dev`. Use **Connect AWS** if you need to [set up credentials](/getting-started/aws-credentials).
-
-Check the account, profile, region and stack under **Where it deploys**. The wizard checks the target automatically. If you see **Update dev**, a stack already exists. Choose a new stage if you want a separate test.
-
-Review the secrets and migration prompts. The first click on **Deploy to dev** or **Update dev** can save secrets and create or update billable resources in your AWS account. Stopping the wizard won’t undo changes in AWS. To run the command yourself, choose **Deploy from your terminal instead**.
-
-### 4. Live
-
-On **Live**, open your app's URL if it has one and [verify the result](#verify-your-app). The wizard also shows the cost estimate, duration and commands to redeploy or delete the stage.
-
-## Deploy from your terminal
-
-Run any install command the CLI printed, then copy the wizard’s deploy command. Keep `--config` if it points to a generated copy. Without it, the CLI reads your original config.
-
-This shorter command works when the auto-detected config declares `projectName` and `region` and your default AWS credentials are active.
+Run any package install command the CLI printed, then deploy the `dev` stage from your terminal:
 
 ```bash cli-check=defaults:region
 npx stacktape deploy --stage dev
 ```
 
-Pass `--profile <name>` to pick another [AWS profile](/getting-started/aws-credentials). Use the same stage, profile and config for logs and deletion.
+Keep `--config` if `init` wrote a generated copy, and pass `--aws-account <name>` if your organization has multiple connected accounts. Look for `DEPLOYMENT SUCCESSFUL` and your live URLs.
 
-Look for `DEPLOYMENT SUCCESSFUL` and any resource URLs. You can ignore the suggestion to [connect the Console](/cli/connect) and do it later without redeploying.
+The browser wizard deploys only with AWS credentials on your machine; without them, its Deploy step shows **Connect AWS to deploy**. If you only connected AWS in the Console, expand **Deploy from your terminal instead** on the wizard's Deploy step and run that command. If you also have local AWS credentials for that same connected account, clicking **Deploy to dev** in the wizard deploys signed in and shows **Open in the Console** on the **Live** step.
 
-## Verify your app
+### View your stage in the Console
 
-If your app has a URL, open it from **Live** or the terminal. To read [CloudWatch logs](/cli/logs) for a service or function, pass its resource name from your config (for example, `api`):
+If you kept **Projects** open in the Console, it watches for your first deploy and opens the project automatically. Otherwise open **Projects**, select your project, and open the `dev` stage to inspect live URLs, resources, **Logs**, **Metrics**, and deploy history.
+
+{/* SCREENSHOT: Console Projects stage Overview page for a newly deployed dev stage showing live URL, resources, and status */}
+
+You can also tail CloudWatch logs from your terminal using a resource name from your config (for example, `api`):
 
 ```bash cli-check=defaults:region
 npx stacktape logs api --stage dev
 ```
 
-A failed first deploy can leave a `CREATE_FAILED` stack with billable resources. If deployment fails or you lose the connection, check the stack events in CloudFormation in your target region. Fix the error and redeploy, or delete the failed stack.
+If a first deploy fails, CloudFormation can leave a `CREATE_FAILED` stack with billable resources. Inspect the error in the Console's **Activity** log, fix it, and redeploy or delete the stack.
 
 ## Delete the test stage
 
-[Deleting a stage](/cli/delete) can permanently destroy its data, so back up anything you need first. Run the delete command from **Live**, or check that the account, project, region, stage and config match your deploy before running the terminal command.
+[Deleting a stage](/cli/delete) permanently destroys its data, so back up anything you need first.
+
+- **In the Console:** open the stage's **Settings** tab and click **Delete stage** (available when a Git repository is connected; otherwise **Show terminal command** gives you the CLI command).
+- **In the CLI:**
 
 ```bash cli-check=defaults:region
 npx stacktape delete --stage dev
 ```
 
-Check for separately saved secrets, retained resources and shared networks that can stay behind and keep billing. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
+Separately saved secrets, retained resources, and shared networks stay behind and can keep billing. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
 
 ## Try a sample app instead
 
-The `hono-api` starter skips the browser wizard. Use a new or empty `hello-hono` folder. Confirming **Delete all files and continue?** removes everything in it, including hidden files.
+The `hono-api` starter skips the browser wizard and deploys an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`) with no database or secrets. Use a new or empty `hello-hono` folder (confirming **Delete all files and continue?** removes everything in it, including hidden files).
 
 ```bash
 npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
@@ -109,26 +114,24 @@ cd hello-hono
 npm install
 ```
 
-The starter deploys an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`) with no database or secrets to set up. AWS charges can apply. Check that `hono-api-dev` is a new stack in the target account and region. If it already exists, change `--project` throughout. Add `--profile <name>` to all three AWS commands if you use a named profile.
+Deploy `dev` (add `--aws-account <name>` to all three AWS commands if your organization has multiple connected accounts):
 
 ```bash
 npx stacktape deploy --project hono-api --stage dev --region eu-west-1
 ```
 
-Open the printed `apiGateway` URL. `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. Inspect the logs, then press `Ctrl+C` to stop following them.
+Open the printed `apiGateway` URL — `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. Inspect logs in **Observability → Logs** in the Console or in your terminal (`Ctrl+C` stops following):
 
 ```bash
 npx stacktape logs api --project hono-api --stage dev --region eu-west-1
 ```
 
-Check that the profile, region, project and stage match your deploy before deleting the test stack.
+Delete the test stack when you're done:
 
 ```bash
 npx stacktape delete --project hono-api --stage dev --region eu-west-1
 ```
 
 Run `npx stacktape init --starter-project` for an interactive list, or browse [Starter projects](/getting-started/starter-projects).
-
-Next, read [How Stacktape works](/getting-started/how-stacktape-works), or jump to [AWS credentials](/getting-started/aws-credentials) if you still need to configure AWS access.
 
 <PreviousNext left={{ title: 'Introduction', url: '/' }} right={{ title: 'How Stacktape works', url: '/getting-started/how-stacktape-works' }} />

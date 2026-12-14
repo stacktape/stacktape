@@ -7,15 +7,14 @@ seoDescription: 'Choose between Lambda function packaging and container image pa
 
 # Packaging Overview
 
-Stacktape packaging turns your source code into a deployable artifact: a Lambda zip for functions or a container image for always-on services. Your [resource type](/configuration/resources) determines which category applies. The packaging type you choose controls how the artifact is built.
+Stacktape packaging turns your code into a deployable artifact: a Lambda zip for functions or an OCI container image for container workloads. Your [resource type](/configuration/resources) decides which category applies; the packaging type decides how Stacktape builds it.
+
+{/* INFOGRAPHIC: Two-branch packaging map. Top: "Your resource type" splits into Left branch "Function packaging → Lambda zip" (Lambda function, edge function, durable workflow, deployment script, custom resource) feeding 3 options (js-bundle, buildpack, custom-artifact) and Right branch "Container packaging → OCI image in ECR" (web/private/worker service, multi-container workload, batch job, AgentCore runtime) feeding 4 options (js-bundle, buildpack, dockerfile, prebuilt-image). Caption: "Resource type picks the artifact format; packaging type picks how it is built." */}
 
 ## Two packaging categories
 
-Lambda functions and container workloads both require a `packaging` property. Your resource type determines which category applies.
-
-**Function packaging** produces a Lambda deployment zip. It applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
-
-**Container packaging** builds or references an OCI container image. The `js-bundle`, `buildpack`, and `dockerfile` types build an image and push it to a managed ECR repository. The `prebuilt-image` type references an existing image. For AgentCore, use an ECR image that the runtime role can pull. ECS workloads can also use Docker Hub or another registry. Container packaging applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
+- **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
+- **Container packaging** builds or references an OCI container image. `js-bundle`, `buildpack`, and `dockerfile` build an image and push it to a managed ECR repository. `prebuilt-image` references an existing image (for AgentCore, use an ECR image the runtime role can pull; ECS workloads can also pull from Docker Hub or other registries). Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
 <FeatureComparisonTable
   columns={["Function packaging", "Container packaging"]}
@@ -29,15 +28,11 @@ Lambda functions and container workloads both require a `packaging` property. Yo
 
 ## Function packaging
 
-Function packaging bundles your code and dependencies into a Lambda deployment zip.
-
 | Type | Use when |
 |------|----------|
-| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Point to the entry file. Stacktape bundles it into one minified file, keeps its source maps in the deployment bucket, uses the Lambda runtime's AWS SDK by default (durable workflows bundle it instead), moves code shared between functions into a shared layer, and installs dependencies with native binaries separately. |
-| [**`buildpack`**](/packaging/function/buildpack) | Python, Java, Go, Ruby, .NET or Rust. Point to the entry file. Stacktape installs dependencies and compiles the code in Docker on the Lambda build image of the function's `runtime`. |
-| [**`custom-artifact`**](/packaging/function/custom-artifact) | You build the deployment package yourself. Provide a zip, directory or other file. Stacktape zips directories and non-zip files automatically. |
-
-Use `custom-artifact` only when your build can't be expressed through `js-bundle` or `buildpack`, for example a custom compiler step, a monorepo build tool, or an artifact produced by a separate CI job. Both `packagePath` and `handler` (in `{{filepath}}:{{functionName}}` format, or Lambda's native format for Java and .NET) are required, along with `runtime` on the Lambda resource.
+| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Bundles your entry file into one minified file, stores source maps in the deployment bucket, uses the Lambda runtime's AWS SDK by default (durable workflows bundle it instead), moves code shared across functions into a shared layer, and installs native-binary dependencies separately. |
+| [**`buildpack`**](/packaging/function/buildpack) | Python, Java, Go, Ruby, .NET, or Rust. Installs dependencies and compiles in Docker using the Lambda build image for the function's `runtime`. |
+| [**`custom-artifact`**](/packaging/function/custom-artifact) | You build the package yourself (custom compiler, monorepo tool, or separate CI job). Pass a zip, directory, or file; Stacktape zips directories and non-zip files automatically. Requires `packagePath`, `handler` (`filepath:functionName`, or native format for Java/.NET), and `runtime` on the Lambda resource. |
 
 <CodeBlock
   intellisense
@@ -61,22 +56,16 @@ export default defineConfig(() => {
   ]}
 />
 
-`js-bundle` options such as `nodeVersion`, `outputModuleFormat` and `keepSourceMapsInPackage` are direct properties next to `entryfilePath`. See [JS Bundle for Lambda](/packaging/function/js-bundle). For other languages, the function's `runtime` selects the language version; see [Buildpack for Lambda](/packaging/function/buildpack).
+Set `js-bundle` options (`nodeVersion`, `outputModuleFormat`, `keepSourceMapsInPackage`) directly next to `entryfilePath`; see [JS Bundle for Lambda](/packaging/function/js-bundle). For other languages, `runtime` on the function picks the version; see [Buildpack for Lambda](/packaging/function/buildpack).
 
 ## Container packaging
 
-Container packaging builds or references an OCI container image. Four types cover the range from a bundled Node.js entry file to a fully custom build.
-
-| Type | Use when |
-|------|----------|
-| [**`js-bundle`**](/packaging/containers/js-bundle) | A JavaScript or TypeScript service with one entry file. Stacktape bundles the code and builds a small Alpine-based image. |
-| [**`buildpack`**](/packaging/containers/buildpack) | Any other project: Python, Go, Rust, Java, PHP, Ruby, .NET, Elixir, or a Node.js framework such as Next.js. Stacktape detects the language, framework and start command from the project files. No Dockerfile needed. |
-| [**`dockerfile`**](/packaging/containers/dockerfile) | You need a specific base image, system setup, multi-stage builds or full control over the build. Stacktape builds the image from your Dockerfile. |
-| [**`prebuilt-image`**](/packaging/containers/prebuilt-image) | The image already exists in Docker Hub, ECR or a private registry. Stacktape does not build an image. |
-
-### Choosing a container packaging type
-
-Use **`js-bundle`** (`JsBundleImagePackaging`) for Node.js services that start from one entry file, such as Express, Hono, Fastify or NestJS. Use **`buildpack`** (`BuildpackImagePackaging`) for every other language and for frameworks with their own build output. It works without configuration for projects that follow their ecosystem's conventions, and `startCommand`, `buildCommand` and the other overrides cover the rest. Use **`dockerfile`** (`DockerfilePackaging`) when you need a specific base image, GPU drivers or a custom entrypoint. Use **`prebuilt-image`** (`PrebuiltImagePackaging`) when your CI pipeline already produces images, or for third-party software such as Redis, Nginx or Prometheus.
+| Type | Class | Use when |
+|------|-------|----------|
+| [**`js-bundle`**](/packaging/containers/js-bundle) | `JsBundleImagePackaging` | Single-entry JavaScript/TypeScript services (Express, Hono, Fastify, NestJS). Produces a small Alpine image. |
+| [**`buildpack`**](/packaging/containers/buildpack) | `BuildpackImagePackaging` | Python, Go, Rust, Java, PHP, Ruby, .NET, Elixir, or frameworks with their own build output (Next.js, etc.). Auto-detects language and start command via Railpack, with overrides like `buildCommand` and `startCommand`. |
+| [**`dockerfile`**](/packaging/containers/dockerfile) | `DockerfilePackaging` | Specific base images, GPU drivers, system packages, multi-stage builds, or custom entrypoints. |
+| [**`prebuilt-image`**](/packaging/containers/prebuilt-image) | `PrebuiltImagePackaging` | Images already built in CI or third-party images (Redis, Nginx, Prometheus) in Docker Hub, ECR, or a private registry. |
 
 <CodeBlock
   intellisense
@@ -101,50 +90,39 @@ export default defineConfig(() => {
   ]}
 />
 
-The `resources` property belongs to the web service, not to packaging. It sets CPU and memory for the container. See the [web service page](/resources/compute/web-service) for supported values and scaling options.
+`resources` sets CPU and memory on the [web service](/resources/compute/web-service), not on packaging.
 
 ## Build caching
 
-`js-bundle` and `buildpack` artifacts are cached by a checksum of their inputs. When the code, dependencies and options have not changed since the last deploy, the packaging step is skipped and the existing artifact is reused. For container `buildpack` images, dependency install layers are also cached by Docker BuildKit, so a code-only change does not reinstall dependencies. `prebuilt-image` uses the image you reference. `custom-artifact` uses the `packagePath` you provide and zips directories and non-zip files automatically.
+- **`js-bundle` and `buildpack`:** cached by a checksum of code, dependencies, and options. Unchanged inputs skip rebuilding and reuse the existing artifact. Container `buildpack` also caches dependency install layers with Docker BuildKit, so code-only edits don't reinstall packages.
+- **`dockerfile`:** uses Docker's layer cache.
+- **`custom-artifact` and `prebuilt-image`:** use the path or image you specify directly.
 
 <Tip>
-You can run packaging without deploying using [`stacktape package`](/cli/package). This is useful for testing your build configuration or for CI pipelines that separate the build and deploy steps.
+Run [`stacktape package`](/cli/package) to test builds locally or split build and deploy steps in CI without touching AWS.
 </Tip>
 
 ## FAQ
 
-### What's the difference between function packaging and container packaging?
-
-Function packaging produces a Lambda deployment zip for functions, edge functions, durable workflows, deployment scripts, and custom resources. Container packaging builds or references an OCI container image for container workloads such as web services, worker services, batch jobs, and AgentCore runtimes. Your resource type determines which category applies.
-
-### Which packaging type should I start with?
-
-For JavaScript and TypeScript, start with `js-bundle`, either [for Lambda](/packaging/function/js-bundle) or [for containers](/packaging/containers/js-bundle). For other languages, start with `buildpack`, either [for Lambda](/packaging/function/buildpack) or [for containers](/packaging/containers/buildpack). Switch to [`dockerfile`](/packaging/containers/dockerfile), [`custom-artifact`](/packaging/function/custom-artifact) or [`prebuilt-image`](/packaging/containers/prebuilt-image) when you need full control or already have a build pipeline.
-
 ### Which languages are supported?
 
-- **Lambda `js-bundle`:** JavaScript and TypeScript.
-- **Lambda `buildpack`:** Python, Java, Go, Ruby, .NET and Rust.
-- **Container `js-bundle`:** JavaScript and TypeScript.
-- **Container `buildpack`:** Node.js, Python, PHP, Ruby, Go, Rust, Java, .NET, Elixir, Deno, Gleam, C/C++, static sites and shell scripts.
+- **Lambda `js-bundle` / Container `js-bundle`:** JavaScript and TypeScript.
+- **Lambda `buildpack`:** Python, Java, Go, Ruby, .NET, and Rust.
+- **Container `buildpack`:** Node.js, Python, PHP, Ruby, Go, Rust, Java, .NET, Elixir, Deno, Gleam, C/C++, static sites, and shell scripts.
 - **`dockerfile` and `prebuilt-image`:** anything that runs in a container.
 
 ### Are the Lambda `buildpack` and the container `buildpack` the same?
 
-No. Both build from source without a Dockerfile, but they are separate builders. The Lambda `buildpack` produces a zip on the Lambda build image of the function's `runtime` and uses keyed options (`python`, `java`, `dotnet`). The container `buildpack` detects the project with [Railpack](https://railpack.com) and produces a container image; its options are `startCommand`, `buildCommand`, `packages` and similar.
+No. The Lambda `buildpack` builds a zip on the Lambda build image for your `runtime` using language-specific options (`python`, `java`, `dotnet`). The container `buildpack` detects the project with [Railpack](https://railpack.com) and builds an OCI image using options like `buildCommand`, `startCommand`, and `packages`.
 
 ### How large can a Lambda deployment package be?
 
-AWS Lambda allows 250 MB unzipped for a function and its layers. `js-bundle` keeps packages small by bundling into one minified file and moving code shared between functions into [a shared layer](/packaging/function/js-bundle#shared-code-between-functions). If a package still exceeds the limit, consider a container resource such as a [web service](/resources/compute/web-service); container images can be much larger.
+AWS Lambda caps a function and its layers at 250 MB unzipped. `js-bundle` reduces size by minifying and moving shared code into [a shared layer](/packaging/function/js-bundle#shared-code-between-functions). If your artifact still exceeds 250 MB, switch to a container resource like a [web service](/resources/compute/web-service).
 
-### Where does Stacktape store container images?
+### Where does Stacktape store built container images?
 
-The `js-bundle`, `buildpack` and `dockerfile` types upload the image to a managed ECR (Elastic Container Registry) repository. You don't need to create or configure it. With [`prebuilt-image`](/packaging/containers/prebuilt-image), you provide the name or URL of an existing image, and Stacktape does not build or push anything.
-
-### Does Stacktape rebuild my code on every deploy?
-
-Not always. `js-bundle` and `buildpack` reuse the previous artifact when its inputs have not changed. `dockerfile` builds use Docker's layer cache.
+`js-bundle`, `buildpack`, and `dockerfile` push images to a managed ECR repository that Stacktape creates for you. `prebuilt-image` pulls the image URL you provide without building or pushing.
 
 ### I'm upgrading from Stacktape v3. What changed?
 
-Stacktape v4 has fewer packaging types with new names, and some options moved or were removed. See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3) for a before-and-after example of each change.
+Stacktape v4 simplifies packaging into fewer types with new names, and moves or removes some options. See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3) for before-and-after examples.

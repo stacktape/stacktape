@@ -7,7 +7,7 @@ seoDescription: 'List local AWS access-key profiles in ~/.aws/credentials with s
 
 # aws-profile list
 
-`stacktape aws-profile list` prints a table of AWS profiles in `~/.aws/credentials` that have both `aws_access_key_id` and `aws_secret_access_key`. Profiles defined only in `~/.aws/config` (such as SSO or role-only profiles) are not included.
+`stacktape aws-profile list` prints a table of local AWS profiles in `~/.aws/credentials` that define both `aws_access_key_id` and `aws_secret_access_key`. Profiles defined only in `~/.aws/config` (such as SSO or role-only profiles) and Console-connected AWS accounts (**Configuration → AWS accounts**) are not listed.
 
 ## Usage
 
@@ -15,7 +15,7 @@ seoDescription: 'List local AWS access-key profiles in ~/.aws/credentials with s
 stacktape aws-profile list
 ```
 
-The table shows **Profile**, **AWS_ACCESS_KEY_ID**, and **AWS_SECRET_ACCESS_KEY**. By default, the first 36 characters of the secret key are replaced with asterisks, leaving only the last 4 characters visible (in both terminal and `--agent` output). Pass `--show-secrets` to print the full secret key.
+Prints **Profile**, **AWS_ACCESS_KEY_ID**, and **AWS_SECRET_ACCESS_KEY**. By default, the first 36 characters of each secret key are masked (leaving only the last 4 characters visible in both terminal and `--agent` output). Pass `--show-secrets` to print full secret keys.
 
 If no access-key profiles exist in `~/.aws/credentials`, the command prints a warning and suggests [`aws-profile create`](/cli/aws-profile-create).
 
@@ -25,12 +25,6 @@ If no access-key profiles exist in `~/.aws/credentials`, the command prints a wa
 
 ## Examples
 
-List all access-key profiles:
-
-```bash
-stacktape aws-profile list
-```
-
 List profiles with errors-only logging:
 
 ```bash
@@ -39,6 +33,6 @@ stacktape aws-profile list --log-level error
 
 ## Related commands
 
-- [`aws-profile create`](/cli/aws-profile-create): create a new AWS profile.
+- [`aws-profile create`](/cli/aws-profile-create): create a new local AWS profile.
 - [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
-- [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.
+- [`aws-profile delete`](/cli/aws-profile-delete): remove a local profile.

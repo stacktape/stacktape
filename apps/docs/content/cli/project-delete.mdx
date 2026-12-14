@@ -7,9 +7,11 @@ seoDescription: 'Delete a Stacktape Console project from your organization. Neve
 
 # project delete
 
-Deletes a project from the active Stacktape Console organization, removing its deploy history, stage settings, and build runner. Requires a Console sign-in ([`login`](/cli/login) or `STACKTAPE_API_KEY`) and the `projects:delete` permission on the project (Owners and Admins have it).
+Deletes a project from your active organization, removing its deploy history, stage settings, and build runner. Requires the `projects:delete` permission on the project (Owners and Admins have it).
 
-`project delete` never deletes AWS stacks. If the project still has deployed stages in a connected AWS account, it fails with `PROJECT_HAS_DEPLOYED_STAGES`, lists the stages, and prints the [`stacktape delete`](/cli/delete) command for each one. Delete those stages first, then run `project delete` again.
+You can also delete a project in the Console from **Projects → `<project>` → Project settings → Delete project**.
+
+`project delete` never deletes AWS stacks. If the project still has deployed stages, it fails with `PROJECT_HAS_DEPLOYED_STAGES`, lists them, and prints the [`stacktape delete`](/cli/delete) command for each. Delete those stages first, then run `project delete` again.
 
 ## Usage
 

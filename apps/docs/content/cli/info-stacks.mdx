@@ -7,7 +7,9 @@ seoDescription: 'List all deployed CloudFormation stacks in an AWS region with s
 
 # stack list
 
-Lists non-deleted CloudFormation stacks in an AWS region and flags which ones are managed by Stacktape. Shows each stack's name, stage, status, timestamps, and monthly spend when AWS Budgets data is available. Works with local AWS credentials; no Stacktape account is required.
+Lists non-deleted CloudFormation stacks in an AWS region and flags which ones Stacktape manages. Shows each stack's name, stage, status, timestamps, and monthly spend when AWS Budgets data is available.
+
+To view your Stacktape-managed projects and stages across regions in the Console, open **Projects**.
 
 ## Usage
 
@@ -21,21 +23,21 @@ stacktape stack list --region eu-west-1
 
 ## What it does
 
-`stack list` excludes stacks in `DELETE_COMPLETE`. The terminal table lists Stacktape-managed stacks first and sorts each group alphabetically by stack name. It shows actual spend when available. The returned data includes:
+`stack list` excludes stacks in `DELETE_COMPLETE`. The terminal table lists Stacktape-managed stacks first, sorted alphabetically within each group, and includes:
 
 - **Stack name** and stack ID
-- **Status** (e.g. `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`)
+- **Status** (such as `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`)
 - **Creation time** and **last update time**
-- **Whether Stacktape deployed it** (`isStacktapeStack`, derived from the CloudFormation template description set by Stacktape)
-- **Actual and forecasted spend** (when budget data is available)
+- **Stacktape-managed flag** (`isStacktapeStack`, derived from the CloudFormation template description)
+- **Actual and forecasted spend** (when AWS Budgets data is available)
 
 ## Important flags
 
-`--region` is the only required flag. Use `--profile` to pick a local AWS credentials profile, or `--aws-account` to query an AWS account connected in the Stacktape Console.
+`--region` is required. Use `--aws-account` to select a connected AWS account when your organization has more than one (or `--profile` when running [without a Stacktape account](/without-an-account/overview)).
 
-`--stage` and `--project` are accepted by the parser but ignored by `stack list`: the command always lists every non-deleted stack in the selected region and account.
+`--stage` and `--project` are accepted by the parser but ignored: the command always lists every non-deleted stack in the selected region and account.
 
-With `--agent`, read the stack array from `data.result` in the final NDJSON `result` record. The array keeps CloudFormation's order.
+With `--agent`, read the stack array from `data.result` in the final NDJSON `result` record (in CloudFormation's order).
 
 ## Examples
 
@@ -45,22 +47,16 @@ List all stacks in `us-east-1`:
 stacktape stack list --region us-east-1
 ```
 
-List stacks using a specific AWS profile:
-
-```bash
-stacktape stack list --region eu-west-1 --profile my-aws-profile
-```
-
-Get JSON output for scripting or AI agent consumption:
-
-```bash
-stacktape stack list --region eu-west-1 --agent
-```
-
-Use a specific AWS account connected in the Stacktape Console:
+List stacks in a specific connected AWS account:
 
 ```bash
 stacktape stack list --region eu-west-1 --aws-account my-production-account
+```
+
+Get JSON output for scripts or coding agents:
+
+```bash
+stacktape stack list --region eu-west-1 --agent
 ```
 
 ## Related commands

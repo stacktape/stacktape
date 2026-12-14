@@ -7,7 +7,7 @@ seoDescription: 'Open an interactive shell on a deployed Stacktape bastion host 
 
 # bastion shell
 
-`stacktape bastion shell` opens an interactive shell on a deployed [bastion host](/resources/security/bastion-host) over AWS SSM Session Manager. No SSH keys or open inbound ports are required.
+`stacktape bastion shell` opens an interactive shell on a deployed [bastion host](/resources/security/bastion-host) over AWS SSM Session Manager, with no SSH keys or open inbound ports required. No local Stacktape config file is needed.
 
 ## Usage
 
@@ -15,17 +15,11 @@ seoDescription: 'Open an interactive shell on a deployed Stacktape bastion host 
 stacktape bastion shell --stage production --region eu-west-1
 ```
 
-Your stack needs a running `bastion`. By default the CLI picks the first bastion in the deployed stack. Use `--bastion-resource` to choose another one.
+By default, Stacktape picks the first `bastion` resource in the deployed stack. Pass `--bastion-resource` to pick another:
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource myBastion
 ```
-
-You don't need a local Stacktape configuration file.
-
-## How it works
-
-Stacktape looks up the bastion's EC2 instance ID from the deployed stack and opens an SSM Session Manager shell in your terminal.
 
 ## CLI reference
 
@@ -33,19 +27,19 @@ Stacktape looks up the bastion's EC2 instance ID from the deployed stack and ope
 
 ## Examples
 
-### Connect to the only bastion in a stack
+Connect to the stack's bastion:
 
 ```bash
 stacktape bastion shell --stage dev --region us-east-1
 ```
 
-### Connect to a specific bastion by name
+Connect to a specific bastion by name:
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource vpnBastion
 ```
 
-### Use a specific AWS profile
+Use a specific local AWS profile:
 
 ```bash
 stacktape bastion shell --stage staging --region eu-central-1 --profile my-aws-profile
@@ -53,8 +47,8 @@ stacktape bastion shell --stage staging --region eu-central-1 --profile my-aws-p
 
 ## Troubleshooting
 
-- **Bastion not found:** confirm the target stack has a deployed `bastion` resource, and that `--bastion-resource` matches its exact name in your config.
-- **Bastion stopped by stage sleep:** the CLI offers to wake the stage in an interactive terminal. If you get `STAGE_ASLEEP`, run [`stage wake`](/cli/stage-wake) and retry.
+- **Bastion not found:** confirm the stack has a deployed `bastion` resource and `--bastion-resource` matches its config key.
+- **Bastion stopped by stage sleep:** accept the interactive prompt to wake the stage, or run [`stage wake`](/cli/stage-wake) if you hit `STAGE_ASLEEP`.
 
 ## Related commands
 

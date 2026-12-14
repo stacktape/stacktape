@@ -7,7 +7,7 @@ seoDescription: 'Recover a CloudFormation stack stuck in UPDATE_FAILED or UPDATE
 
 # stack recover
 
-`stacktape stack recover` triggers CloudFormation's native rollback to recover a stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED`. It restores the stack to its last known good CloudFormation state rather than deploying an older release; to revert to a previous deployment version, use [`rollback`](/cli/rollback).
+`stacktape stack recover` triggers CloudFormation's native rollback to recover a stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED`. It restores the stack to its last working CloudFormation state rather than deploying an older release. To revert to a previous release, open the stage's **Activity** tab in the Console and click **Roll back to this**, or run [`stacktape rollback`](/cli/rollback).
 
 ## Usage
 
@@ -15,7 +15,7 @@ seoDescription: 'Recover a CloudFormation stack stuck in UPDATE_FAILED or UPDATE
 stacktape stack recover --region eu-west-1
 ```
 
-Only `--region` is required. Pass `--stage`, `--project`, or `--config` when defaults or local config discovery do not identify the target stack:
+Only `--region` is required; pass `--stage`, `--project`, or `--config` when defaults or local config discovery don't identify the stack:
 
 ```bash
 stacktape stack recover --region eu-west-1 --stage production --project my-api
@@ -27,42 +27,33 @@ stacktape stack recover --region eu-west-1 --stage production --project my-api
 
 ## What it does
 
-- **`UPDATE_FAILED`:** an update failed partway through and kept what it changed. Deploying again continues the update; `stack recover` instead tells CloudFormation to roll back to the last known good state.
-- **`CREATE_FAILED`:** a first deploy failed and kept what it created. Deploying again continues it. Because there is no earlier good state, use [`delete`](/cli/delete) to remove it instead (`stack recover` deletes its resources but leaves an empty stack behind).
-- **`UPDATE_ROLLBACK_FAILED`:** a previous rollback itself failed. `stack recover` retries the rollback and lets you pass logical resource IDs in `--resources-to-skip` for resources that cannot be restored.
+- **`UPDATE_FAILED`:** an update failed partway through and kept what it changed. Re-deploying continues the update; `stack recover` rolls CloudFormation back to the previous working state instead.
+- **`CREATE_FAILED`:** a first deploy failed with no earlier good state. Use [`delete`](/cli/delete) to remove it (`stack recover` deletes its resources but leaves an empty stack behind).
+- **`UPDATE_ROLLBACK_FAILED`:** a previous rollback failed. `stack recover` retries the rollback and lets you pass logical IDs in `--resources-to-skip` for resources that block recovery.
 
-If a [database resize](/cli/database-resize) is unfinished, Stacktape stops before starting the rollback. Otherwise it restores resources changed by features such as sleep or spend protection, then asks CloudFormation to roll back. After a successful rollback, it cleans up artifacts from the failed deployment.
+Stacktape stops before rolling back if a [database resize](/cli/database-resize) is unfinished. Otherwise it restores resources modified by sleep or spend protection, triggers CloudFormation rollback, and cleans up failed deployment artifacts afterwards.
 
 ## stack recover vs rollback
 
-| Scenario | Command |
-|----------|---------|
-| Update failed (`UPDATE_FAILED`) and you want to undo it rather than continue it | `stack recover` |
+| Scenario | What to use |
+|----------|-------------|
+| Update failed (`UPDATE_FAILED`) and you want to undo it instead of continuing | `stack recover` |
 | Stack stuck in `UPDATE_ROLLBACK_FAILED` | `stack recover` |
-| Revert to a specific previous deployment version | [`rollback`](/cli/rollback) |
-| Stack is healthy and you want to undo the last deploy | [`rollback`](/cli/rollback) |
+| Revert a healthy stack (or failed update) to an earlier release | Console **Activity → Roll back to this**, or [`stacktape rollback`](/cli/rollback) |
 
 ## Important flags
 
 ### --resources-to-skip
 
-When a stack is in `UPDATE_ROLLBACK_FAILED`, specific resources may block rollback (for example, a resource deleted manually outside CloudFormation). Pass their CloudFormation logical resource IDs to skip them during the retry:
+For a stack in `UPDATE_ROLLBACK_FAILED`, pass CloudFormation logical IDs of resources that block rollback (such as a resource deleted manually outside CloudFormation):
 
 ```bash
 stacktape stack recover --region eu-west-1 --stage production --resources-to-skip MyCustomResource AnotherBrokenResource
 ```
 
 <Warning>
-Use `--resources-to-skip` only for logical IDs blocking rollback. Check each skipped resource against your template before deploying again.
+Use `--resources-to-skip` only for logical IDs blocking rollback, and reconcile skipped resources in AWS before your next deploy.
 </Warning>
-
-### --stage
-
-Targets a specific stage when not resolved from configured defaults.
-
-### --profile
-
-Selects a local AWS profile when managing stacks across multiple AWS accounts.
 
 ## Examples
 
@@ -72,13 +63,13 @@ Recover a stuck stack in `eu-west-1`:
 stacktape stack recover --region eu-west-1 --stage production --project my-api
 ```
 
-Retry a failed rollback while skipping a resource that cannot be restored:
+Retry a failed rollback while skipping a broken resource:
 
 ```bash
 stacktape stack recover --region us-east-1 --stage staging --resources-to-skip BrokenLambdaPermission
 ```
 
-Enable debug logging to inspect rollback progress:
+Enable debug logging:
 
 ```bash
 stacktape stack recover --region eu-west-1 --stage production --debug
@@ -94,12 +85,8 @@ stacktape stack recover --region eu-west-1 --stage production --debug
 
 ### When should I use stack recover instead of rollback?
 
-Use `stack recover` to undo an `UPDATE_FAILED` stack instead of fixing and redeploying, or to get a stack out of `UPDATE_ROLLBACK_FAILED` so it can accept updates again. Use [`rollback`](/cli/rollback) to deploy an earlier release (which also works over `UPDATE_FAILED`).
+Use `stack recover` to undo an `UPDATE_FAILED` stack instead of continuing it, or to get a stack out of `UPDATE_ROLLBACK_FAILED`. Use **Roll back to this** in the Console or [`stacktape rollback`](/cli/rollback) to deploy an earlier release.
 
 ### What's the difference between UPDATE_FAILED and UPDATE_ROLLBACK_FAILED?
 
-`UPDATE_FAILED` means an update stopped partway through and kept what it changed: either deploy again to continue, or run `stack recover` to roll back. `UPDATE_ROLLBACK_FAILED` means a rollback itself failed and CloudFormation will not accept new updates until the rollback succeeds. Fix the cause and retry. Use `--resources-to-skip` only if a resource still blocks recovery.
-
-### My rollback keeps failing on a specific resource. What do I do?
-
-Pass that resource's CloudFormation logical ID to `--resources-to-skip` so CloudFormation bypasses it during retry, then inspect the skipped resource in AWS before your next deploy.
+`UPDATE_FAILED` means an update stopped partway through: you can either deploy again to continue or run `stack recover` to roll back. `UPDATE_ROLLBACK_FAILED` means a rollback itself failed and CloudFormation blocks all new updates until `stack recover` completes (using `--resources-to-skip` only if a specific resource still blocks it).

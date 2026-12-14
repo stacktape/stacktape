@@ -7,7 +7,7 @@ seoDescription: 'Run a migration or any other command once on each deploy, in yo
 
 # Release commands
 
-Set `releaseCommand` on a service, a function or a server-rendered site to run a command once on each deploy, before any workload gets the new code. Use it for database migrations.
+Set `releaseCommand` on a service, a function, or a server-rendered site to run a command once per deploy before any workload receives the new code. Use it for database migrations.
 
 ```yaml configExample="complete"
 resources:
@@ -40,17 +40,19 @@ resources:
       releaseCommand: npx prisma migrate deploy
 ```
 
-Stacktape runs the command in a one-off ECS task. The task uses the image you are about to deploy, with the same environment variables, secrets, IAM role and network access as the service, so it reaches a database with no public address without a bastion. The deploy waits for the task and prints its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
+Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
+
+{/* INFOGRAPHIC: Horizontal deploy flow showing 4 steps: 1. Build new image -> 2. One-off ECS task runs `releaseCommand` inside the VPC against the private database -> 3a. Success branch: roll out new containers/functions -> 3b. Failure branch: stop deploy, existing workloads keep serving old code. Caption: "Release commands run in the new image inside your VPC before traffic switches." */}
 
 ## What your commands must allow
 
-- **The old code runs against the new schema until the rollout finishes.** Keep migrations compatible with it. To remove a column, stop using it in one deploy and remove it in a later one.
-- **A retry runs the command again.** A failed deploy, or a deploy that fails after the command succeeded, runs it again on the next attempt. Migration tools handle this already, because they record what they applied.
-- **Nothing reverses the command.** Neither a failed deploy nor [`stacktape rollback`](/deployment-and-lifecycle/rollbacks) changes the database back. A rollback does not run the command either, because an old command must not run against a newer database. The old code has to work with the schema that is there.
+- **Backward-compatible schema:** the old code runs against the new schema until rollout finishes. To drop a column, stop reading it in one deploy and remove it in the next.
+- **Safe retries:** a failed deploy, or a deploy that fails after the command passes, runs the command again on the next attempt. Standard migration tools already track applied migrations.
+- **No automatic undo:** neither a failed deploy nor a [rollback](/deployment-and-lifecycle/rollbacks) reverses the command, and rollbacks never re-run it. Keep your previous code compatible with the current schema.
 
 ## Running it only when something changed
 
-By default, the command runs on each deploy that changes the image. Use `runWhenChanged` to run it only when the listed files or directories changed:
+By default, the command runs on every deploy that changes the image. Set `runWhenChanged` to run it only when specific files or directories change:
 
 ```yaml
 releaseCommand:
@@ -59,39 +61,39 @@ releaseCommand:
     - prisma/migrations
 ```
 
-A deploy that changes none of the listed paths skips the command and takes no extra time. Use this with tools that apply only what is in one folder. Don't use it with a command that reads anything else that can change. Paths are relative to the project root, and each one must exist.
+When none of those paths change, the deploy skips the command and adds no extra time. Paths are relative to the project root and must exist; use this only when the command depends solely on files in those paths.
 
-The command also runs when the environment variables or secrets of the service change through a CloudFormation deployment, even if the listed paths stayed the same. A replaced database therefore gets its schema.
+The command also runs whenever a CloudFormation deploy changes the service's environment variables or secrets, so a replaced database still gets its schema.
 
 ## How it affects deploy time
 
 | Deploy | Added time |
 |---|---|
-| The command does not run | None |
-| Fast deployment, the command runs | About 15 to 30 seconds for the task to start, plus the command |
-| Full deployment, the command runs | The same, inside the CloudFormation update |
-| A function or site, the command runs | The image build, the task start and the command, inside a CloudFormation update |
+| Command skipped | None |
+| Fast deployment, command runs | About 15–30 seconds for task startup, plus command runtime |
+| Full deployment, command runs | Same, inside the CloudFormation update |
+| Function or site, command runs | Image build, task startup, and command runtime, inside a CloudFormation update |
 
-A code-only deploy stays a [fast deployment](/deployment-and-lifecycle/deploying-stacks), and it runs the command before it updates any service. With [code swap](/deployment-and-lifecycle/code-swap), the command runs from the new image and the swap follows.
+A code-only deploy stays a [fast deployment](/deployment-and-lifecycle/deploying-stacks) and runs the command before updating any service. With [code swap](/deployment-and-lifecycle/code-swap), the command runs from the new image and the swap follows.
 
 ## Options
 
 | Option | Default | Description |
 |---|---|---|
-| `command` | | The shell command. It runs through `/bin/sh -c` in place of the image's entry point. If the image needs its entry point, call it in the command. An image without a shell cannot run a release command. |
+| `command` | | Shell command run via `/bin/sh -c` in place of the image's entry point. Images without a shell can't run release commands; call the entry point explicitly if needed. |
 | `runWhenChanged` | | Files or directories that decide whether the command runs. |
-| `timeout` | `3300` | Whole seconds the command can run, from 1 to 3300. After that, the task stops and the deploy fails. |
-| `container` | The main container | Essential container to run in. Required for a [multi-container workload](/resources/compute/multi-container-workload) with several containers. Not allowed on a function or site. |
+| `timeout` | `3300` | Whole seconds allowed (`1`–`3300`). After that, the task stops and the deploy fails. |
+| `container` | Main container | Essential container to run in. Required for a [multi-container workload](/resources/compute/multi-container-workload) with multiple containers; not allowed on a function or site. |
 
-Containers that the chosen container depends on run too, but only the chosen container decides when the task ends. Load balancers, health checks and scaling don't apply to the task.
+Containers that the chosen container depends on start too, but only the chosen container decides when the task ends. Load balancers, health checks, and scaling don't apply to the task.
 
 ## Several commands
 
-Each service can have its own release command. They run one at a time, in the order of the resources in your config. Every container service and function waits until all of them finished. If the command refers to a workload, for example through an environment variable, that workload has to exist first and can get new code before the command finishes. The deploy prints a warning that names it.
+Each workload can define its own release command. They run one at a time in the order resources appear in your config, and all container services and functions wait until every command finishes. If a release command references another workload (for example via an environment variable), that workload must exist first and can receive new code before the command finishes. Stacktape prints a warning naming it.
 
 ## Functions and server-rendered sites
 
-A [function](/resources/compute/lambda-function) and a server-rendered site, such as [`nextjs-web`](/resources/frontend/nextjs), take `releaseCommand` too. Their packages hold only bundled code, so Stacktape builds an image of the whole project and runs the command from the project root in a one-off ECS task. The task gets the resource's environment variables and its access to the resources in `connectTo`, and it runs in the stack's VPC, so it reaches a database with no public address.
+[Lambda functions](/resources/compute/lambda-function) and server-rendered sites (such as [`nextjs-web`](/resources/frontend/nextjs)) support `releaseCommand` too. Because their bundles don't include migration tools, Stacktape builds a container image of the whole project and runs the command from the project root in a one-off ECS task inside the stack's VPC, with the resource's environment variables and `connectTo` permissions.
 
 ```yaml
 resources:
@@ -121,28 +123,26 @@ resources:
           - prisma/migrations
 ```
 
-Three things differ from a service:
+Three differences from container services:
 
-- **Building the image needs Docker** on the machine that deploys, each time the command is due. Set `runWhenChanged`: without it, each change of the project builds the image and runs the command.
-- **A deploy that runs the command goes through CloudFormation.** A deploy that skips it stays a fast deployment.
-- **The task has 1 vCPU and 2 GB of memory**, whatever the function has. Nothing runs between deploys, so it costs only the seconds the command takes.
-
-If the machine that deploys has no Docker, run the migration from an [`afterDeploy` hook](/configuration/hooks-and-scripts) instead.
+- **Requires Docker** on the deploying machine whenever the command runs. Set `runWhenChanged` so unrelated edits don't rebuild the image and re-run the command. (Without Docker, use an [`afterDeploy` hook](/configuration/hooks-and-scripts) instead.)
+- **Uses a CloudFormation update** when the command runs. Deploys that skip it stay fast deployments.
+- **Task sizing is fixed at 1 vCPU and 2 GB memory**, regardless of the function's memory. Nothing runs between deploys, so you pay only for the seconds the task runs.
 
 ## `js-bundle` services
 
-A `js-bundle` image contains only the bundled code, not your migration tool or migration files. For these services, Stacktape builds a second image of the whole project, used only by the release command. It builds it only when the command is due, so ordinary code deploys keep the fast bundle. Use `runWhenChanged` with these services: without it, each code change builds the second image and runs the command.
+A `js-bundle` container image holds only bundled code, not migration tools or SQL files. Stacktape builds a second image of the whole project only when the release command is due, keeping ordinary code deploys fast. Set `runWhenChanged` so normal code edits skip that second image build.
 
 ## Skipping and interrupting
 
-Pass `--skip-release-command` to deploy without running the command, for example when you ran it yourself or when you need to deploy a fix for it. The next deploy without the flag runs it.
-
-If you cancel a deploy while the command runs, its task keeps running, because stopping a migration partway can leave the database half migrated. The next deploy waits for that task to finish before it runs the command again or changes anything, and prints which task it waits for. It stops waiting after the command's `timeout`.
+- **Skip for one deploy:** pass `--skip-release-command` (for example, when you ran the migration manually or are deploying a fix for the command). The next deploy without the flag runs it.
+- **Canceling mid-run:** the ECS task keeps running so a migration isn't cut off halfway. The next deploy prints the task ID and waits for it to finish (up to `timeout`) before running the command again or changing resources.
 
 ## Logs
 
-The output appears in the deploy output, prefixed with the service name. It is also kept in the `stp-release` log group of the service, even when the service's own logging is disabled. Use the `logs-release-command` link in the stack details to open it.
+- **In the Console:** open **Projects → `<project>` → `<stage>` → `<resource>` → Logs** and choose `release-command` in the log source picker, or open **Observability → Logs**.
+- **In the terminal:** output streams during the deploy prefixed with the resource name, and is stored in the resource's `stp-release` CloudWatch log group (even if the resource's own logging is disabled).
 
 ## When to use something else
 
-Use an [`afterDeploy` hook](/deployment-and-lifecycle/deployment-scripts-and-hooks) for a command that needs the new code to be live, such as seeding through your API or warming a cache. A hook runs on your machine or CI runner, after the deploy, and a failed hook fails the command without undoing the deployment.
+Use an [`afterDeploy` hook](/deployment-and-lifecycle/deployment-scripts-and-hooks) when the command needs the new code to be live first (such as seeding through your API or warming a cache). Hooks run on your machine or CI runner after the deploy finishes; a failed hook fails the CLI command without rolling back the stack.

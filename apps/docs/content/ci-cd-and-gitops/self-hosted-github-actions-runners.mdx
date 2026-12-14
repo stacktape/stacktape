@@ -7,37 +7,35 @@ seoDescription: 'Run GitHub Actions workflows for private repos on Stacktape-man
 
 # Self-Hosted GitHub Actions Runners
 
-Stacktape runs GitHub Actions jobs for private repositories on your project's EC2 runner in your connected AWS account. The runner comes with build tools and keeps caches on EBS between jobs.
+Stacktape runs GitHub Actions jobs for private repositories on your project's EC2 runner in your AWS account. The runner comes with pre-installed build tools, keeps Docker and package caches on EBS between runs, and stops automatically when idle.
 
-GitHub Actions jobs share the EC2 runner with Console deployments in the same project, account and region. See [Build runners](/ci-cd-and-gitops/build-runners) for runner sizing, cache limits, and cost details.
+GitHub Actions jobs share the project's EC2 runner with Console deployments in the same AWS account and region. See [Build runners](/ci-cd-and-gitops/build-runners) for shared runner architecture, cache limits, and cost details.
 
 ## When to use
 
-- **Slow builds on hosted runners:** the Console offers instances with up to 32 vCPU. Docker layers and package caches persist on EBS between runs. Check [how much CPU and memory each job gets](#hibernation-and-lifecycle) when sizing your runner.
-- **High-volume workflows:** EC2 per-second billing while the runner is active can cost less than GitHub-hosted runner minutes at high volume, and the instance stops automatically when idle (15 minutes by default).
+- **Slow builds on hosted runners:** pick EC2 instances up to 32 vCPU with persistent EBS Docker and dependency caches between runs. Check [slot resource limits](#hibernation-and-lifecycle) when sizing.
+- **High-volume workflows:** per-second EC2 billing while active can cost less than GitHub-hosted runner minutes, and the runner stops after 15 minutes idle by default.
 
 ## When NOT to use
 
-Skip self-hosted runners if:
+Skip self-hosted runners when:
 
-- Your repository is public (Stacktape self-hosted runners support private GitHub repositories only).
-- Your workflows finish in under 5 minutes on `ubuntu-latest` and hosted minutes are not a cost issue.
-- You only need deploy-on-push and PR previews: [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) needs no workflow file at all.
+- Your repository is public (only private, unarchived GitHub repositories are supported).
+- Your workflows finish in under 5 minutes on `ubuntu-latest` and hosted minutes aren't a bottleneck.
+- You only want push-to-deploy and PR previews: [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) needs no workflow file at all.
 
 ## How it works
 
-The Stacktape GitHub App listens for `workflow_job` webhooks from your repository. When a job is queued with the `stacktape` label:
+When a GitHub Actions job is queued with the `stacktape` label, the Stacktape GitHub App receives a `workflow_job` webhook (duplicate deliveries are deduplicated):
 
-1. **Verifies the project and trust rules:** matches the repository to the single Stacktape project with an enabled GitHub Actions runner configuration. Public repositories, archived repositories, workflows from forks, and `pull_request_target` events are rejected. Stacktape asks GitHub to cancel the whole workflow run.
-2. **Prepares the EC2 runner:** starts or resumes the project's EC2 instance in its configured AWS account and region, and allocates one of the runner's two background execution slots.
+1. **Verifies trust rules:** matches the repository to the single linked Stacktape project with GitHub Actions enabled. Public repos, archived repos, fork workflows, and `pull_request_target` events are rejected, and Stacktape asks GitHub to cancel the workflow run.
+2. **Prepares the EC2 runner:** starts or wakes the project's EC2 instance in its configured AWS account and region and reserves one of its two background slots.
 3. **Registers a single-use JIT runner:** requests a Just-In-Time runner configuration from GitHub with labels `self-hosted`, `linux`, `x64`, and `stacktape`.
-4. **Dispatches the job over SSM:** starts the ephemeral GitHub Actions runner agent inside an isolated Linux user and rootless Docker daemon, passing a job-scoped Stacktape token so Stacktape CLI commands authenticate automatically.
-
-Duplicate webhook deliveries from GitHub are deduplicated so a job is not started twice. After the idle timeout (15 minutes by default, configurable in the Console), Stacktape hibernates the instance where EC2 supports it, or stops it normally otherwise.
+4. **Dispatches over SSM:** launches the ephemeral runner agent inside an isolated Linux user with its own rootless Docker daemon and a job-scoped Stacktape token so Stacktape CLI commands authenticate automatically.
 
 <FlowDiagram steps={[
   { title: "Workflow queued", description: "GitHub sends a workflow_job webhook with the 'stacktape' label to the Stacktape GitHub App." },
-  { title: "Trust verified", description: "Stacktape checks the private repository, the workflow event and the source of the code. Exactly one linked project must have the runner enabled." },
+  { title: "Trust verified", description: "Stacktape checks the private repository, workflow event, and source. Exactly one linked project must have the runner enabled." },
   { title: "Runner prepared", description: "Stacktape wakes or launches the project's EC2 runner and allocates a background execution slot." },
   { title: "JIT runner dispatched", description: "A single-use GitHub JIT runner starts via SSM in an isolated user slot and runs your job steps." },
   { title: "Idle stop", description: "After 15 minutes idle (configurable), the instance hibernates or stops while keeping its EBS cache." }
@@ -47,20 +45,21 @@ Duplicate webhook deliveries from GitHub are deduplicated so a job is not starte
 
 ### Prerequisites
 
-1. **A private, unarchived GitHub repository** with the Stacktape GitHub App installed. If you already use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console), the app is installed.
-2. **An active connected AWS account** in the Stacktape Console. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-3. **A Stacktape project** linked to that GitHub repository. If several projects link to the same repository, enable the runner on exactly one of them.
+1. **A private, unarchived GitHub repository** with the Stacktape GitHub App connected under **Configuration → Git connections**.
+2. **A Stacktape project** linked to that repository. If multiple projects link to the same repository, enable the runner on only one of them.
 
 ### Configuring the runner
 
-Open **Runners** in the Stacktape Console, select the project's runner for the AWS account and region you want jobs to run in, and open its **Settings** tab:
+In the Console sidebar, open **Configuration → Runners**, select the project's runner for the AWS account and region you want jobs to run in, and open its **Settings** tab:
 
-- Under **GitHub Actions**, turn on **Run jobs on this runner**. If jobs already run in another location, click **Use this runner instead** on the location you want GitHub Actions jobs to target.
-- Choose the project's **Instance size** (default **Automatic**), **When idle** policy (15 minutes by default, presets from 5 minutes to 24 hours, or **Keep running**) and **Build cache limit** (50 to 2000 GiB, default 200 GiB).
+1. Under **GitHub Actions**, turn on **Run jobs on this runner** (if jobs already run on another location, click **Use this runner instead**).
+2. Under **Machine**, adjust **Instance size** (default **Automatic**), **When idle** (default 15 minutes; presets from 5 minutes to 24 hours or **Keep running**), and **Build cache limit** (50 to 2,000 GiB, default 200 GiB), then click **Save changes**.
+
+{/* SCREENSHOT: Console Runner Settings tab (/runners/<runner>?tab=settings) showing the GitHub Actions section with "Run jobs on this runner" toggled on and the "runs-on: [self-hosted, stacktape]" workflow label snippet. */}
 
 ### Using the runner in a workflow
 
-Add the `self-hosted` and `stacktape` labels to your workflow's `runs-on` key:
+Set `runs-on: [self-hosted, stacktape]` on the jobs you want Stacktape to run:
 
 ```yaml
 name: Deploy
@@ -76,13 +75,13 @@ jobs:
         run: npx stacktape deploy --stage production --region us-east-1
 ```
 
-Stacktape handles only jobs whose `runs-on` labels include `stacktape`. Jobs without that label route normally to GitHub-hosted or other runners.
+Jobs without the `stacktape` label route normally to GitHub-hosted or other runners.
 
-Each job receives a token (`STACKTAPE_GITHUB_ACTIONS_TOKEN`) that the CLI exchanges for credentials scoped to the project and connected AWS account. You don't need `STACKTAPE_API_KEY` or AWS keys in GitHub Secrets for `stacktape deploy` or `stacktape delete`. The job runs as an unprivileged user without access to the EC2 instance role, so configure AWS credentials separately for steps that call AWS directly.
+Each job automatically receives `STACKTAPE_GITHUB_ACTIONS_TOKEN`, which the CLI exchanges for credentials scoped to the project and connected AWS account. No `STACKTAPE_API_KEY` or AWS keys are needed in GitHub Secrets for Stacktape commands. Because the job runs as an unprivileged user without access to the EC2 instance role, steps that call `aws` directly must still configure AWS credentials.
 
 ## Instance types
 
-**Automatic** uses the regional default, `c7a.2xlarge` or `c6i.2xlarge` (8 vCPU and 16 GiB of memory). The Console also offers six explicit sizes:
+**Automatic** picks the regional default `c7a.2xlarge` or `c6i.2xlarge` (8 vCPU, 16 GiB RAM). Six explicit sizes are available:
 
 | Instance | vCPU | RAM | Best for |
 |----------|------|-----|----------|
@@ -90,14 +89,10 @@ Each job receives a token (`STACKTAPE_GITHUB_ACTIONS_TOKEN`) that the CLI exchan
 | `m6a.xlarge` | 4 | 16 GiB | Medium builds with moderate dependencies |
 | `c7a.xlarge` | 4 | 8 GiB | CPU-bound builds (Go, Rust compilation) |
 | `c7a.2xlarge` | 8 | 16 GiB | Docker builds and large Node.js projects |
-| `c7a.4xlarge` | 16 | 32 GiB | Large monorepos, parallel test suites, heavy multi-stage Docker builds |
-| `c7a.8xlarge` | 32 | 64 GiB | Very large compilations and heavy container packaging |
-
-`c7a` instances are compute-optimized. Choose `m6a` for more memory per vCPU.
+| `c7a.4xlarge` | 16 | 32 GiB | Large monorepos, parallel tests, multi-stage Docker builds |
+| `c7a.8xlarge` | 32 | 64 GiB | Heavy compilations and container packaging |
 
 ## Pre-installed tools
-
-Your workflow steps can use these pre-installed tools without extra setup:
 
 | Tool | Notes |
 |------|-------|
@@ -110,21 +105,19 @@ Your workflow steps can use these pre-installed tools without extra setup:
 | **AWS CLI** | Pre-installed |
 | **Git** | Pre-installed |
 
-If your workflow needs another tool, install it in a workflow step. Project setup commands configured on the **Runners** page run only for Console deployments, not for GitHub Actions jobs.
+Install any additional tools in your workflow steps. Setup commands configured on the **Runners** page apply only to Console deployments, not GitHub Actions jobs.
 
 ## Hibernation and lifecycle
 
-- **Active:** one deployment can run alongside two background jobs (GitHub Actions jobs or hosted incident runs). Two deployments can run together when no background jobs are running. Each slot has a separate Linux user and rootless Docker daemon. On the default 16 GiB instance, each background job gets up to 3.5 GiB of memory. During a deployment, each background job is capped at one CPU core.
-- **Hibernated / stopped:** after 15 minutes with no active work (configurable between 5 minutes and 24 hours, or keep running), Stacktape hibernates the instance where EC2 supports it, or stops it normally otherwise.
-- **Resumed / cold-started:** when a `stacktape`-labeled job arrives, Stacktape wakes the existing instance (preserving RAM after hibernation and EBS caches in all cases) or launches a new one if none exists yet.
+- **Concurrency and limits:** one deployment can run alongside two background jobs (GitHub Actions jobs or AI incident runs), or two deployments when no background jobs are running. Each slot runs under a separate Linux user and rootless Docker daemon. On the default 16 GiB instance, each background job gets up to 3.5 GiB of memory and is capped at one CPU core while a deployment is running.
+- **Idle stop:** after 15 minutes with no active work (configurable from 5 minutes to 24 hours, or **Keep running**), Stacktape hibernates the instance where EC2 supports it, or stops it normally.
+- **Wake:** the next `stacktape`-labeled job wakes the existing instance (preserving EBS caches, plus RAM after hibernation) or launches a new one.
 
 ## Cost
 
-You pay AWS directly for EC2 per-second compute while the runner is active plus EBS storage while it exists (including while hibernated or stopped). The default 50 GiB gp3 root disk and 50 GiB gp3 cache disk cost about **$8.80/month in Ireland** (`eu-west-1`); the cache disk expands in steps up to 200 GiB by default (configurable 50–2000 GiB). The Console's **Runners** page shows regional cost estimates.
+You pay AWS directly for per-second EC2 compute while running plus EBS storage while the runner exists: about **$8.80/month in Ireland** (`eu-west-1`) for the default 50 GiB root + 50 GiB gp3 cache disks (cache auto-expands up to 200 GiB by default, configurable 50–2,000 GiB). Check **Configuration → Runners** for regional estimates.
 
 ## Self-hosted runners vs other CI/CD options
-
-See [GitOps with Console](/ci-cd-and-gitops/gitops-with-console), [Build runners](/ci-cd-and-gitops/build-runners), and [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) for details on each option.
 
 <FeatureComparisonTable
   columns={["Self-hosted runners", "GitOps with Console", "Custom CI/CD"]}
@@ -173,7 +166,7 @@ jobs:
       - run: npx stacktape deploy --stage "pr-${{ github.event.pull_request.number }}" --region us-east-1
 ```
 
-Pair this with a cleanup workflow that runs on PR close (`--yes` is required in CI so `delete` does not fail with `CONFIRMATION_REQUIRED`):
+Pair with a cleanup workflow on PR close (`--yes` avoids `CONFIRMATION_REQUIRED` in CI):
 
 ```yaml
 name: Cleanup PR Preview
@@ -188,7 +181,7 @@ jobs:
       - run: npx stacktape delete --stage "pr-${{ github.event.pull_request.number }}" --region us-east-1 --yes
 ```
 
-See [Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for naming conventions and cleanup strategies.
+See [Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for naming and cleanup details.
 
 ### Running tests before deploy
 
@@ -216,7 +209,7 @@ jobs:
 
 ## Mixing with hosted runners
 
-Within a single workflow, you can run lightweight checks on hosted runners and reserve the Stacktape runner for heavy builds or deploys:
+Run light checks on `ubuntu-latest` and reserve the Stacktape runner for heavy builds or deploys:
 
 ```yaml
 jobs:
@@ -236,36 +229,20 @@ jobs:
 
 ## Disabling the runner
 
-To stop running GitHub Actions jobs on the Stacktape runner, open **Runners** in the Console, select the runner, open **Settings**, and turn off **Run jobs on this runner** under **GitHub Actions**.
+Open **Configuration → Runners**, select the runner, open **Settings**, and turn off **Run jobs on this runner** under **GitHub Actions**.
 
-If no other matching project has the runner enabled, Stacktape rejects new jobs that request the `stacktape` label and asks GitHub to cancel the workflow run. Switch `runs-on` to a hosted worker such as `ubuntu-latest` before disabling the runner.
+Switch your workflow's `runs-on` back to a hosted runner (such as `ubuntu-latest`) first: once disabled, Stacktape rejects new jobs requesting the `stacktape` label and asks GitHub to cancel the workflow run.
 
 ## FAQ
 
-### When should I use self-hosted runners vs GitHub-hosted runners?
-
-Use self-hosted runners when builds need larger instances, benefit from persistent Docker and package caches, or run enough minutes that EC2 per-second pricing beats GitHub-hosted minutes. Use hosted runners for public repositories or short, infrequent workflows.
-
 ### Do I need to store AWS credentials or a Stacktape API key in GitHub Secrets?
 
-The runner provides a job token for Stacktape deployments. For steps that call `aws` directly, configure AWS credentials separately. The runner's instance role is unavailable to workflow steps.
+Not for Stacktape CLI commands: the runner injects a scoped job token automatically. Steps that call the `aws` CLI directly still need AWS credentials because workflow jobs cannot access the EC2 instance role.
 
 ### How fast does the runner start, and why does my job still wait?
 
-Even when the EC2 instance is already running, Stacktape registers a single-use JIT runner with GitHub and dispatches it via SSM before your steps start, which adds a short startup delay. Waking a hibernated or stopped instance takes longer, and if both background slots are already busy, a new job waits until a slot opens.
-
-### How does Stacktape decide which AWS region the runner uses, and why might it fail?
-
-Enabling **Run jobs on this runner** saves the runner's AWS account and region. If an enabled configuration lacks an account, Stacktape uses the oldest active account connection. Without a saved region, it checks the project's deployment regions, then its default region. If neither gives a region, Stacktape asks GitHub to cancel the workflow run.
-
-### Should I use self-hosted runners or GitOps with Console?
-
-Use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) if you only need deploy-on-push and PR previews with no workflow files. Use self-hosted runners when you need full GitHub Actions workflows (tests, matrix builds, approvals) running on your own EC2 compute in AWS.
+Even on a running instance, Stacktape registers a single-use JIT runner with GitHub and dispatches it via SSM, adding a short startup delay. Waking a stopped or hibernated instance takes longer, and a third concurrent background job waits until one of the two background slots opens.
 
 ### How do I troubleshoot a failed or cancelled runner job?
 
-Check the GitHub Actions job log first for step errors. If the workflow run was cancelled before starting, check these common causes:
-
-- the repository is public or archived, or the run came from a fork or `pull_request_target` event
-- **Run jobs on this runner** is disabled, or more than one project linked to the same repository has it enabled
-- the connected AWS account is inactive or disconnected, or no runner region could be resolved
+Check the GitHub Actions job log for step errors. If GitHub cancelled the workflow before it started, check that the repo is private and unarchived, the event isn't a fork or `pull_request_target`, **Run jobs on this runner** is enabled on exactly one project linked to that repo, and the runner's AWS account connection is active with a valid region.

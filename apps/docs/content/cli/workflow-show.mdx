@@ -7,7 +7,9 @@ seoDescription: 'Inspect one Stacktape durable workflow run from the CLI: steps,
 
 # workflow show
 
-The `workflow show` command prints one run of a durable workflow: its steps in order with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output. Nested operations (parallel branches, map items, child contexts) are indented under their parent.
+`stacktape workflow show` prints one durable workflow run: steps in order (status, attempts, durations, errors), active waits, callbacks waiting for approval, and the run's input and output. Nested operations (parallel branches, map items, child contexts) are indented under their parent.
+
+You can also inspect a run with live updates in the Console: open **Observability** → **Workflows**, open the workflow, and click a run.
 
 ## Usage
 
@@ -15,7 +17,7 @@ The `workflow show` command prints one run of a durable workflow: its steps in o
 stacktape workflow show <workflow> <run-id> --stage <stage> --region <region>
 ```
 
-With `--agent`, the command prints JSON with stable field names: `steps` (each with `status`, `attempts`, `errors`, `waitUntil`, `output` and nested `children`), `waitingCallbacks` (each with its `stepId`, which `workflow approve --step` takes), `input`, `output`, `error`, and `invocations` with the Lambda request ID of each invocation. Callback IDs are never printed. The Stacktape Console shows the same run with live updates.
+With `--agent`, the output is JSON with stable fields: `steps` (`status`, `attempts`, `errors`, `waitUntil`, `output`, nested `children`), `waitingCallbacks` (with `stepId` for `workflow approve --step`), `input`, `output`, `error`, and `invocations` (Lambda request IDs). Callback IDs are never printed.
 
 ## Flags reference
 

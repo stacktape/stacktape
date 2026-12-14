@@ -7,28 +7,26 @@ seoDescription: 'Deploy an AWS Application Load Balancer with Stacktape. Path, h
 
 # Application Load Balancer
 
-A Stacktape Application Load Balancer creates an AWS ALB that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It has a flat ~$18/month base cost (AWS Free Tier eligible) and supports WebSockets, direct [firewall](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
+Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$18/month (AWS Free Tier eligible) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
-Without `customDomains` or a listener `customCertificateArns`, the load balancer needs a Console-provided `*.stacktape-app.com` domain (except an internal ALB whose custom listeners are HTTP-only). Deploying without the Console stops with `CONFIG_NEEDS_CONSOLE`.
+Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
+
+{/* INFOGRAPHIC: ALB Layer 7 routing flow. Left: HTTPS clients (:443, :80 -> :443 redirect) optionally passing through CloudFront CDN and Regional WAF. Center: Application Load Balancer evaluating priority-ordered rules (Priority 10: /users/* -> usersApi Lambda; Priority 20: /orders/* -> ordersApi Container; Unmatched -> defaultAction redirect or HTTP 500). Caption: Listener rules evaluate from lowest priority number to highest; the first match wins. */}
 
 ## When to use
 
-Use an Application Load Balancer for advanced HTTP routing or a persistent container WebSocket server. For high traffic, compare the hourly charge and Load Balancer Capacity Units (LCUs) with [HTTP API Gateway](/resources/networking/http-api-gateway) request charges. The break-even point depends on connections, traffic volume, and rule evaluations.
-
-Common cases:
-
 - **Container services**: long-running HTTP services behind one or more listeners.
-- **Multiple services behind one endpoint**: route `/api/*` to one service and `/admin/*` to another using priority-ordered rules.
-- **Container WebSocket servers**: keep framework-managed connections and server state in containers behind the ALB. For Lambda routes that scale to zero, use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
-- **Direct WAF protection**: attach a [web application firewall](/resources/security/web-application-firewall) directly to the ALB.
-- **Gradual deployments**: canary and linear deployments of container workloads require an ALB. Lambda uses an alias to shift traffic.
-- **Sustained high traffic**: an ALB can cost less per request when many small requests share connections.
+- **Multi-service routing**: send `/api/*` to one service and `/admin/*` to another using priority-ordered rules.
+- **Container WebSocket servers**: persistent connections and server-side state (such as Socket.IO or `ws`). For Lambda routes that scale to zero, use [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
+- **Direct WAF protection**: attach a regional [web application firewall](/resources/security/web-application-firewall) directly to the ALB.
+- **Gradual container deployments**: canary and linear shifts for container workloads require an ALB.
+- **Sustained high volume**: can cost less per request than [HTTP API Gateway](/resources/networking/http-api-gateway) when many requests share connections.
 
 ## When NOT to use
 
-- **Lambda APIs with low or variable traffic**: use an [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills its ~$18/month base charge even at zero requests.
+- **Low or variable Lambda traffic**: use [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills ~$18/month even at zero requests.
 - **Non-HTTP protocols (TCP/TLS)**: use a [Network Load Balancer](/resources/networking/network-load-balancer).
-- **Simple single-Lambda APIs**: if one function handles `/{proxy+}`, HTTP API Gateway is simpler and cheaper at low-to-moderate volume.
+- **Single-Lambda catch-all APIs**: HTTP API Gateway is simpler and cheaper at low-to-moderate volume.
 
 <FeatureComparisonTable
   columns={["Application Load Balancer", "HTTP API Gateway"]}
@@ -46,7 +44,7 @@ Common cases:
 
 ## Basic example
 
-An `ApplicationLoadBalancer` resource defines the load balancer, listeners, domains, and optional CDN or firewall. Routes live on the target compute resources ([Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job)) that reference the ALB by name. [Web services](/resources/compute/web-service) and [private services](/resources/compute/private-service) can create their own ALB through `loadBalancing`.
+Define the load balancer, listeners, domains, CDN, or firewall on `ApplicationLoadBalancer`. Define routes on the target compute resources ([Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), or [batch jobs](/resources/compute/batch-job)). [Web services](/resources/compute/web-service) and [private services](/resources/compute/private-service) can also create their own ALB via `loadBalancing`.
 
 <CodeBlock
   intellisense
@@ -69,30 +67,24 @@ export default defineConfig(() => {
   ]}
 />
 
-When `listeners` is omitted, Stacktape creates HTTPS on port 443 and HTTP on port 80 redirecting to HTTPS. [Lambda functions](/resources/compute/lambda-function) attach with an `ApplicationLoadBalancerIntegration` event; [multi-container workloads](/resources/compute/multi-container-workload) use the `application-load-balancer` container event and also require `containerPort`.
-
-Reference the deployed ALB domain with `$ResourceParam('myAlb', 'domain')` or read it after deploy with [`stacktape param get`](/cli/param-get).
+Omitting `listeners` creates HTTPS on port 443 and HTTP on port 80 redirecting to HTTPS. Reference the deployed domain with `$ResourceParam('myAlb', 'domain')`, or inspect it on the stage overview in the Console or via [`stacktape param get`](/cli/param-get).
 
 ## Routing
 
-On each target, set a `priority` unique to the listener. The lowest number runs first, and the first matching rule wins. If the ALB has custom listeners, set `listenerPort` on each integration.
+Each target integration needs a unique `priority` per listener (lowest runs first, first match wins). Leave gaps (10, 20, 30) so you can insert rules later. If you use custom listeners, set `listenerPort` on each integration; [multi-container workloads](/resources/compute/multi-container-workload) also require `containerPort`.
 
 | Condition | Example | Behavior |
 |-----------|---------|----------|
-| `paths` | `['/api/*', '/health']` | Match URL path. Supports `*` and `?` wildcards. Case-sensitive. |
-| `methods` | `['GET', 'POST']` | Match HTTP method |
-| `hosts` | `['api.example.com', '*.myapp.com']` | Match `Host` header. Supports wildcards. |
-| `headers` | `[{ headerName: 'X-Tenant', values: ['acme'] }]` | Match header name and value (case-insensitive) |
-| `queryParams` | `[{ paramName: 'version', values: ['v2'] }]` | Match query parameter (case-insensitive) |
-| `sourceIps` | `['10.0.0.0/8']` | Match client IP in CIDR format |
+| `paths` | `['/api/*', '/health']` | URL path with `*` and `?` wildcards (case-sensitive) |
+| `methods` | `['GET', 'POST']` | HTTP method |
+| `hosts` | `['api.example.com', '*.myapp.com']` | `Host` header (supports wildcards) |
+| `headers` | `[{ headerName: 'X-Tenant', values: ['acme'] }]` | Header name and value (case-insensitive) |
+| `queryParams` | `[{ paramName: 'version', values: ['v2'] }]` | Query parameter (case-insensitive) |
+| `sourceIps` | `['10.0.0.0/8']` | Client IP in CIDR format |
 
-Multiple conditions on one integration use AND logic; values within one condition array use OR logic. Leave gaps between priorities (such as 10, 20, 30) so you can insert rules later without renumbering.
-
-For [multi-container workloads](/resources/compute/multi-container-workload), the integration also requires `containerPort`. See [HTTP triggers](/resources/triggers/http-triggers) for the full integration API.
+Conditions on one integration combine with AND; values inside one array combine with OR. See [HTTP triggers](/resources/triggers/http-triggers) for all integration options.
 
 ### Multi-service routing
-
-Route different URL prefixes to separate services through one ALB:
 
 <CodeBlock
   intellisense
@@ -148,17 +140,17 @@ export default defineConfig(() => {
   ]}
 />
 
-Requests to `/users/123` match `usersApi` (priority 10), and `/orders/456` match `ordersApi` (priority 20). Requests that match no rule trigger the listener's `defaultAction` if configured, or return a `500` response otherwise.
+Unmatched requests trigger the listener's `defaultAction` if set, or return `500`.
 
 ## Listeners
 
-By default, an ALB gets two listeners: HTTPS on port 443 and HTTP on port 80 redirecting to HTTPS. Add `listeners` only when you need a non-standard port, IP allowlisting (`whitelistIps`), or a custom redirect for unmatched requests (`defaultAction`).
+Add `listeners` only when you need custom ports, IP allowlisting (`whitelistIps`), or a fallback redirect (`defaultAction`). Each listener requires `protocol` (`HTTP` or `HTTPS`) and `port`.
 
-Each custom listener requires `protocol` (`HTTP` or `HTTPS`) and `port`. Every HTTPS listener needs a TLS certificate, resolved in this order:
+HTTPS listeners resolve their TLS certificate in order:
 
 1. `customCertificateArns` on the listener.
-2. Each domain's `customCertificateArn` or the ACM certificate requested with [`stacktape domain add`](/cli/domain-add) when `customDomains` is set.
-3. The certificate of the `*.stacktape-app.com` default domain when neither is set (requires the [Stacktape Console](/cli/open-source-cli)).
+2. Certificates matching `customDomains` (`customCertificateArn` or ACM certificates set up in Route 53).
+3. The default `*.stacktape-app.com` certificate.
 
 <CodeBlock
   intellisense
@@ -194,13 +186,12 @@ export default defineConfig(() => {
   ]}
 />
 
-`whitelistIps` restricts listener ingress at the ALB security group to the listed IPs or CIDR ranges; all other traffic is dropped before reaching your application.
-
-`defaultAction` configures a redirect (`HTTP_301` or `HTTP_302`) for requests that match no rule. Redirect targets can use the placeholders `#{protocol}`, `#{host}`, `#{port}`, `#{path}`, and `#{query}`.
+- `whitelistIps`: restricts ingress at the ALB security group to the listed IPs or CIDR ranges.
+- `defaultAction`: redirects unmatched requests (`HTTP_301` or `HTTP_302`), supporting `#{protocol}`, `#{host}`, `#{port}`, `#{path}`, and `#{query}` placeholders.
 
 ## Custom domains
 
-Attach your own domain (such as `api.example.com`) with `customDomains`. For Route 53 DNS, run [`stacktape domain add`](/cli/domain-add) to create the [Route 53 hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-working-with.html) and request certificates, then run it again after your registrar's nameservers point to Route 53. Wait until the certificate shows **Issued** in ACM before deploying; without an issued certificate in the stack's region, the deploy fails.
+Add your root domain under **Configuration → Domains** in the Console (or run [`stacktape domain add`](/cli/domain-add) in the CLI) and wait until its status shows **Ready** before deploying. Stacktape then attaches the issued regional certificate and creates the Route 53 alias records automatically.
 
 <CodeBlock
   intellisense
@@ -226,15 +217,11 @@ export default defineConfig(() => {
   ]}
 />
 
-With `customDomains`, Stacktape creates the Route 53 alias records and attaches the issued certificates by default. Pass `customCertificateArn` to use your own ACM certificate instead. If you manage DNS outside Route 53, set both `disableDnsRecordCreation: true` and `customCertificateArn`; the deploy rejects `disableDnsRecordCreation` without `customCertificateArn`.
-
-Prefer the object form (`{ domainName: 'api.example.com' }`) so you can add certificate or DNS options later; the `string[]` shorthand is still accepted. See [Custom domains](/resources/networking/custom-domains) for external DNS setup and certificate rules.
+For DNS managed outside Route 53, set both `disableDnsRecordCreation: true` and `customCertificateArn` (deploy rejects `disableDnsRecordCreation` without `customCertificateArn`). See [Custom domains](/resources/networking/custom-domains) for external DNS steps and certificate rules.
 
 ## CDN
 
-Set `cdn.enabled: true` to put CloudFront in front of the load balancer. Enable it when your API serves cacheable public responses or has globally distributed users. Skip it for fully dynamic, authenticated APIs where CloudFront adds request and transfer charges without caching benefit.
-
-When deploying without the Console, an ALB CDN requires `cdn.customDomains`; otherwise the deploy stops with `CONFIG_NEEDS_CONSOLE`.
+Set `cdn.enabled: true` to front the ALB with CloudFront for cacheable public responses or global latency reduction. Skip it for fully dynamic, authenticated APIs where caching doesn't apply.
 
 <CodeBlock
   intellisense
@@ -263,11 +250,11 @@ export default defineConfig(() => {
   ]}
 />
 
-`cloudfrontPriceClass` picks edge region coverage: `PriceClass_100` (North America and Europe, lowest cost), `PriceClass_200` (adds Asia, Middle East, and Africa), or `PriceClass_All` (default, worldwide). If the ALB uses custom listeners, set `listenerPort` inside `cdn` to tell CloudFront which listener to target. See [CDN](/resources/networking/cdn) for cache policies, forwarding, and route rewrites.
+Use `cloudfrontPriceClass` to control edge regions (`PriceClass_100` for NA/Europe, `PriceClass_200` adding Asia/ME/Africa, or `PriceClass_All` default). With custom listeners, set `cdn.listenerPort` to tell CloudFront which listener to target. See [CDN](/resources/networking/cdn).
 
 ## Firewall
 
-Set `useFirewall` to the resource name of a regional [web application firewall](/resources/security/web-application-firewall) (`scope: 'regional'`) to protect internet-facing ALB traffic with rate limiting, IP blocking, geo-restriction, or managed rule groups. Skip WAF for internal ALBs or dev stages where the per-ACL, per-rule, and per-request AWS charges aren't justified.
+Attach a regional [web application firewall](/resources/security/web-application-firewall) (`scope: 'regional'`) via `useFirewall` for rate limiting, IP blocking, geo-restriction, or managed rule groups. Skip WAF on internal ALBs or dev stages to avoid per-ACL, per-rule, and per-request charges.
 
 <CodeBlock
   intellisense
@@ -296,11 +283,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The regional firewall on `useFirewall` inspects requests that reach the ALB, including direct requests that bypass CloudFront. A `cdn`-scoped firewall on `cdn.useFirewall` inspects requests at the CloudFront edge.
+A regional firewall on `useFirewall` inspects traffic hitting the ALB directly; a `cdn`-scoped firewall on `cdn.useFirewall` inspects traffic at the CloudFront edge.
 
 ## Internal load balancer
 
-An ALB defaults to `interface: 'internet'`. Set `interface: 'internal'` for private access. Internal ALBs support the same routing rules, listeners, and alarms. Without `whitelistIps`, an internal listener allows the VPC CIDR in a dedicated VPC. In Stacktape's shared network it allows only the stage's security group.
+`interface` defaults to `'internet'`. Set `interface: 'internal'` for private VPC-only access with the same routing rules, listeners, and alarms. Without `whitelistIps`, an internal listener allows the VPC CIDR in a dedicated VPC, or only the stage's security group in Stacktape's shared network.
 
 <CodeBlock
   intellisense
@@ -327,13 +314,11 @@ export default defineConfig(() => {
 
 ## Alarms
 
-Application Load Balancers support three alarm trigger types:
+Define ALB alarms in config, deploy, and monitor them under **Alerting → Alarms** in the Console (configure notifications under **Alerting → Channels**):
 
-- `application-load-balancer-error-rate`: fires when the percentage of 4xx/5xx responses from targets breaches `thresholdPercent`.
-- `application-load-balancer-unhealthy-targets`: compares the highest percentage of unhealthy targets across container target groups with `thresholdPercent`. Use `onlyIncludeTargets` to select services. The example below requires a container workload attached to `myAlb`.
-- `application-load-balancer-custom`: alarms on other ALB CloudWatch metrics (see [Alarms](/observability/alarms)).
-
-Configure notification targets (Slack, Microsoft Teams, email, Discord, webhook, or Console channels) per alarm in config and deploy to apply changes. [Export legacy Console rules](/observability/alarms#migrating-legacy-console-alarm-rules) into config, and use `disabledGlobalAlarms` to exclude named legacy rules during migration.
+- `application-load-balancer-error-rate`: fires when target 4xx/5xx responses cross `thresholdPercent`.
+- `application-load-balancer-unhealthy-targets`: fires when the highest unhealthy target percentage across attached container target groups crosses `thresholdPercent` (filter with `onlyIncludeTargets`).
+- `application-load-balancer-custom`: alarms on other ALB CloudWatch metrics.
 
 <CodeBlock
   intellisense
@@ -371,11 +356,11 @@ export default defineConfig(() => {
   ]}
 />
 
-All three triggers support `comparisonOperator` (`GreaterThanThreshold` by default, `GreaterThanOrEqualToThreshold`, `LessThanThreshold`, `LessThanOrEqualToThreshold`). Under `evaluation`, `period` sets the length of each interval (default 60 seconds), `evaluationPeriods` sets how many intervals to check, and `breachedPeriods` sets how many must cross the threshold. See [Alarms](/observability/alarms) for details.
+All three support `comparisonOperator` (default `GreaterThanThreshold`) and `evaluation` (`period`, default 60s; `evaluationPeriods`; `breachedPeriods`). See [Alarms](/observability/alarms).
 
 ## Referenceable parameters
 
-Use `$ResourceParam('myAlb', 'paramName')` in your config to reference ALB values after deployment.
+Reference with `$ResourceParam('myAlb', 'paramName')`:
 
 <ReferenceableParams resource="application-load-balancer" />
 
@@ -387,24 +372,16 @@ Use `$ResourceParam('myAlb', 'paramName')` in your config to reference ALB value
 
 ### How much does an Application Load Balancer cost?
 
-AWS ALB charges a flat base fee of ~$18/month plus Load Balancer Capacity Units (LCUs) based on active connections, new connections, bandwidth, and rule evaluations. Check [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/) for your region. Because the base fee runs even with zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) is cheaper for low or spiky volume.
+~$18/month flat base fee plus LCU charges based on connections, bandwidth, and rule evaluations (see [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)). Because it bills even at zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) costs less for low or spiky volume.
 
-### How do I route traffic to multiple services through one ALB?
+### When should I use an ALB vs HTTP API Gateway or NLB?
 
-Define routes on the target resources, not on the ALB. Add an `application-load-balancer` event to each [Lambda function](/resources/compute/lambda-function), [multi-container workload](/resources/compute/multi-container-workload), or [batch job](/resources/compute/batch-job) referencing the ALB name, a `priority` (lowest runs first, first match wins), and conditions such as `paths`, `methods`, or `hosts`. Leave gaps between priorities (10, 20, 30) so you can insert rules later. See [HTTP triggers](/resources/triggers/http-triggers) for the full integration options.
+Use ALB for container services, container WebSockets, advanced HTTP routing (headers, query params, source IPs), gradual container deployments, or direct WAF. Use [HTTP API Gateway](/resources/networking/http-api-gateway) for pay-per-request Lambda APIs, and [Network Load Balancer](/resources/networking/network-load-balancer) for raw TCP/TLS protocols.
 
-### What's the difference between an Application Load Balancer and a Network Load Balancer?
+### Does an Application Load Balancer support WebSockets?
 
-An Application Load Balancer works at Layer 7 (HTTP/HTTPS) and routes by URL path, host, headers, query parameters, and source IPs. A [Network Load Balancer](/resources/networking/network-load-balancer) works at Layer 4 (TCP/TLS) for non-HTTP protocols and routes by port only.
+Yes. ALB upgrades WebSocket connections on HTTP/HTTPS listeners and holds persistent connections to your containers (such as Socket.IO or `ws`). For serverless Lambda WebSockets, use [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
 
-### When should I use an ALB vs HTTP API Gateway?
+### Where do I configure health checks?
 
-Use [HTTP API Gateway](/resources/networking/http-api-gateway) for Lambda-based HTTP APIs with low or variable traffic, and [WebSocket API Gateway](/resources/networking/websocket-api-gateway) for Lambda-backed WebSocket routes that scale to zero. Use an Application Load Balancer for container services, persistent container WebSocket servers, advanced HTTP routing (headers, query params, source IPs), [gradual container deployments](/deployment-and-lifecycle/gradual-deployments), or direct [WAF attachment](/resources/security/web-application-firewall).
-
-### Does the Application Load Balancer support WebSockets?
-
-Yes. AWS ALB supports WebSocket upgrades on HTTP and HTTPS listeners and holds the persistent bidirectional connection to your container backend (for example, Socket.IO or `ws`). For Lambda-backed WebSocket routes billed per message and connection minute, use a [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
-
-### Why isn't my health check configured on the Application Load Balancer resource?
-
-Health-check paths and thresholds live on the target workload, not on the ALB. AWS ALB probes registered container targets and pulls unhealthy instances out of rotation automatically. Configure health checks on your [web service](/resources/compute/web-service) or [multi-container workload](/resources/compute/multi-container-workload), and add an `application-load-balancer-unhealthy-targets` alarm to be alerted when targets fail.
+Health-check paths and thresholds live on the target [web service](/resources/compute/web-service) or [multi-container workload](/resources/compute/multi-container-workload), not on the ALB. AWS automatically removes unhealthy container targets from rotation; add an `application-load-balancer-unhealthy-targets` alarm to be notified when they fail.

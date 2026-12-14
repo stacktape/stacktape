@@ -7,103 +7,78 @@ seoDescription: 'Roll back a Stacktape stack to a previous release without rebui
 
 # rollback
 
-`stacktape rollback` reverts a deployed stack to an earlier release. It downloads the CloudFormation template stored for that release, copies its workload artifacts under a new release number, and deploys it through CloudFormation. Every deployment that changed something is a release, including fast deployments that updated code without CloudFormation. Lambda zips and container images are reused without rebuilding.
+`stacktape rollback` reverts a deployed stack to an earlier release without rebuilding your code. It downloads the stored CloudFormation template for that release, copies its Lambda zips and retags its container images under a new release number, and deploys it through CloudFormation. Every deployment that changed something is a release, including fast deployments that skipped CloudFormation.
+
+You can also roll back from the Console: open the stage's **Activity** tab and click **Roll back to this** on an earlier deploy.
 
 ## When to use
 
-Use `rollback` when a deployment succeeded but introduced a bug, performance regression, or broken configuration. Stacktape skips code builds and packaging, prepares the stored template as a new release, and asks CloudFormation to deploy it.
+Use `rollback` when a deployment succeeded but introduced a bug, regression, or broken config.
 
 <Warning>
-Rollback restores the previous CloudFormation template and stored workload artifacts (Lambda zips and container images), and attempts a manifest-based restore for bucket-synced static content. It does not run or reverse `releaseCommand` migrations, and it does not undo database schema changes or application-written data. If a deployment ran a migration, the rolled-back code must still work with the current schema.
+Rollback restores the previous CloudFormation template, stored Lambda zips and container images, and attempts a manifest-based restore for bucket-synced static files. It does not run or reverse `releaseCommand` migrations or undo database schema or data changes. The older code must still work with the current schema.
 </Warning>
 
-If a deploy failed and left your stack in `UPDATE_ROLLBACK_FAILED`, use [`stack recover`](/cli/cf-rollback) instead to trigger CloudFormation's native recovery. A stack in `UPDATE_FAILED` can be recovered with either command.
-
-Rollback stops before updating the stack if a relational database resize is unfinished. If the target release enables `sleep` or lets even one service run entirely on Spot, Stacktape must be able to identify the stage as non-production.
+- If a deploy failed and left the stack in `UPDATE_ROLLBACK_FAILED`, run [`stack recover`](/cli/cf-rollback) instead (a stack in `UPDATE_FAILED` works with either command).
+- Rollback stops before updating if a relational database resize is still running.
+- If the target release enables `sleep` or runs any service solely on Spot, Stacktape must be able to identify the stage as non-production.
 
 ## Usage
 
-`--region` is required unless resolved from your config, `AWS_DEFAULT_REGION`, `defaults set`, or your AWS profile. Pass `--stage` unless you have a default stage. Use `--project` if the config and defaults don't specify the project.
-
-Roll back one release (the default):
+Pass `--stage` unless you have a default stage, and `--region` unless your config or defaults set it. Pass `--project` if it isn't in your config or defaults.
 
 ```bash
+# Roll back one release (default)
 stacktape rollback --region eu-west-1 --stage production
-```
 
-Roll back to a specific release:
-
-```bash
-stacktape rollback --region eu-west-1 --stage production --target-version v000003
-```
-
-Roll back multiple steps:
-
-```bash
-stacktape rollback --region eu-west-1 --stage production --rollback-steps 3
-```
-
-List available releases before deciding:
-
-```bash
+# List available releases before deciding
 stacktape rollback --region eu-west-1 --stage production --list-versions
+
+# Roll back to a specific release or step back N releases
+stacktape rollback --region eu-west-1 --stage production --target-version v000003
+stacktape rollback --region eu-west-1 --stage production --rollback-steps 3
 ```
 
 ## Important flags
 
-### `--target-version`
-
-The exact release to roll back to, such as `v000003`. Use `--list-versions` to see which releases are still stored in your deployment bucket.
-
-### `--rollback-steps`
-
-How many stored releases to step back from the current one. Defaults to `1` (the newest older release still in the bucket). For example, if the current release is `v000008` and all older releases are still stored, `--rollback-steps 3` targets `v000005`. Releases removed by `previousVersionsToKeep` are skipped.
-
-Targeting the current release with `--target-version` re-applies it. Use that if a fast deployment failed partway and left some functions or services on other code.
-
-### `--list-versions`
-
-Lists stored releases and marks the current one if it's in the list. If the bucket has no releases, the command reports that none were found. It exits without rolling back.
-
-### `--config`
-
-A local configuration file is optional for `rollback`. When one is present in the working directory or passed via `--config`, Stacktape reads it for organization guardrails, stage-type checks (Spot and `sleep`), and `releaseCommand` warnings.
+- **`--target-version`**: Exact release to roll back to (for example `v000003`). Targeting the current release re-applies it, which fixes a fast deployment that failed partway.
+- **`--rollback-steps`**: How many stored releases to step back from the current one (default `1`). Releases pruned by `deploymentConfig.previousVersionsToKeep` are skipped.
+- **`--list-versions`**: Prints stored releases (marking the current one) and exits without rolling back.
+- **`--config`**: Optional. When a local config is present or passed here, Stacktape reads it for organization guardrails, stage-type checks (Spot and `sleep`), and `releaseCommand` warnings.
 
 ## How rollback works
 
-Stacktape stores CloudFormation templates and Lambda zip files in the stack's S3 deployment bucket. It keeps the container images it builds in the stack's ECR repository.
+Stacktape keeps CloudFormation templates and Lambda zips in the stack's S3 deployment bucket, and Stacktape-built container images in the stack's ECR repository.
 
 <FlowDiagram steps={[
-  { title: "Version resolution", description: "Picks --target-version, or steps back --rollback-steps among the older releases still stored." },
-  { title: "Capacity and artifact checks", description: "Checks Spot, sleep and Fargate capacity transitions, then verifies the target release's artifacts. If the release would remove or replace a workflow with active runs, Stacktape asks for confirmation." },
-  { title: "Safety check", description: "Reads rollback safety metadata from the deployed stack and warns about directives with local/external state, TypeScript transforms, custom directives, or afterDeploy hooks." },
-  { title: "Template preparation", description: "Downloads the old CloudFormation template and stores it as a new release. Copies its function zips and retags its Stacktape-built container images for the new release so CloudFormation updates every function and container service, including those changed by a fast deployment." },
-  { title: "Deployment", description: "CloudFormation deploys the rollback template. Lambda zips and container images are reused, not rebuilt. Container services can redeploy even if their code did not change." },
-  { title: "Bucket content restoration", description: "For stacks with bucket-synced static content, attempts to restore the bucket from the target release's version manifest." }
+  { title: "Version resolution", description: "Picks --target-version, or steps back --rollback-steps among older releases still stored." },
+  { title: "Capacity and artifact checks", description: "Checks Spot, sleep, and Fargate capacity transitions, then verifies the target release's artifacts. Asks to confirm if rollback would remove or replace a workflow with active runs." },
+  { title: "Safety check", description: "Reads rollback safety metadata and warns about local/external directives, TypeScript transforms, custom directives, or afterDeploy hooks." },
+  { title: "Template preparation", description: "Downloads the old template as a new release, copies its function zips, and retags its Stacktape-built container images so CloudFormation updates every workload." },
+  { title: "Deployment", description: "CloudFormation deploys the rollback template without rebuilding code. Container services can still redeploy even if their code did not change." },
+  { title: "Bucket restoration", description: "For stacks with bucket-synced static content, restores files from the target release's version manifest." }
 ]} />
 
-Each rollback creates a new release number. Rolling back from `v000008` to `v000005` deploys `v000009`, so you can roll forward again while `v000008` is still stored.
+Each rollback creates a new release number (rolling back from `v000008` to `v000005` creates `v000009`), so you can roll forward again while `v000008` is still stored.
 
 ## Safety warnings
 
-Before deploying, `rollback` reads rollback safety metadata stored on the deployed stack and warns when a template-only rollback may not reproduce every effect of the original deploy:
+Before deploying, `rollback` reads rollback safety metadata from the deployed stack and warns when a template-only rollback may differ from the original deploy:
 
-- **Directives that embed local or external state:** Directives such as `$File` are reported by name. The rolled-back template keeps the values baked in at the original deploy time, not your current local files.
-- **TypeScript transforms:** If the config used TypeScript transforms, Stacktape warns that they are not captured in the stored template.
-- **`afterDeploy` hooks:** Reported in warnings as `after:deploy` hooks, these do not re-run during rollback. Run post-deploy tasks such as cache warming or seeding manually with [`script run`](/cli/script-run) if needed.
-- **Custom directives:** Custom directive outputs were baked into the template at deploy time and are not re-evaluated during rollback.
+- **Local or external directives** (such as `$File`): reported by name; the template keeps the values baked in at the original deploy time.
+- **TypeScript transforms**: not captured in the stored template.
+- **`afterDeploy` hooks** (reported as `after:deploy`): do not re-run during rollback. Run needed post-deploy tasks manually with [`script run`](/cli/script-run).
+- **Custom directives**: outputs were baked in at deploy time and are not re-evaluated.
 
-On stacks deployed before rollback safety metadata existed, rollback still proceeds and prints a general warning covering those four cases. If a local config defines any `releaseCommand`, rollback also warns that release commands are neither run nor reversed.
+Older stacks deployed before rollback safety metadata existed still roll back with a general warning covering all four cases. If a local config defines `releaseCommand`, rollback also warns that release commands are neither run nor reversed.
 
-Shared-layer fast deployments check that the old handler can run on the new layer before attaching it. They do not require the new handler to run on the old layer. CloudFormation restores code and layers separately during rollback: across an edit that added a used export, restoring the old layer first can briefly fail invocations until the old handler is restored. The forward deployment prints a note when it detects this incompatibility. Rollbacks across several releases can also cross incompatible chunk generations. The final restored code and layers are consistent; rollback does not guarantee uninterrupted invocations during that transition.
+**Shared-layer fast deployments:** CloudFormation restores Lambda code and shared layers separately. If you roll back across an edit that added an export used by the new handler, restoring the old layer first can briefly fail invocations until the old handler is restored (and rolling back across several releases can cross incompatible chunk generations). The final state is consistent, and the forward deploy warns when it detects this incompatibility.
 
-## Version availability
+## Version availability and bucket-synced files
 
-Run `--list-versions` to see which releases are still in the deployment bucket. If a target release is missing, Stacktape lists the releases that are still available and notes that older ones may have been removed according to `deploymentConfig.previousVersionsToKeep`.
+Run `--list-versions` to see which releases remain in your deployment bucket. Older releases may have been pruned by `deploymentConfig.previousVersionsToKeep`; a listed release can still warn if an ECS image is missing (new tasks that need to pull it won't start).
 
-## Bucket-synced content
-
-For stacks with static hosting and bucket-synced files, Stacktape attempts to restore bucket contents from the version manifest recorded during the original deploy. If the manifest restore fails, Stacktape prints a warning so you know to redeploy from the original Git commit.
+For static hosting with bucket-synced files, Stacktape restores bucket contents from the target release's version manifest and prints a warning if the restore fails so you know to redeploy from Git.
 
 ## Arguments reference
 
@@ -111,31 +86,16 @@ For stacks with static hosting and bucket-synced files, Stacktape attempts to re
 
 ## Examples
 
-### Quick rollback after a bad deploy
-
-Revert to the release running before the last deploy (equivalent to `--rollback-steps 1`):
-
-```bash
-stacktape rollback --region eu-west-1 --stage production
-```
-
-### Inspect available versions first
-
-List the stored releases (the current release is marked `(current)`):
+### Inspect stored releases, then roll back
 
 ```bash
 stacktape rollback --region eu-west-1 --stage production --list-versions
-```
-
-Then roll back to the one you want:
-
-```bash
 stacktape rollback --region eu-west-1 --stage production --target-version v000005
 ```
 
-### Rollback in CI/CD
+### Roll back in CI/CD
 
-Pass `--agent` for JSONL/NDJSON output with no interactive terminal UI:
+Pass `--agent` for JSONL/NDJSON output with no interactive UI:
 
 ```bash
 stacktape rollback --region eu-west-1 --stage production --rollback-steps 1 --agent
@@ -145,27 +105,15 @@ stacktape rollback --region eu-west-1 --stage production --rollback-steps 1 --ag
 
 ### What is the difference between `rollback` and `stack recover`?
 
-`rollback` deploys a previously stored CloudFormation template as a new release, for when a deploy succeeded but broke the application. [`stack recover`](/cli/cf-rollback) uses CloudFormation's native rollback to recover a stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED` after a failed deploy.
-
-### Does rollback rebuild my code?
-
-No. It reuses the Lambda zips and container images stored from the target release and uploads a rollback CloudFormation template as a new release.
+`rollback` deploys an earlier stored release when a deploy succeeded but broke your app. [`stack recover`](/cli/cf-rollback) triggers CloudFormation's native recovery when a failed deploy leaves a stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED`.
 
 ### Does rollback affect my database?
 
-CloudFormation can change database resources when it applies the older template. Rollback doesn't undo schema migrations or restore application data. Check that the older code can use the current schema.
-
-### How far back can I roll back?
-
-As far back as the releases still kept in your deployment bucket under `deploymentConfig.previousVersionsToKeep`. Run `--list-versions` to see which releases are stored. A listed release can still have missing artifacts. If Stacktape warns about a missing ECS image, new tasks that need to pull it won't start.
+CloudFormation applies whatever database settings were in the older template, but rollback never reverses schema migrations or restores data. Make sure the older code still works with the current schema.
 
 ### Can I roll forward after a rollback?
 
-Yes. Each rollback creates a new release (for example, rolling back from `v000008` to `v000005` creates `v000009`). You can [`deploy`](/cli/deploy) normally or run `rollback --target-version v000008` to go back.
-
-### Will my `after:deploy` hooks run during rollback?
-
-No. `afterDeploy` hooks (reported as `after:deploy` in rollback warnings) do not run during rollback. Run any required post-deploy script manually with [`stacktape script run`](/cli/script-run).
+Yes. Rolling back from `v000008` to `v000005` creates release `v000009`, so you can run [`deploy`](/cli/deploy) normally or run `rollback --target-version v000008` to return to `v000008`.
 
 ## Related commands
 

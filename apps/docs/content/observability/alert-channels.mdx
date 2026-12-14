@@ -7,52 +7,53 @@ seoDescription: 'Configure Slack, Microsoft Teams, Email, Discord, and Webhook a
 
 # Alert Channels
 
-Alert channels are named destinations in the Stacktape Console (Slack, Microsoft Teams, Discord, email, or a webhook) that you reuse across [notification rules](/observability/notifications), [budget alerts](/managing-costs/budgets), and [config alarms](/observability/alarms#notification-targets).
+Alert channels are named destinations in the Stacktape Console (**Slack**, **Email**, **Microsoft Teams**, **Discord**, or **Webhook**) that you reuse across [notification rules](/observability/notifications), [budget alerts](/managing-costs/budgets), and [config alarms](/observability/alarms#notification-targets) without duplicating webhook URLs or tokens.
 
-Stacktape supports six channel types: **Slack (Stacktape app)**, **Slack** (your own bot token), **Microsoft Teams**, **Discord**, **Email**, and **Webhook**.
+If you need alarm credentials to stay strictly inside your AWS account instead of Stacktape, configure inline `notificationChannels` directly on your [alarms](/observability/alarms#notification-targets).
 
-## When to use alert channels
+{/* SCREENSHOT: Console Alerting → Channels page showing configured channels (Slack, Email, Webhook), what each channel receives, its last delivery status, and the New channel button. */}
 
-Create an alert channel when you want a Console-managed destination that multiple [notification rules](/observability/notifications), [budget alerts](/managing-costs/budgets), or [config alarms](/observability/alarms#notification-targets) can share across your organization without duplicating webhook URLs or tokens.
+## Creating a channel
 
-## When NOT to use alert channels
+1. Open **Alerting → Channels** in the Console. Channels whose last delivery failed appear at the top.
+2. Click **New channel** (requires `org:manage-alert-channels`) and pick a tab: **Slack**, **Email**, **Teams**, **Discord**, or **Webhook**.
+3. Under **Alerts to send**, adjust the defaults (incidents, failed deploys on all stages, successful deploys on production, and new critical/high security findings; you can also enable **Pull request previews** or **Weekly savings report**), or select **Choose specific events and scope** to define a custom rule.
+4. Click **Add channel and send a test**. Stacktape sends a test message and opens the channel's page with the result.
 
-Alert channels are a Console-only feature. If you deploy without the Console, or want alarm credentials to stay strictly in your own AWS account, configure inline `notificationChannels` directly on your [alarms](/observability/alarms#notification-targets) instead.
+After saving, the Console hides webhook URLs, bot tokens, and signing secrets. Leave those fields blank when editing to keep the current values.
 
 ## Channel types
 
-After you save a channel, the Console hides its webhook URL, bot token, and signing secret. Leave these fields empty when editing to keep the current values.
+| Channel | Best for |
+|---|---|
+| **Slack (Stacktape app)** | Live-updating cards, in-Slack action buttons (acknowledge, mute, resolve, rollback, snooze), no bot token to manage |
+| **Slack (bot token)** | Teams required to operate their own Slack app (plain messages without live cards or buttons) |
+| **Microsoft Teams** | Microsoft 365 teams via an incoming `webhookUrl` |
+| **Discord** | Teams on Discord via a channel `webhookUrl` |
+| **Email** | Comma-separated inbox recipients outside chat |
+| **Webhook** | Custom HTTP endpoints (`url`, optional signing `secret`) and external incident tools |
 
 ### Slack (Stacktape app)
 
-Connect your Slack workspace in **Channels → New channel**, then pick a channel from the list. Slack issues the app's bot token for your workspace. Stacktape stores it in AWS Secrets Manager in Stacktape's AWS account.
+Under the **Slack** tab in **New channel**, click **Connect Slack** to link your workspace, then select a channel. (To use your own bot token and `conversationId` instead, click **Use a bot token instead**.) Slack issues the app token, which Stacktape stores in AWS Secrets Manager in Stacktape's AWS account.
 
-An incident gets one Slack message that updates as the incident is acknowledged or resolved, with later events in its thread. To receive pull-request preview deployments, select **Pull request previews** under **Alerts to send**.
+The app requests only permissions to post/edit messages, upload alarm graph images, list channels, and read member names/emails to match Slack users to Console accounts. It never reads message history. Public channels join automatically; for private channels, run `/invite @Stacktape` first.
 
-The app asks only for what it uses: posting and editing messages, uploading evidence images, listing channels, and reading member names and emails to match Slack users to Console users. It never reads message history. Public channels are joined automatically; invite the app to a private channel first (`/invite @Stacktape`).
+Each alert type arrives as a single live-updating card:
 
-Deployments are one card per deployment as well: it appears when the deployment starts (if your rules include "deployment started") or when it finishes, and shows who triggered it and how, the commit and branch, the duration, a link to what changed since the previous successful deployment, the stack's endpoints on success, and the failure text on failure. The outcome is added to the card's thread and shown in the channel. A finished deployment card has **Redeploy** (the same commit again) and **Roll back to** the previous successful version; both confirm inside the card and then start the same operation the Console's Redeploy and Rollback start, as your Console user with the `deployments:deploy` or `deployments:rollback` permission. Pull-request previews get one card per pull request with the preview URLs, edited on every redeploy of that pull request.
+- **Incidents:** updates as status changes, with later events in its thread and a 3-hour CloudWatch metric graph when triggered by an alarm. Shows the live release and commit with a diff link.
+  - **Acknowledge** works for anyone in the workspace.
+  - **Mute 1 hour**, **Mute 24 hours**, and **Resolve** (asks confirmation) run as your Console user (`incidents:manage` + project access; first click matches your Slack email or sends a 15-minute link to connect accounts).
+  - **Roll back to** in the overflow menu rolls back to the previous release (`deployments:rollback`, confirms inside the card).
+- **Deployments & PR previews:** one card per deploy showing trigger, commit/branch, duration, changes link, endpoints or failure text, plus **Redeploy** (`deployments:deploy`) and **Roll back to** (`deployments:rollback`). Enable **Pull request previews** under **Alerts to send** for one live-updated preview-URL card per PR.
+- **Security findings:** one digest card per report listing new critical and high findings with an **Ignore** button (`security:manage`, optional reason; reopen anytime in the Console).
+- **Budgets:** one card per budget per month showing spend, forecast pace, and days left, with **Show drivers** (private reply listing cost-driving stacks) and **Snooze until month end** (`org:manage-budgets`; undo with **Resume alerts** on the budget's Console page).
 
-New security findings arrive as one digest card per security report, listing the critical and high findings with links to their Console pages; each open finding has an **Ignore** button, which needs the `security:manage` permission, asks for an optional reason in a small form, and marks the finding ignored with that reason (reopen it in the Console at any time).
+{/* SCREENSHOT: Slack incident card from the Stacktape app showing the incident title, live release link, metric graph image in thread, and Acknowledge / Mute / Resolve action buttons. */}
 
-Budget alerts that target a Slack-app channel arrive as one card per budget and month, updated as higher thresholds are crossed, with the amounts, the forecast and links to Budgets and Costs. The card shows the spending pace and the days left in the month. **Show drivers** answers privately with the stacks behind the month's spend and how each moved against the previous month, from the AWS cost report Stacktape downloads (your project access applies). The card's **Snooze until month end** button needs the `org:manage-budgets` permission and stops every alert for that budget until the month is over; the card says who snoozed it, and the budget's details in the Console have a **Resume alerts** button.
+#### Reference in stack config
 
-When an incident is caused by a CloudWatch alarm, the card's thread also gets a graph of the alarm's metric over the last three hours with the threshold drawn, so you can judge the situation without opening AWS.
-
-Incident cards have buttons. **Acknowledge** works for anyone in the workspace and shows the Slack name of the person who clicked. **Mute 1 hour**, **Mute 24 hours** and **Resolve** run as your Console user, so they need the same `incidents:manage` permission and project access as in the Console. The first time you click one, Stacktape matches your Slack email to your Console account; if they differ, you get a private link that connects the two in one click (valid for 15 minutes), and after that every click is attributed to you. Resolve asks for confirmation inside the card before it does anything. The card also names the release that was live when the incident opened and how long before it was deployed, with a link to what changed. While the incident is open, the overflow menu offers **Roll back to** the version deployed before that release; it confirms inside the card and needs the `deployments:rollback` permission, like on deployment cards. Acknowledged and resolved cards state how long each took.
-
-#### What Stacktape sends to Slack
-
-Slack receives only what the cards show:
-
-- **Incidents:** the incident title and state, the project and stage, one short evidence line per signal (for example the failing uptime regions and their failure reason, or an alarm's metric, value and threshold), the AI assessment summary when there is one, the release that was live and its commit, and a graph image of a firing alarm's metric.
-- **Deployments:** who started the deployment and how, the commit and branch, the duration, a link to the changes, the stack's endpoints on success and the failure text on failure.
-- **Security findings:** the severity, title and resource name of each new critical or high finding.
-- **Budgets:** the budget amounts, the threshold crossed, the forecast and the spending pace. **Show drivers** replies privately with stack names and their cost changes.
-
-Application logs are never posted. Error text in incident evidence comes from what error tracking already recorded, and that text was masked before it left your AWS account (see [what leaves your AWS account](/observability/error-tracking#what-leaves-your-aws-account)).
-
-In your configuration, reference a channel of the connected workspace with the `slack-app` type and a channel name or ID. The name is resolved to the channel ID when you deploy, so renaming the channel later does not break delivery:
+Target any channel in your connected Slack workspace from `stacktape.ts` or YAML with `type: slack-app`. Stacktape resolves the channel name to its ID at deploy time, so renaming the channel later won't break delivery:
 
 ```yaml
 notificationChannels:
@@ -61,88 +62,45 @@ notificationChannels:
       channel: '#alerts'
 ```
 
-### Slack
+#### What Stacktape sends to Slack
 
-Uses a bot token (`accessToken`) and `conversationId` from a Slack app you create and manage yourself. Once saved, the token is never shown again. Messages are plain alerts without the live-updated cards and action buttons of **Slack (Stacktape app)**, so prefer the Stacktape app unless you need your own bot.
+Slack receives only the summary fields shown on cards (incident title/state/evidence lines/AI summary/alarm graph; deploy metadata/endpoints/failure text; critical/high security finding titles/resources; budget amounts/pace/drivers). Application logs are never posted, and error snippets are redacted before leaving your AWS account (see [What leaves your AWS account](/observability/error-tracking#what-leaves-your-aws-account)).
 
-### Microsoft Teams
+## Managing a channel
 
-Sends alerts to a Teams channel via its incoming `webhookUrl`.
+Click any channel on **Alerting → Channels** to open its page:
 
-### Discord
+- **Header actions:** **Send test**, **Edit**, and **More actions → Delete channel** (requires `org:manage-alert-channels`), with the latest delivery status directly below.
+- **What it receives:** lists the channel's [notification rules](/observability/notifications). Click **New rule** (`org:manage-notifications`) to add one.
+- **Recent alerts:** shows up to five recent non-test deliveries; click a row for full delivery logs.
+- **About:** shows the destination plus links to any [budgets](/managing-costs/budgets) or legacy alarm rules using the channel.
 
-Sends alerts to a Discord channel via its `webhookUrl`.
+### Deleting a channel
 
-### Email
+Choose **More actions → Delete channel**. This stops future alerts and automatically deletes the channel's notification rules while keeping history in [Sent alerts](/observability/alert-history).
 
-Sends alerts to one or more comma-separated email recipients. Useful for stakeholders outside your chat tool or when you want alerts delivered to an inbox.
+If a [budget](/managing-costs/budgets) or legacy Console alarm rule still references the channel, the Console blocks deletion and links to those references under **About**. Remove them first, then delete the channel.
 
-### Webhook
+## Where channels are used
 
-Sends HTTP requests to your `url`, optionally signed with a `secret`, for custom pipelines or external incident tools.
-
-## Choosing the right channel type
-
-| Channel | Best for |
-|---|---|
-| **Slack (Stacktape app)** | Live-updated cards, action buttons (acknowledge, mute, resolve, rollback), no bot token to manage |
-| **Slack (own bot token)** | Teams required to use their own Slack app |
-| **Microsoft Teams** | Organizations on Microsoft 365 |
-| **Discord** | Small teams and communities on Discord |
-| **Email** | Recipients outside chat or email audit trails |
-| **Webhook** | Custom HTTP integrations and external incident tools |
-
-## Creating a channel in the Console
-
-Open **Alerting → Channels**. The list shows what each channel receives and its last alert. Channels whose last delivery failed appear first.
-
-Click **New channel** and choose the destination. Under **Alerts to send**, the defaults include incidents and failed deployments from all stages, successful deployments from production stages, and new critical or high security findings. Adjust the selections or select **Choose specific events and scope** to define a rule.
-
-When you save, Stacktape sends a test message and opens the channel's page with the result.
-
-## The channel page
-
-- **Send test**, **Edit**, and **More actions** are in the header. Check the status below the header for the last delivery result.
-- **What it receives** lists the channel's [notification rules](/observability/notifications). Click **New rule** to add one.
-- **Recent alerts** shows up to five recent deliveries, excluding tests. Click a row for delivery details.
-- **About** shows the destination and links to any [budgets](/managing-costs/budgets) and legacy alarm rules that use the channel.
-
-**Send test**, **Edit**, and **Delete channel** require the `org:manage-alert-channels` permission. Adding or deleting notification rules requires `org:manage-notifications`.
-
-## Using channels with rules
-
-- **[Config alarms](/observability/alarms#notification-targets):** use `type: console-channel` for a named Console channel or `type: slack-app` for a Slack channel name or ID. Add the target to `notificationChannels` and deploy with Console history enabled. A reported alarm can open or join an [incident](/observability/incidents).
-- **[Notification rules](/observability/notifications):** route Console events to a channel, including incidents, deployments, deletions, rollbacks, Git deploys, script runs, secret and SSM parameter changes, and new critical or high security findings.
-- **[Budget alerts](/managing-costs/budgets):** send alerts when actual or forecast monthly spend for an AWS account or stage reaches a configured percentage.
-
-## Deleting a channel
-
-Open the channel's page and choose **Delete channel** from the actions menu in the header. Deleting a channel stops alerts to it and automatically removes its notification rules while keeping past entries in [Sent alerts](/observability/alert-history).
-
-If a [budget](/managing-costs/budgets) or legacy Console alarm rule still targets the channel, the Console blocks deletion and tells you how many references remain. Check **About** for links to them. Remove those references first, then delete the channel.
+- **[Notification rules](/observability/notifications):** incidents, deployments, rollbacks, deletes, Git deploys, script runs, secret/SSM changes, and new critical/high security findings.
+- **[Config alarms](/observability/alarms#notification-targets):** reference by name (`type: console-channel`) or Slack channel (`type: slack-app`) in `notificationChannels` with Console history enabled.
+- **[Budget alerts](/managing-costs/budgets):** actual and forecast monthly spend thresholds for an AWS account or stage.
 
 ## FAQ
 
 ### Can I use the same channel for alarms, notifications, and budgets?
 
-Yes. Channels are scoped to the organization, so one channel can receive [notification rules](/observability/notifications), [budget alerts](/managing-costs/budgets), and `console-channel` references from [config alarms](/observability/alarms#notification-targets).
+Yes. Channels are organization-wide, so one channel can receive [notification rules](/observability/notifications), [budget alerts](/managing-costs/budgets), and `console-channel` references from [config alarms](/observability/alarms#notification-targets).
 
-### When should I use a Console channel instead of config-level alarm options?
+### When should I use a Console channel instead of inline alarm targets?
 
-Use a Console channel (`console-channel` or `slack-app`) when you share destinations across rules or manage routing in the Console. Use an inline target (`slack`, `ms-teams`, `discord`, `email`, `webhook`) in your stack config when you want alerts delivered from your own AWS account without sending credentials to Stacktape (inline deliveries do not appear in Sent alerts). See [alarm notification targets](/observability/alarms#notification-targets).
+Use a Console channel (`console-channel` or `slack-app`) to reuse destinations across rules, get live Slack cards, and track deliveries in [Sent alerts](/observability/alert-history). Use inline targets (`slack`, `ms-teams`, `discord`, `email`, `webhook`) in stack config when you want alerts sent straight from your AWS account without storing credentials in Stacktape.
 
-### Can I send alerts to multiple Slack channels?
+### How do I check whether an alert was delivered?
 
-Yes. Create a separate alert channel for each Slack channel, then attach the rules or budgets you want to each one (for example, production incidents to one channel and preview deploys to another).
-
-### How do I tell whether an alert was actually delivered?
-
-Open the channel's page to check its last delivery status and recent alerts, or filter [Sent alerts](/observability/alert-history) by channel to check incident, deployment, change, and budget notifications. If the provider accepted a message that didn't appear, check the receiving system's logs or channel permissions.
+Check the status banner and **Recent alerts** on the channel's page, or filter [Sent alerts](/observability/alert-history) by channel. If the provider accepted the message but it didn't appear, check channel permissions or your receiving system's logs.
 
 ### Why can't I delete a channel?
 
-Deletion is blocked while any [budget](/managing-costs/budgets) or legacy Console alarm rule still targets the channel. Remove those references first, then retry **Delete channel** on the channel's page. Notification rules owned by the channel are removed automatically when you delete it.
-
-### Is there a CLI command for managing alert channels?
-
-No. Alert channels are managed on the **Channels** page in the [Stacktape Console](/stacktape-console/console-overview).
+Deletion is blocked while any [budget](/managing-costs/budgets) or legacy Console alarm rule still targets it. Follow the links in the channel's **About** panel to remove those references first, then delete the channel.
