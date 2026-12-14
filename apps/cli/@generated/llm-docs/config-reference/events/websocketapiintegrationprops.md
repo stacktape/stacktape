@@ -59,3 +59,6 @@ Send the Lambda handler's returned `body` directly back to the client that invok
 Keep this disabled for lifecycle routes, one-way events, broadcasts, and replies sent through the API Gateway
 Management API. Enable it on `$default` or a custom message route for simple request-response interactions where
 the handler should answer only the calling connection.
+
+For example, a `getStatus` route can return a body of `{ "status": "ready" }` so the requesting client receives
+that JSON as the response message.

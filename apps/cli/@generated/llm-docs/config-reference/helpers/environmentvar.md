@@ -18,49 +18,6 @@ type EnvironmentVar = {
 
 Environment variable name (e.g., `DATABASE_URL`, `API_KEY`).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      environment:
-        - name: NODE_ENV
-          value: production
-        - name: MAX_CONNECTIONS
-          value: 50
-        - name: STRIPE_KEY
-          value: $Secret('stripe', 'secret-key')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    environment: {
-      NODE_ENV: 'production',
-      MAX_CONNECTIONS: 50,
-      STRIPE_KEY: $Secret('stripe', 'secret-key')
-    }
-  });
-
-  return { resources: { api } };
-});
-```
-
 ## Property: `value`
 
 - Required: yes

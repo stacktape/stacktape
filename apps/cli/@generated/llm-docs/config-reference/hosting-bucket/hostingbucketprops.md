@@ -50,34 +50,6 @@ Path to the build output directory (e.g., `dist`, `build`, `out`).
 
 This folder's contents are uploaded to the bucket on every deploy.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' }
-  });
-  return { resources: { frontend } };
-});
-```
-
 ## Property: `build`
 
 - Required: no
@@ -86,38 +58,6 @@ export default defineConfig(() => {
 Build command that produces the files to upload (e.g., `npm run build`).
 
 Runs during the packaging phase, in parallel with other resources. Bundle size is shown in deploy logs.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-        workingDirectory: .
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: {
-      command: 'npm run build',
-      workingDirectory: '.'
-    }
-  });
-  return { resources: { frontend } };
-});
-```
 
 ## Property: `customDomains`
 
@@ -128,37 +68,6 @@ Custom domains (e.g., `www.example.com`). Stacktape auto-creates DNS records and
 
 Your domain must be added as a Route53 hosted zone in your AWS account first.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      customDomains:
-        - domainName: www.example.com
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    customDomains: [{ domainName: 'www.example.com' }]
-  });
-  return { resources: { frontend } };
-});
-```
-
 ## Property: `dev`
 
 - Required: no
@@ -168,37 +77,6 @@ Dev server command for local development (e.g., `npm run dev`, `vite`).
 
 Used by `stacktape dev`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      dev:
-        command: npm run dev
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    dev: { command: 'npm run dev' }
-  });
-  return { resources: { frontend } };
-});
-```
-
 ## Property: `disableUrlNormalization`
 
 - Required: no
@@ -206,36 +84,6 @@ export default defineConfig(() => {
 - Default: `false`
 
 Disable clean URL normalization (e.g., `/about` → `/about.html`).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./public
-      hostingContentType: static-website
-      build:
-        command: npm run build
-      disableUrlNormalization: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './public',
-    hostingContentType: 'static-website',
-    build: { command: 'npm run build' },
-    disableUrlNormalization: true
-  });
-  return { resources: { frontend } };
-});
-```
 
 ## Property: `edgeFunctions`
 
@@ -247,86 +95,12 @@ Run edge functions on CDN requests/responses (URL rewrites, auth, A/B testing).
 `onRequest`: Before cache lookup and before forwarding to the bucket.
 `onResponse`: Before returning the response to the client.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  authChecker:
-    type: edge-lambda-function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./edge/auth.ts
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      edgeFunctions:
-        onRequest: authChecker
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, EdgeLambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const authChecker = new EdgeLambdaFunction({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: './edge/auth.ts' }
-    }
-  });
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    edgeFunctions: { onRequest: 'authChecker' }
-  });
-  return { resources: { authChecker, frontend } };
-});
-```
-
 ## Property: `errorDocument`
 
 - Required: no
 - Type: `string`
 
 Page to show for 404 errors (e.g., `/error.html`).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: static-website
-      build:
-        command: npm run build
-      errorDocument: /error.html
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'static-website',
-    build: { command: 'npm run build' },
-    errorDocument: '/error.html'
-  });
-  return { resources: { frontend } };
-});
-```
 
 ## Property: `excludeFilesPatterns`
 
@@ -335,83 +109,12 @@ export default defineConfig(() => {
 
 Glob patterns for files to skip during upload (relative to `uploadDirectoryPath`).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: static-website
-      build:
-        command: npm run build
-      excludeFilesPatterns:
-        - '**/*.map'
-        - 'stats.html'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'static-website',
-    build: { command: 'npm run build' },
-    excludeFilesPatterns: ['**/*.map', 'stats.html']
-  });
-  return { resources: { frontend } };
-});
-```
-
 ## Property: `fileOptions`
 
 - Required: no
 - Type: `Array<DirectoryUploadFilter>`
 
 Set HTTP headers (e.g., `Cache-Control`) for files matching specific patterns.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      fileOptions:
-        - includePattern: 'assets/**'
-          headers:
-            - key: Cache-Control
-              value: 'public, max-age=31536000, immutable'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    fileOptions: [
-      {
-        includePattern: 'assets/**',
-        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }]
-      }
-    ]
-  });
-  return { resources: { frontend } };
-});
-```
 
 ## Property: `hostingContentType`
 
@@ -436,34 +139,6 @@ indefinitely while keeping HTML fresh.
 
 You can override any preset's behavior using `fileOptions`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' }
-  });
-  return { resources: { frontend } };
-});
-```
-
 ## Property: `indexDocument`
 
 - Required: no
@@ -471,36 +146,6 @@ export default defineConfig(() => {
 - Default: `/index.html`
 
 Page served for requests to `/`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: static-website
-      build:
-        command: npm run build
-      indexDocument: /index.html
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'static-website',
-    build: { command: 'npm run build' },
-    indexDocument: '/index.html'
-  });
-  return { resources: { frontend } };
-});
-```
 
 ## Property: `injectEnvironment`
 
@@ -512,40 +157,8 @@ Inject deploy-time values into HTML files as `window.STP_INJECTED_ENV.VARIABLE_N
 Useful for making API URLs, User Pool IDs, and other dynamic values
 available to your frontend JavaScript without rebuilding.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      injectEnvironment:
-        - name: API_URL
-          value: $ResourceParam('apiGateway', 'url')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, HttpApiGateway, defineConfig, $ResourceParam } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({});
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    injectEnvironment: { API_URL: $ResourceParam('apiGateway', 'url') }
-  });
-  return { resources: { apiGateway, frontend } };
-});
-```
+For example, the browser can read an injected `API_URL` with `window.STP_INJECTED_ENV.API_URL`.
+These values are public because they are written into the HTML.
 
 ## Property: `routeRewrites`
 
@@ -556,93 +169,12 @@ Route specific URL patterns to different origins (e.g., `/api/*` → a Lambda fu
 
 Evaluated in order; first match wins. Unmatched requests go to the bucket.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      routeRewrites:
-        - path: /api/*
-          routeTo:
-            type: http-api-gateway
-            properties:
-              httpApiGatewayName: apiGateway
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, HttpApiGateway, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({});
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    routeRewrites: [
-      {
-        path: '/api/*',
-        routeTo: {
-          type: 'http-api-gateway',
-          properties: { httpApiGatewayName: 'apiGateway' }
-        }
-      }
-    ]
-  });
-  return { resources: { apiGateway, frontend } };
-});
-```
-
 ## Property: `useFirewall`
 
 - Required: no
 - Type: `string`
 
 Name of a `web-app-firewall` resource to protect this site. Must have `scope: cdn`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  siteFirewall:
-    type: web-app-firewall
-    properties:
-      scope: cdn
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      useFirewall: siteFirewall
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, WebAppFirewall, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const siteFirewall = new WebAppFirewall({ scope: 'cdn' });
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    useFirewall: 'siteFirewall'
-  });
-  return { resources: { siteFirewall, frontend } };
-});
-```
 
 ## Property: `writeDotenvFilesTo`
 
@@ -652,40 +184,3 @@ export default defineConfig(() => {
 Write deploy-time values to a `.env` file in the specified directory.
 
 Merges with existing `.env` content if the file already exists.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-  frontend:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-      hostingContentType: single-page-app
-      build:
-        command: npm run build
-      injectEnvironment:
-        - name: API_URL
-          value: $ResourceParam('apiGateway', 'url')
-      writeDotenvFilesTo: ./
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, HttpApiGateway, defineConfig, $ResourceParam } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({});
-  const frontend = new HostingBucket({
-    uploadDirectoryPath: './dist',
-    hostingContentType: 'single-page-app',
-    build: { command: 'npm run build' },
-    injectEnvironment: { API_URL: $ResourceParam('apiGateway', 'url') },
-    writeDotenvFilesTo: './'
-  });
-  return { resources: { apiGateway, frontend } };
-});
-```

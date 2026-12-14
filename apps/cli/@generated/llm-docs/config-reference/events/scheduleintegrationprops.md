@@ -49,47 +49,6 @@ A fixed JSON object to be passed as the event payload.
 If you need to customize the payload based on the event, use `inputTransformer` instead.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
 
-**Example (YAML):**
-
-```yaml
-resources:
-  reportFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/report.ts
-      events:
-        - type: schedule
-          properties:
-            scheduleRate: rate(1 hour)
-            input:
-              source: my-scheduled-event
-```
-
-**Example (TypeScript):**
-
-```ts
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const reportFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/report.ts' }),
-    events: [
-      {
-        type: 'schedule',
-        properties: {
-          scheduleRate: 'rate(1 hour)',
-          input: { source: 'my-scheduled-event' }
-        }
-      }
-    ]
-  });
-  return { resources: { reportFunction } };
-});
-```
-
 ## Property: `inputPath`
 
 - Required: no
@@ -100,46 +59,6 @@ A JSONPath expression to extract a portion of the event to pass to the target.
 This is useful for forwarding only a specific part of the event payload.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  reportFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/report.ts
-      events:
-        - type: schedule
-          properties:
-            scheduleRate: rate(1 hour)
-            inputPath: $.detail
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const reportFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/report.ts' }),
-    events: [
-      {
-        type: 'schedule',
-        properties: {
-          scheduleRate: 'rate(1 hour)',
-          inputPath: '$.detail'
-        }
-      }
-    ]
-  });
-  return { resources: { reportFunction } };
-});
-```
-
 ## Property: `inputTransformer`
 
 - Required: no
@@ -149,50 +68,3 @@ Customizes the event payload sent to the target.
 
 This allows you to extract values from the original event and use them to construct a new payload.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  reportFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/report.ts
-      events:
-        - type: schedule
-          properties:
-            scheduleRate: rate(1 hour)
-            inputTransformer:
-              inputPathsMap:
-                eventTime: $.time
-              inputTemplate:
-                message: This event occurred at <eventTime>.
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const reportFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/report.ts' }),
-    events: [
-      {
-        type: 'schedule',
-        properties: {
-          scheduleRate: 'rate(1 hour)',
-          inputTransformer: {
-            inputPathsMap: { eventTime: '$.time' },
-            inputTemplate: { message: 'This event occurred at <eventTime>.' }
-          }
-        }
-      }
-    ]
-  });
-  return { resources: { reportFunction } };
-});
-```

@@ -13,8 +13,7 @@ describe('authored property documentation reaches the npm declaration build', ()
 
     expect(memory?.optional).toBe(true);
     expect(memory?.jsdoc?.description).toContain('Memory in MB');
-    // The examples are the product content the published declarations carry.
-    expect(memory?.jsdoc?.description).toContain('**Example (YAML):**');
+    expect(memory?.jsdoc?.description).not.toContain('**Example (YAML):**');
   });
 
   test('a property inherited through `extends ResourceAccessProps`', () => {

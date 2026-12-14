@@ -26,40 +26,6 @@ When the cache reaches this size, Valkey evicts the least recently used keys **t
 TTL, writes fail with an out-of-memory error. Set TTLs on cached keys when you use this limit.
 Without it, the cache grows up to 5,000 GB.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey-serverless
-        properties:
-          maxDataGb: 2
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey-serverless',
-      properties: {
-        maxDataGb: 2
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `maxEcpuPerSecond`
 
 - Required: no
@@ -71,40 +37,6 @@ A simple `GET` or `SET` of up to 1 KB uses 1 ECPU; larger values and heavier com
 Requests above the limit are throttled (clients see higher latency or errors).
 Without it, the cache scales up to 15,000,000 ECPUs per second. Minimum 1,000.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey-serverless
-        properties:
-          maxEcpuPerSecond: 5000
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey-serverless',
-      properties: {
-        maxEcpuPerSecond: 5000
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `version`
 
 - Required: no
@@ -114,37 +46,3 @@ Valkey major version.
 
 New caches use the latest version. Without this property, an existing cache keeps the version it runs.
 Versions can only be upgraded.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey-serverless
-        properties:
-          version: '9'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey-serverless',
-      properties: {
-        version: '9'
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```

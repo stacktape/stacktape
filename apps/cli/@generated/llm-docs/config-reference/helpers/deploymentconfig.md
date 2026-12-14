@@ -49,42 +49,6 @@ failed first deployment deletes the stack. It is on by default when `triggerRoll
 `monitoringTimeAfterDeploymentInMinutes` is set, and cannot be turned off then.
 The `--auto-rollback` flag of `stacktape deploy` overrides it for one deployment.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  autoRollback: true
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { autoRollback: true },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `cloudformationRoleArn`
 
 - Required: no
@@ -103,42 +67,6 @@ it needs `s3:CreateBucket`, `s3:PutBucketPolicy`, `s3:PutBucketCORS`,
 `ecr:CreateRepository`, `ecr:PutLifecyclePolicy`, `ecr:TagResource` and
 `ecr:DeleteRepository` on them, besides reading and writing their contents.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  cloudformationRoleArn: arn:aws:iam::123456789012:role/CloudFormationDeployRole
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { cloudformationRoleArn: 'arn:aws:iam::123456789012:role/CloudFormationDeployRole' },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `disableS3TransferAcceleration`
 
 - Required: no
@@ -151,42 +79,6 @@ Transfer Acceleration routes uploads through the nearest AWS edge location
 for faster deploys, especially from distant regions. Adds a small cost per GB.
 Automatically disabled in regions where it's not available.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  disableS3TransferAcceleration: true
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { disableS3TransferAcceleration: true },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `errorTracking`
 
 - Required: no
@@ -196,37 +88,6 @@ Error tracking: runtime errors read from this stack's logs and grouped in the Co
 
 On by default for every stage when the deployment uses the Console. Turn it off here, or limit it to some stages.
 See `ErrorTrackingConfig` for what is sent and how sensitive text is masked.
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  errorTracking:
-    enabled: false
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => ({
-  deploymentConfig: { errorTracking: { stages: ['production', 'staging'] } },
-  resources: {
-    api: new LambdaFunction({
-      packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
-    })
-  }
-}));
-```
 
 ## Property: `monitoringTimeAfterDeploymentInMinutes`
 
@@ -239,47 +100,6 @@ How long (in minutes) to monitor rollback alarms after deployment completes.
 If an alarm fires during this window, the stack rolls back automatically.
 Only useful when `triggerRollbackOnAlarms` is configured. A monitoring period turns on `autoRollback`.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  triggerRollbackOnAlarms:
-    - arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate
-  monitoringTimeAfterDeploymentInMinutes: 15
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-
-  return {
-    deploymentConfig: {
-      triggerRollbackOnAlarms: ['arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate'],
-      monitoringTimeAfterDeploymentInMinutes: 15
-    },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `previousVersionsToKeep`
 
 - Required: no
@@ -291,42 +111,6 @@ How many old deployment artifacts (Lambda bundles, container images) to keep.
 Older versions are cleaned up automatically. Lower values save storage costs,
 higher values make it easier to roll back to previous versions.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  previousVersionsToKeep: 3
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { previousVersionsToKeep: 3 },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `publishEventsToArn`
 
 - Required: no
@@ -335,43 +119,6 @@ export default defineConfig(() => {
 SNS topic ARNs to receive CloudFormation stack events during deployment.
 
 Useful for monitoring deployments in external systems (Slack, PagerDuty, etc.).
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  publishEventsToArn:
-    - arn:aws:sns:eu-west-1:123456789012:deployment-events
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { publishEventsToArn: ['arn:aws:sns:eu-west-1:123456789012:deployment-events'] },
-    resources: { api }
-  };
-});
-```
 
 ## Property: `securityScanning`
 
@@ -386,43 +133,6 @@ scanning off for a stack, or limit it to selected stages, when a stack must not 
 organization administrator can also choose per AWS account, in the Console's security settings, to skip the
 dependency checks or turn scanning off; that choice applies to every stack deployed into the account.
 
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  securityScanning:
-    stages: [production]
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    deploymentConfig: { securityScanning: { stages: ['production'] } },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `terminationProtection`
 
 - Required: no
@@ -433,45 +143,6 @@ Prevents accidental stack deletion. Must be disabled before you can delete.
 
 Recommended for production stacks. To delete a protected stack, first deploy with
 `terminationProtection: false`, then run the delete command.
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  terminationProtection: true
-resources:
-  prodDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      deletionProtection: true
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.r6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, RdsEnginePostgres, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const prodDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    deletionProtection: true,
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.r6g.large' } })
-  });
-
-  return {
-    deploymentConfig: { terminationProtection: true },
-    resources: { prodDb }
-  };
-});
-```
 
 ## Property: `triggerRollbackOnAlarms`
 
@@ -485,44 +156,3 @@ a newly created alarm only takes effect on the *next* deployment.
 
 Use with `monitoringTimeAfterDeploymentInMinutes` to keep watching after deploy completes.
 Setting rollback alarms turns on `autoRollback`.
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  triggerRollbackOnAlarms:
-    - arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate
-  monitoringTimeAfterDeploymentInMinutes: 10
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-
-  return {
-    deploymentConfig: {
-      triggerRollbackOnAlarms: ['arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate'],
-      monitoringTimeAfterDeploymentInMinutes: 10
-    },
-    resources: { api }
-  };
-});
-```

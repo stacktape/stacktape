@@ -277,16 +277,6 @@ const typeInfoToMarkdown = (typeInfo: any): string => {
   return 'unknown';
 };
 
-// Strip authoring-only focus markers (# stp-focus / // stp-focus, standalone or trailing) and unescape
-// the comment-safe `*\/` from raw type-file content shown in the LLM docs.
-const stripExampleNoise = (text: string): string =>
-  text
-    .replace(/^[ \t]*\*?[ \t]*(?:#|\/\/)[ \t]*stp-(?:end-)?focus[ \t]*\r?\n/gm, '')
-    .replace(/[ \t]*(?:#|\/\/)[ \t]*stp-(?:end-)?focus[ \t]*$/gm, '')
-    .replace(/^[ \t]*(?:#|\/\/)[ \t]*\[!code focus-(?:start|end)\][ \t]*\r?\n/gm, '')
-    .replace(/[ \t]*(?:#|\/\/)[ \t]*\[!code focus(?:-start|-end)?\][ \t]*$/gm, '')
-    .replaceAll('*\\/', '*/');
-
 type DefinitionSourceLocation = {
   sourcePath: string;
   route: string;
@@ -396,16 +386,6 @@ const apiReferenceDefinitionToMarkdown = (definitionName: string): string => {
       .join('\n\n');
     if (description) lines.push('', description);
     lines.push(...renderUnionDetails(property));
-    for (const [index, example] of (property.examples || []).entries()) {
-      lines.push(
-        '',
-        `### Example ${index + 1}${example.lang ? ` (${example.lang})` : ''}`,
-        '',
-        `\`\`\`${example.lang || 'text'}`,
-        stripExampleNoise(example.code).trim(),
-        '```'
-      );
-    }
   }
   return `${lines.join('\n')}\n`;
 };

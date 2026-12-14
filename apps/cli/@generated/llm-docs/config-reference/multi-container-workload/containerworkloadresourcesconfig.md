@@ -36,45 +36,6 @@ type ContainerWorkloadResourcesConfigUseSpotInstances =
 
 CPU architecture for Fargate. `arm64` is ~20% cheaper. Ignored when using `instanceTypes`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-        architecture: arm64
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      cpu: 0.5,
-      memory: 1024,
-      architecture: 'arm64'
-    }
-  });
-  return { resources: { app } };
-});
-```
-
 ## Property: `cpu`
 
 - Required: no
@@ -82,87 +43,12 @@ export default defineConfig(() => {
 
 vCPUs for the workload (Fargate). Ignored when using `instanceTypes`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        cpu: 2
-        memory: 4096
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      cpu: 2,
-      memory: 4096
-    }
-  });
-  return { resources: { app } };
-});
-```
-
 ## Property: `enableWarmPool`
 
 - Required: no
 - Type: `boolean`
 
 Keep pre-initialized EC2 instances ready for faster scaling. Only works with a single instance type.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        instanceTypes:
-          - t3.medium
-        enableWarmPool: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      instanceTypes: ['t3.medium'],
-      enableWarmPool: true
-    }
-  });
-  return { resources: { app } };
-});
-```
 
 ## Property: `instanceTypes`
 
@@ -174,42 +60,6 @@ EC2 instance types for the workload (e.g., `t3.medium`, `c6g.large`). Use instea
 First type in the list is preferred. Instances auto-scale and are refreshed weekly for patching.
 Tip: specify a single type and omit `cpu`/`memory` for optimal sizing.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        instanceTypes:
-          - c6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      instanceTypes: ['c6g.large']
-    }
-  });
-  return { resources: { app } };
-});
-```
-
 ## Property: `memory`
 
 - Required: no
@@ -220,43 +70,6 @@ Memory in MB. Must be compatible with the vCPU count on Fargate.
 Fargate valid combos: 0.25 vCPU → 512-2048 MB, 0.5 → 1024-4096, 1 → 2048-8192, 2 → 4096-16384,
 4 → 8192-30720, 8 → 16384-61440, 16 → 32768-122880.
 For EC2: auto-detected from instance type if omitted.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        cpu: 1
-        memory: 4096
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      cpu: 1,
-      memory: 4096
-    }
-  });
-  return { resources: { app } };
-});
-```
 
 ## Property: `useSpotInstances`
 
@@ -289,43 +102,3 @@ A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
 - `option-2`
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-        useSpotInstances: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
-    ],
-    resources: {
-      cpu: 0.5,
-      memory: 1024,
-      useSpotInstances: { onDemandInstances: 1 }
-    },
-    scaling: { minInstances: 2, maxInstances: 4 }
-  });
-  return { resources: { app } };
-});
-```

@@ -27,34 +27,6 @@ environment. If omitted, Stacktape runs:
 
 Examples: `pnpm convex deploy --codegen disable`, `bunx convex deploy --typecheck disable`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      functionsDeployment:
-        command: bunx convex deploy --typecheck disable
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    functionsDeployment: {
-      command: 'bunx convex deploy --typecheck disable'
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `enabled`
 
 - Required: no
@@ -62,34 +34,6 @@ export default defineConfig(() => {
 - Default: `true`
 
 Whether Stacktape should deploy Convex functions after infrastructure deploy.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      functionsDeployment:
-        enabled: false
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    functionsDeployment: {
-      enabled: false
-    }
-  });
-  return { resources: { backend } };
-});
-```
 
 ## Property: `workingDirectory`
 
@@ -100,31 +44,3 @@ Working directory for the deploy command.
 
 Defaults to the project directory containing `appDirectory` when `appDirectory` points at a
 `convex/` folder.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./packages/api/convex
-      functionsDeployment:
-        workingDirectory: ./packages/api
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './packages/api/convex',
-    functionsDeployment: {
-      workingDirectory: './packages/api'
-    }
-  });
-  return { resources: { backend } };
-});
-```

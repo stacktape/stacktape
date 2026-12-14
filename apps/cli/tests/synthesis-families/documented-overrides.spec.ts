@@ -4,7 +4,7 @@
  * Seventh dogfood (r2ll): the schema's example used the path `Properties.StorageEncrypted`, and following it made a
  * DynamoDB table override `Properties.Properties.TimeToLiveSpecification`, which CloudFormation rejected only during
  * the deployment. The guide named child resources `StpLambdaFunction` and similar, which the CLI does not know. This
- * test reads the examples from the schema's JSDoc and from the guide and runs each through the real synthesis.
+ * test reads the examples from the guide and runs each through the real synthesis.
  */
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -27,7 +27,6 @@ import { synthesizeFixture } from '../characterization/synthesis-fixture';
 
 const repositoryRoot = join(import.meta.dir, '..', '..', '..', '..');
 const guidePath = join(repositoryRoot, 'apps/docs/content/configuration/overrides-and-escape-hatches.mdx');
-const schemaPath = join(repositoryRoot, 'packages/config/src/shared.ts');
 const authoringEntry = join(repositoryRoot, 'packages/config-authoring/src/index.ts');
 
 const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
@@ -41,19 +40,6 @@ const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
 };
 
 type Example = { source: string; lang: 'yaml' | 'typescript'; code: string };
-
-/** The YAML example of the `ResourceOverrides` JSDoc, without the comment markers and focus lines. */
-const readSchemaExample = async (): Promise<Example> => {
-  const source = await readFile(schemaPath, 'utf8');
-  const doc = source.slice(source.lastIndexOf('/**', source.indexOf('export type ResourceOverrides')));
-  const block = /```yaml\n([\s\S]*?) \* ```/.exec(doc)![1]!;
-  const code = block
-    .split('\n')
-    .map((line) => line.replace(/^ \* ?/, ''))
-    .filter((line) => !line.includes('stp-focus') && !line.includes('stp-end-focus'))
-    .join('\n');
-  return { source: 'ResourceOverrides JSDoc', lang: 'yaml', code };
-};
 
 /** Every code tab of the guide that uses `overrides` or `transforms`. */
 const readGuideExamples = async (): Promise<Example[]> => {
@@ -116,21 +102,11 @@ const expectOverridesApplied = (template: CloudFormationTemplate, overrides: Rec
 };
 
 describe('documented overrides', () => {
-  test('the ResourceOverrides example sets its property on the database instance', async () => {
-    const example = await readSchemaExample();
-    const { template, overrides } = await synthesizeExample(example, 0);
-    expect(Object.keys(overrides)).toEqual(['MainDbDbInstance']);
-    expectOverridesApplied(template, overrides);
-    expect(
-      (template.Resources.MainDbDbInstance as { Properties: Record<string, unknown> }).Properties.StorageEncrypted
-    ).toBe(true);
-  });
-
   test('every override and transform example of the guide synthesizes onto the child it names', async () => {
     const examples = await readGuideExamples();
     expect(examples.length).toBeGreaterThanOrEqual(7);
     for (const [index, example] of examples.entries()) {
-      const { template, overrides } = await synthesizeExample(example, index + 1);
+      const { template, overrides } = await synthesizeExample(example, index);
       expectOverridesApplied(template, overrides);
     }
   });
