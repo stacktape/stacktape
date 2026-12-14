@@ -23,7 +23,7 @@ const line = (series: number[]) => {
   const top = Math.max(...series) * 1.15;
   return series.map((value, index) => `${((index / (series.length - 1)) * 100).toFixed(1)},${(24 - (value / top) * 24).toFixed(1)}`).join(' ');
 };
-const drawn = tiles.map((tile) => ({ ...tile, points: line(tile.series), css: tile.on ? 'metrics__tile metrics__tile--on' : 'metrics__tile' }));
+const drawn = tiles.map(({ label, value, series, on }) => ({ label, value, points: line(series), css: on ? 'metrics__tile metrics__tile--on' : 'metrics__tile' }));
 ---
 
 <Figure

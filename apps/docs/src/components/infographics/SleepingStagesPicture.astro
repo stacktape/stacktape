@@ -1,4 +1,5 @@
 ---
+import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Status from './kit/Status.astro';
@@ -11,18 +12,13 @@ import Status from './kit/Status.astro';
  * The words are the Console's: the tabs (`SavingsPage/SavingsPage.tsx`), the summary (`sleepSummary`), the states, the
  * hours asleep and the estimated saving (`savings-model.ts`), the buttons (`SleepButton` in `savings-parts.tsx`).
  */
-const tabs = [
-  { text: 'Suggestions', css: undefined },
-  { text: 'Sleeping stages', css: 'stages__tab--on' },
-  { text: 'History', css: undefined }
-];
 ---
 
 <Figure
   label="The Sleeping stages tab of Savings: 1 of 2 stages asleep at last report and $38 estimated saving in the last 7 days. acme-shop staging is asleep, asleep 98 hours in the last 7 days, with a Wake button. acme-shop pr-142 is awake, with a Sleep now button."
 >
   <ConsoleWindow crumbs={['Costs', 'Savings']}>
-    <p class="stages__tabs">{tabs.map((tab) => <span class={tab.css}>{tab.text}</span>)}</p>
+    <ConsoleTabs tabs={['Suggestions', 'Sleeping stages', 'History']} active="Sleeping stages" />
     <p class="stages__summary">
       <b>1</b> of <b>2</b> stages asleep at last report, <b>$38</b> estimated saving in the last 7 days
     </p>
@@ -42,26 +38,6 @@ const tabs = [
 </Figure>
 
 <style>
-.stages__tabs {
-  display: flex;
-  gap: 1rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem 0;
-  border-block-end: 1px solid var(--ig-hair);
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.stages__tabs span {
-  padding-block-end: 0.5rem;
-}
-
-.stages__tabs .stages__tab--on {
-  box-shadow: inset 0 -2px 0 var(--ig-teal);
-  color: var(--ig-text);
-  font-weight: 500;
-}
-
 .stages__summary {
   margin: 0;
   padding: 0.75rem;
