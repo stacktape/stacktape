@@ -1,0 +1,64 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * One project, one stack per stage: `stacktape deploy --stage <name>` deploys the project's config as the
+ * CloudFormation stack `<projectName>-<stage>` (`packages/naming/src/stacks.ts`), and `--aws-account <name>` puts a
+ * stage in another connected AWS account. Here the development stages share one account and production has its own,
+ * as "How Stacktape works" and "Going to production" recommend.
+ */
+type Props = {
+  project?: string;
+};
+
+const { project = 'acme-shop' } = Astro.props;
+const stack = (stage: string) => `${project}-${stage}`;
+---
+
+<Figure
+  label={`The project ${project} is one config. Each stage deploys as its own CloudFormation stack: ${stack('dev')}, ${stack('staging')} and ${stack('pr-42')} in a development AWS account, and ${stack('production')} in a separate production AWS account, chosen with --aws-account.`}
+>
+  <Flow>
+    <Sheet title="stacktape.ts" mono class="stage-stacks__config">
+      <Code lines={['defineConfig({', `  projectName: '${project}',`, '  …', '})']} />
+    </Sheet>
+    <Arrow label="deploy --stage" mono note="one stack per stage" />
+    <div class="stage-stacks__accounts">
+      <Place name="AWS account" note="acme-dev">
+        <Sheet>
+          <Rows
+            rows={[
+              { name: stack('dev'), mono: true, detail: 'Stage dev' },
+              { name: stack('staging'), mono: true, detail: 'Stage staging' },
+              { name: stack('pr-42'), mono: true, detail: 'Preview of pull request #42' }
+            ]}
+          />
+        </Sheet>
+      </Place>
+      <Place name="AWS account" note="acme-production, picked with --aws-account">
+        <Sheet tone="on">
+          <Rows rows={[{ name: stack('production'), mono: true, detail: 'Stage production' }]} />
+        </Sheet>
+      </Place>
+    </div>
+  </Flow>
+</Figure>
+
+<style>
+:global(.stage-stacks__config) {
+  flex: 0.9 1 0;
+}
+
+.stage-stacks__accounts {
+  display: grid;
+  flex: 1.3 1 0;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+</style>

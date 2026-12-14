@@ -1,0 +1,95 @@
+---
+import Arrow from './kit/Arrow.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Status from './kit/Status.astro';
+
+/*
+ * The Quickstart's first step in the Console: on the AWS accounts page, "Connect an AWS account" asks for an account
+ * name and opens AWS CloudFormation; after "Create stack" there, the same panel says the account is connected. Labels,
+ * the placeholder `acme-aws`, the CLI hint and the connected text are the Console's (`ui/src/pages/AwsAccountsPage/
+ * ConnectAwsAccount.tsx`); the connection stack is created in eu-west-1 (`CONNECTION_STACK_REGION` there).
+ *
+ * The kit has no form field or button: the field and the primary button are drawn here.
+ */
+---
+
+<Figure
+  label="On the Console's AWS accounts page, Connect an AWS account asks for an account name, such as acme-aws, which the CLI uses as --aws-account acme-aws, and opens AWS CloudFormation. After you choose Create stack there, the panel shows acme-aws is connected: your projects can deploy to this account now, in any region."
+>
+  <Flow>
+    <ConsoleWindow crumbs={['AWS accounts']} title="Connect an AWS account">
+      <div class="connect-account__form">
+        <p class="connect-account__label">Account name</p>
+        <p class="connect-account__field">acme-aws</p>
+        <p class="connect-account__hint">You use it in the CLI: <code>--aws-account acme-aws</code></p>
+        <p class="connect-account__button">Open AWS CloudFormation</p>
+      </div>
+    </ConsoleWindow>
+    <Arrow label="Create stack" note="in AWS CloudFormation, eu-west-1" />
+    <ConsoleWindow crumbs={['AWS accounts']} title="acme-aws is connected">
+      <div class="connect-account__done">
+        <p><Status tone="ok" text="Connected" /></p>
+        <p>Your projects can deploy to this account now, in any region.</p>
+      </div>
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+.connect-account__form,
+.connect-account__done {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0 0.75rem 0.875rem;
+}
+
+.connect-account__form p,
+.connect-account__done p {
+  margin: 0;
+}
+
+.connect-account__label {
+  color: var(--ig-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.connect-account__field {
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--ig-teal-line);
+  background: var(--ig-inset);
+  color: var(--ig-text);
+}
+
+.connect-account__hint {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.connect-account__hint code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.connect-account__button {
+  justify-self: start;
+  margin-block-start: 0.375rem !important;
+  padding: 0.375rem 0.75rem;
+  background: var(--ig-teal);
+  color: #061010;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.connect-account__done {
+  gap: 0.5rem;
+  color: var(--ig-soft);
+}
+</style>

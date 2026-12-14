@@ -7,6 +7,8 @@ import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.a
 import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
 import ChannelRulesPicture from '@/components/infographics/ChannelRulesPicture.astro';
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
 import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
 import CostControlsPicture from '@/components/infographics/CostControlsPicture.astro';
@@ -14,6 +16,8 @@ import DeployPicture from '@/components/infographics/DeployPicture.astro';
 import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
 import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
 import ErrorPipelinePicture from '@/components/infographics/ErrorPipelinePicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
 import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
 import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
 import IncidentSignalsPicture from '@/components/infographics/IncidentSignalsPicture.astro';
@@ -28,8 +32,10 @@ import LogsPicture from '@/components/infographics/LogsPicture.astro';
 import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro';
 import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
 import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
+import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
 import PublicUrlModesPicture from '@/components/infographics/PublicUrlModesPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
 import SleepDayPicture from '@/components/infographics/SleepDayPicture.astro';
@@ -37,7 +43,9 @@ import SleepingStagesPicture from '@/components/infographics/SleepingStagesPictu
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
 import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro';
 import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
 import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
 import TracingPicture from '@/components/infographics/TracingPicture.astro';
 import UptimeRegionsPicture from '@/components/infographics/UptimeRegionsPicture.astro';
@@ -95,6 +103,14 @@ const sections = [
   ['mcp-tools', 'MCP tools'],
   ['mcp-confirm', 'MCP confirmation'],
   ['dev-agent', 'Dev agent mode'],
+  ['config-expand', 'Config to CloudFormation'],
+  ['connect-account', 'Connect an AWS account (Quickstart)'],
+  ['stage-live', 'A stage after its first deploy'],
+  ['stage-stacks', 'One stack per stage'],
+  ['resource-logs', 'Logs tab'],
+  ['git-deploy', 'Git deployments'],
+  ['guardrails', 'Guardrails'],
+  ['no-account', 'Without a Stacktape account'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -294,6 +310,38 @@ const stackConfig = {
   <h2 id="dev-agent">Dev agent mode</h2>
   <p>{before}</p>
   <DevAgentPicture />
+  <p>{after}</p>
+  <h2 id="config-expand">Config to CloudFormation</h2>
+  <p>{before}</p>
+  <ConfigExpandPicture />
+  <p>{after}</p>
+  <h2 id="connect-account">Connect an AWS account (Quickstart)</h2>
+  <p>{before}</p>
+  <ConnectAccountPicture />
+  <p>{after}</p>
+  <h2 id="stage-live">A stage after its first deploy</h2>
+  <p>{before}</p>
+  <StageLivePicture />
+  <p>{after}</p>
+  <h2 id="stage-stacks">One stack per stage</h2>
+  <p>{before}</p>
+  <StageStacksPicture />
+  <p>{after}</p>
+  <h2 id="resource-logs">Logs tab</h2>
+  <p>{before}</p>
+  <ResourceLogsPicture />
+  <p>{after}</p>
+  <h2 id="git-deploy">Git deployments</h2>
+  <p>{before}</p>
+  <GitDeployPicture />
+  <p>{after}</p>
+  <h2 id="guardrails">Guardrails</h2>
+  <p>{before}</p>
+  <GuardrailsPicture />
+  <p>{after}</p>
+  <h2 id="no-account">Without a Stacktape account</h2>
+  <p>{before}</p>
+  <NoAccountPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

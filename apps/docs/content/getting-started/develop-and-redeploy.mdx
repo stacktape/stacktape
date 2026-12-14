@@ -22,7 +22,7 @@ For eligible code-only changes, Stacktape skips CloudFormation and updates the w
 - **Lambda functions** and their shared layers update directly in seconds.
 - **Container services** built by Stacktape roll out a new image through ECS. Eligible Node.js and Python Fargate web services can opt into [in-place code swap](/deployment-and-lifecycle/code-swap).
 
-{/* INFOGRAPHIC: Split deploy path — Code-only change -> direct AWS Lambda/ECS update (seconds) vs Infrastructure change -> CloudFormation stack update; caption: "Code-only deploys skip CloudFormation automatically." */}
+<CodeDeployPicture />
 
 Look for `Updated 1 workload` and `DEPLOYMENT SUCCESSFUL`. Infrastructure changes, gradual deployments, and some layer changes trigger a full CloudFormation update (pass `--full` to force one). See [Fast deployments](/cli/deploy#fast-deployments).
 
@@ -36,7 +36,7 @@ npx stacktape diff --stage dev
 
 **In the Console:** click a resource on your stage's **Overview** and open its **Logs** tab (or use **Observability → Logs**) to filter and search its CloudWatch logs. Open **Observability → Metrics** for CPU, errors, and latency charts.
 
-{/* SCREENSHOT: Console resource page of an API service in the dev stage on its Logs tab, showing live log events and the filter bar */}
+<ResourceLogsPicture />
 
 **In the CLI:** pass a resource name from your config to tail [CloudWatch logs](/cli/logs) (prints up to 100 events from the last hour and follows new lines until `Ctrl+C`):
 
@@ -73,7 +73,7 @@ npx stacktape delete --stage staging
 npx stacktape dev --stage local --watch
 ```
 
-{/* INFOGRAPHIC: Dev mode split — Laptop running Docker containers, frontend dev server, and local Postgres/Redis connected through dev network tunnel to real AWS API Gateway, S3, SQS, and Lambda; caption: "Containers and databases run locally while wired to real AWS services." */}
+<LocalDevPicture stage="local" />
 
 ### What runs locally vs in AWS
 

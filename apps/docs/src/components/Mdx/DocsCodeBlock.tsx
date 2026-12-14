@@ -1,5 +1,6 @@
+import { CopyAnnouncement, CopyStateIcon } from '@stacktape/ui-react/copy-button';
 import { IconButton } from '@stacktape/ui-react/icon-button';
-import { BiCheck, BiCopy } from 'react-icons/bi';
+import { Tabs } from '@stacktape/ui-react/tabs';
 import type { CodeBlockProps } from '../../build/code-block';
 
 export type RenderedTab = { label: string; lang: string; code: string; html: string; popups?: string[] };
@@ -7,22 +8,27 @@ export type RenderedTab = { label: string; lang: string; code: string; html: str
 // A single example labelled with a file name (`stacktape.ts`) shows that name the way a tab strip shows its tabs.
 const isFileName = (label: string) => /^[\w./-]+\.\w+$/.test(label);
 
+/**
+ * The Console's copy icon (`@stacktape/ui-react` `CopyIconButton`): it turns into a check mark once the code is on the
+ * clipboard. Drawn static; `code-block-client.ts` copies and sets its state.
+ */
 const CopyButton = () => (
-  <IconButton
-    className="copy-button"
-    label="Copy code"
-    icon={
-      <>
-        <BiCopy size={18} />
-        <BiCheck size={18} />
-      </>
-    }
-  />
+  <>
+    <IconButton
+      className="copy-button"
+      icon={<CopyStateIcon state="idle" />}
+      label="Copy code"
+      size={28}
+      variant="plain"
+    />
+    <CopyAnnouncement state="idle" />
+  </>
 );
 
 // Static in MDX. The API reference also renders this markup when a reader selects a property. An example with tabs or a
 // file name carries Copy at the end of that bar; a bare example keeps it in its own column beside the code, so the
-// button never covers a command.
+// button never covers a line. Copy shows while the pointer is over the example or it has focus, and always on touch.
+// Its tabs are the shared tabs, drawn static; the same script switches them.
 export default function DocsCodeBlock({
   tabs,
   configExample,
@@ -43,19 +49,15 @@ export default function DocsCodeBlock({
           {fileName ? (
             <span className="stp-code-file">{fileName}</span>
           ) : (
-            <fieldset className="stp-tab-container" aria-label="Code example">
-              {tabs.map(({ label }, index) => (
-                <button
-                  type="button"
-                  className={`stp-tab-button${index === 0 ? ' is-active' : ''}`}
-                  key={label}
-                  aria-pressed={index === 0}
-                  data-code-tab={index}
-                >
-                  {label}
-                </button>
-              ))}
-            </fieldset>
+            <Tabs
+              appearance="underline"
+              ariaLabel="Code example"
+              className="stp-doc-tabs stp-code-tabs"
+              size="small"
+              tabs={tabs.map(({ label }, index) => ({ label, value: index }))}
+              value={0}
+              width="fill"
+            />
           )}
           <CopyButton />
         </div>
