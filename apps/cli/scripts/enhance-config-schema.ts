@@ -13,9 +13,6 @@ type JsonSchema = {
   [key: string]: unknown;
 };
 
-type FenceFocus = { lang: string; focusStart: number | null; focusEnd: number | null };
-type Example = { lang: string; code: string };
-
 export const ENHANCED_CONFIG_SCHEMA_PATH = join(JSON_SCHEMAS_FOLDER_PATH, 'enhanced-config-schema.json');
 
 // These public configuration shapes are documented directly but are not reachable from StacktapeConfig.
@@ -44,71 +41,6 @@ const addDocumentationOnlyDefinitions = ({
   stripExampleMarkersInSchema(schema);
 };
 
-const insertFocusMarkers = (
-  code: string,
-  comment: '#' | '//',
-  focusStart: number | null,
-  focusEnd: number | null
-): string => {
-  if (focusStart === null || focusEnd === null) return code;
-  const lines = code.split('\n');
-  if (focusStart < 0 || focusEnd >= lines.length || focusEnd < focusStart) return code;
-  const indent = lines[focusStart].match(/^\s*/)?.[0] ?? '';
-  const result: string[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    if (index === focusStart) result.push(`${indent}${comment} [!code focus-start]`);
-    result.push(lines[index]);
-    if (index === focusEnd) result.push(`${indent}${comment} [!code focus-end]`);
-  }
-  return result.join('\n');
-};
-
-const fenceAfter = (text: string, label: string): string | undefined => {
-  const labelIndex = text.indexOf(label);
-  if (labelIndex === -1) return undefined;
-  return text.slice(labelIndex + label.length).match(/```[a-zA-Z0-9]*\n([\s\S]*?)\n```/)?.[1];
-};
-
-const extractLabeledExamples = (
-  description: string,
-  focusRanges: FenceFocus[] | undefined
-): { description: string; examples: Example[] } => {
-  const examplesStart = description.indexOf('**Example (YAML):**');
-  if (examplesStart === -1) return { description, examples: [] };
-
-  const cleanedDescription = description
-    .slice(0, examplesStart)
-    .replace(/\n+(?:---[ \t]*)?\n*$/, '')
-    .trimEnd();
-  const yamlCode = fenceAfter(description, '**Example (YAML):**');
-  const typescriptCode = fenceAfter(description, '**Example (TypeScript):**');
-  const yamlFocus = focusRanges?.find(({ lang, focusStart }) => lang === 'yaml' && focusStart !== null);
-  const typescriptFocus = focusRanges?.find(
-    ({ lang, focusStart }) => (lang === 'ts' || lang === 'typescript') && focusStart !== null
-  );
-  const examples: Example[] = [];
-
-  if (yamlCode) {
-    examples.push({
-      lang: 'yaml',
-      code: insertFocusMarkers(yamlCode, '#', yamlFocus?.focusStart ?? null, yamlFocus?.focusEnd ?? null)
-    });
-  }
-  if (typescriptCode) {
-    examples.push({
-      lang: 'typescript',
-      code: insertFocusMarkers(
-        typescriptCode,
-        '//',
-        typescriptFocus?.focusStart ?? null,
-        typescriptFocus?.focusEnd ?? null
-      )
-    });
-  }
-
-  return { description: cleanedDescription, examples };
-};
-
 const renderMarkdown = (source: string) => String(marked.parse(source.replace('####', ''))).trim();
 
 const enhanceDescriptions = (node: unknown): void => {
@@ -124,12 +56,7 @@ const enhanceDescriptions = (node: unknown): void => {
     (record.type || record.$ref || record.anyOf || Array.isArray(record.enum)) &&
     typeof record.description === 'string'
   ) {
-    const { description, examples } = extractLabeledExamples(
-      record.description,
-      record['x-stp-focus'] as FenceFocus[] | undefined
-    );
-    if (examples.length > 0) record._examples = examples;
-    const [shortDescription = '', ...longDescriptionParts] = description.split('---');
+    const [shortDescription = '', ...longDescriptionParts] = record.description.split('---');
     const longDescription = longDescriptionParts.join('---');
     record._MdxDesc = {
       sd: renderMarkdown(shortDescription),

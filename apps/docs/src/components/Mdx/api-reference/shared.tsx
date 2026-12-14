@@ -16,7 +16,6 @@ import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
 import { colors, fontFamilyMono } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
-import { CodeBlockNew } from '../CodeBlockNew';
 
 export const getDefinition = (name: string) => apiReferenceDefinitions[name] || null;
 
@@ -465,17 +464,6 @@ export function PropertyDescription({ property, compact = false }: { property: A
           style={{ color: tokens.mutedText }}
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
         />
-      )}
-      {property.examples && property.examples.length > 0 && !compact && (
-        <div className="mt-[10px]">
-          <CodeBlockNew
-            tabs={property.examples.map((example) => ({
-              label: example.lang === 'yaml' ? 'YAML' : 'TypeScript',
-              lang: example.lang,
-              code: example.code
-            }))}
-          />
-        </div>
       )}
     </Fragment>
   );

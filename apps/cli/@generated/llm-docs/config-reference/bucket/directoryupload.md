@@ -30,37 +30,6 @@ Path to the local directory to upload (relative to project root).
 
 The bucket will mirror this directory exactly — existing files not in the directory are deleted.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  assetsBucket:
-    type: bucket
-    properties:
-      directoryUpload:
-        directoryPath: ./build
-      cdn:
-        enabled: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assetsBucket = new Bucket({
-    directoryUpload: {
-      directoryPath: './build'
-    },
-    cdn: {
-      enabled: true
-    }
-  });
-  return { resources: { assetsBucket } };
-});
-```
-
 ## Property: `disableS3TransferAcceleration`
 
 - Required: no
@@ -69,39 +38,6 @@ export default defineConfig(() => {
 
 Disable faster uploads via S3 Transfer Acceleration. Saves a small per-GB cost.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  assetsBucket:
-    type: bucket
-    properties:
-      directoryUpload:
-        directoryPath: ./dist
-        disableS3TransferAcceleration: true
-      cdn:
-        enabled: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assetsBucket = new Bucket({
-    directoryUpload: {
-      directoryPath: './dist',
-      disableS3TransferAcceleration: true
-    },
-    cdn: {
-      enabled: true
-    }
-  });
-  return { resources: { assetsBucket } };
-});
-```
-
 ## Property: `excludeFilesPatterns`
 
 - Required: no
@@ -109,89 +45,12 @@ export default defineConfig(() => {
 
 Glob patterns for files to skip during upload (relative to `directoryPath`).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  assetsBucket:
-    type: bucket
-    properties:
-      directoryUpload:
-        directoryPath: ./dist
-        excludeFilesPatterns:
-          - '**/*.map'
-          - '.DS_Store'
-      cdn:
-        enabled: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assetsBucket = new Bucket({
-    directoryUpload: {
-      directoryPath: './dist',
-      excludeFilesPatterns: ['**/*.map', '.DS_Store']
-    },
-    cdn: {
-      enabled: true
-    }
-  });
-  return { resources: { assetsBucket } };
-});
-```
-
 ## Property: `fileOptions`
 
 - Required: no
 - Type: `Array<DirectoryUploadFilter>`
 
 Set HTTP headers or tags on files matching specific patterns.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  assetsBucket:
-    type: bucket
-    properties:
-      directoryUpload:
-        directoryPath: ./dist
-        fileOptions:
-          - includePattern: '*.html'
-            headers:
-              - key: Cache-Control
-                value: no-cache
-      cdn:
-        enabled: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assetsBucket = new Bucket({
-    directoryUpload: {
-      directoryPath: './dist',
-      fileOptions: [
-        {
-          includePattern: '*.html',
-          headers: [{ key: 'Cache-Control', value: 'no-cache' }]
-        }
-      ]
-    },
-    cdn: {
-      enabled: true
-    }
-  });
-  return { resources: { assetsBucket } };
-});
-```
 
 ## Property: `headersPreset`
 
@@ -206,38 +65,3 @@ Preset for HTTP caching headers, optimized for your frontend framework.
 caching (hashed build assets cached forever, HTML always fresh).
 
 Override individual files with `fileOptions`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  assetsBucket:
-    type: bucket
-    properties:
-      directoryUpload:
-        directoryPath: ./dist
-        headersPreset: single-page-app
-      cdn:
-        enabled: true
-        rewriteRoutesForSinglePageApp: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assetsBucket = new Bucket({
-    directoryUpload: {
-      directoryPath: './dist',
-      headersPreset: 'single-page-app'
-    },
-    cdn: {
-      enabled: true,
-      rewriteRoutesForSinglePageApp: true
-    }
-  });
-  return { resources: { assetsBucket } };
-});
-```

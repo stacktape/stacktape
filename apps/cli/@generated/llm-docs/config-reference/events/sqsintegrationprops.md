@@ -62,6 +62,9 @@ Without it, a batch succeeds or fails as a whole. With it, the function returns
 return to the queue. Turn it on only when the handler returns that shape: a handler that returns nothing is treated
 as having processed every message. Batch jobs ignore it.
 
+If only the message with ID `job-2` fails in a standard queue, return
+`{ "batchItemFailures": [{ "itemIdentifier": "job-2" }] }`. The other messages in the batch are acknowledged.
+
 ## Property: `sqsQueueArn`
 
 - Required: no

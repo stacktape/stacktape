@@ -39,19 +39,3 @@ organization-wide switch that turns error tracking off for every stack at once.
 Stages that record errors. When omitted or empty, every stage does.
 
 Use it to keep short-lived preview stages out of the Error tracking page while production and staging report.
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  errorTracking:
-    stages: [production, staging]
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```

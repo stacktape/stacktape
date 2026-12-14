@@ -22,36 +22,6 @@ export interface SyntheticTestProps {
    *   run's results.
    * - `api` — the script makes HTTP calls with per-step timing and assertions; no browser starts,
    *   so runs are faster and cheaper.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   checkoutFlow:
-   *     type: synthetic-test
-   *     properties:
-   *       # stp-focus
-   *       test:
-   *         type: browser
-   *         properties:
-   *           scriptPath: ./e2e/checkout.canary.ts
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { SyntheticTest, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const checkoutFlow = new SyntheticTest({
-   *     // stp-focus
-   *     test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } }
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { checkoutFlow } };
-   * });
-   * ```
    */
   test: SyntheticTestDefinition;
   /**
@@ -66,38 +36,6 @@ export interface SyntheticTestProps {
    * at `rate(5 minutes)` costs about $11/month in run charges plus a few dollars of Lambda and
    * storage — budget roughly $15–20/month. An `api` test runs shorter and lands closer to
    * $11–13/month. Slower schedules cost proportionally less.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   checkoutFlow:
-   *     type: synthetic-test
-   *     properties:
-   *       test:
-   *         type: browser
-   *         properties:
-   *           scriptPath: ./e2e/checkout.canary.ts
-   *       # stp-focus
-   *       scheduleRate: rate(15 minutes)
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { SyntheticTest, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const checkoutFlow = new SyntheticTest({
-   *     test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-   *     // stp-focus
-   *     scheduleRate: 'rate(15 minutes)'
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { checkoutFlow } };
-   * });
-   * ```
    *
    * @default rate(5 minutes)
    */
@@ -131,45 +69,6 @@ export interface SyntheticTestProps {
    * Available via `process.env` in the script. Values are limited to 4 KB in total and are not
    * encrypted — put secrets in [Stacktape secrets](https://docs.stacktape.com/configuration/secrets/)
    * and reference them with `$Secret()` instead of pasting them here.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   checkoutFlow:
-   *     type: synthetic-test
-   *     properties:
-   *       test:
-   *         type: browser
-   *         properties:
-   *           scriptPath: ./e2e/checkout.canary.ts
-   *       # stp-focus
-   *       environment:
-   *         - name: BASE_URL
-   *           value: https://app.example.com
-   *         - name: TEST_USER_PASSWORD
-   *           value: $Secret('synthetic-test-user', 'password')
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { SyntheticTest, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const checkoutFlow = new SyntheticTest({
-   *     test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-   *     // stp-focus
-   *     environment: [
-   *       { name: 'BASE_URL', value: 'https://app.example.com' },
-   *       { name: 'TEST_USER_PASSWORD', value: "$Secret('synthetic-test-user', 'password')" }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { checkoutFlow } };
-   * });
-   * ```
    */
   environment?: EnvironmentVar[];
   /**
@@ -194,41 +93,6 @@ export interface SyntheticTestProps {
    * Accepts the same channels as alarms and uptime checks: inline `slack`, `ms-teams`, `discord`,
    * `email` or `webhook` definitions, or `console-channel` references to channels managed in the
    * Stacktape Console. Without a channel, failures are still visible in the Console.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   checkoutFlow:
-   *     type: synthetic-test
-   *     properties:
-   *       test:
-   *         type: browser
-   *         properties:
-   *           scriptPath: ./e2e/checkout.canary.ts
-   *       # stp-focus
-   *       notificationChannels:
-   *         - type: console-channel
-   *           properties:
-   *             channelName: on-call-slack
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { SyntheticTest, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const checkoutFlow = new SyntheticTest({
-   *     test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-   *     // stp-focus
-   *     notificationChannels: [{ type: 'console-channel', properties: { channelName: 'on-call-slack' } }]
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { checkoutFlow } };
-   * });
-   * ```
    */
   notificationChannels?: NotificationChannel[];
 }

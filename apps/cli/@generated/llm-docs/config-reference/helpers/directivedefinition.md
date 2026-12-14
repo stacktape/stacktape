@@ -25,52 +25,6 @@ If the `{handler}` is omitted:
 For `.js` and `.ts` files, the `default` export is used.
 For `.py` files, the `main` function is used.
 
-### Example 1 (yaml)
-
-```yaml
-directives:
-  - name: GetCommitSha
-    filePath: directives/git.ts:getCommitSha
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      environment:
-        - name: COMMIT_SHA
-          value: $GetCommitSha()
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    environment: { COMMIT_SHA: '$GetCommitSha()' }
-  });
-
-  return {
-    directives: [
-      {
-        name: 'GetCommitSha',
-        filePath: 'directives/git.ts:getCommitSha'
-      }
-    ],
-    resources: { api }
-  };
-});
-```
-
 ## Property: `name`
 
 - Required: yes
@@ -79,44 +33,3 @@ export default defineConfig(() => {
 Directive Name
 
 The name of the custom directive.
-
-### Example 1 (yaml)
-
-```yaml
-directives:
-  - name: GetCommitSha
-    filePath: directives/git.ts:getCommitSha
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      environment:
-        - name: COMMIT_SHA
-          value: $GetCommitSha()
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    environment: { COMMIT_SHA: '$GetCommitSha()' }
-  });
-
-  return {
-    directives: [{ name: 'GetCommitSha', filePath: 'directives/git.ts:getCommitSha' }],
-    resources: { api }
-  };
-});
-```

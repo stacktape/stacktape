@@ -27,113 +27,11 @@ export interface PrivateServiceProps extends SimpleServiceContainer {
   /**
    * #### Port this service listens on. Injected as the `PORT` env var.
    *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   internalApi:
-   *     type: private-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       # stp-focus
-   *       port: 8080
-   *       # stp-end-focus
-   *       resources:
-   *         cpu: 1
-   *         memory: 1024
-   *       environment:
-   *         - name: NODE_ENV
-   *           value: production
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { PrivateService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const internalApi = new PrivateService({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: {
-   *         entryfilePath: 'src/server.ts'
-   *       }
-   *     },
-   *     // stp-focus
-   *     port: 8080,
-   *     // stp-end-focus
-   *     resources: {
-   *       cpu: 1,
-   *       memory: 1024
-   *     },
-   *     environment: {
-   *       NODE_ENV: 'production'
-   *     }
-   *   });
-   *
-   *   return { resources: { internalApi } };
-   * });
-   * ```
-   *
    * @default 3000
    */
   port?: number;
   /**
    * #### Protocol for metrics collection. Set to enable protocol-specific metrics (e.g., HTTP 5xx tracking).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   grpcBackend:
-   *     type: private-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/grpc-server.ts
-   *       port: 50051
-   *       # stp-focus
-   *       protocol: grpc
-   *       # stp-end-focus
-   *       resources:
-   *         cpu: 2
-   *         memory: 2048
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { PrivateService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const grpcBackend = new PrivateService({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: {
-   *         entryfilePath: 'src/grpc-server.ts'
-   *       }
-   *     },
-   *     port: 50051,
-   *     // stp-focus
-   *     protocol: 'grpc',
-   *     // stp-end-focus
-   *     resources: {
-   *       cpu: 2,
-   *       memory: 2048
-   *     }
-   *   });
-   *
-   *   return { resources: { grpcBackend } };
-   * });
-   * ```
    */
   protocol?: 'http' | 'http2' | 'grpc';
   /**
@@ -145,57 +43,6 @@ export interface PrivateServiceProps extends SimpleServiceContainer {
    *   Only reachable from other container-based resources in the stack.
    * - **`application-load-balancer`** (~$18/mo): HTTP load balancer. Reachable from any VPC resource.
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   paymentsService:
-   *     type: private-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/payments.ts
-   *       port: 3000
-   *       resources:
-   *         cpu: 1
-   *         memory: 1024
-   *       # stp-focus
-   *       loadBalancing:
-   *         type: application-load-balancer
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { PrivateService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const paymentsService = new PrivateService({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: {
-   *         entryfilePath: 'src/payments.ts'
-   *       }
-   *     },
-   *     port: 3000,
-   *     resources: {
-   *       cpu: 1,
-   *       memory: 1024
-   *     },
-   *     // stp-focus
-   *     loadBalancing: {
-   *       type: 'application-load-balancer'
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { paymentsService } };
-   * });
-   * ```
-   *
    * @default service-connect
    */
   loadBalancing?: PrivateServiceLoadBalancing;
@@ -203,58 +50,5 @@ export interface PrivateServiceProps extends SimpleServiceContainer {
 
 
 export interface PrivateServiceLoadBalancing {
-  /**
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   notificationsService:
-   *     type: private-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/notifications.ts
-   *       port: 3000
-   *       resources:
-   *         cpu: 1
-   *         memory: 1024
-   *       loadBalancing:
-   *         # stp-focus
-   *         type: service-connect
-   *         # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { PrivateService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const notificationsService = new PrivateService({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: {
-   *         entryfilePath: 'src/notifications.ts'
-   *       }
-   *     },
-   *     port: 3000,
-   *     resources: {
-   *       cpu: 1,
-   *       memory: 1024
-   *     },
-   *     loadBalancing: {
-   *       // stp-focus
-   *       type: 'service-connect'
-   *       // stp-end-focus
-   *     }
-   *   });
-   *
-   *   return { resources: { notificationsService } };
-   * });
-   * ```
-   */
   type: ContainerWorkloadServiceConnectIntegration['type'] | ApplicationLoadBalancer['type'];
 }

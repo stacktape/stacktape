@@ -41,19 +41,6 @@ What a listed resource connects to (`connectTo`) keeps running as well, and so d
 Use it for a function or a worker that must run at night: list the function, and the database it connects to
 stays up.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-    keepAwake:
-      - nightlyReport
-```
-
 ## Property: `whenIdle`
 
 - Required: no
@@ -90,12 +77,3 @@ each HTTP API, load balancer, function URL and CDN of the stage, and twice that 
 Choices:
 - `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.
 - `option-2`
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  sleep:
-    whenIdle:
-      afterMinutes: 20
-```

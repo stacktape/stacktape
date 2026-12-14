@@ -58,32 +58,6 @@ Choices:
 - `browser` (`SyntheticBrowserTest`). Properties: `scriptPath: string`.
 - `api` (`SyntheticApiTest`). Properties: `scriptPath: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } }
-  });
-  return { resources: { checkoutFlow } };
-});
-```
-
 ## Property: `environment`
 
 - Required: no
@@ -94,41 +68,6 @@ Environment variables available to the test script.
 Available via `process.env` in the script. Values are limited to 4 KB in total and are not
 encrypted — put secrets in [Stacktape secrets](https://docs.stacktape.com/configuration/secrets/)
 and reference them with `$Secret()` instead of pasting them here.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      environment:
-        - name: BASE_URL
-          value: https://app.example.com
-        - name: TEST_USER_PASSWORD
-          value: $Secret('synthetic-test-user', 'password')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    environment: [
-      { name: 'BASE_URL', value: 'https://app.example.com' },
-      { name: 'TEST_USER_PASSWORD', value: "$Secret('synthetic-test-user', 'password')" }
-    ]
-  });
-  return { resources: { checkoutFlow } };
-});
-```
 
 ## Property: `memory`
 
@@ -161,37 +100,6 @@ Choices:
 - `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
 - `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: on-call-slack
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    notificationChannels: [{ type: 'console-channel', properties: { channelName: 'on-call-slack' } }]
-  });
-  return { resources: { checkoutFlow } };
-});
-```
-
 ## Property: `retentionDays`
 
 - Required: no
@@ -221,34 +129,6 @@ Cost scales with frequency: CloudWatch Synthetics charges ~$0.0012 per run, so a
 at `rate(5 minutes)` costs about $11/month in run charges plus a few dollars of Lambda and
 storage — budget roughly $15–20/month. An `api` test runs shorter and lands closer to
 $11–13/month. Slower schedules cost proportionally less.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      scheduleRate: rate(15 minutes)
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    scheduleRate: 'rate(15 minutes)'
-  });
-  return { resources: { checkoutFlow } };
-});
-```
 
 ## Property: `timeoutSeconds`
 

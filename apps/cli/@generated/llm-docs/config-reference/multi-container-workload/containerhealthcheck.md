@@ -26,50 +26,6 @@ type ContainerHealthCheck = {
 
 Command to check health. E.g., `["CMD-SHELL", "curl -f http://localhost/ || exit 1"]`. Exit 0 = healthy.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-          internalHealthCheck:
-            healthCheckCommand:
-              - CMD-SHELL
-              - curl -f http://localhost:3000/ || exit 1
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      {
-        name: 'api',
-        packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-        internalHealthCheck: {
-          healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1']
-        }
-      }
-    ],
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-  return { resources: { app } };
-});
-```
-
 ## Property: `intervalSeconds`
 
 - Required: no
@@ -77,52 +33,6 @@ export default defineConfig(() => {
 - Default: `30`
 
 Seconds between health checks (5-300).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-          internalHealthCheck:
-            healthCheckCommand:
-              - CMD-SHELL
-              - curl -f http://localhost:3000/ || exit 1
-            intervalSeconds: 60
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      {
-        name: 'api',
-        packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-        internalHealthCheck: {
-          healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1'],
-          intervalSeconds: 60
-        }
-      }
-    ],
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-  return { resources: { app } };
-});
-```
 
 ## Property: `retries`
 
@@ -132,104 +42,12 @@ export default defineConfig(() => {
 
 Consecutive failures before marking unhealthy (1-10).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-          internalHealthCheck:
-            healthCheckCommand:
-              - CMD-SHELL
-              - curl -f http://localhost:3000/ || exit 1
-            retries: 5
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      {
-        name: 'api',
-        packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-        internalHealthCheck: {
-          healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1'],
-          retries: 5
-        }
-      }
-    ],
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-  return { resources: { app } };
-});
-```
-
 ## Property: `startPeriodSeconds`
 
 - Required: no
 - Type: `number`
 
 Grace period (seconds) before counting failures. Gives the container time to start (0-300).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-          internalHealthCheck:
-            healthCheckCommand:
-              - CMD-SHELL
-              - curl -f http://localhost:3000/ || exit 1
-            startPeriodSeconds: 60
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      {
-        name: 'api',
-        packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-        internalHealthCheck: {
-          healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1'],
-          startPeriodSeconds: 60
-        }
-      }
-    ],
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-  return { resources: { app } };
-});
-```
 
 ## Property: `timeoutSeconds`
 
@@ -238,49 +56,3 @@ export default defineConfig(() => {
 - Default: `5`
 
 Seconds before a check is considered failed (2-60).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  app:
-    type: multi-container-workload
-    properties:
-      containers:
-        - name: api
-          packaging:
-            type: js-bundle
-            properties:
-              entryfilePath: src/server.ts
-          internalHealthCheck:
-            healthCheckCommand:
-              - CMD-SHELL
-              - curl -f http://localhost:3000/ || exit 1
-            timeoutSeconds: 10
-      resources:
-        cpu: 0.5
-        memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const app = new MultiContainerWorkload({
-    containers: [
-      {
-        name: 'api',
-        packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-        internalHealthCheck: {
-          healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1'],
-          timeoutSeconds: 10
-        }
-      }
-    ],
-    resources: { cpu: 0.5, memory: 1024 }
-  });
-  return { resources: { app } };
-});
-```

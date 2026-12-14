@@ -105,60 +105,6 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 
 **`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      connectTo:
-        - mainDb
-        - uploads
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-  uploads:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const uploads = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    connectTo: [mainDb, uploads]
-  });
-
-  return { resources: { api, mainDb, uploads } };
-});
-```
-
 ## Property: `description`
 
 - Required: no
@@ -193,51 +139,6 @@ Raw IAM policy statements for permissions not covered by `connectTo`.
 
 Added as a separate policy alongside auto-generated permissions. Use this for
 accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  processor:
-    type: batch-job
-    properties:
-      container:
-        packaging:
-          type: js-bundle
-          properties:
-            entryfilePath: src/job.ts
-      resources:
-        cpu: 1
-        memory: 2048
-      iamRoleStatements:
-        - Effect: Allow
-          Action:
-            - textract:AnalyzeDocument
-          Resource:
-            - '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const processor = new BatchJob({
-    container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
-    resources: { cpu: 1, memory: 2048 },
-    iamRoleStatements: [
-      {
-        Effect: 'Allow',
-        Action: ['textract:AnalyzeDocument'],
-        Resource: ['*']
-      }
-    ]
-  });
-
-  return { resources: { processor } };
-});
-```
 
 ## Property: `lifecycle`
 
