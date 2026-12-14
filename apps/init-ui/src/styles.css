@@ -775,6 +775,15 @@
     color: var(--w-text);
   }
 
+  /* A region's country, 3:2 with square corners, a hairline so a white flag keeps its edge on a dark surface. */
+  .w-flag {
+    display: block;
+    flex: none;
+    width: 21px;
+    height: 14px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+
   .stp-ui-tooltip {
     font-size: 13px;
     font-weight: 500;

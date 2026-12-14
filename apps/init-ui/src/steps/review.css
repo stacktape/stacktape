@@ -179,13 +179,35 @@
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
 
-  /* The head is never empty: its new name is there at once. */
-  .rv-bill[data-scan='leaving'] .rv-place-control {
+  /* ── Where it runs: in the page's head, its name before it ─────────────────────────────────── */
+
+  .rv-region {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
     animation: ws-fade-in 240ms var(--w-ease) backwards;
   }
 
-  /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
+  .rv-region-name {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
 
+  .rv-region-control {
+    --stp-control-height: 36px;
+
+    width: 256px;
+    min-width: 0;
+  }
+
+  /* The list's head: its name, and while the analysis runs what it found so far. */
   .rv-place {
     display: grid;
     flex: none;
@@ -215,12 +237,6 @@
     font-size: 13px;
     line-height: 20px;
     text-align: right;
-  }
-
-  .rv-place-control {
-    --stp-control-height: 32px;
-
-    min-width: 0;
   }
 
   /* Why nothing here can be changed right now, said once, over the lines. */
@@ -1238,10 +1254,6 @@
 
     .rv-diagram {
       height: clamp(200px, 28vh, 248px);
-    }
-
-    .rv-place-control {
-      --stp-control-height: 40px;
     }
 
     .rv-place {
