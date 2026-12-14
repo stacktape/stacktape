@@ -60,7 +60,7 @@ export const deployTodos = ({
   needsRemovalConsent: boolean;
 }): Todo[] => {
   const todos: Todo[] = [];
-  if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'connect AWS' });
+  if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS' });
   if (aws === 'expired') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS again' });
   if (aws === 'refused') todos.push({ section: 'aws', field: FIELD.aws, text: 'pick a working AWS profile' });
   if (aws === 'connected') {

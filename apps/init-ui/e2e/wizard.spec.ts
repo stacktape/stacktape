@@ -784,27 +784,47 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await page.goto(wizard.url);
   await analyzeAndReview(page);
   await continueToDeploy(page);
-  await expect(page.getByRole('heading', { level: 1, name: 'Connect AWS to deploy' })).toBeVisible();
-  await expect(nextStep(page)).toContainText('Next: connect AWS');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to AWS to deploy' })).toBeVisible();
+  await expect(nextStep(page)).toContainText('Next: sign in to AWS');
+  await expect(page.locator('#deploy-aws')).toContainText(
+    "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this machine and aren't sent to Stacktape."
+  );
   // Secrets are saved in the AWS account, so they wait for it.
-  await expect(page.locator('#deploy-secrets')).toContainText('2 secrets to set up after you connect AWS');
+  await expect(page.locator('#deploy-secrets')).toContainText('2 secrets to set up after you sign in to AWS');
   await expect(secretField(page, 'AUTH_SECRET')).toHaveCount(0);
-  // The way in is chosen first; no field shows before that.
+  // Three ways in, in this order, and none chosen: no field shows before that.
+  await expect(page.locator('#deploy-aws label.stp-ui-radio')).toHaveText([
+    /^Sign in with your browser/,
+    /^Through my company/,
+    /^With an access key/
+  ]);
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Access key ID' })).toHaveCount(0);
   const choosePath = (name: RegExp) => choose(page, name);
   await choosePath(/Through my company/);
   await expect(page.getByRole('radio', { name: /Through my company/ })).toBeChecked();
   // The company sign-in happens on this page: no terminal command, and no AWS CLI.
-  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toBeVisible();
-  await expect(page.getByText(/aws (configure|sso)/)).toHaveCount(0);
-  // Without an account: a quieter way below the two ways in, ending back on this page.
+  await expect(page.getByRole('textbox', { name: 'SSO start URL' })).toBeVisible();
+  await expect(
+    page.getByText("Your company's AWS IAM Identity Center start URL. You only enter this once.")
+  ).toBeVisible();
+  await expect(page.getByText(/\baws (configure|sso|login|iam)\b|AWS CLI/)).toHaveCount(0);
+  // Without an account: a quieter way below the three ways in, ending back on this page at the browser sign-in.
   await page.getByRole('button', { name: 'No AWS account yet?' }).click();
   await expect(page.getByRole('link', { name: /Create an AWS account/ })).toHaveAttribute(
     'href',
     /portal\.aws\.amazon\.com/
   );
-  await expect(page.getByText(/Come back and paste the key under/)).toBeVisible();
+  await expect(page.locator('#aws-new li')).toHaveCount(2);
+  await page.locator('#aws-new').getByRole('button', { name: 'Sign in with your browser' }).click();
+  await expect(page.getByRole('radio', { name: /Sign in with your browser/ })).toBeChecked();
+  await expect(
+    page.getByText("Opens AWS's sign-in page. Temporary credentials renew for up to 12 hours.")
+  ).toBeVisible();
   await choosePath(/With an access key/);
+  await expect(page.locator('#deploy-aws')).toContainText(
+    "Saved in ~/.aws as profile default. Your key stays on this machine and isn't sent to Stacktape."
+  );
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
   await page.getByRole('button', { name: 'Use this key' }).click();
@@ -830,15 +850,16 @@ test('without AWS credentials, a company sign-in on the page becomes the profile
   await analyzeAndReview(page);
   await continueToDeploy(page);
   await choose(page, /Through my company/);
-  const startUrl = page.getByRole('textbox', { name: 'AWS access portal URL' });
+  const startUrl = page.getByRole('textbox', { name: 'SSO start URL' });
   // A start URL the page can tell is wrong is refused under its field, before anything is sent.
   await startUrl.fill('acme');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
   await expect(page.getByText('Enter the whole address, like https://acme.awsapps.com/start.')).toBeVisible();
   await startUrl.fill('acme.awsapps.com');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
   // The sign-in waits in another tab, with the code to compare; nothing was saved yet.
   await expect(page.getByText('WDJB-MJHT')).toBeVisible();
+  await expect(page.locator('#deploy-aws')).toContainText('Finish signing in on the sign-in page and confirm code');
   await expect(page.getByRole('link', { name: /sign-in page/ })).toHaveAttribute('href', /device\.sso\./);
   wizard.release('aws-sso');
   // Three accounts: none is preselected; one role is.
@@ -848,8 +869,190 @@ test('without AWS credentials, a company sign-in on the page becomes the profile
   await page.getByText('Choose an account', { exact: true }).click();
   await page.getByRole('option', { name: /Acme production/ }).click();
   await expect(page.locator('.w-path-body')).toContainText('AdministratorAccess');
+  await expect(page.getByText('Choose a role with permission to create resources.')).toBeVisible();
   await page.getByRole('button', { name: 'Use this account' }).click();
   await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
+});
+
+test('without AWS credentials, signing in with the browser saves a profile on this machine and the check continues', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsBrowser: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Sign in with your browser/);
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+  // The CLI opens AWS's page; this one waits, with a way back to it and a way to stop.
+  const reopen = page.getByRole('link', { name: /Open sign-in page again/ });
+  await expect(reopen).toHaveAttribute('href', /signin\.aws\.amazon\.com\/v1\/authorize/);
+  await expect(page.locator('#deploy-aws')).toContainText('Finish signing in on AWS.');
+  // The other cards stay as they were, and nothing jumps: the waiting line sits where the button was.
+  await expect(page.getByRole('radio', { name: /Sign in with your browser/ })).toBeChecked();
+  wizard.release('aws-browser');
+  await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
+  await waitForTarget(page);
+});
+
+test('a browser sign-in can be cancelled, and one that AWS denied, timed out or refused says what to do', async ({
+  page,
+  startWizard
+}) => {
+  const held = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsBrowser: 'held' });
+  await page.goto(held.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Sign in with your browser/);
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Open sign-in page again/ })).toBeVisible();
+  await page.locator('#deploy-aws').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in to AWS', exact: true })).toBeVisible();
+  await expect(page.locator('#deploy-aws').getByRole('alert')).toHaveCount(0);
+  await held.stop();
+
+  /* oxlint-disable no-await-in-loop -- one CLI at a time, each with its own answer from AWS */
+  for (const [awsBrowser, text] of [
+    ['denied', 'AWS sign-in was denied or canceled. Sign in again to continue.'],
+    ['timeout', 'AWS sign-in timed out before you finished. Sign in again to get a new link.'],
+    [
+      'permission',
+      "This IAM user doesn't have permission for browser sign-in (AdministratorAccess includes it). Ask your AWS admin to grant it, or choose another sign-in method below."
+    ]
+  ] as const) {
+    const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsBrowser });
+    await page.goto(wizard.url);
+    await analyzeAndReview(page);
+    await continueToDeploy(page);
+    await choose(page, /Sign in with your browser/);
+    await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible({ timeout: 10_000 });
+    // Signing in again is the same button, right under it.
+    await expect(page.getByRole('button', { name: 'Sign in to AWS', exact: true })).toBeEnabled();
+    await wizard.stop();
+  }
+  /* oxlint-enable no-await-in-loop */
+});
+
+test('with the browser on another computer, the code AWS shows is pasted on the page', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsBrowser: 'cross-device' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Sign in with your browser/);
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+  await expect(page.getByRole('link', { name: /sign-in page/ })).toHaveAttribute('href', /signin\.aws\.amazon\.com/);
+  const code = page.getByRole('textbox', { name: 'Paste the code the AWS page shows' });
+  // Half a code is caught on the page; a whole code AWS did not show is refused by the CLI.
+  await code.fill('abc');
+  await page.getByRole('button', { name: 'Use this code' }).click();
+  await expect(page.getByText("That isn't the code AWS showed. Copy all of it.")).toBeVisible();
+  await code.fill('Tk9UVEhFQ09ERQ==');
+  await page.getByRole('button', { name: 'Use this code' }).click();
+  await expect(page.getByText("That isn't the code AWS showed. Copy all of it.")).toBeVisible();
+  await code.fill('QUJDREVGR0g=');
+  await page.getByRole('button', { name: 'Use this code' }).click();
+  await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
+});
+
+test('an expired browser sign-in is one button that opens AWS sign-in page again', async ({ page, startWizard }) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    aws: 'rejected',
+    profileKind: 'login',
+    awsSignIn: 'held',
+    singleProfile: true
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await expect(page.locator('#deploy-aws')).toContainText('Your AWS session for profile default expired.');
+  await expect(
+    page.getByText("Opens AWS's sign-in page. Temporary credentials renew for up to 12 hours.")
+  ).toBeVisible();
+  // One button: the three ways stay folded away.
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Open sign-in page again/ })).toHaveAttribute(
+    'href',
+    /signin\.aws\.amazon\.com/
+  );
+  wizard.release('aws-sign-in');
+  // One profile on this machine: the account is named without a picker.
+  await expect(page.locator('#deploy-aws')).toContainText('4815 1623 4200', { timeout: 10_000 });
+});
+
+test('an expired company session is one button, and the other ways wait behind "Use another AWS account"', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    aws: 'rejected',
+    profileKind: 'sso',
+    singleProfile: true
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await expect(page.locator('#deploy-aws')).toContainText('Your AWS session for profile default expired.');
+  await expect(page.getByText("Opens your company's sign-in page.")).toBeVisible();
+  await expect(page.getByText(/\baws (configure|sso|login)\b|AWS CLI/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Use another AWS account' }).click();
+  await expect(page.getByRole('radio')).toHaveCount(3);
+});
+
+test('AWS refusing a key or access says what to ask for, and the other ways to sign in are one click away', async ({
+  page,
+  startWizard
+}) => {
+  const denied = await startWizard({ project: 'saas-starter', aws: 'denied', singleProfile: true });
+  await page.goto(denied.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await expect(page.locator('#deploy-aws')).toContainText(
+    'AWS denied access for profile default. Ask whoever manages this AWS account for permission to create resources, or sign in with another account.'
+  );
+  await page.getByRole('button', { name: 'Use another AWS account' }).click();
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await denied.stop();
+
+  const invalid = await startWizard({ project: 'saas-starter', aws: 'invalid', singleProfile: true });
+  await page.goto(invalid.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  // The key form leads; the two other ways are behind the link.
+  await expect(page.getByRole('textbox', { name: 'Access key ID' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in another way' }).click();
+  await expect(page.getByRole('radio')).toHaveCount(2);
+  await expect(page.getByRole('radio', { name: /Sign in with your browser/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Through my company/ })).toBeVisible();
+});
+
+test('"Use another account" on a working AWS row offers the three ways in, and a browser sign-in becomes the profile', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await page.getByRole('button', { name: 'Use another account' }).click();
+  const another = page.locator('#deploy-another-account');
+  await expect(another.getByRole('group', { name: 'Sign in to another AWS account' })).toBeVisible();
+  await expect(another.getByRole('radio')).toHaveCount(3);
+  await expect(another).toContainText("Credentials stay on this machine and aren't sent to Stacktape.");
+  await expect(page.getByRole('button', { name: 'Refresh profiles' })).toHaveCount(0);
+  await expect(another.getByText(/\baws (configure|sso|login)\b|AWS CLI/)).toHaveCount(0);
+  await choose(page, /Sign in with your browser/);
+  await another.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+  await expect(accountControl(page)).toContainText('alice', { timeout: 10_000 });
+  await expect(page.locator('#deploy-aws')).toContainText('Signed in as IAM user alice');
+  await expect(another.getByRole('radio')).toHaveCount(0);
 });
 
 test('a start URL AWS refuses is named under its field', async ({ page, startWizard }) => {
@@ -858,12 +1061,10 @@ test('a start URL AWS refuses is named under its field', async ({ page, startWiz
   await analyzeAndReview(page);
   await continueToDeploy(page);
   await choose(page, /Through my company/);
-  await page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start');
+  await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
   await expect(page.getByText(/AWS refused the sign-in\. Check the start URL/)).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toHaveValue(
-    'https://acme.awsapps.com/start'
-  );
+  await expect(page.getByRole('textbox', { name: 'SSO start URL' })).toHaveValue('https://acme.awsapps.com/start');
 });
 
 test('an expired AWS session names the other profiles of this machine', async ({ page, startWizard }) => {

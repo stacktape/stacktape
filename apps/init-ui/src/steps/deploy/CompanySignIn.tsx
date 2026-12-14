@@ -82,7 +82,7 @@ function StartForm({
         <TextField
           autoComplete="url"
           disabled={isLocked || isStarting}
-          label="AWS access portal URL"
+          label="SSO start URL"
           onChange={(event) => {
             setStartUrl(event.target.value);
             setTypedProblem(undefined);
@@ -93,11 +93,13 @@ function StartForm({
           rootClassName={urlProblem === undefined ? '' : 'is-wrong'}
           spellCheck={false}
           value={startUrl}
-          {...(urlProblem === undefined ? {} : { message: urlProblem, messageTone: 'error' as const })}
+          {...(urlProblem === undefined
+            ? { message: "Your company's AWS IAM Identity Center start URL. You only enter this once." }
+            : { message: urlProblem, messageTone: 'error' as const })}
         />
         <Select
           disabled={isLocked || isStarting}
-          label="IAM Identity Center region"
+          label="SSO region"
           name="sso-region"
           onChange={(selected) => {
             if (selected !== null && !Array.isArray(selected)) {
@@ -108,13 +110,14 @@ function StartForm({
           options={options}
           reserveMessageSpace={false}
           value={options.find((option) => option.value === region) ?? null}
-          {...(regionProblem === undefined ? {} : { message: regionProblem, messageTone: 'error' as const })}
+          {...(regionProblem === undefined
+            ? {
+                message: 'The AWS region where your company hosts IAM Identity Center.',
+                messageTone: 'neutral' as const
+              }
+            : { message: regionProblem, messageTone: 'error' as const })}
         />
       </div>
-      <p className="w-check-meta">
-        Your company's AWS sign-in page and the region it's in. Ask whoever manages your AWS access if you don't know
-        them.
-      </p>
       {otherProblem !== undefined && (
         <p className="w-error-text" role="alert">
           {otherProblem}
@@ -128,9 +131,9 @@ function StartForm({
           type="submit"
           variant={startUrl.trim() === '' ? 'secondary' : 'primary'}
         >
-          Sign in
+          Sign in to AWS
         </Button>
-        <span className="w-quiet">This opens your company's sign-in page.</span>
+        <span className="w-quiet">Opens your company's sign-in page.</span>
       </div>
     </form>
   );
@@ -143,7 +146,7 @@ export function SigningIn({ sso, onCancel }: { sso: Pick<Sso, 'url' | 'code'>; o
       <Spinner />
       <output>
         {sso.url === undefined ? (
-          'Opening the sign-in page…'
+          "Opening your company's sign-in page…"
         ) : (
           <>
             Finish signing in on the{' '}
@@ -236,6 +239,8 @@ function Choose({
             if (selected !== null && !Array.isArray(selected)) setRole((selected as SelectOption<string>).value);
           }}
           options={roleOptions}
+          message="Choose a role with permission to create resources."
+          messageTone="neutral"
           placeholder={
             isLoadingRoles
               ? 'Loading roles…'

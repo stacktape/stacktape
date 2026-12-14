@@ -706,7 +706,14 @@ const main = async (
       });
       const finished = (async () => {
         await sleep(150);
-        onPrompt({ url: 'https://device.sso.eu-west-1.amazonaws.com/?user_code=WDJB-MJHT', code: 'WDJB-MJHT' });
+        // A profile from a browser sign-in signs in again on AWS's own page, which shows no code.
+        onPrompt(
+          scenario.profileKind === 'login'
+            ? {
+                url: 'https://eu-west-1.signin.aws.amazon.com/v1/authorize?response_type=code&client_id=arn%3Aaws%3Asignin%3A%3A%3Adevtools%2Fsame-device'
+              }
+            : { url: 'https://device.sso.eu-west-1.amazonaws.com/?user_code=WDJB-MJHT', code: 'WDJB-MJHT' }
+        );
         if (scenario.awsSignIn === 'held') await waitFor('aws-sign-in');
         else await sleep(800);
         if (scenario.awsSignIn === 'fail') {

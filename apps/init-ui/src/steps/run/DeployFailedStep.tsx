@@ -117,7 +117,7 @@ export function DeployFailedStep({
   /** `stacktape init` has ended, so the next deploy starts from the terminal. */
   isStopped: boolean;
   onDeployAgain: () => void;
-  /** Signs in to AWS again with the profile the deploy used, for an SSO session that expired. */
+  /** Signs in to AWS again with the profile the deploy used, for a browser or SSO session that expired. */
   onAwsSignIn: (action: AwsSignInAction) => void;
   onBackToDeploy: () => void;
   /** Opens the configuration at a line of it. */
@@ -469,7 +469,15 @@ function TheFix({
  * Signing in again from the failure itself: the button, the sign-in running, and once it worked, a line that says so
  * above this screen's Deploy again.
  */
-function ExpiredSignIn({ state, onAwsSignIn }: { state: WizardState; onAwsSignIn: (action: AwsSignInAction) => void }) {
+function ExpiredSignIn({
+  state,
+  kind,
+  onAwsSignIn
+}: {
+  state: WizardState;
+  kind: 'sso' | 'login';
+  onAwsSignIn: (action: AwsSignInAction) => void;
+}) {
   const [hasStarted, setStarted] = useState(false);
   const isSignedIn = hasStarted && state.awsSignIn === undefined && state.awsIdentity?.available === true;
   if (isSignedIn) {
@@ -478,6 +486,7 @@ function ExpiredSignIn({ state, onAwsSignIn }: { state: WizardState; onAwsSignIn
   return (
     <SignIn
       isLocked={false}
+      kind={kind}
       onSignIn={(action) => {
         setStarted(action === 'start');
         onAwsSignIn(action);
@@ -503,8 +512,8 @@ function FixAction({
   const profileName = state.awsProfiles?.selected ?? state.awsIdentity?.profile;
   const profile = state.awsProfiles?.available.find((candidate) => candidate.name === profileName);
   // With `stacktape init` gone, the next deploy runs in a terminal, which signs in by itself.
-  if (id === 'aws-credentials-expired' && profile?.kind === 'sso' && !isStopped) {
-    return <ExpiredSignIn onAwsSignIn={onAwsSignIn} state={state} />;
+  if (id === 'aws-credentials-expired' && (profile?.kind === 'sso' || profile?.kind === 'login') && !isStopped) {
+    return <ExpiredSignIn kind={profile.kind} onAwsSignIn={onAwsSignIn} state={state} />;
   }
   if (id === 'aws-access-denied') {
     const account = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;

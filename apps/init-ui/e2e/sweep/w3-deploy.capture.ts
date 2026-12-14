@@ -34,7 +34,7 @@ const stageField = ({ page }: FlowContext) => page.getByRole('textbox', { name: 
 const accountSelect = ({ page }: FlowContext) => page.getByTestId('aws-target-switch');
 const openMigrations = ({ page }: FlowContext) =>
   page.getByRole('button', { name: 'Change database migrations' }).click();
-const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS profile' });
+const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS account' });
 const typeKey = async ({ page }: FlowContext, secret: string) => {
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill(secret);
@@ -432,8 +432,8 @@ flow('no AWS credentials', { ...NEW_CUSTOMER, aws: 'no-credentials' }, async (co
     note: 'There is no AWS login on this machine. This is the Deploy step as it opens.'
   });
   await shoot({
-    title: 'Connect AWS pressed',
-    note: 'They pressed the "Next: connect AWS" link.',
+    title: 'Sign in to AWS pressed',
+    note: 'They pressed the "Next: sign in to AWS" link.',
     viewportOnly: true,
     reach: async () => {
       await nextAction(page).click();
@@ -515,15 +515,15 @@ flow('company sign-in from the page', { ...NEW_CUSTOMER, aws: 'no-credentials', 
   await choose(page, /Through my company/);
   await shoot({
     title: 'Company start URL typed',
-    note: 'There is no AWS login on this machine. They chose to sign in through their company and typed its AWS access portal URL.',
-    reach: () => page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start')
+    note: 'There is no AWS login on this machine. They chose to sign in through their company and typed its SSO start URL.',
+    reach: () => page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start')
   });
   await shoot({
     title: 'Company sign-in running',
     note: 'They pressed Sign in. The company sign-in page opened in another tab and waits for them there.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
       await page.getByText('WDJB-MJHT').waitFor();
     }
   });
@@ -567,8 +567,8 @@ flow(
       note: 'They typed a start URL that AWS does not know and pressed Sign in.',
       reach: async () => {
         await choose(page, /Through my company/);
-        await page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start');
-        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start');
+        await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
         await page
           .getByText(/AWS refused the sign-in/)
           .first()
@@ -628,7 +628,7 @@ flow('expired AWS session', { ...NEW_CUSTOMER, aws: 'rejected' }, async (context
   });
   await shoot({
     title: 'Expired session, another login opened',
-    note: 'They opened "Use another AWS profile".',
+    note: 'They opened "Use another AWS account".',
     reach: () => anotherLogin(context).click()
   });
   await shoot({

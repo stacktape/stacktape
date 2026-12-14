@@ -35,12 +35,12 @@ describe('the stack in the AWS console', () => {
   });
 });
 
-describe('a typed AWS access portal URL', () => {
+describe('a typed SSO start URL', () => {
   it.each([
     ['https://acme.awsapps.com/start', undefined],
     ['acme.awsapps.com', undefined],
     ['  https://identitycenter.amazonaws.com/ssoins-1234  ', undefined],
-    ['', 'Enter your AWS access portal URL.'],
+    ['', 'Enter your SSO start URL.'],
     ['acme', 'Enter the whole address, like https://acme.awsapps.com/start.'],
     ['http://acme.awsapps.com/start', 'Enter the whole address, like https://acme.awsapps.com/start.']
   ])('%p', (typed, expected) => {

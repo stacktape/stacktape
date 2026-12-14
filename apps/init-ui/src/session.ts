@@ -884,9 +884,7 @@ export const connect = async (): Promise<Session> => {
       const saved = await post('/api/aws-keys', { accessKeyId, secretAccessKey });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(
-          problem.error ?? "Couldn't save your access keys. Check them, or configure AWS in your terminal."
-        );
+        throw new SessionError(problem.error ?? "Couldn't save your access keys.");
       }
       publish((await saved.json()) as WizardState);
       return current;

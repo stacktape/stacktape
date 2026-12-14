@@ -51,7 +51,7 @@ const awsNote = (state: WizardState): string | undefined =>
     ? undefined
     : state.awsIdentity.reason === 'rejected'
       ? 'AWS rejected the credentials on this machine. You can fix them on the Deploy step.'
-      : 'This machine has no AWS credentials yet. You can add them on the Deploy step.';
+      : 'This machine has no AWS credentials yet. You can sign in to AWS on the Deploy step.';
 
 /** What the CLI reports about a run. Signed in, it belongs to the account; otherwise nothing in it names anyone. */
 const usageNote = (state: WizardState): string =>

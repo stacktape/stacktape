@@ -1,4 +1,3 @@
-import { Button } from '@stacktape/ui-react/button';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useState, type ReactNode } from 'react';
@@ -84,8 +83,6 @@ export function DeployTarget({
   onRegion,
   onStageChange,
   onEditFile,
-  isRechecking,
-  onRecheck,
   anotherLogin,
   showRegionAndStage,
   stageProblem,
@@ -103,9 +100,6 @@ export function DeployTarget({
   onStageChange: (stage: string) => void;
   /** Opens the file, when a change to the region cannot be written into the user's own edits. */
   onEditFile: () => void;
-  /** Looks for profiles and checks the account again. */
-  isRechecking: boolean;
-  onRecheck: () => void;
   /** The ways to add another AWS login from the page, under "Use another account". */
   anotherLogin: ReactNode;
   /** False while there are no working credentials: the page asks for those first. */
@@ -120,6 +114,12 @@ export function DeployTarget({
   const [showAnother, setShowAnother] = useState(false);
   const profiles = state.awsProfiles?.available ?? [];
   const current = state.awsProfiles?.selected ?? identity?.profile;
+  // Another account that was signed in to is the one in use now: the ways to add one fold away again.
+  const [shownFor, setShownFor] = useState(current);
+  if (shownFor !== current) {
+    setShownFor(current);
+    setShowAnother(false);
+  }
   const refused = state.configEdit?.refused;
   const options: Array<SelectOption<string>> = profiles.map((profile) => {
     const isCurrent = profile.name === current;
@@ -214,14 +214,7 @@ export function DeployTarget({
           )}
           {principal !== undefined && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
-              <div className="w-target-another">
-                {anotherLogin}
-                <div>
-                  <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
-                    Refresh profiles
-                  </Button>
-                </div>
-              </div>
+              <div className="w-target-another">{anotherLogin}</div>
             </Expand>
           )}
         </div>

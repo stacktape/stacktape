@@ -53,7 +53,7 @@ describe('what is left before the deploy', () => {
   });
 
   it('does not ask for secrets before there is an AWS account to save them in', () => {
-    expect(todos({ aws: 'missing', missingSecrets: [secret('A')] })).toEqual(['connect AWS']);
+    expect(todos({ aws: 'missing', missingSecrets: [secret('A')] })).toEqual(['sign in to AWS']);
     expect(todos({ aws: 'expired' })).toEqual(['sign in to AWS again']);
   });
 

@@ -758,7 +758,7 @@ export function DeployStep({
     <div className="w-enter w-deploy">
       <header className="w-hero">
         <h1 className="w-title">
-          {awsProblem === 'missing' ? 'Connect AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
+          {awsProblem === 'missing' ? 'Sign in to AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
         </h1>
         <p className="w-lede">
           {failureOf('write') !== undefined ? (
@@ -783,7 +783,7 @@ export function DeployStep({
                 isOpen
                 label="where it deploys"
                 state={awsState}
-                title={awsProblem === 'missing' ? 'Connect AWS' : 'Where it deploys'}
+                title={awsProblem === 'missing' ? 'Sign in to AWS' : 'Where it deploys'}
               >
                 {identity === undefined && !isSwitching ? (
                   <p className="w-check-meta">Checking your AWS account…</p>
@@ -801,16 +801,15 @@ export function DeployStep({
                             isLocked={isFormLocked}
                             onAwsKeys={onAwsKeys}
                             onAwsSso={onAwsSso}
+                            onSignIn={onAwsSignIn}
                             state={state}
                           />
                         }
                         identity={isSwitching ? undefined : identity}
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
-                        isRechecking={busy === 'recheck'}
                         onEditFile={onEditFile}
                         onProfile={onAwsProfile}
-                        onRecheck={() => void recheck()}
                         onRegion={onRegion}
                         onStageChange={(typed) => {
                           setStackChanged(false);
@@ -871,7 +870,7 @@ export function DeployStep({
                   summary={
                     <p className="w-check-meta">
                       {secretsState === 'waiting'
-                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you connect AWS.`
+                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you sign in to AWS.`
                         : areSavedByUser
                           ? 'You marked these as already in AWS (not checked).'
                           : plan.entries.length === 0

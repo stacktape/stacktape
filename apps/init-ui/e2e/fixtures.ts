@@ -46,9 +46,10 @@ export type WizardScenario = {
   nearbyApps?: Record<string, string>;
   uncertainties?: unknown[];
   cliCommand?: string;
-  profileKind?: 'keys' | 'sso';
+  profileKind?: 'keys' | 'sso' | 'login';
   awsSignIn?: 'succeed' | 'fail' | 'held';
   awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
+  awsBrowser?: 'succeed' | 'held' | 'denied' | 'timeout' | 'permission' | 'cross-device';
   existingSecrets?: string[] | 'denied';
   deployed?: Array<{ name: string; type: string }>;
 };
@@ -66,6 +67,7 @@ export type ScriptedWizard = {
       | 'deploy'
       | 'aws'
       | 'aws-sign-in'
+      | 'aws-browser'
       | 'aws-sso'
       | 'pipeline-access'
       | 'target'
