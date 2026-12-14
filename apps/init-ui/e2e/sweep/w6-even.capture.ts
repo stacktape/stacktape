@@ -143,6 +143,24 @@ flow('deploying without an account', SIGNED_OUT, async ({ page, start, shoot }) 
   });
 });
 
+flow(
+  'signed in and already connected',
+  { ...SIGNED_OUT, account: 'signed-in-connected' },
+  async ({ page, start, shoot }) => {
+    await start();
+    await shoot({
+      title: 'Live already connected',
+      note: 'They are signed in and their AWS account was connected before. The Deploy button deployed at once.',
+      reach: async () => {
+        await toDeploy(page);
+        await readyToDeploy(page);
+        await deployButton(page).click();
+        await live(page);
+      }
+    });
+  }
+);
+
 flow('the start screen', SIGNED_OUT, async ({ start, shoot }) => {
   await start();
   await shoot({ title: 'Start screen', note: 'They ran stacktape init and the page opened.' });
