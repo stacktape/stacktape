@@ -2,6 +2,8 @@ import { PassThrough } from 'node:stream';
 import type { TuiSelectOption } from '../types';
 import prompts from 'prompts';
 import promptStyle from 'prompts/lib/util/style';
+import { colorize } from '../format/text';
+import { glyphs } from '../ui/glyphs';
 
 export class UserCancelledError extends Error {
   constructor() {
@@ -26,9 +28,10 @@ export class PromptManager {
     if (PromptManager.didApplyPromptTheme) return;
     const defaultSymbol = '?';
     promptStyle.symbol = (done: boolean, aborted: boolean, exited: boolean) => {
-      if (aborted) return promptStyle.symbols.aborted;
-      if (exited) return promptStyle.symbols.exited;
-      if (done) return promptStyle.symbols.done;
+      // `prompts` draws its own ✔ on macOS and Linux and √ on Windows; the CLI uses the same marks everywhere.
+      if (aborted) return colorize('red', glyphs.error);
+      if (exited) return colorize('yellow', glyphs.error);
+      if (done) return colorize('green', glyphs.success);
       return defaultSymbol;
     };
     PromptManager.didApplyPromptTheme = true;

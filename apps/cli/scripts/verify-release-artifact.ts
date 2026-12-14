@@ -18,6 +18,7 @@ import { assertInstalledCliVersion } from './release/verify-published-release';
 import { verifyExternalTools } from './release/verify-external-tools';
 import { verifyHelperLambdaArtifacts } from './verify-helper-lambda-artifacts';
 import { verifyNpmPackage } from './verify-npm-package';
+import { verifyGlobalUpgrades } from './verify-global-upgrade';
 
 type PackagedLauncher = {
   verifyFileChecksum: (params: { filePath: string; fileName: string; manifestPath: string }) => Promise<void>;
@@ -281,6 +282,8 @@ const verifyReleaseArtifact = async () => {
       'candidate-dir': { type: 'string' },
       version: { type: 'string' },
       'qualify-tools': { type: 'boolean', default: false },
+      // Upgrades global npm, bun and pnpm installations to the published release; needs the network.
+      upgrade: { type: 'boolean', default: false },
       'require-candidate': { type: 'boolean', default: false }
     },
     strict: true
@@ -415,8 +418,18 @@ const verifyReleaseArtifact = async () => {
       qualifyTools: values['qualify-tools']
     });
 
+    const upgrade = values.upgrade
+      ? await verifyGlobalUpgrades({
+          tarballPath: join(fixtureDirectory, 'stacktape-fixture.tgz'),
+          archivePath,
+          version,
+          fixtureDirectory,
+          launcherPlatformKey: PLATFORM_RELEASE_DETAILS[platform].launcherPlatformKey
+        })
+      : undefined;
+
     console.info(
-      `Verified ${platform} release artifact stacktape@${packageResult.version}: ${packageResult.fileCount} packed npm files, native archive checksum and contents, launcher version/help, tampering rejected.${values['qualify-tools'] ? ' Pinned upstream tools executed.' : ''}`
+      `Verified ${platform} release artifact stacktape@${packageResult.version}: ${packageResult.fileCount} packed npm files, native archive checksum and contents, launcher version/help, tampering rejected.${values['qualify-tools'] ? ' Pinned upstream tools executed.' : ''}${upgrade ? ` Global npm, bun and pnpm installations upgraded to ${upgrade.latestVersion}.` : ''}`
     );
   } finally {
     // Supplied-artifact verification never writes workspace generation outputs.
