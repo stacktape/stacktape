@@ -272,11 +272,12 @@ describe('without a browser', () => {
     'index.js': "const app = require('express')();\napp.listen(process.env.PORT);\n"
   };
 
-  it('ends with the command that deploys the file it wrote', async () => {
+  it('ends with the command that deploys the file it wrote, then that the deploy needs no Stacktape account', async () => {
     const { output, outcome } = await runHeadless(app);
     expect(output).toContain('Saved stacktape.yml. Nothing was deployed.');
-    expect(output.at(-1)).toMatch(/stacktape deploy --stage dev$/);
-    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-1)!.trim());
+    expect(output.at(-3)).toMatch(/stacktape deploy --stage dev$/);
+    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-3)!.trim());
+    expect(output.at(-1)).toStartWith('Stacktape deploys to your own AWS account using AWS credentials alone');
   });
 
   it.each(['stacktape.yml', 'stacktape.js'])(
@@ -284,7 +285,7 @@ describe('without a browser', () => {
     async (existing) => {
       const { output } = await runHeadless({ ...app, [existing]: '' });
       expect(output).toContain(`Saved stacktape.generated.yml without changing ${existing}. Nothing was deployed.`);
-      expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
+      expect(output.at(-3)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
     }
   );
 

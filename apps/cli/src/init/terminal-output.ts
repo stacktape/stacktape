@@ -11,6 +11,7 @@ import type { Assumption } from '@stacktape/config-inference/compose/assumptions
 import { requiredSecrets, requiredSecretUses } from '@stacktape/config-inference/compose/required-secrets';
 import { bold, formatDuration, stripAnsi } from '@application-services/tui-manager/format/text';
 import { appendResourceRows, formatResourceType } from '../commands/init/utils/output-formatting';
+import { ACCOUNT_STATEMENT } from '../config/cli/account-statement';
 import { publicCommandLine, shellQuote } from '../config/cli/public-names';
 import type { GreenfieldResult } from './missions/greenfield';
 import type { PriceEstimate } from './pricing';
@@ -497,7 +498,9 @@ export const savedConfigLines = ({
     bold('Next:'),
     ...(directory === undefined ? [] : [`  cd ${shellQuote(directory)}`]),
     ...(installCommand === undefined ? [] : [`  ${installCommand}`]),
-    `  ${deployCommand}`
+    `  ${deployCommand}`,
+    '',
+    ACCOUNT_STATEMENT
   ];
 };
 

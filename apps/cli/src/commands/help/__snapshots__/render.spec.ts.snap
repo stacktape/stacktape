@@ -3,6 +3,8 @@
 exports[`help for %s 1`] = `
 "Usage: stacktape <command> [options]
 
+Stacktape deploys to your own AWS account using AWS credentials alone, with no Stacktape account or sign-up required. An optional Stacktape account adds the Stacktape Console for logs, metrics, costs, deploy history, and Git-push deploys, and is free up to $200/month of managed AWS spend.
+
 Daily:
   deploy                    Deploys your stack to AWS.
   dev                       Runs your application locally for development and debugging.
@@ -123,6 +125,8 @@ exports[`help for deploy 1`] = `
 "Usage: stacktape deploy [options]
 
 Deploys your stack to AWS.
+
+Stacktape deploys to your own AWS account using AWS credentials alone, with no Stacktape account or sign-up required. An optional Stacktape account adds the Stacktape Console for logs, metrics, costs, deploy history, and Git-push deploys, and is free up to $200/month of managed AWS spend.
 
 Options:
   -p, --profile <value>            The AWS profile to use for the command. You can manage profiles using the aws-profile:* commands and set a default profile with defaults set.

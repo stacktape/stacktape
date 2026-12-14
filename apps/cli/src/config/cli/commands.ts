@@ -1,3 +1,4 @@
+import { ACCOUNT_STATEMENT } from './account-statement';
 import {
   apiKey,
   agent,
@@ -142,7 +143,9 @@ export const commandDefinitions = {
   deploy: {
     description: `Deploys your stack to AWS.
 
-If the stack doesn't exist, it creates a new one. If it already exists, it updates it. This command requires a valid Stacktape configuration file (usually \`stacktape.ts\`, with \`stacktape.yml\` still supported) in the current directory, or you can specify a path using the \`--config\` option.`,
+If the stack doesn't exist, it creates a new one. If it already exists, it updates it. This command requires a valid Stacktape configuration file (usually \`stacktape.ts\`, with \`stacktape.yml\` still supported) in the current directory, or you can specify a path using the \`--config\` option.
+
+${ACCOUNT_STATEMENT}`,
     args: {
       ...universalArgs,
       ...stackArgs,
@@ -604,8 +607,9 @@ By default, \`init\` opens a wizard in your browser that:
 2. Saves the configuration file after you review it
 3. Optionally deploys the stack to your AWS account after showing which account and stack it will use
 
-You don't need a Stacktape account. After a deploy, the wizard offers a CI/CD pipeline and the Stacktape Console for
-logs, metrics, costs, and team access.
+${ACCOUNT_STATEMENT}
+
+After a deploy, the wizard also offers a CI/CD pipeline.
 
 Other modes:
 - **Starter project:** Pass \`--starter-project\` or \`--starter-id\` to download a ready-made example project.`,
