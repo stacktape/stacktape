@@ -1,9 +1,24 @@
 ---
-import { renderCodeTabs, type CodeBlockProps } from '@/build/code-block';
+import { commandTabs, renderCodeTabs, type CodeBlockProps } from '@/build/code-block';
 import DocsCodeBlock from '@/components/Mdx/DocsCodeBlock';
+import { DocsCommand, DocsCommandTabs } from '@/components/Mdx/DocsCommand';
 
+// A command a reader types is drawn as the Console draws one; everything else is a highlighted code block. Only a
+// command with tabs (npm, pnpm, bun, installers) needs its component in the browser.
 const props = Astro.props as CodeBlockProps;
-const tabs = await renderCodeTabs(props);
+const commands = commandTabs(props);
+const tabs = commands ? undefined : await renderCodeTabs(props);
 ---
 
-<DocsCodeBlock tabs={tabs} configExample={props.configExample} intellisense={props.intellisense} wide={props.wide} />
+{commands?.length === 1 ? (
+    <DocsCommand command={commands[0].command} shell={commands[0].shell} />
+  ) : commands ? (
+    <DocsCommandTabs client:visible tabs={commands} />
+  ) : (
+    <DocsCodeBlock
+      tabs={tabs!}
+      configExample={props.configExample}
+      intellisense={props.intellisense}
+      wide={props.wide}
+    />
+  )}

@@ -1,20 +1,27 @@
 import type { ReactNode } from 'react';
+import { Alert, type AlertTone } from '@stacktape/ui-react/alert';
+import { BiBulb, BiError, BiErrorCircle, BiInfoCircle } from 'react-icons/bi';
 
 type Callout = { children?: ReactNode };
 type Kind = 'info' | 'tip' | 'warning' | 'error';
 
-const TITLES: Record<Kind, string> = { info: 'Note', tip: 'Tip', warning: 'Warning', error: 'Error' };
+const KINDS: Record<Kind, { title: string; tone: AlertTone; icon: ReactNode }> = {
+  info: { title: 'Note', tone: 'info', icon: <BiInfoCircle aria-hidden size={18} /> },
+  tip: { title: 'Tip', tone: 'success', icon: <BiBulb aria-hidden size={18} /> },
+  warning: { title: 'Warning', tone: 'warning', icon: <BiError aria-hidden size={18} /> },
+  error: { title: 'Error', tone: 'danger', icon: <BiErrorCircle aria-hidden size={18} /> }
+};
 
 /**
- * The callout behind `<Info>`, `<Tip>`, `<Warning>` and `<Error>`: one shape for all four, a sheet under a hairline
- * with a small square in the kind's colour before its name.
+ * The callout behind `<Info>`, `<Tip>`, `<Warning>` and `<Error>`: the Console's notice (`@stacktape/ui-react`
+ * `Alert`), its icon at the size of the text.
  */
 function Highlighter({ type, children }: Callout & { type: Kind }) {
+  const { title, tone, icon } = KINDS[type];
   return (
-    <aside className={`stp-callout stp-callout--${type}`}>
-      <p className="stp-callout__title">{TITLES[type]}</p>
-      <div className="stp-callout__body">{children}</div>
-    </aside>
+    <Alert className="stp-callout" icon={icon} title={title} tone={tone}>
+      {children}
+    </Alert>
   );
 }
 
