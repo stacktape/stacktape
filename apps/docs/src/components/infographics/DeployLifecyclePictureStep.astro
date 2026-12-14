@@ -1,0 +1,12 @@
+---
+/* One step of `DeployLifecyclePicture`: its number, its name (mono when it is a name from the config), what runs it and what its failure does. */
+type Props = { number: number; name: string; what: string; fails?: string; css: string };
+
+const { number, name, what, fails, css } = Astro.props;
+---
+
+<div class={css}>
+  <p class="life__name"><span class="tape tape--count">{number}</span><code>{name}</code></p>
+  <p class="life__what">{what}</p>
+  <p class="life__fails" hidden={!fails}><i>If it fails:</i> {fails}</p>
+</div>

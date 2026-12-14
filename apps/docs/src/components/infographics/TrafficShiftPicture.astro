@@ -1,0 +1,44 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import LineChart from './kit/LineChart.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * How much traffic the new version gets over ten minutes with two CodeDeploy strategies: `Canary10Percent5Minutes`
+ * (10% at once, the rest after 5 minutes) and `Linear10PercentEvery1Minute` (10% more every minute). Under them, the
+ * hooks around the shift and what undoes it for a Lambda function.
+ *
+ * From `apps/docs/content/deployment-and-lifecycle/gradual-deployments.mdx` (the strategy table, the hooks and the
+ * rollback rules). The charts sample every 6 seconds so the steps stand upright.
+ */
+const minutes = Array.from({ length: 101 }, (_, index) => index / 10);
+const canary = minutes.map((minute) => (minute < 5 ? 10 : 100));
+const linear = minutes.map((minute) => Math.min(100, (Math.floor(minute) + 1) * 10));
+---
+
+<Figure
+  label="The share of traffic on the new version over ten minutes. Canary10Percent5Minutes sends 10% at once and the rest after 5 minutes. Linear10PercentEvery1Minute adds 10% every minute. beforeAllowTrafficFunction runs before any traffic moves and afterTrafficShiftFunction after the shift. For a Lambda function, a failed hook, a rollback alarm or a stopped deploy sends all traffic back to the previous version."
+>
+  <Grid>
+    <Sheet title="Canary10Percent5Minutes" mono meta="10%, then all after 5 min" tone="on">
+      <LineChart values={canary} from={0} max={110} limit={{ value: 100, label: "100%" }} start="0 min" end="10 min" />
+    </Sheet>
+    <Sheet title="Linear10PercentEvery1Minute" mono meta="10% more every minute">
+      <LineChart values={linear} max={110} limit={{ value: 100, label: "100%" }} start="0 min" end="10 min" />
+    </Sheet>
+  </Grid>
+  <Sheet>
+    <Rows
+      rows={[
+        { name: 'beforeAllowTrafficFunction', mono: true, detail: 'Runs before any traffic moves. If it fails, nobody gets the new version.' },
+        { name: 'afterTrafficShiftFunction', mono: true, detail: 'Runs after all traffic has moved' },
+        {
+          name: 'Rollback of a Lambda function',
+          detail: 'A failed hook, a rollback alarm or a stopped deploy sends all traffic back to the previous version'
+        }
+      ]}
+    />
+  </Sheet>
+</Figure>

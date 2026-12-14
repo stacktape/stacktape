@@ -8,6 +8,16 @@ import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
+import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
+import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
+import DeployLifecyclePicture from '@/components/infographics/DeployLifecyclePicture.astro';
+import ReleaseCommandPicture from '@/components/infographics/ReleaseCommandPicture.astro';
+import ConnectToPicture from '@/components/infographics/ConnectToPicture.astro';
+import SharedNetworkPicture from '@/components/infographics/SharedNetworkPicture.astro';
+import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
+import ResourceExpansionPicture from '@/components/infographics/ResourceExpansionPicture.astro';
+import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
@@ -35,6 +45,16 @@ const sections = [
   ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
   ['connect-aws', 'Connect your AWS account'],
+  ['guardrails', 'Guardrails in the Console'],
+  ['guardrail-check', 'A guardrail stops a deploy'],
+  ['directive-phases', 'When directives resolve'],
+  ['deploy-lifecycle', 'The order of a deploy'],
+  ['release-command', 'A release command'],
+  ['connect-to', 'What connectTo adds'],
+  ['shared-network', 'The shared network'],
+  ['escape-hatches', 'Escape hatches'],
+  ['resource-expansion', 'What resources become'],
+  ['stage-tabs', 'Stage and resource tabs'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -114,6 +134,53 @@ const stackConfig = {
   <h2 id="connect-aws">Connect your AWS account</h2>
   <p>{before}</p>
   <ConnectAwsPicture />
+  <p>{after}</p>
+  <h2 id="guardrails">Guardrails in the Console</h2>
+  <p>{before}</p>
+  <GuardrailRulesPicture section="overview" />
+  <GuardrailRulesPicture section="deployment" />
+  <GuardrailRulesPicture section="security" />
+  <GuardrailRulesPicture section="limits" />
+  <GuardrailRulesPicture section="databases" />
+  <p>{after}</p>
+  <h2 id="guardrail-check">A guardrail stops a deploy</h2>
+  <p>{before}</p>
+  <GuardrailCheckPicture />
+  <p>{after}</p>
+  <h2 id="directive-phases">When directives resolve</h2>
+  <p>{before}</p>
+  <DirectivePhasesPicture />
+  <p>{after}</p>
+  <h2 id="deploy-lifecycle">The order of a deploy</h2>
+  <p>{before}</p>
+  <DeployLifecyclePicture />
+  <DeployLifecyclePicture withDelete />
+  <p>{after}</p>
+  <h2 id="release-command">A release command</h2>
+  <p>{before}</p>
+  <ReleaseCommandPicture />
+  <p>{after}</p>
+  <h2 id="connect-to">What connectTo adds</h2>
+  <p>{before}</p>
+  <ConnectToPicture />
+  <p>{after}</p>
+  <h2 id="shared-network">The shared network</h2>
+  <p>{before}</p>
+  <SharedNetworkPicture />
+  <p>{after}</p>
+  <h2 id="escape-hatches">Escape hatches</h2>
+  <p>{before}</p>
+  <EscapeHatchesPicture />
+  <p>{after}</p>
+  <h2 id="resource-expansion">What resources become</h2>
+  <p>{before}</p>
+  <ResourceExpansionPicture />
+  <p>{after}</p>
+  <h2 id="stage-tabs">Stage and resource tabs</h2>
+  <p>{before}</p>
+  <StageTabPicture tab="diagram" />
+  <StageTabPicture tab="aws" />
+  <StageTabPicture tab="outputs" />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>
