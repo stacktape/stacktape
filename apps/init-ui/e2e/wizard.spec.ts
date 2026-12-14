@@ -69,9 +69,15 @@ const accountBox = (page: Page) => page.locator('.w-account.is-card');
 /** The offer of a Stacktape account that the Deploy button opens for a person who is not signed in. */
 const accountModal = (page: Page) => page.getByRole('dialog');
 
-/** Answers the offer of an account by deploying without one. */
-const deployWithoutAccount = (page: Page) =>
-  accountModal(page).getByRole('button', { name: 'Deploy to dev without an account' }).click();
+/** Picks one of the modal's two ways to deploy. */
+const chooseWay = (page: Page, way: 'With a Stacktape account' | 'Without a Stacktape account') =>
+  accountModal(page).locator('label.stp-ui-radio', { hasText: way }).click();
+
+/** Answers the modal by deploying without an account. */
+const deployWithoutAccount = async (page: Page) => {
+  await chooseWay(page, 'Without a Stacktape account');
+  await accountModal(page).getByRole('button', { name: 'Deploy to dev without an account' }).click();
+};
 
 /** What the page names as the next thing to do: in the summary beside the list, or in the bar on a narrow screen. */
 const nextStep = (page: Page) => page.locator('.w-bar-next').filter({ visible: true });
@@ -1065,15 +1071,28 @@ test('signed out, it deploys without an account, then offers the Console and con
   await page.getByRole('textbox', { name: 'Stage' }).fill('dev');
   await waitForTarget(page);
   await fillSecrets(page);
-  // The click that would deploy offers an account first, and deploying without one is as plain a button.
+  // The click that would deploy asks how: two equal ways, neither chosen, and the one button waits for a choice.
   await deployButton(page).click();
-  const offer = accountModal(page);
-  await expect(offer.getByRole('heading', { name: 'Create a Stacktape account?' })).toBeVisible();
-  await expect(offer).toContainText('Your app deploys to your own AWS account either way.');
-  await expect(offer.getByLabel('Email')).toBeFocused();
-  await expect(offer.getByRole('button', { name: 'Create account and deploy to dev' })).toBeVisible();
-  // An account is offered and nothing more: the deploy goes to the AWS account of this machine's profile.
+  const choice = accountModal(page);
+  await expect(choice.getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
+  const ways = choice.getByRole('radio');
+  await expect(ways).toHaveCount(2);
+  await expect(choice.getByRole('radio', { name: /^With a Stacktape account/ })).not.toBeChecked();
+  await expect(choice.getByRole('radio', { name: /^Without a Stacktape account/ })).not.toBeChecked();
+  await expect(choice.getByRole('button', { name: 'Deploy to dev', exact: true })).toBeDisabled();
+  await expect(choice.getByLabel('Email', { exact: true })).toHaveCount(0);
+  // The two cards are the same size.
+  const [withAccount, withoutAccount] = await choice.locator('.w-choice-card').all();
+  const [withBox, withoutBox] = [await withAccount!.boundingBox(), await withoutAccount!.boundingBox()];
+  expect(withBox!.width).toBe(withoutBox!.width);
+  expect(Math.abs(withBox!.height - withoutBox!.height)).toBeLessThanOrEqual(1);
+  // The account's way opens its form; the button follows the choice.
+  await chooseWay(page, 'With a Stacktape account');
+  await expect(choice.getByLabel('Email', { exact: true })).toBeVisible();
+  await expect(choice.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
+  // Without an account the deploy goes to the AWS account of this machine's profile.
   await deployWithoutAccount(page);
+  await expect(choice.getByLabel('Email', { exact: true })).toHaveCount(0);
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
 
   const live = page.getByRole('region', { name: 'Live' });
@@ -1115,10 +1134,11 @@ test('signing up from the Deploy button deploys once the code is confirmed, and 
 
   await deployButton(page).click();
   const box = accountModal(page);
+  await chooseWay(page, 'With a Stacktape account');
   await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
-  await expect(box.getByLabel('Email')).toHaveAccessibleDescription('Enter your email address.');
+  await expect(box.getByLabel('Email', { exact: true })).toHaveAccessibleDescription('Enter your email address.');
   await expect(box.getByLabel('Password')).toHaveAccessibleDescription('Choose a password.');
-  await box.getByLabel('Email').fill('ada@example.com');
+  await box.getByLabel('Email', { exact: true }).fill('ada@example.com');
   await box.getByLabel('Password').fill('short');
   await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
   await expect(box.getByLabel('Password')).toHaveAccessibleDescription('Use at least 8 characters.');
@@ -1165,11 +1185,12 @@ test('an existing account signs in from the Deploy button and deploys; one that 
 
   await deployButton(page).click();
   const box = accountModal(page);
+  await chooseWay(page, 'With a Stacktape account');
   await box.getByRole('button', { name: 'I already have an account' }).click();
-  await expect(box.getByRole('heading', { name: 'Sign in to Stacktape' })).toBeVisible();
+  await expect(box.getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
   await expect(box).not.toContainText('By creating an account');
   const signIn = async (email: string, password: string) => {
-    await box.getByLabel('Email').fill(email);
+    await box.getByLabel('Email', { exact: true }).fill(email);
     await box.getByLabel('Password').fill(password);
     await box.getByRole('button', { name: 'Sign in and deploy to dev' }).click();
   };
@@ -1195,6 +1216,7 @@ test('a sign-in approved in the Console tab deploys while the offer is open', as
   await fillSecrets(page);
 
   await deployButton(page).click();
+  await chooseWay(page, 'With a Stacktape account');
   const approval = page.waitForEvent('popup');
   await accountModal(page).getByRole('button', { name: 'Continue with Google' }).click();
   await (await approval).getByRole('button', { name: 'Approve' }).click();
@@ -1214,7 +1236,8 @@ test('a sign-up whose code is not entered before the deploy can finish while the
 
   await deployButton(page).click();
   const box = accountModal(page);
-  await box.getByLabel('Email').fill('ada@example.com');
+  await chooseWay(page, 'With a Stacktape account');
+  await box.getByLabel('Email', { exact: true }).fill('ada@example.com');
   await box.getByLabel('Password').fill('a long enough password');
   await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
   await expect(box.getByLabel('6-digit code')).toBeFocused();
@@ -1279,10 +1302,16 @@ test('closing the offer starts nothing and gives the focus back to the Deploy bu
   await expect(button).toBeFocused();
   await expect(button).toHaveText('Deploy to dev');
   await expect(page).not.toHaveURL(/#run$/);
-  // Closing is not a choice: the next click offers it again.
+  // Closing is not a choice, even with a way chosen: the next click asks again, with nothing chosen.
   await button.click();
   await expect(accountModal(page)).toBeVisible();
+  await chooseWay(page, 'Without a Stacktape account');
   await accountModal(page).getByRole('button', { name: 'Close dialog' }).first().click();
+  await expect(accountModal(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/#run$/);
+  await button.click();
+  await expect(accountModal(page).getByRole('button', { name: 'Deploy to dev', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await expect(accountModal(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
-import { accountModal, deployButton, deployFromStart, readyToDeploy, toDeploy } from './deploy-walk';
+import { accountModal, chooseWay, deployButton, deployFromStart, readyToDeploy, toDeploy } from './deploy-walk';
 import { journey } from './shoot';
 
 const { flow } = journey('w5-account');
@@ -18,14 +18,15 @@ const EXISTING_PERSON = { email: 'dev@acme.io', password: 'correct horse battery
 
 const box = (page: Page) => accountModal(page);
 const button = (page: Page, name: string) => box(page).getByRole('button', { name, exact: true });
-/** Opens the offer from the Deploy button. */
+/** Opens the choice from the Deploy button and picks the account's way. */
 const offer = async (page: Page) => {
   await deployButton(page).click();
   await box(page).waitFor();
+  await chooseWay(page, 'With a Stacktape account');
 };
 
 const type = async (page: Page, { email, password }: { email: string; password: string }) => {
-  await box(page).getByLabel('Email').fill(email);
+  await box(page).getByLabel('Email', { exact: true }).fill(email);
   await box(page).getByLabel('Password').fill(password);
 };
 const signUp = async (page: Page, person = NEW_PERSON) => {
@@ -50,7 +51,7 @@ flow('signing up before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }
   });
   await shoot({
     title: 'The sign-up offer',
-    note: 'They pressed Deploy to dev. Before deploying, the wizard offers a free account, and deploying without one is the button at the bottom.',
+    note: 'They pressed Deploy to dev and chose to deploy with a Stacktape account.',
     overlay: true,
     reach: () => offer(page)
   });
@@ -291,7 +292,7 @@ flow('signing up after a failure', { ...NEW_CUSTOMER, deploy: 'fail' }, async ({
     note: 'They signed up on the failed screen.',
     reach: async () => {
       const card = page.locator('.w-account.is-card');
-      await card.getByLabel('Email').fill(NEW_PERSON.email);
+      await card.getByLabel('Email', { exact: true }).fill(NEW_PERSON.email);
       await card.getByLabel('Password').fill(NEW_PERSON.password);
       await card.getByRole('button', { name: 'Create account', exact: true }).click();
       await card.getByRole('button', { name: 'Confirm', exact: true }).waitFor();
@@ -306,11 +307,12 @@ flow('deploying without an account', NEW_CUSTOMER, async ({ page, start, shoot }
   await start();
   await shoot({
     title: 'Deployed without an account',
-    note: 'They pressed Deploy to dev without an account in the offer.',
+    note: 'They chose to deploy without a Stacktape account.',
     reach: async () => {
       await toDeploy(page);
       await readyToDeploy(page);
-      await offer(page);
+      await deployButton(page).click();
+      await chooseWay(page, 'Without a Stacktape account');
       await button(page, 'Deploy to dev without an account').click();
       await page.getByRole('region', { name: 'Stacktape Console' }).waitFor({ timeout: 30_000 });
     }

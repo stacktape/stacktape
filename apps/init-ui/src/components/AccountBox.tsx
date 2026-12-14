@@ -2,7 +2,17 @@ import { Button } from '@stacktape/ui-react/button';
 import { Dialog } from '@stacktape/ui-react/dialog';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode
+} from 'react';
+import { createPortal } from 'react-dom';
 import { BiCheck } from 'react-icons/bi';
 import { FaGithub } from 'react-icons/fa';
 import { FcGoogle } from 'react-icons/fc';
@@ -14,6 +24,7 @@ import {
   type WizardState
 } from '../session';
 import { organizationLabel } from '../sign-in';
+import { ChoiceCard } from './ChoiceCard';
 import { useMediaQuery } from '../workspace/use-media-query';
 import { InfoTip } from './InfoTip';
 import { CLI_UNREACHABLE, SignInPanel, startSignInInNewTab } from './SignInPanel';
@@ -102,11 +113,14 @@ export function AccountBox({
 
 const FAILED_PITCH = "Without an account, we can't tell this deploy was yours or see its error code to help.";
 
+/** The two ways to deploy the modal offers. */
+type DeployWay = 'account' | 'no-account';
+
 /**
- * The offer of a Stacktape account when a person who is not signed in presses the Deploy step's button. Either way
- * the deploy starts from here: once the sign-up or sign-in is done, or at once from the button that deploys without an
- * account, which is as plain to find as the sign-up so the modal stays an offer and never a gate. Closing it starts
- * nothing.
+ * The choice a person who is not signed in makes when they press the Deploy step's button: deploy with a Stacktape
+ * account or without one. The two are equal: same cards, neither chosen at first. The account card holds the sign-up
+ * (or sign-in) form; the other holds nothing more. One button at the bottom deploys the way chosen, after the sign-up
+ * or sign-in where that is the way. Closing it starts nothing.
  */
 export function AccountModal({
   state,
@@ -132,8 +146,14 @@ export function AccountModal({
   onDeploy: (withoutAccount: boolean) => void;
 }) {
   const [hasAccount, setHasAccount] = useState(false);
-  // Each opening starts at the sign-up.
-  if (!isOpen && hasAccount) setHasAccount(false);
+  const [way, setWay] = useState<DeployWay | undefined>();
+  /** Where the form puts its button: at the bottom of the modal, under both cards. */
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
+  // Each opening starts with nothing chosen.
+  if (!isOpen && (hasAccount || way !== undefined)) {
+    setHasAccount(false);
+    setWay(undefined);
+  }
   const isSignedIn = state.stacktapeAccount?.signedIn === true;
   useEffect(() => {
     if (!isOpen) return;
@@ -149,8 +169,65 @@ export function AccountModal({
 
   const step = state.signIn?.step;
   const isAtCode = step === 'confirm-code';
+  // The two cards are the same height: the shorter description gets the room of the longer one, at every width.
+  const waysRef = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    const ways = waysRef.current;
+    if (!isOpen || ways === null || typeof ResizeObserver === 'undefined') return undefined;
+    const texts = [...ways.querySelectorAll<HTMLElement>('.w-way-text')];
+    const even = () =>
+      ways.style.setProperty('--w-way-text', `${Math.max(...texts.map((text) => text.offsetHeight))}px`);
+    const observer = new ResizeObserver(even);
+    for (const text of texts) observer.observe(text);
+    return () => observer.disconnect();
+  }, [isOpen, isAtCode]);
+  // A sign-in past the form (the Console's page in a new tab, an organization to choose) is the account's way.
+  const chosen = way ?? (step !== undefined && step !== 'signed-out' && !isAtCode ? 'account' : undefined);
+  const steps = (slot: HTMLDivElement | null) => (
+    <SignInSteps
+      actionSlot={slot}
+      hasAccount={hasAccount}
+      isLocked={isLocked}
+      isRechecking={busy === 'recheck'}
+      layout="modal"
+      onRecheck={onRecheck}
+      onSignIn={onSignIn}
+      signIn={state.signIn}
+      stage={stage}
+      switchLink={
+        step === 'signed-out' && (
+          <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
+            {hasAccount ? 'Create an account' : 'I already have an account'}
+          </button>
+        )
+      }
+    />
+  );
+  // The form's own button goes in the slot; the others are the modal's.
+  const ownAction = isAtCode ? (
+    <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
+      {`Deploy to ${stage} and enter the code later`}
+    </Button>
+  ) : chosen === 'no-account' ? (
+    <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="primary">
+      {`Deploy to ${stage} without an account`}
+    </Button>
+  ) : chosen === undefined ? (
+    <Button disabled variant="primary">{`Deploy to ${stage}`}</Button>
+  ) : step === 'signed-out' ? null : (
+    // Signing in on the Console's page, or finishing: the deploy starts by itself once it is done.
+    <Button disabled isLoading={step === 'finishing'} variant="primary">
+      {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
+    </Button>
+  );
   return (
     <Dialog
+      actions={
+        <>
+          <div className="w-account-modal-slot" ref={setActionSlot} />
+          {ownAction}
+        </>
+      }
       bodyClassName="w-account-modal-body"
       className="w-account w-account-modal"
       onOpenChange={(open) => {
@@ -158,40 +235,46 @@ export function AccountModal({
       }}
       open={isOpen}
       overlayClassName="w-account-modal-overlay"
-      title={isAtCode ? 'Confirm your email' : hasAccount ? 'Sign in to Stacktape' : 'Create a Stacktape account?'}
+      title={isAtCode ? 'Confirm your email' : 'How do you want to deploy?'}
     >
-      {step === 'signed-out' && (
-        <div className="w-account-pitch">
-          <p>Your app deploys to your own AWS account either way. Without a Stacktape account:</p>
-          <ul>
-            <li>We can't see the error or email you to help if this deploy fails.</li>
-            <li>You can't use the Stacktape Console for logs, metrics, costs, deploy history, or Git-push deploys.</li>
-          </ul>
-          <p>Stacktape is free up to $200/month of managed AWS spend. You can also sign up later.</p>
-        </div>
+      {isAtCode ? (
+        steps(actionSlot)
+      ) : (
+        <fieldset className="w-choice-cards w-account-ways-choice" ref={waysRef}>
+          <legend className="sr-only">How do you want to deploy?</legend>
+          <ChoiceCard
+            description={
+              <span className="w-way-text">
+                Use the Stacktape Console for logs, metrics, costs, deploy history, and Git-push deploys, and get email
+                help if a deploy fails. Stacktape is free up to $200/month of managed AWS spend, and this deploy
+                connects your AWS account by adding one IAM role.
+              </span>
+            }
+            isChecked={chosen === 'account'}
+            isDisabled={isLocked}
+            label="With a Stacktape account"
+            name="deploy-way"
+            onSelect={() => setWay('account')}
+            value="account"
+          >
+            {steps(chosen === 'account' ? actionSlot : null)}
+          </ChoiceCard>
+          <ChoiceCard
+            description={
+              <span className="w-way-text">
+                Deploy from this machine with your own AWS credentials to create the same app and AWS resources.
+                Stacktape gets no access to your AWS account, and you can add an account later without redeploying.
+              </span>
+            }
+            isChecked={chosen === 'no-account'}
+            isDisabled={isLocked}
+            label="Without a Stacktape account"
+            name="deploy-way"
+            onSelect={() => setWay('no-account')}
+            value="no-account"
+          />
+        </fieldset>
       )}
-      <SignInSteps
-        hasAccount={hasAccount}
-        isLocked={isLocked}
-        isRechecking={busy === 'recheck'}
-        layout="modal"
-        onRecheck={onRecheck}
-        onSignIn={onSignIn}
-        signIn={state.signIn}
-        stage={stage}
-        switchLink={
-          step === 'signed-out' && (
-            <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
-              {hasAccount ? 'Create an account' : 'I already have an account'}
-            </button>
-          )
-        }
-      />
-      <div className="w-account-modal-skip">
-        <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
-          {isAtCode ? `Deploy to ${stage} and enter the code later` : `Deploy to ${stage} without an account`}
-        </Button>
-      </div>
     </Dialog>
   );
 }
@@ -269,6 +352,7 @@ function SignInSteps({
   layout,
   hasAccount,
   switchLink,
+  actionSlot = null,
   stage = '',
   isLocked,
   isRechecking,
@@ -283,6 +367,8 @@ function SignInSteps({
   switchLink?: ReactNode;
   /** In the modal: the stage its buttons deploy to. */
   stage?: string;
+  /** In the modal: where the step's main button goes, under the cards. Null: nowhere, the step is not chosen. */
+  actionSlot?: HTMLElement | null;
   isLocked: boolean;
   isRechecking: boolean;
 }) {
@@ -312,6 +398,7 @@ function SignInSteps({
   if (signIn?.step === 'signed-out') {
     return (
       <EmailForm
+        actionSlot={actionSlot}
         email={email}
         hasAccount={hasAccount}
         isLocked={isLocked}
@@ -330,7 +417,9 @@ function SignInSteps({
   if (signIn?.step === 'confirm-code') {
     return (
       <CodeForm
-        isFocused={hasActed.current}
+        actionSlot={actionSlot}
+        // The modal shows the code step in place of the form, as a new step that takes the cursor.
+        isFocused={hasActed.current || layout === 'modal'}
         isLocked={isLocked}
         layout={layout}
         pending={pending}
@@ -378,6 +467,7 @@ const messageOf = (message: string | undefined) =>
 const MIN_PASSWORD_LENGTH = 8;
 
 function EmailForm({
+  actionSlot,
   email,
   hasAccount,
   layout,
@@ -391,6 +481,7 @@ function EmailForm({
   onTab,
   send
 }: {
+  actionSlot: HTMLElement | null;
   email: string;
   hasAccount: boolean;
   layout: FormLayout;
@@ -422,6 +513,7 @@ function EmailForm({
   const field = useRef<HTMLInputElement>(null);
   const isFieldNew = useRef(false);
   const problemId = useId();
+  const formId = useId();
   useEffect(() => {
     if (isFieldNew.current) field.current?.focus();
     isFieldNew.current = false;
@@ -538,7 +630,7 @@ function EmailForm({
 
   if (layout === 'modal') {
     return (
-      <form className="w-account-step is-modal" noValidate onSubmit={(event) => void submit(event)}>
+      <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
         <TextField label="Email" {...emailProps} {...messageOf(emailProblem)} />
         <TextField
           label="Password"
@@ -548,18 +640,23 @@ function EmailForm({
             : messageOf(passwordProblem))}
         />
         {alertOf(problem ?? otherProblem)}
-        <Button
-          className="w-account-submit"
-          disabled={isLocked || (isBusy && pending !== 'submit')}
-          isLoading={pending === 'submit'}
-          type="submit"
-          variant="primary"
-        >
-          {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
-        </Button>
         <div className="w-account-ways">{ways}</div>
         {switchLink}
         {!hasAccount && <Terms lead="By creating an account, you agree to the" />}
+        {actionSlot !== null &&
+          createPortal(
+            <Button
+              className="w-account-submit"
+              disabled={isLocked || (isBusy && pending !== 'submit')}
+              form={formId}
+              isLoading={pending === 'submit'}
+              type="submit"
+              variant="primary"
+            >
+              {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
+            </Button>,
+            actionSlot
+          )}
       </form>
     );
   }
@@ -642,6 +739,7 @@ function Terms({ lead = 'By continuing, you agree to the' }: { lead?: string }) 
 const NEEDS_NEW_CODE = new Set(['code-expired', 'too-many-codes']);
 
 function CodeForm({
+  actionSlot,
   signIn,
   layout,
   stage,
@@ -651,6 +749,7 @@ function CodeForm({
   isFocused,
   send
 }: {
+  actionSlot: HTMLElement | null;
   signIn: Extract<WizardSignIn, { step: 'confirm-code' }>;
   layout: FormLayout;
   stage: string;
@@ -666,6 +765,7 @@ function CodeForm({
   const [isShort, setIsShort] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const labelId = useId();
+  const formId = useId();
   const isBusy = pending !== undefined;
   const { email, codesSent, error } = signIn;
   const refusal = wasEdited ? undefined : error;
@@ -717,6 +817,7 @@ function CodeForm({
   const confirm = (
     <Button
       disabled={isLocked || (isBusy && pending !== 'code')}
+      form={formId}
       isLoading={pending === 'code'}
       type="submit"
       variant={isModal ? 'primary' : 'secondary'}
@@ -746,20 +847,20 @@ function CodeForm({
 
   if (isModal) {
     return (
-      <form className="w-account-step is-modal" noValidate onSubmit={(event) => void submit(event)}>
+      <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
         <p className="w-account-sent">
           We sent a 6-digit code to <strong>{email}</strong>.
         </p>
         {codeField}
         {problemLine}
-        {confirm}
         {others}
+        {actionSlot !== null && createPortal(confirm, actionSlot)}
       </form>
     );
   }
 
   return (
-    <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
+    <form className="w-account-step" id={formId} noValidate onSubmit={(event) => void submit(event)}>
       <label className="w-account-code-label" htmlFor={labelId}>
         Enter the 6-digit code we sent to <strong>{email}</strong>
       </label>

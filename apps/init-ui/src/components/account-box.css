@@ -223,7 +223,7 @@
   }
 
   .w-account-modal {
-    --stp-dialog-width: 480px;
+    --stp-dialog-width: 520px;
     --stp-dialog-padding: 28px;
     --stp-dialog-background: var(--w-panel);
     --stp-dialog-border: var(--w-line);
@@ -234,7 +234,7 @@
   }
 
   .w-account-modal .stp-ui-dialog__header {
-    padding-bottom: 12px;
+    padding-bottom: 16px;
   }
 
   .w-account-modal .stp-ui-dialog__title {
@@ -243,40 +243,10 @@
     line-height: 28px;
   }
 
-  .w-account-pitch,
   .w-account-sent {
-    margin: 0 0 20px;
     color: var(--w-muted);
     font-size: 14px;
     line-height: 22px;
-  }
-
-  .w-account-pitch p {
-    margin: 0;
-  }
-
-  .w-account-pitch ul {
-    display: grid;
-    gap: 6px;
-    margin: 8px 0 10px;
-    padding: 0;
-    list-style: none;
-  }
-
-  /* Square bullets whose left edge is the text's. */
-  .w-account-pitch li {
-    position: relative;
-    padding-left: 16px;
-  }
-
-  .w-account-pitch li::before {
-    content: '';
-    position: absolute;
-    top: 9px;
-    left: 0;
-    width: 5px;
-    height: 5px;
-    background: var(--w-subtle);
   }
 
   .w-account-sent {
@@ -293,8 +263,7 @@
     gap: 14px;
   }
 
-  .w-account-step.is-modal .stp-ui-button,
-  .w-account-modal-skip .stp-ui-button {
+  .w-account-step.is-modal .stp-ui-button {
     width: 100%;
     font-size: 14px;
   }
@@ -313,11 +282,50 @@
     margin-top: -4px;
   }
 
-  /* Deploying without an account: as wide and as easy to find as the sign-up, under a line of its own. */
-  .w-account-modal-skip {
-    margin-top: 24px;
-    padding-top: 24px;
-    border-top: 1px solid var(--w-line);
+  /* The two ways: the same cards, the form opening inside the account's, aligned with its text. */
+  .w-account-ways-choice {
+    gap: 10px;
+  }
+
+  .w-account-ways-choice .stp-ui-radio__description {
+    min-height: var(--w-way-text, auto);
+  }
+
+  .w-way-text {
+    display: block;
+  }
+
+  .w-account-ways-choice .w-choice-body {
+    padding-top: 12px;
+    padding-bottom: 16px;
+  }
+
+  /* "Or continue in a new tab:" stays one line; the two ways go under it where there is no room beside it. */
+  .w-account-ways-choice .w-account-or {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .w-account-ways-choice .w-account-or > span:first-child {
+    white-space: nowrap;
+  }
+
+  /* One main button under the cards, as wide as they are, staying in view while the body scrolls. */
+  .w-account-modal .stp-ui-dialog__actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-bottom: 24px;
+  }
+
+  .w-account-modal .stp-ui-dialog__actions .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  /* The form's button, which the form puts here: a button of the row like the others. */
+  .w-account-modal-slot {
+    display: contents;
   }
 
   @media (max-width: 760px) {

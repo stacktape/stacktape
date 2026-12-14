@@ -81,6 +81,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
     .getByRole('button', { name: /^Deploy to / })
     .first()
     .click();
+  await page.getByRole('dialog').locator('label.stp-ui-radio', { hasText: 'Without a Stacktape account' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Deploy to dev without an account' }).click();
   await expect(page).toHaveURL(/#run$/, { timeout: 10_000 });
   await expect(page).toHaveTitle(/^Deploying \d:\d\d · /);
