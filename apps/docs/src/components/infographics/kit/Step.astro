@@ -1,0 +1,50 @@
+---
+/*
+ * One numbered step of a picture read in order: its number in grey tape (teal for the step the page is about), a
+ * short title in plain words, and the part that shows it (the slot). Titles say what happens ("The alarm fires"), not
+ * what the part is ("Alarm").
+ */
+type Props = {
+  number: number;
+  title: string;
+  on?: boolean;
+};
+
+const { number, title, on = false } = Astro.props;
+---
+
+<div class="ig-step">
+  <p class="ig-step__title">
+    <span class:list={['tape tape--count', on && 'tape--teal']}>{number}</span>
+    <b>{title}</b>
+  </p>
+  <slot />
+</div>
+
+<style>
+.ig-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.ig-step__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.ig-step__title .tape {
+  flex: none;
+}
+
+.ig-step__title b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+</style>

@@ -1,0 +1,136 @@
+---
+import type { TerminalLine } from './types';
+
+/*
+ * A terminal: the command in its bar after a `$`, then what it prints, one line each. A line can end in a value set to
+ * the right (a time, a size). `ok` lines start with a teal tick, `run` lines with a teal square (still running),
+ * `error` lines are red, `quiet` lines are grey and `on` lines are white: the line the picture is about.
+ *
+ * Output is short and real: copy what the CLI prints, cut to the lines that make the point.
+ */
+type Props = {
+  command: string;
+  lines?: TerminalLine[];
+  /** A quiet note on the right of the bar, such as the folder or how long it took. */
+  meta?: string;
+  tone?: 'default' | 'on';
+};
+
+const { command, lines = [], meta, tone = 'default' } = Astro.props;
+const rows = lines.map(({ text, end, tone: lineTone = 'default' }) => ({ text, end, css: `ig-term__line ig-term__line--${lineTone}` }));
+---
+
+<div class:list={['ig-term', tone === 'on' && 'ig-term--on']}>
+  <p class="ig-term__bar">
+    <code><i>$</i> {command}</code>
+    {meta ? <span>{meta}</span> : null}
+  </p>
+  <div class="ig-term__out" hidden={!rows.length}>
+    {rows.map((line) => <p class={line.css}><code>{line.text}</code>{line.end ? <span>{line.end}</span> : null}</p>)}
+  </div>
+</div>
+
+<style>
+.ig-term {
+  min-inline-size: 0;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+  box-shadow: var(--ig-shadow);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.ig-term--on {
+  border-color: var(--ig-teal-line);
+}
+
+.ig-term code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+.ig-term__bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--ig-hair);
+  color: var(--ig-text);
+}
+
+.ig-term__bar i {
+  color: var(--ig-faint);
+  font-style: normal;
+}
+
+.ig-term__bar span {
+  color: var(--ig-quiet);
+  font-family: var(--brand-font-body);
+}
+
+.ig-term__out {
+  padding: 0.5rem 0.75rem 0.625rem;
+}
+
+.ig-term__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0;
+  color: var(--ig-soft);
+}
+
+.ig-term__line span {
+  flex: none;
+  color: var(--ig-quiet);
+}
+
+.ig-term__line--quiet {
+  color: var(--ig-faint);
+}
+
+.ig-term__line--on {
+  color: var(--ig-text);
+}
+
+.ig-term__line--on span {
+  color: var(--ig-teal);
+  font-weight: 600;
+}
+
+.ig-term__line--error {
+  color: var(--ig-red);
+}
+
+/* The tick and the square sit in the line's own text column, so wrapped text lines up under the words. */
+.ig-term__line:is(.ig-term__line--ok, .ig-term__line--run) code {
+  position: relative;
+  padding-inline-start: 1.25rem;
+}
+
+.ig-term__line--ok code::before,
+.ig-term__line--run code::before {
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--ig-teal);
+}
+
+.ig-term__line--ok code::before {
+  content: '✓';
+}
+
+.ig-term__line--run code::before {
+  inset-block-start: 0.5em;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  content: '';
+  background: var(--ig-teal);
+}
+</style>

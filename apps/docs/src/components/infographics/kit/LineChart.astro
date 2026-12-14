@@ -1,0 +1,105 @@
+---
+/*
+ * A small line chart: one series over time, such as errors a minute or a month's cost. The line is grey until the
+ * point where `from` says the story starts (a spike, a drop), and teal from there. `limit` draws a dashed level with
+ * its label, such as an alarm's threshold. `start` and `end` name the two ends of the time axis.
+ *
+ * The line is drawn in an SVG that stretches with the sheet; every word stays HTML, so nothing scales its text.
+ */
+type Props = {
+  values: number[];
+  /** The index from which the line is teal. */
+  from?: number;
+  limit?: { value: number; label: string };
+  start?: string;
+  end?: string;
+  /** The largest value of the scale; the largest of `values` and `limit` by default. */
+  max?: number;
+};
+
+const { values, from = values.length, limit, start, end, max } = Astro.props;
+const top = max ?? Math.max(...values, limit?.value ?? 0) * 1.1;
+const x = (index: number) => ((index / (values.length - 1)) * 100).toFixed(2);
+const y = (value: number) => (40 - (value / top) * 40).toFixed(2);
+const points = (slice: number[], offset: number) =>
+  slice.map((value, index) => `${x(index + offset)},${y(value)}`).join(' ');
+const grey = points(values.slice(0, from + 1), 0);
+const teal = from < values.length ? points(values.slice(from), from) : '';
+const limitAt = limit ? `${((1 - limit.value / top) * 100).toFixed(2)}%` : '';
+---
+
+<div class="ig-line">
+  <div class="ig-line__plot">
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+      <polyline class="ig-line__grey" points={grey}></polyline>
+      {teal ? <polyline class="ig-line__teal" points={teal} /> : null}
+    </svg>
+    <p class="ig-line__limit" hidden={!limit} style={`inset-block-start: ${limitAt}`}>
+      <span>{limit?.label}</span>
+    </p>
+  </div>
+  <p class="ig-line__axis" hidden={!(start || end)}>
+    <span>{start}</span>
+    <span>{end}</span>
+  </p>
+</div>
+
+<style>
+.ig-line {
+  padding: 0.75rem;
+}
+
+.ig-line__plot {
+  position: relative;
+  block-size: 5.5rem;
+  border-block-end: 1px solid var(--ig-hair);
+}
+
+.ig-line__plot svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+
+.ig-line__plot polyline {
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.ig-line__grey {
+  stroke: rgb(255 255 255 / 34%);
+}
+
+.ig-line__teal {
+  stroke: var(--ig-teal);
+}
+
+.ig-line__limit {
+  position: absolute;
+  inset-inline: 0;
+  margin: 0;
+  border-block-start: 1px dashed color-mix(in srgb, var(--ig-red), transparent 30%);
+}
+
+.ig-line__limit span {
+  position: absolute;
+  inset-block-end: 0.1875rem;
+  inset-inline-start: 0;
+  padding-inline-end: 0.375rem;
+  background: var(--ig-sheet);
+  color: color-mix(in srgb, var(--ig-red), white 25%);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.ig-line__axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.375rem 0 0;
+  color: var(--ig-faint);
+  font-size: 0.75rem;
+}
+</style>

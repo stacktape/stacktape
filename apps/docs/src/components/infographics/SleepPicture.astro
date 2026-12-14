@@ -1,0 +1,61 @@
+---
+import Bars from './kit/Bars.astro';
+import Figure from './kit/Figure.astro';
+import Sheet from './kit/Sheet.astro';
+import Tracks from './kit/Tracks.astro';
+import type { Track } from './kit/types';
+
+/*
+ * A week of a staging stage that sleeps when unused (`sleep.whenIdle`): it is awake while the team works on it and
+ * for 30 minutes after the last request, asleep the rest of the week, and a request on Saturday wakes it for an hour.
+ * Containers and the database stop while it sleeps (`packages/config/src/shared.ts`); what is left to pay is storage.
+ *
+ * The cost is an estimate for a web service (1 vCPU, 2 GB) and a db.t4g.micro Postgres at us-east-1 list prices,
+ * awake 42 of 168 hours (storage is paid the whole month).
+ */
+const workday = (from: number, to: number, text?: string): Track['spans'] => [{ from, to, text }];
+const tracks: Track[] = [
+  { label: 'Mon', spans: workday(8.5, 18, 'Awake') },
+  { label: 'Tue', spans: workday(9, 17.5) },
+  { label: 'Wed', spans: [...workday(9, 12.5), ...workday(13.5, 18.5)] },
+  { label: 'Thu', spans: workday(8.5, 17) },
+  { label: 'Fri', spans: workday(9, 15) },
+  { label: 'Sat', spans: [{ from: 11, to: 12, tone: 'event' }] },
+  { label: 'Sun', spans: [] }
+];
+---
+
+<Figure
+  label="A week of the staging stage with sleep when unused: awake on weekdays while the team uses it and for 30 minutes after the last request, asleep the rest of the time, 126 of 168 hours. Its estimated cost drops from $52 to $16 a month."
+>
+  <Sheet title="staging" mono meta="Asleep 126 of 168 hours this week">
+    <Tracks
+      tracks={tracks}
+      scale={24}
+      marks={[
+        { at: 0, label: '0:00' },
+        { at: 9, label: '9:00' },
+        { at: 18, label: '18:00' },
+        { at: 24, label: '24:00' }
+      ]}
+    />
+    <p class="sleep__note">The first request after a sleep wakes it, as one did on Saturday.</p>
+  </Sheet>
+  <Sheet title="Estimated a month" meta="staging">
+    <Bars
+      bars={[
+        { label: 'Always on', value: 52, text: '$52' },
+        { label: 'Sleeps when unused', value: 16, text: '$16', on: true }
+      ]}
+    />
+  </Sheet>
+</Figure>
+
+<style>
+.sleep__note {
+  margin: 0;
+  padding: 0 0.75rem 0.75rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

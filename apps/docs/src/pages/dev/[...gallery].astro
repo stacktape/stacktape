@@ -1,0 +1,142 @@
+---
+import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
+import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import Callout from '@/components/infographics/kit/Callout.astro';
+import Figure from '@/components/infographics/kit/Figure.astro';
+import Isometric from '@/components/infographics/kit/Isometric.astro';
+import DocsLayout from '@/layouts/DocsLayout.astro';
+import type { StacktapeConfig } from '@stacktape/config';
+import { getAllDocPages } from '@/utils/docs-data';
+
+/*
+ * The infographics, one under the other in the real reading column, for building and reviewing them
+ * (`/dev/infographics` under `astro dev`). It exists only in development: a build has no page here, so it never
+ * reaches the sitemap, the route contract or the LLM corpus.
+ */
+export function getStaticPaths() {
+  return import.meta.env.DEV ? [{ params: { gallery: 'infographics' } }] : [];
+}
+
+const allDocPages = await getAllDocPages();
+const sections = [
+  ['deploy', 'Deploy flow'],
+  ['stages', 'Stages'],
+  ['previews', 'Git push and preview environments'],
+  ['code-deploys', 'Code-only and full deploys'],
+  ['savings', 'Savings'],
+  ['sleep', 'Sleep when unused'],
+  ['incident', 'From alarm to fix'],
+  ['local-dev', 'Local development'],
+  ['connect-aws', 'Connect your AWS account'],
+  ['kit', 'Kit parts']
+];
+const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
+const after = 'The text goes on after the picture.';
+
+// Kit parts no picture uses yet, so they are seen (and kept working) too.
+const stackConfig = {
+  resources: {
+    web: { type: 'hosting-bucket', properties: { uploadDirectoryPath: './dist', hostingContentType: 'single-page-app' } },
+    api: {
+      type: 'web-service',
+      properties: {
+        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        resources: { cpu: 1, memory: 2048 },
+        connectTo: ['mainDb', 'jobQueue']
+      }
+    },
+    jobQueue: { type: 'sqs-queue' },
+    mainDb: {
+      type: 'relational-database',
+      properties: {
+        credentials: { masterUserPassword: "$Secret('mainDb', 'password')" },
+        engine: { type: 'postgres', properties: { version: '16', primaryInstance: { instanceSize: 'db.t4g.medium' } } },
+        accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' }
+      }
+    }
+  }
+} as unknown as StacktapeConfig;
+---
+
+<DocsLayout
+  title="Infographics"
+  seo={{
+    title: 'Infographics',
+    description: 'The docs infographics, for development.',
+    canonical: '/dev/infographics',
+    faqItems: [],
+    breadcrumb: [],
+    noindex: true
+  }}
+  allDocPages={allDocPages}
+  tableOfContents={sections.map(([id, text]) => ({ level: 2, text, href: `#${id}` }))}
+  currentPath="/dev/infographics"
+>
+  <h2 id="deploy">Deploy flow</h2>
+  <p>{before}</p>
+  <DeployPicture />
+  <p>{after}</p>
+  <h2 id="stages">Stages</h2>
+  <p>{before}</p>
+  <StagesPicture />
+  <p>{after}</p>
+  <h2 id="previews">Git push and preview environments</h2>
+  <p>{before}</p>
+  <PreviewsPicture />
+  <p>{after}</p>
+  <h2 id="code-deploys">Code-only and full deploys</h2>
+  <p>{before}</p>
+  <CodeDeployPicture />
+  <p>{after}</p>
+  <h2 id="savings">Savings</h2>
+  <p>{before}</p>
+  <SavingsPicture />
+  <p>{after}</p>
+  <h2 id="sleep">Sleep when unused</h2>
+  <p>{before}</p>
+  <SleepPicture />
+  <p>{after}</p>
+  <h2 id="incident">From alarm to fix</h2>
+  <p>{before}</p>
+  <IncidentPicture />
+  <p>{after}</p>
+  <h2 id="local-dev">Local development</h2>
+  <p>{before}</p>
+  <LocalDevPicture />
+  <p>{after}</p>
+  <h2 id="connect-aws">Connect your AWS account</h2>
+  <p>{before}</p>
+  <ConnectAwsPicture />
+  <p>{after}</p>
+  <h2 id="kit">Kit parts</h2>
+  <p>The isometric diagram at the stage's whole width, and callouts.</p>
+  <Figure label="The isometric diagram of a web frontend, an api web service, a queue and a Postgres database.">
+    <Isometric
+      config={stackConfig}
+      id="gallery"
+      label="web, api, jobQueue and mainDb"
+      resourceTitles={{ web: 'Frontend', api: 'Web service', jobQueue: 'Queue', mainDb: 'Postgres database' }}
+    />
+    <p class="gallery__callouts">
+      <Callout number={1} />
+      <Callout number={2} tone="teal" />
+      <Callout text="Grey label" />
+      <Callout text="The one point" tone="teal" />
+    </p>
+  </Figure>
+</DocsLayout>
+
+<style>
+.gallery__callouts {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+}
+</style>

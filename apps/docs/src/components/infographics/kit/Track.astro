@@ -1,0 +1,66 @@
+---
+import type { Track } from './types';
+
+/* One row of `<Tracks>`: see there. */
+type Props = Track & { scale: number };
+
+const { label, spans, scale } = Astro.props;
+const at = (value: number) => `${((value / scale) * 100).toFixed(3)}%`;
+const parts = spans.map((span) => ({
+  text: span.text,
+  css: span.tone === 'event' ? 'ig-track__span ig-track__span--event' : 'ig-track__span',
+  style: `left: ${at(span.from)}; width: ${at(span.to - span.from)}`
+}));
+---
+
+<div class="ig-track">
+  <span class="ig-track__label">{label}</span>
+  <span class="ig-track__line">
+    {parts.map((part) => <span class={part.css} style={part.style}>{part.text}</span>)}
+  </span>
+</div>
+
+<style>
+.ig-track {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  align-items: center;
+}
+
+.ig-track__label {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+/* A track asleep: an empty line of the scale. */
+.ig-track__line {
+  position: relative;
+  block-size: 1.25rem;
+  background: rgb(255 255 255 / 4.5%);
+}
+
+/* An empty span has no padding, so a short event keeps its own width. */
+.ig-track__span {
+  position: absolute;
+  inset-block: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding-inline: 0.375rem;
+  background: var(--ig-teal);
+  color: #062424;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.ig-track__span:empty {
+  padding-inline: 0;
+}
+
+.ig-track__span--event {
+  min-inline-size: 0.25rem;
+  background: var(--ig-text);
+}
+</style>

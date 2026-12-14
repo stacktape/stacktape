@@ -1,0 +1,66 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * `stacktape dev`: the parts you change run on your machine (the frontend in its dev server, containers and databases
+ * in Docker), connected to the stage's other resources, which stay in your AWS account. Lambda functions run in AWS
+ * and stream their logs to your terminal. `--remote-resources` uses a resource of the stage instead of a local copy.
+ *
+ * From `apps/docs/content/local-development/dev-mode-overview.mdx` and the CLI's `--remote-resources` option.
+ */
+---
+
+<Figure
+  label="stacktape dev --stage dev runs the web frontend in its dev server, the api container and a local Postgres copy of mainDb in Docker on your machine. They connect to the dev stage in your AWS account: the jobQueue SQS queue, the uploads S3 bucket and the reports Lambda function, which streams its logs to your terminal."
+>
+  <Flow align="stretch">
+    <Place name="Your machine" tag="local">
+      <Sheet title="stacktape dev --stage dev" mono>
+        <Rows
+          rows={[
+            { name: 'web', mono: true, icon: 'hosting-bucket', detail: 'Vite dev server', value: ':5173' },
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Docker container', value: ':3000' },
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres in Docker', value: ':5432' }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="connected" note="no deploy for a code change" />
+    <Place name="Your AWS account" note="stage dev">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'jobQueue', mono: true, icon: 'sqs-queue', detail: 'SQS queue' },
+            { name: 'uploads', mono: true, icon: 'bucket', detail: 'S3 bucket' },
+            { name: 'reports', mono: true, icon: 'function', detail: 'Lambda function, logs in your terminal' }
+          ]}
+        />
+      </Sheet>
+      <p class="local__remote">
+        <code>--remote-resources mainDb</code> uses the stage's database instead of a local copy.
+      </p>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+.local__remote {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.local__remote code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+</style>

@@ -1,0 +1,142 @@
+---
+/*
+ * An arrow from one part of a flow to the next, with what carries it there: `label` above the line (a command, in mono
+ * when `mono`), `note` under it. Teal is the action the picture is about; `quiet` is everything else. `dashed` is
+ * something that watches or reports rather than does (the Console reading a deploy, a message going out).
+ *
+ * In a flow that has turned into a column (a phone) the arrow points down and its words stand beside it.
+ */
+type Props = {
+  label?: string;
+  note?: string;
+  mono?: boolean;
+  tone?: 'teal' | 'quiet';
+  dashed?: boolean;
+  /** Points back, to the part before it (right to left, or up). */
+  back?: boolean;
+};
+
+const { label, note, mono = false, tone = 'teal', dashed = false, back = false } = Astro.props;
+---
+
+<div class:list={['ig-arrow', `ig-arrow--${tone}`, dashed && 'ig-arrow--dashed', back && 'ig-arrow--back']}>
+  {label ? <span class:list={['ig-arrow__label', mono && 'ig-arrow__mono']}>{label}</span> : null}
+  <span class="ig-arrow__line" aria-hidden="true"></span>
+  {note ? <span class="ig-arrow__note">{note}</span> : null}
+</div>
+
+<style>
+.ig-arrow {
+  --ig-arrow-color: var(--ig-teal);
+  --ig-arrow-head: 0.4375rem;
+  display: grid;
+  flex: none;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  row-gap: 0.3125rem;
+  min-inline-size: 4.5rem;
+  max-inline-size: 9rem;
+  padding-inline: 0.375rem;
+  text-align: center;
+}
+
+.ig-arrow--quiet {
+  --ig-arrow-color: var(--ig-faint);
+}
+
+.ig-arrow__label {
+  grid-row: 1;
+  align-self: end;
+  color: var(--ig-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.ig-arrow__mono {
+  font-family: var(--brand-font-mono);
+}
+
+.ig-arrow__note {
+  grid-row: 3;
+  align-self: start;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+/* The line, with its head drawn at the end it points to. */
+.ig-arrow__line {
+  position: relative;
+  grid-row: 2;
+  justify-self: stretch;
+  block-size: 0;
+  border-block-start: 1.5px solid var(--ig-arrow-color);
+}
+
+.ig-arrow--dashed .ig-arrow__line {
+  border-block-start-style: dashed;
+}
+
+.ig-arrow__line::after {
+  position: absolute;
+  inset-block-start: calc(var(--ig-arrow-head) / -2 - 0.75px);
+  inset-inline-end: -1px;
+  inline-size: var(--ig-arrow-head);
+  block-size: var(--ig-arrow-head);
+  content: '';
+  background: var(--ig-arrow-color);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.ig-arrow--back .ig-arrow__line::after {
+  inset-inline: -1px auto;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+/* Down the column: the line stands up in the middle and the words go beside it, the label over the note. */
+@container ig (max-width: 34rem) {
+  :global(.ig-flow) > .ig-arrow {
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.125rem;
+    min-block-size: 2.75rem;
+    max-inline-size: none;
+    padding-block: 0.375rem;
+    text-align: start;
+  }
+
+  :global(.ig-flow) > .ig-arrow :is(.ig-arrow__label, .ig-arrow__note) {
+    grid-column: 3;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  :global(.ig-flow) > .ig-arrow .ig-arrow__line {
+    grid-area: 1 / 2 / span 2;
+    justify-self: center;
+    align-self: stretch;
+    inline-size: 0;
+    block-size: auto;
+    min-block-size: 2rem;
+    border-block-start: 0;
+    border-inline-start: 1.5px solid var(--ig-arrow-color);
+  }
+
+  :global(.ig-flow) > .ig-arrow--dashed .ig-arrow__line {
+    border-inline-start-style: dashed;
+  }
+
+  :global(.ig-flow) > .ig-arrow .ig-arrow__line::after {
+    inset: auto auto -1px calc(var(--ig-arrow-head) / -2 - 0.75px);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+
+  :global(.ig-flow) > .ig-arrow--back .ig-arrow__line::after {
+    inset-block: -1px auto;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+}
+</style>

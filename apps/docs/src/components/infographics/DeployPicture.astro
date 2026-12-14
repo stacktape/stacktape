@@ -1,0 +1,89 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * A deploy from start to end: `stacktape.ts` in the repository, `stacktape deploy`, and the CloudFormation stack it
+ * creates or updates in the reader's AWS account, with the two resources the config names and what Stacktape adds
+ * around them. Under them, the Console follows the same deploy step by step (the CLI's five phases), as its deployment
+ * page does.
+ *
+ * The stack is named `<project>-<stage>` (`packages/naming/src/stacks.ts`).
+ */
+type Props = {
+  project?: string;
+  stage?: string;
+};
+
+const { project = 'acme-shop', stage = 'production' } = Astro.props;
+const stack = `${project}-${stage}`;
+---
+
+<Figure
+  label={`stacktape.ts in your repository declares a web service api and a Postgres database mainDb. stacktape deploy turns it into the CloudFormation stack ${stack} in your AWS account. The Stacktape Console shows the same deploy step by step: Initialize, Build & Package, Upload, Deploy and Finalize.`}
+>
+  <Flow align="stretch">
+    <Place name="Your repository" class="deploy__repo">
+      <Sheet title="stacktape.ts" mono>
+        <Code
+          lines={[
+            'defineConfig(() => ({',
+            '  resources: {',
+            '    api: new WebService(…),',
+            '    mainDb: new RelationalDatabase(…)',
+            '  }',
+            '}));'
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="stacktape deploy" mono note="from a laptop, CI or the Console" />
+    <Place name="Your AWS account">
+      <Sheet title={stack} mono meta="CloudFormation stack" tone="on">
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Web service on ECS Fargate' },
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres on RDS' }
+          ]}
+        />
+        <p class="deploy__also">Also in the stack: HTTP API, VPC, ECS cluster, IAM roles, security groups, logs</p>
+      </Sheet>
+    </Place>
+  </Flow>
+  <ConsoleWindow
+    crumbs={[project, stage, 'Activity']}
+    title={`Deployment of ${stage}`}
+    meta="Running for 1 min 52 s"
+  >
+    <Rows
+      rows={[
+        { name: 'Initialize', value: '4 s' },
+        { name: 'Build & Package', detail: 'api image', value: '48 s' },
+        { name: 'Upload', value: '11 s' },
+        { name: 'Deploy', detail: `CloudFormation updates ${stack}`, status: { tone: 'busy', text: 'Running' }, on: true },
+        { name: 'Finalize', quiet: true }
+      ]}
+    />
+  </ConsoleWindow>
+</Figure>
+
+<style>
+/* A class passed to a kit part lands on the part's own element, outside this file's scope. */
+:global(.deploy__repo) {
+  flex: 1.35 1 0;
+}
+
+.deploy__also {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

@@ -1,0 +1,76 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Message from './kit/Message.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * How a saving reaches the reader: on Monday the weekly cost report lands in the team's channel, one line per finding
+ * with its own estimate and no total (`api/src/costs/weekly-report.ts` in the Console). Its link opens the Console's
+ * Savings page, where "How to apply" shows the exact config change and the deploy that applies it
+ * (`SavingsPage/savings-parts.tsx`, `SecurityPage/FixSteps.tsx`). The findings' wording is the cost rules' own
+ * (`packages/cost/src/rules`).
+ */
+const finding = 'Move the database mainDb from db.t4g.large to db.t4g.medium.';
+---
+
+<Figure
+  label={`On Monday the weekly cost report arrives in Slack: 2 new ways to save on acme-shop production. ${finding} It saves about $46.72 a month; running worker on Fargate Spot capacity saves about $25.20. In the Console, How to apply shows the config change, instanceSize from db.t4g.large to db.t4g.medium, and the deploy that applies it.`}
+>
+  <Flow align="stretch">
+    <Message where="costs" time="Mon 9:00" link="Open Savings in the Console">
+      <p class="savings__title">2 new ways to save</p>
+      <p class="savings__stage">acme-shop / production</p>
+      <Rows
+        flush
+        rows={[
+          { name: finding, value: '$46.72', detail: 'about a month', on: true },
+          { name: 'Run worker on Fargate Spot capacity.', value: '$25.20', detail: 'about a month' }
+        ]}
+      />
+    </Message>
+    <Arrow label="How to apply" />
+    <ConsoleWindow crumbs={['Savings', 'Suggestions']} title="Change the config" meta="acme-shop / production">
+      <Code
+        lines={[
+          'mainDb: new RelationalDatabase({',
+          '  engine: new RdsEnginePostgres({',
+          '    primaryInstance: {',
+          { text: "      instanceSize: 'db.t4g.large'", kind: 'del' },
+          { text: "      instanceSize: 'db.t4g.medium'", kind: 'add' },
+          '    }',
+          '  })',
+          '})'
+        ]}
+      />
+      <p class="savings__then">Then <b>Deploy production</b></p>
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+.savings__title {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.savings__stage {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.savings__then {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.savings__then b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+</style>

@@ -1,0 +1,52 @@
+---
+/*
+ * A flow: parts in reading order, left to right, with an `<Arrow>` between two parts that one leads to the other.
+ * Parts share the row equally unless a picture gives one of them a `class` with its own `flex`. Where the row gets too
+ * narrow, the flow turns into a column and its arrows point down, their words beside them.
+ *
+ * Every flow turns at the same width (34rem, a phone), so a picture never has two flows doing different things.
+ */
+type Props = {
+  /** `center` lines parts up on their middles, `start` on their tops, `stretch` makes them as tall as each other. */
+  align?: 'center' | 'start' | 'stretch';
+  class?: string;
+};
+
+const { align = 'center', class: className } = Astro.props;
+---
+
+<div class:list={['ig-flow', `ig-flow--${align}`, className]}>
+  <slot />
+</div>
+
+<style>
+.ig-flow {
+  display: flex;
+  min-inline-size: 0;
+}
+
+.ig-flow--center {
+  align-items: center;
+}
+
+.ig-flow--start {
+  align-items: flex-start;
+}
+
+.ig-flow--stretch {
+  align-items: stretch;
+}
+
+/* No specificity, so a picture's own `flex` on a part (through its `class`) wins. */
+:global(:where(.ig-flow > :not(.ig-arrow))) {
+  flex: 1 1 0;
+}
+
+/* The flow as a column: parts take the whole width and each arrow (see `Arrow.astro`) points down to the next. */
+@container ig (max-width: 34rem) {
+  .ig-flow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+</style>

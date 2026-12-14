@@ -1,0 +1,85 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Step from './kit/Step.astro';
+
+/*
+ * A preview environment's life with Git-push deployments on: a pull request opens, Stacktape deploys the branch as the
+ * stage `pr-<number>` in the reader's AWS account, comments on the pull request with its URLs, lets it sleep while
+ * nobody uses it, and deletes it when the pull request closes.
+ *
+ * Facts from the Console: the stage name (`api/src/lambdas/github-app/utils.ts`), the comment's headings
+ * (`api/src/messages/markdown-messages.ts`), deletion on close, on by default (`GitDeploymentDialog.tsx`); and from the
+ * CLI: previews sleep after 30 minutes without requests (`preview-defaults.ts`).
+ */
+---
+
+<Figure
+  label="Pull request #142 opens. Stacktape deploys it as the stage pr-142 in your AWS account and comments on the pull request with its URL. The preview sleeps after 30 minutes without requests. When the pull request is merged, Stacktape deletes the stage."
+>
+  <Grid>
+    <Step number={1} title="A pull request opens">
+      <Sheet title="Add gift cards #142" meta="acme/shop">
+        <Rows
+          rows={[
+            { name: 'maria wants to merge into main', detail: 'from gift-cards', status: { tone: 'ok', text: 'Open' } }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={2} title="Stacktape deploys it as a stage" on>
+      <Sheet title="pr-142" mono meta="Your AWS account" tone="on">
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Web service', status: { tone: 'ok', text: 'Deployed' } },
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres', status: { tone: 'ok', text: 'Deployed' } }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={3} title="It comments with the URL">
+      <Sheet title="stacktape commented" meta="on #142" pad>
+        <p class="previews__heading">✅ Deployment succeeded</p>
+        <p class="previews__label">🔗 Endpoints</p>
+        <p class="previews__url">https://pr-142.acme-shop.com</p>
+        <p class="previews__label">Stage pr-142 · Region eu-west-1</p>
+      </Sheet>
+    </Step>
+    <Step number={4} title="Asleep when unused, deleted on merge">
+      <Sheet title="pr-142" mono meta="acme-shop">
+        <Rows
+          rows={[
+            { name: 'No requests for 30 minutes', detail: 'The next request wakes it', status: { tone: 'off', text: 'Asleep' } },
+            { name: 'maria merged #142', detail: 'The comment shows what it cost', status: { tone: 'off', text: 'Deleted' } }
+          ]}
+        />
+      </Sheet>
+    </Step>
+  </Grid>
+</Figure>
+
+<style>
+.previews__heading {
+  margin: 0;
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.previews__label {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.previews__url {
+  margin: 0;
+  color: var(--ig-teal);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+</style>

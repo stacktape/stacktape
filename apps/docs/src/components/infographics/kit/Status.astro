@@ -1,0 +1,22 @@
+---
+import { Badge, type BadgeTone } from '@stacktape/ui-react/badge';
+import type { StatusTone } from './types';
+
+/*
+ * A status as the Console shows it: the shared badge, in the tone that means the same thing in every Stacktape app.
+ * Write the Console's own word (`Deployed`, `Open`, `Asleep`) so the picture matches the screen the reader will see.
+ */
+type Props = { tone: StatusTone; text: string };
+
+const { tone, text } = Astro.props;
+
+const badgeTone: Record<StatusTone, BadgeTone> = {
+  ok: 'success',
+  busy: 'brand',
+  warn: 'warning',
+  error: 'danger',
+  off: 'neutral'
+};
+---
+
+<Badge tone={badgeTone[tone]} className="ig-status">{text}</Badge>

@@ -751,6 +751,10 @@ const transformComponents = (body: string): string => {
 
   result = result.replace(/<\/?(?:IntroClaims|NextLinks)>/g, '');
 
+  // Infographics (`apps/docs/src/components/infographics`) only illustrate: the text around each one states its facts,
+  // so the corpus leaves them out.
+  result = result.replace(/^[ \t]*<[A-Z][A-Za-z0-9]*Picture\b[^>]*\/>[ \t]*$/gm, '');
+
   result = result.replace(/<ApiReference\s+definitionName="([^"]+)"\s*\/>/g, (_, definitionName) =>
     apiReferenceSummaryToMarkdown(definitionName)
   );
