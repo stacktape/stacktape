@@ -1,15 +1,14 @@
 import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { Button } from '@stacktape/ui-react/button';
-import { CommandLine } from '@stacktape/ui-react/command-line';
-import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { Expand } from '../../components/Expand';
 import { FailureExplanationText } from '../../components/FailureExplanation';
-import type { WizardState } from '../../session';
+import type { AwsSsoRequest, WizardState } from '../../session';
 import { awsProblemOf, keyProblems, keyRefusal, keysProfile, profileKind, type AwsProblem } from './aws-login';
+import { CompanySignIn, SigningIn } from './CompanySignIn';
 import { FIELD } from './deploy-readiness';
 
 type AwsPath = 'sso' | 'keys';
@@ -39,6 +38,7 @@ export function AwsConnect({
   failure,
   lastCheck,
   onAwsKeys,
+  onAwsSso,
   onProfile,
   onRecheck,
   onSignIn
@@ -51,13 +51,14 @@ export function AwsConnect({
   failure: string | undefined;
   lastCheck: LastCheck | undefined;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
   onProfile: (profile: string) => void;
   onRecheck: () => void;
   onSignIn: (action: 'start' | 'cancel') => void;
 }) {
   const problem = awsProblemOf(identity);
   const kind = profileKind(state, identity);
-  const [path, setPath] = useState<AwsPath | undefined>();
+  const [path, setPath] = useState<AwsPath | undefined>(state.awsSso === undefined ? undefined : 'sso');
   const [otherLogin, setOtherLogin] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   // Kept here: the form moves when the key was saved and AWS refused it, and what was typed must not be lost then.
@@ -95,56 +96,18 @@ export function AwsConnect({
       typed={typedKey}
     />
   );
-  const companySteps = (
-    <ol className="w-steps-list">
-      {state.awsCli?.installed === false && (
-        <Step>
-          The AWS CLI isn't on this machine.{' '}
-          <a
-            className="w-link inline-flex items-center gap-1"
-            href="https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-            rel="noreferrer"
-            target="_blank"
-          >
-            Install the AWS CLI <BiLinkExternal aria-hidden size={12} />
-          </a>{' '}
-          first.
-        </Step>
-      )}
-      <Step
-        extra={<CommandLine command={`aws configure sso --profile ${profileName}`} fill label="Copy sign-in command" />}
-      >
-        Run this in your terminal. It asks for your company's SSO start URL and opens your browser to sign in.
-      </Step>
-      <Step extra={check(keysFirst ? 'secondary' : 'primary')}>Come back here once you've signed in.</Step>
-    </ol>
+  const companySignIn = (
+    <CompanySignIn busy={busy} failure={failure} isLocked={isLocked} onAwsSso={onAwsSso} state={state} />
   );
   const choices = (
-    <fieldset className="w-choice-cards" id={problem === 'missing' ? FIELD.aws : undefined}>
-      <legend>How do you sign in to AWS?</legend>
-      <ChoiceCard
-        description="Sign in through your browser with AWS SSO (IAM Identity Center)."
-        isChecked={path === 'sso'}
-        isDisabled={isLocked}
-        label="Through my company"
-        name="aws-path"
-        onSelect={() => setPath('sso')}
-        value="sso"
-      >
-        {companySteps}
-      </ChoiceCard>
-      <ChoiceCard
-        description="Paste an access key ID and secret from your AWS account."
-        isChecked={path === 'keys'}
-        isDisabled={isLocked}
-        label="With an access key"
-        name="aws-path"
-        onSelect={() => setPath('keys')}
-        value="keys"
-      >
-        {keys}
-      </ChoiceCard>
-    </fieldset>
+    <AwsLoginChoices
+      companySignIn={companySignIn}
+      id={problem === 'missing' ? FIELD.aws : undefined}
+      isLocked={isLocked}
+      keys={keys}
+      onPath={setPath}
+      path={path}
+    />
   );
 
   return (
@@ -174,7 +137,7 @@ export function AwsConnect({
       </p>
 
       {signInFirst ? (
-        <SignIn isLocked={isLocked} onSignIn={onSignIn} profileName={profileName} state={state}>
+        <SignIn isLocked={isLocked} onSignIn={onSignIn} state={state}>
           {check('secondary')}
         </SignIn>
       ) : keysFirst ? (
@@ -209,7 +172,7 @@ export function AwsConnect({
           >
             <div className="w-aws-other">
               {/* The access key form is already on the page: what is left is signing in through a company. */}
-              {keysFirst ? companySteps : choices}
+              {keysFirst ? companySignIn : choices}
             </div>
           </Disclosure>
           <Disclosure
@@ -237,60 +200,117 @@ export function AwsConnect({
   );
 }
 
-/** Signing in again with the profile's own SSO login, from here: the browser opens, and this page waits for it. */
-function SignIn({
+/** The two ways to sign in from this page: through a company's IAM Identity Center, or with an access key. */
+function AwsLoginChoices({
+  id,
+  path,
+  onPath,
+  isLocked,
+  companySignIn,
+  keys,
+  name = 'aws-path'
+}: {
+  id?: string | undefined;
+  path: AwsPath | undefined;
+  onPath: (path: AwsPath) => void;
+  isLocked: boolean;
+  companySignIn: ReactNode;
+  keys: ReactNode;
+  name?: string;
+}) {
+  return (
+    <fieldset className="w-choice-cards" id={id}>
+      <legend>How do you sign in to AWS?</legend>
+      <ChoiceCard
+        description="Sign in through your browser with AWS SSO (IAM Identity Center)."
+        isChecked={path === 'sso'}
+        isDisabled={isLocked}
+        label="Through my company"
+        name={name}
+        onSelect={() => onPath('sso')}
+        value="sso"
+      >
+        {companySignIn}
+      </ChoiceCard>
+      <ChoiceCard
+        description="Paste an access key ID and secret from your AWS account."
+        isChecked={path === 'keys'}
+        isDisabled={isLocked}
+        label="With an access key"
+        name={name}
+        onSelect={() => onPath('keys')}
+        value="keys"
+      >
+        {keys}
+      </ChoiceCard>
+    </fieldset>
+  );
+}
+
+/**
+ * Adding another AWS login while one works: the same two ways, saved as a profile beside the others. The page then
+ * deploys with the new one.
+ */
+export function AnotherAwsLogin({
   state,
-  profileName,
+  busy,
+  isLocked,
+  failure,
+  onAwsKeys,
+  onAwsSso
+}: {
+  state: WizardState;
+  busy: string | undefined;
+  isLocked: boolean;
+  failure: string | undefined;
+  onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
+}) {
+  const [path, setPath] = useState<AwsPath | undefined>(state.awsSso === undefined ? undefined : 'sso');
+  const [typedKey, setTypedKey] = useState<TypedKey>({ id: '', secret: '' });
+  return (
+    <AwsLoginChoices
+      companySignIn={
+        <CompanySignIn busy={busy} failure={failure} isLocked={isLocked} onAwsSso={onAwsSso} state={state} />
+      }
+      isLocked={isLocked}
+      keys={
+        <KeysForm
+          busy={busy}
+          failure={failure}
+          isLocked={isLocked}
+          onAwsKeys={onAwsKeys}
+          onType={setTypedKey}
+          refused={undefined}
+          state={state}
+          typed={typedKey}
+        />
+      }
+      name="aws-another-path"
+      onPath={setPath}
+      path={path}
+    />
+  );
+}
+
+/** Signing in again with the profile's own SSO login, from here: the browser opens, and this page waits for it. */
+export function SignIn({
+  state,
   isLocked,
   onSignIn,
   children
 }: {
   state: WizardState;
-  profileName: string;
   isLocked: boolean;
   onSignIn: (action: 'start' | 'cancel') => void;
-  /** The check, for someone who signs in from a terminal instead. */
-  children: ReactNode;
+  /** The check, after a sign-in that failed. */
+  children?: ReactNode;
 }) {
   const signIn = state.awsSignIn;
-  const command = <CommandLine command={`aws sso login --profile ${profileName}`} fill label="Copy sign-in command" />;
-  if (state.awsCli?.installed === false) {
-    return (
-      <div className="w-relogin" id={FIELD.aws}>
-        <p className="w-check-meta">The AWS CLI isn't on this machine. Run this in a terminal where it's installed.</p>
-        {command}
-        {children}
-      </div>
-    );
-  }
   return (
     <div className="w-relogin" id={FIELD.aws}>
       {signIn?.status === 'running' ? (
-        <div className="w-check-again">
-          <Spinner />
-          <span>
-            {signIn.url === undefined ? (
-              'Opening the sign-in page…'
-            ) : (
-              <>
-                Finish signing in on the{' '}
-                <a className="w-link inline-flex items-center gap-1" href={signIn.url} rel="noreferrer" target="_blank">
-                  sign-in page <BiLinkExternal aria-hidden size={12} />
-                </a>
-                {signIn.code !== undefined && (
-                  <>
-                    {' '}
-                    and confirm code <span className="w-code">{signIn.code}</span>
-                  </>
-                )}
-                .
-              </>
-            )}
-          </span>
-          <button className="w-link w-small" onClick={() => onSignIn('cancel')} type="button">
-            Cancel
-          </button>
-        </div>
+        <SigningIn onCancel={() => onSignIn('cancel')} sso={signIn} />
       ) : (
         <>
           {signIn?.status === 'failed' && (
@@ -304,13 +324,7 @@ function SignIn({
             </Button>
             <span className="w-quiet">This opens your company's sign-in page.</span>
           </div>
-          {signIn?.status === 'failed' && (
-            <>
-              <p className="w-check-meta">Or sign in from your terminal:</p>
-              {command}
-              {children}
-            </>
-          )}
+          {signIn?.status === 'failed' && children}
         </>
       )}
     </div>

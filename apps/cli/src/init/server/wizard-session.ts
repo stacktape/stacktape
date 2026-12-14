@@ -54,7 +54,7 @@ import { summariseFailure, type DeployFailure } from '../deploy/failure';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
 import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
-import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
+import type { AwsSsoPrompt, SsoSetupAccount, SsoSetupSignInOutcome } from '../deploy/aws-sso';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
 import { SLEEP_SUGGESTION_MINIMUM_SAVING_USD } from '@domain-services/price-estimate/estimate';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type StageSleepPrice } from '../pricing';
@@ -244,7 +244,7 @@ export const startWizardSession = async ({
   findSecrets,
   createAwsProfile,
   signInToAws,
-  awsCliInstalled,
+  awsSsoSetup,
   templatePreview,
   nearbyApps,
   nearbyAppKinds,
@@ -440,14 +440,26 @@ export const startWizardSession = async ({
    */
   findSecrets?: (input: { names: string[]; region: string; profile?: string }) => Promise<string[] | undefined>;
   /**
-   * Signs in to AWS with a profile that uses SSO (`aws sso login`). Absent, the page hands out the command.
+   * Signs in to AWS again with a profile that uses IAM Identity Center (SSO), through the browser. Absent, the page
+   * offers only the check again.
    */
   signInToAws?: (input: { profile: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
     finished: Promise<{ ok: boolean; detail: string }>;
     cancel: () => void;
   };
-  /** Whether the AWS CLI is on this machine, asked while no AWS credentials work. */
-  awsCliInstalled?: () => Promise<boolean>;
+  /**
+   * Sets up a profile that signs in through a company's IAM Identity Center, from the page: the start URL and region,
+   * the browser sign-in, then the account and the role. Absent, the page does not offer it.
+   */
+  awsSsoSetup?: {
+    signIn: (input: { startUrl: string; region: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
+      finished: Promise<SsoSetupSignInOutcome>;
+      cancel: () => void;
+    };
+    roles: (input: { startUrl: string; region: string; accountId: string }) => Promise<string[]>;
+    /** Writes the profile and says its name. */
+    save: (input: { startUrl: string; region: string; account: SsoSetupAccount; roleName: string }) => Promise<string>;
+  };
   /**
    * Saves pasted AWS access keys as a profile on this machine, like `stacktape aws-profile:create`, and says which
    * profile it wrote. The identity is checked again afterwards. Absent, the page explains the terminal way only.
@@ -540,7 +552,39 @@ export const startWizardSession = async ({
     cancelAwsSignIn?.();
     cancelAwsSignIn = undefined;
   };
-  let awsCli: boolean | undefined;
+  let awsSso: WizardState['awsSso'];
+  /** Counts company sign-ins, so what an earlier one still says is ignored, and stops the one running. */
+  let awsSsoAttempt = 0;
+  let cancelAwsSso: (() => void) | undefined;
+  const stopAwsSso = (): void => {
+    awsSsoAttempt += 1;
+    cancelAwsSso?.();
+    cancelAwsSso = undefined;
+  };
+  /** The roles the company sign-in has in the account picked, for the role select. */
+  const loadSsoRoles = async (attempt: number, accountId: string): Promise<void> => {
+    if (awsSsoSetup === undefined || awsSso === undefined) return;
+    const { startUrl, region } = awsSso;
+    const roles = await awsSsoSetup.roles({ startUrl, region, accountId }).then(
+      (names) => ({ names }),
+      (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })
+    );
+    if (attempt !== awsSsoAttempt || awsSso?.step !== 'choosing' || awsSso.accountId !== accountId) return;
+    awsSso =
+      'error' in roles
+        ? {
+            ...awsSso,
+            problem: { field: 'account', detail: `Couldn't list your roles in this account: ${roles.error}` }
+          }
+        : roles.names.length === 0
+          ? {
+              ...awsSso,
+              roles: [],
+              problem: { field: 'account', detail: 'You have no role in this account. Choose another one.' }
+            }
+          : { ...awsSso, roles: roles.names };
+    publish(buildState());
+  };
   let price: PriceEstimate | undefined;
   /** The last price request came back empty, so the page says so instead of waiting for it. */
   let priceUnavailable = false;
@@ -1042,7 +1086,7 @@ export const startWizardSession = async ({
         }),
     ...(awsKeys === undefined ? {} : { awsKeys }),
     ...(awsSignIn === undefined ? {} : { awsSignIn }),
-    ...(awsCli === undefined ? {} : { awsCli: { installed: awsCli } }),
+    ...(awsSso === undefined ? {} : { awsSso }),
     ...(dismissedSecrets.size === 0
       ? {}
       : {
@@ -1412,12 +1456,6 @@ export const startWizardSession = async ({
     followDeclaredRegion();
     publish(buildState());
     if (answer.available) void lookUpSecrets();
-    else if (awsCliInstalled !== undefined) {
-      const installed = await awsCliInstalled().catch(() => false);
-      if (installed === awsCli) return;
-      awsCli = installed;
-      publish(buildState());
-    }
   };
 
   /**
@@ -2420,6 +2458,95 @@ export const startWizardSession = async ({
           if (ok) await resolveIdentity();
           else publish(buildState());
         });
+        return publishNow();
+      },
+      onAwsSso: async (request) => {
+        if (awsSsoSetup === undefined || deploymentInFlight()) return buildState();
+        if (request.action === 'cancel') {
+          stopAwsSso();
+          awsSso = undefined;
+          return publishNow();
+        }
+        if (request.action === 'start') {
+          stopAwsSso();
+          const attempt = awsSsoAttempt;
+          const { startUrl, region } = request;
+          awsSso = { step: 'signing-in', startUrl, region };
+          const signIn = awsSsoSetup.signIn({
+            startUrl,
+            region,
+            onPrompt: (prompt) => {
+              if (attempt !== awsSsoAttempt || awsSso === undefined) return;
+              awsSso = { ...awsSso, ...prompt };
+              publish(buildState());
+            }
+          });
+          cancelAwsSso = signIn.cancel;
+          // Not awaited: the person approves in another tab, and the page hears the rest over the event stream.
+          void signIn.finished.then(async (outcome) => {
+            if (attempt !== awsSsoAttempt) return;
+            cancelAwsSso = undefined;
+            if (outcome.ok === false) {
+              awsSso = {
+                step: 'form',
+                startUrl,
+                region,
+                problem: { ...(outcome.field === undefined ? {} : { field: outcome.field }), detail: outcome.detail }
+              };
+              publish(buildState());
+              return;
+            }
+            const only = outcome.accounts.length === 1 ? outcome.accounts[0]!.id : undefined;
+            awsSso = {
+              step: 'choosing',
+              startUrl,
+              region,
+              accounts: outcome.accounts,
+              ...(only === undefined ? {} : { accountId: only })
+            };
+            publish(buildState());
+            if (only !== undefined) await loadSsoRoles(attempt, only);
+          });
+          return publishNow();
+        }
+        if (awsSso?.step !== 'choosing' || awsSso.accounts === undefined) return buildState();
+        const account = awsSso.accounts.find((entry) => entry.id === request.accountId);
+        if (account === undefined) return buildState();
+        if (request.action === 'account') {
+          awsSso = { ...awsSso, accountId: account.id, roles: undefined, problem: undefined };
+          await loadSsoRoles(awsSsoAttempt, account.id);
+          return publishNow();
+        }
+        if (awsSso.roles?.includes(request.roleName) !== true) return buildState();
+        const choosing = awsSso;
+        awsSso = { ...choosing, step: 'saving' };
+        publish(buildState());
+        let profile: string;
+        try {
+          profile = await awsSsoSetup.save({
+            startUrl: choosing.startUrl,
+            region: choosing.region,
+            account,
+            roleName: request.roleName
+          });
+        } catch (error) {
+          awsSso = {
+            ...choosing,
+            problem: { detail: `Couldn't save the profile: ${error instanceof Error ? error.message : String(error)}` }
+          };
+          return publishNow();
+        }
+        // The new profile is the one to deploy with: everything learned with another belongs to another account.
+        awsSso = undefined;
+        selectedProfile = profile;
+        identity = undefined;
+        deployTarget = undefined;
+        forgetSecrets();
+        awsKeys = undefined;
+        stopAwsSignIn();
+        awsSignIn = undefined;
+        publish(buildState());
+        await Promise.all([resolveIdentity(), resolveProfiles()]);
         return publishNow();
       },
       onAwsKeys: async (keys) => {

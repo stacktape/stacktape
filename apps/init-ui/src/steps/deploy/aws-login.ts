@@ -60,3 +60,16 @@ export const stackConsoleUrl = (region: string, stackName: string, stackId: stri
     ? `${base}?filteringText=${encodeURIComponent(stackName)}`
     : `${base}/stackinfo?stackId=${encodeURIComponent(stackId)}`;
 };
+
+/** What is wrong with a typed AWS access portal URL, before it is sent: it needs a host such as acme.awsapps.com. */
+export const ssoStartUrlProblem = (typed: string): string | undefined => {
+  const trimmed = typed.trim();
+  if (trimmed === '') return 'Enter your AWS access portal URL.';
+  try {
+    const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (url.protocol === 'https:' && url.hostname.includes('.')) return undefined;
+  } catch {
+    // Not a URL at all: the same answer as one without a host.
+  }
+  return 'Enter the whole address, like https://acme.awsapps.com/start.';
+};

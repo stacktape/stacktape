@@ -27,7 +27,7 @@ const groups: Record<string, readonly string[]> = {
     'package',
     'status'
   ],
-  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'workflow', 'container', 'bastion', 'aws'],
+  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'workflow', 'container', 'bastion', 'aws call'],
   Data: ['query', 'bucket', 'param', 'script', 'deployment-script', 'database'],
   Costs: ['cost', 'stage', 'spend'],
   Secrets: ['secret'],
@@ -38,6 +38,7 @@ const groups: Record<string, readonly string[]> = {
     'whoami',
     'org',
     'project',
+    'aws login',
     'aws-profile',
     'defaults',
     'domain',

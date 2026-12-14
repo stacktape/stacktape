@@ -344,8 +344,23 @@ export type WizardState = {
    * approve when the AWS CLI printed them, or how it failed.
    */
   awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
-  /** Whether the AWS CLI is on this machine. Asked only while no AWS credentials work. */
-  awsCli?: { installed: boolean };
+  /**
+   * Setting up a profile that signs in through a company's IAM Identity Center, from the page: the form, the sign-in
+   * running with the address and code to approve, then the account and the role to choose. Never carries a token.
+   */
+  awsSso?: {
+    step: 'form' | 'signing-in' | 'choosing' | 'saving';
+    startUrl: string;
+    region: string;
+    url?: string;
+    code?: string;
+    accounts?: Array<{ id: string; name?: string }>;
+    accountId?: string;
+    /** The roles in `accountId`; absent while they load. */
+    roles?: string[];
+    /** What went wrong, under the field it is about when there is one. */
+    problem?: { field?: 'startUrl' | 'region' | 'account' | 'role'; detail: string };
+  };
   /** Saving pasted AWS access keys as a profile on this machine. Never carries the keys. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /** Folders below the project that look like apps of their own, for an analysis that found nothing to run. */
@@ -447,6 +462,14 @@ export type WizardServerHooks = {
   onSecretsCheck?: () => Promise<WizardState> | WizardState;
   /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
   onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
+  /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
+  onAwsSso?: (
+    request:
+      | { action: 'start'; startUrl: string; region: string }
+      | { action: 'cancel' }
+      | { action: 'account'; accountId: string }
+      | { action: 'save'; accountId: string; roleName: string }
+  ) => Promise<WizardState> | WizardState;
   /** Saves pasted AWS access keys as a profile on this machine, then checks the identity again. */
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
@@ -1361,6 +1384,42 @@ export const startWizardServer = async ({
         }
         // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
         json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
+        return;
+      }
+
+      if (url.pathname === '/api/aws-sso' && request.method === 'POST' && hooks.onAwsSso !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
+          const text = (key: string, pattern: RegExp) =>
+            typeof body[key] === 'string' && pattern.test(body[key]) ? body[key] : undefined;
+          const startUrl = text('startUrl', /^[\x21-\x7e]{1,512}$/);
+          const region = text('region', /^[a-z0-9-]{1,32}$/);
+          const accountId = text('accountId', /^\d{12}$/);
+          const roleName = text('roleName', /^[\w+=,.@-]{1,128}$/);
+          const requested =
+            body.action === 'cancel'
+              ? ({ action: 'cancel' } as const)
+              : body.action === 'start' && startUrl !== undefined && region !== undefined
+                ? ({ action: 'start', startUrl, region } as const)
+                : body.action === 'account' && accountId !== undefined
+                  ? ({ action: 'account', accountId } as const)
+                  : body.action === 'save' && accountId !== undefined && roleName !== undefined
+                    ? ({ action: 'save', accountId, roleName } as const)
+                    : undefined;
+          if (requested === undefined) {
+            json(response, 400, { error: "Couldn't use that. Check the start URL and the region." });
+            return;
+          }
+          json(response, 200, await hooks.onAwsSso(requested));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
         return;
       }
 

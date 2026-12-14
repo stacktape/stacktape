@@ -99,6 +99,12 @@ export type WizardSignIn =
 /** One step of signing in, as sent to the CLI. The route names the step; the rest is its body. */
 export type SignInRequest = { route: 'start' | 'cancel' } | { route: 'organization'; organizationId: string };
 
+export type AwsSsoRequest =
+  | { action: 'start'; startUrl: string; region: string }
+  | { action: 'cancel' }
+  | { action: 'account'; accountId: string }
+  | { action: 'save'; accountId: string; roleName: string };
+
 export type WizardState = {
   /** Server-assigned, increasing on every update. See `publish` below for what it is for. */
   revision?: number;
@@ -287,8 +293,22 @@ export type WizardState = {
   };
   /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
   awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
-  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
-  awsCli?: { installed: boolean };
+  /**
+   * Setting up a profile that signs in through a company's IAM Identity Center from this page: the form, the sign-in
+   * running with the address and code to approve, then the account and the role to choose.
+   */
+  awsSso?: {
+    step: 'form' | 'signing-in' | 'choosing' | 'saving';
+    startUrl: string;
+    region: string;
+    url?: string;
+    code?: string;
+    accounts?: Array<{ id: string; name?: string }>;
+    accountId?: string;
+    /** The roles in `accountId`; absent while they load. */
+    roles?: string[];
+    problem?: { field?: 'startUrl' | 'region' | 'account' | 'role'; detail: string };
+  };
   /** Saving pasted AWS keys as a profile on this machine. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /**
@@ -507,6 +527,8 @@ export type Session = {
   checkSecrets: () => Promise<WizardState>;
   /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
   signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
+  /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
+  awsSso: (request: AwsSsoRequest) => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
@@ -771,6 +793,15 @@ export const connect = async (): Promise<Session> => {
       const checked = await post('/api/secrets/check', {});
       if (!checked.ok) throw new SessionError('AWS could not be asked.');
       publish((await checked.json()) as WizardState);
+      return current;
+    },
+    awsSso: async (request) => {
+      const answered = await post('/api/aws-sso', request);
+      if (!answered.ok) {
+        const problem = (await answered.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't sign in to AWS. Try again.");
+      }
+      publish((await answered.json()) as WizardState);
       return current;
     },
     signInToAws: async (action) => {

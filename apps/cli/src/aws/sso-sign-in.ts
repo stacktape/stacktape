@@ -590,6 +590,33 @@ export const ssoSessionNameFor = (startUrl: string) => {
   }
 };
 
+/**
+ * The session to sign in to for a start URL that no profile names yet: named after the portal, unless an `sso-session`
+ * of that name in the AWS config file points elsewhere, which then keeps its name and this one gets a free one.
+ */
+export const ssoSessionForStartUrl = async ({
+  startUrl,
+  region,
+  environment = process.env
+}: {
+  startUrl: string;
+  region: string;
+  environment?: Environment;
+}): Promise<SsoSession> => {
+  const { loadSsoSessionData } = await import('@smithy/core/config');
+  const existing = (await loadSsoSessionData({ configFilepath: environment.AWS_CONFIG_FILE })) as Record<
+    string,
+    Record<string, unknown> | undefined
+  >;
+  const wanted = ssoSessionNameFor(startUrl);
+  let sessionName = wanted;
+  for (let index = 2; existing[sessionName] !== undefined; index += 1) {
+    if (stringField(existing[sessionName], 'sso_start_url') === startUrl) break;
+    sessionName = `${wanted}-${index}`;
+  }
+  return { cacheKey: sessionName, sessionName, startUrl, region, scopes: DEFAULT_SSO_SCOPES };
+};
+
 /** A start URL as people paste it: with or without `https://`, with or without `/start`. */
 export const normalizeSsoStartUrl = (input: string): string | undefined => {
   const trimmed = input.trim();

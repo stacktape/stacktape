@@ -350,6 +350,7 @@ export function App() {
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
           }
+          onAwsSso={(request) => void run('aws-sso', () => session.awsSso(request), "Couldn't sign in to AWS.")}
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -405,6 +406,9 @@ export function App() {
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
+          }
           state={state}
         />
       )}

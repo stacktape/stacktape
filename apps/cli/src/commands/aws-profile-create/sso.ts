@@ -6,12 +6,11 @@
 
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import {
-  DEFAULT_SSO_SCOPES,
   listSsoAccountRoles,
   listSsoAccounts,
   normalizeSsoStartUrl,
   refreshSsoSession,
-  ssoSessionNameFor,
+  ssoSessionForStartUrl,
   type SsoEndpoints,
   type SsoSession
 } from 'src/aws/sso-sign-in';
@@ -46,29 +45,18 @@ const missingFlag = (flag: string, what: string) =>
     hints: ['Without a terminal to ask in, every answer has to come from a flag.']
   });
 
-/** An existing `sso-session` with this name and another start URL keeps its name; the new one gets a free one. */
-const freeSessionName = (wanted: string, startUrl: string, existing: Record<string, { sso_start_url?: string }>) => {
-  for (let index = 1; ; index += 1) {
-    const name = index === 1 ? wanted : `${wanted}-${index}`;
-    const section = existing[name];
-    if (section === undefined || section.sso_start_url === startUrl) return name;
-  }
-};
-
 export const setUpSsoProfile = async ({
   profile,
   answers,
   prompts,
   terminal,
-  endpoints,
-  configFilepath
+  endpoints
 }: {
   profile: string;
   answers: SsoProfileAnswers;
   prompts: SsoProfilePrompts | undefined;
   terminal: AwsSignInTerminal;
   endpoints?: SsoEndpoints;
-  configFilepath?: string;
 }) => {
   const rawStartUrl =
     answers.startUrl ??
@@ -101,16 +89,8 @@ export const setUpSsoProfile = async ({
     });
   }
 
-  const { loadSsoSessionData } = await import('@smithy/core/config');
-  const existingSessions = (await loadSsoSessionData({ configFilepath })) as Record<string, { sso_start_url?: string }>;
-  const sessionName = freeSessionName(ssoSessionNameFor(startUrl), startUrl, existingSessions);
-  const session: SsoSession = {
-    cacheKey: sessionName,
-    sessionName,
-    startUrl,
-    region: ssoRegion,
-    scopes: DEFAULT_SSO_SCOPES
-  };
+  const session = await ssoSessionForStartUrl({ startUrl, region: ssoRegion });
+  const { sessionName } = session as SsoSession & { sessionName: string };
   // Someone signed in to the same portal already, from here or with the AWS CLI, does not sign in again.
   if (!(await refreshSsoSession(session, endpoints === undefined ? {} : { endpoints }))) {
     await signInWithBrowser({

@@ -22,7 +22,7 @@ import { detectRepository } from './cicd/detect-host';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
-import { isAwsCliInstalled, startAwsSsoLogin } from './deploy/aws-sso-login';
+import { saveSsoSetupProfile, signInToAwsProfile, ssoSetupRoles, startSsoSetupSignIn } from './deploy/aws-sso';
 import { resolveAwsIdentity } from './deploy/credentials';
 import { findExistingSecrets } from './deploy/find-secrets';
 import { cliCommand } from './cli-command';
@@ -539,6 +539,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   let agentWasSkipped = false;
   /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
   let savedAwsProfile: string | undefined;
+  const signInBrowser =
+    options.openBrowser !== undefined &&
+    (process.env.TERM_PROGRAM === 'vscode' || process.env.SSH_CONNECTION === undefined)
+      ? { openBrowser: options.openBrowser }
+      : {};
   /** The run for an app folder below this one, once the page has gone on to it. It is this session from then on. */
   let openedFolder: InitOutcome | undefined;
   let endWithOpenedFolder: () => void = () => {};
@@ -882,8 +887,18 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             })
         }
       : {}),
-    signInToAws: ({ profile, onPrompt }) => startAwsSsoLogin({ profile, onPrompt }),
-    awsCliInstalled: () => isAwsCliInstalled(),
+    // The CLI opens the sign-in page itself, as the page's own link would be blocked after waiting for AWS. Over SSH the
+    // browser is on another computer: the page shows the link instead.
+    signInToAws: ({ profile, onPrompt }) => signInToAwsProfile({ profile, onPrompt, ...signInBrowser }),
+    awsSsoSetup: {
+      signIn: ({ startUrl, region, onPrompt }) => startSsoSetupSignIn({ startUrl, region, onPrompt, ...signInBrowser }),
+      roles: (input) => ssoSetupRoles(input),
+      save: async ({ startUrl, region, account, roleName }) => {
+        const profile = await saveSsoSetupProfile({ startUrl, region, account, roleName });
+        say(`\nSaved your AWS sign-in as AWS profile ${profile}.`);
+        return profile;
+      }
+    },
     // On a machine without AWS profiles, the one the AWS chain reads first. Otherwise a new profile beside the others, so
     // no key another tool uses is replaced.
     createAwsProfile: async ({ accessKeyId, secretAccessKey }) => {

@@ -20,6 +20,8 @@ import {
   type LoopbackConsole
 } from '../../../scripts/operations/loopback-console';
 import { createWizardSignInDependencies } from '../../commands/init/wizard-sign-in';
+import { startFakeIdentityCenter } from '../../aws/sso-sign-in.fixture';
+import { saveSsoSetupProfile, ssoSetupRoles, startSsoSetupSignIn } from '../deploy/aws-sso';
 
 let session: WizardSession | undefined;
 
@@ -2519,7 +2521,6 @@ describe('what the page sets besides choices', () => {
         isSignedIn
           ? { available: true, accountId: '123456789012', arn: 'arn:aws:iam::123456789012:user/dev', profile: 'acme' }
           : { available: false, reason: 'rejected', detail: 'The token is expired.', profile: 'acme' },
-      awsCliInstalled: async () => true,
       signInToAws: ({ profile, onPrompt }) => {
         profiles.push(profile);
         onPrompt({ url: 'https://device.sso.eu-west-1.amazonaws.com/', code: 'ABCD-EFGH' });
@@ -2532,8 +2533,6 @@ describe('what the page sets besides choices', () => {
       for (let attempt = 0; attempt < 100 && !done(await state()); attempt += 1) await Bun.sleep(10);
       return state();
     };
-    expect((await until((current) => current.awsCli !== undefined)).awsCli).toEqual({ installed: true });
-
     expect((await post('/api/aws-sign-in/start')).state.awsSignIn).toMatchObject({ status: 'running' });
     expect(profiles).toEqual(['acme']);
     finish({ ok: false, detail: 'Nobody signed in.' });
@@ -2545,6 +2544,116 @@ describe('what the page sets besides choices', () => {
     finish({ ok: true, detail: 'Signed in.' });
     const signedIn = await until((current) => current.awsIdentity?.available === true);
     expect(signedIn.awsSignIn).toBeUndefined();
+  });
+
+  it('sets up a company sign-in from the page and deploys with the new profile, with no token in the state or logs', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'stp-wizard-sso-'));
+    const originalHome = process.env.HOME;
+    const originalConfig = process.env.AWS_CONFIG_FILE;
+    const originalCredentials = process.env.AWS_SHARED_CREDENTIALS_FILE;
+    process.env.HOME = home;
+    process.env.AWS_CONFIG_FILE = join(home, 'config');
+    process.env.AWS_SHARED_CREDENTIALS_FILE = join(home, 'credentials');
+    await writeFile(join(home, 'config'), '[profile other]\nregion = us-east-1\n');
+    const fake = startFakeIdentityCenter();
+    const endpoints = { oidc: fake.url, portal: fake.url };
+    const logged: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (...parts: unknown[]) => logged.push(parts.map(String).join(' '));
+    console.error = (...parts: unknown[]) => logged.push(parts.map(String).join(' '));
+    const seen: string[] = [];
+    try {
+      const profiles: Array<string | undefined> = [];
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: factsFor(),
+        awsIdentity: async ({ profile }) => {
+          profiles.push(profile);
+          return profile === undefined || profile === 'other'
+            ? { available: false, reason: 'no-credentials', detail: 'None found.' }
+            : {
+                available: true,
+                accountId: '222222222222',
+                arn: 'arn:aws:sts::222222222222:assumed-role/Developer/dev',
+                profile
+              };
+        },
+        awsSsoSetup: {
+          signIn: (input) => startSsoSetupSignIn({ ...input, endpoints }),
+          roles: (input) => ssoSetupRoles({ ...input, endpoints }),
+          save: (input) => saveSsoSetupProfile(input)
+        }
+      });
+      const { post, get } = await connect();
+      const state = async () => {
+        const current = (await get('/api/state')) as PageState;
+        seen.push(JSON.stringify(current));
+        return current;
+      };
+      const until = async (done: (current: PageState) => boolean) => {
+        for (let attempt = 0; attempt < 300 && !done(await state()); attempt += 1) await Bun.sleep(20);
+        return state();
+      };
+
+      expect((await post('/api/aws-sso', { action: 'start', startUrl: 'x', region: 'Robert); drop' })).status).toBe(
+        400
+      );
+      const typo = await post('/api/aws-sso', { action: 'start', startUrl: 'acme', region: 'eu-west-1' });
+      expect((await until((current) => current.awsSso?.step === 'form')).awsSso?.problem).toMatchObject({
+        field: 'startUrl'
+      });
+      expect(typo.status).toBe(200);
+
+      await post('/api/aws-sso', { action: 'start', startUrl: 'acme.awsapps.com', region: 'eu-west-1' });
+      const running = await until((current) => current.awsSso?.code !== undefined);
+      expect(running.awsSso).toMatchObject({
+        step: 'signing-in',
+        url: 'https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH',
+        code: 'ABCD-EFGH'
+      });
+      fake.setApproval('approved');
+      const choosing = await until((current) => current.awsSso?.step === 'choosing');
+      expect(choosing.awsSso?.accounts).toEqual([
+        { id: '222222222222', name: 'Development' },
+        { id: '111111111111', name: 'Production' }
+      ]);
+      // An account the sign-in cannot use is not offered, and a role must be one of the account's.
+      await post('/api/aws-sso', { action: 'account', accountId: '999999999999' });
+      const picked = await post('/api/aws-sso', { action: 'account', accountId: '222222222222' });
+      expect(picked.state.awsSso).toMatchObject({ accountId: '222222222222', roles: ['Developer'] });
+      expect(
+        (await post('/api/aws-sso', { action: 'save', accountId: '222222222222', roleName: 'Admin' })).state.awsSso
+          ?.step
+      ).toBe('choosing');
+      const saved = await post('/api/aws-sso', { action: 'save', accountId: '222222222222', roleName: 'Developer' });
+      expect(saved.state.awsSso).toBeUndefined();
+      expect(saved.state.awsIdentity).toMatchObject({ available: true, profile: 'development' });
+      expect(profiles.at(-1)).toBe('development');
+
+      const config = await Bun.file(join(home, 'config')).text();
+      expect(config).toContain('[profile other]\nregion = us-east-1\n');
+      expect(config).toContain(
+        '[sso-session acme]\nsso_start_url = https://acme.awsapps.com/start\nsso_region = eu-west-1'
+      );
+      expect(config).toContain(
+        '[profile development]\nsso_session = acme\nsso_account_id = 222222222222\nsso_role_name = Developer'
+      );
+
+      // The token, the refresh token and the client secret went to the cache file and nowhere else.
+      const everything = [...seen, JSON.stringify(saved.state), ...logged].join('\n');
+      expect(everything).not.toMatch(/fake-access-token|fake-refresh-token|fake-client-secret|fake-device-code/);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      fake.stop();
+      process.env.HOME = originalHome;
+      if (originalConfig === undefined) delete process.env.AWS_CONFIG_FILE;
+      else process.env.AWS_CONFIG_FILE = originalConfig;
+      if (originalCredentials === undefined) delete process.env.AWS_SHARED_CREDENTIALS_FILE;
+      else process.env.AWS_SHARED_CREDENTIALS_FILE = originalCredentials;
+      await rm(home, { recursive: true, force: true });
+    }
   });
 
   it('turns a migration nothing runs into a deploy hook with one answer', async () => {

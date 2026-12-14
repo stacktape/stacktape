@@ -1,5 +1,4 @@
 import { Button } from '@stacktape/ui-react/button';
-import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useState, type ReactNode } from 'react';
@@ -86,6 +85,7 @@ export function DeployTarget({
   onEditFile,
   isRechecking,
   onRecheck,
+  anotherLogin,
   showRegionAndStage,
   stageProblem,
   stackLine
@@ -105,6 +105,8 @@ export function DeployTarget({
   /** Looks for profiles and checks the account again. */
   isRechecking: boolean;
   onRecheck: () => void;
+  /** The ways to add another AWS login from the page, under "Use another account". */
+  anotherLogin: ReactNode;
   /** False while there are no working credentials: the page asks for those first. */
   showRegionAndStage: boolean;
   /** Why this stage name cannot be deployed to. */
@@ -212,8 +214,7 @@ export function DeployTarget({
           {principal !== undefined && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
               <div className="w-target-another">
-                <p className="w-check-meta">Run this in your terminal to add another AWS profile.</p>
-                <CommandLine command="aws configure --profile other" fill label="Copy command" />
+                {anotherLogin}
                 <div>
                   <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
                     Refresh profiles

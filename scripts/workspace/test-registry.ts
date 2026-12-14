@@ -4906,7 +4906,6 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/write-config.spec.ts',
       'apps/cli/src/init/cli-command.spec.ts',
       'apps/cli/src/init/terminal-output.spec.ts',
-      'apps/cli/src/init/deploy/aws-sso-login.spec.ts',
       'apps/cli/src/init/template-preview/compile.spec.ts',
       'apps/cli/scripts/starter-projects/starters-mdx.spec.ts',
       'apps/cli/scripts/starter-projects/utils.spec.ts',

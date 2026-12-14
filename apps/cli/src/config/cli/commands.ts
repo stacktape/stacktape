@@ -396,24 +396,6 @@ Without flags, the command asks for everything. With \`--sso-start-url\`, \`--ss
     requiredArgs: [] as const
   },
 
-  'aws:login': {
-    description: `Signs in to AWS with an IAM Identity Center (SSO) profile.
-
-Opens your browser at your organization's sign-in page and waits until you approve it. The sign-in is saved where the AWS SDK and the AWS CLI read it, so other AWS tools use it too. When the session is still valid, or can be renewed without the browser, nothing opens.
-
-You rarely need this command: when a command needs AWS and the session expired, Stacktape signs in by itself in a terminal. Use it before running commands where no one can answer the browser, such as in \`--agent\` mode.
-
-Without \`--profile\`, the profile is the one other commands use (\`AWS_PROFILE\`, your saved default, or \`default\`). A profile that doesn't exist yet can be set up from here; see \`aws-profile create\`.`,
-    args: {
-      logLevel: logLevel.optional(),
-      profile: localUniversalArgs.profile,
-      agent: localUniversalArgs.agent,
-      outputFormat: localUniversalArgs.outputFormat,
-      noBrowser: noBrowser.optional()
-    },
-    requiredArgs: [] as const
-  },
-
   'aws-profile:update': {
     description: `Updates an existing AWS profile on your system.
 
@@ -439,6 +421,24 @@ You will be prompted to enter the name of the profile to delete.`,
     args: {
       logLevel: logLevel.optional(),
       showSensitiveValues: showSensitiveValues.optional()
+    },
+    requiredArgs: [] as const
+  },
+
+  'aws:login': {
+    description: `Signs in to AWS with an IAM Identity Center (SSO) profile.
+
+Opens your browser at your organization's sign-in page and waits until you approve it. The sign-in is saved where the AWS SDK and the AWS CLI read it, so other AWS tools use it too. When the session is still valid, or can be renewed without the browser, nothing opens.
+
+You rarely need this command: when a command needs AWS and the session expired, Stacktape signs in by itself in a terminal. Use it before running commands where no one can answer the browser, such as in \`--agent\` mode.
+
+Without \`--profile\`, the profile is the one other commands use (\`AWS_PROFILE\`, your saved default, or \`default\`). A profile that doesn't exist yet can be set up from here; see \`aws-profile create\`.`,
+    args: {
+      logLevel: logLevel.optional(),
+      profile: localUniversalArgs.profile,
+      agent: localUniversalArgs.agent,
+      outputFormat: localUniversalArgs.outputFormat,
+      noBrowser: noBrowser.optional()
     },
     requiredArgs: [] as const
   },

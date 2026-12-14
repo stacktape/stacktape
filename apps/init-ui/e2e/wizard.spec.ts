@@ -771,7 +771,9 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   const choosePath = (name: RegExp) => choose(page, name);
   await choosePath(/Through my company/);
   await expect(page.getByRole('radio', { name: /Through my company/ })).toBeChecked();
-  await expect(page.getByText('aws configure sso --profile default')).toBeVisible();
+  // The company sign-in happens on this page: no terminal command, and no AWS CLI.
+  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toBeVisible();
+  await expect(page.getByText(/aws (configure|sso)/)).toHaveCount(0);
   // Without an account: a quieter way below the two ways in, ending back on this page.
   await page.getByRole('button', { name: 'No AWS account yet?' }).click();
   await expect(page.getByRole('link', { name: /Create an AWS account/ })).toHaveAttribute(
@@ -794,6 +796,51 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   ).toBeVisible();
   await expect(deployButton(page)).toBeEnabled();
   await expect(page).toHaveURL(/#deploy$/);
+});
+
+test('without AWS credentials, a company sign-in on the page becomes the profile the deploy uses', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsSso: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Through my company/);
+  const startUrl = page.getByRole('textbox', { name: 'AWS access portal URL' });
+  // A start URL the page can tell is wrong is refused under its field, before anything is sent.
+  await startUrl.fill('acme');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Enter the whole address, like https://acme.awsapps.com/start.')).toBeVisible();
+  await startUrl.fill('acme.awsapps.com');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The sign-in waits in another tab, with the code to compare; nothing was saved yet.
+  await expect(page.getByText('WDJB-MJHT')).toBeVisible();
+  await expect(page.getByRole('link', { name: /sign-in page/ })).toHaveAttribute('href', /device\.sso\./);
+  wizard.release('aws-sso');
+  // Three accounts: none is preselected; one role is.
+  const account = page.getByRole('combobox', { name: 'AWS account' });
+  await expect(account).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Use this account' })).toBeDisabled();
+  await page.getByText('Choose an account', { exact: true }).click();
+  await page.getByRole('option', { name: /Acme production/ }).click();
+  await expect(page.locator('.w-path-body')).toContainText('AdministratorAccess');
+  await page.getByRole('button', { name: 'Use this account' }).click();
+  await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
+});
+
+test('a start URL AWS refuses is named under its field', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsSso: 'bad-start-url' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Through my company/);
+  await page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(/AWS refused the sign-in\. Check the start URL/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toHaveValue(
+    'https://acme.awsapps.com/start'
+  );
 });
 
 test('an expired AWS session names the other profiles of this machine', async ({ page, startWizard }) => {

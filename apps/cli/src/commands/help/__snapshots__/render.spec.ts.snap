@@ -85,6 +85,7 @@ Account:
   aws-profile update        Updates an existing AWS profile on your system.
   aws-profile delete        Deletes an AWS profile from your system.
   aws-profile list          Lists all AWS profiles configured on your system. Secret access keys are masked unless you pass --show-secrets.
+  aws login                 Signs in to AWS with an IAM Identity Center (SSO) profile.
   domain add                Adds a domain to your AWS account.
   defaults set              Sets system-wide default arguments for Stacktape commands.
   defaults list             Prints all configured system-wide Stacktape defaults.

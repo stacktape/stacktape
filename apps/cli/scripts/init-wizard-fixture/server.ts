@@ -104,8 +104,11 @@ export type WizardFixtureScenario = {
   profileKind?: 'keys' | 'sso';
   /** What signing in to AWS from the page does: `held` waits for `aws-sign-in` on stdin. */
   awsSignIn?: 'succeed' | 'fail' | 'held';
-  /** `false`: the AWS CLI is not on this machine. */
-  awsCli?: boolean;
+  /**
+   * What setting up a company (IAM Identity Center) sign-in from the page does: `held` waits for `aws-sso` on stdin
+   * before it is approved; `bad-start-url` is refused by AWS; `one-account` has one account with one role.
+   */
+  awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
   /** Secrets that already exist in AWS; `denied` when these credentials may not list them. Defaults to none. */
   existingSecrets?: string[] | 'denied';
   /** What an `updateable` stack runs now. Defaults to what the configuration declares. */
@@ -513,7 +516,53 @@ const main = async (
       if (scenario.existingSecrets === 'denied') return undefined;
       return names.filter((name) => scenario.existingSecrets?.includes(name));
     },
-    awsCliInstalled: async () => scenario.awsCli !== false,
+    awsSsoSetup: {
+      signIn: ({ onPrompt }) => {
+        let stop: () => void = () => {};
+        const cancelled = new Promise<{ ok: false; detail: string }>((resolve) => {
+          stop = () => resolve({ ok: false, detail: 'The sign-in was cancelled.' });
+        });
+        const finished = (async () => {
+          await sleep(150);
+          if (scenario.awsSso === 'bad-start-url') {
+            return {
+              ok: false as const,
+              field: 'startUrl' as const,
+              detail:
+                'AWS refused the sign-in. Check the start URL https://acme.awsapps.com/start and region eu-west-1.'
+            };
+          }
+          onPrompt({ url: 'https://device.sso.eu-west-1.amazonaws.com/?user_code=WDJB-MJHT', code: 'WDJB-MJHT' });
+          if (scenario.awsSso === 'held') await waitFor('aws-sso');
+          else await sleep(800);
+          return {
+            ok: true as const,
+            accounts:
+              scenario.awsSso === 'one-account'
+                ? [{ id: ACCOUNT_ID, name: 'Acme production' }]
+                : [
+                    { id: '210987654321', name: 'Acme development' },
+                    { id: ACCOUNT_ID, name: 'Acme production' },
+                    { id: '333344445555', name: 'Acme sandbox' }
+                  ]
+          };
+        })();
+        return { finished: Promise.race([finished, cancelled]), cancel: stop };
+      },
+      roles: async ({ accountId }) => {
+        await sleep(200);
+        return scenario.awsSso === 'one-account' || accountId !== ACCOUNT_ID
+          ? ['AdministratorAccess']
+          : ['AdministratorAccess', 'PowerUserAccess', 'ReadOnlyAccess'];
+      },
+      save: async () => {
+        await sleep(250);
+        const profile = savedProfile ?? (scenario.aws === 'no-credentials' ? 'default' : 'acme-production');
+        savedProfile = profile;
+        if (scenario.aws === 'no-credentials') scenario.aws = 'available';
+        return profile;
+      }
+    },
     signInToAws: ({ onPrompt }) => {
       let stop: () => void = () => {};
       const cancelled = new Promise<{ ok: boolean; detail: string }>((resolve) => {
