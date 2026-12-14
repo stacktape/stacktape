@@ -3795,6 +3795,7 @@ export const lanes: readonly Lane[] = [
       'packages/ui-react/src/progress/Progress.test.tsx',
       'packages/ui-react/src/radio-group/RadioGroup.test.tsx',
       'packages/ui-react/src/resource-icon/catalog.test.ts',
+      'packages/ui-react/src/resource-shape/ResourceShape.test.tsx',
       'packages/ui-react/src/section-loader/SectionLoader.test.tsx',
       'packages/ui-react/src/select/Select.test.tsx',
       'packages/ui-react/src/selection-card/SelectionCard.test.tsx',
@@ -6315,7 +6316,8 @@ export const slices: readonly Slice[] = [
       'packages/ui-react/src/isometric-diagram/svg-structure.test.tsx',
       'packages/ui-react/src/isometric-diagram/synthesis.test.ts',
       'packages/ui-react/src/isometric-diagram/views.test.ts',
-      'packages/ui-react/src/resource-icon/catalog.test.ts'
+      'packages/ui-react/src/resource-icon/catalog.test.ts',
+      'packages/ui-react/src/resource-shape/ResourceShape.test.tsx'
     ],
     lanes: [
       'ui-react-test',
