@@ -29,6 +29,8 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getConfigManagerContext } from '../../src/commands/_utils/initialization';
+import type { DefaultDomainsInfoParams, DefaultDomainsInfoResponse } from '@stacktape/console-api/api-key';
+import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 
 /**
  * The stack identity a fixture synthesizes under. Physical names and the globally unique stack hash derive from it, so
@@ -90,6 +92,7 @@ export const synthesizeFixture = async ({
   consoleConnected = true,
   preview,
   consoleStageType,
+  defaultDomainsFromConsole,
   existingStackResources = deployedTemplate && existingResourcesOf(deployedTemplate)
 }: {
   /** An already compiled TypeScript-style config. Mutually exclusive with `configPath`. */
@@ -125,6 +128,11 @@ export const synthesizeFixture = async ({
   preview?: PreviewContext;
   /** The stage type chosen in the Stacktape Console. */
   consoleStageType?: StageType;
+  /**
+   * Answers the Console's `defaultDomainsInfo` as a deploy asks it, so the default domains come from the Console's
+   * answer instead of the offline computation. Needs `identity`.
+   */
+  defaultDomainsFromConsole?: (input: DefaultDomainsInfoParams) => DefaultDomainsInfoResponse;
 }) => {
   if (!compiledConfig === !configPath) {
     throw new Error('synthesizeFixture needs exactly one of compiledConfig or configPath.');
@@ -249,11 +257,20 @@ export const synthesizeFixture = async ({
       // Default domains derive from the stack identity. Without this the domain manager stays in its placeholder
       // mode and every default domain name reads `project-stage-xxxxxxxx`, which would look like a replacement
       // against a template produced by a real invocation.
-      await domainManager.loadDefaultDomainsInfo({
-        stackName: stackContext.stackName,
-        deployedTemplate,
-        fromControlPlane: false
-      });
+      const originalDefaultDomainsInfo = stacktapeTrpcApiManager.apiClient.defaultDomainsInfo;
+      if (defaultDomainsFromConsole) {
+        stacktapeTrpcApiManager.apiClient.defaultDomainsInfo = async (input) => defaultDomainsFromConsole(input);
+      }
+      try {
+        await domainManager.loadDefaultDomainsInfo({
+          stackName: stackContext.stackName,
+          deployedTemplate,
+          fromControlPlane: Boolean(defaultDomainsFromConsole),
+          addresses: configManager.stacktapeAppAddresses
+        });
+      } finally {
+        stacktapeTrpcApiManager.apiClient.defaultDomainsInfo = originalDefaultDomainsInfo;
+      }
     }
 
     deploymentArtifactManager.setPackagingSource(packagingManager);

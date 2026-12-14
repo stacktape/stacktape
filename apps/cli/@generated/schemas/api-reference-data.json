@@ -17924,8 +17924,8 @@
       {
         "name": "domainName",
         "required": true,
-        "shortDescription": "<p> Your domain name (e.g., <code>mydomain.com</code> or <code>api.mydomain.com</code>).</p>",
-        "longDescription": "<p>Don&#39;t include the protocol (<code>https://</code>). The domain must have a Route53 hosted zone\nin your AWS account, with your registrar&#39;s nameservers pointing to it.</p>\n<p>Stacktape automatically creates a DNS record and provisions a free TLS certificate.</p>",
+        "shortDescription": "<p> Your domain name (e.g., <code>mydomain.com</code> or <code>api.mydomain.com</code>), or a name under <code>stacktape-app.com</code>.</p>",
+        "longDescription": "<p>Don&#39;t include the protocol (<code>https://</code>). Your own domain must have a Route53 hosted zone\nin your AWS account, with your registrar&#39;s nameservers pointing to it.</p>\n<p>Stacktape automatically creates a DNS record and provisions a free TLS certificate.</p>\n<p>A name such as <code>myshop.stacktape-app.com</code> replaces the resource&#39;s automatic Stacktape address and needs no\ndomain of your own. It needs the Stacktape Console, belongs to whichever stack claims it first, and can&#39;t share\nthe list with your own domains.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -17963,7 +17963,7 @@
       "requiredCount": 1,
       "optionalCount": 2
     },
-    "typeDeclaration": "// [!code focus-start]\ntype DomainConfiguration = {\n  /** Your domain name (e.g., `mydomain.com` or `api.mydomain.com`). */\n  domainName: string;\n  /** Use your own TLS certificate instead of the auto-generated one. */\n  customCertificateArn?: string;\n  /** Skip DNS record creation for this domain. */\n  disableDnsRecordCreation?: boolean;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype DomainConfiguration = {\n  /** Your domain name (e.g., `mydomain.com` or `api.mydomain.com`), or a name under `stacktape-app.com`. */\n  domainName: string;\n  /** Use your own TLS certificate instead of the auto-generated one. */\n  customCertificateArn?: string;\n  /** Skip DNS record creation for this domain. */\n  disableDnsRecordCreation?: boolean;\n};\n// [!code focus-end]"
   },
   "DotnetBuildpackConfig": {
     "definitionName": "DotnetBuildpackConfig",

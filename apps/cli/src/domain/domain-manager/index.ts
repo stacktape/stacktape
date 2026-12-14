@@ -11,11 +11,16 @@ import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-ap
 import { tuiManager } from '@application-services/tui-manager';
 import { CertificateStatus } from '@aws-sdk/client-acm';
 import { stpErrors } from '@errors';
+import { CliError } from '@utils/errors';
+import type { StacktapeAppAddress } from '@domain-services/config-manager/utils/stacktape-app-domains';
 import {
-  NEW_STACK_DEFAULT_DOMAINS_VERSION,
+  HASHED_DEFAULT_DOMAINS_VERSION,
+  REGISTERED_DEFAULT_DOMAINS_VERSION,
   getDefaultDomainRootSuffix,
   getDefaultDomainSuffixForStack,
-  getPrefixForUserAppResourceDefaultDomainName
+  getPrefixForUserAppResourceDefaultDomainName,
+  getStacktapeAppLabelProblem,
+  DNS_LABEL_MAX_LENGTH
 } from '@stacktape/naming/domain-names';
 import {
   getSsmParameterNameForDomainInfo,
@@ -38,6 +43,8 @@ type DefaultDomainsInfo = {
   suffix: string;
   certDomainSuffix: string;
   version: number;
+  /** Version 3: the domain the Console registered for each default prefix. A prefix without one uses the suffix. */
+  domains?: Record<string, string>;
 };
 
 /**
@@ -92,6 +99,8 @@ export class DomainManager {
 
   // populating with dummy values to make resource resolvers work (in dummy mode) without trpc api
   #stackName: string = 'project-stage';
+  /** Names chosen in `customDomains`, by default prefix. */
+  #chosenDomains = new Map<string, string>();
   init = async ({
     domains,
     fromParameterStore,
@@ -123,42 +132,88 @@ export class DomainManager {
   };
 
   /**
-   * Loads the default-domain suffix of the stack. A stack whose deployed default domains use an older version keeps
-   * it, so their URLs stay the same; a stack without default domains gets the current version.
+   * Loads the stack's `*.stacktape-app.com` names. A stack whose deployed default domains use version 1 or 2 keeps it,
+   * so their URLs stay the same. A stack without default domains gets version 3: the Console registers a name for each
+   * default prefix of `addresses` (`web-myshop-production`, or with a random tail when that is taken). Names chosen in
+   * `customDomains` are registered for the stack on any version.
+   *
+   * Without the Console (`synth`, `validate`) nothing is registered: a new stack shows hashed version 2 names, and a
+   * version 3 stack shows each prefix as its name, which is what the Console assigns unless the name was taken.
    */
   loadDefaultDomainsInfo = async ({
     stackName,
     deployedTemplate,
-    fromControlPlane
+    fromControlPlane,
+    addresses = []
   }: {
     stackName: string;
     deployedTemplate: CloudFormationTemplate | undefined;
     fromControlPlane: boolean;
+    /** The configuration's `*.stacktape-app.com` addresses (`configManager.stacktapeAppAddresses`). */
+    addresses?: StacktapeAppAddress[];
   }) => {
     this.#stackName = stackName;
+    this.#chosenDomains = new Map(
+      addresses.flatMap(({ prefix, chosen }) => (chosen ? [[prefix, chosen.domainName] as const] : []))
+    );
     const deployedVersion = getDeployedDefaultDomainsVersion(deployedTemplate);
     this.deployedStackHasDefaultDomains = deployedVersion !== null;
-    const version = deployedVersion ?? NEW_STACK_DEFAULT_DOMAINS_VERSION;
     const stack = {
       stackName,
       region: globalStateManager.region,
       awsAccountId: globalStateManager.targetAwsAccount.awsAccountId
     };
-    const info = fromControlPlane
-      ? await stacktapeTrpcApiManager.apiClient.defaultDomainsInfo({ ...stack, deployedVersion })
-      : {
-          suffix: getDefaultDomainSuffixForStack({ ...stack, accountId: stack.awsAccountId, version }),
-          certDomainSuffix: getDefaultDomainRootSuffix({ version }),
-          version
-        };
-    this.defaultDomainsInfo = this.#validateDefaultDomainsInfo(info);
+    if (fromControlPlane) {
+      const info = await stacktapeTrpcApiManager.apiClient.defaultDomainsInfo({
+        ...stack,
+        deployedVersion,
+        defaultDomainPrefixes: [
+          ...new Set(addresses.filter(({ served, chosen }) => served && !chosen).map(({ prefix }) => prefix))
+        ],
+        chosenLabels: [...new Set(addresses.flatMap(({ chosen }) => (chosen ? [chosen.label] : [])))]
+      });
+      // A Console that registers names always answers `domains`. An older one ignores chosen names, so their DNS
+      // records would be refused in the middle of the deploy.
+      if (this.#chosenDomains.size && !info?.domains) {
+        throw new CliError({
+          category: 'CONFIG_VALIDATION',
+          code: 'STACKTAPE_APP_NAME_UNSUPPORTED_BY_CONSOLE',
+          message: `The Stacktape Console does not register stacktape-app.com names from customDomains yet, so ${[...this.#chosenDomains.values()].join(', ')} cannot be used.`,
+          hints: ['Remove the name from customDomains to deploy with the default address, or try again later.']
+        });
+      }
+      this.defaultDomainsInfo = this.#validateDefaultDomainsInfo(info);
+      return;
+    }
+    const version = deployedVersion ?? HASHED_DEFAULT_DOMAINS_VERSION;
+    this.defaultDomainsInfo = this.#validateDefaultDomainsInfo({
+      suffix: getDefaultDomainSuffixForStack({ ...stack, accountId: stack.awsAccountId, version }),
+      certDomainSuffix: getDefaultDomainRootSuffix({ version }),
+      version,
+      domains:
+        version === REGISTERED_DEFAULT_DOMAINS_VERSION
+          ? Object.fromEntries(
+              addresses
+                .filter(
+                  ({ prefix, chosen }) =>
+                    !chosen && !getStacktapeAppLabelProblem(prefix, { maxLength: DNS_LABEL_MAX_LENGTH })
+                )
+                .map(({ prefix }) => [prefix, `${prefix}${getDefaultDomainRootSuffix({ version })}`])
+            )
+          : undefined
+    });
   };
 
   #validateDefaultDomainsInfo(info: Partial<DefaultDomainsInfo> | undefined): DefaultDomainsInfo {
     if (!info || info?.suffix === undefined || info?.certDomainSuffix === undefined || info?.version === undefined) {
       throw new Error(`Fetched default domains info invalid: ${JSON.stringify(info)}`);
     }
-    return { suffix: info.suffix, certDomainSuffix: info.certDomainSuffix, version: info.version };
+    return {
+      suffix: info.suffix,
+      certDomainSuffix: info.certDomainSuffix,
+      version: info.version,
+      ...(info.domains && { domains: info.domains })
+    };
   }
 
   getDomainStatus = (domainName: string): StpDomainStatus => {
@@ -177,6 +232,8 @@ export class DomainManager {
     let prefix =
       customPrefix ||
       getPrefixForUserAppResourceDefaultDomainName({ stpResourceName, cdn, stackName: this.#stackName });
+    const named = this.#chosenDomains.get(prefix) ?? this.defaultDomainsInfo.domains?.[prefix];
+    if (named) return named;
     const labelSuffixLength = this.defaultDomainsInfo.suffix.split('.').at(0).length;
     if (prefix.length + labelSuffixLength > 63) {
       const prefixHash = shortHash(prefix);

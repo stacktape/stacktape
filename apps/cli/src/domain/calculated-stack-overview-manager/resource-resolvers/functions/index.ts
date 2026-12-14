@@ -1018,9 +1018,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
         domainManager.getDefaultDomainForResource({
           stpResourceName: name,
           cdn: true,
-          customPrefix:
-            isCompositeWebResourceType(configParentResourceType) &&
-            `${configManager.findImmediateParent({ nameChain }).name.toLowerCase()}-${calculatedStackOverviewManager.context.stackName}`
+          customPrefix: configManager.cdnDefaultDomainCustomPrefix({ configParentResourceType, nameChain })
         });
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.cloudfrontDistribution(

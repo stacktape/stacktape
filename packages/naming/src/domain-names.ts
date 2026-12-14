@@ -4,19 +4,25 @@ import { getGloballyUniqueStackHash } from './stack-identity';
 /**
  * Default-domain schemes. A version 1 suffix is a 32-bit hash that another AWS account can match with a chosen stack
  * name; stacks that already use one keep it, so their URLs do not change. A version 2 suffix is 80 bits of SHA-256,
- * which no chosen stack name can match.
+ * which no chosen stack name can match. Version 3 names come from the Console's registry of names
+ * (`web-myshop-production.stacktape-app.com`); a version 3 name the registry did not hand out uses the version 2 suffix.
  */
-const DEFAULT_DOMAINS_VERSIONS = [1, 2] as const;
+const DEFAULT_DOMAINS_VERSIONS = [1, 2, 3] as const;
 /**
- * The version a stack without default domains gets. The Console decides which version each stack keeps, so it must be
- * built from the same public commit as this package. This export was renamed when version 2 replaced version 1, so a
- * Console built against a different scheme fails to compile instead of handing out the wrong suffixes. Rename it again
- * whenever its value changes.
+ * The version a new stack gets from a CLI that does not send the names it needs (Stacktape 4.1 and older), and the
+ * suffix scheme of a version 3 name the registry did not hand out. The Console decides which version each stack
+ * keeps, so it must be built from the same public commit as this package. These exports were renamed when version 3
+ * was added, so a Console built against a different scheme fails to compile instead of handing out the wrong names.
+ * Rename them again whenever their values change.
  */
-export const NEW_STACK_DEFAULT_DOMAINS_VERSION = 2;
+export const HASHED_DEFAULT_DOMAINS_VERSION = 2;
+/** The version a new stack gets from a CLI that sends the default-domain names it needs. */
+export const REGISTERED_DEFAULT_DOMAINS_VERSION = 3;
+
+export const STACKTAPE_APP_ROOT_DOMAIN = 'stacktape-app.com';
 
 export const getDefaultDomainRootSuffix = ({ version }: { version: number }) =>
-  (DEFAULT_DOMAINS_VERSIONS as readonly number[]).includes(version) ? '.stacktape-app.com' : undefined;
+  (DEFAULT_DOMAINS_VERSIONS as readonly number[]).includes(version) ? `.${STACKTAPE_APP_ROOT_DOMAIN}` : undefined;
 
 const getCollisionResistantStackHash = ({
   stackName,
@@ -41,6 +47,7 @@ export const getDefaultDomainSuffixForStack = ({
 }) => {
   const rootSuffix = getDefaultDomainRootSuffix({ version });
   if (!rootSuffix) return undefined;
+  // Version 3 names outside the registry use the version 2 suffix.
   const hash =
     version === 1
       ? getGloballyUniqueStackHash({ stackName, region, accountId })
@@ -71,6 +78,50 @@ export const getPrefixForUserAppResourceDefaultDomainName = ({
   stackName: string;
   cdn?: boolean;
 }) => `${stpResourceName.toLowerCase()}${cdn ? '-cdn' : ''}-${stackName}`;
+
+/** Whether a domain is under `stacktape-app.com`, the zone of Stacktape-provided addresses. */
+export const isStacktapeAppDomain = (domainName: string) =>
+  domainName.toLowerCase().endsWith(`.${STACKTAPE_APP_ROOT_DOMAIN}`);
+
+/** The part of a `stacktape-app.com` domain before `.stacktape-app.com`, or `undefined` for any other domain. */
+export const getStacktapeAppLabel = (domainName: string) =>
+  isStacktapeAppDomain(domainName)
+    ? domainName.toLowerCase().slice(0, -`.${STACKTAPE_APP_ROOT_DOMAIN}`.length)
+    : undefined;
+
+/** The length a name someone chooses may have. Names the registry assigns to default domains may use a whole label. */
+export const CHOSEN_STACKTAPE_APP_LABEL_LENGTH = { min: 3, max: 40 } as const;
+export const DNS_LABEL_MAX_LENGTH = 63;
+
+/**
+ * The tail of a hashed default domain: `-` and 8 (version 1) or 20 (version 2) hex characters. No registered name
+ * ends like this, so nobody can register the existing or future hashed address of another stack.
+ */
+const HASHED_DEFAULT_DOMAIN_TAIL = /-(?:[0-9a-f]{8}|[0-9a-f]{20})$/;
+
+/**
+ * Says why a label cannot be a registered `stacktape-app.com` name, or returns `undefined` when its format is fine.
+ * These are the format rules only, shared by the CLI (offline validation) and the Console (enforcement); the Console
+ * also refuses reserved and blocked names. The message completes a sentence about the name.
+ */
+export const getStacktapeAppLabelProblem = (
+  label: string,
+  { maxLength = CHOSEN_STACKTAPE_APP_LABEL_LENGTH.max }: { maxLength?: number } = {}
+): string | undefined => {
+  if (label.includes('.')) {
+    return 'has more than one part before .stacktape-app.com; use a single name such as `myshop.stacktape-app.com`';
+  }
+  if (!/^[a-z0-9-]*$/.test(label)) return 'may contain only lowercase letters, digits and hyphens';
+  if (label.length < CHOSEN_STACKTAPE_APP_LABEL_LENGTH.min || label.length > maxLength) {
+    return `must be ${CHOSEN_STACKTAPE_APP_LABEL_LENGTH.min} to ${maxLength} characters long before .stacktape-app.com`;
+  }
+  if (label.startsWith('-') || label.endsWith('-')) return 'must start and end with a letter or a digit';
+  if (label.startsWith('xn--')) return 'cannot start with `xn--`';
+  if (HASHED_DEFAULT_DOMAIN_TAIL.test(label)) {
+    return 'cannot end with a hyphen and 8 or 20 hex characters, the shape of automatic Stacktape addresses';
+  }
+  return undefined;
+};
 
 /** Stacktape's original default prefix. Pools deployed with it keep it, so their hosted UI URL does not change. */
 export const getUserPoolDomainPrefix = (stackName: string, userPoolName: string) => {
