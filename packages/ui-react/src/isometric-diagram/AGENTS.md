@@ -384,8 +384,18 @@ tags.
 
 - `scene.ts` carries a semantic `shape`, `category` and optional `glyph` per node; `node-appearance.ts` picks them from
   the resource type and the catalog, and holds the sizes the layout reserves (shape heights, badges, name lengths).
-  `node-shapes.tsx` owns every pixel of a shape: a silhouette per kind, the body in the AWS category colour, at most one
-  flat white glyph on a top face. Add a shape there before reusing a generic one.
+  `node-shapes.tsx` owns every pixel of a shape: a silhouette per AWS service, the body in the AWS category colour, at
+  most one flat white glyph on a face. Add a shape there before reusing a generic one.
+- **Each AWS service has its own silhouette,** echoing its AWS icon where that works in isometric form: RDS as stacked
+  cylinders, ElastiCache as two discs with a bolt, OpenSearch as a magnifier, DynamoDB as a square table, S3 as a
+  bucket, SQS as a row of messages, SNS as a broadcasting disc, EventBridge as a ring of events, Step Functions as
+  steps, Lambda with the lambda sign, ELB as a disc fanning out, CloudFront as a globe, AppSync as a hexagon. A
+  server-rendered site is a block with its framework's mark, drawn here in one colour. Types of one service share a
+  silhouette and differ by glyph (a deployment script's prompt, a WebSocket API's arrows). A shape that takes over types
+  from another keeps their height in `SHAPE_HEIGHT_PX`, which the layout reserves: changing a height moves the layout.
+- **The same drawing is the wizard's icon.** `ResourceShape` (`../resource-shape`) draws a shape with `detail: 'icon'`:
+  one copy, no shadow or seam highlights, thicker strokes, low shapes taller (`ICON_HEIGHT_PX`), fitted to what was
+  drawn. Check a shape change at 20 and 32 px as well as in the picture.
 - Draw replicas literally: database instances as side-by-side cylinders (writer first), NAT gateways as one slab each,
   container tasks as cubes for the minimum and dashed cubes up to the maximum, with a small range badge. A group is a
   `deck` of three slabs in its members' colour with their glyph, a filled count badge and a round "+" to expand it.
