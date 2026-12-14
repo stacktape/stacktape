@@ -180,14 +180,17 @@ const siteJsonLd = isHome ? [
         version={version}
         showOnSm={false}
       />
-      <main id="main-content">
-        <slot name="before-title" />
-        {!isHome && <PageHead trail={sectionTrail} title={title} />}
-        {compactTocItems.length >= 3 && <CompactTableOfContents items={compactTocItems} />}
-        <article class="mdx-content"><slot /></article>
-        <Footer />
-      </main>
-      {hasToc && <TableOfContents client:idle tableOfContents={tableOfContents} />}
+      <!-- The content sheet: a step lighter than the frame (header and sidebar), as in the Console. -->
+      <div class="docs-sheet">
+        <main id="main-content">
+          <slot name="before-title" />
+          {!isHome && <PageHead trail={sectionTrail} title={title} />}
+          {compactTocItems.length >= 3 && <CompactTableOfContents items={compactTocItems} />}
+          <article class="mdx-content"><slot /></article>
+          <Footer />
+        </main>
+        {hasToc && <TableOfContents client:idle tableOfContents={tableOfContents} />}
+      </div>
     </div>
   </body>
 </html>

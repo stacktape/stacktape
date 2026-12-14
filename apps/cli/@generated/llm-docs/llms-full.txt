@@ -16165,7 +16165,6 @@ Console Git deployments watch GitHub (Stacktape GitHub App), GitLab (`gitlab.com
 
 Multiple pushes to the same stage queue and run one after another, never concurrently.
 
-
 AWS bills the runner and preview stages separately:
 
 - The first rule creates an EC2 runner for that project, account, and region. Even when stopped, its default disks (50 GiB root + 50 GiB cache) cost about $8.80/month in `eu-west-1` until you remove the runner. A self-hosted GitHub Actions runner can share those disks.
@@ -16469,7 +16468,6 @@ Source: `apps/docs/content/getting-started/going-to-production.mdx`
 Route: `/getting-started/going-to-production`
 
 Run through these checks before sending production traffic to your stack.
-
 
 ## 1. Separate production stage or AWS account
 
@@ -17416,21 +17414,13 @@ No sign-up or AWS keys required.
 ## What Stacktape does
 
 - **[Optimal AWS infrastructure](/configuration/resources)** — Declare services and databases in one file; Stacktape wires VPCs, IAM roles, HTTPS routing, and logs into plain CloudFormation you can override or extend with AWS CDK.
-
 - **[Fast deployments and CI](/deployment-and-lifecycle/deploying-stacks)** — Code-only deploys skip CloudFormation for Lambda functions and ECS containers, with built-in Git push deploys and sleeping PR previews.
-
 - **[Cost optimization](/managing-costs/overview)** — Get exact config edits that cut your AWS bill from 14 days of usage, plus non-production stages that sleep when idle.
-
 - **[Observability and incidents](/observability/overview)** — Read AWS logs, metrics, traces, and errors in one place, and gather incident context for your team or coding agent.
-
 - **[Local dev that mirrors AWS](/local-development/dev-mode-overview)** — Run containers, frontends, and supported databases locally while connected to your real AWS services.
-
 - **[Built for coding agents](/using-with-ai/overview)** — Connect Claude Code, Codex, Cursor, or other agents with a compact MCP server, structured JSON output, and background dev mode.
-
 - **[Security and guardrails](/guardrails/overview)** — Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
-
 - **[Your AWS account, no lock-in](/without-an-account/overview)** — Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
-
 
 ## How it works
 
@@ -47067,7 +47057,6 @@ Run [`npx stacktape aws-profile list`](/cli/aws-profile-list) to inspect saved p
 ## How the CLI picks credentials
 
 Without a Console login, the CLI checks credentials in this order:
-
 
 1. `--profile <name>` (`-p`) on the command
 2. `AWS_PROFILE` environment variable

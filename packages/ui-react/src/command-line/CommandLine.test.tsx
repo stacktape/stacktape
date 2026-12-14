@@ -51,3 +51,16 @@ test('a filling box takes its column, and a reserved command only holds its heig
   expect(markup).toContain('data-text="npx"');
   expect(markup).not.toContain('>production<');
 });
+
+test('a comment or a blank line has no prompt, and a continued line is indented under the one it continues', () => {
+  const markup = renderToStaticMarkup(
+    <CommandText command={'# Deploy the stage\nstacktape deploy \\\n  --stage dev\n\nstacktape logs'} />
+  );
+
+  expect(markup.match(/stp-ui-command-line__note/g)).toHaveLength(2);
+  expect(markup).toContain('# Deploy the stage');
+  expect(markup.match(/data-continued="true"/g)).toHaveLength(1);
+  // The continued line starts with a flag, not with a program.
+  expect(markup.match(/stp-ui-command-line__program/g)).toHaveLength(2);
+  expect(markup).toContain('<span class="stp-ui-command-line__flag">--stage </span>');
+});
