@@ -7,10 +7,35 @@ import { DocSearch } from '@/components/Search/DocSearch';
 const GITHUB_URL = 'https://github.com/stacktape/stacktape';
 
 /**
- * The docs' header: the website's bar (its surface, line, logo and the small "Sign up") with the docs' own needs, the
- * search field and, on phones, the menu that opens the navigation drawer. The wordmark and its grey "Docs" label lead
- * to the docs home.
+ * The docs' header, on the same frame as the sidebar, as the Console's header and navigation rail: the wordmark with its
+ * grey "Docs" label, the search field over the text column, and at the window's edge GitHub and the Console. A reader
+ * of these docs has an account, so the button opens the Console. On phones the menu opens the navigation drawer.
  */
+/** GitHub and the Console: at the header's right edge, and in the phone's drawer, where the header has no room. */
+export function ConsoleLinks() {
+  return (
+    <>
+      <a
+        className="brand-link brand-link--muted docs-header__github"
+        href={GITHUB_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub
+      </a>
+      <ButtonLink
+        href={getConsoleUrl({ source: 'docs', placement: 'docs_header' })}
+        variant="primary"
+        className="brand-button"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Console
+      </ButtonLink>
+    </>
+  );
+}
+
 export function Header() {
   const isMenuOpen = useStore($mobileNavOpen);
 
@@ -22,36 +47,10 @@ export function Header() {
           <span className="docs-home__label">Docs</span>
         </a>
         <div className="docs-header__search">
-          <div>
-            <DocSearch />
-          </div>
+          <DocSearch />
         </div>
         <div className="docs-header__actions">
-          <nav className="docs-header__links" aria-label="Stacktape">
-            <a className="brand-link brand-link--muted" href="https://stacktape.com">
-              stacktape.com
-            </a>
-            <a className="brand-link brand-link--muted" href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-              GitHub
-            </a>
-            <a
-              className="brand-link brand-link--muted"
-              href={getConsoleUrl({ source: 'docs', placement: 'docs_header' })}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Console
-            </a>
-          </nav>
-          <ButtonLink
-            href={getConsoleUrl({ path: '/sign-up', source: 'docs', placement: 'docs_header' })}
-            variant="primary"
-            className="brand-button"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Sign up
-          </ButtonLink>
+          <ConsoleLinks />
           <button
             type="button"
             className="docs-menu-toggle"
