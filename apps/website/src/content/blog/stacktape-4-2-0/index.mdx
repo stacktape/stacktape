@@ -1,8 +1,8 @@
 ---
 title: 'Stacktape 4.2.0: faster pages, CDN-only access and new settings for web apps'
 description:
-  Stacktape 4.2.0 serves static files straight from the CDN for server-rendered web apps, streams pages as they render,
-  blocks direct calls to server functions, and adds runtime, concurrency and security header settings.
+  Serve pre-built pages and static files straight from the CDN, stream responses, lock server functions behind your CDN,
+  and configure Node.js versions, concurrency caps and security headers across seven web frameworks.
 date: 2026-12-09
 author: matus
 kind: release
@@ -10,42 +10,44 @@ version: 4.2.0
 draft: false
 ---
 
-Stacktape 4.2.0 is mainly for teams deploying server-rendered web apps with Astro, Nuxt, SvelteKit, SolidStart, TanStack
-Start, Remix or Next.js. It improves how these apps serve pages and static files, locks their server functions behind
-the CDN, and adds settings for Node.js versions, concurrency caps and security headers.
+Stacktape 4.2.0 is built for teams running Astro, Nuxt, SvelteKit, SolidStart, TanStack Start, Remix or Next.js on AWS.
+It serves pre-built pages and static files straight from the CDN, locks server functions behind your CDN and adds
+runtime, concurrency and security header controls across all seven frameworks.
 
-## Faster pages and static files from the CDN
+## Faster pages and static files straight from the CDN
 
 <Badge of="cli" />
 
-For Astro, Nuxt, SvelteKit, SolidStart, TanStack Start and Remix apps, the CDN now serves pages built ahead of time,
-files in `public/` and static assets from S3. Those requests skip the server function, which makes them faster and means
-fewer function runs, while build tools and static files stay out of your server package.
+For Astro, Nuxt, SvelteKit, SolidStart, TanStack Start and Remix apps, your CDN can now serve pre-built pages, `public/`
+files and static assets straight from S3. Those requests skip the server function, reducing function runs while keeping
+build tools and client assets out of your server package.
 
-Astro, SvelteKit and Remix also stream pages to the browser while they are still rendering, so the browser starts
-showing a page sooner and a page can be larger than 6 MB. Nuxt, SolidStart and TanStack Start still send the whole page
-at once, and Next.js streams only when you turn it on. See
+Astro, SvelteKit and Remix also stream pages as they render, so browsers can start painting sooner and pages can exceed
+6 MB. Nuxt, SolidStart and TanStack Start still send full pages at once, and Next.js streams when enabled. See
 [how requests are served in the Astro docs](https://docs.stacktape.com/resources/frontend/astro).
 
-## Server functions that only answer the CDN
+## Server function URLs only your CDN can reach
 
 <Badge of="cli" />
 
-Previously, anyone who found your server function's own address could call it directly and skip the CDN. Starting in
-4.2.0, the CDN sends a secret header generated for your stack, and direct requests without it are refused. This covers
-all seven server-rendered web app types, including both the server and image functions on Next.js.
+Previously, anyone who discovered your server function's own URL could call it directly and bypass your CDN. Starting in
+4.2.0, the CDN sends a secret header generated for your stack. Function URLs reject HTTP requests without that header
+across all seven web app types, including Next.js regional server and image function URLs.
 
-New stacks enforce this immediately. Existing stacks allow direct requests for a one-hour grace period on the first
-4.2.0 deploy before refusing them. There is no setting to turn this check off, so point health checks and other services
-at your domain or the CDN address. See the [Astro docs](https://docs.stacktape.com/resources/frontend/astro).
+New functions enforce this immediately. Existing functions get a one-hour grace period when first deployed with 4.2.0.
+Point health checks and other services at your domain or CDN address. See
+[the Astro docs](https://docs.stacktape.com/resources/frontend/astro).
 
-## Pick your runtime, concurrency cap and security headers
+## Pick your Node.js version, a concurrency cap and security headers
 
 <Badge of="cli" />
 
-Every server-rendered web app, including Next.js, now lets you pick the Node.js version, cap how many copies of the
-server function run at once, and add standard security headers with one line. You can also pass your own response
-headers policy if you already maintain one.
+All seven web app types let you add standard security headers or your own response headers policy. For regional server
+functions, you can choose Node.js 22, 24 or 26 and cap how many copies run at once. The default is Node.js 24, and
+requests above a concurrency cap are rejected.
+
+Next.js apps that render at the edge default to Node.js 22 and can use Node.js 24, without Node.js 26 or concurrency
+caps. See [the Astro docs](https://docs.stacktape.com/resources/frontend/astro).
 
 ```ts title="stacktape.ts"
 import { AstroWeb, defineConfig } from 'stacktape';
@@ -59,31 +61,45 @@ export default defineConfig(() => {
 });
 ```
 
-Server functions now default to Node.js 24, and Node.js 22 and 26 are also available. Requests above a concurrency cap
-are rejected. Next.js apps that render at the edge default to Node.js 22, can use Node.js 24, and support neither
-Node.js 26 nor a concurrency cap. See the [Astro docs](https://docs.stacktape.com/resources/frontend/astro).
+## More new features
 
-## Also in 4.2.0
-
-- **Logs and metrics for server-rendered apps:** `stacktape logs` and `stacktape metrics` now work for your web app's
-  server function, plus the image and revalidation functions on Next.js.
-  [Logs docs](https://docs.stacktape.com/cli/logs) and [metrics docs](https://docs.stacktape.com/cli/metrics).
-- **Complete `stacktape help` output:** `stacktape help` now lists every public command, including `tunnel`, `workflow`,
+- **Logs and metrics for web apps** — `stacktape logs` and `stacktape metrics` now inspect server-rendered web apps,
+  including Next.js image and revalidation functions.
+- **Live release command output** — Release commands now stream their output live in the deploy screen and label
+  failures clearly.
+- **Complete `stacktape help` output** — `stacktape help` now lists every public command, including `tunnel`,
   `database`, `cost`, `stage` and `spend`.
-- **Live release command output:** Release commands now show their output live in the deploy dashboard while they run.
-- **Next.js warmer:** The Next.js warmer now keeps your configured server instances warm instead of warming nothing.
-- **MySQL 9.7 databases:** Fixed a deploy error so MySQL 9.7 databases now deploy.
-- **Updated Flexible plan fee:** Starting with November 2026, the Flexible plan charges one rate on your whole month of
-  managed AWS spend, from 29% down to 19% as spend grows, and below $5,000 a month the rate is higher than before. Free,
-  Enterprise and custom terms are unchanged, and `stacktape cost` uses the new rates. See
-  [pricing](https://stacktape.com/pricing) and the
-  [billing docs](https://docs.stacktape.com/stacktape-console/billing-and-subscription).
+- **Overrides and transforms on web apps** — CloudFormation overrides and transforms now take effect across all seven
+  server-rendered web app types.
+- **Vite defaults and custom builds** — SolidStart and TanStack Start apps without an app config default to Vite
+  commands, with a custom build command option.
+
+## Improvements
+
+- **Modern TLS on custom domains** — Custom domains on every CDN now use a newer TLS 1.2 security policy.
+- **JSON output from `stacktape synth`** — Writing to a `.json` file with `stacktape synth` now outputs JSON instead of
+  YAML.
+- **Correct host headers and asset caching** — Nuxt, SolidStart and TanStack Start receive your site's host header, and
+  TanStack Start hashed assets get immutable cache headers.
+- **Smoother AWS account connection** — Connecting an AWS account in the Console waits up to two minutes for AWS to
+  accept the new role instead of failing immediately.
+- **Cleaner fast deploys and agent errors** — Fast deploys skip printing an unchanged cost estimate, and agent mode
+  reports structured errors for failed release commands.
+
+## Bug fixes
+
+- **Next.js warmer** — Fixed the Next.js warmer so it keeps your configured server instances warm.
+- **MySQL 9.7 deployments** — Fixed parameter group selection so MySQL 9.7 databases deploy cleanly.
+- **Zero concurrency caps on Lambda** — A reserved concurrency of zero now blocks invocations on Lambda functions that
+  support the setting.
+- **Console billing accuracy** — Console billing now counts each AWS cost report row once, and `stacktape cost` uses the
+  updated Flexible plan rates.
 
 ## Upgrade
+
+See the [Stacktape 4.2.0 release on GitHub](https://github.com/stacktape/stacktape/releases/tag/4.2.0) for upgrade notes
+and the full changelog.
 
 ```bash
 $ stacktape upgrade
 ```
-
-See the [Stacktape 4.2.0 release on GitHub](https://github.com/stacktape/stacktape/releases/tag/4.2.0) for what to check
-before upgrading and a link to the full changelog.
