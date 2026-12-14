@@ -362,8 +362,8 @@ export type WizardState = {
   /** The variable the app reads each secret left out of the file as, by secret name. */
   dismissedVariables?: Record<string, string>;
   /**
-   * Signing in to AWS from the page (`aws sso login` on this machine): running, with the address and the code to
-   * approve when the AWS CLI printed them, or how it failed.
+   * Signing in to AWS again from the page, as `stacktape aws login` does: running, with the address and the code to
+   * approve, or how it failed.
    */
   awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
   /**
