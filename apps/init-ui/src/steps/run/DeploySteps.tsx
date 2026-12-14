@@ -1,7 +1,6 @@
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { Spinner } from '@stacktape/ui-react/spinner';
 import { useState, type ReactNode } from 'react';
-import { BiCheck, BiChevronRight, BiNetworkChart, BiX } from 'react-icons/bi';
+import { BiChevronRight, BiNetworkChart } from 'react-icons/bi';
 import type { ConfigResources } from '../../config-resources';
 import {
   clock,
@@ -28,19 +27,23 @@ export type RunContext = {
 
 const NONE: readonly string[] = [];
 
+/**
+ * Where a step is, in the marks of the wizard's own progress path (`StepPath`): done is filled with a check, the one
+ * running is a ring with a dot and a soft halo, what waits is an empty ring, and a failure is filled red with a cross.
+ * Small, inside a step, the same without the circle: a check, a dot, a cross.
+ */
 export function StatusMark({ status, size = 'normal' }: { status: StepStatus | 'removed'; size?: 'normal' | 'small' }) {
-  const icon = size === 'small' ? 15 : 17;
   return (
     <span aria-hidden className={`r-mark is-${status} is-${size}`}>
       {status === 'done' || status === 'removed' ? (
-        <BiCheck size={icon} />
+        <svg viewBox="0 0 12 12">
+          <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+        </svg>
       ) : status === 'failed' ? (
-        <BiX size={icon} />
-      ) : status === 'running' ? (
-        <Spinner />
-      ) : (
-        <span className="r-mark-dot" />
-      )}
+        <svg viewBox="0 0 12 12">
+          <path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8" />
+        </svg>
+      ) : null}
     </span>
   );
 }
@@ -388,7 +391,12 @@ function GroupBlock({
   const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
 
   return (
-    <section aria-label={title} className={`r-group is-${status}${isOpen ? ' is-open' : ''}`}>
+    <section
+      aria-label={title}
+      className={`r-group is-${status}${isOpen ? ' is-open' : ''}`}
+      // How much of the part exists: a line along its foot while it is being made.
+      style={{ ['--r-made' as string]: group.resources.length === 0 ? 0 : group.done / group.resources.length }}
+    >
       <button aria-expanded={isOpen} className="r-group-head" onClick={() => setUserOpen(!isOpen)} type="button">
         <span aria-hidden className="r-group-icon">
           {icon}
@@ -397,20 +405,18 @@ function GroupBlock({
           <span className="r-group-part">{title}</span>
           {group.name !== SHARED_GROUP && <span className="r-group-name">{group.name}</span>}
         </span>
-        <span className="r-group-status">
-          {waitsFor !== undefined && (
-            <span className="r-group-now">
-              <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
-              <span className="r-group-for" title={waitsFor.id}>
-                {awsTypeName(waitsFor.type)}
-              </span>
-              <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
-            </span>
-          )}
-          <span className="r-group-count">{count}</span>
-        </span>
+        <span className="r-group-count">{count}</span>
         <span className="r-time">{timeText(group.startedAt, group.endedAt, live && group.running > 0, now)}</span>
         <BiChevronRight aria-hidden className="r-chevron" size={18} />
+        {waitsFor !== undefined && (
+          <span className="r-group-now">
+            <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
+            <span className="r-group-for" title={waitsFor.id}>
+              {awsTypeName(waitsFor.type)}
+            </span>
+            <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
+          </span>
+        )}
       </button>
       <Expand isOpen={isOpen}>
         <ul aria-label={`AWS resources for ${title}`} className="r-resources">
