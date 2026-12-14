@@ -11,7 +11,7 @@ The `Convex` resource deploys a self-hosted [Convex](https://www.convex.dev) bac
 
 The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs roughly **$45–65/month idle**.
 
-{/* INFOGRAPHIC: Architecture diagram of one `Convex` resource in your AWS account. Left: Application Load Balancer routing 3 HTTPS origins — `cloud` (:3210, WebSocket/API), `site` (:3211, `httpAction()`), `dashboard` (:6791, optional, `allowedIpRanges`) → Middle: Single-process `convex-backend` ECS task (`min=max=1`, Fargate/EC2) + optional Next.js `convex-dashboard` task → Right: Dedicated private RDS PostgreSQL 16 (`db.t4g.micro` default) + 5 encrypted S3 buckets (`modules`, `files`, `search`, `exports`, `snapshot_imports`). Bottom arrow: Deploy pushes functions via `npx convex deploy` with Secrets Manager admin key. Caption: "One Convex resource wires the backend, database, five buckets, load balancer, and dashboard." */}
+<ConvexStackPicture />
 
 ## When to use
 

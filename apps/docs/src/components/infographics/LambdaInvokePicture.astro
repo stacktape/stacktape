@@ -1,0 +1,50 @@
+---
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * The Invoke tab of a function in the Console (`ui/src/pages/ProjectsPage/StageDetails/Invoke/FunctionInvokeView.tsx`,
+ * tabs from `Overview/resource-tabs.ts`): a test request on the left (its route, method and path, Send request), the
+ * response on the right with the facts the Console reads from the invocation's REPORT line: Status, Took, Billed,
+ * Memory "<used> of <size> MB" and Cold start. The numbers are an example.
+ */
+---
+
+<Figure
+  label="The Invoke tab of the function orders in the Console: a test GET request to /orders/42 on the left, and on the right the response with status 200, took 84 ms, billed 85 ms, memory 92 of 1024 MB and a cold start of 212 ms."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'orders', 'Invoke']}>
+    <Grid class="invoke__panels">
+      <Sheet title="Test request" meta="Send request">
+        <Code lines={['GET /orders/42']} />
+        <p class="invoke__facts">A GET request has no body.</p>
+      </Sheet>
+      <Sheet title="Response" tone="on">
+        <p class="invoke__facts">
+          <span>Status 200</span><span>Took 84 ms</span><span>Billed 85 ms</span><span>Memory 92 of 1024 MB</span><span
+          >Cold start 212 ms</span>
+        </p>
+        <Code lines={['{', '  "id": 42,', '  "status": "shipped"', '}']} />
+      </Sheet>
+    </Grid>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+:global(.invoke__panels) {
+  padding: 0.75rem;
+}
+
+.invoke__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

@@ -13,7 +13,7 @@ You write steps with AWS's SDK (`@aws/durable-execution-sdk-js` or `aws-durable-
 
 **Pricing:** Lambda compute plus AWS's charge per step/wait (~$8 per million operations) and ~$0.70/month fixed monitoring. Waiting costs zero compute. See [Pricing](#pricing).
 
-{/* INFOGRAPHIC: Horizontal step-timeline diagram of a durable workflow run ("onboarding"). Step 1 `load-user` (saved) → Step 2 `send-welcome` (saved) → `wait('wait-a-day')` (0 compute cost, paused) → Wakeup on original deploy version (replays cached steps in ms) → `waitForCallback('manager-approval')` (answered via Console **Approve** / `approve()`) → Step 3 `send-tips` (done). Caption: "Finished steps are checkpointed by AWS; waits use no compute and survive deploys." */}
+<DurableRunPicture />
 
 ## When to use
 
@@ -186,8 +186,6 @@ You can also approve or reject directly on the run in the Stacktape Console (**A
 ## Managing runs in the Console and CLI
 
 Open **Projects → `<project>` → `<stage>` → `<workflow>` → Runs** in the Console to filter runs (**Needs approval**, **Running or waiting**, **Paused**, **Failed**, **Timed out**, **Stopped**, **Succeeded**), click **Start run** (with JSON **Payload** and optional **Run ID**) or **Rerun failed runs**, and open any run to inspect steps, logs, inputs, and outputs or click **Approve**, **Reject**, **Stop**, **Resume**, or **Run again**.
-
-{/* SCREENSHOT: Console Durable Workflow Runs tab showing status filters (Needs approval, Running or waiting, Failed), the "Start run" and "Rerun failed runs" buttons, and a run detail view with step timeline and Approve/Reject actions. */}
 
 Every Console action has a CLI equivalent: [`workflow runs`](/cli/workflow-runs), [`workflow show`](/cli/workflow-show), [`workflow start`](/cli/workflow-start), [`workflow approve`](/cli/workflow-approve), [`workflow reject`](/cli/workflow-reject), [`workflow stop`](/cli/workflow-stop), [`workflow resume`](/cli/workflow-resume), and [`workflow rerun`](/cli/workflow-rerun).
 

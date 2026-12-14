@@ -64,7 +64,7 @@ export default defineConfig(() => {
 
 Reference the resource name under `edgeFunctions` on your [CDN](/resources/networking/cdn) (`onRequest`, `onResponse`, `onOriginRequest`, `onOriginResponse`). Keep cache rules, origins, and custom domains on the CDN resource.
 
-{/* INFOGRAPHIC: CloudFront request-response flow showing four Lambda@Edge hook points: Viewer -> onRequest (128 MB max, before cache lookup) -> CloudFront Cache -> onOriginRequest (10,240 MB max, on cache miss) -> Origin -> onOriginResponse (10,240 MB max, before caching) -> CloudFront Cache -> onResponse (128 MB max) -> Viewer; all hooks capped at 30s timeout. Caption: Where each edgeFunctions hook runs in a CloudFront request. */}
+<EdgeHooksPicture />
 
 ## Runtime limits
 
@@ -213,8 +213,6 @@ export default defineConfig(() => {
 Lambda@Edge writes logs in the AWS region where each request ran, not necessarily your stack's region. By default, Stacktape creates regional CloudWatch log groups with `180` days of retention. Configure `logging.retentionDays`, `logging.logClass`, or `logging.disabled` on the resource (AWS does not allow changing the log class of an existing group).
 
 To read logs in the Console, open the edge function, go to its **Logs** tab, and pick the execution region from the **Source** selector (switch between **History** and **Live tail**).
-
-{/* SCREENSHOT: Edge function resource page in the Stacktape Console on the Logs tab, with the Source dropdown open showing regional CloudWatch log groups such as us-east-1 and eu-central-1 */}
 
 From the CLI, `stacktape logs` skips edge functions. Run [`stacktape status --agent`](/cli/info-stack) for the regional `logs-<region>` CloudWatch links, or check `/aws/lambda/us-east-1.<function-name>` in CloudWatch Logs in the execution region.
 

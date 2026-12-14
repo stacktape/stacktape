@@ -1,0 +1,63 @@
+---
+import Arrow from './kit/Arrow.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * Where the Audit log's rows come from (`stacktape-console/audit-log.mdx`): Stacktape events and stack operations are
+ * stored by Stacktape for 400 days; AWS events are CloudTrail management events, read live from each connected account
+ * through its connection role when the page opens (90 days of event history) and never copied. Action words from
+ * `api/src/audit/audit-words.ts` and the AWS call wording tested in `AuditLogPage/audit-log-format.test.ts`; outcomes
+ * from `audit-log-format.ts`.
+ */
+const stored: Row[] = [{ name: 'Stacktape events, stack operations', detail: 'Members, keys, secrets, deploys' }];
+const cloudTrail: Row[] = [{ name: 'CloudTrail event history', detail: 'Management events, last 90 days' }];
+const table: Row[] = [
+  { name: 'Invited a member', detail: 'maria@acme.com · Stacktape', status: { tone: 'ok', text: 'Succeeded' } },
+  { name: 'Applied a change to a stack', detail: 'ana@acme.com through Stacktape (deploy)', status: { tone: 'ok', text: 'Succeeded' } },
+  { name: 'Changed a secret', detail: 'ana@acme.com · Stacktape', status: { tone: 'ok', text: 'Succeeded' } },
+  { name: 'Put bucket tagging', detail: 'ci-role, directly in AWS', status: { tone: 'ok', text: 'Succeeded' } }
+];
+---
+
+<Figure
+  label="Two sources feed the Audit log. Stacktape stores its own events and stack operations for 400 days. AWS events stay in CloudTrail in your AWS account, 90 days of history, and Stacktape reads them live when you open the page without copying them. The Audit log shows both in one table, such as an invited member, a stack change, a changed secret and a change made directly in AWS."
+>
+  <Flow>
+    <div class="audit__sources">
+      <Place name="Stacktape" note="kept 400 days">
+        <Sheet>
+          <Rows rows={stored} />
+        </Sheet>
+      </Place>
+      <Place name="Your AWS account" note="never copied">
+        <Sheet tone="on">
+          <Rows rows={cloudTrail} />
+        </Sheet>
+      </Place>
+    </div>
+    <Arrow label="One table" note="AWS rows read live when the page opens" />
+    <ConsoleWindow crumbs={['Audit log']} class="audit__page">
+      <Rows rows={table} />
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+.audit__sources {
+  display: flex;
+  flex: 0.85 1 0;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+:global(.audit__page) {
+  flex: 1.25 1 0;
+}
+</style>

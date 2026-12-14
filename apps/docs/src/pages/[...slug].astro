@@ -1,6 +1,30 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import AccessScopePicture from '@/components/infographics/AccessScopePicture.astro';
+import AuditLogPicture from '@/components/infographics/AuditLogPicture.astro';
+import AwsAccountsPicture from '@/components/infographics/AwsAccountsPicture.astro';
+import AwsRoleTrustPicture from '@/components/infographics/AwsRoleTrustPicture.astro';
+import BatchJobRunPicture from '@/components/infographics/BatchJobRunPicture.astro';
+import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
+import ConvexStackPicture from '@/components/infographics/ConvexStackPicture.astro';
+import DockerLayersPicture from '@/components/infographics/DockerLayersPicture.astro';
+import DurableRunPicture from '@/components/infographics/DurableRunPicture.astro';
+import EdgeHooksPicture from '@/components/infographics/EdgeHooksPicture.astro';
+import FlexibleFeePicture from '@/components/infographics/FlexibleFeePicture.astro';
+import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
+import LambdaTriggersPicture from '@/components/infographics/LambdaTriggersPicture.astro';
+import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
+import PackagingFlowPicture from '@/components/infographics/PackagingFlowPicture.astro';
+import PackagingMapPicture from '@/components/infographics/PackagingMapPicture.astro';
+import PrivateServiceRoutingPicture from '@/components/infographics/PrivateServiceRoutingPicture.astro';
+import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
+import SharedLayersPicture from '@/components/infographics/SharedLayersPicture.astro';
+import SourceMapsPicture from '@/components/infographics/SourceMapsPicture.astro';
+import SsoSetupPicture from '@/components/infographics/SsoSetupPicture.astro';
+import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
+import TaskContainersPicture from '@/components/infographics/TaskContainersPicture.astro';
+import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -60,6 +84,30 @@ const seo: DocsSeo = {
 // Static React components plus the `.astro` island wrappers for the interactive ones.
 const components = {
   ...reactMdxComponents,
+  AccessScopePicture,
+  AuditLogPicture,
+  AwsAccountsPicture,
+  AwsRoleTrustPicture,
+  BatchJobRunPicture,
+  ConnectAwsPicture,
+  ConvexStackPicture,
+  DockerLayersPicture,
+  DurableRunPicture,
+  EdgeHooksPicture,
+  FlexibleFeePicture,
+  LambdaInvokePicture,
+  LambdaTriggersPicture,
+  OrgHierarchyPicture,
+  PackagingFlowPicture,
+  PackagingMapPicture,
+  PrivateServiceRoutingPicture,
+  SecurityScanPicture,
+  SharedLayersPicture,
+  SourceMapsPicture,
+  SsoSetupPicture,
+  StagePagePicture,
+  TaskContainersPicture,
+  WorkerShutdownPicture,
   ApiReference,
   CodeBlock,
   IntroHero,

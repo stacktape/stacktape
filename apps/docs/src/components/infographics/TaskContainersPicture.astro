@@ -1,0 +1,43 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * The basic example of "Multi-Container Workload" (`content/resources/compute/multi-container-workload.mdx`): the HTTP
+ * API Gateway `apiGateway` forwards to `server` on port 3000; `metrics` opens port 9090 with a `workload-internal` event,
+ * so only containers of the same task reach it, on `localhost` (Fargate, `awsvpc` networking). Both containers share the
+ * task's 0.5 vCPU and 1024 MB.
+ */
+---
+
+<Figure
+  label="The HTTP API apiGateway forwards requests to the server container on port 3000. server and metrics run in one ECS task and share its 0.5 vCPU and 1024 MB. server reaches metrics on localhost:9090, which nothing outside the task can reach."
+>
+  <Flow align="stretch">
+    <Sheet title="apiGateway" mono meta="HTTP API" class="task__gateway">
+      <Rows rows={[{ name: 'Public URL', detail: 'Every path goes to server' }]} />
+    </Sheet>
+    <Arrow label=":3000" mono note="containerPort" />
+    <Place name="One ECS task" tag="workload" note="0.5 vCPU, 1024 MB shared">
+      <Flow>
+        <Sheet title="server" mono tone="on">
+          <Rows rows={[{ name: 'Your API', detail: 'Listens on 3000' }]} />
+        </Sheet>
+        <Arrow label="localhost:9090" mono tone="quiet" note="workload-internal" />
+        <Sheet title="metrics" mono>
+          <Rows rows={[{ name: 'Exporter', detail: 'Only this task reaches it' }]} />
+        </Sheet>
+      </Flow>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.task__gateway) {
+  flex: 0.42 1 0;
+}
+</style>

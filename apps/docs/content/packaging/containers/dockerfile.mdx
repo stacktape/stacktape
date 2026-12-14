@@ -195,8 +195,6 @@ export default defineConfig(() => {
 
 ## Multi-stage builds and layer caching
 
-{/* INFOGRAPHIC: Multi-stage Dockerfile and layer caching flow: Builder stage (Layer 1: base image -> Layer 2: package*.json + npm ci -> Layer 3: COPY . . + build) -> Slim runtime stage (only dist + production node_modules, non-root USER) -> pushed to managed Amazon ECR with remote layer cache reused across CI builds. Caption: "Order layers from least to most frequently changed and copy only runtime files into the final stage." */}
-
 Order instructions from least-frequently changed to most-frequently changed so Docker reuses the dependency layer on code-only edits:
 
 ```dockerfile
@@ -211,6 +209,8 @@ RUN npm ci --omit=dev
 COPY . .
 CMD ["node", "src/server.js"]
 ```
+
+<DockerLayersPicture />
 
 For smaller production images, use a multi-stage build (run `npm prune --omit=dev` in the builder stage if you want to strip dev dependencies before copying `node_modules`):
 

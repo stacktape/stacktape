@@ -1,0 +1,38 @@
+---
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+import type { Row } from './kit/types';
+
+/*
+ * Docker layer caching after a code-only edit, with the page's own Dockerfile (`packaging/containers/dockerfile.mdx`):
+ * Docker reuses every layer up to the first instruction whose input changed and runs everything after it again. With
+ * the source copied before `npm ci`, every edit reinstalls the dependencies; with the manifests copied first, only
+ * `COPY . .` runs again.
+ */
+const codeFirst: Row[] = [
+  { name: 'FROM node:20-alpine', mono: true, value: 'Cached', quiet: true },
+  { name: 'COPY . .', mono: true, detail: 'Your edit changed this', value: 'Runs again' },
+  { name: 'RUN npm ci --omit=dev', mono: true, detail: 'Every dependency again', value: 'Runs again' }
+];
+const depsFirst: Row[] = [
+  { name: 'FROM node:20-alpine', mono: true, value: 'Cached', quiet: true },
+  { name: 'COPY package*.json ./', mono: true, value: 'Cached', quiet: true },
+  { name: 'RUN npm ci --omit=dev', mono: true, value: 'Cached', quiet: true },
+  { name: 'COPY . .', mono: true, detail: 'Your edit changed this', value: 'Runs again', on: true }
+];
+---
+
+<Figure
+  label="After an edit to the source code: a Dockerfile that copies the source before npm ci runs npm ci again on every edit. A Dockerfile that copies package.json and runs npm ci first reuses those layers from the cache, and only COPY . . runs again."
+>
+  <Split before="Source first" after="Dependencies first">
+    <Sheet slot="before" title="Dockerfile" mono meta="after a code edit">
+      <Rows rows={codeFirst} />
+    </Sheet>
+    <Sheet slot="after" title="Dockerfile" mono meta="after a code edit" tone="on">
+      <Rows rows={depsFirst} />
+    </Sheet>
+  </Split>
+</Figure>

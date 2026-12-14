@@ -11,7 +11,7 @@ Stacktape deploys into your own AWS account through a cross-account IAM role cre
 
 Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
-{/* INFOGRAPHIC: Three-step connection flow: 1. Name the account on AWS accounts (/aws-accounts) -> 2. Approve pre-filled CloudFormation Quick Create stack in eu-west-1 (creates IAM role + CUR S3 bucket) -> 3. Console auto-polls and marks Connected; deploys work in any AWS region. Caption: "Connecting takes about a minute and uses temporary STS credentials with no static keys." */}
+<ConnectAwsPicture />
 
 ## Connect from the Console
 
@@ -24,7 +24,7 @@ Requires **Owner** or **Admin** (`org:manage-aws-accounts`).
 
 <Warning>Keep the connection stack in `eu-west-1` (the Quick Create link selects it automatically). Your projects can still deploy to any supported AWS region.</Warning>
 
-{/* SCREENSHOT: AWS accounts page (/aws-accounts) showing connected accounts table with Account name and ID, Status (Connected · Can deploy), Projects count, Regions, and Connect an AWS account button */}
+<AwsAccountsPicture />
 
 ### Connect from the CLI
 

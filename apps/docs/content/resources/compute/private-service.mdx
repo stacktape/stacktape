@@ -176,7 +176,7 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 
 Choose between `service-connect` (default) and `application-load-balancer`.
 
-{/* INFOGRAPHIC: Side-by-side comparison inside a VPC (no public internet access). Left: service-connect (~$0.50/mo) with container workloads calling PrivateService directly over ECS Service Connect mesh. Right: application-load-balancer (~$18/mo base) showing VPC Lambda, bastion host, EC2, and containers all routing through an internal HTTP ALB to PrivateService tasks. Caption: Choose Service Connect for container-only callers, or an internal ALB when Lambdas or EC2 need to reach the service. */}
+<PrivateServiceRoutingPicture />
 
 <FeatureComparisonTable
   columns={['Service Connect', 'Application Load Balancer']}
@@ -484,8 +484,6 @@ In the Console, open the service to inspect:
 - **Logs** tab: search **History** or stream **Live tail**.
 - **Tasks** tab: check running task health and stopped-task crash reasons.
 - **Metrics** tab: CPU and memory utilization.
-
-{/* SCREENSHOT: Private service page in the Stacktape Console on the Tasks tab, showing running tasks with Healthy status and a stopped task entry with its stop reason and log link */}
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 

@@ -1,0 +1,52 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+
+/*
+ * Resource types as small chips: the Console's resource icon in grey, as in `kit/Row.astro`, and the type's name.
+ * For a picture that names several kinds of resource at once without a row for each (`PackagingMapPicture`). The kit
+ * has no such part; it lives here until a second picture needs it in the kit.
+ */
+type Props = {
+  items: Array<{ type: string; name: string }>;
+};
+
+const { items } = Astro.props;
+---
+
+<ul class="ig-chips">
+  {items.map((item) => <li><ResourceIcon resourceType={item.type} size={14} /><span>{item.name}</span></li>)}
+</ul>
+
+<style>
+.ig-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ig-chips li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-sheet);
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.ig-chips li::before,
+.ig-chips li::marker {
+  content: none;
+}
+
+.ig-chips :global(.stp-ui-resource-icon) {
+  flex: none;
+  filter: grayscale(1) brightness(1.6);
+}
+</style>

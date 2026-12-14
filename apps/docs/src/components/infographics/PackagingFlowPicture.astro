@@ -1,0 +1,185 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * One packaging type, from what the reader has to what runs in their AWS account: the source, what Stacktape does with
+ * it, and where the result goes. One picture with a `type` per packaging page, so the five read as one family.
+ *
+ * Facts, from `packages/packaging/src/docker/dockerfiles.ts` unless noted:
+ * - `lambda-buildpack`: Python, Java, Ruby and .NET build in the AWS SAM build image (`public.ecr.aws/sam/build-*`),
+ *   Go in the golang image, Rust with cargo-lambda; Go and Rust produce a `bootstrap` binary. The zip goes to the
+ *   stack's deployment bucket (`packaging/function/buildpack.mdx`).
+ * - `custom-artifact`: a `.zip` is uploaded as is, a folder or a single file is zipped; `handler` and `runtime` are
+ *   the reader's to set (`packaging/function/custom-artifact.mdx`).
+ * - `container-buildpack`: `railpack prepare` plans the build with the pinned Railpack release, BuildKit builds it with
+ *   the Railpack frontend (`packages/packaging/src/runtime-contracts.ts`), the image goes to a managed ECR repository.
+ * - `container-js-bundle`: one bundled file plus the dependencies that cannot be bundled, on `node:<version>-alpine` by
+ *   default or Debian (`bookworm`) with `requiresGlibcBinaries`.
+ * - `prebuilt-image`: nothing is built; ECS pulls ECR images with the task execution role and other private registries
+ *   with `repositoryCredentialsSecretArn` (`packaging/containers/prebuilt-image.mdx`).
+ */
+type Part = { title: string; meta?: string; mono?: boolean; rows: Row[] };
+type Step = { label: string; note: string; mono?: boolean };
+type Variant = { label: string; source: Part; build: Part; target: Row[]; steps: [Step, Step] };
+
+type Props = {
+  type: 'lambda-buildpack' | 'custom-artifact' | 'container-buildpack' | 'container-js-bundle' | 'prebuilt-image';
+};
+
+const bucket: Row = { name: 'Deployment bucket', detail: 'Holds the zip' };
+const ecr: Row = { name: 'ECR repository', detail: 'Managed by Stacktape' };
+
+const variants: Record<Props['type'], Variant> = {
+  'lambda-buildpack': {
+    label:
+      'Stacktape reads the entry file process.py and the nearest requirements.txt, builds inside Docker in the AWS SAM build image (the golang image for Go, cargo-lambda for Rust), uploads the Lambda zip to the deployment bucket and deploys the function processor.',
+    source: {
+      title: 'Your code',
+      rows: [
+        { name: 'process.py', mono: true, detail: 'Language from the extension' },
+        { name: 'requirements.txt', mono: true, detail: 'Dependencies' }
+      ]
+    },
+    build: {
+      title: 'Build image',
+      rows: [
+        { name: 'AWS SAM image', detail: 'Python, Java, Ruby, .NET' },
+        { name: 'golang', mono: true, detail: 'Go, to a bootstrap binary' },
+        { name: 'cargo-lambda', mono: true, detail: 'Rust, to a bootstrap binary' }
+      ]
+    },
+    steps: [
+      { label: 'Build', note: 'in Docker' },
+      { label: 'Zip', note: 'on deploy' }
+    ],
+    target: [bucket, { name: 'processor', mono: true, icon: 'function', detail: 'Lambda function' }]
+  },
+  'custom-artifact': {
+    label:
+      'You build the package yourself. packagePath can point at a zip, which is uploaded as is, or at a folder or a single file, which Stacktape zips. You set handler and runtime. The zip goes to the deployment bucket and runs as the Lambda function api.',
+    source: {
+      title: 'packagePath',
+      mono: true,
+      rows: [
+        { name: 'dist/lambda.zip', mono: true, detail: 'A zip' },
+        { name: 'dist/', mono: true, detail: 'A folder' },
+        { name: 'bin/bootstrap', mono: true, detail: 'A single file' }
+      ]
+    },
+    build: {
+      title: 'Stacktape',
+      rows: [
+        { name: 'A zip', detail: 'Uploaded as it is' },
+        { name: 'A folder or file', detail: 'Zipped first' },
+        { name: 'handler, runtime', mono: true, detail: 'Yours to set' }
+      ]
+    },
+    steps: [
+      { label: 'Deploy', note: 'no build' },
+      { label: 'Zip', note: 'uploaded' }
+    ],
+    target: [bucket, { name: 'api', mono: true, icon: 'function', detail: 'Lambda function' }]
+  },
+  'container-buildpack': {
+    label:
+      'Stacktape runs railpack prepare on the api folder to detect the language, framework, tool versions and start command, builds the image with Docker BuildKit and the Railpack frontend, pushes it to a managed ECR repository and runs it as the web service api.',
+    source: {
+      title: './api',
+      mono: true,
+      rows: [
+        { name: 'pnpm-lock.yaml', mono: true, detail: 'Dependencies' },
+        { name: '.nvmrc', mono: true, detail: 'Tool versions' },
+        { name: 'src/', mono: true, detail: 'No Dockerfile' }
+      ]
+    },
+    build: {
+      title: 'Build plan',
+      rows: [
+        { name: 'Language, framework', detail: 'Node.js, Next.js' },
+        { name: 'Install, build', detail: 'Cached layers' },
+        { name: 'Start command', detail: 'What runs' }
+      ]
+    },
+    steps: [
+      { label: 'railpack prepare', mono: true, note: 'detects' },
+      { label: 'BuildKit', note: 'builds, pushes' }
+    ],
+    target: [ecr, { name: 'api', mono: true, icon: 'web-service', detail: 'Web service' }]
+  },
+  'container-js-bundle': {
+    label:
+      'Stacktape bundles the entry file server.ts and its imports into one file, installs only the dependencies that cannot be bundled, puts both on a small Node.js Alpine image (Debian with requiresGlibcBinaries), pushes it to a managed ECR repository and runs it as the web service api.',
+    source: {
+      title: 'Your code',
+      rows: [
+        { name: 'server.ts', mono: true, detail: 'One entry file' },
+        { name: 'package.json', mono: true, detail: 'No Dockerfile' }
+      ]
+    },
+    build: {
+      title: 'The image',
+      rows: [
+        { name: 'One bundled file', detail: 'With source maps' },
+        { name: 'Native packages', detail: 'Installed, not bundled' },
+        { name: 'node:24-alpine', mono: true, detail: 'Or Debian, for glibc' }
+      ]
+    },
+    steps: [
+      { label: 'Bundle', note: 'with imports' },
+      { label: 'Push', note: 'on deploy' }
+    ],
+    target: [ecr, { name: 'api', mono: true, icon: 'web-service', detail: 'Web service' }]
+  },
+  'prebuilt-image': {
+    label:
+      'The image already exists in Docker Hub, Amazon ECR, GitHub Container Registry or a private registry. Stacktape builds nothing: ECS pulls the image when tasks start, ECR images with the task execution role and other private registries with credentials from Secrets Manager. The web service runs it, with optional command and entryPoint overrides.',
+    source: {
+      title: 'A registry',
+      rows: [
+        { name: 'httpd:latest', mono: true, detail: 'Docker Hub' },
+        { name: 'ghcr.io/acme/api', mono: true, detail: 'GitHub registry' },
+        { name: 'Amazon ECR', detail: 'Your repositories' }
+      ]
+    },
+    build: {
+      title: 'No build',
+      rows: [
+        { name: 'ECR images', detail: 'Task execution role' },
+        { name: 'Private registries', detail: 'A secret with the login' }
+      ]
+    },
+    steps: [
+      { label: 'image', mono: true, note: 'in your config' },
+      { label: 'Pull', note: 'as tasks start' }
+    ],
+    target: [{ name: 'api', mono: true, icon: 'web-service', detail: 'Web service' }]
+  }
+};
+
+const { type } = Astro.props;
+const { label, source, build, target, steps } = variants[type];
+---
+
+<Figure label={label}>
+  <Flow>
+    <Sheet title={source.title} meta={source.meta} mono={source.mono}>
+      <Rows rows={source.rows} />
+    </Sheet>
+    <Arrow label={steps[0].label} note={steps[0].note} mono={steps[0].mono} />
+    <Sheet title={build.title} meta={build.meta} mono={build.mono}>
+      <Rows rows={build.rows} />
+    </Sheet>
+    <Arrow label={steps[1].label} note={steps[1].note} mono={steps[1].mono} />
+    <Place name="Your AWS account">
+      <Sheet tone="on">
+        <Rows rows={target} />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>

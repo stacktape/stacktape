@@ -1,0 +1,60 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * The two `loadBalancing` types of a private service (`content/resources/compute/private-service.mdx`, "Load
+ * balancing"): `service-connect`, the default at about $0.50 a month, lets containers of the stack call the service
+ * directly; `application-load-balancer`, an internal HTTP load balancer at about $18 a month plus usage, gives every
+ * client in the VPC a stable address: Lambda functions with `joinDefaultVpc: true`, bastion hosts, EC2 instances and
+ * containers. Neither is reachable from the internet.
+ */
+---
+
+<Figure
+  label="Inside your VPC, with no access from the internet. With service-connect, the default at about $0.50 a month, containers in the stack such as api and worker call internalApi directly; a Lambda function can't use it. With application-load-balancer, about $18 a month plus usage, Lambda functions in the VPC, bastion hosts, EC2 instances and containers all reach internalApi through an internal load balancer."
+>
+  <Place name="Your VPC" note="Nothing here is reachable from the internet">
+    <Grid>
+      <Sheet title="service-connect" mono meta="Default · ~$0.50/mo" tone="on">
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Container in the stack', value: 'Direct' },
+            { name: 'worker', mono: true, icon: 'worker-service', detail: 'Container in the stack', value: 'Direct' },
+            { name: 'processor', mono: true, icon: 'function', detail: 'Lambda function', value: 'No', quiet: true }
+          ]}
+        />
+      </Sheet>
+      <Sheet title="application-load-balancer" mono meta="~$18/mo + usage">
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Container in the stack', value: 'Through it' },
+            { name: 'processor', mono: true, icon: 'function', detail: 'With joinDefaultVpc', value: 'Through it' },
+            { name: 'Bastion, EC2', icon: 'bastion', detail: 'Anything in the VPC', value: 'Through it' }
+          ]}
+        />
+      </Sheet>
+    </Grid>
+    <p class="routing__target">Both reach <code>internalApi</code>, the private service, on its port.</p>
+  </Place>
+</Figure>
+
+<style>
+.routing__target {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.routing__target code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+</style>

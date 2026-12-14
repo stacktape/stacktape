@@ -11,7 +11,7 @@ Every deploy with Stacktape 4+ automatically checks your stack's configuration f
 
 Scanning only reports—it never blocks a deploy, even on a critical finding, and adds no AWS resources to your stack. To block deploys that violate a rule, turn on a [guardrail](/guardrails/overview) directly from a finding or on **Guardrails** (`/guardrails`).
 
-{/* INFOGRAPHIC: Two-track scanning flow: Stacktape CLI deploy -> (1) Configuration rules evaluated during deploy -> findings + internet exposure sent to Console (secret values never sent); (2) Trivy writes CycloneDX package list to S3 deployment bucket in customer's AWS account -> Console reads list after deploy and nightly, checks package names/versions against OSV.dev, stores only matched vulnerabilities. Caption: "Package lists stay in your S3 bucket; only findings and matched advisories are stored in the Console." */}
+<SecurityScanPicture />
 
 ## What is checked
 
@@ -53,8 +53,6 @@ Open **Security** in the Console sidebar:
 - **Exposure (`/security/exposure`)**: lists every internet-reachable resource (public endpoints and firewall status, databases, and public buckets) alongside any open findings on each.
 - **Guardrails (`/guardrails`)**: rules checked by the CLI during deploy.
 - **Settings (`/security/settings`)**: per-account **Configuration** and **Packages** switches, stage config snippet, connected security alert channels, and active guardrail count.
-
-{/* SCREENSHOT: Security overview page (/security) showing KPI strip (Fix now, Fix when you can, Stacks scanned, Security score), view tabs (All fixes, Configuration, Packages, By stack), and prioritized findings table */}
 
 Click any finding to see **Status**, **How to fix it** (with TypeScript/YAML snippet and **Copy for coding agent**), and **About this finding** (resource/package, advisory link to OSV.dev, CVSS rating, and guardrail status).
 

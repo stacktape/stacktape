@@ -11,8 +11,6 @@ Open **Members** (`/users`) under **Organization** in the sidebar to invite team
 
 The summary line under the heading shows total members, pending or expired invitations, and how many members still use a password without two-step verification. Filter the table by **Search members** or **Role**, or click any member's row to open their detail page (Owners and Admins can open anyone's; Developers and Viewers can open their own).
 
-{/* SCREENSHOT: Members page (/users) showing member summary counts, Search members and Role filters, Invite members button, and table with Member, Role, Access, Two-step, Last active, and Joined columns */}
-
 ## Roles
 
 | Role | Can do | Reaches |
@@ -29,7 +27,7 @@ Developers and Viewers have two access lists, set at invite time and updated any
 - **Projects**: controls which projects they see in the Console and can deploy from the CLI.
 - **AWS accounts**: controls where Stacktape grants them AWS access—CLI credentials, Console deploys, logs, metrics, secrets, parameters, debug sessions, rollbacks, and AI incident actions.
 
-{/* INFOGRAPHIC: Access boundary diagram comparing Owner/Admin (unrestricted access to all projects and connected AWS accounts) vs Developer/Viewer (scoped to selected Projects AND selected AWS accounts), with callout showing that AWS account access covers the whole AWS account (e.g., separate client or prod/dev AWS accounts provide hard isolation). Caption: "Developers and Viewers are scoped by both projects and AWS accounts." */}
+<AccessScopePicture />
 
 <Warning>AWS access covers the entire AWS account. A Developer granted the `production` AWS account can use CLI credentials to reach other projects in `production`. Only assign an AWS account if the person may act across it—separate AWS accounts per stage or agency client give a hard boundary.</Warning>
 

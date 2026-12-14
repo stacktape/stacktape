@@ -8,6 +8,29 @@ import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import DurableRunPicture from '@/components/infographics/DurableRunPicture.astro';
+import BatchJobRunPicture from '@/components/infographics/BatchJobRunPicture.astro';
+import ConvexStackPicture from '@/components/infographics/ConvexStackPicture.astro';
+import EdgeHooksPicture from '@/components/infographics/EdgeHooksPicture.astro';
+import LambdaTriggersPicture from '@/components/infographics/LambdaTriggersPicture.astro';
+import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
+import TaskContainersPicture from '@/components/infographics/TaskContainersPicture.astro';
+import PrivateServiceRoutingPicture from '@/components/infographics/PrivateServiceRoutingPicture.astro';
+import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPicture.astro';
+import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
+import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
+import AwsAccountsPicture from '@/components/infographics/AwsAccountsPicture.astro';
+import AwsRoleTrustPicture from '@/components/infographics/AwsRoleTrustPicture.astro';
+import AccessScopePicture from '@/components/infographics/AccessScopePicture.astro';
+import SsoSetupPicture from '@/components/infographics/SsoSetupPicture.astro';
+import AuditLogPicture from '@/components/infographics/AuditLogPicture.astro';
+import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
+import FlexibleFeePicture from '@/components/infographics/FlexibleFeePicture.astro';
+import PackagingMapPicture from '@/components/infographics/PackagingMapPicture.astro';
+import PackagingFlowPicture from '@/components/infographics/PackagingFlowPicture.astro';
+import DockerLayersPicture from '@/components/infographics/DockerLayersPicture.astro';
+import SharedLayersPicture from '@/components/infographics/SharedLayersPicture.astro';
+import SourceMapsPicture from '@/components/infographics/SourceMapsPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
@@ -35,6 +58,33 @@ const sections = [
   ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
   ['connect-aws', 'Connect your AWS account'],
+  ['durable-run', 'Durable workflow run'],
+  ['batch-job-run', 'Batch job run'],
+  ['convex-stack', 'Convex resource'],
+  ['edge-hooks', 'Edge function hooks'],
+  ['lambda-triggers', 'Lambda triggers'],
+  ['lambda-invoke', 'Lambda Invoke tab'],
+  ['task-containers', 'Multi-container task'],
+  ['private-service-routing', 'Private service routing'],
+  ['worker-shutdown', 'Worker shutdown'],
+  ['org-hierarchy', 'Organization, projects, stages'],
+  ['stage-page', 'A stage in the Console'],
+  ['aws-accounts', 'AWS accounts page'],
+  ['aws-role-trust', 'How Stacktape reaches your AWS account'],
+  ['access-scope', 'Project and AWS account access'],
+  ['sso-setup', 'Single sign-on setup'],
+  ['audit-log', 'Audit log sources'],
+  ['security-scan', 'Security scanning'],
+  ['flexible-fee', 'Flexible fee'],
+  ['packaging-map', 'Packaging types'],
+  ['flow-lambda-buildpack', 'Buildpack for Lambda'],
+  ['flow-custom-artifact', 'Custom artifact'],
+  ['flow-container-buildpack', 'Buildpack for containers'],
+  ['flow-container-js-bundle', 'JS bundle for containers'],
+  ['flow-prebuilt-image', 'Prebuilt image'],
+  ['docker-layers', 'Docker layer caching'],
+  ['shared-layers', 'Shared Lambda layers'],
+  ['source-maps', 'Source maps'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -114,6 +164,114 @@ const stackConfig = {
   <h2 id="connect-aws">Connect your AWS account</h2>
   <p>{before}</p>
   <ConnectAwsPicture />
+  <p>{after}</p>
+  <h2 id="durable-run">Durable workflow run</h2>
+  <p>{before}</p>
+  <DurableRunPicture />
+  <p>{after}</p>
+  <h2 id="batch-job-run">Batch job run</h2>
+  <p>{before}</p>
+  <BatchJobRunPicture />
+  <p>{after}</p>
+  <h2 id="convex-stack">Convex resource</h2>
+  <p>{before}</p>
+  <ConvexStackPicture />
+  <p>{after}</p>
+  <h2 id="edge-hooks">Edge function hooks</h2>
+  <p>{before}</p>
+  <EdgeHooksPicture />
+  <p>{after}</p>
+  <h2 id="lambda-triggers">Lambda triggers</h2>
+  <p>{before}</p>
+  <LambdaTriggersPicture />
+  <p>{after}</p>
+  <h2 id="lambda-invoke">Lambda Invoke tab</h2>
+  <p>{before}</p>
+  <LambdaInvokePicture />
+  <p>{after}</p>
+  <h2 id="task-containers">Multi-container task</h2>
+  <p>{before}</p>
+  <TaskContainersPicture />
+  <p>{after}</p>
+  <h2 id="private-service-routing">Private service routing</h2>
+  <p>{before}</p>
+  <PrivateServiceRoutingPicture />
+  <p>{after}</p>
+  <h2 id="worker-shutdown">Worker shutdown</h2>
+  <p>{before}</p>
+  <WorkerShutdownPicture />
+  <p>{after}</p>
+  <h2 id="org-hierarchy">Organization, projects, stages</h2>
+  <p>{before}</p>
+  <OrgHierarchyPicture />
+  <p>{after}</p>
+  <h2 id="stage-page">A stage in the Console</h2>
+  <p>{before}</p>
+  <StagePagePicture />
+  <p>{after}</p>
+  <h2 id="aws-accounts">AWS accounts page</h2>
+  <p>{before}</p>
+  <AwsAccountsPicture />
+  <p>{after}</p>
+  <h2 id="aws-role-trust">How Stacktape reaches your AWS account</h2>
+  <p>{before}</p>
+  <AwsRoleTrustPicture />
+  <p>{after}</p>
+  <h2 id="access-scope">Project and AWS account access</h2>
+  <p>{before}</p>
+  <AccessScopePicture />
+  <p>{after}</p>
+  <h2 id="sso-setup">Single sign-on setup</h2>
+  <p>{before}</p>
+  <SsoSetupPicture />
+  <p>{after}</p>
+  <h2 id="audit-log">Audit log sources</h2>
+  <p>{before}</p>
+  <AuditLogPicture />
+  <p>{after}</p>
+  <h2 id="security-scan">Security scanning</h2>
+  <p>{before}</p>
+  <SecurityScanPicture />
+  <p>{after}</p>
+  <h2 id="flexible-fee">Flexible fee</h2>
+  <p>{before}</p>
+  <FlexibleFeePicture />
+  <p>{after}</p>
+  <h2 id="packaging-map">Packaging types</h2>
+  <p>{before}</p>
+  <PackagingMapPicture />
+  <p>{after}</p>
+  <h2 id="flow-lambda-buildpack">Buildpack for Lambda</h2>
+  <p>{before}</p>
+  <PackagingFlowPicture type="lambda-buildpack" />
+  <p>{after}</p>
+  <h2 id="flow-custom-artifact">Custom artifact</h2>
+  <p>{before}</p>
+  <PackagingFlowPicture type="custom-artifact" />
+  <p>{after}</p>
+  <h2 id="flow-container-buildpack">Buildpack for containers</h2>
+  <p>{before}</p>
+  <PackagingFlowPicture type="container-buildpack" />
+  <p>{after}</p>
+  <h2 id="flow-container-js-bundle">JS bundle for containers</h2>
+  <p>{before}</p>
+  <PackagingFlowPicture type="container-js-bundle" />
+  <p>{after}</p>
+  <h2 id="flow-prebuilt-image">Prebuilt image</h2>
+  <p>{before}</p>
+  <PackagingFlowPicture type="prebuilt-image" />
+  <p>{after}</p>
+  <h2 id="docker-layers">Docker layer caching</h2>
+  <p>{before}</p>
+  <DockerLayersPicture />
+  <p>{after}</p>
+  <h2 id="shared-layers">Shared Lambda layers</h2>
+  <p>{before}</p>
+  <SharedLayersPicture />
+  <p>{after}</p>
+  <h2 id="source-maps">Source maps</h2>
+  <p>{before}</p>
+  <SourceMapsPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

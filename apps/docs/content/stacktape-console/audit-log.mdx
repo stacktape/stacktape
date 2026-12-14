@@ -15,7 +15,7 @@ It merges three streams into one table:
 - **Stack operations**: deploys, deletes, rollbacks, and other CLI/Console operations with who ran them.
 - **AWS events**: CloudTrail management events read live from your connected AWS accounts.
 
-{/* SCREENSHOT: Audit log page (/audit-log) showing the coverage line, filter bar (Search, Source, Person or key, AWS account, Outcome, time range), Export menu, and table of Stacktape and live CloudTrail rows */}
+<AuditLogPicture />
 
 ## What Stacktape records
 
@@ -49,8 +49,6 @@ Filters are stored in the URL so you can share any view:
 | **Time range** | **Last 24 hours** to **Last 400 days** (default **Last 7 days**) |
 
 ## Live CloudTrail reads and retention
-
-{/* INFOGRAPHIC: Diagram showing data sources and retention feeding the Audit log: Top lane = Stacktape events & Stack operations stored in Stacktape for 400 days (exportable as CSV/JSON); Bottom lane = Connected AWS accounts -> CloudTrail Management Events (last 90 days, active regions + us-east-1) read live via connection role and never copied to Stacktape. Caption: "Stacktape events stay 400 days; CloudTrail events are read live from your AWS accounts." */}
 
 Stacktape does not copy CloudTrail events into its own storage. When you open or filter the page, Stacktape reads management events live through each account's connection role across:
 

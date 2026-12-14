@@ -1,0 +1,56 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * Where the four `edgeFunctions` hooks of a CDN run in a CloudFront request (`content/resources/compute/edge-function.mdx`,
+ * "CDN attachment" and "Runtime limits", from AWS's Lambda@Edge limits): `onRequest` before the cache lookup and
+ * `onResponse` before the viewer gets the response, on every request, with at most 128 MB; `onOriginRequest` and
+ * `onOriginResponse` only on a cache miss, around the origin, with up to 10,240 MB. Every hook stops at 30 seconds.
+ */
+---
+
+<Figure
+  label="In CloudFront, onRequest runs on every request before the cache lookup, with at most 128 MB. On a cache miss, onOriginRequest runs before the request goes to the origin and onOriginResponse before the response is cached, with up to 10,240 MB. onResponse runs on every response before it goes back to the viewer, with at most 128 MB."
+>
+  <Flow>
+    <Sheet title="Viewer" pad class="edge__end">
+      <p class="edge__text">A browser or an app</p>
+    </Sheet>
+    <Arrow label="Request" note="and response" />
+    <Sheet title="CloudFront" meta="In order" tone="on" class="edge__cdn">
+      <Rows
+        rows={[
+          { name: 'onRequest', mono: true, detail: 'Every request, before the cache', value: '128 MB' },
+          { name: 'Cache lookup', detail: 'A hit skips the origin and its hooks', quiet: true },
+          { name: 'onOriginRequest', mono: true, detail: 'Cache miss, before the origin', value: '10,240 MB' },
+          { name: 'onOriginResponse', mono: true, detail: 'Cache miss, before caching', value: '10,240 MB' },
+          { name: 'onResponse', mono: true, detail: 'Every response, to the viewer', value: '128 MB' }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="Cache miss" tone="quiet" />
+    <Sheet title="Origin" pad class="edge__end">
+      <p class="edge__text">A bucket, a load balancer or an API</p>
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.edge__end) {
+  flex: 0.55 1 0;
+}
+
+:global(.edge__cdn) {
+  flex: 1.6 1 0;
+}
+
+.edge__text {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

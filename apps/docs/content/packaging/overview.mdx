@@ -9,7 +9,7 @@ seoDescription: 'Choose between Lambda function packaging and container image pa
 
 Stacktape packaging turns your code into a deployable artifact: a Lambda zip for functions or an OCI container image for container workloads. Your [resource type](/configuration/resources) decides which category applies; the packaging type decides how Stacktape builds it.
 
-{/* INFOGRAPHIC: Two-branch packaging map. Top: "Your resource type" splits into Left branch "Function packaging → Lambda zip" (Lambda function, edge function, durable workflow, deployment script, custom resource) feeding 3 options (js-bundle, buildpack, custom-artifact) and Right branch "Container packaging → OCI image in ECR" (web/private/worker service, multi-container workload, batch job, AgentCore runtime) feeding 4 options (js-bundle, buildpack, dockerfile, prebuilt-image). Caption: "Resource type picks the artifact format; packaging type picks how it is built." */}
+<PackagingMapPicture />
 
 ## Two packaging categories
 

@@ -13,7 +13,7 @@ The Stacktape Console organizes your infrastructure into three levels:
 2. **Project**: one application, usually mapped 1:1 to a Git repository.
 3. **Stage**: one deployed instance of a project (`production`, `staging`, `dev`, or PR previews), backed by its own CloudFormation stack.
 
-{/* INFOGRAPHIC: Three-level hierarchy diagram: Organization (team members, connected AWS accounts, billing, shared setup commands) -> Projects (api-service, web-app, each linked to a Git repository) -> Stages (production in prod AWS account, staging and pr-42 in dev AWS account, each its own CloudFormation stack). Caption: "Organizations own accounts and billing; projects represent apps; stages are separate deployments." */}
+<OrgHierarchyPicture />
 
 Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 
@@ -27,7 +27,7 @@ Stages keep separate application resources unless you share them explicitly (non
 - **New stage**: open a project and click **New stage** (desktop) to add a stage and deploy from Git or copy the CLI command. For a project with no Git repository connected yet, click **Connect** beside **No Git repository** in the project header (requires `projects:update-settings`).
 - **Redeploy a stage**: open the stage and click **Deploy stage** (requires a connected repository and a prior Git deploy). Pick **Deploy latest commit** or redeploy the previous Git commit, then click **Deploy** to watch build runner logs live.
 
-{/* SCREENSHOT: Project stage page (/projects/{project}/{stage}/overview) showing project header with Git repo and gear icon, stage switcher row (production, staging, New stage), Deploy stage button, and stage tabs (Overview, Activity, Costs, Configuration, Diagram, Settings) */}
+<StagePagePicture />
 
 ### From the CLI
 

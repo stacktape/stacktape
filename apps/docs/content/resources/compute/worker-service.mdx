@@ -284,7 +284,7 @@ Exit code `0` means healthy. Defaults: `intervalSeconds: 30` (5–300), `timeout
 - **Full deploy:** waits until old workers finish stopping.
 - **[Fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments) (code-only change):** finishes once new workers pass `internalHealthCheck` (or 40 seconds after starting if no health check is set), letting old workers drain in the background.
 
-{/* INFOGRAPHIC: Horizontal shutdown timeline showing ECS sending SIGTERM at t=0 -> worker stops pulling new messages and finishes in-flight job -> clean exit before stopTimeout (default 30s, max 120s), else ECS sends SIGKILL; side note showing fast deploy completes when new tasks are healthy (or 40s without health check) while old tasks drain. Caption: How ECS drains a worker during deploys and scale-in. */}
+<WorkerShutdownPicture />
 
 <CodeBlock
   intellisense
@@ -445,8 +445,6 @@ In the Console, open the worker to inspect:
 - **Logs** tab: search **History** or stream **Live tail**.
 - **Metrics** tab: track CPU and memory utilization to right-size tasks and scaling targets.
 - **Tasks** tab: inspect running containers and crash reasons.
-
-{/* SCREENSHOT: Worker service page in the Stacktape Console on the Metrics tab, showing CPU and memory utilization time-series charts over the last 24 hours */}
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
