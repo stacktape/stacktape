@@ -27,7 +27,7 @@ const navItems = nav.map((text) => ({ text, css: text === active ? 'ig-console__
 
 <div class:list={['ig-console', !nav.length && 'ig-console--bare', className]}>
   <p class="ig-console__head">
-    <img src="/favicon.svg" alt="" width="16" height="16" />
+    <img src="/favicon.svg" alt="Stacktape" width="16" height="16" />
     {crumbItems.map((crumb) => <span class={crumb.css}>{crumb.text}</span>)}
   </p>
   <ul class="ig-console__nav" hidden={!nav.length}>

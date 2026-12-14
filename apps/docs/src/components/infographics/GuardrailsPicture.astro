@@ -1,0 +1,89 @@
+---
+import { Switch } from '@stacktape/ui-react/switch';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * Organization guardrails: three switches on the Console's Guardrails page, with the titles and descriptions the page
+ * shows (`GUARDRAIL_TITLES` in `packages/console-api/src/guardrails.ts`, descriptions in the Console's
+ * `GuardrailsPage/guardrails-schema.tsx`), and a deploy the first one stops before anything changes in AWS. The error
+ * is the CLI's (`apps/cli/src/domain/config-manager/utils/validation.ts`, printed by `tui-manager/format/errors.ts`).
+ *
+ * The kit has no switch: the rows use the shared `@stacktape/ui-react/switch`, as the Console does.
+ */
+const rules = [
+  { title: 'Keep SQL and OpenSearch private', detail: 'Checks that SQL databases and OpenSearch are configured for private network access.' },
+  { title: 'Protect databases from deletion', detail: 'Checks that the config turns on SQL database deletion protection.' },
+  { title: 'Protect stacks from deletion', detail: 'Checks that the config turns on stack termination protection.' }
+];
+const ignore = () => undefined;
+---
+
+<Figure
+  label="On the Console's Guardrails page, three guardrails are on: Keep SQL and OpenSearch private, Protect databases from deletion and Protect stacks from deletion. A deploy whose database is reachable from the internet then stops with: Blocked by the organization guardrail Keep SQL and OpenSearch private."
+>
+  <ConsoleWindow crumbs={['Security', 'Guardrails']}>
+    <ul class="guardrails__rules">
+      <li>
+        <p><b>{rules[0].title}</b><span>{rules[0].detail}</span></p>
+        <Switch checked label={rules[0].title} onCheckedChange={ignore} tabIndex={-1} aria-hidden="true" />
+      </li>
+      <li>
+        <p><b>{rules[1].title}</b><span>{rules[1].detail}</span></p>
+        <Switch checked label={rules[1].title} onCheckedChange={ignore} tabIndex={-1} aria-hidden="true" />
+      </li>
+      <li>
+        <p><b>{rules[2].title}</b><span>{rules[2].detail}</span></p>
+        <Switch checked label={rules[2].title} onCheckedChange={ignore} tabIndex={-1} aria-hidden="true" />
+      </li>
+    </ul>
+  </ConsoleWindow>
+  <Terminal
+    command="stacktape deploy --stage production"
+    lines={[
+      { text: '[x] GUARDRAIL Error', tone: 'error' },
+      { text: 'Blocked by the organization guardrail "Keep SQL and OpenSearch private".', tone: 'on' },
+      { text: 'Database mainDb uses accessibility mode internet. It must use vpc or scoping-workloads-in-vpc.' }
+    ]}
+  />
+</Figure>
+
+<style>
+.guardrails__rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guardrails__rules li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.guardrails__rules li::before,
+.guardrails__rules li::marker {
+  content: none;
+}
+
+.guardrails__rules p {
+  display: grid;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.guardrails__rules b {
+  color: var(--ig-text);
+  font-weight: 500;
+}
+
+.guardrails__rules span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>
