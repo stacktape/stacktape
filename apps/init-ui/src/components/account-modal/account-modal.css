@@ -48,7 +48,8 @@
 
   .w-modal-versions {
     position: fixed;
-    bottom: 12px;
+    /* The top corner: the review hub's own toolbar covers the bottom one. */
+    top: 12px;
     left: 12px;
     z-index: 1001;
     display: flex;
@@ -62,13 +63,13 @@
   }
 
   .w-modal-versions > button {
-    width: 28px;
-    height: 24px;
+    width: 36px;
+    height: 30px;
     padding: 0;
     border: none;
     background: none;
     color: var(--w-muted);
-    font: 600 12px/24px var(--w-mono);
+    font: 600 13px/30px var(--w-mono);
     cursor: pointer;
   }
 
