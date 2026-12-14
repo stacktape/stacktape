@@ -51,74 +51,12 @@ Choices:
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  seedData:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/seed.ts
-      timeout: 120
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const seedData = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    timeout: 120
-  });
-
-  return { resources: { seedData } };
-});
-```
-
 ## Property: `trigger`
 
 - Required: yes
 - Type: `string: "after:deploy" | "before:delete"`
 
 When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cleanup:
-    type: deployment-script
-    properties:
-      trigger: before:delete
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/cleanup.ts
-      timeout: 300
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const cleanup = new DeploymentScript({
-    trigger: 'before:delete',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/cleanup.ts' }),
-    timeout: 300
-  });
-
-  return { resources: { cleanup } };
-});
-```
 
 ## Property: `connectTo`
 
@@ -167,106 +105,12 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 
 **`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      connectTo:
-        - mainDb
-        - uploads
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-  uploads:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const uploads = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    connectTo: [mainDb, uploads]
-  });
-
-  return { resources: { api, mainDb, uploads } };
-});
-```
-
 ## Property: `environment`
 
 - Required: no
 - Type: `Array<EnvironmentVar>`
 
 Environment variables injected at runtime. Use `$ResourceParam()` or `$Secret()` for dynamic values.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  seedData:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/seed.ts
-      environment:
-        - name: STAGE
-          value: $Stage()
-        - name: ADMIN_API_KEY
-          value: $Secret('admin-api-key')
-      timeout: 120
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, $Stage, $Secret, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const seedData = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    environment: [
-      { name: 'STAGE', value: $Stage() },
-      { name: 'ADMIN_API_KEY', value: $Secret('admin-api-key') }
-    ],
-    timeout: 120
-  });
-
-  return { resources: { seedData } };
-});
-```
 
 ## Property: `iamRoleStatements`
 
@@ -278,112 +122,12 @@ Raw IAM policy statements for permissions not covered by `connectTo`.
 Added as a separate policy alongside auto-generated permissions. Use this for
 accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  processor:
-    type: batch-job
-    properties:
-      container:
-        packaging:
-          type: js-bundle
-          properties:
-            entryfilePath: src/job.ts
-      resources:
-        cpu: 1
-        memory: 2048
-      iamRoleStatements:
-        - Effect: Allow
-          Action:
-            - textract:AnalyzeDocument
-          Resource:
-            - '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const processor = new BatchJob({
-    container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
-    resources: { cpu: 1, memory: 2048 },
-    iamRoleStatements: [
-      {
-        Effect: 'Allow',
-        Action: ['textract:AnalyzeDocument'],
-        Resource: ['*']
-      }
-    ]
-  });
-
-  return { resources: { processor } };
-});
-```
-
 ## Property: `joinDefaultVpc`
 
 - Required: no
 - Type: `boolean`
 
 Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  runMigrations:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/migrate.ts
-      connectTo:
-        - mainDatabase
-      joinDefaultVpc: true
-      timeout: 120
-  mainDatabase:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          primaryInstance:
-            instanceSize: db.t4g.micro
-          version: '16'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, RelationalDatabase, RdsEnginePostgres, $Secret, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDatabase = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({
-      primaryInstance: { instanceSize: 'db.t4g.micro' },
-      version: '16'
-    })
-  });
-
-  const runMigrations = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/migrate.ts' }),
-    connectTo: ['mainDatabase'],
-    joinDefaultVpc: true,
-    timeout: 120
-  });
-
-  return { resources: { mainDatabase, runMigrations } };
-});
-```
 
 ## Property: `memory`
 
@@ -392,39 +136,6 @@ export default defineConfig(() => {
 
 Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  runMigrations:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/migrate.ts
-      memory: 1024
-      timeout: 120
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const runMigrations = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/migrate.ts' }),
-    memory: 1024,
-    timeout: 120
-  });
-
-  return { resources: { runMigrations } };
-});
-```
-
 ## Property: `parameters`
 
 - Required: no
@@ -432,85 +143,12 @@ export default defineConfig(() => {
 
 Structured data passed to the handler function as the event payload. Not for secrets — use `environment`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  seedData:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/seed.ts
-      parameters:
-        seedCount: 100
-        truncateFirst: true
-        adminEmail: admin@example.com
-      timeout: 120
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const seedData = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    parameters: {
-      seedCount: 100,
-      truncateFirst: true,
-      adminEmail: 'admin@example.com'
-    },
-    timeout: 120
-  });
-
-  return { resources: { seedData } };
-});
-```
-
 ## Property: `runtime`
 
 - Required: no
 - Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
 
 Lambda runtime. Auto-detected from file extension if not specified.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  runMigrations:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/migrate.ts
-      runtime: nodejs22.x
-      timeout: 120
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const runMigrations = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/migrate.ts' }),
-    runtime: 'nodejs22.x',
-    timeout: 120
-  });
-
-  return { resources: { runMigrations } };
-});
-```
 
 ## Property: `storage`
 
@@ -520,39 +158,6 @@ export default defineConfig(() => {
 
 Ephemeral `/tmp` storage in MB (512–10,240).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  exportData:
-    type: deployment-script
-    properties:
-      trigger: before:delete
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/export.ts
-      storage: 2048
-      timeout: 600
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const exportData = new DeploymentScript({
-    trigger: 'before:delete',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/export.ts' }),
-    storage: 2048,
-    timeout: 600
-  });
-
-  return { resources: { exportData } };
-});
-```
-
 ## Property: `timeout`
 
 - Required: no
@@ -560,36 +165,3 @@ export default defineConfig(() => {
 - Default: `10`
 
 Max execution time in seconds. Max: 900 (15 minutes).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  longSeed:
-    type: deployment-script
-    properties:
-      trigger: after:deploy
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./scripts/seed.ts
-      timeout: 900
-      memory: 1024
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const longSeed = new DeploymentScript({
-    trigger: 'after:deploy',
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './scripts/seed.ts' }),
-    timeout: 900,
-    memory: 1024
-  });
-
-  return { resources: { longSeed } };
-});
-```

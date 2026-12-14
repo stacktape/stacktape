@@ -39,51 +39,6 @@ type HttpApiAccessLogsConfigLogForwarding =
 
 Disable access logging.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-    properties:
-      logging:
-        disabled: true
-  apiHandler:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/index.ts
-      memory: 512
-      events:
-        - type: http-api-gateway
-          properties:
-            httpApiGatewayName: apiGateway
-            path: /{proxy+}
-            method: '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HttpApiGateway, HttpApiIntegration, LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({
-    logging: {
-      disabled: true
-    }
-  });
-  const apiHandler = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
-    memory: 512,
-    events: [new HttpApiIntegration({ httpApiGatewayName: 'apiGateway', path: '/{proxy+}', method: '*' })]
-  });
-  return { resources: { apiGateway, apiHandler } };
-});
-```
-
 ## Property: `format`
 
 - Required: no
@@ -91,53 +46,6 @@ export default defineConfig(() => {
 - Default: `JSON`
 
 Log format. Logs include: requestId, IP, method, status, protocol, responseLength.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-    properties:
-      logging:
-        format: CLF
-        retentionDays: 30
-  apiHandler:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/index.ts
-      memory: 512
-      events:
-        - type: http-api-gateway
-          properties:
-            httpApiGatewayName: apiGateway
-            path: /{proxy+}
-            method: '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HttpApiGateway, HttpApiIntegration, LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({
-    logging: {
-      format: 'CLF',
-      retentionDays: 30
-    }
-  });
-  const apiHandler = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
-    memory: 512,
-    events: [new HttpApiIntegration({ httpApiGatewayName: 'apiGateway', path: '/{proxy+}', method: '*' })]
-  });
-  return { resources: { apiGateway, apiHandler } };
-});
-```
 
 ## Property: `logClass`
 
@@ -150,37 +58,6 @@ Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect 
 `infrequent-access` still supports Logs Insights, but it does not support live tail, metric or subscription
 filters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is
 created, so use this for new resources or stages.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  archiveWorker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/archive.ts
-      logging:
-        logClass: infrequent-access
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const archiveWorker = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/archive.ts' }),
-    logging: {
-      logClass: 'infrequent-access'
-    }
-  });
-  return { resources: { archiveWorker } };
-});
-```
 
 ## Property: `logForwarding`
 
@@ -196,49 +73,6 @@ Choices:
 - `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
 - `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      memory: 512
-      timeout: 10
-      logging:
-        retentionDays: 90
-        logForwarding:
-          type: datadog
-          properties:
-            apiKey: $Secret('datadog', 'apiKey')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, $Secret, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
-    memory: 512,
-    timeout: 10,
-    logging: {
-      retentionDays: 90,
-      logForwarding: {
-        type: 'datadog',
-        properties: { apiKey: $Secret('datadog', 'apiKey') }
-      }
-    }
-  });
-  return { resources: { apiFunction } };
-});
-```
-
 ## Property: `retentionDays`
 
 - Required: no
@@ -246,50 +80,3 @@ export default defineConfig(() => {
 - Default: `30`
 
 How many days to keep logs.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiGateway:
-    type: http-api-gateway
-    properties:
-      logging:
-        format: JSON
-        retentionDays: 365
-  apiHandler:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/index.ts
-      memory: 512
-      events:
-        - type: http-api-gateway
-          properties:
-            httpApiGatewayName: apiGateway
-            path: /{proxy+}
-            method: '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HttpApiGateway, HttpApiIntegration, LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiGateway = new HttpApiGateway({
-    logging: {
-      format: 'JSON',
-      retentionDays: 365
-    }
-  });
-  const apiHandler = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/index.ts' }),
-    memory: 512,
-    events: [new HttpApiIntegration({ httpApiGatewayName: 'apiGateway', path: '/{proxy+}', method: '*' })]
-  });
-  return { resources: { apiGateway, apiHandler } };
-});
-```

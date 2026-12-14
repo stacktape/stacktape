@@ -29,47 +29,6 @@ Only runs on cache misses. Use to modify the request before it reaches your orig
 **Warning:** Stacktape uses this trigger internally for bucket/web-service/API Gateway CDN setups.
 Overriding it may break default behavior. Only use if you know what you're doing.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-rewriteOrigin:
-  type: edge-lambda-function
-  properties:
-    packaging:
-      type: js-bundle
-      properties:
-        entryfilePath: ./src/edge/origin-rewrite.ts
-api:
-  type: http-api-gateway
-  properties:
-    cdn:
-      enabled: true
-      edgeFunctions:
-        onOriginRequest: rewriteOrigin
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { EdgeLambdaFunction, HttpApiGateway, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-const rewriteOrigin = new EdgeLambdaFunction({
-  packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/edge/origin-rewrite.ts' })
-});
-const api = new HttpApiGateway({
-  cdn: {
-    enabled: true,
-    edgeFunctions: {
-      onOriginRequest: 'rewriteOrigin'
-    }
-  }
-});
-return { resources: { rewriteOrigin, api } };
-});
-```
-
 ## Property: `onOriginResponse`
 
 - Required: no
@@ -78,47 +37,6 @@ return { resources: { rewriteOrigin, api } };
 Name of an `edge-lambda-function` to run after the origin responds (before caching).
 
 Modify the response before it's cached and returned. Changes are cached as if they came from the origin.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-cacheTuner:
-  type: edge-lambda-function
-  properties:
-    packaging:
-      type: js-bundle
-      properties:
-        entryfilePath: ./src/edge/cache-tune.ts
-api:
-  type: http-api-gateway
-  properties:
-    cdn:
-      enabled: true
-      edgeFunctions:
-        onOriginResponse: cacheTuner
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { EdgeLambdaFunction, HttpApiGateway, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-const cacheTuner = new EdgeLambdaFunction({
-  packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/edge/cache-tune.ts' })
-});
-const api = new HttpApiGateway({
-  cdn: {
-    enabled: true,
-    edgeFunctions: {
-      onOriginResponse: 'cacheTuner'
-    }
-  }
-});
-return { resources: { cacheTuner, api } };
-});
-```
 
 ## Property: `onRequest`
 
@@ -129,47 +47,6 @@ Name of an `edge-lambda-function` to run when the CDN receives a request (before
 
 Use to modify the request, add auth checks, or return an immediate response without hitting the origin.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-authAtEdge:
-  type: edge-lambda-function
-  properties:
-    packaging:
-      type: js-bundle
-      properties:
-        entryfilePath: ./src/edge/auth.ts
-api:
-  type: http-api-gateway
-  properties:
-    cdn:
-      enabled: true
-      edgeFunctions:
-        onRequest: authAtEdge
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { EdgeLambdaFunction, HttpApiGateway, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-const authAtEdge = new EdgeLambdaFunction({
-  packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/edge/auth.ts' })
-});
-const api = new HttpApiGateway({
-  cdn: {
-    enabled: true,
-    edgeFunctions: {
-      onRequest: 'authAtEdge'
-    }
-  }
-});
-return { resources: { authAtEdge, api } };
-});
-```
-
 ## Property: `onResponse`
 
 - Required: no
@@ -179,44 +56,3 @@ Name of an `edge-lambda-function` to run before returning the response to the cl
 
 Use to modify response headers, add security headers, or set cookies.
 Does not run if the origin returned a 400+ error or if `onRequest` already generated a response.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-securityHeaders:
-  type: edge-lambda-function
-  properties:
-    packaging:
-      type: js-bundle
-      properties:
-        entryfilePath: ./src/edge/headers.ts
-api:
-  type: http-api-gateway
-  properties:
-    cdn:
-      enabled: true
-      edgeFunctions:
-        onResponse: securityHeaders
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { EdgeLambdaFunction, HttpApiGateway, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-const securityHeaders = new EdgeLambdaFunction({
-  packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/edge/headers.ts' })
-});
-const api = new HttpApiGateway({
-  cdn: {
-    enabled: true,
-    edgeFunctions: {
-      onResponse: 'securityHeaders'
-    }
-  }
-});
-return { resources: { securityHeaders, api } };
-});
-```

@@ -20,6 +20,9 @@ A template for constructing a new event payload.
 
 Use placeholders (``) to insert the values extracted with `inputPathsMap`.
 
+For example, extract `$.detail.recordId` as `recordId` and use the template `{ "recordId": "" }`.
+An event whose `detail.recordId` is `order-42` then reaches your handler as `{ "recordId": "order-42" }`.
+
 ## Property: `inputPathsMap`
 
 - Required: no

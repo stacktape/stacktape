@@ -23,38 +23,3 @@ uptime checks share one destination without repeating credentials in the config.
 The referenced channel must exist in your organization — the deployment fails with a clear error if it
 doesn't. Delivery happens through the Stacktape Console, so events routed to a console channel always
 appear in the alert history.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: engineering-slack
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    notificationChannels: [
-      {
-        type: 'console-channel',
-        properties: {
-          channelName: 'engineering-slack'
-        }
-      }
-    ]
-  });
-  return { resources: { apiHealth } };
-});
-```

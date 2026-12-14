@@ -98,36 +98,6 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    * Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
    * code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
    * `bundleAwsSdk: false` to use the runtime's AWS SDK instead.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   onboarding:
-   *     type: durable-workflow
-   *     properties:
-   *       # stp-focus
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/workflows/onboarding.ts
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DurableWorkflow, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const onboarding = new DurableWorkflow({
-   *     // stp-focus
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/onboarding.ts' } }
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { onboarding } };
-   * });
-   * ```
    */
   packaging: LambdaPackaging;
   /**
@@ -140,41 +110,6 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    *
    * Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) need `runTimeout` of 1,800
    * seconds or less, because AWS caps runs started by an event source mapping at 30 minutes.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   nightlyReport:
-   *     type: durable-workflow
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/workflows/nightly-report.ts
-   *       # stp-focus
-   *       events:
-   *         - type: schedule
-   *           properties:
-   *             scheduleRate: cron(0 3 * * ? *)
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DurableWorkflow, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const nightlyReport = new DurableWorkflow({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/nightly-report.ts' } },
-   *     // stp-focus
-   *     events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { nightlyReport } };
-   * });
-   * ```
    */
   events?: DurableWorkflowEvent[];
   /**
@@ -235,46 +170,6 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    * `kafka-topic`).
    *
    * You can change it later; the deploy updates the workflow in place.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   resizeImages:
-   *     type: durable-workflow
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/workflows/resize-images.ts
-   *       # stp-focus
-   *       runTimeout: 1800
-   *       # stp-end-focus
-   *       events:
-   *         - type: sqs
-   *           properties:
-   *             sqsQueueName: uploads
-   *   uploads:
-   *     type: sqs-queue
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DurableWorkflow, SqsQueue, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const uploads = new SqsQueue({});
-   *   const resizeImages = new DurableWorkflow({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/resize-images.ts' } },
-   *     // stp-focus
-   *     runTimeout: 1800,
-   *     // stp-end-focus
-   *     events: [{ type: 'sqs', properties: { sqsQueueName: 'uploads' } }]
-   *   });
-   *   return { resources: { uploads, resizeImages } };
-   * });
-   * ```
    *
    * @default 31622400
    */

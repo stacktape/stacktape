@@ -116,59 +116,6 @@ export interface DevModeConfig {
    * Useful when local emulation doesn't match production behavior closely enough,
    * or when you need to work with real data.
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   myApi:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/index.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       connectTo:
-   *         - sessionsTable
-   *   sessionsTable:
-   *     type: dynamo-db-table
-   *     properties:
-   *       primaryKey:
-   *         partitionKey:
-   *           name: id
-   *           type: string
-   *       # stp-focus
-   *       dev:
-   *         remote: true
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, DynamoDbTable, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const sessionsTable = new DynamoDbTable({
-   *     primaryKey: { partitionKey: { name: 'id', type: 'string' } },
-   *     // stp-focus
-   *     dev: { remote: true }
-   *     // stp-end-focus
-   *   });
-   *
-   *   const myApi = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/index.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     connectTo: [sessionsTable]
-   *   });
-   *
-   *   return { resources: { myApi, sessionsTable } };
-   * });
-   * ```
-   *
    * @default false
    */
   remote?: boolean;
@@ -185,46 +132,6 @@ export interface DomainConfiguration {
    * in your AWS account, with your registrar's nameservers pointing to it.
    *
    * Stacktape automatically creates a DNS record and provisions a free TLS certificate.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   webApi:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       customDomains:
-   *         # stp-focus
-   *         - domainName: api.example.com
-   *         # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const webApi = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     customDomains: [
-   *       // stp-focus
-   *       { domainName: 'api.example.com' }
-   *       // stp-end-focus
-   *     ]
-   *   });
-   *
-   *   return { resources: { webApi } };
-   * });
-   * ```
    */
   domainName: string;
   /**
@@ -235,51 +142,6 @@ export interface DomainConfiguration {
    * Provide the ARN of an ACM certificate from your AWS account.
    * Only needed if you have specific certificate requirements (e.g., EV/OV certs).
    * By default, Stacktape provisions and renews free certificates automatically.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   webApi:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       customDomains:
-   *         - domainName: api.example.com
-   *           # stp-focus
-   *           customCertificateArn: arn:aws:acm:us-east-1:123456789012:certificate/abcd1234-ef56-7890-abcd-ef1234567890
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const webApi = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     customDomains: [
-   *       {
-   *         domainName: 'api.example.com',
-   *         // stp-focus
-   *         customCertificateArn:
-   *           'arn:aws:acm:us-east-1:123456789012:certificate/abcd1234-ef56-7890-abcd-ef1234567890'
-   *         // stp-end-focus
-   *       }
-   *     ]
-   *   });
-   *
-   *   return { resources: { webApi } };
-   * });
-   * ```
    */
   customCertificateArn?: string;
   /**
@@ -289,51 +151,6 @@ export interface DomainConfiguration {
    *
    * Set to `true` if you manage DNS records yourself (e.g., through Cloudflare or another DNS provider).
    * Stacktape will still provision the TLS certificate but won't touch your DNS.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   webApi:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       customDomains:
-   *         - domainName: api.example.com
-   *           # stp-focus
-   *           disableDnsRecordCreation: true
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const webApi = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     customDomains: [
-   *       {
-   *         domainName: 'api.example.com',
-   *         // stp-focus
-   *         disableDnsRecordCreation: true
-   *         // stp-end-focus
-   *       }
-   *     ]
-   *   });
-   *
-   *   return { resources: { webApi } };
-   * });
-   * ```
    *
    * @default false
    */
@@ -361,50 +178,8 @@ export type StacktapeWorkloadDefinition =
  * (`stacktape synth` writes it). Each path inside it is relative to that child resource's `Properties`: write
  * `StorageEncrypted`, not `Properties.StorageEncrypted`. Use dot-notation for nested properties.
  *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDb:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('db-password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t3.micro
- *     # stp-focus
- *     overrides:
- *       MainDbDbInstance:
- *         StorageEncrypted: true
- *     # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, RdsEnginePostgres, $Secret, defineConfig } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDb = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('db-password') },
- *     engine: new RdsEnginePostgres({
- *       version: '16',
- *       primaryInstance: { instanceSize: 'db.t3.micro' }
- *     }),
- *     // stp-focus
- *     overrides: {
- *       MainDbDbInstance: { StorageEncrypted: true }
- *     }
- *     // stp-end-focus
- *   });
- *
- *   return { resources: { mainDb } };
- * });
- * ```
+ * For example, to reach `Resources.MainTableGlobalTable.Properties.TimeToLiveSpecification.Enabled` in the
+ * synthesized template, use the logical ID `MainTableGlobalTable` and the path `TimeToLiveSpecification.Enabled`.
  */
 export type ResourceOverrides = {
   [cfLogicalName: string]: { [resourcePath: string]: any };
@@ -414,108 +189,10 @@ export type ResourceOverrides = {
 export interface Hooks {
   /**
    * #### Scripts to run before deploying. Common use: build frontend, lint code.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   buildFrontend:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: npm run build
-   * hooks:
-   *   # stp-focus
-   *   beforeDeploy:
-   *     - scriptName: buildFrontend
-   *   # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const buildFrontend = new LocalScript({ executeCommand: 'npm run build' });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return {
-   *     scripts: { buildFrontend },
-   *     // stp-focus
-   *     hooks: {
-   *       beforeDeploy: [{ scriptName: 'buildFrontend' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { web }
-   *   };
-   * });
-   * ```
    */
   beforeDeploy?: NamedScriptLifecycleHook[];
   /**
    * #### Scripts to run after deploying. Common use: run database migrations, seed data.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   runMigrations:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: npx prisma migrate deploy
-   *       connectTo:
-   *         - mainDb
-   * hooks:
-   *   # stp-focus
-   *   afterDeploy:
-   *     - scriptName: runMigrations
-   *   # stp-end-focus
-   * resources:
-   *   mainDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const mainDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const runMigrations = new LocalScript({ executeCommand: 'npx prisma migrate deploy', connectTo: [mainDb] });
-   *
-   *   return {
-   *     scripts: { runMigrations },
-   *     // stp-focus
-   *     hooks: {
-   *       afterDeploy: [{ scriptName: 'runMigrations' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { mainDb }
-   *   };
-   * });
-   * ```
    */
   afterDeploy?: NamedScriptLifecycleHook[];
   /**
@@ -524,59 +201,6 @@ export interface Hooks {
    * ---
    *
    * Only runs when `--config` and `--stage` are provided to the delete command.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   exportData:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/export-data.js
-   *       connectTo:
-   *         - mainDb
-   * hooks:
-   *   # stp-focus
-   *   beforeDelete:
-   *     - scriptName: exportData
-   *   # stp-end-focus
-   * resources:
-   *   mainDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const mainDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const exportData = new LocalScript({ executeCommand: 'node ./scripts/export-data.js', connectTo: [mainDb] });
-   *
-   *   return {
-   *     scripts: { exportData },
-   *     // stp-focus
-   *     hooks: {
-   *       beforeDelete: [{ scriptName: 'exportData' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { mainDb }
-   *   };
-   * });
-   * ```
    */
   beforeDelete?: NamedScriptLifecycleHook[];
   /**
@@ -585,250 +209,22 @@ export interface Hooks {
    * ---
    *
    * Only runs when `--config` and `--stage` are provided to the delete command.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   notifyCleanup:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/notify-slack.js
-   * hooks:
-   *   # stp-focus
-   *   afterDelete:
-   *     - scriptName: notifyCleanup
-   *   # stp-end-focus
-   * resources:
-   *   worker:
-   *     type: worker-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/worker.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WorkerService, LocalScript, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const notifyCleanup = new LocalScript({ executeCommand: 'node ./scripts/notify-slack.js' });
-   *   const worker = new WorkerService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     scripts: { notifyCleanup },
-   *     // stp-focus
-   *     hooks: {
-   *       afterDelete: [{ scriptName: 'notifyCleanup' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { worker }
-   *   };
-   * });
-   * ```
    */
   afterDelete?: NamedScriptLifecycleHook[];
   /**
    * #### Scripts to run before syncing bucket contents.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   optimizeAssets:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/optimize-images.js
-   * hooks:
-   *   # stp-focus
-   *   beforeBucketSync:
-   *     - scriptName: optimizeAssets
-   *   # stp-end-focus
-   * resources:
-   *   assets:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./public
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const optimizeAssets = new LocalScript({ executeCommand: 'node ./scripts/optimize-images.js' });
-   *   const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-   *
-   *   return {
-   *     scripts: { optimizeAssets },
-   *     // stp-focus
-   *     hooks: {
-   *       beforeBucketSync: [{ scriptName: 'optimizeAssets' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { assets }
-   *   };
-   * });
-   * ```
    */
   beforeBucketSync?: NamedScriptLifecycleHook[];
   /**
    * #### Scripts to run after syncing bucket contents.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   invalidateCache:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/purge-cdn.js
-   * hooks:
-   *   # stp-focus
-   *   afterBucketSync:
-   *     - scriptName: invalidateCache
-   *   # stp-end-focus
-   * resources:
-   *   assets:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./public
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const invalidateCache = new LocalScript({ executeCommand: 'node ./scripts/purge-cdn.js' });
-   *   const assets = new HostingBucket({ uploadDirectoryPath: './public' });
-   *
-   *   return {
-   *     scripts: { invalidateCache },
-   *     // stp-focus
-   *     hooks: {
-   *       afterBucketSync: [{ scriptName: 'invalidateCache' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { assets }
-   *   };
-   * });
-   * ```
    */
   afterBucketSync?: NamedScriptLifecycleHook[];
   /**
    * #### Scripts to run before starting dev mode.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   seedLocalDb:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/seed.js
-   * hooks:
-   *   # stp-focus
-   *   beforeDev:
-   *     - scriptName: seedLocalDb
-   *   # stp-end-focus
-   * resources:
-   *   cache:
-   *     type: dynamo-db-table
-   *     properties:
-   *       primaryKey:
-   *         partitionKey:
-   *           name: key
-   *           type: string
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DynamoDbTable, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const seedLocalDb = new LocalScript({ executeCommand: 'node ./scripts/seed.js' });
-   *   const cache = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'key', type: 'string' } } });
-   *
-   *   return {
-   *     scripts: { seedLocalDb },
-   *     // stp-focus
-   *     hooks: {
-   *       beforeDev: [{ scriptName: 'seedLocalDb' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { cache }
-   *   };
-   * });
-   * ```
    */
   beforeDev?: NamedScriptLifecycleHook[];
   /**
    * #### Scripts to run after dev mode exits.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   teardownLocal:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: docker compose down
-   * hooks:
-   *   # stp-focus
-   *   afterDev:
-   *     - scriptName: teardownLocal
-   *   # stp-end-focus
-   * resources:
-   *   cache:
-   *     type: dynamo-db-table
-   *     properties:
-   *       primaryKey:
-   *         partitionKey:
-   *           name: key
-   *           type: string
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DynamoDbTable, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const teardownLocal = new LocalScript({ executeCommand: 'docker compose down' });
-   *   const cache = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'key', type: 'string' } } });
-   *
-   *   return {
-   *     scripts: { teardownLocal },
-   *     // stp-focus
-   *     hooks: {
-   *       afterDev: [{ scriptName: 'teardownLocal' }]
-   *     },
-   *     // stp-end-focus
-   *     resources: { cache }
-   *   };
-   * });
-   * ```
    */
   afterDev?: NamedScriptLifecycleHook[];
 }
@@ -842,51 +238,6 @@ export interface LifecycleHookBase {
    *
    * Useful for hooks that only make sense locally (e.g., opening a browser, interactive prompts).
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   openBrowser:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: open http://localhost:3000
-   * hooks:
-   *   afterDeploy:
-   *     # stp-focus
-   *     - scriptName: openBrowser
-   *       skipOnCI: true
-   *     # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const openBrowser = new LocalScript({ executeCommand: 'open http://localhost:3000' });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return {
-   *     scripts: { openBrowser },
-   *     hooks: {
-   *       afterDeploy: [
-   *         // stp-focus
-   *         { scriptName: 'openBrowser', skipOnCI: true }
-   *         // stp-end-focus
-   *       ]
-   *     },
-   *     resources: { web }
-   *   };
-   * });
-   * ```
-   *
    * @default false
    */
   skipOnCI?: boolean;
@@ -896,51 +247,6 @@ export interface LifecycleHookBase {
    * ---
    *
    * Useful for CI-only tasks (e.g., uploading test reports, notifying Slack).
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   uploadTestReport:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/upload-report.js
-   * hooks:
-   *   afterDeploy:
-   *     # stp-focus
-   *     - scriptName: uploadTestReport
-   *       skipOnLocal: true
-   *     # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const uploadTestReport = new LocalScript({ executeCommand: 'node ./scripts/upload-report.js' });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return {
-   *     scripts: { uploadTestReport },
-   *     hooks: {
-   *       afterDeploy: [
-   *         // stp-focus
-   *         { scriptName: 'uploadTestReport', skipOnLocal: true }
-   *         // stp-end-focus
-   *       ]
-   *     },
-   *     resources: { web }
-   *   };
-   * });
-   * ```
    *
    * @default false
    */
@@ -957,50 +263,6 @@ export interface LifecycleHookBase {
    *
    * Use `continue` for work that must not fail a deploy, such as sending a notification.
    *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   notifyTeam:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: node ./scripts/notify-team.js
-   * hooks:
-   *   afterDeploy:
-   *     # stp-focus
-   *     - scriptName: notifyTeam
-   *       onFailure: continue
-   *     # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const notifyTeam = new LocalScript({ executeCommand: 'node ./scripts/notify-team.js' });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return {
-   *     scripts: { notifyTeam },
-   *     hooks: {
-   *       afterDeploy: [
-   *         // stp-focus
-   *         { scriptName: 'notifyTeam', onFailure: 'continue' }
-   *         // stp-end-focus
-   *       ]
-   *     },
-   *     resources: { web }
-   *   };
-   * });
-   * ```
-   *
    * @default "fail"
    */
   onFailure?: 'fail' | 'continue';
@@ -1016,61 +278,6 @@ export interface NamedScriptLifecycleHook extends LifecycleHookBase {
    * ---
    *
    * The name of the script to execute. The script must be defined in the `scripts` section of your configuration.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   migrate:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: npm run migrate
-   *       connectTo:
-   *         - db
-   * hooks:
-   *   afterDeploy:
-   *     # stp-focus
-   *     - scriptName: migrate
-   *     # stp-end-focus
-   * resources:
-   *   db:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: mysql
-   *         properties:
-   *           version: '8.4'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEngineMysql, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const db = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEngineMysql({ version: '8.4', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const migrate = new LocalScript({ executeCommand: 'npm run migrate', connectTo: [db] });
-   *
-   *   return {
-   *     scripts: { migrate },
-   *     hooks: {
-   *       afterDeploy: [
-   *         // stp-focus
-   *         { scriptName: 'migrate' }
-   *         // stp-end-focus
-   *       ]
-   *     },
-   *     resources: { db }
-   *   };
-   * });
-   * ```
    */
   scriptName: string;
 }
@@ -1100,63 +307,6 @@ export interface LocalScriptWithBastionTunnelingProps extends LocalScriptProps {
    * ---
    *
    * The name of the bastion resource to use for tunneling to protected resources.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   migrateThroughTunnel:
-   *     type: local-script-with-bastion-tunneling
-   *     properties:
-   *       # stp-focus
-   *       bastionResource: jumpBox
-   *       # stp-end-focus
-   *       executeCommand: npx prisma migrate deploy
-   *       connectTo:
-   *         - privateDb
-   * resources:
-   *   jumpBox:
-   *     type: bastion
-   *     properties:
-   *       instanceSize: t3.micro
-   *   privateDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       accessibility:
-   *         accessibilityMode: scoping-workloads-in-vpc
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bastion, RelationalDatabase, RdsEnginePostgres, LocalScriptWithBastionTunneling, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-   *   const privateDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const migrateThroughTunnel = new LocalScriptWithBastionTunneling({
-   *     // stp-focus
-   *     bastionResource: 'jumpBox',
-   *     // stp-end-focus
-   *     executeCommand: 'npx prisma migrate deploy',
-   *     connectTo: [privateDb]
-   *   });
-   *
-   *   return { scripts: { migrateThroughTunnel }, resources: { jumpBox, privateDb } };
-   * });
-   * ```
    */
   bastionResource?: string;
 }
@@ -1186,63 +336,6 @@ export interface BastionScriptProps extends ScriptEnvProps {
    * ---
    *
    * The name of the bastion resource on which the commands will be executed.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   runOnBastion:
-   *     type: bastion-script
-   *     properties:
-   *       # stp-focus
-   *       bastionResource: jumpBox
-   *       # stp-end-focus
-   *       executeCommand: psql -h $STP_PRIVATE_DB_HOST -c 'SELECT 1'
-   *       connectTo:
-   *         - privateDb
-   * resources:
-   *   jumpBox:
-   *     type: bastion
-   *     properties:
-   *       instanceSize: t3.micro
-   *   privateDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       accessibility:
-   *         accessibilityMode: scoping-workloads-in-vpc
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-   *   const privateDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const runOnBastion = new BastionScript({
-   *     // stp-focus
-   *     bastionResource: 'jumpBox',
-   *     // stp-end-focus
-   *     executeCommand: "psql -h $STP_PRIVATE_DB_HOST -c 'SELECT 1'",
-   *     connectTo: [privateDb]
-   *   });
-   *
-   *   return { scripts: { runOnBastion }, resources: { jumpBox, privateDb } };
-   * });
-   * ```
    */
   bastionResource?: string;
   /**
@@ -1253,63 +346,6 @@ export interface BastionScriptProps extends ScriptEnvProps {
    * A single terminal command to execute on the bastion host. Logs from the execution are streamed to your terminal.
    *
    * You can use either `executeCommand` or `executeCommands`, but not both.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   pingDb:
-   *     type: bastion-script
-   *     properties:
-   *       bastionResource: jumpBox
-   *       # stp-focus
-   *       executeCommand: pg_isready -h $STP_PRIVATE_DB_HOST
-   *       # stp-end-focus
-   *       connectTo:
-   *         - privateDb
-   * resources:
-   *   jumpBox:
-   *     type: bastion
-   *     properties:
-   *       instanceSize: t3.micro
-   *   privateDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       accessibility:
-   *         accessibilityMode: scoping-workloads-in-vpc
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-   *   const privateDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const pingDb = new BastionScript({
-   *     bastionResource: 'jumpBox',
-   *     // stp-focus
-   *     executeCommand: 'pg_isready -h $STP_PRIVATE_DB_HOST',
-   *     // stp-end-focus
-   *     connectTo: [privateDb]
-   *   });
-   *
-   *   return { scripts: { pingDb }, resources: { jumpBox, privateDb } };
-   * });
-   * ```
    */
   executeCommand?: string;
   /**
@@ -1320,68 +356,6 @@ export interface BastionScriptProps extends ScriptEnvProps {
    * A list of terminal commands to execute sequentially as a script on the bastion host. Logs from the execution are streamed to your terminal.
    *
    * You can use either `executeCommand` or `executeCommands`, but not both.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   dbMaintenance:
-   *     type: bastion-script
-   *     properties:
-   *       bastionResource: jumpBox
-   *       # stp-focus
-   *       executeCommands:
-   *         - psql -h $STP_PRIVATE_DB_HOST -c 'VACUUM ANALYZE;'
-   *         - psql -h $STP_PRIVATE_DB_HOST -c 'REINDEX DATABASE postgres;'
-   *       # stp-end-focus
-   *       connectTo:
-   *         - privateDb
-   * resources:
-   *   jumpBox:
-   *     type: bastion
-   *     properties:
-   *       instanceSize: t3.micro
-   *   privateDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       accessibility:
-   *         accessibilityMode: scoping-workloads-in-vpc
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-   *   const privateDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const dbMaintenance = new BastionScript({
-   *     bastionResource: 'jumpBox',
-   *     // stp-focus
-   *     executeCommands: [
-   *       "psql -h $STP_PRIVATE_DB_HOST -c 'VACUUM ANALYZE;'",
-   *       "psql -h $STP_PRIVATE_DB_HOST -c 'REINDEX DATABASE postgres;'"
-   *     ],
-   *     // stp-end-focus
-   *     connectTo: [privateDb]
-   *   });
-   *
-   *   return { scripts: { dbMaintenance }, resources: { jumpBox, privateDb } };
-   * });
-   * ```
    */
   executeCommands?: string[];
   /**
@@ -1390,45 +364,6 @@ export interface BastionScriptProps extends ScriptEnvProps {
    * ---
    *
    * The directory on the bastion host where the command will be executed.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   runScript:
-   *     type: bastion-script
-   *     properties:
-   *       bastionResource: jumpBox
-   *       executeCommand: ./maintenance.sh
-   *       # stp-focus
-   *       cwd: /opt/scripts
-   *       # stp-end-focus
-   * resources:
-   *   jumpBox:
-   *     type: bastion
-   *     properties:
-   *       instanceSize: t3.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bastion, BastionScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-   *   const runScript = new BastionScript({
-   *     bastionResource: 'jumpBox',
-   *     executeCommand: './maintenance.sh',
-   *     // stp-focus
-   *     cwd: '/opt/scripts'
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { scripts: { runScript }, resources: { jumpBox } };
-   * });
-   * ```
    *
    * @default "/"
    */
@@ -1461,46 +396,6 @@ export interface LocalScriptProps extends ScriptEnvProps {
    * The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.
    *
    * The executable is determined by `stacktape defaults set` or the system default (`node` for JS/TS, `python` for Python). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   seed:
-   *     type: local-script
-   *     properties:
-   *       # stp-focus
-   *       executeScript: scripts/seed.ts
-   *       # stp-end-focus
-   *       connectTo:
-   *         - db
-   * resources:
-   *   db:
-   *     type: dynamo-db-table
-   *     properties:
-   *       primaryKey:
-   *         partitionKey:
-   *           name: id
-   *           type: string
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DynamoDbTable, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const db = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
-   *   const seed = new LocalScript({
-   *     // stp-focus
-   *     executeScript: 'scripts/seed.ts',
-   *     // stp-end-focus
-   *     connectTo: [db]
-   *   });
-   *
-   *   return { scripts: { seed }, resources: { db } };
-   * });
-   * ```
    */
   executeScript?: string;
   /**
@@ -1511,40 +406,6 @@ export interface LocalScriptProps extends ScriptEnvProps {
    * A single terminal command to execute in a separate shell process.
    *
    * The command runs on the machine executing the Stacktape command. Be aware of potential differences between local and CI environments (e.g., OS, shell). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   build:
-   *     type: local-script
-   *     properties:
-   *       # stp-focus
-   *       executeCommand: npm run build
-   *       # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const build = new LocalScript({
-   *     // stp-focus
-   *     executeCommand: 'npm run build'
-   *     // stp-end-focus
-   *   });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return { scripts: { build }, resources: { web } };
-   * });
-   * ```
    */
   executeCommand?: string;
   /**
@@ -1555,55 +416,6 @@ export interface LocalScriptProps extends ScriptEnvProps {
    * A list of script files to execute sequentially. Each script runs in a separate process.
    *
    * The script can be written in JavaScript, TypeScript, or Python. The executable is determined by `stacktape defaults set` or the system default. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   setup:
-   *     type: local-script
-   *     properties:
-   *       # stp-focus
-   *       executeScripts:
-   *         - scripts/migrate.ts
-   *         - scripts/seed.ts
-   *       # stp-end-focus
-   *       connectTo:
-   *         - db
-   * resources:
-   *   db:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const db = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const setup = new LocalScript({
-   *     // stp-focus
-   *     executeScripts: ['scripts/migrate.ts', 'scripts/seed.ts'],
-   *     // stp-end-focus
-   *     connectTo: [db]
-   *   });
-   *
-   *   return { scripts: { setup }, resources: { db } };
-   * });
-   * ```
    */
   executeScripts?: string[];
   /**
@@ -1614,43 +426,6 @@ export interface LocalScriptProps extends ScriptEnvProps {
    * A list of terminal commands to execute sequentially. Each command runs in a separate shell process.
    *
    * The commands run on the machine executing the Stacktape command. Be aware of potential differences between environments. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   buildAll:
-   *     type: local-script
-   *     properties:
-   *       # stp-focus
-   *       executeCommands:
-   *         - npm ci
-   *         - npm run lint
-   *         - npm run build
-   *       # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const buildAll = new LocalScript({
-   *     // stp-focus
-   *     executeCommands: ['npm ci', 'npm run lint', 'npm run build']
-   *     // stp-end-focus
-   *   });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-   *
-   *   return { scripts: { buildAll }, resources: { web } };
-   * });
-   * ```
    */
   executeCommands?: string[];
   /**
@@ -1659,43 +434,6 @@ export interface LocalScriptProps extends ScriptEnvProps {
    * ---
    *
    * The directory where the script or command will be executed.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   buildFrontend:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: npm run build
-   *       # stp-focus
-   *       cwd: ./frontend
-   *       # stp-end-focus
-   * resources:
-   *   web:
-   *     type: hosting-bucket
-   *     properties:
-   *       uploadDirectoryPath: ./frontend/dist
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const buildFrontend = new LocalScript({
-   *     executeCommand: 'npm run build',
-   *     // stp-focus
-   *     cwd: './frontend'
-   *     // stp-end-focus
-   *   });
-   *   const web = new HostingBucket({ uploadDirectoryPath: './frontend/dist' });
-   *
-   *   return { scripts: { buildFrontend }, resources: { web } };
-   * });
-   * ```
    *
    * @default The directory where the Stacktape command was executed.
    */
@@ -1745,53 +483,6 @@ export interface ScriptEnvProps {
    * - **`UpstashRedis`**: `HOST`, `PORT`, `PASSWORD`, `REST_TOKEN`, `REST_URL`, `REDIS_URL`
    * - **`PrivateService`**: `ADDRESS`
    * - **`WebService`**: `URL`
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   migrate:
-   *     type: local-script
-   *     properties:
-   *       executeCommand: npx prisma migrate deploy
-   *       # stp-focus
-   *       connectTo:
-   *         - mainDb
-   *       # stp-end-focus
-   * resources:
-   *   mainDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const mainDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const migrate = new LocalScript({
-   *     executeCommand: 'npx prisma migrate deploy',
-   *     // stp-focus
-   *     connectTo: [mainDb]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { scripts: { migrate }, resources: { mainDb } };
-   * });
-   * ```
    */
   connectTo?: string[];
   /**
@@ -1806,52 +497,6 @@ export interface ScriptEnvProps {
    * - The result of a [custom directive](https://docs.stacktape.com/configuration/directives/#custom-directives).
    * - A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
    * - A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   seed:
-   *     type: local-script
-   *     properties:
-   *       executeScript: scripts/seed.ts
-   *       # stp-focus
-   *       environment:
-   *         - name: NODE_ENV
-   *           value: production
-   *         - name: API_KEY
-   *           value: $Secret('seed-api-key')
-   *       # stp-end-focus
-   * resources:
-   *   table:
-   *     type: dynamo-db-table
-   *     properties:
-   *       primaryKey:
-   *         partitionKey:
-   *           name: id
-   *           type: string
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { DynamoDbTable, LocalScript, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const table = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
-   *   const seed = new LocalScript({
-   *     executeScript: 'scripts/seed.ts',
-   *     // stp-focus
-   *     environment: {
-   *       NODE_ENV: 'production',
-   *       API_KEY: $Secret('seed-api-key')
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { scripts: { seed }, resources: { table } };
-   * });
-   * ```
    */
   environment?: EnvironmentVar[];
   /**
@@ -1877,58 +522,6 @@ export interface ScriptEnvProps {
    * - `solidstart-web`
    * - `tanstack-web`
    * - `remix-web`
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * scripts:
-   *   invokeAsApi:
-   *     type: local-script
-   *     properties:
-   *       executeScript: scripts/admin-task.ts
-   *       # stp-focus
-   *       assumeRoleOfResource: api
-   *       # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       connectTo:
-   *         - dataBucket
-   *   dataBucket:
-   *     type: bucket
-   *     properties: {}
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, Bucket, LocalScript, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const dataBucket = new Bucket({});
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     connectTo: [dataBucket]
-   *   });
-   *   const invokeAsApi = new LocalScript({
-   *     executeScript: 'scripts/admin-task.ts',
-   *     // stp-focus
-   *     assumeRoleOfResource: 'api'
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { scripts: { invokeAsApi }, resources: { api, dataBucket } };
-   * });
-   * ```
    */
   assumeRoleOfResource?: string;
 }
@@ -1941,51 +534,6 @@ export interface DirectiveDefinition {
    * ---
    *
    * The name of the custom directive.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * directives:
-   *   # stp-focus
-   *   - name: GetCommitSha
-   *     filePath: directives/git.ts:getCommitSha
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       environment:
-   *         - name: COMMIT_SHA
-   *           value: $GetCommitSha()
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     environment: { COMMIT_SHA: '$GetCommitSha()' }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     directives: [{ name: 'GetCommitSha', filePath: 'directives/git.ts:getCommitSha' }],
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   name: string;
   /**
@@ -1998,56 +546,6 @@ export interface DirectiveDefinition {
    * If the `{handler}` is omitted:
    * - For `.js` and `.ts` files, the `default` export is used.
    * - For `.py` files, the `main` function is used.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * directives:
-   *   - name: GetCommitSha
-   *     # stp-focus
-   *     filePath: directives/git.ts:getCommitSha
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       environment:
-   *         - name: COMMIT_SHA
-   *           value: $GetCommitSha()
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     environment: { COMMIT_SHA: '$GetCommitSha()' }
-   *   });
-   *
-   *   return {
-   *     directives: [
-   *       {
-   *         name: 'GetCommitSha',
-   *         // stp-focus
-   *         filePath: 'directives/git.ts:getCommitSha'
-   *         // stp-end-focus
-   *       }
-   *     ],
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   filePath: string;
 }
@@ -2075,27 +573,6 @@ export interface SecurityScanningConfig {
    * ---
    *
    * When omitted or empty, every stage is scanned. Stage names are matched exactly.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   securityScanning:
-   *     # stp-focus
-   *     stages: [production, staging]
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
    */
   stages?: string[];
 }
@@ -2127,24 +604,6 @@ export interface ErrorTrackingConfig {
    * ---
    *
    * Use it to keep short-lived preview stages out of the Error tracking page while production and staging report.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   errorTracking:
-   *     # stp-focus
-   *     stages: [production, staging]
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
    */
   stages?: string[];
 }
@@ -2160,47 +619,6 @@ export interface DeploymentConfig {
    * scanning off for a stack, or limit it to selected stages, when a stack must not report anything. An
    * organization administrator can also choose per AWS account, in the Console's security settings, to skip the
    * dependency checks or turn scanning off; that choice applies to every stack deployed into the account.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   securityScanning:
-   *     stages: [production]
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { securityScanning: { stages: ['production'] } },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   securityScanning?: SecurityScanningConfig;
   /**
@@ -2210,41 +628,6 @@ export interface DeploymentConfig {
    *
    * On by default for every stage when the deployment uses the Console. Turn it off here, or limit it to some stages.
    * See `ErrorTrackingConfig` for what is sent and how sensitive text is masked.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   errorTracking:
-   *     enabled: false
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => ({
-   *   // stp-focus
-   *   deploymentConfig: { errorTracking: { stages: ['production', 'staging'] } },
-   *   // stp-end-focus
-   *   resources: {
-   *     api: new LambdaFunction({
-   *       packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
-   *     })
-   *   }
-   * }));
-   * ```
    */
   errorTracking?: ErrorTrackingConfig;
   /**
@@ -2254,50 +637,6 @@ export interface DeploymentConfig {
    *
    * Recommended for production stacks. To delete a protected stack, first deploy with
    * `terminationProtection: false`, then run the delete command.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   terminationProtection: true
-   *   # stp-end-focus
-   * resources:
-   *   prodDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       deletionProtection: true
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.r6g.large
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { RelationalDatabase, RdsEnginePostgres, $Secret, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const prodDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     deletionProtection: true,
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.r6g.large' } })
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { terminationProtection: true },
-   *     // stp-end-focus
-   *     resources: { prodDb }
-   *   };
-   * });
-   * ```
    *
    * @default false
    */
@@ -2317,46 +656,6 @@ export interface DeploymentConfig {
    * `s3:PutAccelerateConfiguration`, `s3:PutBucketTagging`, `s3:DeleteBucket`,
    * `ecr:CreateRepository`, `ecr:PutLifecyclePolicy`, `ecr:TagResource` and
    * `ecr:DeleteRepository` on them, besides reading and writing their contents.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   cloudformationRoleArn: arn:aws:iam::123456789012:role/CloudFormationDeployRole
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { cloudformationRoleArn: 'arn:aws:iam::123456789012:role/CloudFormationDeployRole' },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   cloudformationRoleArn?: Arn;
   /**
@@ -2369,51 +668,6 @@ export interface DeploymentConfig {
    *
    * Use with `monitoringTimeAfterDeploymentInMinutes` to keep watching after deploy completes.
    * Setting rollback alarms turns on `autoRollback`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   triggerRollbackOnAlarms:
-   *     - arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate
-   *   monitoringTimeAfterDeploymentInMinutes: 10
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 }
-   *   });
-   *
-   *   return {
-   *     deploymentConfig: {
-   *       // stp-focus
-   *       triggerRollbackOnAlarms: ['arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate'],
-   *       monitoringTimeAfterDeploymentInMinutes: 10
-   *       // stp-end-focus
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   triggerRollbackOnAlarms?: string[];
   /**
@@ -2423,52 +677,6 @@ export interface DeploymentConfig {
    *
    * If an alarm fires during this window, the stack rolls back automatically.
    * Only useful when `triggerRollbackOnAlarms` is configured. A monitoring period turns on `autoRollback`.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   triggerRollbackOnAlarms:
-   *     - arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate
-   *   # stp-focus
-   *   monitoringTimeAfterDeploymentInMinutes: 15
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 }
-   *   });
-   *
-   *   return {
-   *     deploymentConfig: {
-   *       triggerRollbackOnAlarms: ['arn:aws:cloudwatch:eu-west-1:123456789012:alarm:high-error-rate'],
-   *       // stp-focus
-   *       monitoringTimeAfterDeploymentInMinutes: 15
-   *       // stp-end-focus
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    *
    * @default 0
    */
@@ -2490,46 +698,6 @@ export interface DeploymentConfig {
    * `monitoringTimeAfterDeploymentInMinutes` is set, and cannot be turned off then.
    * The `--auto-rollback` flag of `stacktape deploy` overrides it for one deployment.
    *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   autoRollback: true
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { autoRollback: true },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
-   *
    * @default false
    */
   autoRollback?: boolean;
@@ -2539,47 +707,6 @@ export interface DeploymentConfig {
    * ---
    *
    * Useful for monitoring deployments in external systems (Slack, PagerDuty, etc.).
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   publishEventsToArn:
-   *     - arn:aws:sns:eu-west-1:123456789012:deployment-events
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { publishEventsToArn: ['arn:aws:sns:eu-west-1:123456789012:deployment-events'] },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   publishEventsToArn?: Arn[];
   /**
@@ -2589,47 +716,6 @@ export interface DeploymentConfig {
    *
    * Older versions are cleaned up automatically. Lower values save storage costs,
    * higher values make it easier to roll back to previous versions.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   previousVersionsToKeep: 3
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { previousVersionsToKeep: 3 },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    *
    * @default 10
    */
@@ -2642,47 +728,6 @@ export interface DeploymentConfig {
    * Transfer Acceleration routes uploads through the nearest AWS edge location
    * for faster deploys, especially from distant regions. Adds a small cost per GB.
    * Automatically disabled in regions where it's not available.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * deploymentConfig:
-   *   # stp-focus
-   *   disableS3TransferAcceleration: true
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     deploymentConfig: { disableS3TransferAcceleration: true },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    *
    * @default false
    */
@@ -2701,50 +746,6 @@ export interface StackConfig {
    * - Printed in the terminal after deploy
    * - Saved to the stack info JSON file
    * - Optionally exported for cross-stack references (via `export: true`)
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   outputs:
-   *     - name: ApiUrl
-   *       value: $ResourceParam('api', 'url')
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, $ResourceParam, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     stackConfig: {
-   *       // stp-focus
-   *       outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
-   *       // stp-end-focus
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   outputs?: StackOutput[];
   /**
@@ -2756,55 +757,6 @@ export interface StackConfig {
    * adds `projectName`, `stage`, and `stackName` tags — your custom tags are merged on top.
    *
    * Max 45 tags.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   tags:
-   *     - name: team
-   *       value: payments
-   *     - name: costCenter
-   *       value: '4100'
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     stackConfig: {
-   *       // stp-focus
-   *       tags: [
-   *         { name: 'team', value: 'payments' },
-   *         { name: 'costCenter', value: '4100' }
-   *       ]
-   *       // stp-end-focus
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   tags?: CloudformationTag[];
   /**
@@ -2815,47 +767,6 @@ export interface StackConfig {
    * By default, Stacktape saves resource details and custom outputs to
    * `.stacktape-stack-info/{stackName}.json` after every deploy.
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   disableStackInfoSaving: true
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { disableStackInfoSaving: true },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
-   *
    * @default false
    */
   disableStackInfoSaving?: boolean;
@@ -2865,47 +776,6 @@ export interface StackConfig {
    * ---
    *
    * Relative to the project root.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   stackInfoDirectory: ./build/stack-info
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { stackInfoDirectory: './build/stack-info' },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    *
    * @default ".stacktape-stack-info/"
    */
@@ -2931,44 +801,6 @@ export interface StackConfig {
    *
    * With `vpc.reuseVpc`, the reused VPC's own NAT is used and this setting creates nothing; set it to any kind to
    * place this stack's VPC functions in the reused VPC's private subnets.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   nat: ha-ec2
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   *       joinDefaultVpc: true
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new LambdaFunction({
-   *     packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
-   *     joinDefaultVpc: true
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { nat: 'ha-ec2' },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   nat?: NatConfig;
   /**
@@ -2980,42 +812,6 @@ export interface StackConfig {
    * it with their own `tracing` property (`false` opts a resource out). Enabling tracing requires no
    * code changes for Lambda-based resources — Stacktape attaches the OpenTelemetry instrumentation
    * automatically.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * # stp-focus
-   * stackConfig:
-   *   tracing:
-   *     enabled: true
-   * # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new LambdaFunction({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-   *   });
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { tracing: { enabled: true } },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   tracing?: TracingOptions;
   /**
@@ -3037,41 +833,6 @@ export interface StackConfig {
    *
    * > This is a per-stage classification: with a TypeScript config, branch on the `stage` argument
    * > to return different values for different stages.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * # stp-focus
-   * stackConfig:
-   *   stageType: production
-   * # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(({ stage }) => {
-   *   const api = new LambdaFunction({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-   *   });
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { stageType: stage === 'live-eu' ? 'production' : 'non-production' },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   stageType?: 'production' | 'non-production';
   /**
@@ -3115,54 +876,6 @@ export interface StackConfig {
    * **Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
    * Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
    * previews.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   sleep:
-   *     awakeHours:
-   *       timezone: Europe/Prague
-   *       from: '08:00'
-   *       to: '19:00'
-   *   # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(({ stage }) => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *   return {
-   *     stackConfig: {
-   *       // stp-focus
-   *       sleep:
-   *         stage === 'staging'
-   *           ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
-   *           : undefined
-   *       // stp-end-focus
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   sleep?: StageSleep | false;
   /**
@@ -3181,45 +894,6 @@ export interface StackConfig {
    * The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
    * $0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
    * your stack.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * # stp-focus
-   * stackConfig:
-   *   spendProtection:
-   *     alarm:
-   *       timesNormal: 5
-   *       minimumUsdPerHour: 1
-   *     stop: ask
-   * # stp-end-focus
-   * resources:
-   *   worker:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/worker.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const worker = new LambdaFunction({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
-   *   });
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
-   *     // stp-end-focus
-   *     resources: { worker }
-   *   };
-   * });
-   * ```
    */
   spendProtection?: SpendProtection;
 }
@@ -3374,17 +1048,6 @@ export interface StageSleep {
    *
    * Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for
    * each HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   sleep:
-   *     # stp-focus
-   *     whenIdle:
-   *       afterMinutes: 20
-   *     # stp-end-focus
-   * ```
    */
   whenIdle?: boolean | StageSleepWhenIdle;
   /**
@@ -3395,21 +1058,6 @@ export interface StageSleep {
    * What a listed resource connects to (`connectTo`) keeps running as well, and so do the stage's NAT instances.
    * Use it for a function or a worker that must run at night: list the function, and the database it connects to
    * stays up.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   sleep:
-   *     awakeHours:
-   *       timezone: Europe/Prague
-   *       from: '08:00'
-   *       to: '19:00'
-   *     # stp-focus
-   *     keepAwake:
-   *       - nightlyReport
-   *     # stp-end-focus
-   * ```
    */
   keepAwake?: string[];
 }
@@ -3422,53 +1070,6 @@ export interface VpcReuseConfig {
    * ---
    *
    * Must be used together with `stage`. Cannot be combined with `vpcId`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   vpc:
-   *     # stp-focus
-   *     reuseVpc:
-   *       projectName: shared-infra
-   *       stage: production
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     stackConfig: {
-   *       vpc: {
-   *         // stp-focus
-   *         reuseVpc: { projectName: 'shared-infra', stage: 'production' }
-   *         // stp-end-focus
-   *       }
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   projectName?: string;
   /**
@@ -3489,54 +1090,6 @@ export interface VpcReuseConfig {
    *
    * The VPC must use a private CIDR range (10.x, 172.16-31.x, or 192.168.x)
    * and have at least 3 public subnets (subnets with a route to an Internet Gateway).
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   vpc:
-   *     reuseVpc:
-   *       # stp-focus
-   *       vpcId: vpc-1234567890abcdef0
-   *       # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     stackConfig: {
-   *       vpc: {
-   *         reuseVpc: {
-   *           // stp-focus
-   *           vpcId: 'vpc-1234567890abcdef0'
-   *           // stp-end-focus
-   *         }
-   *       }
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   vpcId?: string;
 }
@@ -3558,49 +1111,6 @@ export interface NatSettings {
    *   processed. No instances, scales to 100 Gbps; the choice for high sustained throughput and strict uptime.
    *
    * The shorthand `nat: ha-ec2` is the same as `nat: { type: ha-ec2 }`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   nat:
-   *     type: ha-ec2
-   *   # stp-end-focus
-   * resources:
-   *   worker:
-   *     type: worker-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/worker.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       usePrivateSubnetsWithNAT: true
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const worker = new WorkerService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     usePrivateSubnetsWithNAT: true
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { nat: { type: 'ha-ec2' } },
-   *     // stp-end-focus
-   *     resources: { worker }
-   *   };
-   * });
-   * ```
    */
   type: 'ec2' | 'ha-ec2' | 'gateway';
   /**
@@ -3611,50 +1121,6 @@ export interface NatSettings {
    * Must be an arm64 (Graviton) size, for example `t4g.nano`, `t4g.micro`, `t4g.small` or `c7gn.medium`.
    * `t4g.nano` bursts to 5 Gbps and is enough for most applications; pick a larger size for sustained
    * high throughput.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   nat:
-   *     type: ha-ec2
-   *     instanceSize: t4g.small
-   *   # stp-end-focus
-   * resources:
-   *   worker:
-   *     type: worker-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/worker.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       usePrivateSubnetsWithNAT: true
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const worker = new WorkerService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     usePrivateSubnetsWithNAT: true
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { nat: { type: 'ha-ec2', instanceSize: 't4g.small' } },
-   *     // stp-end-focus
-   *     resources: { worker }
-   *   };
-   * });
-   * ```
    *
    * @default t4g.nano
    */
@@ -3669,50 +1135,6 @@ export interface NatSettings {
    *
    * Each NAT gets a static Elastic IP that persists across deployments —
    * useful for IP whitelisting with external services.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   # stp-focus
-   *   nat:
-   *     type: gateway
-   *     availabilityZones: 3
-   *   # stp-end-focus
-   * resources:
-   *   worker:
-   *     type: worker-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/worker.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       usePrivateSubnetsWithNAT: true
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const worker = new WorkerService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     usePrivateSubnetsWithNAT: true
-   *   });
-   *
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { nat: { type: 'gateway', availabilityZones: 3 } },
-   *     // stp-end-focus
-   *     resources: { worker }
-   *   };
-   * });
-   * ```
    *
    * @default 2
    */
@@ -3795,59 +1217,6 @@ export interface StackOutput {
   value: string;
   /**
    * #### Human-readable description shown alongside the output.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   outputs:
-   *     - name: ApiUrl
-   *       value: $ResourceParam('api', 'url')
-   *       # stp-focus
-   *       description: Public HTTPS endpoint of the API service
-   *       # stp-end-focus
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, $ResourceParam, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return {
-   *     stackConfig: {
-   *       outputs: [
-   *         {
-   *           name: 'ApiUrl',
-   *           value: $ResourceParam('api', 'url'),
-   *           // stp-focus
-   *           description: 'Public HTTPS endpoint of the API service'
-   *           // stp-end-focus
-   *         }
-   *       ]
-   *     },
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   description?: string;
   /**
@@ -3856,48 +1225,6 @@ export interface StackOutput {
    * ---
    *
    * Exported outputs can be referenced from other stacks using `$CfStackOutput()`.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   outputs:
-   *     - name: SharedBucketName
-   *       value: $ResourceParam('assets', 'name')
-   *       # stp-focus
-   *       export: true
-   *       # stp-end-focus
-   * resources:
-   *   assets:
-   *     type: bucket
-   *     properties: {}
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Bucket, $ResourceParam, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const assets = new Bucket({});
-   *
-   *   return {
-   *     stackConfig: {
-   *       outputs: [
-   *         {
-   *           name: 'SharedBucketName',
-   *           value: $ResourceParam('assets', 'name'),
-   *           // stp-focus
-   *           export: true
-   *           // stp-end-focus
-   *         }
-   *       ]
-   *     },
-   *     resources: { assets }
-   *   };
-   * });
-   * ```
    *
    * @default false
    */
@@ -3910,58 +1237,6 @@ export interface StackOutput {
 export interface StpIamRoleStatement {
   /**
    * #### Optional identifier for this statement (for readability).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       iamRoleStatements:
-   *         # stp-focus
-   *         - Sid: AllowBedrockInvoke
-   *           Effect: Allow
-   *           Action:
-   *             - bedrock:InvokeModel
-   *           Resource:
-   *             - 'arn:aws:bedrock:*::foundation-model/*'
-   *         # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     iamRoleStatements: [
-   *       // stp-focus
-   *       {
-   *         Sid: 'AllowBedrockInvoke',
-   *         Effect: 'Allow',
-   *         Action: ['bedrock:InvokeModel'],
-   *         Resource: ['arn:aws:bedrock:*::foundation-model/*']
-   *       }
-   *       // stp-end-focus
-   *     ]
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   Sid?: string;
   /**
@@ -3976,113 +1251,10 @@ export interface StpIamRoleStatement {
   Action?: string[];
   /**
    * #### Conditions under which this statement applies (e.g., IP restrictions, tag-based access).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       iamRoleStatements:
-   *         - Effect: Allow
-   *           Action:
-   *             - s3:GetObject
-   *           Resource:
-   *             - 'arn:aws:s3:::my-secure-bucket/*'
-   *           # stp-focus
-   *           Condition:
-   *             Bool:
-   *               'aws:SecureTransport': 'true'
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     iamRoleStatements: [
-   *       {
-   *         Effect: 'Allow',
-   *         Action: ['s3:GetObject'],
-   *         Resource: ['arn:aws:s3:::my-secure-bucket/*'],
-   *         // stp-focus
-   *         Condition: { Bool: { 'aws:SecureTransport': 'true' } }
-   *         // stp-end-focus
-   *       }
-   *     ]
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   Condition?: any;
   /**
    * #### ARNs of the AWS resources this statement applies to. Use `"*"` for all resources.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       iamRoleStatements:
-   *         - Resource:
-   *             - '*'
-   *           Action:
-   *             - rekognition:DetectLabels
-   *             - rekognition:DetectText
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     iamRoleStatements: [
-   *       {
-   *         Resource: ['*'],
-   *         Action: ['rekognition:DetectLabels', 'rekognition:DetectText']
-   *       }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   Resource: string[];
 }
@@ -4091,55 +1263,6 @@ export interface StpIamRoleStatement {
 export interface EnvironmentVar {
   /**
    * #### Environment variable name (e.g., `DATABASE_URL`, `API_KEY`).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       environment:
-   *         - name: NODE_ENV
-   *           value: production
-   *         - name: MAX_CONNECTIONS
-   *           value: 50
-   *         - name: STRIPE_KEY
-   *           value: $Secret('stripe', 'secret-key')
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     environment: {
-   *       NODE_ENV: 'production',
-   *       MAX_CONNECTIONS: 50,
-   *       STRIPE_KEY: $Secret('stripe', 'secret-key')
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   name: string;
   /**
@@ -4223,64 +1346,6 @@ export interface ResourceAccessProps {
    * **`PrivateService`** → `ADDRESS`
    *
    * **`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       # stp-focus
-   *       connectTo:
-   *         - mainDb
-   *         - uploads
-   *       # stp-end-focus
-   *   mainDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   *   uploads:
-   *     type: bucket
-   *     properties: {}
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const mainDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const uploads = new Bucket({});
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     // stp-focus
-   *     connectTo: [mainDb, uploads]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api, mainDb, uploads } };
-   * });
-   * ```
    */
   connectTo?: string[];
   /**
@@ -4290,55 +1355,6 @@ export interface ResourceAccessProps {
    *
    * Added as a separate policy alongside auto-generated permissions. Use this for
    * accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   processor:
-   *     type: batch-job
-   *     properties:
-   *       container:
-   *         packaging:
-   *           type: js-bundle
-   *           properties:
-   *             entryfilePath: src/job.ts
-   *       resources:
-   *         cpu: 1
-   *         memory: 2048
-   *       # stp-focus
-   *       iamRoleStatements:
-   *         - Effect: Allow
-   *           Action:
-   *             - textract:AnalyzeDocument
-   *           Resource:
-   *             - '*'
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const processor = new BatchJob({
-   *     container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
-   *     resources: { cpu: 1, memory: 2048 },
-   *     // stp-focus
-   *     iamRoleStatements: [
-   *       {
-   *         Effect: 'Allow',
-   *         Action: ['textract:AnalyzeDocument'],
-   *         Resource: ['*']
-   *       }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { processor } };
-   * });
-   * ```
    */
   iamRoleStatements?: StpIamRoleStatement[];
 }
@@ -4364,6 +1380,9 @@ export interface ReleaseCommand {
    *
    * Paths are relative to the project root and must exist. A deploy that changes none of them skips the command and can
    * stay on the fast path. Without this option, the command runs on each deploy that changes the image.
+   *
+   * If your release command runs `npx prisma migrate deploy` and watches `prisma/migrations`, adding a migration
+   * runs it. An edit to an application route leaves that directory unchanged and skips the command.
    */
   runWhenChanged?: string[];
   /**
@@ -4385,43 +1404,6 @@ export interface ReleaseCommand {
 export interface SimpleServiceContainer extends ResourceAccessProps {
   /**
    * #### Configures the container image for the service.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       # stp-focus
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       # stp-end-focus
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     // stp-focus
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     // stp-end-focus
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   packaging: ContainerWorkloadContainerPackaging;
   /**
@@ -4431,68 +1413,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    *
    * Use for configuration like API keys, feature flags, or secrets.
    * Variables from `connectTo` (e.g., `STP_MY_DATABASE_CONNECTION_STRING`) are added automatically.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       environment:
-   *         - name: LOG_LEVEL
-   *           value: info
-   *         - name: DATABASE_URL
-   *           value: $ResourceParam('mainDb', 'connectionString')
-   *       # stp-end-focus
-   *       connectTo:
-   *         - mainDb
-   *   mainDb:
-   *     type: relational-database
-   *     properties:
-   *       credentials:
-   *         masterUserPassword: $Secret('db-password')
-   *       engine:
-   *         type: postgres
-   *         properties:
-   *           version: '16'
-   *           primaryInstance:
-   *             instanceSize: db.t4g.micro
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, RelationalDatabase, RdsEnginePostgres, $ResourceParam, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const mainDb = new RelationalDatabase({
-   *     credentials: { masterUserPassword: $Secret('db-password') },
-   *     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-   *   });
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     environment: {
-   *       LOG_LEVEL: 'info',
-   *       DATABASE_URL: $ResourceParam('mainDb', 'connectionString')
-   *     },
-   *     // stp-end-focus
-   *     connectTo: [mainDb]
-   *   });
-   *
-   *   return { resources: { api, mainDb } };
-   * });
-   * ```
    */
   environment?: EnvironmentVar[];
   /**
@@ -4501,27 +1421,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * Values must be exact `$SsmParam(...)` or `$Secret(...)` directives. Prefer a SecureString SSM parameter for
    * secrets that do not need automatic rotation; use Secrets Manager when rotation or its other lifecycle features
    * are useful.
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { $Secret, $SsmParam, JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     secrets: [
-   *       { name: 'DATABASE_PASSWORD', valueFrom: $SsmParam('/my-app/production/database-password') },
-   *       { name: 'ROTATING_API_KEY', valueFrom: $Secret('rotating-api-key') }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   secrets?: SecretEnvironmentVar[];
   /**
@@ -4531,44 +1430,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    *
    * Container output (`stdout`/`stderr`) is automatically sent to CloudWatch and retained for 90 days.
    * View logs with `stacktape logs` or in the Stacktape Console.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       logging:
-   *         retentionDays: 30
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     logging: { retentionDays: 30 }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   logging?: ContainerWorkloadContainerLogging;
   /**
@@ -4579,42 +1440,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * Two compute engines:
    * - **Fargate** (default): Serverless — just specify `cpu` and `memory`.
    * - **EC2**: Specify `instanceTypes` for more control and potentially lower cost.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       # stp-focus
-   *       resources:
-   *         cpu: 1
-   *         memory: 2048
-   *         architecture: arm64
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     // stp-focus
-   *     resources: { cpu: 1, memory: 2048, architecture: 'arm64' }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   resources: ContainerWorkloadResourcesConfig;
   /**
@@ -4623,51 +1448,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * ---
    *
    * Traffic is automatically distributed across all running containers.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       # stp-focus
-   *       scaling:
-   *         minInstances: 2
-   *         maxInstances: 10
-   *         scalingPolicy:
-   *           keepAvgCpuUtilizationUnder: 70
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     // stp-focus
-   *     scaling: {
-   *       minInstances: 2,
-   *       maxInstances: 10,
-   *       scalingPolicy: { keepAvgCpuUtilizationUnder: 70 }
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   scaling?: ContainerWorkloadScaling;
   /**
@@ -4676,52 +1456,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * ---
    *
    * If a container fails the health check, it's terminated and replaced automatically.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       internalHealthCheck:
-   *         healthCheckCommand:
-   *           - CMD-SHELL
-   *           - curl -f http://localhost:3000/health || exit 1
-   *         intervalSeconds: 30
-   *         retries: 3
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     internalHealthCheck: {
-   *       healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/health || exit 1'],
-   *       intervalSeconds: 30,
-   *       retries: 3
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   internalHealthCheck?: ContainerHealthCheck;
   /**
@@ -4735,44 +1469,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * up to this much slower. Exit once in-flight work is done. A hot-swap deploy lets old containers stop in the
    * background. Services with a gradual `deployment` (blue/green) default to 2 seconds.
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       stopTimeout: 60
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     stopTimeout: 60
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
-   *
    * @default 30
    */
   stopTimeout?: number;
@@ -4783,44 +1479,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    *
    * Enables `stacktape container shell` to open an interactive shell inside the container.
    * Adds a small SSM agent that uses minimal CPU/memory.
-   *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       enableRemoteSessions: true
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     enableRemoteSessions: true
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    *
    * @default false
    */
@@ -4837,21 +1495,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * The old code keeps running against the new schema until the rollout finishes, so migrations must stay compatible
    * with it. A retry runs the command again, so it must be idempotent. Neither a failed deploy nor `stacktape rollback`
    * reverses what the command changed.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * releaseCommand: npx prisma migrate deploy
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * releaseCommand: {
-   *   command: 'npx prisma migrate deploy',
-   *   runWhenChanged: ['prisma/migrations']
-   * }
-   * ```
    */
   releaseCommand?: string | ReleaseCommand;
   /**
@@ -4861,53 +1504,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    *
    * Data stored in EFS volumes persists even when containers are replaced.
    * Multiple containers can mount the same volume. All data is encrypted in transit.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       # stp-focus
-   *       volumeMounts:
-   *         - type: efs
-   *           properties:
-   *             efsFilesystemName: sharedData
-   *             mountPath: /data
-   *       # stp-end-focus
-   *   sharedData:
-   *     type: efs-filesystem
-   *     properties: {}
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, EfsFilesystem, ContainerEfsMount, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const sharedData = new EfsFilesystem({});
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     // stp-focus
-   *     volumeMounts: [
-   *       new ContainerEfsMount({ efsFilesystemName: 'sharedData', mountPath: '/data' })
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api, sharedData } };
-   * });
-   * ```
    */
   volumeMounts?: ContainerEfsMount[];
   /**
@@ -4931,46 +1527,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    * Requires `stackConfig.nat` (`ec2`, `ha-ec2` or `gateway`); the cost depends on that choice, and `gateway` adds a
    * per-GB processing fee on top. Workloads that only talk to AWS services and other stack resources do not need it.
    *
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   nat: ha-ec2
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *       # stp-focus
-   *       usePrivateSubnetsWithNAT: true
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.25, memory: 512 },
-   *     // stp-focus
-   *     usePrivateSubnetsWithNAT: true
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { stackConfig: { nat: 'ha-ec2' }, resources: { api } };
-   * });
-   * ```
-   *
    * @default false
    */
   usePrivateSubnetsWithNAT?: boolean;
@@ -4989,46 +1545,6 @@ export interface SimpleServiceContainer extends ResourceAccessProps {
    *
    * Traces are stored in your AWS account via X-Ray Transaction Search; see `stackConfig.tracing`
    * for the account-level effects.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   tracing:
-   *     enabled: true
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       # stp-focus
-   *       tracing:
-   *         samplingRate: 0.5
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/server.ts' } },
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     // stp-focus
-   *     tracing: { samplingRate: 0.5 }
-   *     // stp-end-focus
-   *   });
-   *   return { stackConfig: { tracing: { enabled: true } }, resources: { api } };
-   * });
-   * ```
    */
   tracing?: ResourceTracingConfig;
 }
@@ -5042,55 +1558,6 @@ export interface ServiceHelperContainer extends ContainerWorkloadContainerBase {
    *
    * - **`run-on-init`**: Must exit with code 0 before the main container starts. Use for migrations or setup.
    * - **`always-running`**: Runs alongside the main container for its entire lifetime. If it crashes, the whole task fails.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.5
-   *         memory: 1024
-   *       # stp-focus
-   *       sideContainers:
-   *         - name: migrations
-   *           containerType: run-on-init
-   *           packaging:
-   *             type: js-bundle
-   *             properties:
-   *               entryfilePath: src/migrate.ts
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-   *     resources: { cpu: 0.5, memory: 1024 },
-   *     // stp-focus
-   *     sideContainers: [
-   *       {
-   *         name: 'migrations',
-   *         containerType: 'run-on-init',
-   *         packaging: new JsBundleImagePackaging({ entryfilePath: 'src/migrate.ts' })
-   *       }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api } };
-   * });
-   * ```
    */
   containerType: 'run-on-init' | 'always-running';
 }

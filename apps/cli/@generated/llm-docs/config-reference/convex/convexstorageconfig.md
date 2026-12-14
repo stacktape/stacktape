@@ -33,34 +33,6 @@ type ConvexStorageConfigLifecycleRules =
 
 Encrypt stored objects at rest (AES-256).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      storage:
-        encryption: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    storage: {
-      encryption: true
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `lifecycleRules`
 
 - Required: no
@@ -78,57 +50,6 @@ Choices:
 - `non-current-version-class-transition` (`NonCurrentVersionClassTransition`). Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
 - `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`). Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      storage:
-        versioning: true
-        lifecycleRules:
-          - type: expiration
-            properties:
-              prefix: exports/
-              daysAfterUpload: 30
-          - type: non-current-version-expiration
-            properties:
-              daysAfterVersioned: 90
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    storage: {
-      versioning: true,
-      lifecycleRules: [
-        {
-          type: 'expiration',
-          properties: {
-            prefix: 'exports/',
-            daysAfterUpload: 30
-          }
-        },
-        {
-          type: 'non-current-version-expiration',
-          properties: {
-            daysAfterVersioned: 90
-          }
-        }
-      ]
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `versioning`
 
 - Required: no
@@ -136,31 +57,3 @@ export default defineConfig(() => {
 - Default: `false`
 
 Keep previous versions of overwritten/deleted objects. Useful for recovery; increases storage cost.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      storage:
-        versioning: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    storage: {
-      versioning: true
-    }
-  });
-  return { resources: { backend } };
-});
-```

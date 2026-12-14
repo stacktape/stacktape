@@ -32,41 +32,6 @@ type OpenSearchClusterConfig = {
 
 Number of data nodes. More nodes = more storage capacity and query throughput.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 4
-      storage:
-        size: 80
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 4
-    },
-    storage: {
-      size: 80
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
-
 ## Property: `instanceType`
 
 - Required: yes
@@ -76,86 +41,12 @@ Instance type for data nodes (e.g., `t3.medium.search`, `r6g.large.search`).
 
 Data nodes store data and handle queries. For production, pair with dedicated master nodes.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 2
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 2
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
-
 ## Property: `dedicatedMasterCount`
 
 - Required: no
 - Type: `number`
 
 Number of dedicated master nodes. Must be odd (3, 5, or 7) for quorum.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 3
-        dedicatedMasterType: m5.large.search
-        dedicatedMasterCount: 3
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 3,
-      dedicatedMasterType: 'm5.large.search',
-      dedicatedMasterCount: 3
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
 
 ## Property: `dedicatedMasterType`
 
@@ -165,45 +56,6 @@ export default defineConfig(() => {
 Instance type for dedicated master nodes (e.g., `m5.large.search`). Manages cluster state, not data.
 
 Recommended for clusters with 3+ data nodes to prevent split-brain. Use an odd count (3, 5, or 7).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 3
-        dedicatedMasterType: m5.large.search
-        dedicatedMasterCount: 3
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 3,
-      dedicatedMasterType: 'm5.large.search',
-      dedicatedMasterCount: 3
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
 
 ## Property: `multiAzDisabled`
 
@@ -216,43 +68,6 @@ Disable Multi-AZ replication. Not recommended — reduces availability and data 
 Multi-AZ is auto-enabled for clusters with 2+ nodes. It distributes nodes across availability zones
 so the cluster survives an AZ outage.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: t3.medium.search
-        instanceCount: 2
-        multiAzDisabled: true
-      storage:
-        size: 20
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 't3.medium.search',
-      instanceCount: 2,
-      multiAzDisabled: true
-    },
-    storage: {
-      size: 20
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
-
 ## Property: `standbyEnabled`
 
 - Required: no
@@ -264,96 +79,12 @@ Enable Multi-AZ with a standby AZ for highest availability (99.99% SLA).
 Distributes nodes across 3 AZs with one as standby. The standby takes over instantly during failures
 without re-balancing. Requires: version 1.3+, 3 dedicated master + data nodes, GP3/SSD instances.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 3
-        dedicatedMasterType: m5.large.search
-        dedicatedMasterCount: 3
-        standbyEnabled: true
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 3,
-      dedicatedMasterType: 'm5.large.search',
-      dedicatedMasterCount: 3,
-      standbyEnabled: true
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
-
 ## Property: `warmCount`
 
 - Required: no
 - Type: `number`
 
 Number of warm (UltraWarm) nodes for lower-cost storage of older data.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 3
-        dedicatedMasterType: m5.large.search
-        dedicatedMasterCount: 3
-        warmType: ultrawarm1.medium.search
-        warmCount: 2
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 3,
-      dedicatedMasterType: 'm5.large.search',
-      dedicatedMasterCount: 3,
-      warmType: 'ultrawarm1.medium.search',
-      warmCount: 2
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
 
 ## Property: `warmType`
 
@@ -364,46 +95,3 @@ Instance type for warm (UltraWarm) nodes — cheaper storage for infrequently ac
 
 Data on warm nodes is still searchable but with higher query latency. Great for retaining old logs
 or time-series data at lower cost.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 3
-        dedicatedMasterType: m5.large.search
-        dedicatedMasterCount: 3
-        warmType: ultrawarm1.medium.search
-        warmCount: 2
-      storage:
-        size: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 3,
-      dedicatedMasterType: 'm5.large.search',
-      dedicatedMasterCount: 3,
-      warmType: 'ultrawarm1.medium.search',
-      warmCount: 2
-    },
-    storage: {
-      size: 50
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```

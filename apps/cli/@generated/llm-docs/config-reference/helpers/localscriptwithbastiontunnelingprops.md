@@ -56,54 +56,6 @@ The resource must be deployed before the script is executed. Stacktape injects t
 `tanstack-web`
 `remix-web`
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  invokeAsApi:
-    type: local-script
-    properties:
-      executeScript: scripts/admin-task.ts
-      assumeRoleOfResource: api
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      connectTo:
-        - dataBucket
-  dataBucket:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, Bucket, LocalScript, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const dataBucket = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    connectTo: [dataBucket]
-  });
-  const invokeAsApi = new LocalScript({
-    executeScript: 'scripts/admin-task.ts',
-    assumeRoleOfResource: 'api'
-  });
-
-  return { scripts: { invokeAsApi }, resources: { api, dataBucket } };
-});
-```
-
 ## Property: `bastionResource`
 
 - Required: no
@@ -112,59 +64,6 @@ export default defineConfig(() => {
 Bastion Resource Name
 
 The name of the bastion resource to use for tunneling to protected resources.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  migrateThroughTunnel:
-    type: local-script-with-bastion-tunneling
-    properties:
-      bastionResource: jumpBox
-      executeCommand: npx prisma migrate deploy
-      connectTo:
-        - privateDb
-resources:
-  jumpBox:
-    type: bastion
-    properties:
-      instanceSize: t3.micro
-  privateDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      accessibility:
-        accessibilityMode: scoping-workloads-in-vpc
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bastion, RelationalDatabase, RdsEnginePostgres, LocalScriptWithBastionTunneling, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-  const privateDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const migrateThroughTunnel = new LocalScriptWithBastionTunneling({
-    bastionResource: 'jumpBox',
-    executeCommand: 'npx prisma migrate deploy',
-    connectTo: [privateDb]
-  });
-
-  return { scripts: { migrateThroughTunnel }, resources: { jumpBox, privateDb } };
-});
-```
 
 ## Property: `connectTo`
 
@@ -195,49 +94,6 @@ Environment variable names are in the format `STP_[RESOURCE_NAME]_[VARIABLE_NAME
 **`PrivateService`**: `ADDRESS`
 **`WebService`**: `URL`
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  migrate:
-    type: local-script
-    properties:
-      executeCommand: npx prisma migrate deploy
-      connectTo:
-        - mainDb
-resources:
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const migrate = new LocalScript({
-    executeCommand: 'npx prisma migrate deploy',
-    connectTo: [mainDb]
-  });
-
-  return { scripts: { migrate }, resources: { mainDb } };
-});
-```
-
 ## Property: `cwd`
 
 - Required: no
@@ -247,38 +103,6 @@ export default defineConfig(() => {
 Working Directory
 
 The directory where the script or command will be executed.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  buildFrontend:
-    type: local-script
-    properties:
-      executeCommand: npm run build
-      cwd: ./frontend
-resources:
-  web:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./frontend/dist
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const buildFrontend = new LocalScript({
-    executeCommand: 'npm run build',
-    cwd: './frontend'
-  });
-  const web = new HostingBucket({ uploadDirectoryPath: './frontend/dist' });
-
-  return { scripts: { buildFrontend }, resources: { web } };
-});
-```
 
 ## Property: `environment`
 
@@ -296,48 +120,6 @@ The result of a [custom directive](https://docs.stacktape.com/configuration/dire
 A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
 A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  seed:
-    type: local-script
-    properties:
-      executeScript: scripts/seed.ts
-      environment:
-        - name: NODE_ENV
-          value: production
-        - name: API_KEY
-          value: $Secret('seed-api-key')
-resources:
-  table:
-    type: dynamo-db-table
-    properties:
-      primaryKey:
-        partitionKey:
-          name: id
-          type: string
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DynamoDbTable, LocalScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const table = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
-  const seed = new LocalScript({
-    executeScript: 'scripts/seed.ts',
-    environment: {
-      NODE_ENV: 'production',
-      API_KEY: $Secret('seed-api-key')
-    }
-  });
-
-  return { scripts: { seed }, resources: { table } };
-});
-```
-
 ## Property: `executeCommand`
 
 - Required: no
@@ -348,36 +130,6 @@ Execute Command
 A single terminal command to execute in a separate shell process.
 
 The command runs on the machine executing the Stacktape command. Be aware of potential differences between local and CI environments (e.g., OS, shell). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  build:
-    type: local-script
-    properties:
-      executeCommand: npm run build
-resources:
-  web:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const build = new LocalScript({
-    executeCommand: 'npm run build'
-  });
-  const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-
-  return { scripts: { build }, resources: { web } };
-});
-```
 
 ## Property: `executeCommands`
 
@@ -390,39 +142,6 @@ A list of terminal commands to execute sequentially. Each command runs in a sepa
 
 The commands run on the machine executing the Stacktape command. Be aware of potential differences between environments. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  buildAll:
-    type: local-script
-    properties:
-      executeCommands:
-        - npm ci
-        - npm run lint
-        - npm run build
-resources:
-  web:
-    type: hosting-bucket
-    properties:
-      uploadDirectoryPath: ./dist
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { HostingBucket, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const buildAll = new LocalScript({
-    executeCommands: ['npm ci', 'npm run lint', 'npm run build']
-  });
-  const web = new HostingBucket({ uploadDirectoryPath: './dist' });
-
-  return { scripts: { buildAll }, resources: { web } };
-});
-```
-
 ## Property: `executeScript`
 
 - Required: no
@@ -434,42 +153,6 @@ The path to a script file to execute. The script can be written in JavaScript, T
 
 The executable is determined by `stacktape defaults set` or the system default (`node` for JS/TS, `python` for Python). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  seed:
-    type: local-script
-    properties:
-      executeScript: scripts/seed.ts
-      connectTo:
-        - db
-resources:
-  db:
-    type: dynamo-db-table
-    properties:
-      primaryKey:
-        partitionKey:
-          name: id
-          type: string
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DynamoDbTable, LocalScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const db = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
-  const seed = new LocalScript({
-    executeScript: 'scripts/seed.ts',
-    connectTo: [db]
-  });
-
-  return { scripts: { seed }, resources: { db } };
-});
-```
-
 ## Property: `executeScripts`
 
 - Required: no
@@ -480,51 +163,6 @@ Execute Scripts
 A list of script files to execute sequentially. Each script runs in a separate process.
 
 The script can be written in JavaScript, TypeScript, or Python. The executable is determined by `stacktape defaults set` or the system default. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  setup:
-    type: local-script
-    properties:
-      executeScripts:
-        - scripts/migrate.ts
-        - scripts/seed.ts
-      connectTo:
-        - db
-resources:
-  db:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const db = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const setup = new LocalScript({
-    executeScripts: ['scripts/migrate.ts', 'scripts/seed.ts'],
-    connectTo: [db]
-  });
-
-  return { scripts: { setup }, resources: { db } };
-});
-```
 
 ## Property: `stdioMode`
 

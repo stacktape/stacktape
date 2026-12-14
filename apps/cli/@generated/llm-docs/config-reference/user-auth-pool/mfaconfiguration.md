@@ -37,38 +37,6 @@ These values are mapped to Cognito's `EnabledMfas` setting (`SMS_MFA`, `SOFTWARE
 whose behavior is described in
 [EnabledMfas in the AWS::Cognito::UserPool docs](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cognito-userpool).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  userPool:
-    type: user-auth-pool
-    properties:
-      userVerificationType: email-code
-      mfaConfiguration:
-        status: OPTIONAL
-        enabledTypes:
-          - SOFTWARE_TOKEN
-          - SMS
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UserAuthPool, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const userPool = new UserAuthPool({
-    userVerificationType: 'email-code',
-    mfaConfiguration: {
-      status: 'OPTIONAL',
-      enabledTypes: ['SOFTWARE_TOKEN', 'SMS']
-    }
-  });
-  return { resources: { userPool } };
-});
-```
-
 ## Property: `status`
 
 - Required: no
@@ -81,34 +49,3 @@ MFA requirement
 `OPTIONAL`: Users can opt in to MFA; it's recommended but not strictly required.
 
 This value configures the Cognito `MfaConfiguration` property.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  userPool:
-    type: user-auth-pool
-    properties:
-      userVerificationType: email-code
-      mfaConfiguration:
-        status: ON
-        enabledTypes:
-          - SOFTWARE_TOKEN
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UserAuthPool, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const userPool = new UserAuthPool({
-    userVerificationType: 'email-code',
-    mfaConfiguration: {
-      status: 'ON',
-      enabledTypes: ['SOFTWARE_TOKEN']
-    }
-  });
-  return { resources: { userPool } };
-});
-```
