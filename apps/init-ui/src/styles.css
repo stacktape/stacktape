@@ -756,23 +756,56 @@
   }
 
   /* The help mark: a `?` beside what it explains, as in the Console. */
+  /* The help mark (`InfoTip`): a 24 px square to hit around a 16 px glyph (14 px small). Its margins take back what
+     the square adds, so in a line it has the room of its glyph, and it sits on the line's middle. */
   .w-info {
+    --w-info-glyph: 16px;
+
     display: inline-flex;
     flex: none;
+    align-items: center;
     align-self: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
+    /* The space before it, where a container's gap does not give it (`--w-info-space`). */
+    margin: calc((var(--w-info-glyph) - 24px) / 2);
+    margin-inline-start: calc(var(--w-info-space, 0px) + (var(--w-info-glyph) - 24px) / 2);
     padding: 0;
     border: none;
     border-radius: 50%;
     background: none;
     color: var(--w-subtle);
     cursor: help;
+    font: inherit;
     transition: color 120ms ease;
-    vertical-align: -2px;
+    /* In running text, its middle on the middle of the line: Montserrat's is 0.36em over the baseline, a little above
+       where `middle` puts it. In a flex line `align-self` does it. */
+    vertical-align: calc(0.36em - var(--w-info-glyph) / 2);
+  }
+
+  /* The last word and the help mark after it go to the next line together. */
+  .w-keep {
+    white-space: nowrap;
+  }
+
+  .w-info.is-small {
+    --w-info-glyph: 14px;
   }
 
   .w-info:hover,
   .w-info:focus-visible {
     color: var(--w-text);
+  }
+
+  /* A region's country, 3:2 with square corners, a hairline so a white flag keeps its edge on a dark surface. */
+  .w-flag {
+    display: block;
+    flex: none;
+    width: 21px;
+    height: 14px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
 
   .stp-ui-tooltip {
@@ -1395,7 +1428,7 @@
 
   .w-quiet .w-info,
   .w-check-meta .w-info {
-    margin-left: 6px;
+    --w-info-space: 6px;
   }
 
   .w-terminal {
@@ -1591,9 +1624,13 @@
     line-height: 16px;
   }
 
-  .w-run-tab svg {
+  .w-run-tab > svg {
     flex: none;
     margin-top: 1px;
+  }
+
+  .w-run-tab .w-info {
+    --w-info-space: 6px;
   }
 
   .w-run-meter {
@@ -1864,8 +1901,7 @@
 
   /* The help mark right after the title's last word. */
   .w-next-row h3 .w-info {
-    margin-left: 6px;
-    vertical-align: -2px;
+    --w-info-space: 6px;
   }
 
   .w-next-row p {

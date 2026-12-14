@@ -41,6 +41,9 @@ importers:
       '@stacktape/ui-react':
         specifier: workspace:*
         version: link:../../packages/ui-react
+      country-flag-icons:
+        specifier: 1.6.20
+        version: 1.6.20
       monaco-editor:
         specifier: 0.56.0
         version: 0.56.0
@@ -348,6 +351,9 @@ packages:
 
   bun-types@1.4.0:
     resolution: {integrity: sha512-iIKw23BspnQQYd3prITOBxeUsxBHnwzX6YJfGMuNOZzeNcMmVqzIIVGRm1l69ogaPQmb4wB6BN8mA5bE9YuC5Q==}
+
+  country-flag-icons@1.6.20:
+    resolution: {integrity: sha512-py8JiEKzjhYw6HPJ0L7SxLgCYim36UPRTZX43/kqGueUCZLSvnrqAiwW8HtQibur7mdkFQUkjOgdK+o/9FBtaw==}
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
@@ -887,6 +893,8 @@ snapshots:
   bun-types@1.4.0:
     dependencies:
       '@types/node': 26.2.0
+
+  country-flag-icons@1.6.20: {}
 
   csstype@3.2.3: {}
 

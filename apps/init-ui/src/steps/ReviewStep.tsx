@@ -260,10 +260,47 @@ const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): num
 };
 
 /**
+ * Where the app runs: one choice for the whole page, which changes every price in the list. It stands in the page's
+ * head, apart from the list, so it reads as a choice to make rather than as the list's heading. It shows the file's
+ * region; a hand-edited file says its own.
+ */
+export function ReviewRegion({
+  state,
+  isLocked,
+  isBroken,
+  onRegion
+}: {
+  state: WizardState;
+  isLocked: boolean;
+  isBroken: boolean;
+  onRegion: (region: string) => void;
+}) {
+  return (
+    <div className="rv-region">
+      <span className="rv-region-name">
+        Region
+        <InfoTip about="region">
+          This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
+        </InfoTip>
+      </span>
+      <div className="rv-region-control">
+        <RegionPicker
+          hideLabel
+          isDisabled={isLocked || isBroken}
+          onChange={onRegion}
+          value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+          width="100%"
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
  * Review's left side: what gets created and what it costs, as one list that reads like a bill. Its total is in the bar
  * under it (`ReviewTotal`).
  *
- * Where it runs, a line per resource (dearest first), what else the price holds, and the choices for this app with what
+ * A line per resource (dearest first), what else the price holds, and the choices for this app with what
  * each option changes the price by. The list is also where the setup is changed: a resource's line
  * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
  * option. Every setting writes the file, and the picture beside the list follows.
@@ -282,8 +319,7 @@ export function ReviewBill({
   scan,
   isFound,
   onSetting,
-  onDecision,
-  onRegion
+  onDecision
 }: {
   state: WizardState;
   /** What the file declares now: the edited text when it parses, the composition otherwise. */
@@ -303,7 +339,6 @@ export function ReviewBill({
   isFound: (resourceName: string) => boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
-  onRegion: (region: string) => void;
 }) {
   const isScanning = scan?.status === 'running';
   const price =
@@ -497,31 +532,12 @@ export function ReviewBill({
       data-scan={scan?.status}
       style={{ ['--rv-more-from' as string]: `${below ?? 0}px` }}
     >
-      {isScanning ? (
-        <div className="rv-place">
-          <span className="rv-place-name">AWS resources</span>
-          <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>
-        </div>
-      ) : (
-        <div className="rv-place">
-          <span className="rv-place-name">
-            Region
-            <InfoTip about="region">
-              This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
-            </InfoTip>
-          </span>
-          <div className="rv-place-control">
-            <RegionPicker
-              hideLabel
-              isDisabled={lockedReason !== undefined}
-              onChange={onRegion}
-              // A hand-edited file says its own region; the select shows what the file says.
-              value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-              width="100%"
-            />
-          </div>
-        </div>
-      )}
+      {/* The list's name, level with the head of the panel beside it. While the analysis runs it counts what it found;
+          the head stays after it, so the lines under it do not move. */}
+      <div className="rv-place">
+        <span className="rv-place-name">AWS resources</span>
+        {isScanning && <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>}
+      </div>
       {lockedReason !== undefined && !isScanning && (
         <output className="rv-locked">
           <BiErrorCircle aria-hidden size={15} />

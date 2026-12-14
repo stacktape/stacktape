@@ -4,7 +4,7 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useState } from 'react';
 import { BiLinkExternal } from 'react-icons/bi';
-import { REGIONS, regionLabel } from '../../components/RegionPicker';
+import { RegionFlag, regionOptions } from '../../components/RegionPicker';
 import { groupedAccount } from '../../components/TargetFacts';
 import type { AwsSsoRequest, WizardState } from '../../session';
 import { ssoStartUrlProblem } from './aws-login';
@@ -71,11 +71,7 @@ function StartForm({
   const isStarting = busy === 'aws-sso';
   /** The sign-in waits in another tab: the form stays as typed, and the waiting line takes the button's place. */
   const waiting = sso?.step === 'signing-in' ? sso : undefined;
-  const ids = REGIONS.map((entry) => entry.id);
-  const options: SelectOption<string>[] = (ids.includes(region) ? ids : [...ids, region]).map((id) => ({
-    value: id,
-    label: regionLabel(id)
-  }));
+  const options = regionOptions(region);
   return (
     <form
       className="w-path-body"
@@ -110,6 +106,7 @@ function StartForm({
         <Select
           disabled={isLocked || isStarting || waiting !== undefined}
           label="SSO region"
+          leading={<RegionFlag region={region} />}
           name="sso-region"
           onChange={(selected) => {
             if (selected !== null && !Array.isArray(selected)) {

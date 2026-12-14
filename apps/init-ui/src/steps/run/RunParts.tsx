@@ -6,7 +6,7 @@ import { Diagram } from '../../components/lazy-diagram';
 import type { ConfigResources } from '../../config-resources';
 import { partName } from '../../part-names';
 import { useMediaQuery } from '../../workspace/use-media-query';
-import type { RunContext } from './DeploySteps';
+import { StatusMark, type RunContext } from './DeploySteps';
 import { isDone, isWorking, PART_WORDS, type PartStatus } from './run-state';
 import { capitalize } from './target';
 
@@ -61,7 +61,7 @@ export function RunParts({
                 {titles[name]} <span className="r-part-id">{name}</span>
               </span>
               <span className={`r-part-status${isDone(statuses[name]!) ? ' is-done' : ''}`}>
-                {isWorking(statuses[name]!) && <Spinner />}
+                {isWorking(statuses[name]!) && <StatusMark size="small" status="running" />}
                 {PART_WORDS[statuses[name]!]}
               </span>
             </li>

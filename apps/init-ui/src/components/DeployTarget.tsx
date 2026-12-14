@@ -184,12 +184,12 @@ export function DeployTarget({
 
   const accountHelp =
     through !== undefined ? (
-      <InfoTip about="the AWS account">
+      <InfoTip about="the AWS account" size="small">
         This AWS account is connected to Stacktape ({state.stacktapeAccount?.organization ?? 'your organization'}), so
         the CLI gets short-lived credentials through Stacktape without a local AWS sign-in.
       </InfoTip>
     ) : (
-      <InfoTip about="the AWS account">
+      <InfoTip about="the AWS account" size="small">
         Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from{' '}
         <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
       </InfoTip>
@@ -299,7 +299,7 @@ export function DeployTarget({
           <div className="w-target-row">
             <span className="w-target-label">
               Stage
-              <InfoTip about="stages">
+              <InfoTip about="stages" size="small">
                 Each stage is a separate copy of your app, such as dev or production, with its own resources and AWS
                 bill. The stack is named after your project and stage.
               </InfoTip>

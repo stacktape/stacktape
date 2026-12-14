@@ -105,6 +105,17 @@
     column-gap: var(--w-gap);
   }
 
+  /* Review's region, at the end of the title's line. */
+  .ws-head > .rv-region {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .ws-head:has(> .rv-region) > .ws-title {
+    grid-column: 1;
+  }
+
   .ws-head-side {
     grid-column: 2;
     grid-row: 2;
@@ -1211,6 +1222,18 @@
       flex-direction: column;
       align-items: stretch;
       gap: 4px;
+    }
+
+    /* Stacked, the region is the head's last line: its name, then the select to the end of the line. */
+    .ws-head > .rv-region {
+      margin-top: 12px;
+    }
+
+    .ws-head > .rv-region .rv-region-control {
+      --stp-control-height: 44px;
+
+      flex: 1;
+      width: auto;
     }
 
     .ws-head > .ws-title {

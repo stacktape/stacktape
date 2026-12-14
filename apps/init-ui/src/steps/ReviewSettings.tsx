@@ -540,7 +540,11 @@ export function ResourceSettings({
         <section aria-label={SETTING_GROUP_LABELS[group]} className="rv-group" key={group}>
           <h3 className="rv-group-title">
             {SETTING_GROUP_LABELS[group]}
-            {group === 'alerts' && <InfoTip about="alerts">{ALERTS_ABOUT}</InfoTip>}
+            {group === 'alerts' && (
+              <InfoTip about="alerts" size="small">
+                {ALERTS_ABOUT}
+              </InfoTip>
+            )}
           </h3>
           {inGroup.map(row)}
         </section>

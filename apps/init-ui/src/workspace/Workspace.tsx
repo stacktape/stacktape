@@ -8,7 +8,7 @@ import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import { resourceOrder } from '../part-names';
 import type { ConfigTextEdit, RepositoryTree, Session, WizardState } from '../session';
-import { ReviewBill, ReviewPicture, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
+import { ReviewBill, ReviewPicture, ReviewRegion, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
 import { billOrder } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, splitMonthly, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
@@ -442,6 +442,21 @@ export function Workspace({
       </Button>
     ) : null;
 
+  // Where the app runs, a choice for the whole page: in the head, beside the title (under it, stacked), so it stays
+  // whichever view is shown.
+  const region =
+    phase === 'review' ? (
+      <ReviewRegion
+        isBroken={isBlocked}
+        isLocked={isLocked}
+        onRegion={(next) => {
+          draft.flush();
+          onRegion(next);
+        }}
+        state={state}
+      />
+    ) : null;
+
   return (
     <>
       <div
@@ -459,6 +474,7 @@ export function Workspace({
                 {summarise(state, { external: false, resources })}
               </p>
               <p className="ws-head-side ws-receipt">{receipt}</p>
+              {region}
             </>
           ) : (
             // The reveal keeps the scan's head, its clock stopped: the resources the analysis added are joining the list.
@@ -507,10 +523,6 @@ export function Workspace({
             onDecision={(id, value) => {
               draft.flush();
               onDecision(id, value);
-            }}
-            onRegion={(region) => {
-              draft.flush();
-              onRegion(region);
             }}
             onSetting={(change) => {
               draft.flush();

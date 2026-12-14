@@ -16,19 +16,30 @@ const IN_THE_BAR: Pick<TooltipProps, 'appendTo' | 'popperOptions'> = {
   popperOptions: { modifiers: [FIXED_BARS, { name: 'offset', options: { offset: [0, 32] } }] }
 };
 
+/** The glyph's size in each of the two sizes: see `InfoTip`. */
+const GLYPH = { normal: 16, small: 14 } as const;
+
 /**
  * The help mark: a `?` beside a control or a line, with the explanation in a tooltip, as the Console does it.
  *
  * Explanations live here rather than in paragraphs above a control. The mark takes keyboard focus and names what it
  * explains, because the explanation is nowhere else on the page. It opens below the mark, from its left edge, as the
  * Console's help does: above, it covers the heading or the number it explains.
+ *
+ * One size everywhere, with one exception:
+ * - `normal`, a 16 px mark, beside text of 14 px and more: names of settings and resources, titles, figures.
+ * - `small`, a 14 px mark, only beside text of 13 px and less: labels in small type, small caps, footnotes, the bar's
+ *   small print.
+ * Both are a 24 px square to hit. The square reaches past the glyph without taking room (`.w-info`), so the mark takes
+ * the room of its glyph, and its centre is on the middle of the line of text beside it. The space before it is the
+ * container's: 6 px wherever it follows text.
  */
 export function InfoTip({
   about,
   children,
   isInBar = false,
   placement = 'bottom-start',
-  size = 14
+  size = 'normal'
 }: {
   /** What it explains, for screen readers: "About secrets". */
   about: string;
@@ -36,12 +47,13 @@ export function InfoTip({
   /** The mark is in the bottom bar. */
   isInBar?: boolean;
   placement?: TooltipPlacement;
-  size?: number;
+  /** `small` only beside text of 13 px and less. */
+  size?: keyof typeof GLYPH;
 }) {
   return (
     <Tooltip content={children} maxWidth={340} placement={placement} {...(isInBar ? IN_THE_BAR : IN_THE_PAGE)}>
-      <button aria-label={`About ${about}`} className="w-info" type="button">
-        <GoQuestion aria-hidden size={size} />
+      <button aria-label={`About ${about}`} className={`w-info is-${size}`} type="button">
+        <GoQuestion aria-hidden size={GLYPH[size]} />
       </button>
     </Tooltip>
   );

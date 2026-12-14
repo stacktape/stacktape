@@ -179,13 +179,35 @@
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
 
-  /* The head is never empty: its new name is there at once. */
-  .rv-bill[data-scan='leaving'] .rv-place-control {
+  /* ── Where it runs: in the page's head, its name before it ─────────────────────────────────── */
+
+  .rv-region {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
     animation: ws-fade-in 240ms var(--w-ease) backwards;
   }
 
-  /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
+  .rv-region-name {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
 
+  .rv-region-control {
+    --stp-control-height: 36px;
+
+    width: 256px;
+    min-width: 0;
+  }
+
+  /* The list's head: its name, and while the analysis runs what it found so far. */
   .rv-place {
     display: grid;
     flex: none;
@@ -203,7 +225,7 @@
   .rv-setting-name {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     color: var(--w-text);
     font-size: 14px;
     font-weight: 600;
@@ -215,12 +237,6 @@
     font-size: 13px;
     line-height: 20px;
     text-align: right;
-  }
-
-  .rv-place-control {
-    --stp-control-height: 32px;
-
-    min-width: 0;
   }
 
   /* Why nothing here can be changed right now, said once, over the lines. */
@@ -531,6 +547,11 @@
     letter-spacing: 0.08em;
     line-height: 16px;
     text-transform: uppercase;
+  }
+
+  /* Flex lines with a 4 px gap: the help mark keeps its 6 px. */
+  :is(.rv-group-title, .rv-row--plain .rv-row-name strong) > .w-info {
+    --w-info-space: 2px;
   }
 
   .rv-group-count {
@@ -958,7 +979,7 @@
   .rv-choice-name {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     margin: 0 0 4px;
     color: var(--w-text);
     font-size: 14px;
@@ -967,7 +988,7 @@
   }
 
   .rv-flag {
-    margin-left: 4px;
+    margin-left: 2px;
     padding: 0 6px;
     background: var(--w-warn-soft);
     color: var(--w-warn);
@@ -1238,10 +1259,6 @@
 
     .rv-diagram {
       height: clamp(200px, 28vh, 248px);
-    }
-
-    .rv-place-control {
-      --stp-control-height: 40px;
     }
 
     .rv-place {

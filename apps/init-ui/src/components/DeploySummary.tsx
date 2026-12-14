@@ -158,7 +158,9 @@ export function DeploySummary({
                 {state.composition?.priceUnavailable === true ? (
                   <>
                     Unavailable
-                    <InfoTip about="the cost estimate">{NO_PRICE_HELP}</InfoTip>
+                    <InfoTip about="the cost estimate" size="small">
+                      {NO_PRICE_HELP}
+                    </InfoTip>
                   </>
                 ) : (
                   'Calculating…'
@@ -179,7 +181,7 @@ export function DeploySummary({
             ) : (
               <dd>
                 Off for this stage
-                <InfoTip about="sleep" placement="bottom-end">
+                <InfoTip about="sleep" placement="bottom-end" size="small">
                   Stage <code className="w-code">{stage}</code> counts as production because {sleepOff.because}.
                   Stacktape never puts production stages to sleep.
                   {sleepOff.canBeOverridden && (
@@ -214,7 +216,7 @@ export function DeploySummary({
           <div className="w-summary-connect">
             <dt>
               Stacktape Console{' '}
-              <InfoTip about="connecting the AWS account" placement="bottom-end">
+              <InfoTip about="connecting the AWS account" placement="bottom-end" size="small">
                 Adds one IAM role to AWS account {groupedAccount(identity.accountId)} through a small CloudFormation
                 stack in eu-west-1, connecting every Stacktape stack in this account to the Stacktape Console
                 {state.stacktapeAccount?.organization === undefined

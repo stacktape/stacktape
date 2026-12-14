@@ -156,12 +156,15 @@ export function DeployPanel({
           <BiInfoCircle aria-hidden size={14} />
           <span>
             You can close this tab. Keep <span className="w-code">{cli('init')}</span> running in your terminal until
-            the deploy finishes.
+            the deploy {/* After the line's last word, where every help mark is, and never on a line of its own. */}
+            <span className="w-keep">
+              finishes.
+              <InfoTip about="stopping the deploy" size="small">
+                Ctrl+C only stops the deploy before AWS starts creating resources. After that, AWS finishes or undoes
+                the deploy on its own.
+              </InfoTip>
+            </span>
           </span>
-          <InfoTip about="stopping the deploy">
-            Ctrl+C only stops the deploy before AWS starts creating resources. After that, AWS finishes or undoes the
-            deploy on its own.
-          </InfoTip>
         </p>
       )}
     </aside>

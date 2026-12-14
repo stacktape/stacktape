@@ -86,7 +86,7 @@ export function BarPrice({
       <span className="w-bar-amount">
         <small>{pending ? 'Estimating AWS cost…' : 'Estimate unavailable'}</small>
         {!pending && help !== undefined && (
-          <InfoTip about="the cost estimate" isInBar>
+          <InfoTip about="the cost estimate" isInBar size="small">
             {help}
           </InfoTip>
         )}
