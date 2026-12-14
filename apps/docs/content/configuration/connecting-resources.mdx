@@ -131,7 +131,7 @@ export default defineConfig(() => {
 
 ## What connectTo does
 
-{/* INFOGRAPHIC: A workload ("api" LambdaFunction with connectTo: [myDatabase, uploads]) fanning out three labeled arrows: (1) "IAM policy" -> S3 bucket "uploads" (read/write/list/delete), (2) "Security group rule" -> RDS "myDatabase" (port 5432), (3) "STP_* env vars" -> STP_MY_DATABASE_CONNECTION_STRING and STP_UPLOADS_NAME injected into process.env. Caption: One connectTo entry wires IAM permissions, VPC security groups, and STP_* environment variables together. */}
+<ConnectToPicture />
 
 Depending on the target resource type, `connectTo` performs up to three actions:
 
@@ -645,8 +645,6 @@ Lambda functions placed in a VPC lose direct internet access. If your function n
 
 ### NAT: internet access from private subnets
 
-{/* INFOGRAPHIC: Outbound traffic from private subnets (Fargate service with usePrivateSubnetsWithNAT, VPC Lambda with joinDefaultVpc, AgentCore Runtime) flowing through a stackConfig.nat box showing three options side-by-side ("ec2 ~$7/mo", "ha-ec2 ~$7/mo/AZ", "gateway ~$32/mo/AZ + $0.045/GB") out through static Elastic IPs to External APIs. Caption: Pick a single NAT instance, one per AZ, or AWS NAT Gateway based on failover and throughput needs. */}
-
 Workloads in private subnets reach the internet through the stack's NAT, leaving via one static Elastic IP per availability zone (ready for external allowlists). Three resource types use it:
 
 - Container workloads with `usePrivateSubnetsWithNAT: true` (requires `stackConfig.nat`).
@@ -684,7 +682,7 @@ stackConfig:
 
 ### Shared network for non-production stages
 
-{/* INFOGRAPHIC: Split comparison: on the left, "Non-production stages" (dev, staging, pr-42) sharing one "stacktape-network" VPC and one shared "stacktape-network-nat" (~$7.70/mo total), each isolated by its own stage security group; on the right, "Production stage" (prod) running in its own dedicated VPC and NAT. Caption: Non-production stages share one VPC and NAT instance while keeping stage-level security group isolation. */}
+<SharedNetworkPicture />
 
 Non-production stages in an AWS account and region share one VPC (`stacktape-network`) instead of creating a VPC per stage. First deploys skip VPC setup, teams with many preview stages stay under AWS's default limit of 5 VPCs per region, and stages needing `stackConfig.nat` share one `t4g.nano` NAT (`stacktape-network-nat`, about $7.70/month total; `nat.instanceSize` does not apply on the shared NAT).
 

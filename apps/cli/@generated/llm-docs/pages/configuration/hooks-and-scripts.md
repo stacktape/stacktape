@@ -12,7 +12,6 @@ Define scripts in the top-level `scripts` section. Local scripts can run shell c
 | `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local CLI tools (`prisma`, `psql`, `redis-cli`) against VPC-only resources |
 | `bastion-script` | The bastion EC2 instance in your VPC | Shell commands directly inside the VPC without local tool requirements |
 
-
 Start with `local-script`. Switch to `local-script-with-bastion-tunneling` when the target database or Redis has no public endpoint, or `bastion-script` when you want commands to run directly inside the VPC.
 
 ### Local script

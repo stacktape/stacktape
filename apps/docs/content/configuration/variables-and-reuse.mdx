@@ -9,8 +9,6 @@ seoDescription: 'Avoid duplicated config in Stacktape with TypeScript constants,
 
 In [TypeScript configs](/configuration/configuration-files), reuse values with plain TypeScript: constants, helper functions, imports, and conditionals. In YAML configs, define named values under `variables` and reference them with `$Var().variableName`. Neither format needs a separate templating language.
 
-{/* INFOGRAPHIC: Three config reuse approaches side by side: 1) TypeScript constants, helpers, and imports (recommended for stacktape.ts), 2) variables + $Var() (for YAML configs), 3) Custom directives (.ts/.js/.py) — all resolving at config-evaluation time before generating the CloudFormation template. Caption: Constants, variables, and custom directives all resolve before template synthesis. */}
-
 ## TypeScript-native reuse
 
 Because [`defineConfig`](/configuration/configuration-files) is a regular TypeScript function, you can use constants, conditionals, loops, imports, and object spread directly.

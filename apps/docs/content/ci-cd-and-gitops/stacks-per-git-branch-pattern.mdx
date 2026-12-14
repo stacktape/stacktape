@@ -9,7 +9,7 @@ seoDescription: 'Map git branches and pull requests to isolated Stacktape stages
 
 The stacks-per-branch pattern maps Git branches and pull requests to isolated Stacktape stages. Each branch or PR gets its own deployed compute, databases, and endpoints from the same config file, automated with [GitOps in the Console](/ci-cd-and-gitops/gitops-with-console) or [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
 
-{/* INFOGRAPHIC: Git branches mapped to isolated AWS stacks from one stacktape.ts: main -> prod (permanent, updated on merge), develop -> staging (permanent, updated on push), PR #42 -> pr-42 (auto-deployed, sleeps after 30 min idle + Fargate Spot, auto-deleted on close), feat/payments -> payments (short-lived, manually deleted after merge). Caption: One config file deploying isolated AWS stacks per branch and pull request. */}
+<BranchStagesPicture />
 
 ## How the pattern works
 

@@ -11,7 +11,7 @@ Stacktape Console runs GitOps deployments, Console-started operations, and self-
 
 The runner keeps dependency and Docker build caches on a persistent EBS volume and stops after 15 minutes idle by default (hibernating where EC2 supports it) so compute charges pause between runs.
 
-{/* INFOGRAPHIC: Architecture of a Stacktape EC2 build runner inside the customer's AWS account: 4 isolated execution slots (2 deployment slots with CPU priority + 2 background slots for GitHub Actions and AI runs), each with its own Linux user and rootless Docker daemon, backed by a 50 GiB gp3 root disk (pre-installed tools) and an encrypted persistent gp3 cache disk (starts at 50 GiB, auto-expands up to 200 GiB default) that survives idle stop/hibernation. Caption: One EC2 runner per project, AWS account, and region. */}
+<RunnerPicture />
 
 ## When the runner is used
 
@@ -28,7 +28,7 @@ From your terminal or [custom CI](/ci-cd-and-gitops/custom-ci-cd), [`stacktape d
 
 In the Console sidebar, open **Configuration → Runners**, select a runner, and open its **Settings** tab. Under **Machine**, configure the instance size, idle policy, and build cache limit, then click **Save changes**. Machine settings apply across all of the project's runner locations.
 
-{/* SCREENSHOT: Console Runners detail page (/runners/<runner>?tab=settings) showing the Settings tab with Machine (Instance size, When idle, Build cache limit), GitHub Actions, and Setup commands sections. */}
+<RunnerSettingsPicture section="machine" />
 
 Owners and Admins can also open the runner's **Terminal** tab for an SSM shell on the machine (new jobs wait until the session ends).
 

@@ -9,13 +9,11 @@ seoDescription: 'Deploy dev, staging, and production stacks from one config with
 
 A stage is a named deployment of your project, such as `dev`, `staging`, or `production`. Each stage deploys as its own AWS CloudFormation stack (`{projectName}-{stage}`), so one `stacktape.ts` can deploy small dev resources, a staging environment, and a redundant production stack without duplicating config files.
 
-{/* INFOGRAPHIC: Single stacktape.ts config branching by stage into three isolated AWS CloudFormation stacks: my-api-dev (micro DB, 256 MB Lambda), my-api-staging (small DB, 1–3 instances), and my-api-production (multi-AZ medium DB, 2–10 instances, WAF), each with its own stage-scoped secret and custom domain. Caption: One config file deploys separate, stage-tuned CloudFormation stacks. */}
+<StagesPicture />
 
 ## Managing stages
 
 In the Stacktape Console, open your project under **Projects**. Your stages appear as tabs across the top of the project with a live status dot on each.
-
-{/* SCREENSHOT: Project page in the Console showing the stage switcher bar (production, staging, dev, and New stage button) with each stage's status dot */}
 
 - **Create and deploy a stage**: click **New stage**, enter a stage name, choose an AWS account and region, and deploy a commit from your connected Git repository (or run the prefilled CLI command).
 - **Redeploy an existing stage**: open the stage and click **Deploy stage**.

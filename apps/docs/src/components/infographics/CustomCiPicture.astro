@@ -1,0 +1,66 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Step from './kit/Step.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * A deploy from a custom pipeline: the job runs its own steps, then the CLI with the organization's API key in
+ * `STACKTAPE_API_KEY`. The Console checks the key and gives the CLI credentials for the connected AWS account, so the
+ * job needs no AWS keys, and it records the deploy like any other.
+ *
+ * From `apps/docs/content/ci-cd-and-gitops/custom-ci-cd.mdx` ("Authentication", "Essential CLI flags for CI").
+ */
+---
+
+<Figure
+  label="A GitLab CI job runs your tests, then npx stacktape deploy --yes --stage production with the masked variable STACKTAPE_API_KEY. The Stacktape Console checks the key and gives the CLI credentials for the connected AWS account, so the job needs no AWS keys. The stack acme-shop-production updates in your AWS account, and the Console lists the deploy with every other."
+>
+  <Grid>
+    <Step number={1} title="Your CI job runs its steps">
+      <Sheet title=".gitlab-ci.yml" mono>
+        <Code
+          lines={[
+            'deploy:',
+            '  script:',
+            '    - npm test',
+            '    - npx stacktape deploy --yes',
+            '      --stage production',
+            '  variables:',
+            { text: '    STACKTAPE_API_KEY: $STACKTAPE_API_KEY', kind: 'on' }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={2} title="The Console checks the API key" on>
+      <Sheet title="Stacktape Console" tone="on">
+        <Rows
+          rows={[
+            { name: 'API key', detail: 'Organization → API keys' },
+            { name: 'AWS credentials', detail: 'For the connected account, given to the CLI', on: true }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={3} title="The CLI deploys the stage">
+      <Terminal
+        command="npx stacktape deploy"
+        meta="in the CI job"
+        lines={[
+          { text: 'Build & Package', tone: 'ok' },
+          { text: 'Deploy acme-shop-production', tone: 'ok' }
+        ]}
+      />
+    </Step>
+    <Step number={4} title="The stack updates in your AWS account">
+      <Sheet title="Your AWS account">
+        <Rows
+          rows={[{ name: 'acme-shop-production', mono: true, detail: 'Listed in the Console with every other deploy' }]}
+        />
+      </Sheet>
+    </Step>
+  </Grid>
+</Figure>

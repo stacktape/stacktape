@@ -15,7 +15,6 @@ Stacktape supports two rollback paths depending on your stack's state: **version
 
 Version rollback re-deploys an earlier release's CloudFormation template and reuses its stored Lambda bundles (S3) and container images (ECR) without rebuilding. Rolling back from `v000005` to `v000003` creates `v000006` with `v000003`'s template instead of rewriting history.
 
-
 ### In the Console
 
 1. Open **Projects → `<project>` → `<stage>` → Activity**.

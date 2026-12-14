@@ -1,0 +1,60 @@
+---
+import Figure from './kit/Figure.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+
+/*
+ * Where a stage's network is, in one AWS account and region: non-production stages share the VPC `stacktape-network`
+ * (and, when they need NAT, one `t4g.nano` NAT, `stacktape-network-nat`, about $7.70 a month in all), each stage behind
+ * its own security groups; a production stage gets its own VPC.
+ *
+ * From `apps/docs/content/configuration/connecting-resources.mdx` ("Shared network for non-production stages"); the
+ * stage names that decide are listed there.
+ */
+---
+
+<Figure
+  label="In one AWS account and region, the non-production stages dev, staging and pr-142 share one VPC, stacktape-network, and one NAT instance, stacktape-network-nat, about $7.70 a month in all. Each stage keeps its own security groups, so stages cannot reach each other's databases. The production stage gets its own VPC."
+>
+  <Split before="Production stages" after="Non-production stages">
+    <Fragment slot="before">
+      <Place name="Its own VPC" note="for each production stage">
+        <Sheet>
+          <Rows
+            rows={[
+              { name: 'production', mono: true, detail: 'Its own subnets, security groups and NAT' }
+            ]}
+          />
+        </Sheet>
+      </Place>
+    </Fragment>
+    <Fragment slot="after">
+      <Place name="stacktape-network" note="one VPC for all of them">
+        <Sheet>
+          <Rows
+            rows={[
+              { name: 'dev', mono: true, detail: 'Its own security groups' },
+              { name: 'staging', mono: true, detail: 'Its own security groups' },
+              { name: 'pr-142', mono: true, detail: 'Its own security groups' }
+            ]}
+          />
+        </Sheet>
+        <Sheet>
+          <Rows
+            rows={[
+              {
+                name: 'stacktape-network-nat',
+                mono: true,
+                detail: 'One t4g.nano for every stage that needs NAT',
+                value: '~$7.70 a month',
+                on: true
+              }
+            ]}
+          />
+        </Sheet>
+      </Place>
+    </Fragment>
+  </Split>
+</Figure>

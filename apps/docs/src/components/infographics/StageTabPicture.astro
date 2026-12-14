@@ -1,0 +1,150 @@
+---
+import type { StacktapeConfig } from '@stacktape/config';
+import ConsoleTabs from './ConsoleTabs.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Isometric from './kit/Isometric.astro';
+import Rows from './kit/Rows.astro';
+import type { Row } from './kit/types';
+
+/*
+ * A stage or one of its resources in the Console, on one tab. `diagram`: the stage's Diagram tab, its resources and
+ * how they connect, with the parts Stacktape adds (HTTP API, VPC), drawn by the Console's own isometric renderer. `aws`: the AWS tab of the Lambda function `api`, its
+ * CloudFormation child resources by logical ID (what `overrides` and `transforms` target), with the deployed
+ * properties of `ApiFunction` opened. `outputs`: the Outputs tab of the database `mainDb`, each output's value (the
+ * connection string hidden until shown) and the `$ResourceParam` reference to copy.
+ *
+ * Tabs: `ProjectOverview/StageDetailsHeader.tsx` (a stage's), `StageDetails/Overview/resource-tabs.ts` (a resource's). AWS tab columns and type names: `AwsResources/AwsResources.tsx`,
+ * `aws-console-link.ts`. Outputs: `Parameters/Parameters.tsx` and its hidden value (`HiddenValue`). Logical IDs:
+ * `cfLogicalNames.lambda`, `lambdaRole`, `lambdaLogGroup` in `packages/naming`.
+ */
+type Props = { tab: 'diagram' | 'aws' | 'outputs' };
+
+const { tab } = Astro.props;
+const isAws = tab === 'aws';
+const isDiagram = tab === 'diagram';
+const TAB_NAMES = {
+  diagram: ['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings'],
+  aws: ['Overview', 'Invoke', 'Logs', 'Metrics', 'Environment', 'Settings', 'Outputs', 'AWS'],
+  outputs: ['Overview', 'Backups', 'Queries', 'Logs', 'Metrics', 'Settings', 'Outputs', 'AWS']
+};
+const crumbs = { diagram: ['acme-shop', 'production'], aws: ['acme-shop', 'production', 'api'], outputs: ['acme-shop', 'production', 'mainDb'] }[tab];
+const title = { diagram: 'production', aws: 'api', outputs: 'mainDb' }[tab];
+const active = { diagram: 'Diagram', aws: 'AWS', outputs: 'Outputs' }[tab];
+
+const deployed = { tone: 'ok', text: 'Deployed' } as const;
+const opened: Row[] = [{ name: 'ApiFunction', mono: true, detail: 'Lambda function', status: deployed, on: true }];
+const awsRows: Row[] = [
+  { name: 'ApiRole', mono: true, detail: 'IAM role', status: deployed },
+  { name: 'ApiLogGroup', mono: true, detail: 'CloudWatch log group', status: deployed }
+];
+const outputRows: Row[] = [
+  { name: "$ResourceParam('mainDb', 'host')", mono: true, detail: 'host: maindb.c4xq….rds.amazonaws.com' },
+  { name: "$ResourceParam('mainDb', 'port')", mono: true, detail: 'port: 5432' },
+  { name: "$ResourceParam('mainDb', 'connectionString')", mono: true, detail: 'connectionString: ••••••••••••', on: true }
+];
+const stage = {
+  resources: {
+    api: {
+      type: 'web-service',
+      properties: {
+        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        resources: { cpu: 0.5, memory: 1024 },
+        connectTo: ['mainDb', 'uploads']
+      }
+    },
+    uploads: { type: 'bucket' },
+    mainDb: {
+      type: 'relational-database',
+      properties: {
+        credentials: { masterUserPassword: "$Secret('mainDb.password')" },
+        engine: { type: 'postgres', properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } } },
+        accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' }
+      }
+    }
+  }
+} as unknown as StacktapeConfig;
+const labels = {
+  diagram:
+    'The Diagram tab of the production stage in the Stacktape Console: the web service api, connected to the Postgres database mainDb and the bucket uploads, behind the HTTP API and inside the VPC that Stacktape adds.',
+  aws: 'The AWS tab of the Lambda function api in the Stacktape Console lists its CloudFormation child resources by logical ID: ApiFunction, a Lambda function; ApiRole, an IAM role; and ApiLogGroup, a CloudWatch log group. ApiFunction is open and shows its deployed properties, such as MemorySize 1024.',
+  outputs: "The Outputs tab of the database mainDb in the Stacktape Console lists each output with its value and the reference to copy into your config: host, port 5432, and connectionString, whose value is hidden until shown, with $ResourceParam('mainDb', 'connectionString')."
+};
+---
+
+<Figure label={labels[tab]}>
+  <ConsoleWindow crumbs={crumbs} title={title}>
+    <ConsoleTabs tabs={TAB_NAMES[tab]} active={active} />
+    <p class="restab__head" hidden={!isAws}><span>Name</span><span>Status</span></p>
+    <p class="restab__head" hidden={tab !== 'outputs'}><span>Reference in your config, output and value</span></p>
+    <div hidden={!isAws}><Rows rows={opened} /></div>
+    <div class="restab__props" hidden={!isAws}>
+      <p>Properties of <b>ApiFunction</b></p>
+      <code>MemorySize: 1024</code>
+      <code>Runtime: nodejs24.x</code>
+      <code>ReservedConcurrentExecutions: 100</code>
+    </div>
+    <div class:list={[isAws && 'restab__rest']} hidden={isDiagram}><Rows rows={isAws ? awsRows : outputRows} /></div>
+    <div class="restab__diagram" hidden={!isDiagram}>
+      <Isometric
+        config={stage}
+        id="stage-diagram"
+        label="api, mainDb and uploads"
+        infrastructure
+        resourceTitles={{ api: 'Web service', mainDb: 'Postgres database', uploads: 'Bucket' }}
+      />
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.restab__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.375rem;
+  border-block-end: 1px solid var(--ig-hair);
+  color: var(--ig-faint);
+  font-size: 0.75rem;
+}
+
+/* The row opened under ApiFunction: its deployed CloudFormation properties. */
+.restab__props {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0 0.75rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 2px solid var(--ig-teal);
+  background: var(--ig-inset);
+}
+
+.restab__props p {
+  margin: 0 0 0.25rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.restab__props b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-weight: 500;
+}
+
+.restab__props code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+/* The rows after the opened one. */
+.restab__rest {
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.restab__diagram {
+  padding: 0.75rem;
+}
+</style>

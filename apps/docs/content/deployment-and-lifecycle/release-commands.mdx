@@ -42,7 +42,7 @@ resources:
 
 Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
 
-{/* INFOGRAPHIC: Horizontal deploy flow showing 4 steps: 1. Build new image -> 2. One-off ECS task runs `releaseCommand` inside the VPC against the private database -> 3a. Success branch: roll out new containers/functions -> 3b. Failure branch: stop deploy, existing workloads keep serving old code. Caption: "Release commands run in the new image inside your VPC before traffic switches." */}
+<ReleaseCommandPicture />
 
 ## What your commands must allow
 

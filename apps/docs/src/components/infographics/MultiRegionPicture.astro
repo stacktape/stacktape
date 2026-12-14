@@ -1,0 +1,49 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * One config, two regions: each `stacktape deploy --region …` creates an independent stack of the same name in its
+ * region, with its own compute and database. DNS routing between them (Route 53 latency or failover records) and data
+ * replication (Aurora Global Database, DynamoDB global tables, S3 replication) are set up separately.
+ *
+ * From `apps/docs/content/deployment-and-lifecycle/multi-region-deployments.mdx`.
+ */
+const regionRows = [
+  { name: 'api', mono: true, icon: 'web-service', detail: 'Web service' },
+  { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres, its own data' }
+];
+---
+
+<Figure
+  label="The same stacktape.ts deploys twice: stacktape deploy --stage production --region eu-west-1 and --region us-east-1. Each creates its own CloudFormation stack, acme-shop-production, with its own web service and database. Route 53 routing between the regions and replication of data are set up separately."
+>
+  <Terminal
+    command="stacktape deploy --stage production --region eu-west-1"
+    lines={[{ text: '$ stacktape deploy --stage production --region us-east-1' }]}
+  />
+  <Grid>
+    <Place name="eu-west-1" note="Ireland">
+      <Sheet title="acme-shop-production" mono meta="its own stack" tone="on">
+        <Rows rows={regionRows} />
+      </Sheet>
+    </Place>
+    <Place name="us-east-1" note="N. Virginia">
+      <Sheet title="acme-shop-production" mono meta="its own stack">
+        <Rows rows={regionRows} />
+      </Sheet>
+    </Place>
+  </Grid>
+  <Sheet title="Set up separately" meta="not part of either stack" tone="quiet">
+    <Rows
+      rows={[
+        { name: 'Route 53 routing', detail: 'Latency, geolocation or failover records that pick a region per request' },
+        { name: 'Data replication', detail: 'Aurora Global Database, DynamoDB global tables or S3 replication, if a region needs the other’s data' }
+      ]}
+    />
+  </Sheet>
+</Figure>

@@ -29,7 +29,7 @@ resources:
 
 Deploy as usual (`stacktape deploy --stage production --region eu-west-1`). The first deploy installs the task supervisor using a normal image rollout; later code-only changes can swap inside the same tasks. The CLI prints whether it swapped code or fell back to an image deploy and why.
 
-{/* INFOGRAPHIC: Inside a running Fargate task during an in-place code swap: 1) Task supervisor owns the HTTP port -> 2) Memory screen verifies 2 x 1.25 x lifetime peak + 64 MiB <= 0.9 x memory limit -> 3) Candidate process starts and passes reachability / ALB health check -> 4) Supervisor routes new requests to candidate -> 5) Old process drains in-flight HTTP requests (up to 65 s) and exits (SIGTERM + stopTimeout), while WebSocket/SSE connections stay on the old process until closed or 65 s. Caption: How the task supervisor swaps code in place without replacing the ECS task. */}
+<CodeSwapPicture />
 
 ## Supported services
 

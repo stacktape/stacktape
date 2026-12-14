@@ -64,8 +64,27 @@ import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
 import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import BranchStagesPicture from '@/components/infographics/BranchStagesPicture.astro';
+import CodeSwapPicture from '@/components/infographics/CodeSwapPicture.astro';
+import ConnectToPicture from '@/components/infographics/ConnectToPicture.astro';
+import CustomCiPicture from '@/components/infographics/CustomCiPicture.astro';
+import DeployLifecyclePicture from '@/components/infographics/DeployLifecyclePicture.astro';
+import DeployPathsPicture from '@/components/infographics/DeployPathsPicture.astro';
+import DiffPicture from '@/components/infographics/DiffPicture.astro';
+import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
+import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
+import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
+import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
+import MultiRegionPicture from '@/components/infographics/MultiRegionPicture.astro';
+import ReleaseCommandPicture from '@/components/infographics/ReleaseCommandPicture.astro';
+import RunnerPicture from '@/components/infographics/RunnerPicture.astro';
+import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
+import SharedNetworkPicture from '@/components/infographics/SharedNetworkPicture.astro';
+import StageDialogPicture from '@/components/infographics/StageDialogPicture.astro';
 import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
+import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
 import TaskContainersPicture from '@/components/infographics/TaskContainersPicture.astro';
+import TrafficShiftPicture from '@/components/infographics/TrafficShiftPicture.astro';
 import WebSocketPushPicture from '@/components/infographics/WebSocketPushPicture.astro';
 import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
@@ -194,6 +213,25 @@ const sections = [
   ['git-deploy', 'Git deployments'],
   ['guardrails', 'Guardrails'],
   ['no-account', 'Without a Stacktape account'],
+  ['guardrail-rules', 'Guardrails in the Console'],
+  ['guardrail-check', 'A guardrail stops a deploy'],
+  ['directive-phases', 'When directives resolve'],
+  ['deploy-lifecycle', 'The order of a deploy'],
+  ['release-command', 'A release command'],
+  ['connect-to', 'What connectTo adds'],
+  ['shared-network', 'The shared network'],
+  ['escape-hatches', 'Escape hatches'],
+  ['stage-tabs', 'Stage and resource tabs'],
+  ['traffic-shift', 'Traffic shifting'],
+  ['multi-region', 'Two regions'],
+  ['stage-dialogs', 'Stage dialogs'],
+  ['code-swap', 'Code swap'],
+  ['diff', 'stacktape diff'],
+  ['deploy-paths', 'Three ways to deploy'],
+  ['custom-ci', 'Custom CI'],
+  ['runner', 'Build runner'],
+  ['runner-settings', 'Runner settings'],
+  ['branch-stages', 'Stacks per branch'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -593,6 +631,91 @@ const stackConfig = {
   <GuardrailsPicture />
   <h2 id="no-account">Without a Stacktape account</h2>
   <NoAccountPicture />
+  <h2 id="guardrail-rules">Guardrails in the Console</h2>
+  <p>{before}</p>
+  <GuardrailRulesPicture section="overview" />
+  <GuardrailRulesPicture section="deployment" />
+  <GuardrailRulesPicture section="security" />
+  <GuardrailRulesPicture section="limits" />
+  <GuardrailRulesPicture section="databases" />
+  <p>{after}</p>
+  <h2 id="guardrail-check">A guardrail stops a deploy</h2>
+  <p>{before}</p>
+  <GuardrailCheckPicture />
+  <p>{after}</p>
+  <h2 id="directive-phases">When directives resolve</h2>
+  <p>{before}</p>
+  <DirectivePhasesPicture />
+  <p>{after}</p>
+  <h2 id="deploy-lifecycle">The order of a deploy</h2>
+  <p>{before}</p>
+  <DeployLifecyclePicture />
+  <DeployLifecyclePicture withDelete />
+  <p>{after}</p>
+  <h2 id="release-command">A release command</h2>
+  <p>{before}</p>
+  <ReleaseCommandPicture />
+  <p>{after}</p>
+  <h2 id="connect-to">What connectTo adds</h2>
+  <p>{before}</p>
+  <ConnectToPicture />
+  <p>{after}</p>
+  <h2 id="shared-network">The shared network</h2>
+  <p>{before}</p>
+  <SharedNetworkPicture />
+  <p>{after}</p>
+  <h2 id="escape-hatches">Escape hatches</h2>
+  <p>{before}</p>
+  <EscapeHatchesPicture />
+  <p>{after}</p>
+  <h2 id="stage-tabs">Stage and resource tabs</h2>
+  <p>{before}</p>
+  <StageTabPicture tab="diagram" />
+  <StageTabPicture tab="aws" />
+  <StageTabPicture tab="outputs" />
+  <p>{after}</p>
+  <h2 id="traffic-shift">Traffic shifting</h2>
+  <p>{before}</p>
+  <TrafficShiftPicture />
+  <p>{after}</p>
+  <h2 id="multi-region">Two regions</h2>
+  <p>{before}</p>
+  <MultiRegionPicture />
+  <p>{after}</p>
+  <h2 id="stage-dialogs">Stage dialogs</h2>
+  <p>{before}</p>
+  <StageDialogPicture dialog="deploy" />
+  <StageDialogPicture dialog="rollback" />
+  <StageDialogPicture dialog="delete" />
+  <p>{after}</p>
+  <h2 id="code-swap">Code swap</h2>
+  <p>{before}</p>
+  <CodeSwapPicture />
+  <p>{after}</p>
+  <h2 id="diff">stacktape diff</h2>
+  <p>{before}</p>
+  <DiffPicture />
+  <p>{after}</p>
+  <h2 id="deploy-paths">Three ways to deploy</h2>
+  <p>{before}</p>
+  <DeployPathsPicture />
+  <p>{after}</p>
+  <h2 id="custom-ci">Custom CI</h2>
+  <p>{before}</p>
+  <CustomCiPicture />
+  <p>{after}</p>
+  <h2 id="runner">Build runner</h2>
+  <p>{before}</p>
+  <RunnerPicture />
+  <p>{after}</p>
+  <h2 id="runner-settings">Runner settings</h2>
+  <p>{before}</p>
+  <RunnerSettingsPicture section="machine" />
+  <RunnerSettingsPicture section="github" />
+  <p>{after}</p>
+  <h2 id="branch-stages">Stacks per branch</h2>
+  <p>{before}</p>
+  <BranchStagesPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

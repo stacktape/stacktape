@@ -81,7 +81,6 @@ Deploying to two regions doesn't sync their data. Configure replication separate
 
 In the Stacktape Console, go to **Security → Guardrails**, enable **Region restriction**, choose your **Allowed regions** (such as `eu-west-1` and `eu-central-1`), and pick all stages or production stages only. Stacktape checks the region after `beforeDeploy` hooks and before packaging. See [Region restriction guardrail](/guardrails/deployment#region-restriction).
 
-
 ## Monitoring and deleting regional stacks
 
 Logs, metrics, and alarms are scoped per region:

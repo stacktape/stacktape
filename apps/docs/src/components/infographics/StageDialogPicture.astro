@@ -1,0 +1,263 @@
+---
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's dialogs that change a whole stage, as they open over the stage's page. The kit has no dialog, so this
+ * picture draws one: its question, what it says, and its buttons, with the confirming one in the Console's colour
+ * (teal, red for a delete).
+ *
+ * `deploy`: the stage's Deploy dialog (`ProjectOverview/DeployStageMenu.tsx`). `rollback`: Roll back to this, in the
+ * stage's Activity (`StageDetails/RollbackDialog.tsx`); the new version it creates is from
+ * `apps/docs/content/deployment-and-lifecycle/rollbacks.mdx`. `delete`: Delete stage, in the stage's Settings
+ * (`StageDetails/DeleteStageDialog.tsx`, `DeleteStageRow.tsx`, `stage-deletion.ts`).
+ */
+type Props = { dialog: 'deploy' | 'rollback' | 'delete' };
+
+const { dialog } = Astro.props;
+const stage = dialog === 'delete' ? 'dev' : 'production';
+const where = { deploy: 'Overview', rollback: 'Activity', delete: 'Settings' }[dialog];
+const heading = { deploy: `Deploy to ${stage}?`, rollback: `Roll back ${stage}?`, delete: `Delete stage ${stage}?` }[dialog];
+const confirm = { deploy: 'Deploy', rollback: 'Roll back', delete: 'Delete stage' }[dialog];
+const labels = {
+  deploy:
+    'The Deploy to production? dialog in the Stacktape Console, for acme-shop from main. It shows the commit that runs now, offers Deploy latest commit or Redeploy last attempted commit, says that a failed deploy rolls back automatically so production keeps running its current version, and ends with Cancel and Deploy.',
+  rollback:
+    "The Roll back production? dialog in the Stacktape Console. acme-shop / production goes back to v000003. Now running: Fix VAT rounding, v000005. Goes back to: Add gift cards, v000003. What goes back: the code and a configuration change. Database data and migrations aren't rolled back. The rollback deploys as a new version, v000006, with nothing rebuilt.",
+  delete:
+    'The Delete stage dev? dialog in the Stacktape Console. It deletes every resource of dev in acme-shop and cannot be undone. Data that is lost: the database mainDb with its data and automatic backups, and the bucket uploads with its files. Also deleted: the web service api. Not deleted: the secret it reads and the history of dev in Activity. You type dev to confirm.'
+};
+---
+
+<Figure label={labels[dialog]}>
+  <ConsoleWindow crumbs={['acme-shop', stage, where]} class="dialog__backdrop">
+    <div class="dialog">
+      <p class="dialog__heading">
+        <b>{heading}</b>
+        <span hidden={dialog !== 'deploy'}>acme-shop · from main</span>
+      </p>
+      <div class="dialog__body" hidden={dialog !== 'deploy'}>
+        <p class="dialog__fact"><span>Runs now</span><b>Add gift cards</b> <code>a1b2c3d</code></p>
+        <p class="dialog__choice dialog__choice--on">
+          <i></i><b>Deploy latest commit</b><span>Fix VAT rounding <code>e4f5a6b</code></span>
+        </p>
+        <p class="dialog__choice">
+          <i></i><b>Redeploy last attempted commit</b><span>Add gift cards <code>a1b2c3d</code></span>
+        </p>
+        <p class="dialog__note">
+          <b>If it fails:</b> Rolls back automatically so production keeps running its current version.
+        </p>
+      </div>
+      <div class="dialog__body" hidden={dialog !== 'rollback'}>
+        <p><b>acme-shop / production</b> goes back to v000003, deployed 2 days ago.</p>
+        <p class="dialog__fact"><span>Now running</span><b>Fix VAT rounding</b> <code>v000005 · e4f5a6b</code></p>
+        <p class="dialog__fact"><span>Goes back to</span><b>Add gift cards</b> <code>v000003 · a1b2c3d</code></p>
+        <p><b>What goes back</b></p>
+        <p class="dialog__quiet">The code and these configuration changes:</p>
+        <Code
+          lines={[
+            { text: "instanceSize: 'db.t4g.large'", kind: 'del' },
+            { text: "instanceSize: 'db.t4g.medium'", kind: 'add' }
+          ]}
+        />
+        <p class="dialog__quiet">Services may restart while the rollback runs.</p>
+        <p><b>Database data and migrations aren’t rolled back.</b></p>
+      </div>
+      <div class="dialog__body" hidden={dialog !== 'delete'}>
+        <p>Deletes every resource of <b>dev</b> in acme-shop. This cannot be undone. Other stages are not affected.</p>
+        <p class="dialog__section">Data that is lost</p>
+        <Rows
+          flush
+          rows={[
+            {
+              name: 'mainDb',
+              icon: 'relational-database',
+              detail: 'Relational database · All its data and automatic backups; no final snapshot is taken'
+            },
+            { name: 'uploads', icon: 'bucket', detail: 'Bucket · All its files' }
+          ]}
+        />
+        <p class="dialog__section">Also deleted</p>
+        <Rows flush rows={[{ name: 'api', icon: 'web-service', detail: 'Web service' }]} />
+        <p class="dialog__section">Not deleted</p>
+        <p class="dialog__quiet">The secret it reads: db-password</p>
+        <p class="dialog__quiet">The history of dev in Activity</p>
+        <p class="dialog__type"><span>Type <b>dev</b> to confirm</span><code>dev</code></p>
+      </div>
+      <p class="dialog__buttons">
+        <span>Cancel</span>
+        <span class:list={['dialog__confirm', dialog === 'delete' && 'dialog__confirm--delete']}>{confirm}</span>
+      </p>
+    </div>
+  </ConsoleWindow>
+  <p class="dialog__after" hidden={dialog !== 'rollback'}>
+    The rollback deploys v000003’s stored template and artifacts as a new version, <b>v000006</b>. Nothing is rebuilt.
+  </p>
+</Figure>
+
+<style>
+/* The stage's page behind the dialog, dimmed: only the dialog is read. */
+:global(.dialog__backdrop) {
+  background: color-mix(in srgb, var(--ig-inset), transparent 30%);
+}
+
+.dialog {
+  display: grid;
+  gap: 0.75rem;
+  inline-size: min(100% - 1.5rem, 30rem);
+  margin: 1rem auto;
+  padding: 1rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-sheet);
+  box-shadow: var(--ig-shadow), 0 24px 48px -16px rgb(0 0 0 / 60%);
+}
+
+.dialog p {
+  margin: 0;
+}
+
+.dialog__heading {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.dialog__heading b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.dialog__heading span,
+.dialog__quiet {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.dialog__body {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--ig-soft);
+}
+
+.dialog b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.dialog code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-quiet);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+/* A fact of the dialog: its label in a column of its own, as the Console's definition lists. */
+.dialog__fact {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  column-gap: 0.5rem;
+}
+
+.dialog__fact span {
+  grid-row: span 2;
+  color: var(--ig-quiet);
+}
+
+.dialog__fact code {
+  grid-column: 2;
+}
+
+.dialog__choice {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  column-gap: 0.5rem;
+  align-items: center;
+}
+
+/* The radio: a true circle, filled for the chosen commit. */
+.dialog__choice i {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border: 1px solid var(--ig-faint);
+  border-radius: 50%;
+}
+
+.dialog__choice--on i {
+  border: 4px solid var(--ig-teal);
+  background: var(--ig-text);
+}
+
+.dialog__choice span {
+  grid-column: 2;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.dialog__note,
+.dialog__section {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.dialog__section {
+  padding-block-start: 0.25rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.dialog__type {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.dialog__type code {
+  padding: 0.3125rem 0.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+  color: var(--ig-text);
+}
+
+.dialog__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.dialog__buttons span {
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid var(--ig-sheet-line);
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.dialog__buttons .dialog__confirm {
+  border-color: var(--ig-teal);
+  background: var(--ig-teal);
+  color: var(--ig-inset);
+}
+
+.dialog__buttons .dialog__confirm--delete {
+  border-color: var(--ig-red);
+  background: var(--ig-red);
+}
+
+.dialog__after {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.dialog__after b {
+  color: var(--ig-teal);
+  font-family: var(--brand-font-mono);
+  font-weight: 500;
+}
+</style>

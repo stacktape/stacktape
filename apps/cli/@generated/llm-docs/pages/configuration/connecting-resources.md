@@ -605,7 +605,6 @@ For [relational databases](/resources/databases/relational-database) and [Redis 
 
 ### NAT: internet access from private subnets
 
-
 Workloads in private subnets reach the internet through the stack's NAT, leaving via one static Elastic IP per availability zone (ready for external allowlists). Three resource types use it:
 
 - Container workloads with `usePrivateSubnetsWithNAT: true` (requires `stackConfig.nat`).

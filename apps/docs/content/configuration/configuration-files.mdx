@@ -85,7 +85,7 @@ export default defineConfig(({ stage }) => {
 
 `defineConfig` passes deploy-time context to your callback so you can branch by stage or region without separate config files.
 
-{/* INFOGRAPHIC: One stacktape.ts file calling defineConfig(({ stage, region }) => ...) branching into two AWS stacks: left branch labeled "stage: dev" (db.t4g.micro, shared non-production VPC) and right branch labeled "stage: production" (db.t4g.medium, dedicated VPC). Caption: One TypeScript config deploys differently sized stages without duplicating files. */}
+<StagesPicture />
 
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |

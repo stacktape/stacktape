@@ -9,7 +9,7 @@ seoDescription: 'Deploy one Stacktape config to multiple AWS regions for low lat
 
 Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking.
 
-{/* INFOGRAPHIC: One stacktape.ts deploying two independent regional CloudFormation stacks (production in eu-west-1 and production in us-east-1) behind Route 53 latency/failover routing, with separate compute and databases per region and a dashed arrow for optional cross-region replication (DynamoDB Global Tables, Aurora Global Database, S3 CRR). Caption: Each regional deploy creates an independent stack; DNS routing and data replication are configured separately. */}
+<MultiRegionPicture />
 
 Start with a single region plus a [CDN](/resources/networking/cdn) if static asset speed is your main goal. Multi-region multiplies infrastructure spend per region and requires you to configure cross-region data replication and Route 53 routing separately.
 
@@ -94,8 +94,6 @@ Cross-region replication adds AWS charges: replicated write capacity on DynamoDB
 ## Restricting allowed regions
 
 In the Stacktape Console, go to **Security → Guardrails**, enable **Region restriction**, choose your **Allowed regions** (such as `eu-west-1` and `eu-central-1`), and pick all stages or production stages only. Stacktape checks the region after `beforeDeploy` hooks and before packaging. See [Region restriction guardrail](/guardrails/deployment#region-restriction).
-
-{/* SCREENSHOT: Security -> Guardrails page in the Console with Region restriction open showing Allowed regions (eu-west-1, eu-central-1) and the stage scope selector */}
 
 ## Monitoring and deleting regional stacks
 
