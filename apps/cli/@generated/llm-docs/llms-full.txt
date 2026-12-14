@@ -18539,7 +18539,6 @@ When a budget targets a [Slack app channel](/observability/alert-channels#slack-
 - **Show drivers:** replies privately with the stacks driving the month's spend and how each changed from last month.
 - **Snooze until month end:** silences alerts for that budget until the end of the UTC month (requires `org:manage-budgets`). Re-enable anytime with **Resume alerts** on the budget's Console page.
 
-
 ## Recommended setup
 
 - Create one **Whole AWS account** budget per production AWS account set to your expected monthly bill, keeping the default `80%` and `100%` thresholds and forecast alerts on.
@@ -18570,7 +18569,6 @@ Route: `/managing-costs/cost-estimates`
 Every `stacktape diff`, `stacktape init`, and CloudFormation `stacktape deploy` prints an estimate of what your configuration costs per month at AWS list prices, along with how the deploy changes that cost. [Fast deployments](/cli/deploy#fast-deployments) update only code, so they print no estimate.
 
 The estimate is calculated locally from AWS list prices bundled with the CLI. Your configuration is never uploaded to be priced.
-
 
 ## What a deploy shows
 
@@ -19024,8 +19022,8 @@ Route: `/managing-costs/per-resource-breakdown`
 
 The Stacktape Console attributes daily AWS spend to each project, stage, and individual Stacktape resource, so you can see which database, container service, or function drives a stage's bill. All figures come from your AWS account's daily cost reports. Stacktape's [subscription fee](/stacktape-console/billing-and-subscription) is billed separately.
 
-Because AWS generates cost reports daily, a newly deployed stage takes about a day to appear.
 
+Because AWS generates cost reports daily, a newly deployed stage takes about a day to appear.
 
 ## Opening a stage's breakdown
 
@@ -19175,6 +19173,7 @@ stackConfig:
 ```
 
 `whenIdle: true` uses the 30-minute default (minimum `10`). Preview deploys enable `whenIdle` automatically unless your config overrides it: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
 
 ### What counts as use
 
@@ -19421,7 +19420,6 @@ Open **Costs → Savings** (under **Needs you now** for active alerts and pendin
 - **Approve a proposed pause:** click **Pause trigger** (queue trigger) or **Pause function** (concurrency to 0).
 - **Reject a proposed pause:** click **Keep running** (the alert stays visible).
 - **Resume early:** click **Resume trigger** or **Resume function** to restore the previous setting immediately.
-
 
 ### CLI
 
@@ -19924,7 +19922,6 @@ Each alert type arrives as a single live-updating card:
 - **Security findings:** one digest card per report listing new critical and high findings with an **Ignore** button (`security:manage`, optional reason; reopen anytime in the Console).
 - **Budgets:** one card per budget per month showing spend, forecast pace, and days left, with **Show drivers** (private reply listing cost-driving stacks) and **Snooze until month end** (`org:manage-budgets`; undo with **Resume alerts** on the budget's Console page).
 
-
 #### Reference in stack config
 
 Target any channel in your connected Slack workspace from `stacktape.ts` or YAML with `type: slack-app`. Stacktape resolves the channel name to its ID at deploy time, so renaming the channel later won't break delivery:
@@ -20237,7 +20234,6 @@ The **AI assessment** panel opens with a short summary and **Suggested next step
 
 Briefings are hypotheses from stored evidence, not verified diagnoses. They never change an incident's status, severity, or alert routing. After resolution, the heading changes to **AI assessment while open**.
 
-
 ### Where briefings appear and limits
 
 - On the incident's **AI assessment** tab (and summary row on **Overview**).
@@ -20410,7 +20406,6 @@ An incident reopens automatically if any of its signals recurs. Acknowledging or
 ## Managing incidents in the Console
 
 Open **Incidents** in the Console sidebar to view the team queue. Switch between **Active**, **Resolved**, and **All** tabs, and filter by project, stage, or search text.
-
 
 Open any incident to triage across four tabs:
 
@@ -21149,6 +21144,7 @@ Stacktape correlates firing alarms, failing uptime checks and synthetic tests, p
 
 Connect an Anthropic, OpenAI, or xAI API key in the Console for automatic incident briefings. You can also start **Investigate with AI** or **Fix with AI** on your project's runner using an organization key or your own subscription. A fix needs a GitHub repository connected through the Stacktape GitHub App and a recorded release commit. See [AI assessment, investigation and fixes](/observability/incident-ai) for permissions and setup.
 
+
 ## Error tracking
 
 Error tracking is a built-in error inbox on the Console's **Error tracking** page and in the CLI ([`error list`](/cli/errors-list), [`error resolve`](/cli/errors-resolve), [`error ignore`](/cli/errors-ignore), [`error reopen`](/cli/errors-reopen)). When you deploy with the Console, it is on by default for every stage. Without the Console, it defaults to off; enabling `deploymentConfig.errorTracking` without a Console connection stops the deploy with `CONFIG_NEEDS_CONSOLE`.
@@ -21373,7 +21369,6 @@ Open **Observability -> Traces** in the Console (default window: **Last 1 hour**
 
 Because `aws/spans` mixes spans from all projects in an AWS account, viewing **Traces** requires an organization membership not limited to specific projects.
 
-
 ## Configuration
 
 Enable tracing stack-wide in `stackConfig`:
@@ -21471,7 +21466,6 @@ Add one check per public-facing production service (APIs, web apps, webhook rece
 ## Viewing results in the Console
 
 Open **Observability -> Uptime** in the Console to see every check's live status, 24-hour availability strip, average latency, and TLS certificate expiry warnings. Click a check to view its per-region **Regions** table, latency history, **Incidents** timeline, and quick links to **Logs**, **Failed traces**, **Errors**, and **Metrics**.
-
 
 ## Configuration
 
@@ -45892,6 +45886,7 @@ Route: `/using-with-ai/agent-mode-in-dev`
 
 Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
 
+
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.
 
 ## When to use
@@ -45907,7 +45902,6 @@ If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-set
 - **CI/CD pipelines:** use Git deployments in the Console or [`stacktape deploy`](/cli/deploy) in CI.
 
 ## Starting agent mode
-
 
 Add `--agent` to [`stacktape dev`](/cli/dev) to launch the HTTP API alongside your workloads:
 
@@ -46673,7 +46667,6 @@ Stacktape 3 offered a hosted MCP server added as a URL. Stacktape 4 replaces it 
 
 ## Available tools
 
-
 Six tools cover the workflow, each grouping related operations under an `action` parameter:
 
 | Tool | Actions | Purpose |
@@ -46900,8 +46893,8 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 
 ## MCP server
 
-
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
+
 
 | Tool | Purpose | Typical use |
 |---|---|---|

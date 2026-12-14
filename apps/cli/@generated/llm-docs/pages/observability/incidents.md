@@ -30,7 +30,6 @@ An incident reopens automatically if any of its signals recurs. Acknowledging or
 
 Open **Incidents** in the Console sidebar to view the team queue. Switch between **Active**, **Resolved**, and **All** tabs, and filter by project, stage, or search text.
 
-
 Open any incident to triage across four tabs:
 
 - **Overview:** Current status, leading error or failing signal, latest AI assessment summary, and direct links to scoped **Logs**, **Failed traces**, **Metrics**, and **Errors**.

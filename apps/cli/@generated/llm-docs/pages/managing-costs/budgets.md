@@ -58,7 +58,6 @@ When a budget targets a [Slack app channel](/observability/alert-channels#slack-
 - **Show drivers:** replies privately with the stacks driving the month's spend and how each changed from last month.
 - **Snooze until month end:** silences alerts for that budget until the end of the UTC month (requires `org:manage-budgets`). Re-enable anytime with **Resume alerts** on the budget's Console page.
 
-
 ## Recommended setup
 
 - Create one **Whole AWS account** budget per production AWS account set to your expected monthly bill, keeping the default `80%` and `100%` thresholds and forecast alerts on.

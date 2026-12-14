@@ -33,7 +33,6 @@ Open **Costs → Savings** (under **Needs you now** for active alerts and pendin
 - **Reject a proposed pause:** click **Keep running** (the alert stays visible).
 - **Resume early:** click **Resume trigger** or **Resume function** to restore the previous setting immediately.
 
-
 ### CLI
 
 ```bash

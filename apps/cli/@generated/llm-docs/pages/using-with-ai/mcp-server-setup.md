@@ -186,7 +186,6 @@ Stacktape 3 offered a hosted MCP server added as a URL. Stacktape 4 replaces it 
 
 ## Available tools
 
-
 Six tools cover the workflow, each grouping related operations under an `action` parameter:
 
 | Tool | Actions | Purpose |

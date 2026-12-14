@@ -6,6 +6,7 @@
 
 Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
 
+
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.
 
 ## When to use
@@ -21,7 +22,6 @@ If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-set
 - **CI/CD pipelines:** use Git deployments in the Console or [`stacktape deploy`](/cli/deploy) in CI.
 
 ## Starting agent mode
-
 
 Add `--agent` to [`stacktape dev`](/cli/dev) to launch the HTTP API alongside your workloads:
 

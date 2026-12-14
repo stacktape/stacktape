@@ -43,7 +43,6 @@ The **AI assessment** panel opens with a short summary and **Suggested next step
 
 Briefings are hypotheses from stored evidence, not verified diagnoses. They never change an incident's status, severity, or alert routing. After resolution, the heading changes to **AI assessment while open**.
 
-
 ### Where briefings appear and limits
 
 - On the incident's **AI assessment** tab (and summary row on **Overview**).

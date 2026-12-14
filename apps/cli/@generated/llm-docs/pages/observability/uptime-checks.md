@@ -9,7 +9,6 @@ Add one check per public-facing production service (APIs, web apps, webhook rece
 
 Open **Observability -> Uptime** in the Console to see every check's live status, 24-hour availability strip, average latency, and TLS certificate expiry warnings. Click a check to view its per-region **Regions** table, latency history, **Incidents** timeline, and quick links to **Logs**, **Failed traces**, **Errors**, and **Metrics**.
 
-
 ## Configuration
 
 The only required property is `url`:

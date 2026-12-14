@@ -97,6 +97,7 @@ stackConfig:
 
 `whenIdle: true` uses the 30-minute default (minimum `10`). Preview deploys enable `whenIdle` automatically unless your config overrides it: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
 
+
 ### What counts as use
 
 Every 5 minutes, Stacktape checks whether the stage was idle for the full `afterMinutes` window:
