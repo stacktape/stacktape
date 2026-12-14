@@ -164,7 +164,6 @@ export default defineConfig(() => {
 
 ## Multi-stage builds and layer caching
 
-
 Order instructions from least-frequently changed to most-frequently changed so Docker reuses the dependency layer on code-only edits:
 
 ```dockerfile
@@ -179,6 +178,7 @@ RUN npm ci --omit=dev
 COPY . .
 CMD ["node", "src/server.js"]
 ```
+
 
 For smaller production images, use a multi-stage build (run `npm prune --omit=dev` in the builder stage if you want to strip dev dependencies before copying `node_modules`):
 

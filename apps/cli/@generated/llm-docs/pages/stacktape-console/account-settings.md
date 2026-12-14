@@ -4,7 +4,6 @@ Open **Account** from the profile menu at the top right (`/account-settings`) to
 
 Organization-wide sign-in rules (requiring two-step verification or single sign-on) live under **Organization settings** (see [Requiring two-factor sign-in](/stacktape-console/team-and-access-control#requiring-two-factor-sign-in) and [Single sign-on](/stacktape-console/single-sign-on)).
 
-
 ## Profile
 
 - **Name**: shown to teammates; edit it and click **Save**.

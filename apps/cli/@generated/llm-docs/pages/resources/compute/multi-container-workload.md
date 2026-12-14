@@ -666,7 +666,6 @@ Set `enableRemoteSessions: true` and deploy to enable ECS Exec and SSM permissio
 
 In the Console, open the workload's **Shell** tab, pick the **Task** and **Container**, and click **Connect** to open an interactive terminal in the browser. Each session is recorded in the audit log.
 
-
 From the CLI, run [`stacktape container shell`](/cli/container-session).
 
 ## FAQ

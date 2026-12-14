@@ -169,7 +169,6 @@ You can also approve or reject directly on the run in the Stacktape Console (**A
 
 Open **Projects → `<project>` → `<stage>` → `<workflow>` → Runs** in the Console to filter runs (**Needs approval**, **Running or waiting**, **Paused**, **Failed**, **Timed out**, **Stopped**, **Succeeded**), click **Start run** (with JSON **Payload** and optional **Run ID**) or **Rerun failed runs**, and open any run to inspect steps, logs, inputs, and outputs or click **Approve**, **Reject**, **Stop**, **Resume**, or **Run again**.
 
-
 Every Console action has a CLI equivalent: [`workflow runs`](/cli/workflow-runs), [`workflow show`](/cli/workflow-show), [`workflow start`](/cli/workflow-start), [`workflow approve`](/cli/workflow-approve), [`workflow reject`](/cli/workflow-reject), [`workflow stop`](/cli/workflow-stop), [`workflow resume`](/cli/workflow-resume), and [`workflow rerun`](/cli/workflow-rerun).
 
 ## Starting runs

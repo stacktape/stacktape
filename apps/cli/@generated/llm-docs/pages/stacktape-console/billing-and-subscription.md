@@ -4,7 +4,6 @@ AWS bills you directly for your infrastructure. Stacktape bills separately based
 
 Open **Billing** (`/billing`) under **Costs** in the Console sidebar to see your plan, current-month fee estimate, payment details, and invoices. Click **Compare plans** or **Upgrade** there to open **Subscription plans** (`/subscription-plans`).
 
-
 ## Subscription plans
 
 

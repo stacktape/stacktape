@@ -4,7 +4,6 @@ Stacktape API keys authenticate the CLI in non-interactive environments such as 
 
 Open **API keys** (`/api-keys`) under **Organization** in the Stacktape Console sidebar.
 
-
 ## Organization keys vs. personal keys
 
 | Use case | Key type | Behavior |
