@@ -1,0 +1,50 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * `logging.logForwarding` on a resource: a subscription filter on its log group hands every record to an Amazon Data
+ * Firehose delivery stream, which batches, compresses and retries, then posts to Datadog, Highlight.io or any HTTPS
+ * endpoint. Records it cannot deliver go to an encrypted S3 bucket, and the log group keeps its copy
+ * (`apps/docs/content/observability/log-forwarding.mdx`; buffering and GZIP per destination as its table lists them).
+ */
+---
+
+<Figure
+  label="With log forwarding on the api function, a subscription filter hands every record of its CloudWatch log group to an Amazon Data Firehose delivery stream in your AWS account. Firehose batches, compresses and retries, then posts the records to Datadog, Highlight.io or your own HTTPS endpoint. Records it cannot deliver are saved to an encrypted S3 bucket, and the log group keeps its own copy."
+>
+  <Flow align="stretch">
+    <Place name="Your AWS account">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'function', detail: 'CloudWatch log group, every record' },
+            { name: 'Firehose delivery stream', icon: 'kinesis-stream', detail: 'Batches, GZIP, retries', on: true },
+            { name: 'Backup bucket', icon: 'bucket', detail: 'What could not be delivered, encrypted', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="HTTPS" note="every 60 s or 1–4 MB" />
+    <Sheet title="logForwarding" mono meta="one destination" tone="on" class="forward__to">
+      <Rows
+        rows={[
+          { name: 'Datadog', detail: 'type: datadog' },
+          { name: 'Highlight.io', detail: 'type: highlight' },
+          { name: 'Your HTTPS endpoint', detail: 'type: http-endpoint' }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.forward__to) {
+  flex: 0.8 1 0;
+  align-self: center;
+}
+</style>

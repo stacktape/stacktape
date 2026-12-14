@@ -1,0 +1,84 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * A coding agent asks the MCP server to run `delete`. The server does not run it: it asks the MCP client to show you
+ * a form that names the exact command, target and project folder. Only your yes runs it, once; a no, no answer within
+ * two minutes, or a client without forms runs nothing, and the agent is told to have you run it yourself.
+ *
+ * The form's words, the target summary and the two-minute limit are the CLI's
+ * (`apps/cli/src/commands/mcp/cli-planning.ts`: the elicitation message, `getStacktapeTargetSummary`,
+ * `DESTRUCTIVE_CONFIRMATION_TTL_SECONDS`). The call's fields are the `stacktape_cli` parameters on the MCP setup page.
+ */
+const target = 'projectName=acme-shop, stage=staging, region=eu-west-1';
+---
+
+<Figure
+  label={`A coding agent calls stacktape_cli to run delete on acme-shop staging. The MCP server asks your MCP client to show a form: Confirm high-risk Stacktape command: delete, with the target ${target} and the project folder. If you accept, the command runs once. If you decline, do not answer within two minutes, or your client cannot show forms, nothing runs.`}
+>
+  <Flow align="stretch">
+    <Sheet title="stacktape_cli" mono meta="your coding agent calls">
+      <Code
+        lines={[
+          '{',
+          '  "action": "run",',
+          { text: '  "command": "delete",', kind: 'on' },
+          '  "projectName": "acme-shop",',
+          '  "stage": "staging",',
+          '  "region": "eu-west-1"',
+          '}'
+        ]}
+      />
+    </Sheet>
+    <Arrow label="asks you" note="a form in your MCP client" />
+    <Sheet title="Confirm high-risk Stacktape command: delete" tone="on" pad>
+      <div class="confirm__form">
+        <p>Target: {target}</p>
+        <p>Project folder: /home/you/acme-shop</p>
+        <p>This can delete data or irreversibly change infrastructure.</p>
+        <p class="confirm__check"><i></i>Execute destructive command</p>
+      </div>
+    </Sheet>
+  </Flow>
+  <Sheet>
+    <Rows
+      rows={[
+        { name: 'You confirm', detail: 'this exact command runs, once', status: { tone: 'ok', text: 'Runs' } },
+        { name: 'You decline, no answer in 2 minutes, or no form support', detail: 'the agent is told to ask you to run it in your terminal', status: { tone: 'off', text: 'Nothing runs' } }
+      ]}
+    />
+  </Sheet>
+</Figure>
+
+<style>
+.confirm__form {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.confirm__form p {
+  margin: 0;
+}
+
+.confirm__check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+  color: var(--ig-text);
+  font-weight: 500;
+}
+
+.confirm__check i {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border: 1px solid var(--ig-teal-line);
+}
+</style>

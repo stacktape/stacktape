@@ -1,0 +1,65 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * Agent mode: `stacktape dev --agent` runs an HTTP API on 127.0.0.1 (the first free port from 7331) next to the
+ * workloads and databases it runs. A coding agent or a script calls it with the token from the per-run token file:
+ * status, rebuilds, the path of the JSONL log file, local database queries, and, for what runs in AWS, dev function
+ * invokes and reviewed read-only AWS SDK calls.
+ *
+ * From `apps/docs/content/using-with-ai/agent-mode-in-dev.mdx` (token file, headers, endpoints) and the CLI's
+ * `agentPort` default (`apps/cli/src/commands/mcp/index.ts`).
+ */
+---
+
+<Figure
+  label="A coding agent or a script calls the dev agent on 127.0.0.1:7331 with Authorization: Bearer and the token from ~/.stacktape/dev-agent-tokens/7331.token: GET /status, POST /rebuild/api, POST /postgres/mainDb/query and GET /logs. stacktape dev --agent runs the api container and the mainDb Postgres database locally and writes a JSONL log file. It also invokes the reports dev Lambda function and makes read-only AWS SDK calls."
+>
+  <Flow align="center">
+    <Sheet title="Coding agent or script">
+      <Code
+        lines={['GET  /status', { text: 'POST /rebuild/api', kind: 'on' }, 'POST /postgres/mainDb/query', 'GET  /logs']}
+      />
+      <p class="agent__auth">Authorization: Bearer &lt;token&gt;</p>
+    </Sheet>
+    <Arrow label="127.0.0.1:7331" mono note="token in ~/.stacktape/dev-agent-tokens/" />
+    <Place name="Your machine" class="agent__machine">
+      <Sheet title="stacktape dev --agent" mono tone="on">
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Docker container, rebuilt on request' },
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres in Docker: query, reset, seed' },
+            { name: 'reports', mono: true, icon: 'function', detail: 'dev Lambda function in AWS, invoked on request', quiet: true }
+          ]}
+        />
+      </Sheet>
+      <p class="agent__note">Also the path of the JSONL log file, and reviewed read-only AWS SDK calls.</p>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.agent__machine) {
+  flex: 1.15;
+}
+
+.agent__note {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.agent__auth {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--ig-quiet);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+</style>

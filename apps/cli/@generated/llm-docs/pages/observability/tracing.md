@@ -15,7 +15,6 @@ Open **Observability -> Traces** in the Console (default window: **Last 1 hour**
 
 Because `aws/spans` mixes spans from all projects in an AWS account, viewing **Traces** requires an organization membership not limited to specific projects.
 
-
 ## Configuration
 
 Enable tracing stack-wide in `stackConfig`:

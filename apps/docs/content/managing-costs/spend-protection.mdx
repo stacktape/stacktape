@@ -11,7 +11,7 @@ Spend protection watches per-resource spend inside a stage and alerts you within
 
 Spend protection doesn't cap your AWS bill: it watches only the resources listed below, uses list-price estimates, and reacts minutes after spending starts. Use it alongside [budgets](/managing-costs/budgets), not instead of them.
 
-{/* INFOGRAPHIC: 4-step runaway detection flow. 1) "5-min check" reads CloudWatch metrics and converts to $/hr using bundled list prices. 2) "Baseline check" compares against 7-day p99 normal (needs 24h history) across 2 consecutive 5-min windows after a 3-min CloudWatch settle delay (10–20 min total). 3) "Alert" fires to Console Costs → Savings, Incidents, and alert channels. 4) "Safe pause" disables single-queue triggers automatically on non-prod (or asks for approval in Console/CLI on prod) and auto-resumes within 24h or before SQS message expiry. Caption: "Spend protection detects runaway resource costs in 10–20 minutes and pauses safe causes." */}
+<SpendSpikePicture />
 
 ## Turn it on
 
@@ -40,8 +40,6 @@ Open **Costs → Savings** (under **Needs you now** for active alerts and pendin
 - **Approve a proposed pause:** click **Pause trigger** (queue trigger) or **Pause function** (concurrency to 0).
 - **Reject a proposed pause:** click **Keep running** (the alert stays visible).
 - **Resume early:** click **Resume trigger** or **Resume function** to restore the previous setting immediately.
-
-{/* SCREENSHOT: Console Costs → Savings page showing the "Needs you now" panel with a live spend alert row (hourly rate vs. normal multiplier) and the "Keep running" and "Pause trigger" buttons. */}
 
 ### CLI
 

@@ -114,7 +114,7 @@ export default async (event: any) => {
 - **Invoke a function:** open **Projects → `<project>` → `<stage>` → `<function>` → Invoke**. Edit a test event (or HTTP method/path/body), send it, and inspect **Response**, timing, and **Logs of this run** (with an **Open in Logs** link filtered by request ID).
 - **Read logs:** open **Observability → Logs** (or the function's **Logs** tab) and switch between **History** and **Live tail**.
 
-{/* SCREENSHOT: Console Lambda function page on the "Invoke" tab showing a test JSON event on the left and the "Response" and "Logs of this run" panels on the right. */}
+<LambdaInvokePicture />
 
 ### With the CLI
 
@@ -144,7 +144,7 @@ For Standard log groups, a terminal prints up to `100` events from the last hour
 
 Deployed dev functions reach your [local Docker databases](/local-development/local-databases) through the **dev box**, using the same `STP_*` variables from `connectTo` or `$ResourceParam`.
 
-{/* INFOGRAPHIC: Horizontal tunnel diagram: "Dev Lambda function (dev network private subnet)" -> "Dev box (t4g.nano EC2, private relay port + NAT)" -> "Encrypted SSM session (outbound from laptop)" -> "Local Docker database (127.0.0.1)". Callouts: nothing exposed on the internet, ~45 ms latency (Central Europe to eu-west-1), ~0.7 MB/s bulk transfer limit, auto-stops after 30 min idle (~$0.01/hr running, ~$0.75/mo stopped). Caption: "Deployed dev functions reach local databases over an encrypted SSM tunnel with no public ports." */}
+<DevBoxTunnelPicture />
 
 Key details and limits:
 

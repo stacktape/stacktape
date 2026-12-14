@@ -35,8 +35,8 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 
 ## MCP server
 
-
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
+
 
 | Tool | Purpose | Typical use |
 |---|---|---|

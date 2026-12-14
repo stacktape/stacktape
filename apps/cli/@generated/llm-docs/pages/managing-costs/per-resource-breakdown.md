@@ -2,8 +2,8 @@
 
 The Stacktape Console attributes daily AWS spend to each project, stage, and individual Stacktape resource, so you can see which database, container service, or function drives a stage's bill. All figures come from your AWS account's daily cost reports. Stacktape's [subscription fee](/stacktape-console/billing-and-subscription) is billed separately.
 
-Because AWS generates cost reports daily, a newly deployed stage takes about a day to appear.
 
+Because AWS generates cost reports daily, a newly deployed stage takes about a day to appear.
 
 ## Opening a stage's breakdown
 

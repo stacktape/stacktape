@@ -22,7 +22,7 @@ Stacktape applies AI to [incidents](/observability/incidents) in three ways, all
 | Output | Briefing on incident page and Slack card | Findings report and step log | Findings report, step log, and draft PR |
 | Changes | None | None outside the runner | Pushes `stacktape/fix-<run>`, opens one PR, deploys nothing |
 
-{/* INFOGRAPHIC: Three-column flow from an open incident: (1) Automatic briefing on Stacktape reads the scrubbed incident snapshot and posts a summary to the Console and Slack; (2) Investigate with AI starts a coding agent on the project runner in the user's AWS account with read-only aws_call tools and outputs a findings report; (3) Fix with AI runs on the same runner, edits the checked-out commit, runs tests, pushes branch stacktape/fix-<run>, and opens a draft GitHub PR with "Deployed: nothing". Caption: "Three levels of AI help on an incident, from automatic briefing to a draft pull request." */}
+<IncidentAiPicture />
 
 ## Automatic briefing
 
@@ -50,8 +50,6 @@ The **AI assessment** panel opens with a short summary and **Suggested next step
 - **Evidence cited**, linking back to signals, error groups, uptime checks, live releases, deploys, alerts, and related earlier incidents
 
 Briefings are hypotheses from stored evidence, not verified diagnoses. They never change an incident's status, severity, or alert routing. After resolution, the heading changes to **AI assessment while open**.
-
-{/* SCREENSHOT: Incident detail page on the AI assessment tab showing an automatic briefing with summary, Suggested next step, Full assessment disclosure, and the Investigate with AI and Fix with AI buttons */}
 
 ### Where briefings appear and limits
 

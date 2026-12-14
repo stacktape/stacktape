@@ -11,7 +11,7 @@ Stacktape error tracking automatically captures and groups runtime errors from y
 
 Because it reads CloudWatch logs instead of instrumenting your process, use a dedicated APM like Sentry or Datadog alongside or instead of it if you need breadcrumbs, user sessions, custom tags, or performance profiling. (For account-free CLI behavior, see [Without a Stacktape account](/without-an-account/overview).)
 
-{/* INFOGRAPHIC: Zero-SDK error tracking pipeline. 1) Supported Lambda/container writes error to CloudWatch Logs (Standard log class). 2) In-account detector Lambda filters errors and masks secrets, tokens, emails, IPs, and card numbers. 3) Sanitized error metadata arrives in Stacktape Console (raw logs stay in AWS). 4) Console resolves bundled JS source maps from the stack's deployment bucket, groups into an Issue, and escalates production issues to Incidents after 20 occurrences or regression. Caption: "Raw logs stay in your AWS account; only redacted error metadata and mapped stack frames reach the Console." */}
+<ErrorPipelinePicture />
 
 ## Viewing and triaging issues in the Console
 

@@ -11,7 +11,7 @@ Stacktape alarms watch CloudWatch metrics on deployed resources. Define `alarms`
 
 By default (`includeInHistory: true`), alarm state changes on an awake stage appear in the Console under **Alerting → Alarms** and open or join an [incident](/observability/incidents), which [notification rules](/observability/notifications) route to your [alert channels](/observability/alert-channels). You can also attach `notificationChannels` directly to an alarm.
 
-{/* INFOGRAPHIC: Alarm delivery flow diagram. Left: CloudWatch metric breaches `evaluation` threshold on a deployed resource. Middle: Stack's service Lambda receives the EventBridge state change. Splits into two paths: Top path "Inline targets (stays in your AWS account)" → Slack, Teams, Discord, SES Email, or Webhook using `$Secret`/SSM at send time. Bottom path "Stacktape Console (`includeInHistory: true`)" → records state history, opens/joins an Incident (suppressed while stage sleeps), routes via Notification Rules and delivers `console-channel` / `slack-app` alerts. Caption: "Alarms can deliver directly from your AWS account, route through Console incidents, or both." */}
+<AlarmRoutesPicture />
 
 ## When to use alarms
 
@@ -35,7 +35,7 @@ Open **Alerting → Alarms** in the Console to view deployed alarms across all c
 
 To change thresholds or evaluation windows, edit your stack config and redeploy.
 
-{/* SCREENSHOT: Console Alerting → Alarms page showing the filter bar (AWS account, Search alarms, Project, All states, Autoscaling alarms toggle) and a table of alarms with Firing, OK, and No data status badges and 7-day firing counts. */}
+<AlarmsListPicture />
 
 ### CLI
 

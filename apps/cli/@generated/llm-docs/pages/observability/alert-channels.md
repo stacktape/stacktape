@@ -41,7 +41,6 @@ Each alert type arrives as a single live-updating card:
 - **Security findings:** one digest card per report listing new critical and high findings with an **Ignore** button (`security:manage`, optional reason; reopen anytime in the Console).
 - **Budgets:** one card per budget per month showing spend, forecast pace, and days left, with **Show drivers** (private reply listing cost-driving stacks) and **Snooze until month end** (`org:manage-budgets`; undo with **Resume alerts** on the budget's Console page).
 
-
 #### Reference in stack config
 
 Target any channel in your connected Slack workspace from `stacktape.ts` or YAML with `type: slack-app`. Stacktape resolves the channel name to its ID at deploy time, so renaming the channel later won't break delivery:

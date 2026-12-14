@@ -13,7 +13,7 @@ Start in the Console before editing config:
 2. Open **Costs → AWS spend** and each stage's **Costs** tab ([per-resource breakdown](/managing-costs/per-resource-breakdown)) to see which resources actually dominate your bill.
 3. Set [budget alerts](/managing-costs/budgets) and [spend protection](/managing-costs/spend-protection) so spikes surface early.
 
-{/* SCREENSHOT: Console Costs → Savings page on the Suggestions tab showing open nightly cost-saving suggestions, estimated monthly savings, and the "How to apply" action button. */}
+<SavingsPicture />
 
 ## Choose the right compute model
 
@@ -29,7 +29,7 @@ Start in the Console before editing config:
 - **Container services ([web](/resources/compute/web-service), [private](/resources/compute/private-service), [worker](/resources/compute/worker-service)):** run 24/7 and bill continuously for requested CPU and memory. For sporadic traffic, a Lambda function with an [HTTP trigger](/resources/triggers/http-triggers) is usually cheaper.
 - **[Batch jobs](/resources/compute/batch-job):** pay only while finite tasks (data processing, video encoding, ML) run. Set `timeout` to cap stuck runs and `retryConfig.attempts` above `1` to retry failures or Spot interruptions.
 
-{/* INFOGRAPHIC: Side-by-side monthly cost curve comparison across 4 workload patterns: 1) Lambda function (flat $0 when idle, linear with requests), 2) Always-on Web Service (constant baseline 24/7), 3) Non-production Web Service + RDS with `stackConfig.sleep` (drops sharply outside 08:00–19:00 weekdays), 4) Batch Job with `useSpotInstances: true` (short spikes at up to 90% discount). Caption: "Match the compute model and sleep schedule to your traffic pattern." */}
+<BillingHoursPicture />
 
 ## Stop non-production stages outside working hours
 

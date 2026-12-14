@@ -1,0 +1,52 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * How a deployed dev Lambda function reaches a database that `stacktape dev` runs in Docker on your machine: the
+ * function runs in the dev network's private subnet and connects to a relay port on the dev box (a `t4g.nano` EC2
+ * instance); the dev box forwards it through an encrypted SSM session that your machine opened, to the database on
+ * 127.0.0.1. Nothing listens on the internet. Each query pays one round trip to the region.
+ *
+ * From `apps/docs/content/local-development/debugging-lambda-functions.mdx` (connecting to local databases, the dev
+ * network): the instance size, the auto-stop, the ~45 ms round trip and the ~0.7 MB/s SSM limit.
+ */
+---
+
+<Figure
+  label="The reports Lambda function in the dev network of your AWS account connects to a relay port on the dev box, a t4g.nano EC2 instance. The dev box forwards the connection through an encrypted SSM session your machine opened, to mainDb, a Postgres container on 127.0.0.1:5432. Nothing is exposed on the internet. A query adds about 45 ms from Central Europe to eu-west-1."
+>
+  <Flow align="stretch">
+    <Place name="Your AWS account" note="dev network">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'reports', mono: true, icon: 'function', detail: 'Dev Lambda function, private subnet' },
+            { name: 'dev box', icon: 'bastion', detail: 't4g.nano relay, stops 30 min after the last session' }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="SSM session" note="encrypted, opened by your machine" />
+    <Place name="Your machine" tag="local">
+      <Sheet>
+        <Rows
+          rows={[{ name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres in Docker', value: '127.0.0.1:5432' }]}
+        />
+      </Sheet>
+      <p class="tunnel__note">No public port. About 45 ms a query from Central Europe to eu-west-1.</p>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+.tunnel__note {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

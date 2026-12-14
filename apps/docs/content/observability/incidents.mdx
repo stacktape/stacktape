@@ -9,7 +9,7 @@ seoDescription: 'Group related uptime, synthetic, alarm, runtime error, stack he
 
 An incident groups related monitoring signals into one problem that needs a reaction. Instead of paging you separately for an error spike, a CloudWatch alarm, and an uptime outage after a bad deploy, Stacktape correlates them into a single incident.
 
-{/* INFOGRAPHIC: Signal correlation diagram showing six sources (Uptime checks, Synthetic tests, CloudWatch alarms, Production runtime errors, Unhealthy CloudFormation stacks, Expiring certificates) feeding into one Stacktape Incident with status flow OPEN -> ACKNOWLEDGED -> RESOLVED (with a REOPENED arrow if a signal recurs). Caption: "Related signals on the same project and stage group into one incident." */}
+<IncidentSignalsPicture />
 
 ## What opens an incident
 
@@ -37,8 +37,6 @@ An incident reopens automatically if any of its signals recurs. Acknowledging or
 ## Managing incidents in the Console
 
 Open **Incidents** in the Console sidebar to view the team queue. Switch between **Active**, **Resolved**, and **All** tabs, and filter by project, stage, or search text.
-
-{/* SCREENSHOT: Incidents page filtered to Active showing unacknowledged summary, severity pills, project/stage, failing signal summary, status, and relative timestamps */}
 
 Open any incident to triage across four tabs:
 

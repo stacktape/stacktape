@@ -13,7 +13,7 @@ A sleeping stage costs less, not nothing. Load balancers, NAT gateways, stopped 
 
 `sleep` applies only to non-production stages. Stages that count as production ignore it and stay awake, so one config can safely deploy both staging and production.
 
-{/* INFOGRAPHIC: 24-hour timeline of a sleeping staging environment. 07:48 "Early wake starts" (8 min before `from` for containers, 12 min with a database) → 08:00–19:00 "Awake hours" (full traffic, normal billing) → 19:05 "Going to sleep" (containers drain to 0, then RDS/Aurora and NAT stop) → 19:05–07:48 "Asleep" (browsers see waking page, API calls get 503 + Retry-After, alarms and uptime checks suppressed). Caption: "Stacktape wakes the stage early so it's ready by `from`, and keeps sleep noise out of your alarms." */}
+<SleepDayPicture />
 
 ## Turning it on
 
@@ -109,6 +109,8 @@ stackConfig:
 ```
 
 `whenIdle: true` uses the 30-minute default (minimum `10`). Preview deploys enable `whenIdle` automatically unless your config overrides it: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
+<SleepPicture />
 
 ### What counts as use
 
@@ -256,7 +258,7 @@ SQS deletes messages older than `messageRetentionPeriodSeconds` (default 4 days)
 - **All sleeping stages:** open **Costs → Savings → Sleeping stages** to see every stage with `sleep`, its current state, and estimated 7-day savings. Click **Sleep now** or **Wake** on any row.
 - **Single stage:** open the stage's **Costs** tab to view its sleep status panel and click **Sleep now** or **Wake**.
 
-{/* SCREENSHOT: Console Costs → Savings page on the Sleeping stages tab showing two non-production stages (one Asleep with a "Wake" button, one Awake with a "Sleep now" button) and the 7-day estimated savings summary. */}
+<SleepingStagesPicture />
 
 ### CLI
 

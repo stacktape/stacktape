@@ -41,9 +41,9 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 
 ## MCP server
 
-{/* INFOGRAPHIC: Local MCP server architecture — Coding agent (Claude Code, Codex, Cursor, etc.) communicates over stdio with local "stacktape mcp" server -> six tools: stacktape_docs (offline bundled index), stacktape_project (repo scan), stacktape_dev (loopback HTTP to dev agent on 127.0.0.1:7331), stacktape_cli (safety-gated commands -> AWS/Console, human confirmation prompt for deletes), stacktape_incident and stacktape_sign_in (Stacktape Console); caption: "The MCP server runs locally over stdio, returns short JSON capped at 30,000 characters, and gates commands by risk level." */}
-
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
+
+<McpToolsPicture />
 
 | Tool | Purpose | Typical use |
 |---|---|---|
@@ -86,7 +86,7 @@ When an incident fires, start in the [Stacktape Console](/stacktape-console/cons
 
 Hosted runs use either your organization's provider API key (configured in **AI settings**) or your own provider subscription. See [AI assessment, investigation and fixes](/observability/incident-ai).
 
-{/* SCREENSHOT: Console Incident detail page showing the "Investigate with AI" and "Fix with AI" action buttons in the header and the "Your own coding agent" panel with "stacktape mcp add" and the "Copy details for agent" button */}
+<IncidentAiPicture />
 
 To investigate locally with your own assistant instead:
 

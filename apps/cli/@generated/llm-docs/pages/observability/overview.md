@@ -53,6 +53,7 @@ Stacktape correlates firing alarms, failing uptime checks and synthetic tests, p
 
 Connect an Anthropic, OpenAI, or xAI API key in the Console for automatic incident briefings. You can also start **Investigate with AI** or **Fix with AI** on your project's runner using an organization key or your own subscription. A fix needs a GitHub repository connected through the Stacktape GitHub App and a recorded release commit. See [AI assessment, investigation and fixes](/observability/incident-ai) for permissions and setup.
 
+
 ## Error tracking
 
 Error tracking is a built-in error inbox on the Console's **Error tracking** page and in the CLI ([`error list`](/cli/errors-list), [`error resolve`](/cli/errors-resolve), [`error ignore`](/cli/errors-ignore), [`error reopen`](/cli/errors-reopen)). When you deploy with the Console, it is on by default for every stage. Without the Console, it defaults to off; enabling `deploymentConfig.errorTracking` without a Console connection stops the deploy with `CONFIG_NEEDS_CONSOLE`.

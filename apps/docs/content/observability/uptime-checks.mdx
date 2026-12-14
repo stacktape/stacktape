@@ -11,13 +11,11 @@ Uptime checks probe public HTTP endpoints from multiple AWS regions inside your 
 
 Add one check per public-facing production service (APIs, web apps, webhook receivers). For multi-step user flows like sign-in or checkout, use [synthetic tests](/observability/synthetic-tests); for VPC-internal services, probers cannot reach private endpoints over the internet.
 
-{/* INFOGRAPHIC: Multi-region uptime check flow: Shared prober Lambdas in 3 AWS regions (eu-west-1, us-east-1, ap-southeast-1) probing https://api.example.com/health every 30s or 60s -> reporting status, latency breakdown, and TLS expiry to Stacktape Console -> quorum rule (2+ failing regions for consecutiveFailures) opens an Incident and delivers alerts to Console channels or Slack. Caption: "Probers run inside your AWS account across multiple regions; quorum evaluation filters out single-region blips." */}
+<UptimeRegionsPicture />
 
 ## Viewing results in the Console
 
 Open **Observability -> Uptime** in the Console to see every check's live status, 24-hour availability strip, average latency, and TLS certificate expiry warnings. Click a check to view its per-region **Regions** table, latency history, **Incidents** timeline, and quick links to **Logs**, **Failed traces**, **Errors**, and **Metrics**.
-
-{/* SCREENSHOT: Uptime check detail page showing status verdict, 24-hour availability strip, per-region latency/status table, and Incidents timeline */}
 
 ## Configuration
 

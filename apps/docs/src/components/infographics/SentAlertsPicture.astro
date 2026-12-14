@@ -1,0 +1,46 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's Alerting → Sent alerts page: every alert, the channels it went to and whether they took it. One
+ * incident page reached two of its three channels; the row names the one that refused it and why. The delivery words
+ * are `components/Monitoring/delivery-outcome.ts` ("Sent", "Failed", "1 of 3 failed", and the failure reason without
+ * the provider's code); the Slack refusal is the wording the Console stores for an archived channel. The alert titles
+ * are the incident's and the deploy alert's (`api/src/messages/email-messages.ts`).
+ */
+---
+
+<Figure
+  label="The Console's Sent alerts page lists each alert with where it went. The incident page for the alarm api-5xx reached #alerts and the on-call email, but Slack refused it on #ops because the channel is archived, so its delivery reads 1 of 3 failed. A failed deployment of acme-shop staging reached its one channel."
+>
+  <ConsoleWindow crumbs={['Sent alerts']} title="Sent alerts" meta="Delivery">
+    <Rows
+      rows={[
+        { name: 'Alarm "api-5xx" triggered', detail: 'acme-shop / production · Sent to #alerts, on-call email, #ops', status: { tone: 'warn', text: '1 of 3 failed' }, on: true },
+        { name: 'Deployment failed', detail: 'acme-shop / staging · Sent to #deploys', status: { tone: 'ok', text: 'Sent' } }
+      ]}
+    />
+    <p class="sent__why">
+      <b>#ops</b> Slack refused the message: the channel is archived.
+    </p>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.sent__why {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-block-start: 1px solid var(--ig-hair);
+  background: var(--ig-red-ground);
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+}
+
+.sent__why b {
+  margin-inline-end: 0.375rem;
+  color: var(--ig-red);
+  font-weight: 600;
+}
+</style>

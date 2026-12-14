@@ -15,7 +15,7 @@ With logging enabled, AWS sends stdout and stderr to CloudWatch Logs. Stacktape 
 
 Open **Observability -> Logs** (or a resource's **Logs** tab). The page opens directly on your last-viewed resource or the stage of an active incident, and the top picker searches across resources by name, project, stage, type, region, or AWS account.
 
-{/* SCREENSHOT: Observability Logs page showing the resource picker, History / Live tail toggle, search input, time range picker, level filter, timeline histogram, and expandable log lines */}
+<LogsPicture />
 
 - **History and Live tail:** Switch between **History** and **Live tail** in the toolbar. Live tail streams new lines for Standard log groups (it pauses after 2 minutes in a hidden tab to avoid CloudWatch live-tail charges and stops after 20 minutes of inactivity).
 - **Time range:** Choose from 12 relative presets (`5m`, `15m`, `30m` default, `1h`, `3h`, `6h`, `12h`, `1d`, `3d`, `7d`, `14d`, `30d`), pick a custom **From** / **To** window on the calendar, or click a bar in the timeline histogram to zoom in.

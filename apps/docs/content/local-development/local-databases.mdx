@@ -11,7 +11,7 @@ seoDescription: 'Run PostgreSQL, MySQL, MariaDB, Redis, Valkey, DynamoDB, and Op
 
 Docker must be running to start local database containers. Set `dev.remote: true` on any resource to use its deployed AWS database instead.
 
-{/* INFOGRAPHIC: Architecture diagram of `stacktape dev` database routing. Left side "Your machine": Docker containers (PostgreSQL, Valkey/Redis, DynamoDB Local, OpenSearch) bound to `127.0.0.1:<port>` with mounted `.stacktape/dev-data/<stage>/` persistence folders; local workloads connect directly over localhost. Right side "Your AWS account": deployed dev Lambda/Batch workloads reach local Docker DBs through the dev network, while resources marked `dev.remote: true` connect straight to their deployed AWS databases (RDS/Aurora, DynamoDB, etc.). Caption: "Local workloads connect on 127.0.0.1; deployed dev functions reach local databases over the dev network, and `dev.remote: true` routes to AWS." */}
+<LocalDatabasesPicture />
 
 ## Supported databases
 

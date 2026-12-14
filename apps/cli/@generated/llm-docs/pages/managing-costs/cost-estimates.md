@@ -4,7 +4,6 @@ Every `stacktape diff`, `stacktape init`, and CloudFormation `stacktape deploy` 
 
 The estimate is calculated locally from AWS list prices bundled with the CLI. Your configuration is never uploaded to be priced.
 
-
 ## What a deploy shows
 
 Before confirmation, `stacktape deploy` prints a breakdown like this:
