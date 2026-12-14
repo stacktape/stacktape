@@ -357,30 +357,32 @@ export function SignIn({
   children?: ReactNode;
 }) {
   const signIn = state.awsSignIn?.way === 'browser' ? undefined : state.awsSignIn;
+  const running = signIn?.status === 'running' ? signIn : undefined;
   return (
     <div className="w-relogin" id={FIELD.aws}>
-      {signIn?.status === 'running' ? (
-        kind === 'login' ? (
-          <BrowserWaiting isLocked={isLocked} onSignIn={onSignIn} signIn={signIn} />
-        ) : (
-          <SigningIn onCancel={() => onSignIn('cancel')} sso={signIn} />
-        )
-      ) : (
-        <>
-          {signIn?.status === 'failed' && (
-            <p className="w-error-text" role="alert">
-              {signIn.detail}
-            </p>
-          )}
-          <div className="w-check-again">
-            <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
-              Sign in to AWS
-            </Button>
-            <span className="w-quiet">{kind === 'login' ? BROWSER_HELPER : "Opens your company's sign-in page."}</span>
-          </div>
-          {signIn?.status === 'failed' && children}
-        </>
+      {signIn?.status === 'failed' && (
+        <p className="w-error-text" role="alert">
+          {signIn.detail}
+        </p>
       )}
+      <div className="w-same-place">
+        <div className={`w-check-again${running === undefined ? '' : ' is-hidden'}`} inert={running !== undefined}>
+          <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
+            Sign in to AWS
+          </Button>
+          <span className="w-quiet">{kind === 'login' ? BROWSER_HELPER : "Opens your company's sign-in page."}</span>
+        </div>
+        {running !== undefined &&
+          (kind === 'login' ? (
+            <BrowserWaitingLine onSignIn={onSignIn} signIn={running} />
+          ) : (
+            <SigningIn onCancel={() => onSignIn('cancel')} sso={running} />
+          ))}
+      </div>
+      {running !== undefined && kind === 'login' && running.url !== undefined && running.needsCode === true && (
+        <CodeForm isLocked={isLocked} onSignIn={onSignIn} problem={running.codeProblem} />
+      )}
+      {signIn?.status === 'failed' && children}
     </div>
   );
 }
@@ -404,13 +406,7 @@ const browserFailure = (failed: BrowserSignInState): string =>
  */
 function BrowserSignIn({ state, isLocked, onSignIn }: { state: WizardState; isLocked: boolean; onSignIn: OnSignIn }) {
   const signIn = state.awsSignIn?.way === 'browser' ? state.awsSignIn : undefined;
-  if (signIn?.status === 'running') {
-    return (
-      <div className="w-path-body">
-        <BrowserWaiting isLocked={isLocked} onSignIn={onSignIn} signIn={signIn} />
-      </div>
-    );
-  }
+  const running = signIn?.status === 'running' ? signIn : undefined;
   return (
     <div className="w-path-body">
       {signIn?.status === 'failed' && (
@@ -418,52 +414,47 @@ function BrowserSignIn({ state, isLocked, onSignIn }: { state: WizardState; isLo
           {browserFailure(signIn)}
         </p>
       )}
-      <div className="w-check-again">
-        <Button className="w-steady" disabled={isLocked} onClick={() => onSignIn('browser')} variant="primary">
-          Sign in to AWS
-        </Button>
-        <span className="w-quiet">{BROWSER_HELPER}</span>
+      <div className="w-same-place">
+        <div className={`w-check-again${running === undefined ? '' : ' is-hidden'}`} inert={running !== undefined}>
+          <Button className="w-steady" disabled={isLocked} onClick={() => onSignIn('browser')} variant="primary">
+            Sign in to AWS
+          </Button>
+          <span className="w-quiet">{BROWSER_HELPER}</span>
+        </div>
+        {running !== undefined && <BrowserWaitingLine onSignIn={onSignIn} signIn={running} />}
       </div>
+      {running?.url !== undefined && running.needsCode === true && (
+        <CodeForm isLocked={isLocked} onSignIn={onSignIn} problem={running.codeProblem} />
+      )}
     </div>
   );
 }
 
-/** AWS's sign-in page is open in another tab: a way back to it, a way to stop, and the code field when one is needed. */
-function BrowserWaiting({
-  signIn,
-  isLocked,
-  onSignIn
-}: {
-  signIn: Extract<NonNullable<WizardState['awsSignIn']>, { status: 'running' }>;
-  isLocked: boolean;
-  onSignIn: OnSignIn;
-}) {
+type RunningSignIn = Extract<NonNullable<WizardState['awsSignIn']>, { status: 'running' }>;
+
+/** The line while AWS's sign-in page waits: where it is, and a way to stop. */
+function BrowserWaitingLine({ signIn, onSignIn }: { signIn: RunningSignIn; onSignIn: OnSignIn }) {
   const link = (text: string) => (
     <a className="w-link inline-flex items-center gap-1" href={signIn.url} rel="noreferrer" target="_blank">
       {text} <BiLinkExternal aria-hidden size={12} />
     </a>
   );
   return (
-    <>
-      <div className="w-check-again">
-        <Spinner />
-        <output>
-          {signIn.url === undefined ? (
-            "Opening AWS's sign-in page…"
-          ) : signIn.needsCode === true ? (
-            <>Finish signing in on the {link('sign-in page')}.</>
-          ) : (
-            <>Finish signing in on AWS. {link('Open sign-in page again')}</>
-          )}
-        </output>
-        <button className="w-link w-small" onClick={() => onSignIn('cancel')} type="button">
-          Cancel
-        </button>
-      </div>
-      {signIn.url !== undefined && signIn.needsCode === true && (
-        <CodeForm isLocked={isLocked} onSignIn={onSignIn} problem={signIn.codeProblem} />
-      )}
-    </>
+    <div className="w-check-again">
+      <Spinner />
+      <output>
+        {signIn.url === undefined ? (
+          "Opening AWS's sign-in page…"
+        ) : signIn.needsCode === true ? (
+          <>Finish signing in on the {link('sign-in page')}.</>
+        ) : (
+          <>Finish signing in on AWS. {link('Open sign-in page again')}</>
+        )}
+      </output>
+      <button className="w-link w-small" onClick={() => onSignIn('cancel')} type="button">
+        Cancel
+      </button>
+    </div>
   );
 }
 

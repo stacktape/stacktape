@@ -150,6 +150,21 @@
     margin: 0;
   }
 
+  /* Two states of one control in one place, so the cards under it do not move when it changes: the button and its
+     note, and the sign-in waiting in another tab. The place is as tall as the taller one. */
+  .w-same-place {
+    display: grid;
+  }
+
+  .w-same-place > * {
+    grid-area: 1 / 1;
+    align-self: start;
+  }
+
+  .w-same-place > .is-hidden {
+    visibility: hidden;
+  }
+
   /* A button that asks AWS again, and what it found. */
   .w-check-again {
     display: flex;

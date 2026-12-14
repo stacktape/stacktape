@@ -39,7 +39,6 @@ export function CompanySignIn({
   onAwsSso: (request: AwsSsoRequest) => void;
 }) {
   const sso = state.awsSso;
-  if (sso?.step === 'signing-in') return <SigningIn onCancel={() => onAwsSso({ action: 'cancel' })} sso={sso} />;
   if ((sso?.step === 'choosing' || sso?.step === 'saving') && sso.accounts !== undefined) {
     return <Choose accounts={sso.accounts} busy={busy} isLocked={isLocked} onAwsSso={onAwsSso} sso={sso} />;
   }
@@ -70,6 +69,8 @@ function StartForm({
   const otherProblem =
     problem !== undefined && problem.field !== 'startUrl' && problem.field !== 'region' ? problem.detail : failure;
   const isStarting = busy === 'aws-sso';
+  /** The sign-in waits in another tab: the form stays as typed, and the waiting line takes the button's place. */
+  const waiting = sso?.step === 'signing-in' ? sso : undefined;
   const ids = REGIONS.map((entry) => entry.id);
   const options: SelectOption<string>[] = (ids.includes(region) ? ids : [...ids, region]).map((id) => ({
     value: id,
@@ -90,7 +91,7 @@ function StartForm({
       <div className="w-keys">
         <TextField
           autoComplete="url"
-          disabled={isLocked || isStarting}
+          disabled={isLocked || isStarting || waiting !== undefined}
           label="SSO start URL"
           onChange={(event) => {
             setStartUrl(event.target.value);
@@ -107,7 +108,7 @@ function StartForm({
             : { message: urlProblem, messageTone: 'error' as const })}
         />
         <Select
-          disabled={isLocked || isStarting}
+          disabled={isLocked || isStarting || waiting !== undefined}
           label="SSO region"
           name="sso-region"
           onChange={(selected) => {
@@ -128,17 +129,20 @@ function StartForm({
         />
       </div>
       <Problem text={otherProblem} />
-      <div className="w-check-again">
-        <Button
-          className="w-steady"
-          disabled={isLocked || startUrl.trim() === ''}
-          isLoading={isStarting}
-          type="submit"
-          variant={startUrl.trim() === '' ? 'secondary' : 'primary'}
-        >
-          Sign in to AWS
-        </Button>
-        <span className="w-quiet">Opens your company's sign-in page.</span>
+      <div className="w-same-place">
+        <div className={`w-check-again${waiting === undefined ? '' : ' is-hidden'}`} inert={waiting !== undefined}>
+          <Button
+            className="w-steady"
+            disabled={isLocked || startUrl.trim() === ''}
+            isLoading={isStarting}
+            type="submit"
+            variant={startUrl.trim() === '' ? 'secondary' : 'primary'}
+          >
+            Sign in to AWS
+          </Button>
+          <span className="w-quiet">Opens your company's sign-in page.</span>
+        </div>
+        {waiting !== undefined && <SigningIn onCancel={() => onAwsSso({ action: 'cancel' })} sso={waiting} />}
       </div>
     </form>
   );
