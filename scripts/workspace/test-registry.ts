@@ -4981,7 +4981,6 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/editor/config-problems.spec.ts',
       'apps/init-ui/src/migrations.spec.ts',
       'apps/init-ui/src/navigation.spec.ts',
-      'apps/cli/src/init/cicd/pipeline-access.spec.ts',
       'apps/init-ui/src/reprice.spec.ts',
       'apps/init-ui/src/steps/deploy/aws-login.spec.ts',
       'apps/init-ui/src/steps/deploy/deploy-readiness.spec.ts',

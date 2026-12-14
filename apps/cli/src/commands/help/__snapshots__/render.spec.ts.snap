@@ -89,7 +89,7 @@ Account:
   domain add                Adds a domain to your AWS account.
   defaults set              Sets system-wide default arguments for Stacktape commands.
   defaults list             Prints all configured system-wide Stacktape defaults.
-  upgrade                   Upgrades Stacktape to the latest version.
+  upgrade                   Upgrades Stacktape to the latest version with the installer or package manager (npm, pnpm, bun or Yarn) that installed it, then checks that the stacktape command on your PATH runs the new version.
   login                     Authenticates this system with Stacktape.
   logout                    Signs this system out of Stacktape.
   connect                   Connects this machine's AWS account to the Stacktape Console, without redeploying anything.
