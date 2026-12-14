@@ -1,0 +1,83 @@
+---
+import { firstSentence } from './copy';
+import Head from './Head.astro';
+import type { ComparePage } from './types';
+
+/*
+ * The competitor's real advantages, plain and short, on one card. An item's first sentence is the case; the rest says
+ * why the competitor wins it.
+ */
+type Props = { rivalWins: ComparePage['rivalWins'] };
+
+const { title, items, also } = Astro.props.rivalWins;
+---
+
+<section class="cw pr__part" aria-labelledby="rival-wins">
+  <div class="pr__frame">
+    <Head id="rival-wins" {title} />
+    <ul class="cw__items pr-card">
+      {
+        items.map(firstSentence).map(({ first, rest }) => (
+          <li>
+            <h3>{first}</h3>
+            <p>{rest}</p>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="cw__also">{also}</p>
+  </div>
+</section>
+
+<style>
+  /* Three columns of cases, ruled into cells by hairlines. */
+  .cw__items {
+    --cw-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: hidden;
+  }
+
+  .cw__items li {
+    padding: var(--cw-pad);
+    /* Every cell draws the lines after and under it; the card cuts off the ones on its own edge. */
+    margin: 0 -1px -1px 0;
+    border-inline-end: 1px solid var(--pr-hair);
+    border-block-end: 1px solid var(--pr-hair);
+  }
+
+  h3 {
+    color: var(--brand-text);
+    font: 600 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .cw__items p {
+    margin-block-start: 0.5rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .cw__also {
+    max-inline-size: 46em;
+    margin-block-start: 1.25rem;
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  @container (max-width: 60rem) {
+    .cw__items {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 40rem) {
+    .cw__items {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

@@ -1,0 +1,174 @@
+---
+import { ButtonLink } from '@stacktape/ui-react/button';
+import Label from '../home/sections/infrastructure/Label.astro';
+import { titleParts } from './copy';
+import { OPEN_SOURCE_CLI } from './links';
+import type { ComparePage } from './types';
+
+/*
+ * The answer in the first screen: the two names, three sentences on how they differ, and under them who should pick
+ * which, as two cards of three lines each. The competitor's card is as large as ours and says its real reasons. The
+ * line under the cards says who wrote the page and when its facts were checked.
+ *
+ * The headline carries the part's piece of teal tape and "Deploy with the free CLI" is its one teal button.
+ */
+type Props = { hero: ComparePage['hero'] };
+
+const { title, lede, fits, disclosure, actions } = Astro.props.hero;
+const { before, taped, after } = titleParts(title);
+---
+
+<section class="ch" aria-labelledby="ch-title">
+  <div class="pr__frame">
+    <header class="ch__head">
+      <h1 id="ch-title" class="ch__title">
+        {before}
+        {
+          taped && (
+            <Label tone="teal" tilt={-1.2} class="ch__claim">
+              {taped}
+            </Label>
+          )
+        }
+        {after}
+      </h1>
+      <p class="ch__lede">{lede}</p>
+      <p class="ch__actions">
+        <ButtonLink variant="primary" className="brand-button" href={OPEN_SOURCE_CLI}>{actions.cli}</ButtonLink>
+        <ButtonLink variant="secondary" className="brand-button" href="#cost">{actions.cost}</ButtonLink>
+      </p>
+    </header>
+    <ul class="ch__fits">
+      {
+        fits.map(({ title: name, lines, own }) => (
+          <li class:list={['ch__fit pr-card', own && 'ch__fit--own']}>
+            <h2>{name}</h2>
+            <ul>
+              {lines.map((line) => (
+                <li>
+                  <svg class="pr-tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                    <path d="M3 8.5l3.2 3.2L13 4.8" />
+                  </svg>
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="ch__disclosure">{disclosure}</p>
+  </div>
+</section>
+
+<style>
+  /* The header's surface runs out into the page's, as under the pricing page's head. */
+  .ch {
+    background: linear-gradient(180deg, #0f1414, #0c1010 28rem);
+  }
+
+  .ch .pr__frame {
+    padding-block-start: clamp(3.5rem, 7vw, 5.5rem);
+  }
+
+  .ch__title {
+    color: var(--brand-text);
+    font: 800 clamp(1.875rem, 1.2rem + 3cqi, 3.5rem) / 1.14 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .ch :global(.ch__claim) {
+    margin-inline: 0.06em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .ch__lede {
+    max-inline-size: 43em;
+    margin-block-start: clamp(1rem, 1.8cqi, 1.5rem);
+    color: var(--home-soft);
+    font-size: clamp(1.0625rem, 1.5cqi, 1.25rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ch__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block-start: clamp(1.5rem, 2.6cqi, 2rem);
+  }
+
+  .ch__actions :global(.brand-button) {
+    font-family: var(--brand-font-heading);
+  }
+
+  /* Who should pick which: two cards of the same size, side by side. */
+  .ch__fits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-block-start: clamp(2.5rem, 5cqi, 4rem);
+  }
+
+  .ch__fit {
+    padding: clamp(1.25rem, 2.2cqi, 1.75rem);
+  }
+
+  .ch__fit h2 {
+    color: var(--brand-text);
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
+  }
+
+  .ch__fit ul {
+    display: grid;
+    gap: 0.625rem;
+    margin-block-start: 1rem;
+    color: var(--home-soft);
+    font-size: 1rem;
+    line-height: 1.45;
+  }
+
+  .ch__fit li {
+    display: flex;
+    gap: 0.75rem;
+    text-wrap: pretty;
+  }
+
+  .ch__fit svg {
+    margin-block-start: 0.3125rem;
+    color: var(--home-faint);
+  }
+
+  .ch__fit--own svg {
+    color: var(--brand-teal);
+  }
+
+  .ch__disclosure {
+    margin-block-start: 1.25rem;
+    color: var(--home-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  @container (max-width: 44rem) {
+    .ch__fits {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+
+    /* Taped names can be longer than a phone is wide: the tape is as wide as its longest word and takes two lines. */
+    .ch :global(.ch__claim) {
+      inline-size: min-content;
+      margin-inline-start: 0;
+      white-space: normal;
+    }
+
+    .ch__actions :global(.brand-button) {
+      flex: 1 1 14rem;
+    }
+  }
+</style>

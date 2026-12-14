@@ -1,0 +1,8 @@
+---
+import { codeParts } from '../home/code-text';
+
+/* A line of copy, with what stands between backticks set as code. */
+type Props = { text: string };
+---
+
+{codeParts(Astro.props.text).map(({ part, code }) => (code ? <code>{part}</code> : part))}

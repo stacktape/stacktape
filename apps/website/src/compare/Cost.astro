@@ -1,0 +1,131 @@
+---
+import CostChart from './CostChart.astro';
+import Head from './Head.astro';
+import Table from './Table.astro';
+import type { ComparePage } from './types';
+import Text from './Text.astro';
+
+/*
+ * The honest price answer: one chart with the point where the cheaper platform changes, the takeaway as its caption,
+ * the same numbers as a table, then what moves the result, and how it was calculated behind a closed row.
+ */
+type Props = Pick<ComparePage, 'cost' | 'checked'>;
+
+const { cost, checked } = Astro.props;
+const { chart, sizes, table, notes, assumptions } = cost;
+const amounts = table.columns.map((_, column) => column).slice(1);
+---
+
+<section class="co pr__part" aria-labelledby="cost">
+  <div class="pr__frame">
+    <Head id="cost" title={cost.title} opener={cost.opener} />
+    <figure class="co__figure pr-card">
+      <CostChart {chart} {sizes} summary={chart.takeaway} />
+      <figcaption>{chart.takeaway}</figcaption>
+    </figure>
+    <Table
+      class="co__table"
+      caption={chart.takeaway}
+      note={`Prices checked ${checked}`}
+      columns={table.columns}
+      rows={table.rows.map(({ label, cells }) => ({ cells: [label, ...cells] }))}
+      phone="scroll"
+      {amounts}
+    />
+    <ul class="co__notes">
+      {notes.map((note) => <li><Text text={note} /></li>)}
+    </ul>
+    <details class="co__how pr-card">
+      <summary>{assumptions.title}</summary>
+      <p><Text text={assumptions.body} /></p>
+    </details>
+  </div>
+</section>
+
+<style>
+  .co__figure {
+    padding: clamp(1.25rem, 2.6cqi, 2.25rem);
+  }
+
+  /* The takeaway closes the chart's card, under a hairline. */
+  .co__figure figcaption {
+    margin-block-start: clamp(1.25rem, 2.2cqi, 1.75rem);
+    padding-block-start: clamp(1rem, 1.8cqi, 1.375rem);
+    border-block-start: 1px solid var(--pr-hair);
+    color: var(--brand-text);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .co :global(.co__table) {
+    margin-block-start: 1rem;
+  }
+
+  /* What moves the result: short lines in two columns, each under a hairline. */
+  .co__notes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 clamp(2rem, 4.5cqi, 4.5rem);
+    margin-block-start: clamp(1.5rem, 3cqi, 2.25rem);
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  .co__notes li {
+    padding-block: 0.875rem;
+    border-block-start: 1px solid var(--home-line);
+    text-wrap: pretty;
+  }
+
+  .co__how {
+    margin-block-start: clamp(1.5rem, 3cqi, 2.25rem);
+  }
+
+  .co__how summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-block-size: 3.25rem;
+    padding: 0.75rem clamp(1rem, 1.8cqi, 1.5rem);
+    color: var(--brand-text);
+    font: 600 1rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .co__how summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .co__how summary::after {
+    flex: none;
+    inline-size: 1ch;
+    color: var(--home-quiet);
+    font: 500 1.125rem / 1 var(--home-mono);
+    letter-spacing: 0;
+    content: '+';
+  }
+
+  .co__how[open] > summary::after {
+    content: '−';
+  }
+
+  .co__how p {
+    max-inline-size: 62em;
+    padding: 0 clamp(1rem, 1.8cqi, 1.5rem) 1.25rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  @container (max-width: 44rem) {
+    .co__notes {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

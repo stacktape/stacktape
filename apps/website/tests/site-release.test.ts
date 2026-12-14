@@ -228,3 +228,20 @@ test('the reference post renders every blog component at build time', () => {
   // Shiki runs at build time only: no highlighter reaches the browser.
   assert.doesNotMatch(html, /shiki/i);
 });
+
+test('the comparison page is indexable, carries its structured data and has its numbers in tables', () => {
+  const html = readFileSync(join(directory, 'compare/stacktape-vs-flightcontrol-ravion/index.html'), 'utf8');
+  assert.match(
+    html,
+    /<link rel="canonical" href="https:\/\/stacktape\.com\/compare\/stacktape-vs-flightcontrol-ravion\/?">/
+  );
+  assert.doesNotMatch(html, /<meta name="robots"/);
+  const data = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(
+    ([, json]) => JSON.parse(json ?? '') as { '@type': string; dateModified?: string }
+  );
+  assert.deepEqual(data.map((item) => item['@type']).toSorted(), ['Article', 'BreadcrumbList']);
+  assert.equal(data.find((item) => item['@type'] === 'Article')?.dateModified, '2026-12-14');
+  assert.equal(html.match(/<table/g)?.length, 4);
+  assert.match(html, /Prices checked 14 December 2026/);
+  assert.match(readFileSync(join(directory, 'sitemap.xml'), 'utf8'), /\/compare\/stacktape-vs-flightcontrol-ravion/);
+});

@@ -1,0 +1,31 @@
+---
+import Head from './Head.astro';
+import Table from './Table.astro';
+import type { ComparePage } from './types';
+
+/*
+ * Everything checkable in one table: the rows where Stacktape is better first, the plain facts next, the rows where
+ * the competitor is better last. The better cell of a row is bright and ticked; nothing is coloured.
+ */
+type Props = Pick<ComparePage, 'facts' | 'names' | 'checked'>;
+
+const { facts, names, checked } = Astro.props;
+const better = { own: 1, rival: 2 } as const;
+---
+
+<section class="pr__part" aria-labelledby="facts">
+  <div class="pr__frame">
+    <Head id="facts" title={facts.title} opener={facts.opener} even />
+    <Table
+      caption={facts.title.text}
+      note={`Prices checked ${checked}`}
+      columns={['', names.own, names.rival]}
+      rows={facts.rows.map((row) => ({
+        cells: [row.label, row.own, row.rival],
+        better: row.better && better[row.better]
+      }))}
+      widths={['22%', '39%', '39%']}
+      marks
+    />
+  </div>
+</section>

@@ -1,0 +1,77 @@
+---
+import Label from '../home/sections/infrastructure/Label.astro';
+import { lastSentence, titleParts } from './copy';
+import type { Title } from './types';
+import Text from './Text.astro';
+
+/*
+ * A part's head, as the pricing page's sections set it (`pricing/SectionHead.astro`): a large headline with one
+ * phrase on the logo's teal tape, and under it an opener whose last sentence is bright. A comparison page's copy gives
+ * the headline and the opener as plain text, so the tape and the bright sentence are found here.
+ */
+type Props = {
+  id: string;
+  title: Title;
+  opener?: string;
+  /** Set the whole opener in one tone, for an opener whose last sentence is no claim. */
+  even?: boolean;
+};
+
+const { id, title, opener, even = false } = Astro.props;
+const { before, taped, after } = titleParts(title);
+const { lead, last } = even || !opener ? { lead: opener ?? '', last: '' } : lastSentence(opener);
+---
+
+<header class="cmp-head">
+  <h2 {id} class="cmp-head__title">
+    {before}
+    {
+      taped && (
+        <Label tone="teal" tilt={-1.4} class="cmp-head__claim">
+          {taped}
+        </Label>
+      )
+    }
+    {after}
+  </h2>
+  {
+    opener && (
+      <p class="cmp-head__opener">
+        <Text text={lead} /> {last && <span><Text text={last} /></span>}
+      </p>
+    )
+  }
+</header>
+
+<style>
+  .cmp-head {
+    margin-block-end: var(--home-head-gap);
+  }
+
+  .cmp-head__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .cmp-head :global(.cmp-head__claim) {
+    margin-inline: 0.12em 0.14em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .cmp-head__opener {
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .cmp-head__opener span {
+    color: var(--brand-text);
+  }
+</style>

@@ -1,0 +1,67 @@
+---
+import type { ComparePage } from './types';
+import Text from './Text.astro';
+
+/*
+ * The short parts, each a title and one paragraph: the title on the left, the paragraph beside it, on one card with a
+ * hairline between the rows. No tape here: these are five plain statements, and the part has no headline of its own.
+ */
+type Props = { more: ComparePage['more'] };
+
+const { more } = Astro.props;
+---
+
+<section class="cm pr__part" aria-label={more.map(({ title }) => title).join('. ')}>
+  <div class="pr__frame">
+    <div class="cm__card pr-card">
+      {
+        more.map(({ title, body }) => (
+          <article>
+            <h2>{title}</h2>
+            <p><Text text={body} /></p>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .cm__card {
+    --cm-pad: clamp(1.25rem, 2.6cqi, 2.25rem);
+    padding-inline: var(--cm-pad);
+  }
+
+  article {
+    display: grid;
+    grid-template-columns: minmax(0, 24rem) minmax(0, 44rem);
+    justify-content: space-between;
+    align-items: start;
+    gap: 0.625rem clamp(2rem, 5cqi, 5rem);
+    padding-block: var(--cm-pad);
+  }
+
+  article + article {
+    border-block-start: 1px solid var(--pr-hair);
+  }
+
+  h2 {
+    color: var(--brand-text);
+    font: 700 clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  p {
+    color: var(--home-soft);
+    font-size: 1rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  @container (max-width: 52rem) {
+    article {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

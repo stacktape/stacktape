@@ -1,0 +1,257 @@
+---
+import Text from './Text.astro';
+
+/*
+ * A table on a card. The first cell of a row is its header. A row can mark one of its cells as the better one: that
+ * cell is bright and carries a small tick, the others stay soft.
+ *
+ * On a phone a `stack` table sets each row as a short block, every value under its column's name, and a `scroll`
+ * table keeps its columns and scrolls sideways inside its card.
+ */
+type Props = {
+  /** What the table is, for a screen reader. */
+  caption: string;
+  /** A line under the table, such as the day its prices were checked. */
+  note?: string;
+  /** The column names. An empty first name leaves the corner over the row headers empty. */
+  columns: string[];
+  rows: { cells: string[]; better?: number }[];
+  phone?: 'stack' | 'scroll';
+  /** Room for the ticks before every value, so marked and unmarked cells start at the same place. */
+  marks?: boolean;
+  /** Columns set in the mono face: names of resources and modules. */
+  mono?: number[];
+  /** Columns of amounts, set to the right in figures of equal width. */
+  amounts?: number[];
+  /** The columns' widths, such as `22%`. Without them the columns share the width evenly. */
+  widths?: string[];
+  /** The column whose values are bright in every row. */
+  bright?: number;
+  class?: string;
+};
+
+const {
+  caption,
+  note,
+  columns,
+  rows,
+  phone = 'stack',
+  marks = false,
+  mono = [],
+  amounts = [],
+  widths,
+  bright,
+  class: className
+} = Astro.props;
+const kind = (column: number) => [
+  mono.includes(column) && 'cmp-table__mono',
+  amounts.includes(column) && 'cmp-table__amount',
+  bright === column && 'cmp-table__bright'
+];
+---
+
+<div class:list={['cmp-table pr-card', `cmp-table--${phone}`, marks && 'cmp-table--marks', className]}>
+  <div class="cmp-table__window">
+    <table style={`--cmp-columns: ${columns.length}`}>
+      <caption class="sr-only">{caption}</caption>
+      {widths && <colgroup>{widths.map((width) => <col style={`inline-size: ${width}`} />)}</colgroup>}
+      <thead>
+        <tr>
+          {
+            columns.map((name, column) =>
+              name ? (
+                <th scope="col" class:list={kind(column)}>
+                  {name}
+                </th>
+              ) : (
+                <td />
+              )
+            )
+          }
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map(({ cells, better }) => (
+            <tr>
+              {cells.map((cell, column) =>
+                column === 0 ? (
+                  <th scope="row" class:list={kind(column)} data-column={columns[0]}>
+                    <Text text={cell} />
+                  </th>
+                ) : (
+                  <td class:list={[...kind(column), better === column && 'cmp-table__better']} data-column={columns[column]}>
+                    {better === column && (
+                      <>
+                        <svg class="pr-tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                          <path d="M3 8.5l3.2 3.2L13 4.8" />
+                        </svg>
+                        <span class="sr-only">Better here: </span>
+                      </>
+                    )}
+                    <Text text={cell} />
+                  </td>
+                )
+              )}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+  {note && <p class="cmp-table__note pr-mono">{note}</p>}
+</div>
+
+<style>
+  .cmp-table {
+    --cmp-cell-x: clamp(1rem, 1.8cqi, 1.5rem);
+    --cmp-cell-y: 0.875rem;
+    container-type: inline-size;
+  }
+
+  table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-align: start;
+  }
+
+  th,
+  td {
+    padding: var(--cmp-cell-y) var(--cmp-cell-x);
+    vertical-align: top;
+    text-align: start;
+    text-wrap: pretty;
+  }
+
+  /* The column names: a quiet bar along the top of the card, as a sheet's bar. */
+  thead :is(th, td) {
+    padding-block: 0.6875rem;
+    border-block-end: 1px solid var(--pr-border);
+    color: var(--brand-text);
+    font: 600 0.9375rem / 1.4 var(--brand-font-heading);
+    letter-spacing: -0.015em;
+    vertical-align: bottom;
+  }
+
+  tbody tr + tr > * {
+    border-block-start: 1px solid var(--pr-hair);
+  }
+
+  tbody th {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  tbody td {
+    color: var(--home-soft);
+  }
+
+  tbody :is(.cmp-table__better, .cmp-table__bright) {
+    color: var(--brand-text);
+  }
+
+  .cmp-table__mono:is(tbody th, tbody td) {
+    font: 0.8125rem / 1.6 var(--home-mono);
+    font-variant-ligatures: none;
+  }
+
+  .cmp-table__amount {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  /* A tick stands in the room before a value, so every value in a column starts at the same place. */
+  .cmp-table--marks tbody td {
+    position: relative;
+    padding-inline-start: calc(var(--cmp-cell-x) + 1.5rem);
+  }
+
+  .cmp-table--marks thead th:not(:first-child) {
+    padding-inline-start: calc(var(--cmp-cell-x) + 1.5rem);
+  }
+
+  .cmp-table .pr-tick {
+    position: absolute;
+    inset-block-start: calc(var(--cmp-cell-y) + 0.25rem);
+    inset-inline-start: var(--cmp-cell-x);
+    color: var(--brand-teal);
+  }
+
+  .cmp-table__note {
+    padding: 0.75rem var(--cmp-cell-x);
+    border-block-start: 1px solid var(--pr-border);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: a table of amounts keeps its columns and scrolls sideways inside its card. */
+  .cmp-table--scroll .cmp-table__window {
+    overflow-x: auto;
+  }
+
+  .cmp-table--scroll table {
+    min-inline-size: calc(var(--cmp-columns) * var(--cmp-column-min, 6.75rem));
+  }
+
+  /* A phone: a table of sentences sets each row as a block, every value under its column's name. */
+  @container (max-width: 44rem) {
+    .cmp-table--stack :is(table, tbody, tr, th, td) {
+      display: block;
+      inline-size: auto;
+    }
+
+    .cmp-table--stack thead {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .cmp-table--stack tbody tr {
+      padding: 1.125rem var(--cmp-cell-x) 1.25rem;
+    }
+
+    .cmp-table--stack tbody tr + tr {
+      border-block-start: 1px solid var(--pr-border);
+    }
+
+    .cmp-table--stack tbody tr > :is(th, td) {
+      padding: 0;
+      border: 0;
+    }
+
+    .cmp-table--stack tbody th {
+      font: 600 1.0625rem / 1.3 var(--brand-font-heading);
+      letter-spacing: -0.02em;
+    }
+
+    .cmp-table--stack tbody td {
+      margin-block-start: 0.75rem;
+    }
+
+    .cmp-table--stack tbody :is(td, th[data-column]:not([data-column='']))::before {
+      display: block;
+      margin-block-end: 0.125rem;
+      color: var(--home-quiet);
+      font: 500 0.75rem / 1.4 var(--home-mono);
+      letter-spacing: 0;
+      content: attr(data-column);
+    }
+
+    /* The tick follows its column's name. */
+    .cmp-table--stack.cmp-table--marks tbody td {
+      padding-inline-start: 0;
+    }
+
+    .cmp-table--stack .pr-tick {
+      inset-block-start: 0.125rem;
+      inset-inline-start: auto;
+      inset-inline-end: 0;
+    }
+  }
+</style>

@@ -1,0 +1,91 @@
+---
+import type { GetStaticPaths } from 'astro';
+import BrandHead from '../../brand/BrandHead.astro';
+import SiteFooter from '../../brand/SiteFooter.astro';
+import SiteHeader from '../../brand/SiteHeader.astro';
+import Closing from '../../compare/Closing.astro';
+import Cost from '../../compare/Cost.astro';
+import Facts from '../../compare/Facts.astro';
+import Hero from '../../compare/Hero.astro';
+import Migrate from '../../compare/Migrate.astro';
+import More from '../../compare/More.astro';
+import { COMPARE_PAGES } from '../../compare/pages';
+import Questions from '../../compare/Questions.astro';
+import RivalWins from '../../compare/RivalWins.astro';
+import SameApp from '../../compare/SameApp.astro';
+import Status from '../../compare/Status.astro';
+import type { ComparePage } from '../../compare/types';
+import '../../home/sections/scale.css';
+import '../../home/sections/section.css';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import '../../pricing/pricing.css';
+
+/*
+ * A comparison page, "Stacktape vs X", in the pricing page's language (`pricing/pricing.css`). Each page is one data
+ * file in `compare/data`, listed in `compare/pages.ts`; this file draws any of them, part by part, in one order.
+ * Everything is HTML from the server: the tables are tables and the chart is an SVG with its numbers in a table.
+ */
+export const getStaticPaths = (() =>
+  COMPARE_PAGES.map((page) => ({ params: { slug: page.slug }, props: { page } }))) satisfies GetStaticPaths;
+
+type Props = { page: ComparePage };
+
+const { page } = Astro.props;
+const site = Astro.site ?? new URL('https://stacktape.com');
+const url = new URL(Astro.url.pathname, site).href;
+const organization = { '@type': 'Organization', name: 'Stacktape', url: site.href };
+const structuredData = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: page.hero.title.text,
+    description: page.meta.description,
+    author: organization,
+    publisher: organization,
+    datePublished: page.published,
+    dateModified: page.modified,
+    mainEntityOfPage: url
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { name: 'Home', item: site.href },
+      { name: 'Compare', item: new URL('/compare', site).href },
+      { name: page.hero.title.text, item: url }
+    ].map(({ name, item }, index) => ({ '@type': 'ListItem', position: index + 1, name, item }))
+  }
+];
+---
+
+<BaseLayout title={page.meta.title} description={page.meta.description} htmlClass="brand" noindex={false}>
+  <Fragment slot="head">
+    <BrandHead />
+    {
+      structuredData.map((data) => (
+        <script type="application/ld+json" is:inline set:html={JSON.stringify(data).replaceAll('<', '\\u003c')} />
+      ))
+    }
+  </Fragment>
+  <SiteHeader />
+  <main class="pr home-section cmp">
+    <Hero hero={page.hero} />
+    {page.status && <Status status={page.status} />}
+    <Facts facts={page.facts} names={page.names} checked={page.checked} />
+    <SameApp app={page.app} names={page.names} />
+    <Cost cost={page.cost} checked={page.checked} />
+    <More more={page.more} />
+    <Migrate migrate={page.migrate} />
+    <RivalWins rivalWins={page.rivalWins} />
+    <Questions faq={page.faq} />
+    <Closing closing={page.closing} />
+  </main>
+  <SiteFooter />
+</BaseLayout>
+
+<style is:global>
+  /* A comparison page has more parts than the pricing page, and most are a table or a card: less room between them. */
+  .pr.cmp {
+    --pr-section-pad: clamp(3.5rem, 6.5vw, 6rem);
+  }
+</style>

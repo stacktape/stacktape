@@ -1,0 +1,77 @@
+---
+import type { ComparePage } from './types';
+import Text from './Text.astro';
+
+/*
+ * The questions with their answers, as on the home page: every answer shows under its question, so nothing has to be
+ * opened and a search engine reads the answers as the page's own text.
+ */
+type Props = { faq: ComparePage['faq'] };
+
+const { title, items } = Astro.props.faq;
+---
+
+<section class="cq pr__part" aria-labelledby="questions">
+  <div class="pr__frame">
+    <h2 id="questions" class="cq__title">{title}</h2>
+    <ul class="cq__grid">
+      {
+        items.map(({ q, a }) => (
+          <li>
+            <h3>{q}</h3>
+            <p><Text text={a} /></p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .cq__title {
+    margin-block-end: var(--home-head-gap);
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  /* Three columns of question and answer; each starts under a hairline, so the rows read as rows. */
+  .cq__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--home-point-gap) clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .cq__grid li {
+    padding-block-start: 1.125rem;
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  h3 {
+    color: var(--brand-text);
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  .cq__grid p {
+    margin-block-start: 0.625rem;
+    color: var(--home-soft);
+    font-size: var(--home-point-line-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  @container (max-width: 60rem) {
+    .cq__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 40rem) {
+    .cq__grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.75rem;
+    }
+  }
+</style>

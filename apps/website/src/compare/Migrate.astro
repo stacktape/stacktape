@@ -1,0 +1,104 @@
+---
+import { firstSentence } from './copy';
+import Head from './Head.astro';
+import Table from './Table.astro';
+import type { ComparePage } from './types';
+import Text from './Text.astro';
+
+/*
+ * A pilot that can be undone: four numbered steps, then the names of the same things on each platform with what to
+ * check before the switch. A step's first sentence is the step; the rest explains it.
+ */
+type Props = { migrate: ComparePage['migrate'] };
+
+const { title, opener, steps, map, note } = Astro.props.migrate;
+---
+
+<section class="cg pr__part" aria-labelledby="migrate">
+  <div class="pr__frame">
+    <Head id="migrate" {title} {opener} />
+    <ol class="cg__steps">
+      {
+        steps.map(firstSentence).map(({ first, rest }, index) => (
+          <li class="pr-card">
+            <span class="pr-mono" aria-hidden="true">
+              {index + 1}
+            </span>
+            <p>
+              <b><Text text={first} /></b> <Text text={rest} />
+            </p>
+          </li>
+        ))
+      }
+    </ol>
+    <Table
+      class="cg__map"
+      caption={title.text}
+      columns={map.columns}
+      rows={map.rows.map((cells) => ({ cells }))}
+      phone="scroll"
+      mono={[0, 1, 2]}
+      bright={2}
+    />
+    <p class="cg__note">{note}</p>
+  </div>
+</section>
+
+<style>
+  .cg__steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .cg__steps li {
+    display: grid;
+    align-content: start;
+    gap: 0.875rem;
+    padding: clamp(1.125rem, 2cqi, 1.5rem);
+  }
+
+  .cg__steps span {
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1;
+  }
+
+  .cg__steps p {
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .cg__steps b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .cg :global(.cg__map) {
+    --cmp-column-min: 11rem;
+    margin-block-start: 1rem;
+  }
+
+  .cg__note {
+    max-inline-size: 46em;
+    margin-block-start: 1.25rem;
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  @container (max-width: 72rem) {
+    .cg__steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 40rem) {
+    .cg__steps {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+  }
+</style>
