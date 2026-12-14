@@ -18,7 +18,7 @@ npm install --save-dev stacktape
 
 ## Reading and editing `stacktape.ts`
 
-This example runs a Node.js server from `./src/server.ts` on port 3000. The `api` service can reach a private PostgreSQL database because it lists the database in `connectTo`. In production, the service runs at least two containers and the database uses multiple availability zones.
+This example expects the Node.js server in `./src/server.ts` to listen on the default port (3000). The `api` service can reach a private PostgreSQL database because it lists the database in `connectTo`. In production, the service runs at least two containers and the database uses multiple availability zones.
 
 
 Example (TypeScript):
@@ -32,6 +32,7 @@ import {
   $Secret,
   JsBundleImagePackaging
 } from 'stacktape';
+
 export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => {
   const isProduction = stage === 'production';
 
@@ -74,16 +75,10 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
 - **`defineConfig({ projectName, region }, callback)`** sets the default project name and AWS region as plain strings. With both declared here, commands inside the repository only need `--stage` (for example `npx stacktape deploy --stage dev`), and passing `--project` or `--region` on the command line still overrides them.
 - **`({ stage })`** passes the deploy-time stage name into plain TypeScript. Standard conditionals, helper functions, and separate imported modules all work.
 - **`connectTo: [database]`** gives `api` network access to `database` and injects connection variables such as `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST` into the container.
-- **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time so credentials stay out of Git.
+- **`$Secret('db-password-' + stage)`** resolves a plain secret from AWS Secrets Manager at deploy time so credentials stay out of Git (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the two resources. Use those names with [`npx stacktape logs`](/cli/logs) or [`$ResourceParam()`](/configuration/directives).
 
-At deploy time, Stacktape compiles these two declarations into a standard CloudFormation stack with the ECS Fargate service, HTTP API Gateway, RDS instance, VPC networking, IAM roles, and CloudWatch log groups. With AWS credentials configured, inspect the template without deploying anything.
-
-```bash
-npx stacktape synth --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-If you need an AWS setting Stacktape does not expose directly, use `overrides`, `transforms`, raw `cloudformationResources`, or AWS CDK constructs. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
+At deploy time, Stacktape compiles these two declarations into a standard CloudFormation stack with the ECS Fargate service, HTTP API Gateway, RDS instance, VPC networking, IAM roles, and CloudWatch log groups. You can [inspect the template with `synth`](/getting-started/how-stacktape-works#from-config-to-plain-cloudformation) without deploying. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches) to customize CloudFormation or add AWS CDK constructs.
 
 ## Where Stacktape finds your config
 
@@ -91,8 +86,8 @@ Stacktape auto-detects `stacktape.ts`, `stacktape.yml`, `stacktape.yaml`, or `st
 
 If a directory contains more than one auto-detected config file (for example an old `stacktape.yml` next to a new `stacktape.ts`), Stacktape stops with `CONFIG_FILE_AMBIGUOUS` instead of guessing. Pass `--config` to select the file you want to deploy.
 
-```bash
-npx stacktape deploy --stage dev --region eu-west-1 --profile my-dev-account --config ./infra/stacktape.ts
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev --config ./infra/stacktape.ts
 ```
 
 ## Go deeper

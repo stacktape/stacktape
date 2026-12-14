@@ -5,8 +5,8 @@
  * out its title on the home page).
  *
  * The content is MDX: a sentence on what the command does, the command (the docs' CodeBlock with its runner tabs, so it
- * copies, preselects the visitor's installer and is tracked like every other code example), the reassurance, and a short
- * list of quiet links. It renders without script.
+ * copies and is tracked like every other code example; npm stays selected, as on stacktape.com), the reassurance, and a
+ * short list of quiet links. It renders without script.
  */
 type Props = {
   title: string;
@@ -93,7 +93,8 @@ const { title, labels, lead, answer } = Astro.props;
 
 /*
  * The way to start: what the command does, the command and the reassurance on one card (its surface is the grid's
- * `::before`, across the first three rows), then the quiet links under it.
+ * `::before`, across the first three rows), then the quiet links under it. The card is as wide as the claims below it,
+ * so the page keeps one right edge; there the links share the reassurance's row.
  */
 .intro-hero__start {
   --start-pad: 1.25rem;
@@ -101,8 +102,8 @@ const { title, labels, lead, answer } = Astro.props;
   isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  max-inline-size: var(--docs-column);
   margin-block-start: 2rem;
+  container-type: inline-size;
 }
 
 .intro-hero__start::before {
@@ -185,6 +186,16 @@ const { title, labels, lead, answer } = Astro.props;
   text-decoration-color: currentcolor;
 }
 
+@container (min-width: 52rem) {
+  .intro-hero__start > :global(ul) {
+    grid-row: 3;
+    align-self: center;
+    justify-self: end;
+    margin-block-start: 1rem;
+    padding: 0 var(--start-pad);
+  }
+}
+
 @media (max-width: 40rem) {
   .intro-hero {
     margin-block-end: 2.5rem;
@@ -209,7 +220,7 @@ const { title, labels, lead, answer } = Astro.props;
     margin-inline: 1px;
   }
 
-  .intro-hero__start > :global(.docs-code) :global(:is(.stp-tab-container, .stacktape-code-block-shell)) {
+  .intro-hero__start > :global(.docs-code) :global(:is(.stp-code-bar, .stacktape-code-block-shell)) {
     border-inline: 0;
   }
 

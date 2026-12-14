@@ -60,19 +60,42 @@ const markdown = new Marked({
 
 type Hover = { line: number; character: number; length: number; docs?: string; text?: string };
 
-const decorate = (source: PreparedCode, hovers: Hover[]) => {
+// The config's JSDoc gives each property an example in YAML and one in TypeScript. A hover shows only the one in its
+// block's language; the source comments keep both for editors and the API reference.
+const otherExample = { typescript: 'YAML', yaml: 'TypeScript' } as const;
+const exampleFor = (docs: string, lang: string) => {
+  const other = otherExample[lang as keyof typeof otherExample];
+  if (!other) return docs;
+  return docs
+    .replace(
+      new RegExp(String.raw`\*\*Example \(${other}\):\*\*\s*\n\s*(\x60{3,})[^\n]*\n[\s\S]*?\n\s*\1[ \t]*(?:\n|$)`, 'g'),
+      ''
+    )
+    .replace(/\*\*Example \((?:TypeScript|YAML)\):\*\*/g, '**Example:**')
+    .trim();
+};
+
+const decorate = (source: PreparedCode, hovers: Hover[], lang: string) => {
   const popups = new Map<string, number>();
   const decorations: DecorationItem[] = [];
   for (const hover of hovers) {
     const line = source.displayedLine.get(hover.line);
     if (line === undefined) continue;
     const character = hover.character - source.indent;
-    const html = hover.docs ? markdown.parse(hover.docs, { async: false }) : `<code>${encode(hover.text ?? '')}</code>`;
+    const html = hover.docs
+      ? markdown.parse(exampleFor(hover.docs, lang), { async: false })
+      : `<code>${encode(hover.text ?? '')}</code>`;
     if (!popups.has(html)) popups.set(html, popups.size);
     decorations.push({
       start: { line, character },
       end: { line, character: character + hover.length },
-      properties: { class: 'twoslash-hover', 'data-hover': popups.get(html), tabindex: decorations.length ? -1 : 0 }
+      // Only a name with documentation is underlined. A local name (`isProd`, `mainDb`) still shows its type on hover,
+      // but an underline under every identifier would hide the ones worth reading.
+      properties: {
+        class: hover.docs ? 'twoslash-hover' : 'twoslash-hover twoslash-hover--type',
+        'data-hover': popups.get(html),
+        tabindex: decorations.length ? -1 : 0
+      }
     });
   }
   return { decorations, popups: [...popups.keys()] };
@@ -93,9 +116,9 @@ export const renderCodeTabs = (props: CodeBlockProps) =>
         : (props.intellisense || props.stacktapeConfig) && lang === 'yaml'
           ? await computeYamlHovers(source.code)
           : [];
-      const { decorations, popups } = decorate(source, hovers);
+      const { decorations, popups } = decorate(source, hovers, lang === 'yaml' ? 'yaml' : 'typescript');
       return {
-        label: tab.label === 'stacktape.ts' ? 'TypeScript' : tab.label,
+        label: tab.label,
         lang,
         code: source.code.trim(),
         html: await highlightCode(source, lang, decorations),

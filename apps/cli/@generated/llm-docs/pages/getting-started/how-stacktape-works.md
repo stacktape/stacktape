@@ -36,11 +36,11 @@ High-level resources in `stacktape.ts` expand into standard CloudFormation resou
 | Routing | API Gateways, load balancers, CloudFront CDNs, and TLS wiring |
 | Logging | CloudWatch log groups for compute resources |
 
-[`npx stacktape synth`](/cli/synth) writes `compiled-template.yaml`. [`npx stacktape diff`](/cli/diff) previews changes against a deployed stack. Both need AWS credentials.
+[`npx stacktape synth`](/cli/synth) writes `compiled-template.yaml`. [`npx stacktape diff`](/cli/diff) previews changes against a deployed stack. Both need AWS credentials. These commands assume your config declares `projectName` and `region`. Pass `--profile <name>` to select a different local AWS profile.
 
-```bash
-npx stacktape synth --stage dev --region eu-west-1 --profile my-dev-account
-npx stacktape diff --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape synth --stage dev
+npx stacktape diff --stage dev
 ```
 
 When you need an AWS setting Stacktape doesn't expose directly, use `overrides`, `transforms`, raw `cloudformationResources`, or AWS CDK constructs without leaving Stacktape. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).

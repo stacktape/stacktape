@@ -17840,6 +17840,8 @@ Route: `/getting-started/aws-credentials`
 
 Reviewing a proposal in `npx stacktape init` needs no AWS credentials. Deploying, running `npx stacktape dev`, reading logs, and deleting stacks all need credentials for your target AWS account.
 
+If `aws sts get-caller-identity` already works in your terminal, you can usually skip credential setup. Without a Console sign-in, Stacktape uses local AWS credentials. Check [how Stacktape picks credentials](#how-stacktape-picks-credentials) if you have multiple profiles.
+
 ## Check which account you deploy to
 
 On the wizard's Deploy step, check **Where it deploys** for the account ID, profile, region and stack name. If you have the AWS CLI installed, replace `my-dev-account` with your profile and check it in your terminal.
@@ -18046,7 +18048,7 @@ npm install --save-dev stacktape
 
 ## Reading and editing `stacktape.ts`
 
-This example runs a Node.js server from `./src/server.ts` on port 3000. The `api` service can reach a private PostgreSQL database because it lists the database in `connectTo`. In production, the service runs at least two containers and the database uses multiple availability zones.
+This example expects the Node.js server in `./src/server.ts` to listen on the default port (3000). The `api` service can reach a private PostgreSQL database because it lists the database in `connectTo`. In production, the service runs at least two containers and the database uses multiple availability zones.
 
 
 Example (TypeScript):
@@ -18060,6 +18062,7 @@ import {
   $Secret,
   JsBundleImagePackaging
 } from 'stacktape';
+
 export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => {
   const isProduction = stage === 'production';
 
@@ -18102,16 +18105,10 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
 - **`defineConfig({ projectName, region }, callback)`** sets the default project name and AWS region as plain strings. With both declared here, commands inside the repository only need `--stage` (for example `npx stacktape deploy --stage dev`), and passing `--project` or `--region` on the command line still overrides them.
 - **`({ stage })`** passes the deploy-time stage name into plain TypeScript. Standard conditionals, helper functions, and separate imported modules all work.
 - **`connectTo: [database]`** gives `api` network access to `database` and injects connection variables such as `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST` into the container.
-- **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time so credentials stay out of Git.
+- **`$Secret('db-password-' + stage)`** resolves a plain secret from AWS Secrets Manager at deploy time so credentials stay out of Git (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the two resources. Use those names with [`npx stacktape logs`](/cli/logs) or [`$ResourceParam()`](/configuration/directives).
 
-At deploy time, Stacktape compiles these two declarations into a standard CloudFormation stack with the ECS Fargate service, HTTP API Gateway, RDS instance, VPC networking, IAM roles, and CloudWatch log groups. With AWS credentials configured, inspect the template without deploying anything.
-
-```bash
-npx stacktape synth --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-If you need an AWS setting Stacktape does not expose directly, use `overrides`, `transforms`, raw `cloudformationResources`, or AWS CDK constructs. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
+At deploy time, Stacktape compiles these two declarations into a standard CloudFormation stack with the ECS Fargate service, HTTP API Gateway, RDS instance, VPC networking, IAM roles, and CloudWatch log groups. You can [inspect the template with `synth`](/getting-started/how-stacktape-works#from-config-to-plain-cloudformation) without deploying. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches) to customize CloudFormation or add AWS CDK constructs.
 
 ## Where Stacktape finds your config
 
@@ -18119,8 +18116,8 @@ Stacktape auto-detects `stacktape.ts`, `stacktape.yml`, `stacktape.yaml`, or `st
 
 If a directory contains more than one auto-detected config file (for example an old `stacktape.yml` next to a new `stacktape.ts`), Stacktape stops with `CONFIG_FILE_AMBIGUOUS` instead of guessing. Pass `--config` to select the file you want to deploy.
 
-```bash
-npx stacktape deploy --stage dev --region eu-west-1 --profile my-dev-account --config ./infra/stacktape.ts
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev --config ./infra/stacktape.ts
 ```
 
 ## Go deeper
@@ -18139,17 +18136,15 @@ npx stacktape deploy --stage dev --region eu-west-1 --profile my-dev-account --c
 Source: `apps/docs/content/getting-started/develop-and-redeploy.mdx`
 Route: `/getting-started/develop-and-redeploy`
 
-To update the URL you shared, redeploy the same stage. For frequent edits, use [dev mode](#start-dev-mode) on a separate stage.
+To update the URL you shared, redeploy the same stage. For frequent edits, use [dev mode](#start-dev-mode) on a separate stage. The commands below assume `projectName` and `region` are declared in `stacktape.ts`; pass `--profile <name>` if you aren't using your default AWS credentials.
 
 ## Redeploy a code change
 
-Edit your application code and run the same deploy command you used the first time:
+Edit your application code and redeploy the same stage:
 
-```bash
-npx stacktape deploy --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev
 ```
-
-If your config declares `projectName` and `region` and your default AWS credentials are already active, `npx stacktape deploy --stage dev` is enough.
 
 ### When code-only deploys skip CloudFormation
 
@@ -18162,18 +18157,18 @@ For a single direct update, look for `Updated 1 workload` and `DEPLOYMENT SUCCES
 
 Infrastructure changes, gradual deployments and some layer changes require CloudFormation. The CLI explains why it switched to a full update. Pass `--full` to force one. See [Fast deployments](/cli/deploy#fast-deployments).
 
-[`npx stacktape diff`](/cli/diff) previews infrastructure changes. It can create missing secrets and parameters when resolving your config.
+[`npx stacktape diff`](/cli/diff) previews infrastructure changes. Before showing the preview, it checks `$Secret()` and `$SsmParam()` references. It can prompt you to create missing values in AWS and generate missing database passwords.
 
-```bash
-npx stacktape diff --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape diff --stage dev
 ```
 
 ## Read logs
 
 Use the resource name from your config to read [CloudWatch logs](/cli/logs).
 
-```bash
-npx stacktape logs api --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape logs api --stage dev
 ```
 
 For standard logs in an interactive terminal, the command prints up to 100 events from the last hour and follows new lines until you press `Ctrl+C`.
@@ -18189,25 +18184,25 @@ For CloudWatch metrics (CPU, errors, latency), use [`npx stacktape metrics`](/cl
 
 Each stage is an independent CloudFormation stack named `{projectName}-{stage}` with its own AWS resources and URLs. Deploy a second environment from the same config by changing `--stage`:
 
-```bash
-npx stacktape deploy --project my-app --stage staging --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape deploy --stage staging
 ```
 
 AWS bills each stage separately for its resources, even when they share a VPC. If this is a disposable test stage, back up any data you need before deleting it.
 
-```bash
-npx stacktape delete --project my-app --stage staging --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape delete --stage staging
 ```
 
 ## Start dev mode
 
 [Dev mode](/cli/dev) creates its own billable AWS stack, even when you call the stage `local`. Keep `my-app-dev` for deploys and use `my-app-local` for development. Each command refuses to update the other’s stack, even after you stop dev mode.
 
-```bash
-npx stacktape dev --project my-app --stage local --region eu-west-1 --profile my-dev-account --resources all --watch
+```bash cli-check=defaults:region
+npx stacktape dev --stage local --watch
 ```
 
-On a team, choose a different stage per developer, such as `dev-alice`.
+The resource picker selects all eligible resources by default. On a team, choose a different stage per developer, such as `dev-alice`.
 
 ### What runs locally vs in AWS
 
@@ -18239,8 +18234,8 @@ From Overview, press `Ctrl+R` to rebuild one workload or `Ctrl+A` for all. Use `
 
 Press `Ctrl+C` to stop the session. AWS resources stay in place. Delete the dev stack when you no longer need it or its data.
 
-```bash
-npx stacktape delete --project my-app --stage local --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape delete --stage local
 ```
 
 Check [`npx stacktape dev network`](/cli/dev-network) before deleting the shared dev network in case teammates still use it.
@@ -18249,8 +18244,8 @@ Check [`npx stacktape dev network`](/cli/dev-network) before deleting the shared
 
 Pass `--agent` to start a background session. Coding agents can inspect logs and trigger rebuilds through a local HTTP API (ports start at 7331).
 
-```bash
-npx stacktape dev --project my-app --stage local --region eu-west-1 --profile my-dev-account --resources all --agent
+```bash cli-check=defaults:region
+npx stacktape dev --stage local --resources all --agent
 ```
 
 Stop a background session with [`npx stacktape dev stop`](/cli/dev-stop). See [Agent mode in dev](/using-with-ai/agent-mode-in-dev) and the [Dev mode overview](/local-development/dev-mode-overview).
@@ -18268,7 +18263,7 @@ Use these checks before sending traffic to your production stack. Run the comman
 
 Use `--stage production`. If you use another name such as `main`, set `stackConfig: { stageType: 'production' }`. When the stack needs a VPC, production gets its own by default. To isolate IAM permissions and billing, deploy to a separate AWS account.
 
-Before updating an existing stack, review [the change set](/deployment-and-lifecycle/previewing-changes). The CLI can create missing secrets and parameters while preparing it.
+Before updating an existing stack, review [the change set](/deployment-and-lifecycle/previewing-changes). To build the template, `diff` checks `$Secret()` and `$SsmParam()` references. It can prompt you to create missing values in AWS and generate missing database passwords.
 
 ```bash
 npx stacktape diff --project my-app --stage production --region eu-west-1
@@ -18280,11 +18275,24 @@ Check that [the stage](/configuration/stages-and-environments#production-and-non
 
 For a standard RDS instance, the default `accessibilityMode` is `internet`. Set it to `vpc` to restrict access to the VPC, or `scoping-workloads-in-vpc` to limit access to workloads that use `connectTo`. For private access from your machine, see [bastion tunnels](/cli/bastion-tunnel) and [SQL queries through a bastion](/cli/query-sql).
 
-Check that public access is off in RDS and review the findings from `npx stacktape validate --stage production --region eu-west-1`. A successful validation can still include a `HIGH` finding.
+Check that public access is off in RDS and read the security posture output from `npx stacktape validate --stage production --region eu-west-1`. `validate` can exit with code 0 even when it reports a `HIGH` finding, such as a production database reachable from the internet. Signed-in deploys also enforce organization guardrails.
 
 ## 3. Turn on deletion protection and backups
 
-In your TypeScript config, set `deploymentConfig.terminationProtection` to `stage === 'production'` if you use that stage name. On the [database](/resources/databases/relational-database), set `deletionProtection: 'production'` and choose `automatedBackupRetentionDays` (1 day by default, up to 35).
+In your TypeScript config, set `deploymentConfig.terminationProtection` to `stage === 'production'` if you use that stage name. On the [database](/resources/databases/relational-database), set `deletionProtection: 'production'` and choose `automatedBackupRetentionDays` (1 day by default, up to 35):
+
+```ts configExample="fragment"
+const database = new RelationalDatabase({
+  // ...credentials, accessibility, and engine
+  deletionProtection: 'production',
+  automatedBackupRetentionDays: 7
+});
+
+return {
+  deploymentConfig: { terminationProtection: stage === 'production' },
+  resources: { database }
+};
+```
 
 Check termination protection in CloudFormation and deletion protection and backup retention in RDS. [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-protection) explains how the two locks work.
 
@@ -18324,9 +18332,18 @@ Without the Console, set up a budget in AWS Billing and Cost Management.
 
 ## 8. Enable gradual deployments
 
-[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear deployments. For a web service, set `loadBalancing: { type: 'application-load-balancer' }`. The default HTTP API Gateway can't shift traffic. An Application Load Balancer costs roughly $18/month plus usage, depending on region. Without a Stacktape account, configure [your own domain](/resources/networking/custom-domains) for HTTPS.
+[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear deployments. For a web service, switch from the default HTTP API Gateway (which can't shift traffic) to an Application Load Balancer (roughly $18/month plus usage, depending on region). The web service’s HTTPS listener needs a certificate. If you haven’t configured a domain, the Console supplies a `*.stacktape-app.com` domain and certificate. Without the Console, configure [your own custom domain](/resources/networking/custom-domains).
 
-With `deployment: { strategy: 'Canary10Percent5Minutes' }`, check that 10% of traffic reaches the new version for five minutes before the rest switches over.
+```ts configExample="fragment"
+const api = new WebService({
+  // ...packaging and resources
+  loadBalancing: { type: 'application-load-balancer' },
+  deployment: { strategy: 'Canary10Percent5Minutes' },
+  customDomains: [{ domainName: 'api.example.com' }]
+});
+```
+
+With `Canary10Percent5Minutes`, check that 10% of traffic reaches the new version for five minutes before the rest switches over.
 
 ## 9. Turn on organization guardrails
 
@@ -18377,11 +18394,11 @@ High-level resources in `stacktape.ts` expand into standard CloudFormation resou
 | Routing | API Gateways, load balancers, CloudFront CDNs, and TLS wiring |
 | Logging | CloudWatch log groups for compute resources |
 
-[`npx stacktape synth`](/cli/synth) writes `compiled-template.yaml`. [`npx stacktape diff`](/cli/diff) previews changes against a deployed stack. Both need AWS credentials.
+[`npx stacktape synth`](/cli/synth) writes `compiled-template.yaml`. [`npx stacktape diff`](/cli/diff) previews changes against a deployed stack. Both need AWS credentials. These commands assume your config declares `projectName` and `region`. Pass `--profile <name>` to select a different local AWS profile.
 
-```bash
-npx stacktape synth --stage dev --region eu-west-1 --profile my-dev-account
-npx stacktape diff --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape synth --stage dev
+npx stacktape diff --stage dev
 ```
 
 When you need an AWS setting Stacktape doesn't expose directly, use `overrides`, `transforms`, raw `cloudformationResources`, or AWS CDK constructs without leaving Stacktape. See [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
@@ -18432,11 +18449,11 @@ Next, configure [AWS credentials](/getting-started/aws-credentials) so Stacktape
 Source: `apps/docs/content/getting-started/quickstart.mdx`
 Route: `/getting-started/quickstart`
 
-Run `npx stacktape init` in your app folder to see the AWS setup Stacktape proposes and its estimated monthly cost before anything deploys. No Stacktape account or AWS credentials are needed to review the proposal. Deploying is optional and creates billable resources in your own AWS account.
+Run `npx stacktape init` in your app folder to see the AWS setup Stacktape proposes and its estimated monthly cost before anything deploys. No Stacktape account or AWS credentials are needed to review the proposal.
 
 ## Run `init` in your app
 
-From your project's root directory, run the command for your package manager or operating system. If you'd like to try a sample app, [start with the Hono example](#start-from-a-starter-instead).
+From your project's root directory, run the command for your package manager or operating system. To try a sample app, [start with the Hono example](#try-a-sample-app-instead).
 
 
 Example (npm):
@@ -18488,7 +18505,7 @@ iex "& { $(irm https://installs.stacktape.com/windows.ps1) } init"
 ```
 
 
-On a desktop, the CLI opens a local wizard in your browser. If it doesn't open, follow the link in your terminal. In CI or on Linux without a display, the CLI uses terminal-only setup. Keep the terminal open. The wizard stops after 30 minutes idle or when you press `Ctrl+C`. Neither undoes changes in AWS.
+On a desktop, the CLI opens a local wizard in your browser (if it doesn't open, follow the link in your terminal). In CI or on Linux without a display, the CLI uses terminal-only setup. Keep the terminal open while using the wizard. It stops when you press `Ctrl+C` or after 30 minutes idle with no page connected.
 
 For terminal-only setup, `npx stacktape init --headless` analyzes your app and writes a config without deploying. To give a coding agent access to the CLI, see [MCP setup](/using-with-ai/mcp-server-setup).
 
@@ -18510,7 +18527,7 @@ On **Review**, compare the architecture diagram with your app. You can edit the 
 
 The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
 
-Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it keeps it and writes `stacktape.generated.yml` or `stacktape.generated.ts`, replacing any previous generated copy. You can stop here if you only want the config.
+Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` detects an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote). You can stop here if you only want the config.
 
 ### 3. Deploy (optional)
 
@@ -18518,17 +18535,49 @@ The default stage is `dev`. For a project named `my-app`, that gives you the sta
 
 Check the account, profile, region and stack under **Where it deploys**. The wizard checks the target automatically. If you see **Update dev**, a stack already exists. Choose a new stage if you want a separate test.
 
-Review the secrets and migration prompts. **Deploy to dev** or **Update dev** can save secrets and start creating billable resources on the first click. To run the command yourself, choose **Deploy from your terminal instead**.
+Review the secrets and migration prompts. The first click on **Deploy to dev** or **Update dev** can save secrets and create or update billable resources in your AWS account. Stopping the wizard won’t undo changes in AWS. To run the command yourself, choose **Deploy from your terminal instead**.
 
 ### 4. Live
 
-On **Live**, open your app’s URL if it has one and [verify the result](#verify-your-app). The wizard also shows the cost estimate, duration and commands to redeploy or delete the stage.
+On **Live**, open your app's URL if it has one and [verify the result](#verify-your-app). The wizard also shows the cost estimate, duration and commands to redeploy or delete the stage.
 
-## Start from a starter instead
+## Deploy from your terminal
 
-To try a working app without pointing `init` at your repo, scaffold a starter in the terminal (starter commands skip the browser wizard). Pick a new or empty folder: confirming a non-empty folder deletes all files in it, including hidden files.
+Run any install command the CLI printed, then copy the wizard’s deploy command. Keep `--config` if it points to a generated copy. Without it, the CLI reads your original config.
 
-The `hono-api` starter creates an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`), with no database or secrets to set up:
+This shorter command works when the auto-detected config declares `projectName` and `region` and your default AWS credentials are active.
+
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev
+```
+
+Pass `--profile <name>` to pick another [AWS profile](/getting-started/aws-credentials). Use the same stage, profile and config for logs and deletion.
+
+Look for `DEPLOYMENT SUCCESSFUL` and any resource URLs. You can ignore the suggestion to [connect the Console](/cli/connect) and do it later without redeploying.
+
+## Verify your app
+
+If your app has a URL, open it from **Live** or the terminal. To read [CloudWatch logs](/cli/logs) for a service or function, pass its resource name from your config (for example, `api`):
+
+```bash cli-check=defaults:region
+npx stacktape logs api --stage dev
+```
+
+A failed first deploy can leave a `CREATE_FAILED` stack with billable resources. If deployment fails or you lose the connection, check the stack events in CloudFormation in your target region. Fix the error and redeploy, or delete the failed stack.
+
+## Delete the test stage
+
+[Deleting a stage](/cli/delete) can permanently destroy its data, so back up anything you need first. Run the delete command from **Live**, or check that the account, project, region, stage and config match your deploy before running the terminal command.
+
+```bash cli-check=defaults:region
+npx stacktape delete --stage dev
+```
+
+Check for separately saved secrets, retained resources and shared networks that can stay behind and keep billing. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
+
+## Try a sample app instead
+
+The `hono-api` starter skips the browser wizard. Use a new or empty `hello-hono` folder. Confirming **Delete all files and continue?** removes everything in it, including hidden files.
 
 ```bash
 npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
@@ -18536,45 +18585,25 @@ cd hello-hono
 npm install
 ```
 
+The starter deploys an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`) with no database or secrets to set up. AWS charges can apply. Check that `hono-api-dev` is a new stack in the target account and region. If it already exists, change `--project` throughout. Add `--profile <name>` to all three AWS commands if you use a named profile.
+
+```bash
+npx stacktape deploy --project hono-api --stage dev --region eu-west-1
+```
+
+Open the printed `apiGateway` URL. `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. Inspect the logs, then press `Ctrl+C` to stop following them.
+
+```bash
+npx stacktape logs api --project hono-api --stage dev --region eu-west-1
+```
+
+Check that the profile, region, project and stage match your deploy before deleting the test stack.
+
+```bash
+npx stacktape delete --project hono-api --stage dev --region eu-west-1
+```
+
 Run `npx stacktape init --starter-project` for an interactive list, or browse [Starter projects](/getting-started/starter-projects).
-
-## Deploy from your terminal
-
-For your own app, run any install command the CLI prints, then copy the wizard's deploy command. Keep `--config` if it points to a generated copy. Without it, the CLI picks up your original config.
-
-If `stacktape.yml` or `stacktape.ts` declares the project and region and you've selected the right AWS credentials, you can run:
-
-```bash cli-check=defaults:region
-npx stacktape deploy --stage dev
-```
-
-For the Hono starter, use the command below. Replace `my-dev-account` with [your AWS profile](/getting-started/aws-credentials). Check that `hono-api-dev` is a new stack in that account and region, or choose another project name throughout. AWS can start billing once you deploy.
-
-```bash
-npx stacktape deploy --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-Look for `DEPLOYMENT SUCCESSFUL` and, for Hono, `apiGateway URL`. You can ignore the suggestion to [connect the Console](/cli/connect) and do it later without redeploying.
-
-## Verify your app
-
-Open the printed URL. For `hono-api`, `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. To read the Lambda function’s [logs](/cli/logs), run the following command. For your own worker or service, substitute its resource name and deployment settings.
-
-```bash
-npx stacktape logs api --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-A failed first deploy can leave a `CREATE_FAILED` stack with billable resources. If deployment fails or you lose the connection, check the stack events in CloudFormation in your target region. Fix the error and redeploy, or delete the test stage.
-
-## Delete the test stage
-
-[Deleting a stage](/cli/delete) can permanently destroy its data. Back up anything you need first. For your own app, use the delete command on **Live**. For Hono, check the profile, region, project and stage match the deploy before running:
-
-```bash
-npx stacktape delete --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-Check for separately saved secrets, retained resources and shared networks. They can still incur charges. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
 
 Next, read [How Stacktape works](/getting-started/how-stacktape-works), or jump to [AWS credentials](/getting-started/aws-credentials) if you still need to configure AWS access.
 
@@ -18585,26 +18614,17 @@ Next, read [How Stacktape works](/getting-started/how-stacktape-works), or jump 
 Source: `apps/docs/content/getting-started/starter-projects.mdx`
 Route: `/getting-started/starter-projects`
 
-Starter projects are working applications with source code and a Stacktape configuration (TypeScript or YAML) ready to deploy to your AWS account.
-
-Choose a new or empty destination folder. Confirming **Delete all files and continue?** removes everything in a non-empty folder, including hidden files.
-
-Run the interactive picker to choose a project and keep its TypeScript or YAML config.
+Each starter includes source code and a TypeScript or YAML config. Use the picker or a card’s `--starter-id` command. Choose a new or empty folder. Confirming **Delete all files and continue?** removes everything in it, including hidden files.
 
 ```bash
 npx stacktape init --starter-project
 ```
 
-Or download the Hono API directly into a new `hello-hono` folder with a TypeScript config.
-
-```bash
-npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
-```
-
-The CLI prints the project folder, any required secret commands and commands to run dev mode or deploy. Install the project's dependencies first. The download creates no AWS resources. Both dev mode and deployment can incur AWS charges.
-
 
 Browse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `npx stacktape init --starter-id <starter-id>`.
+
+
+Downloading a starter creates no AWS resources. In the folder the CLI prints, install the project’s dependencies and run any secret commands it lists. The printed dev and deploy commands can both incur AWS charges. See the [Hono example](/getting-started/quickstart#try-a-sample-app-instead) to specify the folder and config format on the command line.
 
 ---
 
@@ -19605,9 +19625,9 @@ A code change shouldn't wait for an infrastructure deploy. When only your code c
 [Fast deployments](/deployment-and-lifecycle/deploying-stacks)
 
 
-### Cost dashboards show charts. Stacktape sends your team the exact config edit that safely cuts your AWS bill.
+### Exact config edits that cut your AWS bill
 
-[`stacktape cost`](/cli/cost) reads 14 days of usage from your deployed stages and lists each saving with its config change. It puts a dollar amount only on changes it could check are safe. Staging and preview stages can also [sleep](/managing-costs/sleeping-stages) outside working hours or while nobody uses them.
+Cost dashboards show charts. Stacktape gives your team the exact config edit that safely cuts your AWS bill. [`stacktape cost`](/cli/cost) checks 14 days of usage on deployed stages and lists edits with estimated savings. It excludes “up to” amounts from the total. Your team can subscribe to a weekly report in the Console. Staging and preview stages can also [sleep](/managing-costs/sleeping-stages) outside working hours or while nobody uses them.
 
 [Managing costs](/managing-costs/overview)
 
@@ -19621,13 +19641,10 @@ Your uptime shouldn't depend on ours: traffic goes straight to AWS and AWS bills
 
 ## How it works
 
-You keep one typed `stacktape.ts` file beside your application code. `stacktape deploy` packages your code and turns those declarations into a CloudFormation stack in your AWS account.
+You keep one typed `stacktape.ts` file beside your application code. In this example, `stacktape deploy` builds the container image, pushes it to ECR and creates the CloudFormation stack in your AWS account.
 
 
 > Picture: your repository holds the app code (`src/server.ts`) and `stacktape.ts`, which declares `api` (a web service with `connectTo: [mainDb]`) and `mainDb` (Postgres 16). `stacktape deploy`, run with your AWS credentials, creates the CloudFormation stack `acme-shop-production` in your AWS account: users reach `api` over HTTPS through an HTTP API and a VPC link, and `api` connects to `mainDb` inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.
-
-
-`stacktape deploy` builds the container image, pushes it to ECR in your AWS account and creates the `acme-shop-production` stack, with the VPC, security groups, scoped IAM roles, HTTP API routing and CloudWatch logs it needs. Requests hit AWS directly. The Stacktape Console never sits in the request path.
 
 
 Example (stacktape.ts):
@@ -19665,30 +19682,19 @@ export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, (
 
 ## Do I need a Stacktape account?
 
-No. The CLI is open source (MIT) and deploys straight to AWS using your own credentials, from your laptop or CI (such as GitHub Actions with AWS OIDC), with no spend cap or seat limit.
+No. The MIT-licensed CLI has no spend cap or seat limit. Deploy with your AWS credentials from your laptop or CI (including GitHub Actions with AWS OIDC). The optional **Stacktape Console** adds Git push deploys, sleeping PR previews, shared deploy history, AWS cost dashboards and budgets, error tracking and incidents, nightly vulnerability scans, or organization guardrails. `stacktape connect` imports stacks without redeploying or renaming them. To return to account-free mode without changing AWS, run `stacktape logout` and unset `STACKTAPE_API_KEY` if set. The Console is **free up to $200/month** of managed AWS spend per organization (no credit card, unlimited seats). The first overage starts a one-time 7-day grace period that ends at month’s end if sooner. After that, new signed-in deploys pause while you’re over the limit. Running apps, rollbacks and deletes are unaffected. The [Flexible plan](/stacktape-console/billing-and-subscription) charges 29% down to 19% of the whole month’s managed spend, never per seat.
 
-Add the optional **Stacktape Console** when your team wants Git push deploys and sleeping PR previews, shared deploy history, AWS cost dashboards and budgets, error tracking and incidents, nightly vulnerability scans, or organization guardrails. `stacktape connect` brings running stacks into the Console without redeploying or renaming anything, and `stacktape logout` returns to account-free mode without changing AWS.
-
-AWS bills your infrastructure directly, so AWS credits apply. The Console is **free up to $200/month** of managed AWS spend per organization (no credit card, unlimited seats); above that, Flexible charges 29% down to 19% of managed AWS spend, never per seat. Crossing $200 never stops running apps: your first overage starts a 7-day grace period, and rollback and delete always keep working. See [Billing and subscription](/stacktape-console/billing-and-subscription).
-
-**What data leaves your AWS account:** App data, full logs, secrets, build artifacts and dependency inventories stay in your AWS account. When connected, the Console stores error summaries (with sensitive values such as tokens and passwords masked first), metrics and uptime check results, security findings, deploy history and cost data. Enterprise runs a single-tenant Console in your AWS account. See [Use the CLI without an account](/cli/open-source-cli) for the full CLI vs. Console breakdown and telemetry opt-out.
+For AWS workloads, app data, full logs, secrets and build artifacts stay in your account. The Console reads dependency inventories for vulnerability scans without storing them. It stores error summaries and log excerpts with recognized tokens and passwords masked, metrics and uptime results, security findings, deploy history and cost data. Enterprise runs a single-tenant Console in your AWS account. See [Use the CLI without an account](/cli/open-source-cli) for the full CLI vs. Console breakdown and telemetry opt-out.
 
 ## Where to go next
 
 
 - **[Quickstart](/getting-started/quickstart)** Run `npx stacktape init`, review the proposed AWS setup and monthly estimate, deploy a stage, and delete it cleanly.
 - **[How Stacktape works](/getting-started/how-stacktape-works)** Projects, stages, CloudFormation stacks, and what belongs to the open-source CLI vs. the optional Console.
-- **[AWS credentials](/getting-started/aws-credentials)** Connect an existing AWS profile, IAM Identity Center (SSO), or access keys, and fix credential errors.
-- **[Configure your stack](/getting-started/configure-your-stack)** Read and edit `stacktape.ts`, wire resources with `connectTo`, and branch sizing per stage.
-- **[Develop and redeploy](/getting-started/develop-and-redeploy)** Push code-only updates in seconds, inspect logs, and run containers and databases locally with `stacktape dev`.
-- **[Deploy from Git and CI](/getting-started/ci-cd)** Set up Git push deploys and sleeping PR previews in the Console, or deploy from your own CI using AWS OIDC.
-- **[Going to production](/getting-started/going-to-production)** Pre-launch checklist: private databases, deletion locks, secrets, custom domains, alarms, budgets, and guardrails.
 - **[Starter projects](/getting-started/starter-projects)** Scaffold a working Next.js, Hono, FastAPI, Django, or SvelteKit stack with `init --starter-id`.
-
-Also:
-
 - **[Using with AI](/using-with-ai/overview)** Connect Claude Code, Codex, Cursor, or four other agents with `stacktape mcp add` and local dev agent mode.
-- **[Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3)** Breaking config renames, CLI changes, and step-by-step migration from Stacktape v3.7.
+
+Migrating an existing stack? See [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3) for breaking config renames, CLI changes, and step-by-step migration from Stacktape v3.7.
 
 ---
 

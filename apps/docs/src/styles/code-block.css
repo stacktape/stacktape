@@ -21,17 +21,64 @@
   font-size: 13.5px;
   line-height: 1.5;
 }
-/* The tabs are the panel's top edge. Their look is the docs' one tab style (see `.stp-doc-tabs` in global.css): quiet
- * labels, the selected one in full text over a teal rule. */
+/* First or last in a tab panel, an example sits on the panel's padding (`.stp-doc-tabs-panels` in global.css). */
+.stp-tab-panel > .docs-code:first-child {
+  margin-top: 0;
+}
+.stp-tab-panel > .docs-code:last-child {
+  margin-bottom: 0;
+}
+/* The tabs, or the example's file name, are the panel's top edge, with Copy at its end. Their look is the docs' one tab
+ * style (see `.stp-doc-tabs` in global.css): quiet labels, the selected one in full text over a teal rule. */
+.docs-code .stp-code-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--code-border);
+  border-bottom-color: var(--code-divider);
+  background: var(--code-bg);
+}
 .docs-code .stp-tab-container {
   display: flex;
+  flex: 1;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 0 0.25rem;
-  border: 1px solid var(--code-border);
-  border-bottom-color: var(--code-divider);
-  background: var(--code-bg);
+}
+/* More tabs than fit (a phone) scroll sideways; the strip fades out where more of them wait. */
+@property --stp-tabs-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+  .docs-code .stp-tab-container {
+    mask-image: linear-gradient(to left, transparent, #000 var(--stp-tabs-fade));
+    animation: stp-tabs-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes stp-tabs-fade {
+  from {
+    --stp-tabs-fade: 2rem;
+  }
+  95% {
+    --stp-tabs-fade: 2rem;
+  }
+  to {
+    --stp-tabs-fade: 0px;
+  }
+}
+.docs-code .stp-code-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 1.125rem;
+  color: var(--docs-soft);
+  font: 500 0.8125rem / 2.1875rem var(--font-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .docs-code .stp-tab-button {
   flex: none;
@@ -52,7 +99,7 @@
 .docs-code .stp-tab-button.is-active {
   border-bottom-color: var(--code-accent);
 }
-.docs-code .stp-tab-container + .stacktape-code-block-shell {
+.docs-code .stp-code-bar + .stacktape-code-block-shell {
   border-top: 0;
 }
 .docs-code .stp-tab-button:focus-visible,
@@ -91,6 +138,10 @@
   grid-area: 1 / 2;
   margin: 0.5rem 0.5rem 0 0;
 }
+.stp-code-bar .copy-button {
+  flex: none;
+  margin: 0 0.25rem 0 0.375rem;
+}
 .docs-code .copy-button[aria-label='Code copied'] svg:first-child,
 .docs-code .copy-button:not([aria-label='Code copied']) svg:last-child {
   display: none;
@@ -102,6 +153,11 @@
   }
   .stacktape-code-block-shell .copy-button {
     margin: 0.25rem 0.25rem 0 0;
+  }
+  .stp-code-bar .copy-button {
+    --stp-control-height: 2rem;
+    width: 2rem;
+    margin-inline-end: 0.125rem;
   }
 }
 .stacktape-code-block {
@@ -147,6 +203,10 @@
   text-underline-offset: 4px;
   text-decoration-thickness: 1px;
 }
+.stacktape-code-block .twoslash-hover--type {
+  cursor: default;
+  text-decoration: none;
+}
 .stacktape-code-block [aria-describedby] {
   background: var(--code-highlight);
 }
@@ -172,6 +232,34 @@
   font: 400 14px/1.55 var(--code-popup-font);
   overflow-wrap: anywhere;
 }
+/* A popup taller than its room scrolls; while more waits below, its last lines fade into its bottom edge. The fade
+ * sticks to the bottom of the scrolled view and clears at the end, so the last line is read in full. */
+.twoslash-popup-container::after {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 1.75rem;
+  margin: -1.75rem -16px 0;
+  content: '';
+  background: linear-gradient(transparent, var(--code-popup-bg));
+  opacity: 0;
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .twoslash-popup-container::after {
+    animation: code-popup-fade linear both;
+    animation-timeline: scroll(nearest block);
+  }
+}
+@keyframes code-popup-fade {
+  from,
+  90% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 .twoslash-popup-container :is(p, li, a) {
   font: inherit;
   color: inherit;
@@ -196,17 +284,19 @@
 .twoslash-popup-container hr {
   border-top: 1px solid var(--code-popup-border);
 }
+/* Inline code in a popup is mono text in full white, not a well: a well's padding opened a gap before the punctuation
+ * after it (`--stage :`). The `font` shorthand comes first, as it resets the ligature settings. */
 .twoslash-popup-container code {
   display: inline;
+  font: 0.92em/1.55 var(--code-font);
   font-variant-ligatures: none;
   font-feature-settings:
     'liga' 0,
     'calt' 0;
-  font: 0.92em/1.55 var(--code-font);
-  background: var(--code-popup-inline);
-  color: inherit;
+  padding: 0;
+  background: none;
+  color: var(--brand-text);
   word-break: normal;
-  padding: 1px 4px;
 }
 .twoslash-popup-container pre {
   background: var(--code-popup-inline);
@@ -216,8 +306,7 @@
 .twoslash-popup-container pre code,
 .twoslash-popup-container > code {
   white-space: pre-wrap;
-  padding: 0;
-  background: none;
+  color: inherit;
 }
 .twoslash-popup-container a {
   color: var(--code-accent);

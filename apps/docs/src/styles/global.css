@@ -610,8 +610,10 @@
     inset 2px 0 var(--brand-teal),
     var(--brand-edge);
 }
+/* DocSearch paints the chosen row's text with `--docsearch-hit-active-color !important`; the match and the path keep
+ * their own colours by setting that variable on themselves. */
 .DocSearch-Hit[aria-selected='true'] mark {
-  color: var(--brand-teal);
+  --docsearch-hit-active-color: var(--brand-teal);
   text-decoration: none;
 }
 .DocSearch-Hit-title {
@@ -623,7 +625,7 @@
   font-size: var(--brand-type-xs);
 }
 .DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-path {
-  color: var(--docs-quiet);
+  --docsearch-hit-active-color: var(--docs-quiet);
 }
 .DocSearch-Hit-Container {
   height: 3.25rem;
@@ -881,6 +883,7 @@
   overflow-x: hidden;
 }
 .docs-sidebar__scroller {
+  flex: 1 1 auto;
   width: 100%;
   padding: 1.5rem 0.25rem 2rem calc(var(--docs-gutter) - 1.125rem);
   overflow-y: auto;
@@ -996,6 +999,25 @@
   border-block-start: 1px solid var(--docs-line);
   color: var(--docs-quiet);
   font-size: var(--brand-type-xs);
+}
+/* Beside the page, it stays at the sidebar's foot while a long section scrolls under it, and the rows above it fade out
+ * into it instead of being cut through. */
+.docs-sidebar:not(.docs-sidebar--drawer) .stp-version-link:not(.stp-version-link--back) {
+  position: sticky;
+  bottom: 0;
+  padding-block-end: 1.25rem;
+  background: var(--brand-page);
+}
+.docs-sidebar:not(.docs-sidebar--drawer) .stp-version-link:not(.stp-version-link--back)::before {
+  position: absolute;
+  inset: auto -0.5rem calc(100% + 1px);
+  height: 2rem;
+  content: '';
+  background: linear-gradient(transparent, var(--brand-page));
+  pointer-events: none;
+}
+.docs-sidebar__scroller:has(.stp-version-link:not(.stp-version-link--back)) {
+  padding-block-end: 0;
 }
 .stp-version-link:hover {
   color: var(--brand-text);
@@ -1125,8 +1147,8 @@
 }
 /* The property tree scrolls inside the panel; its last row fades out rather than being sliced by the border. */
 .stp-api-tree {
-  padding-bottom: 1.5rem;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+  padding-bottom: 2.5rem;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
 }
 
 /* ───────────────────────────── Starter gallery ───────────────────────────── */
@@ -1167,20 +1189,28 @@
   align-items: center;
   gap: 0.5rem;
   margin-top: auto;
-  padding: 0.3125rem 0.3125rem 0.3125rem 0.75rem;
+  padding: 0.3125rem 0.3125rem 0.3125rem 0.625rem;
   border: 1px solid var(--docs-code-border);
   background: var(--docs-code);
 }
-/* The starter ID is the part a reader needs, so the command wraps between words rather than being cut off. Every card
- * pins it to its bottom edge, so the commands of a row line up. */
+/* Every card pins its command to its bottom edge, so the commands of a row line up: the shared command on the first
+ * line, the starter ID, the part a reader needs, on the second in full white. */
 .mdx-content .stp-starter-command code {
+  display: grid;
   flex: 1;
   min-width: 0;
   padding: 0;
   background: none;
-  color: var(--docs-soft);
-  font-size: 0.78rem;
-  line-height: 1.5;
+  color: var(--docs-quiet);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+.stp-starter-command code > span > span {
+  white-space: nowrap;
+}
+.stp-starter-command .stp-starter-command__id {
+  color: var(--brand-text);
+  overflow-wrap: anywhere;
 }
 
 /* ───────────────────────────── Table of contents ───────────────────────────── */
@@ -1241,6 +1271,74 @@
   .docs-toc {
     display: none;
   }
+}
+/* The same list, folded under the title where the column above is gone (CompactTableOfContents.astro). */
+.docs-toc-compact {
+  display: none;
+  margin-block: -0.75rem 2rem;
+  border: 1px solid var(--docs-line);
+  font-size: var(--brand-type-sm);
+}
+@media (max-width: 1200px) {
+  .docs-toc-compact {
+    display: block;
+  }
+}
+.docs-toc-compact summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.625rem 0.875rem;
+  color: var(--brand-text);
+  font-family: var(--font-heading);
+  font-size: var(--brand-type-xs);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.docs-toc-compact summary::-webkit-details-marker {
+  display: none;
+}
+/* A chevron drawn with two borders: it points down when closed and up when open. */
+.docs-toc-compact summary::after {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-inline-end: 0.125rem;
+  border-block-end: 1.5px solid var(--docs-quiet);
+  border-inline-end: 1.5px solid var(--docs-quiet);
+  content: '';
+  rotate: 45deg;
+  translate: 0 -0.125rem;
+}
+.docs-toc-compact[open] summary::after {
+  rotate: 225deg;
+  translate: 0 0.125rem;
+}
+.docs-toc-compact summary:hover::after {
+  border-color: var(--brand-text);
+}
+.docs-toc-compact summary:focus-visible {
+  outline: 2px solid var(--brand-teal);
+  outline-offset: -2px;
+}
+.docs-toc-compact ul {
+  margin: 0;
+  padding: 0.25rem 0.875rem 0.75rem;
+  border-block-start: 1px solid var(--docs-hair);
+  list-style: none;
+}
+.docs-toc-compact li {
+  margin: 0;
+}
+.docs-toc-compact a {
+  display: block;
+  padding-block: 0.3125rem;
+  color: var(--docs-soft);
+  line-height: 1.4;
+  text-decoration: none;
+}
+.docs-toc-compact a:hover {
+  color: var(--brand-text);
 }
 
 /* ───────────────────────────── Reusable component classes ───────────────────────────── */
@@ -1303,11 +1401,18 @@
 
   /* Tables: a sheet of rows under hairlines with quiet column names. Wide tables scroll inside themselves; inline code
    * in a cell never breaks inside a word. */
+  /* A table wider than the column scrolls inside its sheet. A shade at the side that has more columns says so: two
+   * covers in the sheet's colour scroll with the table and hide each shade once its end is reached. */
   .stp-table {
     margin-block: 1.75rem;
     overflow-x: auto;
     border: 1px solid var(--docs-sheet-border);
-    background: var(--docs-sheet);
+    background:
+      linear-gradient(to right, var(--docs-sheet) 40%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--docs-sheet) 40%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, rgb(0 0 0 / 70%), transparent) left / 1.25rem 100% no-repeat scroll,
+      linear-gradient(to left, rgb(0 0 0 / 70%), transparent) right / 1.25rem 100% no-repeat scroll,
+      var(--docs-sheet);
     scrollbar-color: rgb(255 255 255 / 16%) transparent;
     scrollbar-width: thin;
   }
@@ -1339,7 +1444,11 @@
   .stp-table td:first-child {
     color: var(--brand-text);
   }
+  /* An error message or a long command wraps between its words, so it never pushes the next column out of view. */
   .stp-table td code {
+    overflow-wrap: break-word;
+  }
+  .stp-table td code > span {
     white-space: nowrap;
   }
   @media (max-width: 40rem) {
@@ -1357,7 +1466,13 @@
     background: var(--docs-sheet);
   }
 
-  /* The docs' one tab style, shared with the tabs on code examples (code-block.css). */
+  /* The docs' one tab style, shared with the tabs on code examples (code-block.css): the strip is the top edge of the
+   * panel it switches. Tabs that do not fit (a phone) scroll sideways and fade where more wait (`@stacktape/ui-react`). */
+  .stp-doc-tabs-group {
+    margin-block: 1.5rem 1.75rem;
+    border: 1px solid var(--docs-sheet-border);
+    background: var(--docs-sheet);
+  }
   .stp-doc-tabs {
     --stp-tabs-border: var(--docs-line);
     --stp-tab-height: 2.1875rem;
@@ -1368,8 +1483,29 @@
     --stp-tab-text: var(--docs-quiet);
     --stp-tab-text-active: var(--brand-text);
     --stp-tab-border-active: var(--brand-teal);
-
-    margin-bottom: 1rem;
+  }
+  .stp-doc-tabs .stp-ui-tabs__list {
+    padding-inline: 0.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .stp-doc-tabs .stp-ui-tab {
+    flex: none;
+  }
+  .stp-doc-tabs-panels {
+    padding: 1.125rem 1.25rem 1.25rem;
+  }
+  /* A panel's first and last blocks (often a code example) sit on its padding. */
+  .stp-doc-tabs-panels .stp-tab-panel > :first-child {
+    margin-block-start: 0;
+  }
+  .stp-doc-tabs-panels .stp-tab-panel > :last-child {
+    margin-block-end: 0;
+  }
+  @media (max-width: 40rem) {
+    .stp-doc-tabs-panels {
+      padding-inline: 1rem;
+    }
   }
 
   .stp-clickable-box {

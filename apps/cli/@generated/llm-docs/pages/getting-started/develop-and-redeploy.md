@@ -1,16 +1,14 @@
 # Develop and redeploy
 
-To update the URL you shared, redeploy the same stage. For frequent edits, use [dev mode](#start-dev-mode) on a separate stage.
+To update the URL you shared, redeploy the same stage. For frequent edits, use [dev mode](#start-dev-mode) on a separate stage. The commands below assume `projectName` and `region` are declared in `stacktape.ts`; pass `--profile <name>` if you aren't using your default AWS credentials.
 
 ## Redeploy a code change
 
-Edit your application code and run the same deploy command you used the first time:
+Edit your application code and redeploy the same stage:
 
-```bash
-npx stacktape deploy --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev
 ```
-
-If your config declares `projectName` and `region` and your default AWS credentials are already active, `npx stacktape deploy --stage dev` is enough.
 
 ### When code-only deploys skip CloudFormation
 
@@ -23,18 +21,18 @@ For a single direct update, look for `Updated 1 workload` and `DEPLOYMENT SUCCES
 
 Infrastructure changes, gradual deployments and some layer changes require CloudFormation. The CLI explains why it switched to a full update. Pass `--full` to force one. See [Fast deployments](/cli/deploy#fast-deployments).
 
-[`npx stacktape diff`](/cli/diff) previews infrastructure changes. It can create missing secrets and parameters when resolving your config.
+[`npx stacktape diff`](/cli/diff) previews infrastructure changes. Before showing the preview, it checks `$Secret()` and `$SsmParam()` references. It can prompt you to create missing values in AWS and generate missing database passwords.
 
-```bash
-npx stacktape diff --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape diff --stage dev
 ```
 
 ## Read logs
 
 Use the resource name from your config to read [CloudWatch logs](/cli/logs).
 
-```bash
-npx stacktape logs api --project my-app --stage dev --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape logs api --stage dev
 ```
 
 For standard logs in an interactive terminal, the command prints up to 100 events from the last hour and follows new lines until you press `Ctrl+C`.
@@ -50,25 +48,25 @@ For CloudWatch metrics (CPU, errors, latency), use [`npx stacktape metrics`](/cl
 
 Each stage is an independent CloudFormation stack named `{projectName}-{stage}` with its own AWS resources and URLs. Deploy a second environment from the same config by changing `--stage`:
 
-```bash
-npx stacktape deploy --project my-app --stage staging --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape deploy --stage staging
 ```
 
 AWS bills each stage separately for its resources, even when they share a VPC. If this is a disposable test stage, back up any data you need before deleting it.
 
-```bash
-npx stacktape delete --project my-app --stage staging --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape delete --stage staging
 ```
 
 ## Start dev mode
 
 [Dev mode](/cli/dev) creates its own billable AWS stack, even when you call the stage `local`. Keep `my-app-dev` for deploys and use `my-app-local` for development. Each command refuses to update the other’s stack, even after you stop dev mode.
 
-```bash
-npx stacktape dev --project my-app --stage local --region eu-west-1 --profile my-dev-account --resources all --watch
+```bash cli-check=defaults:region
+npx stacktape dev --stage local --watch
 ```
 
-On a team, choose a different stage per developer, such as `dev-alice`.
+The resource picker selects all eligible resources by default. On a team, choose a different stage per developer, such as `dev-alice`.
 
 ### What runs locally vs in AWS
 
@@ -100,8 +98,8 @@ From Overview, press `Ctrl+R` to rebuild one workload or `Ctrl+A` for all. Use `
 
 Press `Ctrl+C` to stop the session. AWS resources stay in place. Delete the dev stack when you no longer need it or its data.
 
-```bash
-npx stacktape delete --project my-app --stage local --region eu-west-1 --profile my-dev-account
+```bash cli-check=defaults:region
+npx stacktape delete --stage local
 ```
 
 Check [`npx stacktape dev network`](/cli/dev-network) before deleting the shared dev network in case teammates still use it.
@@ -110,8 +108,8 @@ Check [`npx stacktape dev network`](/cli/dev-network) before deleting the shared
 
 Pass `--agent` to start a background session. Coding agents can inspect logs and trigger rebuilds through a local HTTP API (ports start at 7331).
 
-```bash
-npx stacktape dev --project my-app --stage local --region eu-west-1 --profile my-dev-account --resources all --agent
+```bash cli-check=defaults:region
+npx stacktape dev --stage local --resources all --agent
 ```
 
 Stop a background session with [`npx stacktape dev stop`](/cli/dev-stop). See [Agent mode in dev](/using-with-ai/agent-mode-in-dev) and the [Dev mode overview](/local-development/dev-mode-overview).

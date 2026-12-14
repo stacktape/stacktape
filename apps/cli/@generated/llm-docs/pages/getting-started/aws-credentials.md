@@ -2,6 +2,8 @@
 
 Reviewing a proposal in `npx stacktape init` needs no AWS credentials. Deploying, running `npx stacktape dev`, reading logs, and deleting stacks all need credentials for your target AWS account.
 
+If `aws sts get-caller-identity` already works in your terminal, you can usually skip credential setup. Without a Console sign-in, Stacktape uses local AWS credentials. Check [how Stacktape picks credentials](#how-stacktape-picks-credentials) if you have multiple profiles.
+
 ## Check which account you deploy to
 
 On the wizard's Deploy step, check **Where it deploys** for the account ID, profile, region and stack name. If you have the AWS CLI installed, replace `my-dev-account` with your profile and check it in your terminal.

@@ -13,7 +13,7 @@ Use these checks before sending traffic to your production stack. Run the comman
 
 Use `--stage production`. If you use another name such as `main`, set `stackConfig: { stageType: 'production' }`. When the stack needs a VPC, production gets its own by default. To isolate IAM permissions and billing, deploy to a separate AWS account.
 
-Before updating an existing stack, review [the change set](/deployment-and-lifecycle/previewing-changes). The CLI can create missing secrets and parameters while preparing it.
+Before updating an existing stack, review [the change set](/deployment-and-lifecycle/previewing-changes). To build the template, `diff` checks `$Secret()` and `$SsmParam()` references. It can prompt you to create missing values in AWS and generate missing database passwords.
 
 ```bash
 npx stacktape diff --project my-app --stage production --region eu-west-1
@@ -25,11 +25,24 @@ Check that [the stage](/configuration/stages-and-environments#production-and-non
 
 For a standard RDS instance, the default `accessibilityMode` is `internet`. Set it to `vpc` to restrict access to the VPC, or `scoping-workloads-in-vpc` to limit access to workloads that use `connectTo`. For private access from your machine, see [bastion tunnels](/cli/bastion-tunnel) and [SQL queries through a bastion](/cli/query-sql).
 
-Check that public access is off in RDS and review the findings from `npx stacktape validate --stage production --region eu-west-1`. A successful validation can still include a `HIGH` finding.
+Check that public access is off in RDS and read the security posture output from `npx stacktape validate --stage production --region eu-west-1`. `validate` can exit with code 0 even when it reports a `HIGH` finding, such as a production database reachable from the internet. Signed-in deploys also enforce organization guardrails.
 
 ## 3. Turn on deletion protection and backups
 
-In your TypeScript config, set `deploymentConfig.terminationProtection` to `stage === 'production'` if you use that stage name. On the [database](/resources/databases/relational-database), set `deletionProtection: 'production'` and choose `automatedBackupRetentionDays` (1 day by default, up to 35).
+In your TypeScript config, set `deploymentConfig.terminationProtection` to `stage === 'production'` if you use that stage name. On the [database](/resources/databases/relational-database), set `deletionProtection: 'production'` and choose `automatedBackupRetentionDays` (1 day by default, up to 35):
+
+```ts configExample="fragment"
+const database = new RelationalDatabase({
+  // ...credentials, accessibility, and engine
+  deletionProtection: 'production',
+  automatedBackupRetentionDays: 7
+});
+
+return {
+  deploymentConfig: { terminationProtection: stage === 'production' },
+  resources: { database }
+};
+```
 
 Check termination protection in CloudFormation and deletion protection and backup retention in RDS. [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-protection) explains how the two locks work.
 
@@ -69,9 +82,18 @@ Without the Console, set up a budget in AWS Billing and Cost Management.
 
 ## 8. Enable gradual deployments
 
-[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear deployments. For a web service, set `loadBalancing: { type: 'application-load-balancer' }`. The default HTTP API Gateway can't shift traffic. An Application Load Balancer costs roughly $18/month plus usage, depending on region. Without a Stacktape account, configure [your own domain](/resources/networking/custom-domains) for HTTPS.
+[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear deployments. For a web service, switch from the default HTTP API Gateway (which can't shift traffic) to an Application Load Balancer (roughly $18/month plus usage, depending on region). The web service’s HTTPS listener needs a certificate. If you haven’t configured a domain, the Console supplies a `*.stacktape-app.com` domain and certificate. Without the Console, configure [your own custom domain](/resources/networking/custom-domains).
 
-With `deployment: { strategy: 'Canary10Percent5Minutes' }`, check that 10% of traffic reaches the new version for five minutes before the rest switches over.
+```ts configExample="fragment"
+const api = new WebService({
+  // ...packaging and resources
+  loadBalancing: { type: 'application-load-balancer' },
+  deployment: { strategy: 'Canary10Percent5Minutes' },
+  customDomains: [{ domainName: 'api.example.com' }]
+});
+```
+
+With `Canary10Percent5Minutes`, check that 10% of traffic reaches the new version for five minutes before the rest switches over.
 
 ## 9. Turn on organization guardrails
 

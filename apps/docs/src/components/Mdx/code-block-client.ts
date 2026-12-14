@@ -20,8 +20,14 @@ const selectTab = (group: HTMLElement, tab: HTMLElement) => {
   });
 };
 
+const osLabels = new Set(Object.values(labels).flat());
+
+// Only a group of installers alone follows the reader's system. A group that also offers npm, pnpm, bun or uv keeps its
+// first tab, as on stacktape.com: `npx stacktape init` is the way in, and the page never swaps a command after load.
 const selectInstallTabs = async () => {
-  const groups = document.querySelectorAll<HTMLElement>('.docs-code:has([data-code-tab])');
+  const groups = [...document.querySelectorAll<HTMLElement>('.docs-code:has([data-code-tab])')].filter((group) =>
+    [...group.querySelectorAll('[data-code-tab]')].every((tab) => osLabels.has(tab.textContent ?? ''))
+  );
   if (!groups.length) return;
   const platform = await detectInstallPlatform();
   if (!platform) return;

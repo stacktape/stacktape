@@ -9,6 +9,7 @@ import { Footer } from '@/components/Footer/Footer';
 import { SidebarNavigation } from '@/components/Navigation/SidebarNavigation/Sidebar';
 import { MobileHamburgerNavigation } from '@/components/Navigation/MobileHamburgerNavigation/MobileHamburgerNavigation';
 import { TableOfContents } from '@/components/TableOfContents/TableOfContents';
+import CompactTableOfContents from '@/components/TableOfContents/CompactTableOfContents.astro';
 import PageHead from '@/components/PageHead.astro';
 import PostHogAnalytics from '@/components/PostHogAnalytics.astro';
 import { getNavigationTrail, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
@@ -36,6 +37,8 @@ const sectionTrail = getNavigationTrail(getNavigationTree(allDocPages, version),
 // The table of contents lists h2 and deeper. A page without one (a gallery or an index) lends that column to its content.
 // The Introduction is a front page: its hero, claims and picture use the whole width.
 const hasToc = !isHome && tableOfContents.some((item) => (item.level || 1) > 1);
+// Narrower than the table of contents column, a long page lists its headings in a folded line under its title.
+const compactTocItems = hasToc ? tableOfContents.filter((item) => (item.level || 1) > 1) : [];
 
 // The navigation islands below carry explicit `transition:persist` names. Without them Astro
 // auto-generates names from element order, which can mismatch across pages (different island
@@ -180,6 +183,7 @@ const siteJsonLd = isHome ? [
       <main id="main-content">
         <slot name="before-title" />
         {!isHome && <PageHead trail={sectionTrail} title={title} />}
+        {compactTocItems.length >= 3 && <CompactTableOfContents items={compactTocItems} />}
         <article class="mdx-content"><slot /></article>
         <Footer />
       </main>

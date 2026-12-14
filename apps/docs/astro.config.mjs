@@ -12,6 +12,7 @@ import { generatedRuntimeAssets } from './src/build/generated-runtime-assets.ts'
 import { getGitLastModified } from './src/utils/git-dates.ts';
 import { rehypeDocsLinks } from './src/utils/rehype-docs-links.ts';
 import { rehypeHeadingAnchors } from './src/utils/rehype-heading-anchors.ts';
+import { rehypeTableCode } from './src/utils/rehype-table-code.ts';
 import { remarkCodeToComponent } from './src/utils/remark-code-to-component.ts';
 import { remarkDocsTransforms } from './src/utils/remark-docs-transforms.ts';
 import { remarkFixJsxTemplateIndent } from './src/utils/remark-fix-jsx-template-indent.ts';
@@ -59,7 +60,7 @@ export default defineConfig({
       // v3 archive adaptation (archive pages only) → docs transforms → code-to-component (last, so
       // it converts every resulting code node).
       remarkPlugins: [remarkFixJsxTemplateIndent, remarkV3Archive, remarkDocsTransforms, remarkCodeToComponent],
-      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors]
+      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors, rehypeTableCode]
     })
   },
   integrations: [

@@ -19366,10 +19366,10 @@
         "page:/getting-started/quickstart#2-review",
         "page:/getting-started/quickstart#3-deploy-optional",
         "page:/getting-started/quickstart#4-live",
-        "page:/getting-started/quickstart#start-from-a-starter-instead",
         "page:/getting-started/quickstart#deploy-from-your-terminal",
         "page:/getting-started/quickstart#verify-your-app",
-        "page:/getting-started/quickstart#delete-the-test-stage"
+        "page:/getting-started/quickstart#delete-the-test-stage",
+        "page:/getting-started/quickstart#try-a-sample-app-instead"
       ]
     },
     {
@@ -19576,7 +19576,7 @@
         "page:/#the-best-way-to-use-aws-for-startups-and-small-teams",
         "page:/#infrastructure-designed-like-a-senior-devops-team-would",
         "page:/#code-only-deploys-that-skip-cloudformation",
-        "page:/#cost-dashboards-show-charts-stacktape-sends-your-team-the-exact-config-edit-that-safely-cuts-your-aws-bill",
+        "page:/#exact-config-edits-that-cut-your-aws-bill",
         "page:/#your-aws-account-no-lock-in",
         "page:/#how-it-works",
         "page:/#do-i-need-a-stacktape-account",

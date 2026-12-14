@@ -154,11 +154,12 @@ const diagrams = drawDiagram(1, 'wide') + drawDiagram(1.7, 'phone');
   line-height: 1.5;
 }
 
-/* Repository, the deploy between them, the account: one row, the account taking what is left. */
+/* Repository, the deploy between them, the account: one row, the account taking what is left. The two places are as
+ * tall as each other, so their names share a line; the deploy sits at their middle. */
 .stack-picture__flow {
   display: grid;
   grid-template-columns: minmax(11.5rem, 15rem) 8.25rem minmax(0, 1fr);
-  align-items: center;
+  align-items: stretch;
 }
 
 .stack-picture__repo,
@@ -239,11 +240,13 @@ const diagrams = drawDiagram(1, 'wide') + drawDiagram(1.7, 'phone');
 .stack-picture__config dd code {
   color: var(--docs-soft);
   font-size: var(--brand-type-xs);
+  white-space: nowrap;
 }
 
 /* The deploy: the command over an arrow pointing at the account. */
 .stack-picture__deploy {
   display: grid;
+  align-self: center;
   justify-items: center;
   gap: 0.25rem;
   padding-inline: 0.5rem;
@@ -360,11 +363,12 @@ const diagrams = drawDiagram(1, 'wide') + drawDiagram(1.7, 'phone');
   }
 
   .stack-picture__deploy {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto auto;
+    justify-content: center;
     justify-items: start;
     align-items: center;
     column-gap: 0.75rem;
-    padding: 0.625rem 0 0.625rem 1rem;
+    padding: 0.625rem 0;
     text-align: start;
   }
 

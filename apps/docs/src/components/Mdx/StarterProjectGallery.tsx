@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BiCheck, BiCopy, BiLogoGithub } from 'react-icons/bi';
 import { LuPackage, LuSearch, LuX } from 'react-icons/lu';
 import clsx from 'clsx';
@@ -75,18 +75,18 @@ const matchesQuery = (p: Project, query: string) => {
 // The chosen category is a piece of grey label tape (global.css), drawn behind the label so the focus ring stays whole.
 const chipClassName = (active: boolean) => clsx('stp-filter-chip', active && 'is-active');
 
-function CopyCommand({ command }: { command: string }) {
+// The command is the same on every card but for its ID, so each card shows it the same way: the command on one line
+// (on a narrow card, broken before `--starter-id`), the ID, the part a reader compares, on its own line below it.
+function CopyCommand({ starterId }: { starterId: string }) {
   const [copied, setCopied] = useState(false);
+  const command = `npx stacktape init --starter-id ${starterId}`;
   return (
     <div className="stp-starter-command">
-      {/* Lines break only between words: never inside `--starter-id` or the ID. */}
       <code>
-        {command.split(' ').map((word, index) => (
-          <Fragment key={word}>
-            {index > 0 && ' '}
-            <span className="whitespace-nowrap">{word}</span>
-          </Fragment>
-        ))}
+        <span>
+          <span>npx stacktape init</span> <span>--starter-id</span>
+        </span>{' '}
+        <span className="stp-starter-command__id">{starterId}</span>
       </code>
       <IconButton
         className="copy-button"
@@ -152,7 +152,7 @@ function StarterCard({ project }: { project: Project }) {
         ))}
       </div>
 
-      <CopyCommand command={`npx stacktape init --starter-id ${project.starterProjectId}`} />
+      <CopyCommand starterId={project.starterProjectId} />
     </div>
   );
 }

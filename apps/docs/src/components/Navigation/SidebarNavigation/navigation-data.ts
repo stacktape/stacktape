@@ -30,7 +30,6 @@ export type NavGroup = {
   title: string;
   icon: SidebarIcon | null;
   order: number;
-  defaultOpen: boolean;
   children: NavItem[];
 };
 
@@ -87,7 +86,6 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
       title: g.title,
       icon: g.icon,
       order: g.order,
-      defaultOpen: ('defaultOpen' in g && g.defaultOpen) || false,
       children: []
     });
     for (const sub of 'subgroups' in g ? (g.subgroups ?? []) : []) {
@@ -101,7 +99,6 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
     title: '',
     icon: null,
     order: -1,
-    defaultOpen: true,
     children: []
   };
 
@@ -234,8 +231,7 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
  * Compute the expansion state of every group/item.
  *
  *   1. Defaults — only the ancestors of the active page are open, so the page is always in view and
- *      nothing unrelated pushes it down. A page outside every group (the introduction) opens the
- *      groups marked `defaultOpen` instead.
+ *      nothing unrelated pushes it down. A page outside the tree (the 404 page) opens nothing.
  *   2. User overrides — the reader's toggles in this visit. The store drops them for the active
  *      branch on navigation, so the page a reader lands on is never inside a collapsed section.
  */
@@ -256,12 +252,9 @@ export const computeExpandedState = ({
     return item.children.some((child) => isActiveOrAncestor(child));
   };
 
-  const hasActiveBranch = groups.some((group) => group.children.some((child) => isActiveOrAncestor(child)));
   for (const group of groups) {
     const groupKey = `group:${group.id}`;
-    const containsActive = group.children.some((child) => isActiveOrAncestor(child));
-    const defaultExpanded = containsActive || (!hasActiveBranch && group.defaultOpen);
-    expanded[groupKey] = userOverrides[groupKey] ?? defaultExpanded;
+    expanded[groupKey] = userOverrides[groupKey] ?? group.children.some((child) => isActiveOrAncestor(child));
 
     const walk = (items: NavItem[]) => {
       for (const item of items) {

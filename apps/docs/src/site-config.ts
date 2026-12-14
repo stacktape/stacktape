@@ -57,7 +57,6 @@ type SidebarGroup = {
   path: string;
   title: string;
   icon: SidebarIcon;
-  defaultOpen?: boolean;
   subgroups?: SidebarSubgroup[];
 };
 
@@ -88,14 +87,13 @@ const siteConfig = {
       '/cli'
     ],
     groups: [
-      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket, defaultOpen: true },
+      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket },
       { order: 2, path: '/configuration', title: 'Configuration', icon: LuFileCog },
       {
         order: 3,
         path: '/resources',
         title: 'Resources',
         icon: LuBoxes,
-        defaultOpen: true,
         subgroups: [
           { path: '/resources/compute', icon: LuCpu },
           { path: '/resources/frontend', icon: LuMonitor },
@@ -136,7 +134,7 @@ const siteConfig = {
     basePath: '/v3',
     forcedNavOrder: ['/getting-started', '/cli', '/compute-resources', '/database-resources', '/configuration'],
     groups: [
-      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket, defaultOpen: true },
+      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket },
       { order: 3, path: '/cli', title: 'CLI', icon: LuTerminal },
       { order: 6, path: '/compute-resources', title: 'Compute resources', icon: LuCpu },
       { order: 7, path: '/database-resources', title: 'Database resources', icon: LuDatabase },

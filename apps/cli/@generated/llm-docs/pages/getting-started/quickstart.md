@@ -1,10 +1,10 @@
 # Quickstart
 
-Run `npx stacktape init` in your app folder to see the AWS setup Stacktape proposes and its estimated monthly cost before anything deploys. No Stacktape account or AWS credentials are needed to review the proposal. Deploying is optional and creates billable resources in your own AWS account.
+Run `npx stacktape init` in your app folder to see the AWS setup Stacktape proposes and its estimated monthly cost before anything deploys. No Stacktape account or AWS credentials are needed to review the proposal.
 
 ## Run `init` in your app
 
-From your project's root directory, run the command for your package manager or operating system. If you'd like to try a sample app, [start with the Hono example](#start-from-a-starter-instead).
+From your project's root directory, run the command for your package manager or operating system. To try a sample app, [start with the Hono example](#try-a-sample-app-instead).
 
 
 Example (npm):
@@ -56,7 +56,7 @@ iex "& { $(irm https://installs.stacktape.com/windows.ps1) } init"
 ```
 
 
-On a desktop, the CLI opens a local wizard in your browser. If it doesn't open, follow the link in your terminal. In CI or on Linux without a display, the CLI uses terminal-only setup. Keep the terminal open. The wizard stops after 30 minutes idle or when you press `Ctrl+C`. Neither undoes changes in AWS.
+On a desktop, the CLI opens a local wizard in your browser (if it doesn't open, follow the link in your terminal). In CI or on Linux without a display, the CLI uses terminal-only setup. Keep the terminal open while using the wizard. It stops when you press `Ctrl+C` or after 30 minutes idle with no page connected.
 
 For terminal-only setup, `npx stacktape init --headless` analyzes your app and writes a config without deploying. To give a coding agent access to the CLI, see [MCP setup](/using-with-ai/mcp-server-setup).
 
@@ -78,7 +78,7 @@ On **Review**, compare the architecture diagram with your app. You can edit the 
 
 The CLI estimates monthly costs locally using bundled AWS prices. It separates fixed costs from usage charges. Try changing the region or database size to see the config and estimate update. Your actual bill depends on usage.
 
-Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it keeps it and writes `stacktape.generated.yml` or `stacktape.generated.ts`, replacing any previous generated copy. You can stop here if you only want the config.
+Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` detects an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote). You can stop here if you only want the config.
 
 ### 3. Deploy (optional)
 
@@ -86,17 +86,49 @@ The default stage is `dev`. For a project named `my-app`, that gives you the sta
 
 Check the account, profile, region and stack under **Where it deploys**. The wizard checks the target automatically. If you see **Update dev**, a stack already exists. Choose a new stage if you want a separate test.
 
-Review the secrets and migration prompts. **Deploy to dev** or **Update dev** can save secrets and start creating billable resources on the first click. To run the command yourself, choose **Deploy from your terminal instead**.
+Review the secrets and migration prompts. The first click on **Deploy to dev** or **Update dev** can save secrets and create or update billable resources in your AWS account. Stopping the wizard won’t undo changes in AWS. To run the command yourself, choose **Deploy from your terminal instead**.
 
 ### 4. Live
 
-On **Live**, open your app’s URL if it has one and [verify the result](#verify-your-app). The wizard also shows the cost estimate, duration and commands to redeploy or delete the stage.
+On **Live**, open your app's URL if it has one and [verify the result](#verify-your-app). The wizard also shows the cost estimate, duration and commands to redeploy or delete the stage.
 
-## Start from a starter instead
+## Deploy from your terminal
 
-To try a working app without pointing `init` at your repo, scaffold a starter in the terminal (starter commands skip the browser wizard). Pick a new or empty folder: confirming a non-empty folder deletes all files in it, including hidden files.
+Run any install command the CLI printed, then copy the wizard’s deploy command. Keep `--config` if it points to a generated copy. Without it, the CLI reads your original config.
 
-The `hono-api` starter creates an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`), with no database or secrets to set up:
+This shorter command works when the auto-detected config declares `projectName` and `region` and your default AWS credentials are active.
+
+```bash cli-check=defaults:region
+npx stacktape deploy --stage dev
+```
+
+Pass `--profile <name>` to pick another [AWS profile](/getting-started/aws-credentials). Use the same stage, profile and config for logs and deletion.
+
+Look for `DEPLOYMENT SUCCESSFUL` and any resource URLs. You can ignore the suggestion to [connect the Console](/cli/connect) and do it later without redeploying.
+
+## Verify your app
+
+If your app has a URL, open it from **Live** or the terminal. To read [CloudWatch logs](/cli/logs) for a service or function, pass its resource name from your config (for example, `api`):
+
+```bash cli-check=defaults:region
+npx stacktape logs api --stage dev
+```
+
+A failed first deploy can leave a `CREATE_FAILED` stack with billable resources. If deployment fails or you lose the connection, check the stack events in CloudFormation in your target region. Fix the error and redeploy, or delete the failed stack.
+
+## Delete the test stage
+
+[Deleting a stage](/cli/delete) can permanently destroy its data, so back up anything you need first. Run the delete command from **Live**, or check that the account, project, region, stage and config match your deploy before running the terminal command.
+
+```bash cli-check=defaults:region
+npx stacktape delete --stage dev
+```
+
+Check for separately saved secrets, retained resources and shared networks that can stay behind and keep billing. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
+
+## Try a sample app instead
+
+The `hono-api` starter skips the browser wizard. Use a new or empty `hello-hono` folder. Confirming **Delete all files and continue?** removes everything in it, including hidden files.
 
 ```bash
 npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
@@ -104,44 +136,24 @@ cd hello-hono
 npm install
 ```
 
+The starter deploys an HTTP API Gateway (`apiGateway`) and one 512 MB Lambda function (`api`) with no database or secrets to set up. AWS charges can apply. Check that `hono-api-dev` is a new stack in the target account and region. If it already exists, change `--project` throughout. Add `--profile <name>` to all three AWS commands if you use a named profile.
+
+```bash
+npx stacktape deploy --project hono-api --stage dev --region eu-west-1
+```
+
+Open the printed `apiGateway` URL. `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. Inspect the logs, then press `Ctrl+C` to stop following them.
+
+```bash
+npx stacktape logs api --project hono-api --stage dev --region eu-west-1
+```
+
+Check that the profile, region, project and stage match your deploy before deleting the test stack.
+
+```bash
+npx stacktape delete --project hono-api --stage dev --region eu-west-1
+```
+
 Run `npx stacktape init --starter-project` for an interactive list, or browse [Starter projects](/getting-started/starter-projects).
-
-## Deploy from your terminal
-
-For your own app, run any install command the CLI prints, then copy the wizard's deploy command. Keep `--config` if it points to a generated copy. Without it, the CLI picks up your original config.
-
-If `stacktape.yml` or `stacktape.ts` declares the project and region and you've selected the right AWS credentials, you can run:
-
-```bash cli-check=defaults:region
-npx stacktape deploy --stage dev
-```
-
-For the Hono starter, use the command below. Replace `my-dev-account` with [your AWS profile](/getting-started/aws-credentials). Check that `hono-api-dev` is a new stack in that account and region, or choose another project name throughout. AWS can start billing once you deploy.
-
-```bash
-npx stacktape deploy --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-Look for `DEPLOYMENT SUCCESSFUL` and, for Hono, `apiGateway URL`. You can ignore the suggestion to [connect the Console](/cli/connect) and do it later without redeploying.
-
-## Verify your app
-
-Open the printed URL. For `hono-api`, `GET /` returns `{"message":"Hello from Hono on AWS Lambda!"}` and `GET /posts` returns two sample posts. To read the Lambda function’s [logs](/cli/logs), run the following command. For your own worker or service, substitute its resource name and deployment settings.
-
-```bash
-npx stacktape logs api --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-A failed first deploy can leave a `CREATE_FAILED` stack with billable resources. If deployment fails or you lose the connection, check the stack events in CloudFormation in your target region. Fix the error and redeploy, or delete the test stage.
-
-## Delete the test stage
-
-[Deleting a stage](/cli/delete) can permanently destroy its data. Back up anything you need first. For your own app, use the delete command on **Live**. For Hono, check the profile, region, project and stage match the deploy before running:
-
-```bash
-npx stacktape delete --project hono-api --stage dev --region eu-west-1 --profile my-dev-account
-```
-
-Check for separately saved secrets, retained resources and shared networks. They can still incur charges. See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks).
 
 Next, read [How Stacktape works](/getting-started/how-stacktape-works), or jump to [AWS credentials](/getting-started/aws-credentials) if you still need to configure AWS access.

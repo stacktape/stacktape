@@ -99,7 +99,7 @@ test('collapsed TypeScript keeps its imports for type resolution and its full so
       }
     ]
   });
-  assert.equal(tab.label, 'TypeScript');
+  assert.equal(tab.label, 'stacktape.ts');
   assert.match(tab.html, /stacktape-highlighted-line/);
   assert.match(tab.html, /stacktape-focus-placeholder-line/);
   assert.equal(tab.html.replace(/<[^>]*>/g, ''), 'memory: 512,...timeout: 15');

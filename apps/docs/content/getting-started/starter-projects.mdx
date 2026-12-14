@@ -7,24 +7,14 @@ seoDescription: 'Browse ready-to-deploy Stacktape starter projects for REST APIs
 
 # Starter projects
 
-Starter projects are working applications with source code and a Stacktape configuration (TypeScript or YAML) ready to deploy to your AWS account.
-
-Choose a new or empty destination folder. Confirming **Delete all files and continue?** removes everything in a non-empty folder, including hidden files.
-
-Run the interactive picker to choose a project and keep its TypeScript or YAML config.
+Each starter includes source code and a TypeScript or YAML config. Use the picker or a card’s `--starter-id` command. Choose a new or empty folder. Confirming **Delete all files and continue?** removes everything in it, including hidden files.
 
 ```bash
 npx stacktape init --starter-project
 ```
 
-Or download the Hono API directly into a new `hello-hono` folder with a TypeScript config.
-
-```bash
-npx stacktape init --starter-id hono-api --initialize-project-to hello-hono --config-format typescript
-```
-
-The CLI prints the project folder, any required secret commands and commands to run dev mode or deploy. Install the project's dependencies first. The download creates no AWS resources. Both dev mode and deployment can incur AWS charges.
-
 <StarterProjectGallery />
 
-<PreviousNext left={{ title: 'Going to production', url: '/getting-started/going-to-production' }} right={{ title: 'Deploy from your terminal', url: '/getting-started/quickstart#deploy-from-your-terminal' }} />
+Downloading a starter creates no AWS resources. In the folder the CLI prints, install the project’s dependencies and run any secret commands it lists. The printed dev and deploy commands can both incur AWS charges. See the [Hono example](/getting-started/quickstart#try-a-sample-app-instead) to specify the folder and config format on the command line.
+
+<PreviousNext left={{ title: 'Going to production', url: '/getting-started/going-to-production' }} right={{ title: 'Configuration Files', url: '/configuration/configuration-files' }} />

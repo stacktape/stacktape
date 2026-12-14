@@ -50,8 +50,9 @@ export function Tabs({ children, labels: serverLabels = NO_LABELS }: { children?
     });
   }, [activeIndex, labels, tabsId]);
 
+  // One panel with its tabs as the top edge, as a code example with tabs has them.
   return (
-    <div className="mt-[20px] mr-0 mb-[24px] ml-0">
+    <div className="stp-doc-tabs-group">
       {labels.length > 0 && (
         <SharedTabs
           appearance="underline"
@@ -62,10 +63,12 @@ export function Tabs({ children, labels: serverLabels = NO_LABELS }: { children?
           size="small"
           tabs={labels.map((label, index) => ({ label, value: index, panelId: `${tabsId}-panel-${index}` }))}
           value={activeIndex}
-          width="fit"
+          width="fill"
         />
       )}
-      <div ref={ref}>{children}</div>
+      <div ref={ref} className="stp-doc-tabs-panels">
+        {children}
+      </div>
     </div>
   );
 }

@@ -1,9 +1,25 @@
-import { createHighlighter, type DecorationItem } from 'shiki';
+import { createHighlighter, type DecorationItem, type ThemeRegistration } from 'shiki';
+import catppuccinMocha from 'shiki/themes/catppuccin-mocha.mjs';
 
-const theme = 'catppuccin-mocha';
+// Code stands upright, as on stacktape.com: the theme's italic functions, classes, types and parameters look ornamental
+// in Geist Mono. Only comments keep their italics.
+const theme = 'stacktape-docs';
+const isComment = (scope: string | string[] | undefined) => [scope ?? []].flat().includes('comment');
+const uprightTheme = (): ThemeRegistration => {
+  // A copy the loop may edit; the theme's own rules are typed read-only.
+  const tokenColors: { scope?: string | string[]; settings: { fontStyle?: string } }[] = structuredClone(
+    catppuccinMocha.tokenColors ?? []
+  );
+  for (const { scope, settings } of tokenColors) {
+    if (settings.fontStyle?.includes('italic') && !isComment(scope)) {
+      settings.fontStyle = settings.fontStyle.replace('italic', '').trim();
+    }
+  }
+  return { ...catppuccinMocha, name: theme, tokenColors };
+};
 const createHighlighterForDocs = () =>
   createHighlighter({
-    themes: [theme],
+    themes: [uprightTheme()],
     langs: [
       'typescript',
       'tsx',

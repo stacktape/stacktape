@@ -502,8 +502,8 @@ export function VariantShellHeader({
         {definitionName}
       </code>
       {/* Search lives at the far right of the header. `marginLeft: auto` pushes it past
-          everything else without a dedicated spacer. */}
-      <div className="relative ml-auto flex-[0_1_280px]">
+          everything else without a dedicated spacer. On a phone it takes its own full-width row under the name. */}
+      <div className="relative ml-auto flex-[0_1_280px] max-[640px]:ml-0 max-[640px]:flex-[1_1_100%]">
         <input
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
