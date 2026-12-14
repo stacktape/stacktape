@@ -173,7 +173,8 @@ export type WizardState = {
    * Whether this machine is signed in to Stacktape. Nothing in the wizard needs it: signed out, the deploy runs on this
    * machine's AWS credentials alone. Absent while checking. `email` and `organization` are present when the account
    * check could name them. `deploysThroughConsole` is `false` while the AWS account is not connected to that
-   * organization: the deploy then runs as it does signed out, and the Console does not record it.
+   * organization: the deploy then runs as it does signed out, and the Console does not record it. `connectsOnDeploy`:
+   * the Deploy button connects that AWS account first, unless the page asks it not to.
    */
   stacktapeAccount?: {
     signedIn: boolean;
@@ -181,6 +182,7 @@ export type WizardState = {
     email?: string;
     organization?: string;
     deploysThroughConsole?: boolean;
+    connectsOnDeploy?: boolean;
   };
   /** The sign-in step to render while signed out. Absent when this CLI cannot sign in from the page. */
   signIn?: WizardSignIn;
@@ -253,6 +255,8 @@ export type WizardState = {
     repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
+    /** Connecting the AWS account to the person's organization, the deploy's first step. `failed`: it went on without. */
+    connection?: { status: 'running' | 'connected' | 'failed'; accountId: string; startedAt: string; endedAt?: string };
   };
   /** Exact CloudFormation target observed with the credentials the deploy command will use. */
   deployTarget?:
@@ -487,7 +491,9 @@ export type Session = {
   deploy: (
     stage: string,
     region: string,
-    expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string }
+    expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string },
+    /** Connect the AWS account to the person's organization first, where `connectsOnDeploy` says it would. */
+    connectAwsAccount?: boolean
   ) => Promise<WizardState>;
   /** Write a deployment pipeline for the project's git host. */
   pipeline: (stage: string, region: string) => Promise<WizardState>;
@@ -619,11 +625,11 @@ export const connect = async (): Promise<Session> => {
       publish((await wrote.json()) as WizardState);
       return current;
     },
-    deploy: async (stage, region, expected) => {
+    deploy: async (stage, region, expected, connectAwsAccount = false) => {
       const deploying = await fetch('/api/deploy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: JSON.stringify({ stage, region, expected })
+        body: JSON.stringify({ stage, region, expected, connectAwsAccount })
       });
       if (!deploying.ok) {
         const problem = (await deploying.json().catch(() => ({}))) as { error?: string };

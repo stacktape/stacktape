@@ -5,8 +5,9 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AccountActions } from './components/AccountBox';
 import { Frame, StoppedBar, type Layout } from './components/Frame';
+import { groupedAccount } from './components/TargetFacts';
 import { cli, stackCommand } from './deploy-commands';
-import { buildDeployModel, type DeployEvent } from './deploy-model';
+import { buildDeployModel, withConnectionPhase, type DeployEvent } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
 import { documentTitle } from './page-title';
 import { connect, LinkUsedError, SessionError, type ConnectionState, type Session, type WizardState } from './session';
@@ -135,11 +136,15 @@ export function App() {
     const deployment = state?.deployment;
     return deployment === undefined
       ? undefined
-      : buildDeployModel(
-          deployment.events as DeployEvent[],
-          deployment.lines,
-          deployment.status === 'running' ? undefined : deployment.status === 'succeeded' ? 'succeeded' : 'failed',
-          deployment.resources ?? []
+      : withConnectionPhase(
+          buildDeployModel(
+            deployment.events as DeployEvent[],
+            deployment.lines,
+            deployment.status === 'running' ? undefined : deployment.status === 'succeeded' ? 'succeeded' : 'failed',
+            deployment.resources ?? []
+          ),
+          deployment.connection,
+          `Connecting AWS account ${groupedAccount(deployment.connection?.accountId ?? '')} to Stacktape`
         );
   }, [state?.deployment]);
 
@@ -196,13 +201,14 @@ export function App() {
   const deployTo = async (
     deployStage: string,
     region: string,
-    expected: Parameters<Session['deploy']>[2]
+    expected: Parameters<Session['deploy']>[2],
+    connectAwsAccount: boolean
   ): Promise<'started' | 'changed' | 'failed'> => {
     let isStarted = false;
     const isAnswered = await run(
       'deploy',
       async () => {
-        const next = await session.deploy(deployStage, region, expected);
+        const next = await session.deploy(deployStage, region, expected, connectAwsAccount);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
       "Couldn't start the deploy. Try again."

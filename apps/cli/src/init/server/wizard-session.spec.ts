@@ -1816,6 +1816,129 @@ describe('signing in to Stacktape from the page', () => {
     });
   });
 
+  describe('the Deploy button connects the AWS account first for a signed-in person', () => {
+    const awsIdentity = async () => ({
+      available: true as const,
+      accountId: '111111111111',
+      arn: 'arn',
+      region: 'eu-west-1'
+    });
+
+    /** Signed in to an organization the AWS account is not connected to, until `connectConsole` connects it. */
+    const openUnconnected = async (connect: () => Promise<{ ok: boolean; detail: string }>) => {
+      const fake = await fakeStacktape();
+      const connectedAwsAccountIds: string[] = [];
+      const runs: unknown[] = [];
+      const calls = { connect: 0 };
+      const page = await open(
+        {
+          ...fake,
+          stacktapeAccount: async () => ({
+            signedIn: true,
+            detail: 'Signed in.',
+            organization: 'Acme',
+            userId: 'user-1',
+            organizationId: 'org-1',
+            connectedAwsAccountIds: [...connectedAwsAccountIds]
+          })
+        },
+        {
+          awsIdentity,
+          connectConsole: async () => {
+            calls.connect += 1;
+            const outcome = await connect();
+            if (outcome.ok) connectedAwsAccountIds.push('111111111111');
+            return outcome;
+          },
+          deploy: async ({ accountFreeRun }) => {
+            runs.push(accountFreeRun?.());
+            return { ok: true, code: 'OK', message: 'Deployed.' };
+          }
+        }
+      );
+      await page.until((candidate) => candidate.awsIdentity !== undefined);
+      await page.post('/api/write', { format: 'yaml' });
+      const deploy = (connectAwsAccount: boolean) =>
+        page.post('/api/deploy', {
+          stage: 'dev',
+          region: 'eu-west-1',
+          expected: { kind: 'create' },
+          connectAwsAccount
+        });
+      const deployed = async (count: number) =>
+        page.until((candidate) => candidate.deployment?.status === 'succeeded' && runs.length === count);
+      return { page, runs, calls, deploy, deployed };
+    };
+
+    it('connects before the deploy, which then goes through the Console, and never connects twice', async () => {
+      let finishConnecting: (outcome: { ok: boolean; detail: string }) => void = () => {};
+      const { page, runs, calls, deploy, deployed } = await openUnconnected(
+        () =>
+          new Promise((resolve) => {
+            finishConnecting = resolve;
+          })
+      );
+      expect((await page.state()).stacktapeAccount?.connectsOnDeploy).toBe(true);
+
+      await deploy(true);
+      const connecting = await page.until((candidate) => candidate.deployment?.connection?.status === 'running');
+      expect(connecting.deployment?.connection?.accountId).toBe('111111111111');
+      // The deploy waits for the connection.
+      expect(page.deployCalls()).toBe(0);
+      finishConnecting({ ok: true, detail: 'Connected AWS account 111111111111 to Acme.' });
+
+      const first = await deployed(1);
+      expect(first.deployment?.connection?.status).toBe('connected');
+      expect(runs).toEqual([undefined]);
+      expect(first.consoleConnection).toEqual({ status: 'linked' });
+      expect(first.stacktapeAccount?.deploysThroughConsole).toBe(true);
+      expect(first.stacktapeAccount?.connectsOnDeploy).toBeUndefined();
+
+      // The next deploy finds the account connected.
+      await deploy(true);
+      const second = await deployed(2);
+      expect(calls.connect).toBe(1);
+      expect(runs).toEqual([undefined, undefined]);
+      expect(second.deployment?.connection).toBeUndefined();
+    });
+
+    it('deploys without the connection when connecting fails, offers it on Live, and does not try again', async () => {
+      const { runs, calls, deploy, deployed } = await openUnconnected(async () => ({
+        ok: false,
+        detail: 'Not authorized to perform cloudformation:CreateStack.'
+      }));
+      await deploy(true);
+      const first = await deployed(1);
+      expect(first.deployment?.connection?.status).toBe('failed');
+      expect(runs).toEqual([{ userId: 'user-1', organizationId: 'org-1' }]);
+      expect(first.consoleConnection).toEqual({
+        status: 'failed',
+        detail: 'Not authorized to perform cloudformation:CreateStack.'
+      });
+      expect(first.stacktapeAccount?.connectsOnDeploy).toBeUndefined();
+
+      await deploy(true);
+      await deployed(2);
+      expect(calls.connect).toBe(1);
+      expect(runs[1]).toEqual({ userId: 'user-1', organizationId: 'org-1' });
+    });
+
+    it('deploys as without the connection when the person switched it off, and offers it on Live', async () => {
+      const { page, runs, calls, deploy, deployed } = await openUnconnected(async () => ({
+        ok: true,
+        detail: 'Connected.'
+      }));
+      await deploy(false);
+      const first = await deployed(1);
+      expect(calls.connect).toBe(0);
+      expect(first.deployment?.connection).toBeUndefined();
+      expect(runs).toEqual([{ userId: 'user-1', organizationId: 'org-1' }]);
+      expect(first.consoleConnection).toEqual({ status: 'offered' });
+      // Still on offer for the next deploy.
+      expect((await page.state()).stacktapeAccount?.connectsOnDeploy).toBe(true);
+    });
+  });
+
   it('says why connecting failed, and "Not now" sets the offer aside', async () => {
     const fake = await fakeStacktape();
     const page = await open(fake, {

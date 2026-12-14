@@ -5,6 +5,7 @@ import { BiCheck, BiChevronRight, BiNetworkChart, BiX } from 'react-icons/bi';
 import type { ConfigResources } from '../../config-resources';
 import {
   clock,
+  CONNECT_PHASE,
   groupResources,
   SHARED_GROUP,
   spokenDuration,
@@ -85,7 +86,10 @@ export function DeploySteps({
 }) {
   const now = useNow(live);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const hasStarted = model.phases.some((phase) => phase.status !== 'pending');
+  // Connecting the AWS account comes before the CLI's own phases, and is not one of them.
+  const deployPhases = model.phases.filter((phase) => phase.id !== CONNECT_PHASE);
+  const hasStarted = deployPhases.some((phase) => phase.status !== 'pending');
+  const isConnecting = model.phases.some((phase) => phase.id === CONNECT_PHASE && phase.status === 'running');
 
   return (
     <ol aria-label="Deploy steps" className="r-phases">
@@ -97,9 +101,12 @@ export function DeploySteps({
           </div>
         </li>
       )}
-      {model.phases.map((listed, index) => {
+      {model.phases.map((listed) => {
         // Before the CLI reports its first phase it is on the first one.
-        const phase = live && !hasStarted && index === 0 ? { ...listed, status: 'running' as const } : listed;
+        const phase =
+          live && !hasStarted && !isConnecting && listed === deployPhases[0]
+            ? { ...listed, status: 'running' as const }
+            : listed;
         const isOpen =
           listed.status !== 'pending' &&
           (opened[phase.id] ??
@@ -108,6 +115,16 @@ export function DeploySteps({
               : initiallyOpen.includes(phase.id) || phase.status === 'failed'));
         const isDeploy = phase.id === 'DEPLOY';
         const cloudformation = isDeploy ? model.cloudformation : undefined;
+        // One step with nothing inside it: its line, its time, no body to open.
+        if (phase.id === CONNECT_PHASE) {
+          return (
+            <li className={`r-phase is-${phase.status}`} data-phase={phase.id} key={phase.id}>
+              <div className="r-phase-head is-static">
+                <PhaseHeadContent cloudformation={undefined} live={live} now={now} phase={phase} />
+              </div>
+            </li>
+          );
+        }
         return (
           <li className={`r-phase is-${phase.status}${isOpen ? ' is-open' : ''}`} data-phase={phase.id} key={phase.id}>
             <button

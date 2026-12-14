@@ -47,13 +47,14 @@ export type WizardFixtureScenario = {
   aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
   /**
    * `signed-in-unconnected`: signed in to an organization the AWS account is not connected to, as everyone is right
-   * after signing up on the page.
+   * after signing up on the page; the Deploy button connects it first. `signed-in-connected`: the organization lists the
+   * default profile's AWS account as connected. Plain `signed-in` does not say which accounts are connected.
    *
    * The page's form signs in `dev@acme.io` (password `correct horse battery`), refuses to without a second factor for
    * `2fa@acme.io`, and signs any other address up with the emailed code `424242`. The password `password123` is
    * refused as leaked, and the third wrong code asks for a new one.
    */
-  account?: 'signed-in' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
+  account?: 'signed-in' | 'signed-in-connected' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced, so the page shows no price. */
   price?: boolean;
   /**
@@ -96,7 +97,10 @@ export type WizardFixtureScenario = {
   existingPipeline?: boolean;
   /** What connecting the coding agent to Stacktape does after a successful deploy. */
   agentSetup?: 'succeed' | 'fail' | 'held';
-  /** What `stacktape connect` does when the Console is accepted after an account-free deploy. */
+  /**
+   * What `stacktape connect` does: before the deploy of a signed-in person whose AWS account is not connected, or when
+   * the Console is accepted after an account-free deploy. `held` answers once `connect` arrives on stdin.
+   */
   connect?: 'succeed' | 'fail' | 'held';
   /** How signing in to Stacktape goes wrong, or that the account has several organizations. */
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
@@ -670,7 +674,8 @@ const main = async (
             signedIn: true,
             detail: 'Signed in.',
             ...person,
-            ...(scenario.account === 'signed-in-unconnected' ? { connectedAwsAccountIds: [] } : {})
+            ...(scenario.account === 'signed-in-unconnected' ? { connectedAwsAccountIds: [] } : {}),
+            ...(scenario.account === 'signed-in-connected' ? { connectedAwsAccountIds: [ACCOUNT_ID] } : {})
           };
     },
     connectConsole: async () => {

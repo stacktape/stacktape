@@ -8,6 +8,7 @@ import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
+import { organizationLabel } from '../sign-in';
 import { fileSleepOf, sleepOffReason } from '../stage-sleep';
 import { billOrder, estimateOf, resourcePrice, secretsDetail } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
@@ -33,6 +34,7 @@ export function DeploySummary({
   isUpdate,
   duration,
   notice,
+  connection,
   action,
   footnote
 }: {
@@ -46,6 +48,11 @@ export function DeploySummary({
   duration: string;
   /** Right above the action: what an update changes. */
   notice?: ReactNode;
+  /**
+   * Signed in, with the AWS account not connected to the organization: whether the deploy connects it first, and the
+   * switch for this deploy.
+   */
+  connection?: { isOn: boolean; isLocked: boolean; onToggle: () => void };
   action?: ReactNode;
   /** Under the action: what is still missing, or what the click does. */
   footnote?: ReactNode;
@@ -201,6 +208,33 @@ export function DeploySummary({
           <div>
             <dt>In the Console</dt>
             <dd>{organization}</dd>
+          </div>
+        )}
+        {connection !== undefined && identity !== undefined && (
+          <div className="w-summary-connect">
+            <dt>
+              Stacktape Console{' '}
+              <InfoTip about="connecting the AWS account" placement="bottom-end">
+                Adds one IAM role to AWS account {groupedAccount(identity.accountId)} through a small CloudFormation
+                stack in eu-west-1, connecting every Stacktape stack in this account to the Stacktape Console
+                {state.stacktapeAccount?.organization === undefined
+                  ? ''
+                  : ` (${organizationLabel(state.stacktapeAccount.organization)})`}{' '}
+                for logs, metrics, costs, deploy history, and Git-push deploys. Delete that stack in AWS to remove
+                Stacktape's access.
+              </InfoTip>
+            </dt>
+            <dd>
+              {connection.isOn ? `Connects ${account}` : "Won't connect"}
+              <button
+                className="w-link w-small"
+                disabled={connection.isLocked}
+                onClick={connection.onToggle}
+                type="button"
+              >
+                {connection.isOn ? "Don't connect" : 'Connect'}
+              </button>
+            </dd>
           </div>
         )}
       </dl>

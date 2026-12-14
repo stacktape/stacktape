@@ -151,7 +151,8 @@ export const resolveStacktapeAccount = async ({
 
 /**
  * Connects the AWS account of this machine's credentials to the signed-in organization, the way `stacktape connect`
- * does in a terminal, so stacks deployed without an account appear in the Console. Nothing deployed changes.
+ * does in a terminal: before a deploy from the wizard, or after one that ran without the connection, whose stacks then
+ * appear in the Console. Nothing deployed changes.
  *
  * It creates the connection's CloudFormation stack and waits for the Console to activate it, which takes a minute or
  * two, hence the long timeout.
@@ -170,7 +171,7 @@ export const connectConsole = async ({
   const result = await runCliForResult({
     args: ['connect', ...(profile === undefined ? [] : ['--profile', profile])],
     timeoutMs,
-    timeoutMessage: "Couldn't confirm the connection in 10 minutes. Run stacktape connect in your terminal to finish."
+    timeoutMessage: `Couldn't confirm the connection in ${Math.round(timeoutMs / 60_000)} minutes. Run stacktape connect in your terminal to finish.`
   });
   return { ok: result.ok, detail: result.message };
 };

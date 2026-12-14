@@ -79,6 +79,12 @@ const deployWithoutAccount = async (page: Page) => {
   await accountModal(page).getByRole('button', { name: 'Deploy to dev without an account' }).click();
 };
 
+/** The Deploying screen's first step for a signed-in person whose AWS account is not connected. */
+const CONNECTING = 'Connecting AWS account 4815 1623 4200 to Stacktape';
+
+/** The summary beside the checklist, or under it on a narrow screen. */
+const deploySummary = (page: Page) => page.getByRole('region', { name: 'Deploy summary' }).filter({ visible: true });
+
 /** What the page names as the next thing to do: in the summary beside the list, or in the bar on a narrow screen. */
 const nextStep = (page: Page) => page.locator('.w-bar-next').filter({ visible: true });
 
@@ -1120,11 +1126,11 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(consoleOffer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
 });
 
-test('signing up from the Deploy button deploys once the code is confirmed, and the Console is one click away', async ({
+test('signing up from the Deploy button connects the AWS account and deploys once the code is confirmed', async ({
   page,
   startWizard
 }) => {
-  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', connect: 'held' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
   await continueToDeploy(page);
@@ -1161,15 +1167,16 @@ test('signing up from the Deploy button deploys once the code is confirmed, and 
   await code.fill('191919');
   await code.press('Enter');
   await expect(code).toHaveAccessibleDescription(/That code is not correct/);
-  // Confirming the code deploys: nobody presses Deploy a second time.
+  // Confirming the code deploys: nobody presses Deploy a second time. The deploy connects the AWS account first.
   await code.fill('424242');
   await code.press('Enter');
+  const progress = page.getByRole('complementary', { name: 'Deploy progress' });
+  await expect(progress.locator('.w-run-op')).toHaveText(CONNECTING, { timeout: 15_000 });
+  wizard.release('connect');
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
-  // As without an account: on AWS addresses, not Stacktape's own.
-  await expect(page.getByRole('region', { name: 'Live' })).toContainText('cloudfront.net');
-  const offer = page.getByRole('region', { name: 'Stacktape Console' });
-  await offer.getByRole('button', { name: 'Connect to the Console' }).click();
-  await expect(offer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
+  // Through the Console: it links there, and offers nothing more.
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect to the Console' })).toHaveCount(0);
 });
 
 test('an existing account signs in from the Deploy button and deploys; one that needs more than a password goes to the Console', async ({
@@ -1328,6 +1335,110 @@ test('signed in, the Deploy button deploys at once', async ({ page, startWizard 
   await deployButton(page).click();
   await expect(accountModal(page)).toHaveCount(0);
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test('signed in with the AWS account not connected, the Deploy button connects it first, then deploys through the Console', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in-unconnected', connect: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  // The summary says so before the click, with what it means behind the help mark.
+  const summary = deploySummary(page);
+  await expect(summary.locator('.w-summary-connect')).toContainText('Stacktape Console');
+  await expect(summary.locator('.w-summary-connect')).toContainText('Connects acme-dev');
+  await expect(summary.getByRole('button', { name: "Don't connect" })).toBeVisible();
+  await summary.getByRole('button', { name: 'About connecting the AWS account' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toHaveText(
+    "Adds one IAM role to AWS account 4815 1623 4200 through a small CloudFormation stack in eu-west-1, connecting every Stacktape stack in this account to the Stacktape Console (Acme) for logs, metrics, costs, deploy history, and Git-push deploys. Delete that stack in AWS to remove Stacktape's access."
+  );
+  await page.mouse.move(0, 0);
+
+  await deployButton(page).click();
+  await expect(accountModal(page)).toHaveCount(0);
+  const progress = page.getByRole('complementary', { name: 'Deploy progress' });
+  await expect(progress.locator('.w-run-op')).toHaveText(CONNECTING);
+  await expect(progress).toContainText('Adding one IAM role in eu-west-1 for the Stacktape Console.');
+  await expect(progress.getByRole('list', { name: 'Deploy steps' }).locator('.r-phase').first()).toContainText(
+    CONNECTING
+  );
+  wizard.release('connect');
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect to the Console' })).toHaveCount(0);
+});
+
+test('signed in with the AWS account not connected, switching the connection off deploys as without it', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in-unconnected' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  const summary = deploySummary(page);
+  await summary.getByRole('button', { name: "Don't connect" }).click();
+  await expect(summary.locator('.w-summary-connect')).toContainText("Won't connect");
+  await expect(summary.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  // Nothing connected: the Live screen offers it.
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Stacktape Console' }).getByRole('button', { name: 'Connect to the Console' })
+  ).toBeVisible();
+});
+
+test('a connection that fails before the deploy says so, the deploy completes, and Live offers it again', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    account: 'signed-in-unconnected',
+    connect: 'fail',
+    deploy: 'held'
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  const progress = page.getByRole('complementary', { name: 'Deploy progress' });
+  await expect(progress.getByRole('status')).toHaveText(
+    "Couldn't connect AWS account 4815 1623 4200 to Stacktape. Your deploy is still running without a Console connection, and you can connect later.",
+    { timeout: 10_000 }
+  );
+  wizard.release('deploy');
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  const offer = page.getByRole('region', { name: 'Stacktape Console' });
+  await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveCount(0);
+});
+
+test('signed in with the AWS account connected, the summary names the organization and nothing new', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in-connected' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  const summary = deploySummary(page);
+  await expect(summary.locator('dl')).toContainText('In the ConsoleAcme');
+  await expect(summary.locator('.w-summary-connect')).toHaveCount(0);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toBeVisible();
 });
 
 test('a Console connection that fails says why, and "Not now" leaves one quiet line', async ({ page, startWizard }) => {

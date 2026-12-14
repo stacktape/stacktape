@@ -676,10 +676,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       ? {}
       : {
           signIn: options.signIn,
-          connectConsole: ({ profile }) =>
-            connectConsole(
-              (profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }
-            )
+          connectConsole: ({ profile, timeoutMs }) =>
+            connectConsole({
+              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
+              ...(timeoutMs === undefined ? {} : { timeoutMs })
+            })
         }),
     ...(repository === undefined ? {} : { gitHost: repository.host }),
     ...(repository?.slug === undefined ? {} : { gitRepository: repository.slug }),

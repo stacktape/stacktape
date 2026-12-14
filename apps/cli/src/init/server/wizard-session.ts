@@ -131,6 +131,12 @@ const DATA_RESOURCE_TYPES: ReadonlySet<string> = new Set([
 /** How long a repaired deploy waits for AWS to clear the failed one: a database takes its time to delete. */
 const REPAIR_TARGET_WAIT_MS = 20 * 60_000;
 
+/**
+ * How long the deploy waits for the AWS account's connection before it goes on without one. Connecting usually takes a
+ * minute or two; the deploy itself waits behind it.
+ */
+const CONNECT_BEFORE_DEPLOY_MS = 5 * 60_000;
+
 /** Resource kinds whose typed `url` parameter is a public application entry point. */
 const PUBLIC_URL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'web-service',
@@ -401,7 +407,7 @@ export const startWizardSession = async ({
    * stacks deployed without an account appear in the Console. Never redeploys. Absent when the session cannot; the
    * page then hands out the command.
    */
-  connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
+  connectConsole?: (input: { profile?: string; timeoutMs?: number }) => Promise<{ ok: boolean; detail: string }>;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   /** Its `owner/name` there, for instructions that name it. */
@@ -914,6 +920,10 @@ export const startWizardSession = async ({
   /** How far the Console offer after an account-free deploy has got. Kept across redeploys. */
   let connection: Exclude<NonNullable<WizardState['consoleConnection']>['status'], 'linked'> = 'offered';
   let connectionDetail = '';
+  /** AWS accounts connected from this session, which count as connected even before the account check lists them. */
+  const connectedHere = new Set<string>();
+  /** AWS accounts a deploy tried to connect first, which it never tries again, whatever the answer was. */
+  const connectTried = new Set<string>();
   /** Set once the server exists. Its step is published; what it holds to authenticate never is. */
   let signInFlow: WizardSignInFlow | undefined;
   /** A sign-in on this page saved an API key, whether or not the account check has seen it yet. */
@@ -947,9 +957,10 @@ export const startWizardSession = async ({
   const apiKeyMayAppear = (): boolean => savedApiKey || (signInFlow?.state().step ?? 'signed-out') !== 'signed-out';
 
   /**
-   * Signing up must not change the deploy, so while the AWS account it goes to is not connected to the user's
-   * organization, a deploy and its checks leave the API key aside and run on this machine's AWS credentials, exactly
-   * as without an account. Connecting the account stays the user's own click, after the deploy.
+   * While the AWS account a deploy goes to is not connected to the user's organization, the deploy and its checks leave
+   * the API key aside and run on this machine's AWS credentials, exactly as without an account. The Deploy button
+   * connects the account first (`accountToConnect`) unless the person switched that off or it failed; the deploy then
+   * runs this way, and the Live screen offers the connection.
    *
    * Undefined: nothing to leave aside, or nothing is known, and the CLI decides by itself as `stacktape deploy` does.
    */
@@ -960,7 +971,7 @@ export const startWizardSession = async ({
     if (account?.signedIn !== true) return apiKeyMayAppear() ? {} : undefined;
     const { connectedAwsAccountIds, userId, organizationId } = account;
     if (connectedAwsAccountIds === undefined || identity?.available !== true) return undefined;
-    if (connectedAwsAccountIds.includes(identity.accountId)) return undefined;
+    if (connectedAwsAccountIds.includes(identity.accountId) || connectedHere.has(identity.accountId)) return undefined;
     return {
       ...(userId === undefined ? {} : { userId }),
       ...(organizationId === undefined ? {} : { organizationId })
@@ -971,6 +982,18 @@ export const startWizardSession = async ({
     return run === undefined ? {} : { accountFreeRun: run };
   };
   const deploysThroughConsole = (): boolean => account?.signedIn === true && accountFreeRun() === undefined;
+
+  /**
+   * The AWS account a deploy connects to the signed-in person's organization before it starts: one known not to be
+   * connected, which no deploy of this session tried to connect yet. Undefined where the session cannot tell or connect.
+   */
+  const accountToConnect = (): string | undefined => {
+    if (connectConsole === undefined || account?.signedIn !== true || accountFreeRun() === undefined) return undefined;
+    if (identity?.available !== true || connectTried.has(identity.accountId)) return undefined;
+    // Connecting from the Live screen already.
+    if (connection === 'connecting' || connection === 'connected') return undefined;
+    return identity.accountId;
+  };
 
   /** What the page learns about the account. The IDs stay here. */
   const publicAccount = ({
@@ -983,7 +1006,8 @@ export const startWizardSession = async ({
     detail,
     ...(email === undefined ? {} : { email }),
     ...(organization === undefined ? {} : { organization }),
-    ...(signedIn ? { deploysThroughConsole: deploysThroughConsole() } : {})
+    ...(signedIn ? { deploysThroughConsole: deploysThroughConsole() } : {}),
+    ...(signedIn && accountToConnect() !== undefined ? { connectsOnDeploy: true } : {})
   });
 
   const codingAgentSetupState = (): Pick<WizardState, 'codingAgentSetup'> => {
@@ -1598,6 +1622,7 @@ export const startWizardSession = async ({
             }));
       // Set aside while it ran: the user said not now, so the result is not pushed at them.
       if (connection !== 'connecting') return;
+      if (outcome.ok && identity?.available === true) connectedHere.add(identity.accountId);
       connection = outcome.ok ? 'connected' : 'failed';
       connectionDetail = outcome.detail;
       publish(buildState());
@@ -1785,7 +1810,7 @@ export const startWizardSession = async ({
         return currentPublished();
       },
       ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
-      onDeploy: async ({ stage, region, expected }) => {
+      onDeploy: async ({ stage, region, expected, connectAwsAccount }) => {
         // What was approved is what the page showed when the button was pressed, not what a look still running finds.
         // A deploy pressed during such a look waits for it: dropped, it would read as if the stack had changed.
         const previouslyReviewedTarget = deployTarget;
@@ -1887,29 +1912,70 @@ export const startWizardSession = async ({
           return;
         }
 
+        // Signed in with an AWS account that is not connected, the deploy connects it first, when the page says the
+        // person agreed. It never stops the deploy: a connection that fails leaves the deploy as without one.
+        const connectingAccount = connectAwsAccount === true ? accountToConnect() : undefined;
+        if (connectingAccount !== undefined) connectTried.add(connectingAccount);
+
         // No sign-in is needed: signed out, the deploy runs on this machine's AWS credentials. Which of the two it is
-        // decides what the page offers afterwards. Settled now, so a sign-in during the deploy changes nothing in it.
-        deployedThroughConsole = deploysThroughConsole();
-        const decidedRun = accountFreeRun();
-        const startedThroughConsole = deployedThroughConsole;
-        if (account?.signedIn === false) {
-          onAccountEvent?.({
-            name: ANALYTICS_EVENTS.initDeployStartedWithoutAccount,
-            properties: { screen: accountBoxScreen }
-          });
-        }
+        // decides what the page offers afterwards. Settled as the deploy itself starts, after connecting, so a sign-in
+        // during the deploy changes nothing in it.
+        let decidedRun: AccountFreeRun | undefined;
+        let startedThroughConsole = false;
+        const decideHowItRuns = () => {
+          deployedThroughConsole = deploysThroughConsole();
+          decidedRun = accountFreeRun();
+          startedThroughConsole = deployedThroughConsole;
+          if (account?.signedIn === false) {
+            onAccountEvent?.({
+              name: ANALYTICS_EVENTS.initDeployStartedWithoutAccount,
+              properties: { screen: accountBoxScreen }
+            });
+          }
+        };
         const runOfThisDeploy = (): AccountFreeRun | undefined =>
           decidedRun ?? (!startedThroughConsole && apiKeyMayAppear() ? {} : undefined);
+        const startedAt = new Date().toISOString();
         deployment = {
           status: 'running',
           stage,
           region,
           commandLine: '',
-          startedAt: new Date().toISOString(),
+          startedAt,
           events: [],
-          lines: []
+          lines: [],
+          ...(connectingAccount === undefined
+            ? {}
+            : { connection: { status: 'running' as const, accountId: connectingAccount, startedAt } })
         };
         publish(buildState());
+
+        /** Connects the AWS account the way `stacktape connect` does, with this machine's AWS credentials. */
+        const connectFirst = async (accountId: string) => {
+          const outcome = await connectConsole!({ ...profileInput(), timeoutMs: CONNECT_BEFORE_DEPLOY_MS }).catch(
+            (error: unknown) => ({ ok: false, detail: error instanceof Error ? error.message : String(error) })
+          );
+          if (outcome.ok) {
+            connectedHere.add(accountId);
+            // The organization's connections as the Console now lists them.
+            await resolveAccount();
+          } else {
+            // The Live screen offers it again, with why it failed.
+            connection = 'failed';
+            connectionDetail = outcome.detail;
+          }
+          if (deployment?.connection !== undefined) {
+            deployment = {
+              ...deployment,
+              connection: {
+                ...deployment.connection,
+                status: outcome.ok ? 'connected' : 'failed',
+                endedAt: new Date().toISOString()
+              }
+            };
+          }
+          publish(buildState());
+        };
 
         // A deploy emits hundreds of events in bursts. Publishing each one would send the whole
         // state to the page hundreds of times; the page only needs to keep up with a person's eyes.
@@ -2201,7 +2267,15 @@ export const startWizardSession = async ({
           }
         };
 
-        void runWithRepairs();
+        if (connectingAccount === undefined) {
+          decideHowItRuns();
+          void runWithRepairs();
+        } else {
+          void connectFirst(connectingAccount).then(() => {
+            decideHowItRuns();
+            return runWithRepairs();
+          });
+        }
       },
       onAccountBoxShown: (screen) => {
         accountBoxScreen = screen;

@@ -114,6 +114,35 @@ export type DeployModel = {
   endedAt?: number;
 };
 
+/** The phase that connects the AWS account to the person's organization, when the deploy began with it. */
+export const CONNECT_PHASE = 'CONNECT';
+
+/**
+ * The model with the connection of the AWS account as its first phase. The CLI's own stream does not say it: the
+ * wizard connects before it starts the deploy.
+ */
+export const withConnectionPhase = (
+  model: DeployModel,
+  connection: { status: 'running' | 'connected' | 'failed'; startedAt: string; endedAt?: string } | undefined,
+  label: string
+): DeployModel => {
+  if (connection === undefined) return model;
+  const phase: DeployPhase = {
+    id: CONNECT_PHASE,
+    label,
+    status: connection.status === 'running' ? 'running' : connection.status === 'connected' ? 'done' : 'failed',
+    message: '',
+    steps: [],
+    startedAt: Date.parse(connection.startedAt),
+    ...(connection.endedAt === undefined ? {} : { endedAt: Date.parse(connection.endedAt) })
+  };
+  return {
+    ...model,
+    phases: [phase, ...model.phases],
+    ...(connection.status === 'running' ? { current: phase } : {})
+  };
+};
+
 /** The phases of a deploy, in order. All are listed from the start, so the whole path is visible. */
 const DEPLOY_PHASES = ['INITIALIZE', 'BUILD_AND_PACKAGE', 'UPLOAD', 'DEPLOY', 'POST_DEPLOY'];
 

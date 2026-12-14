@@ -1562,6 +1562,22 @@
     color: var(--w-error);
   }
 
+  /* Something the deploy went on without: one line under the meter. */
+  .w-run-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 14px 0 0;
+    color: var(--w-warn);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-run-notice svg {
+    flex: none;
+    margin-top: 2px;
+  }
+
   /* Whether the tab matters, at the foot of the panel: true, and only needed once. */
   .w-run-tab {
     display: flex;

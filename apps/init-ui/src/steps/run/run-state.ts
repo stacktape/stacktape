@@ -217,6 +217,7 @@ const partsNamed = (names: readonly string[], resources: ConfigResources, servic
 
 /** What the phases around CloudFormation do, for the line under their title. */
 const PHASE_DETAILS: Readonly<Record<string, string>> = {
+  CONNECT: 'Adding one IAM role in eu-west-1 for the Stacktape Console.',
   INITIALIZE: 'Stacktape is reading your config and checking your AWS account.',
   BUILD_AND_PACKAGE: 'This build runs on your machine.',
   UPLOAD: 'Stacktape is uploading the build to your AWS account.',

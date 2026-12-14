@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { BiInfoCircle } from 'react-icons/bi';
+import { BiErrorCircle, BiInfoCircle } from 'react-icons/bi';
 import { UnfinishedSignUp, type AccountActions } from '../../components/AccountBox';
 import { WithCode } from '../../components/FailureExplanation';
 import { InfoTip } from '../../components/InfoTip';
+import { groupedAccount } from '../../components/TargetFacts';
 import { resourcesOf } from '../../config-resources';
 import { cli, stackCommand } from '../../deploy-commands';
 import { clock, type DeployModel } from '../../deploy-model';
@@ -125,6 +126,15 @@ export function DeployPanel({
                 max={100}
                 value={Math.max(2, deployPercent(model, resources, now, update))}
               />
+            )}
+            {deployment.connection?.status === 'failed' && (
+              <output className="w-run-notice">
+                <BiErrorCircle aria-hidden size={15} />
+                <span>
+                  Couldn't connect AWS account {groupedAccount(deployment.connection.accountId)} to Stacktape. Your
+                  deploy is still running without a Console connection, and you can connect later.
+                </span>
+              </output>
             )}
           </>
         )}

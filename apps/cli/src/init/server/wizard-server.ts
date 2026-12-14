@@ -151,6 +151,11 @@ export type WizardDeployment = {
   repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */
   urls?: Array<{ resourceName: string; url: string }>;
+  /**
+   * Connecting the AWS account to the signed-in person's organization, the deploy's first step when they pressed Deploy
+   * signed in with that account not connected. `failed`: the deploy went on without a Console connection.
+   */
+  connection?: { status: 'running' | 'connected' | 'failed'; accountId: string; startedAt: string; endedAt?: string };
 };
 
 /**
@@ -269,6 +274,11 @@ export type WizardState = {
      * while the AWS account they go to is not connected to it: they then run on this machine's AWS credentials alone.
      */
     deploysThroughConsole?: boolean;
+    /**
+     * Signed in, with the AWS account not connected: the Deploy button connects it first, unless the page asks it not
+     * to. Absent when the session cannot tell, cannot connect, or tried once already.
+     */
+    connectsOnDeploy?: boolean;
   };
   /**
    * Where signing in from this page has got to. Absent when the session cannot sign anyone in, which
@@ -409,6 +419,8 @@ export type WizardServerHooks = {
     stage: string;
     region: string;
     expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
+    /** The person agreed to connect the AWS account to their organization first (`connectsOnDeploy`). */
+    connectAwsAccount?: boolean;
   }) => Promise<void> | void;
   /** Called when the user asks for a deployment pipeline for their git host. */
   onPipeline: (input: { stage: string; region: string }) => Promise<void> | void;
@@ -1124,6 +1136,7 @@ export const startWizardServer = async ({
             stage?: unknown;
             region?: unknown;
             expected?: { kind?: unknown; stackId?: unknown };
+            connectAwsAccount?: unknown;
           };
           // Both end up on a command line, so both are checked against the shapes AWS and Stacktape
           // accept rather than passed through as free text.
@@ -1169,7 +1182,9 @@ export const startWizardServer = async ({
           await hooks.onDeploy({
             stage: body.stage,
             region: body.region,
-            expected: confirmedExpected
+            expected: confirmedExpected,
+            // Only an explicit yes connects anything.
+            connectAwsAccount: body.connectAwsAccount === true
           });
           json(response, 200, state);
         } catch (error) {

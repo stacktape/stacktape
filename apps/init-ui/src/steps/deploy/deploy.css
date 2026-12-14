@@ -872,6 +872,13 @@
     color: var(--w-subtle);
   }
 
+  /* Connecting the AWS account: what the deploy does, and the switch for it under it, at the row's right edge. */
+  .w-summary-connect > dd {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
   .w-summary-notice {
     padding: 0 20px 14px;
   }

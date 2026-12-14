@@ -9,7 +9,7 @@ import { Expand } from '../../components/Expand';
 import { WithCode } from '../../components/FailureExplanation';
 import { resourcesOf } from '../../config-resources';
 import { scriptCommand, stackCommand } from '../../deploy-commands';
-import { spokenDuration, type DeployModel } from '../../deploy-model';
+import { CONNECT_PHASE, spokenDuration, type DeployModel } from '../../deploy-model';
 import type { PriceEstimate, WizardState } from '../../session';
 import { estimateOf } from '../review-costs';
 import { aftermathOf, preparedText, wasInterrupted, type Aftermath } from './aftermath';
@@ -65,7 +65,8 @@ const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Afte
     return `Your app is deployed, but ${hook === undefined ? 'a final step' : `\`${hook}\``} failed`;
   }
   if (cause !== undefined && FAILURE_TITLES[cause] !== undefined) return FAILURE_TITLES[cause];
-  const failed = model.phases.find((phase) => phase.status === 'failed')?.id;
+  // Connecting the AWS account never fails the deploy.
+  const failed = model.phases.find((phase) => phase.status === 'failed' && phase.id !== CONNECT_PHASE)?.id;
   if (failed === 'BUILD_AND_PACKAGE') return 'The build failed';
   if (failed === 'UPLOAD') return 'The upload to AWS failed';
   return `The deploy to ${deployment.stage} failed`;

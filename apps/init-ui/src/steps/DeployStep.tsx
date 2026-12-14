@@ -67,6 +67,8 @@ const kept: {
   isLetGo?: boolean;
   /** The customer chose to deploy without a Stacktape account, so the Deploy button does not ask again. */
   deploysWithoutAccount?: boolean;
+  /** The customer switched off connecting the AWS account to their organization before the deploy. */
+  connectsNot?: boolean;
 } = { project: undefined, drafts: {} };
 
 type Failure = { label: string; message: string };
@@ -110,8 +112,16 @@ export function DeployStep({
   stage: string;
   onStageChange: (stage: string) => void;
   onCheckTarget: (stage: string, region: string) => Promise<void>;
-  /** Resolves to whether the deploy started. */
-  onDeploy: (stage: string, region: string, expected: Expectation) => Promise<'started' | 'changed' | 'failed'>;
+  /**
+   * Resolves to whether the deploy started. `connectAwsAccount`: connect the AWS account to the person's organization
+   * first, as the summary said.
+   */
+  onDeploy: (
+    stage: string,
+    region: string,
+    expected: Expectation,
+    connectAwsAccount: boolean
+  ) => Promise<'started' | 'changed' | 'failed'>;
   onSecret: (name: string, value: string, replace: boolean) => Promise<boolean>;
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
@@ -485,6 +495,11 @@ export function DeployStep({
     };
   }, []);
   const canDeployNow = isReady && file !== undefined && target !== undefined && busy === undefined;
+  // Signed in with the AWS account not connected, the deploy connects it first unless switched off here.
+  const [connectsNot, setConnectsNot] = useState(() => kept.connectsNot === true);
+  const offersConnection =
+    state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.connectsOnDeploy === true;
+  const connectsAwsAccount = offersConnection && !connectsNot;
   useEffect(() => {
     if (queued === undefined) return;
     if (!isReady || isLocked) {
@@ -498,11 +513,11 @@ export function DeployStep({
     const stackId = target.status === 'updateable' ? target.stackId : undefined;
     void (async () => {
       const isSame = target.status === queued.status && stackId === queued.stackId;
-      const outcome = isSame ? await onDeploy(stage, region, expectationOf(target)) : 'changed';
+      const outcome = isSame ? await onDeploy(stage, region, expectationOf(target), connectsAwsAccount) : 'changed';
       if (outcome === 'changed') setStackChanged(true);
       setPhase('idle');
     })();
-  }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy]);
+  }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy, connectsAwsAccount]);
   // A file that could not be written again never gets its check; the click is let go, and the page says why.
   useEffect(() => {
     if (queued === undefined) return;
@@ -717,6 +732,18 @@ export function DeployStep({
       stackName={stage === '' ? `${state.projectName}-…` : (shownTarget?.stackName ?? `${state.projectName}-${stage}`)}
       stage={stage}
       state={state}
+      {...(offersConnection
+        ? {
+            connection: {
+              isOn: connectsAwsAccount,
+              isLocked: isFormLocked,
+              onToggle: () => {
+                kept.connectsNot = !connectsNot;
+                setConnectsNot(!connectsNot);
+              }
+            }
+          }
+        : {})}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}
     />
   );
