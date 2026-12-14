@@ -1096,8 +1096,41 @@ for (const [host, name] of [
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       }
     });
+    await shoot({
+      title: `${name} pipeline AWS access set up`,
+      note: `They pressed "Set up AWS access". Stacktape created the ${host === 'github' ? 'IAM role' : 'IAM user and its access key'} in their AWS account.`,
+      viewportOnly: true,
+      reach: async () => {
+        await page.getByRole('button', { name: 'Set up AWS access' }).click();
+        const done = page.getByText(/^Created (role|user) /);
+        await done.waitFor({ timeout: 10_000 });
+        await done.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      }
+    });
   });
 }
+
+flow(
+  'live, pipeline AWS access refused',
+  { ...NEW_CUSTOMER, gitHost: 'github', pipelineAccess: 'denied' },
+  async ({ page, start, shoot }) => {
+    await start();
+    await deployFromStart(page);
+    await waitForLive(page);
+    await shoot({
+      title: 'Pipeline AWS access refused',
+      note: 'They pressed "Set up AWS access", but their AWS profile may not create IAM roles.',
+      viewportOnly: true,
+      reach: async () => {
+        await page.getByRole('button', { name: /^Create .* file$/ }).click();
+        await page.getByRole('button', { name: 'Set up AWS access' }).click();
+        const refused = page.getByText(/may not change IAM/);
+        await refused.waitFor({ timeout: 10_000 });
+        await refused.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      }
+    });
+  }
+);
 
 flow('live, pipeline already there', { ...NEW_CUSTOMER, existingPipeline: true }, async ({ page, start, shoot }) => {
   await start();

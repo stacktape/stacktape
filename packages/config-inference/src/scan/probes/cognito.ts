@@ -42,7 +42,7 @@ const amplifyAuthDefinition = async (
 ): Promise<{ citation: Citation; usernameAttributes: Array<'email' | 'phone'> } | undefined> => {
   for (const path of context.files.filter((file) => AMPLIFY_AUTH_RESOURCE.test(file)).slice(0, 5)) {
     // oxlint-disable-next-line no-await-in-loop -- at most a few declaration files.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw === undefined) continue;
     const code = maskFile(path, raw, 'blank');
     if (!AMPLIFY_AUTH_DEFINITION.test(code)) continue;
@@ -84,7 +84,7 @@ const TEST_PATH =
  */
 const ownershipEvidence = async (context: ProbeContext, sources: readonly string[]): Promise<Citation | undefined> => {
   const readme = context.files.find((path) => /^readme\.md$/i.test(path));
-  const readmeText = readme === undefined ? undefined : await readText(context, readme, { fullFile: true });
+  const readmeText = readme === undefined ? undefined : await readText(context, readme);
   const sentences = readmeText?.split(/(?<=[.!?])\s+|\r?\n/) ?? [];
   const statement = sentences.find(
     (sentence) => CREATES_POOL.test(sentence) && !EXISTING_POOL.test(sentence) && !NEGATION.test(sentence)
@@ -106,7 +106,7 @@ const ownershipEvidence = async (context: ProbeContext, sources: readonly string
   );
   for (const path of files.slice(0, 600)) {
     // oxlint-disable-next-line no-await-in-loop -- bounded, policy-controlled reads in a stable order.
-    const raw = await readText(context, path, { fullFile: true });
+    const raw = await readText(context, path);
     if (raw === undefined) continue;
     // A pool definition in a template is the declaration itself; in program code, only code counts, not a string.
     const code = INFRASTRUCTURE_FILE.test(path) ? raw : maskFile(path, raw, 'blank');
@@ -129,7 +129,7 @@ export const cognitoProbe: Probe = {
     let amplifySignIn: Citation | undefined;
     for (const path of candidates) {
       // oxlint-disable-next-line no-await-in-loop -- bounded, policy-controlled reads in a stable order.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw === undefined) continue;
       // Comments are no calls; string contents stay, because the variable names are read from them.
       const code = maskFile(path, raw, 'keep');

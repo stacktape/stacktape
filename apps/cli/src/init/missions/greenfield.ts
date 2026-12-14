@@ -39,7 +39,7 @@ import { serverEntrypointProbe } from '@stacktape/config-inference/scan/probes/s
 import { mergeAgentSubmission } from '@stacktape/config-inference/facts/agent-submission';
 import { checkFactsCompleteness, type ProjectFacts } from '@stacktape/config-inference/facts';
 import { verifyFacts, type VerificationFinding } from '@stacktape/config-inference/verify';
-import { composeConfig, type CompositionResult } from '@stacktape/config-inference/compose';
+import { composeConfig, hasOpenPort, type CompositionResult } from '@stacktape/config-inference/compose';
 import versionJson from '@generated/db-engine-versions/versions.json' with { type: 'json' };
 import type { InfrastructureMode } from '@stacktape/config-inference/compose/modes';
 import type { DeploymentPreferences } from '@stacktape/config-inference/compose/preferences';
@@ -166,9 +166,7 @@ const materialGaps = (facts: ProjectFacts): string[] => {
     }
   }
   for (const service of facts.services) {
-    if (service.exposesHttp && service.port === undefined) {
-      gaps.push(`Find the port "${service.name}" listens on.`);
-    }
+    if (hasOpenPort(service)) gaps.push(`Find the port "${service.name}" listens on.`);
   }
   return gaps.slice(0, 8);
 };

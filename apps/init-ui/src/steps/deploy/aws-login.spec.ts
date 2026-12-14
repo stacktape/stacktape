@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { awsProblemOf, keyProblems, keyRefusal, stackConsoleUrl } from './aws-login';
+import { awsProblemOf, keyProblems, keyRefusal, ssoStartUrlProblem, stackConsoleUrl } from './aws-login';
 
 const rejected = (detail: string) => awsProblemOf({ available: false, reason: 'rejected', detail });
 
@@ -32,5 +32,18 @@ describe('the stack in the AWS console', () => {
   it('opens the stack itself when its id is known, and a search for its name otherwise', () => {
     expect(stackConsoleUrl('eu-west-1', 'shop-dev', 'arn:x')).toContain('stackinfo?stackId=arn%3Ax');
     expect(stackConsoleUrl('eu-west-1', 'shop-dev', undefined)).toContain('filteringText=shop-dev');
+  });
+});
+
+describe('a typed AWS access portal URL', () => {
+  it.each([
+    ['https://acme.awsapps.com/start', undefined],
+    ['acme.awsapps.com', undefined],
+    ['  https://identitycenter.amazonaws.com/ssoins-1234  ', undefined],
+    ['', 'Enter your AWS access portal URL.'],
+    ['acme', 'Enter the whole address, like https://acme.awsapps.com/start.'],
+    ['http://acme.awsapps.com/start', 'Enter the whole address, like https://acme.awsapps.com/start.']
+  ])('%p', (typed, expected) => {
+    expect(ssoStartUrlProblem(typed)).toBe(expected);
   });
 });

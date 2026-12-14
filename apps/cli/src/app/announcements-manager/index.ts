@@ -124,9 +124,7 @@ class AnnouncementsManager {
       const latestVersion = notices.latestVersion?.value;
       if (latestVersion && checksForUpdates() && isNewerStacktapeVersion(latestVersion, currentVersion)) {
         tuiManager.info(
-          `Update available. Current: ${tuiManager.makeBold(currentVersion)}. Latest: ${tuiManager.makeBold(
-            latestVersion
-          )}.\nRun: \`${tuiManager.prettyCommand('upgrade')}\``
+          `Stacktape ${tuiManager.makeBold(latestVersion)} is available (you have ${currentVersion}). Run \`${tuiManager.prettyCommand('upgrade')}\` to upgrade.`
         );
       }
     } catch {

@@ -2,7 +2,7 @@ import { groupedAccount, TargetFacts } from '../components/TargetFacts';
 import { resourcesOf } from '../config-resources';
 import { cli } from '../deploy-commands';
 import type { DeployModel } from '../deploy-model';
-import type { SignInRequest, WizardState } from '../session';
+import type { AccessKey, SignInRequest, WizardState } from '../session';
 import { DeployPanel } from './run/DeployPanel';
 import { addressLabels, pendingMigration } from './run/live';
 import { LivePanel } from './run/LivePanel';
@@ -22,6 +22,7 @@ export function RunStep({
   isStopped,
   busy,
   onPipeline,
+  onPipelineAccess,
   onConnectCodingAgent,
   onRecheck,
   onSignIn,
@@ -33,6 +34,7 @@ export function RunStep({
   isStopped: boolean;
   busy: string | undefined;
   onPipeline: (stage: string, region: string) => void;
+  onPipelineAccess: (newKey: boolean) => Promise<AccessKey | undefined>;
   onConnectCodingAgent: () => void;
   onRecheck: () => void;
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
@@ -120,6 +122,7 @@ export function RunStep({
           onConnectCodingAgent={onConnectCodingAgent}
           onConsoleConnection={onConsoleConnection}
           onPipeline={onPipeline}
+          onPipelineAccess={onPipelineAccess}
           onRecheck={onRecheck}
           onSignIn={onSignIn}
           state={state}

@@ -27,10 +27,10 @@ import {
   type SecretDraft,
   type SecretEntry
 } from '../secrets-model';
-import type { WizardState } from '../session';
+import type { AwsSsoRequest, WizardState } from '../session';
 import { blockedTargetCopy } from '../target-copy';
 import { awsProblemOf } from './deploy/aws-login';
-import { AwsConnect, type LastCheck } from './deploy/AwsConnect';
+import { AnotherAwsLogin, AwsConnect, type LastCheck } from './deploy/AwsConnect';
 import { deployTodos, FIELD, stackProblemOf, todoText, type SectionId, type Todo } from './deploy/deploy-readiness';
 import { MigrationNote, Notes, withCode } from './deploy/Notes';
 import { MigrationSection, runnableMigration, type Migration } from './deploy/MigrationSection';
@@ -96,6 +96,7 @@ export function DeployStep({
   onAwsKeys,
   onAwsProfile,
   onAwsSignIn,
+  onAwsSso,
   onDismissSecret,
   onRecheck,
   onDecision,
@@ -127,6 +128,7 @@ export function DeployStep({
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
   onAwsProfile: (profile: string) => void;
   onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
   onDismissSecret: (name: string, dismissed: boolean) => Promise<void>;
   onRecheck: () => Promise<void>;
   onDecision: (id: string, value: string) => void;
@@ -792,6 +794,16 @@ export function DeployStep({
                       awsProblem !== 'missing' ||
                       (state.awsProfiles?.available.length ?? 0) > 1) && (
                       <DeployTarget
+                        anotherLogin={
+                          <AnotherAwsLogin
+                            busy={busy}
+                            failure={failureOf('aws-keys') ?? failureOf('aws-sso')}
+                            isLocked={isFormLocked}
+                            onAwsKeys={onAwsKeys}
+                            onAwsSso={onAwsSso}
+                            state={state}
+                          />
+                        }
                         identity={isSwitching ? undefined : identity}
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
@@ -832,11 +844,12 @@ export function DeployStep({
                     {isShownAws && identity?.available === false && (
                       <AwsConnect
                         busy={busy}
-                        failure={failureOf('aws-keys') ?? failureOf('aws-sign-in')}
+                        failure={failureOf('aws-keys') ?? failureOf('aws-sign-in') ?? failureOf('aws-sso')}
                         identity={identity}
                         isLocked={isFormLocked}
                         lastCheck={lastCheck}
                         onAwsKeys={onAwsKeys}
+                        onAwsSso={onAwsSso}
                         onProfile={onAwsProfile}
                         onRecheck={() => void recheck()}
                         onSignIn={onAwsSignIn}

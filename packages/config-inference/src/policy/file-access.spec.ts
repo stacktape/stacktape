@@ -71,6 +71,19 @@ describe('isSkippedDirectoryName', () => {
 });
 
 describe('extractEnvironmentVariableNames', () => {
+  it('skips multiline values with spaces, escaped quotes and backticks', () => {
+    const contents = [
+      'export\tPEM = "one \\"two',
+      'HIDDEN=inside',
+      'end"',
+      'TEXT=`first',
+      'INNER=inside',
+      'end`',
+      'AFTER=yes'
+    ];
+    expect(extractEnvironmentVariableNames(contents.join('\n'))).toEqual(['PEM', 'TEXT', 'AFTER']);
+  });
+
   it('returns names and never values', () => {
     const contents = [
       '# a comment',

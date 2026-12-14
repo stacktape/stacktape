@@ -134,3 +134,100 @@ export const getAwsProfileDescriptions = async (): Promise<AwsProfileDescription
   ]);
   return describeAwsProfiles({ credentials, config });
 };
+
+type IniSection = { header: string; values: Record<string, string> };
+
+/**
+ * Sets keys of sections in an AWS config file's text, leaving every other line as it was: comments, order, spacing,
+ * the other keys of a section and the sections it does not name. A key that exists is changed in place, a missing one
+ * is added at the end of its section, and a missing section is appended.
+ */
+export const upsertIniSections = (text: string, sections: IniSection[]): string => {
+  let lines = text === '' ? [] : text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+  const headerOf = (line: string) => /^\s*\[\s*([^\]]+?)\s*\]\s*(?:[#;].*)?$/.exec(line)?.[1]?.replace(/\s+/g, ' ');
+  const keyOf = (line: string) => /^\s*([^=#;\s][^=]*?)\s*=/.exec(line)?.[1];
+  for (const { header, values } of sections) {
+    const start = lines.findIndex((line) => headerOf(line) === header);
+    if (start === -1) {
+      while (lines.length > 0 && lines.at(-1)!.trim() === '') lines = lines.slice(0, -1);
+      lines = [
+        ...lines,
+        ...(lines.length === 0 ? [] : ['']),
+        `[${header}]`,
+        ...Object.entries(values).map(([key, value]) => `${key} = ${value}`)
+      ];
+      continue;
+    }
+    let end = start + 1;
+    while (end < lines.length && headerOf(lines[end]!) === undefined) end += 1;
+    const body = lines.slice(start + 1, end);
+    const missing = new Map(Object.entries(values));
+    const updated = body.map((line) => {
+      const key = keyOf(line);
+      if (key === undefined || !missing.has(key)) return line;
+      const value = missing.get(key)!;
+      missing.delete(key);
+      return `${key} = ${value}`;
+    });
+    // New keys go after the section's last key, before the blank lines and comments that lead to the next section.
+    let insertAt = updated.length;
+    while (insertAt > 0 && keyOf(updated[insertAt - 1]!) === undefined) insertAt -= 1;
+    const added = [...missing].map(([key, value]) => `${key} = ${value}`);
+    lines = [
+      ...lines.slice(0, start + 1),
+      ...updated.slice(0, insertAt),
+      ...added,
+      ...updated.slice(insertAt),
+      ...lines.slice(end)
+    ];
+  }
+  return `${lines.join('\n')}\n`;
+};
+
+/**
+ * Writes an IAM Identity Center profile in the `sso-session` style, as `aws configure sso` does: the session, and the
+ * profile that uses it. Everything else in the AWS config file stays as it was.
+ */
+export const writeSsoProfile = async ({
+  profile,
+  sessionName,
+  startUrl,
+  ssoRegion,
+  accountId,
+  roleName,
+  region
+}: {
+  profile: string;
+  sessionName: string;
+  startUrl: string;
+  ssoRegion: string;
+  accountId: string;
+  roleName: string;
+  /** The region commands with this profile use. */
+  region?: string;
+}) => {
+  const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+  const { dirname } = await import('node:path');
+  const path = fsPaths.awsConfigFilePath();
+  const current = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const next = upsertIniSections(current, [
+    {
+      header: `sso-session ${sessionName}`,
+      values: { sso_start_url: startUrl, sso_region: ssoRegion, sso_registration_scopes: 'sso:account:access' }
+    },
+    {
+      header: profile === 'default' ? 'default' : `profile ${profile}`,
+      values: {
+        sso_session: sessionName,
+        sso_account_id: accountId,
+        sso_role_name: roleName,
+        ...(region === undefined ? {} : { region })
+      }
+    }
+  ]);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, next);
+};

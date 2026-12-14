@@ -508,6 +508,76 @@ flow('no AWS credentials', { ...NEW_CUSTOMER, aws: 'no-credentials' }, async (co
   });
 });
 
+flow('company sign-in from the page', { ...NEW_CUSTOMER, aws: 'no-credentials', awsSso: 'held' }, async (context) => {
+  const { page, start, shoot } = context;
+  const wizard = await start();
+  await toDeploy(page);
+  await choose(page, /Through my company/);
+  await shoot({
+    title: 'Company start URL typed',
+    note: 'There is no AWS login on this machine. They chose to sign in through their company and typed its AWS access portal URL.',
+    reach: () => page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start')
+  });
+  await shoot({
+    title: 'Company sign-in running',
+    note: 'They pressed Sign in. The company sign-in page opened in another tab and waits for them there.',
+    viewportOnly: true,
+    reach: async () => {
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByText('WDJB-MJHT').waitFor();
+    }
+  });
+  wizard.release('aws-sso');
+  await shoot({
+    title: 'Company accounts to choose',
+    note: 'They approved the sign-in in the other tab. They can use three AWS accounts.',
+    viewportOnly: true,
+    reach: () => page.getByText('Choose an account', { exact: true }).waitFor()
+  });
+  await shoot({
+    title: 'Company account and role chosen',
+    note: 'They chose the account Acme production; it offers three roles and AdministratorAccess is preselected.',
+    viewportOnly: true,
+    reach: async () => {
+      await page.getByText('Choose an account', { exact: true }).click();
+      await page.getByRole('option', { name: /Acme production/ }).click();
+      await page.locator('.w-path-body').getByText('AdministratorAccess').waitFor();
+    }
+  });
+  await shoot({
+    title: 'Company sign-in saved as a profile',
+    note: 'They pressed Use this account. The sign-in was saved as an AWS profile and the deploy uses it.',
+    reach: async () => {
+      await page.getByRole('button', { name: 'Use this account' }).click();
+      await page.getByRole('button', { name: 'Use this account' }).waitFor({ state: 'detached', timeout: 10_000 });
+      await targetChecked(page);
+    }
+  });
+});
+
+flow(
+  'company start URL refused',
+  { ...NEW_CUSTOMER, aws: 'no-credentials', awsSso: 'bad-start-url' },
+  async (context) => {
+    const { page, start, shoot } = context;
+    await start();
+    await toDeploy(page);
+    await shoot({
+      title: 'Company start URL refused',
+      note: 'They typed a start URL that AWS does not know and pressed Sign in.',
+      reach: async () => {
+        await choose(page, /Through my company/);
+        await page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start');
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await page
+          .getByText(/AWS refused the sign-in/)
+          .first()
+          .waitFor();
+      }
+    });
+  }
+);
+
 flow(
   'access key that cannot be saved',
   { ...NEW_CUSTOMER, aws: 'no-credentials', awsKeys: 'fail' },

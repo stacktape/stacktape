@@ -113,6 +113,32 @@ export type SignInRequest =
 /** The screens that show the sign-up box. */
 export type AccountBoxScreen = 'deploy' | 'deploy_failed';
 
+export type AwsSsoRequest =
+  | { action: 'start'; startUrl: string; region: string }
+  | { action: 'cancel' }
+  | { action: 'account'; accountId: string }
+  | { action: 'save'; accountId: string; roleName: string };
+
+/** The AWS identity a written pipeline deploys as, and how far creating it has got. */
+export type PipelineAccess = {
+  kind: 'role' | 'user';
+  /** The role's or the user's name. */
+  name: string;
+  accountId: string;
+  /** What to store as `AWS_DEPLOY_ROLE_ARN`, for a role. */
+  roleArn?: string;
+  /** `manual`: this session cannot create it, so the page names what to create in the IAM console. */
+  status: 'offered' | 'working' | 'done' | 'failed' | 'manual';
+  detail?: string;
+  /** The access key made for the user, by its id. Its secret was shown once and is not kept. */
+  accessKeyId?: string;
+  /** The user has an access key already, made earlier: another one can be made. */
+  keyExists?: true;
+};
+
+/** A new access key, shown once. */
+export type AccessKey = { accessKeyId: string; secretAccessKey: string };
+
 export type WizardState = {
   /** Server-assigned, increasing on every update. See `publish` below for what it is for. */
   revision?: number;
@@ -216,6 +242,8 @@ export type WizardState = {
     authSummary: string;
     requiredSecrets: Array<{ name: string; description: string }>;
     existingPath?: string;
+    /** The AWS identity the pipeline deploys as, in the account the page deploys to. Absent until that is known. */
+    access?: PipelineAccess;
   };
   /** The deploy, once one has been asked for. `events` is the CLI's own JSONL stream. */
   deployment?: {
@@ -312,8 +340,22 @@ export type WizardState = {
   };
   /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
   awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
-  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
-  awsCli?: { installed: boolean };
+  /**
+   * Setting up a profile that signs in through a company's IAM Identity Center from this page: the form, the sign-in
+   * running with the address and code to approve, then the account and the role to choose.
+   */
+  awsSso?: {
+    step: 'form' | 'signing-in' | 'choosing' | 'saving';
+    startUrl: string;
+    region: string;
+    url?: string;
+    code?: string;
+    accounts?: Array<{ id: string; name?: string }>;
+    accountId?: string;
+    /** The roles in `accountId`; absent while they load. */
+    roles?: string[];
+    problem?: { field?: 'startUrl' | 'region' | 'account' | 'role'; detail: string };
+  };
   /** Saving pasted AWS keys as a profile on this machine. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /**
@@ -497,6 +539,11 @@ export type Session = {
   ) => Promise<WizardState>;
   /** Write a deployment pipeline for the project's git host. */
   pipeline: (stage: string, region: string) => Promise<WizardState>;
+  /**
+   * Create the AWS identity the pipeline deploys as. An access key made for a user comes back here once, and nowhere
+   * else: the caller shows it and lets it go.
+   */
+  pipelineAccess: (newKey: boolean) => Promise<{ accessKey?: AccessKey }>;
   /** Connect the coding agent picked on the Start step to Stacktape, at user level. */
   connectCodingAgent: () => Promise<WizardState>;
   /** Re-check AWS credentials and the Stacktape sign-in, after the user fixed one in a terminal. */
@@ -528,6 +575,8 @@ export type Session = {
   checkSecrets: () => Promise<WizardState>;
   /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
   signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
+  /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
+  awsSso: (request: AwsSsoRequest) => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
@@ -653,6 +702,13 @@ export const connect = async (): Promise<Session> => {
       }
       publish((await written.json()) as WizardState);
       return current;
+    },
+    pipelineAccess: async (newKey) => {
+      const answered = await post('/api/pipeline-access', { newKey });
+      if (!answered.ok) throw new SessionError("Couldn't set up AWS access. Try again.");
+      const { state: next, accessKey } = (await answered.json()) as { state: WizardState; accessKey?: AccessKey };
+      publish(next);
+      return accessKey === undefined ? {} : { accessKey };
     },
     connectCodingAgent: async () => {
       const connected = await fetch('/api/coding-agent-setup', {
@@ -794,6 +850,15 @@ export const connect = async (): Promise<Session> => {
       const checked = await post('/api/secrets/check', {});
       if (!checked.ok) throw new SessionError('AWS could not be asked.');
       publish((await checked.json()) as WizardState);
+      return current;
+    },
+    awsSso: async (request) => {
+      const answered = await post('/api/aws-sso', request);
+      if (!answered.ok) {
+        const problem = (await answered.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't sign in to AWS. Try again.");
+      }
+      publish((await answered.json()) as WizardState);
       return current;
     },
     signInToAws: async (action) => {

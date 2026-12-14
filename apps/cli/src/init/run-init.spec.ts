@@ -97,7 +97,8 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       join(root, 'package.json'),
       JSON.stringify({ name: 'orders', scripts: { start: 'node index.js' } })
     );
-    await writeFile(join(root, 'index.js'), "const app = require('express')();\napp.listen(process.env.PORT);\n");
+    // `APP_PORT` rather than `PORT`: the agent runs only for an open question, and a port Stacktape sets is not one.
+    await writeFile(join(root, 'index.js'), "const app = require('express')();\napp.listen(process.env.APP_PORT);\n");
     outcome = await runInit({
       repositoryRoot: root,
       projectName: 'orders',

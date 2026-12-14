@@ -243,9 +243,7 @@ export const terraformProbe: Probe = {
     const files = context.files.filter((file) => TERRAFORM_FILE.test(file));
     if (files.length === 0) return {};
 
-    const sources = await Promise.all(
-      files.map(async (file) => ({ file, raw: await readText(context, file, { fullFile: true }) }))
-    );
+    const sources = await Promise.all(files.map(async (file) => ({ file, raw: await readText(context, file) })));
     const literals = Object.assign(
       {},
       ...sources.map(({ raw }) => (raw === undefined ? {} : terraformLiterals(raw)))

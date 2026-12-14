@@ -43,7 +43,33 @@ const kindsIn = async (files: Record<string, string>): Promise<string[]> => {
   return facts.dependencies.map((dependency) => dependency.kind).toSorted();
 };
 
+const unrelated = (count: number, line: (index: number) => string): string[] =>
+  Array.from({ length: count }, (_, index) => line(index));
+
 describe('dependency lists in other languages', () => {
+  it('reads a manifest to its last line', async () => {
+    // A probe used to see only the first 150 lines of these files, so both projects came out with no database.
+    expect(
+      await kindsIn({
+        'pom.xml': [
+          '<project><dependencies>',
+          ...unrelated(200, (index) => `<dependency><artifactId>library-${index}</artifactId></dependency>`),
+          '<dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>',
+          '</dependencies></project>'
+        ].join('\n')
+      })
+    ).toEqual(['postgres']);
+    expect(
+      await kindsIn({
+        Gemfile: [
+          "source 'https://rubygems.org'",
+          ...unrelated(200, (index) => `gem 'library-${index}'`),
+          "gem 'pg'"
+        ].join('\n')
+      })
+    ).toEqual(['postgres']);
+  });
+
   it('reads a Python requirements file', async () => {
     expect(
       await kindsIn({

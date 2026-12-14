@@ -26,7 +26,7 @@ const files = () => ({
     dependencies: { express: '5.1.0' }
   }),
   'src/config.js':
-    "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;\nmodule.exports = { port: Number(PORT), token: PAYMENTS_API_TOKEN };\n",
+    "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;\nmodule.exports = { port: Number(APP_PORT), token: PAYMENTS_API_TOKEN };\n",
   'src/server.js':
     "const app = require('express')();\nconst config = require('./config');\napp.get('/', (_req, res) => res.send('ok'));\napp.listen(config.port);\n",
   '.env': 'PAYMENTS_API_TOKEN=codex-import-secret-canary\n'
@@ -46,7 +46,7 @@ const submission = {
           name: 'PAYMENTS_API_TOKEN',
           role: 'third-party-secret',
           evidence: [
-            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;" }
+            { file: 'src/config.js', line: 1, quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;" }
           ]
         }
       ],
@@ -55,7 +55,7 @@ const submission = {
           field: 'port',
           file: 'src/config.js',
           line: 1,
-          quote: "const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;"
+          quote: "const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;"
         }
       ]
     }
@@ -116,7 +116,7 @@ test('Codex repairs refused facts and completes init with only cited contributio
     results.find((entry) => entry.tool === 'read_file' && entry.arguments.path === 'src/config.js')?.result
   ).toMatchObject({
     path: 'src/config.js',
-    content: expect.stringContaining("const { PAYMENTS_API_TOKEN, PORT = '8080' } = process.env;")
+    content: expect.stringContaining("const { PAYMENTS_API_TOKEN, APP_PORT = '8080' } = process.env;")
   });
   expect(
     results
@@ -141,8 +141,8 @@ test('Codex repairs refused facts and completes init with only cited contributio
   };
   expect(parsed.resources.billing?.type).toBe('web-service');
   expect(parsed.resources.billing?.properties.port).toBe(8080);
-  expect(init.output).toContain('read_file');
-  expect(init.output).toContain('submit_facts');
+  expect(init.output).toContain('Reading src/config.js');
+  expect(init.output).toContain('Reading .env (names only)');
   // Priced on this machine; the config never leaves it.
   expect(init.api.pricedConfigs).toEqual([]);
   expect(init.api.unexpectedRequests).toEqual([]);
@@ -219,7 +219,9 @@ test.each(failures)(
     const config = await readFile(configPath(sandbox), 'utf8');
     expect(validateConfigYaml(config).errors).toEqual([]);
     expect(config).toContain('web-service');
-    expect(config).not.toContain('PAYMENTS_API_TOKEN');
+    expect(config).toContain("$Secret('payments_api_token')");
+    expect(config).not.toContain('codex-import-secret-canary');
+    expect(config).not.toContain('port: 8080');
     expect(init.api.unexpectedRequests).toEqual([]);
     const invocation = init.agentLog.find(
       (entry): entry is Extract<AgentLogEntry, { type: 'invocation' }> => entry.type === 'invocation'
@@ -237,7 +239,7 @@ test.each(['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const)(
     const interrupted = await interruptSourceInitDuringAnalysis({ sandbox, provider: 'codex', signal });
     expect(interrupted.exit, interrupted.output).toBeDefined();
     expect(interrupted.survivors).toEqual([]);
-    expect(interrupted.output).toContain(`Received ${signal}`);
+    expect(interrupted.output).toContain('Stopped.');
     expect(existsSync(configPath(sandbox))).toBe(false);
     expect(existsSync(join(sandbox.project, 'stacktape.generated.yml'))).toBe(false);
     const invocation = (await sandbox.readAgentLog()).find(

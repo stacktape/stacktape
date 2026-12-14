@@ -33,6 +33,7 @@ export type WizardScenario = {
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   existingPipeline?: boolean;
+  pipelineAccess?: 'succeed' | 'held' | 'denied';
   agentSetup?: 'succeed' | 'fail' | 'held';
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
@@ -47,7 +48,7 @@ export type WizardScenario = {
   cliCommand?: string;
   profileKind?: 'keys' | 'sso';
   awsSignIn?: 'succeed' | 'fail' | 'held';
-  awsCli?: boolean;
+  awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
   existingSecrets?: string[] | 'denied';
   deployed?: Array<{ name: string; type: string }>;
 };
@@ -59,7 +60,19 @@ export type ScriptedWizard = {
   /** The stand-in for the Console's device page, which signing in opens in a new tab. */
   consoleOrigin: string;
   /** Lets a held step continue. */
-  release: (step: 'scan' | 'deploy' | 'aws' | 'aws-sign-in' | 'target' | 'repair' | 'connect' | 'agent') => void;
+  release: (
+    step:
+      | 'scan'
+      | 'deploy'
+      | 'aws'
+      | 'aws-sign-in'
+      | 'aws-sso'
+      | 'pipeline-access'
+      | 'target'
+      | 'repair'
+      | 'connect'
+      | 'agent'
+  ) => void;
   /** Stops the CLI side, as Ctrl+C in the terminal would. */
   stop: () => Promise<void>;
 };

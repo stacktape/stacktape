@@ -1,7 +1,8 @@
 import type { LoggableEventType, ProgressReporter as ProgressLogger } from '@application-services/operation-manager';
 import { formatDuration, stripAnsi } from './format/text';
+import { glyphs } from './ui/glyphs';
 
-const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const SPINNER_FRAMES = glyphs.spinnerFrames;
 
 const activeSpinnerIntervals = new Set<NodeJS.Timeout>();
 
@@ -180,7 +181,7 @@ export const createSpinner = (text: string, colorize: (color: string, text: stri
       const finalText = options?.text || baseText;
       const details = options?.details ? ` ${colorize('gray', options.details)}` : '';
       const updatePart = lastUpdateText ? ` ${colorize('gray', lastUpdateText)}` : '';
-      renderLine(`${colorize('green', '√')} ${finalText}${updatePart}${details} ${duration}`);
+      renderLine(`${colorize('green', glyphs.success)} ${finalText}${updatePart}${details} ${duration}`);
       if (canInlineUpdate) {
         showCursor();
         process.stdout.write('\n\n');
@@ -194,7 +195,7 @@ export const createSpinner = (text: string, colorize: (color: string, text: stri
         activeSpinnerIntervals.delete(spinnerInterval);
       }
       const duration = colorize('yellow', formatDuration(Date.now() - startTime));
-      renderLine(`${colorize('red', '✖')} ${errorText || `${baseText} failed`} ${duration}`);
+      renderLine(`${colorize('red', glyphs.error)} ${errorText || `${baseText} failed`} ${duration}`);
       if (canInlineUpdate) {
         showCursor();
         process.stdout.write('\n\n');
@@ -281,7 +282,7 @@ export class MultiSpinner {
           const finalText = options?.text || spinner.baseText;
           const details = options?.details ? ` ${this.colorize('gray', options.details)}` : '';
           spinner.status = 'success';
-          spinner.finalLine = `${this.colorize('green', '√')} ${finalText}${details} ${durationStr}`;
+          spinner.finalLine = `${this.colorize('green', glyphs.success)} ${finalText}${details} ${durationStr}`;
           console.info(spinner.finalLine);
           this.checkIfAllDone();
         }
@@ -292,7 +293,7 @@ export class MultiSpinner {
           const duration = Date.now() - spinner.startTime;
           const durationStr = this.colorize('yellow', formatDuration(duration));
           spinner.status = 'error';
-          spinner.finalLine = `${this.colorize('red', '✖')} ${errorText || `${spinner.baseText} failed`} ${durationStr}`;
+          spinner.finalLine = `${this.colorize('red', glyphs.error)} ${errorText || `${spinner.baseText} failed`} ${durationStr}`;
           console.info(spinner.finalLine);
           this.checkIfAllDone();
         }

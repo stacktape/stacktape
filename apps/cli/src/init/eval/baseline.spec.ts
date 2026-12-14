@@ -11,7 +11,8 @@
  */
 
 import { describe, expect, it } from 'bun:test';
-import { runEvalCase, type EvalCase } from './harness';
+import { runGreenfieldMission } from '../missions/greenfield';
+import { runEvalCase, withFixture, type EvalCase } from './harness';
 
 const CASES: EvalCase[] = [
   {
@@ -299,4 +300,60 @@ describe('deterministic baseline', () => {
       expect(score.passed).toBe(true);
     });
   }
+});
+
+/**
+ * An agent session costs the user minutes and tokens, so it runs only for a question the repository can answer.
+ * Most HTTP services listen on `PORT`, which Stacktape sets: their port is no such question.
+ */
+describe('when the coding agent is run', () => {
+  const express = (config: string) => ({
+    'package.json': JSON.stringify({
+      name: 'billing',
+      scripts: { start: 'node src/server.js' },
+      dependencies: { express: '5.1.0' }
+    }),
+    'src/server.js':
+      "const app = require('express')();\nconst config = require('./config');\napp.listen(config.port);\n",
+    'src/config.js': `${config}\n`
+  });
+  const questionsFor = async (files: Record<string, string>): Promise<string | undefined> =>
+    withFixture(files, async (repositoryRoot) => {
+      let asked: string | undefined;
+      const result = await runGreenfieldMission({
+        repositoryRoot,
+        runAgent: async (input) => {
+          asked = input.userPrompt;
+          return { usage: { inputTokens: 0, outputTokens: 0 }, stopReason: 'no-submission' };
+        }
+      });
+      expect(result.agentSkipped === true).toBe(asked === undefined);
+      return asked;
+    });
+
+  it.each([
+    ['a server that listens on PORT', express('module.exports = { port: process.env.PORT };')],
+    [
+      'a server that destructures PORT',
+      express("const { PORT = '8080' } = process.env;\nmodule.exports = { port: PORT };")
+    ],
+    [
+      'a Next.js app',
+      {
+        'package.json': JSON.stringify({
+          name: 'storefront',
+          scripts: { build: 'next build', start: 'next start' },
+          dependencies: { next: '^15.0.0', react: '^19.0.0' }
+        })
+      }
+    ]
+  ])('does not run it for %s', async (_name, files) => {
+    expect(await questionsFor(files)).toBeUndefined();
+  });
+
+  it('runs it for a port the code takes from a variable Stacktape does not set', async () => {
+    expect(await questionsFor(express('module.exports = { port: process.env.APP_PORT };'))).toContain(
+      'Find the port "billing" listens on.'
+    );
+  });
 });

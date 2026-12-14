@@ -58,8 +58,9 @@ import type { AccountFreeRun } from '@application-services/global-state-manager/
 import type { StacktapeAccount } from '../deploy/stacktape-account';
 import type { InitAccountEvent } from '../telemetry';
 import { ANALYTICS_EVENTS, type InitAccountScreen } from '@stacktape/analytics/events';
-import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
+import type { AwsSsoPrompt, SsoSetupAccount, SsoSetupSignInOutcome } from '../deploy/aws-sso';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
+import { pipelineAccessPlan, type PipelineAccessOutcome, type PipelineAccessPlan } from '../cicd/pipeline-access';
 import { SLEEP_SUGGESTION_MINIMUM_SAVING_USD } from '@domain-services/price-estimate/estimate';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type StageSleepPrice } from '../pricing';
 import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
@@ -88,6 +89,7 @@ import {
   type WizardAwsIdentity,
   type WizardAwsProfile,
   type WizardDeployment,
+  type WizardPipelineAccess,
   type WizardServer,
   type WizardState,
   type WizardTemplatePreview
@@ -244,6 +246,7 @@ export const startWizardSession = async ({
   gitHost,
   gitRepository,
   writePipeline,
+  setUpPipelineAccess,
   codingAgentSetup,
   mode: initialMode,
   preferences: initialPreferences,
@@ -255,7 +258,7 @@ export const startWizardSession = async ({
   findSecrets,
   createAwsProfile,
   signInToAws,
-  awsCliInstalled,
+  awsSsoSetup,
   templatePreview,
   nearbyApps,
   nearbyAppKinds,
@@ -424,6 +427,15 @@ export const startWizardSession = async ({
     region: string;
   }) => Promise<NonNullable<WizardState['pipeline']>>;
   /**
+   * Creates the AWS identity the written pipeline deploys as, with the credentials of the profile the deploy uses.
+   * Absent (a connected account, reached through Stacktape's credentials), the page names what to create instead.
+   */
+  setUpPipelineAccess?: (input: {
+    plan: PipelineAccessPlan;
+    profile?: string;
+    newKey: boolean;
+  }) => Promise<PipelineAccessOutcome>;
+  /**
    * Connects a coding agent to Stacktape (`stacktape mcp:add` for one agent). Absent in sessions that cannot change
    * the user's agent configuration; the page then offers nothing.
    */
@@ -460,14 +472,26 @@ export const startWizardSession = async ({
    */
   findSecrets?: (input: { names: string[]; region: string; profile?: string }) => Promise<string[] | undefined>;
   /**
-   * Signs in to AWS with a profile that uses SSO (`aws sso login`). Absent, the page hands out the command.
+   * Signs in to AWS again with a profile that uses IAM Identity Center (SSO), through the browser. Absent, the page
+   * offers only the check again.
    */
   signInToAws?: (input: { profile: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
     finished: Promise<{ ok: boolean; detail: string }>;
     cancel: () => void;
   };
-  /** Whether the AWS CLI is on this machine, asked while no AWS credentials work. */
-  awsCliInstalled?: () => Promise<boolean>;
+  /**
+   * Sets up a profile that signs in through a company's IAM Identity Center, from the page: the start URL and region,
+   * the browser sign-in, then the account and the role. Absent, the page does not offer it.
+   */
+  awsSsoSetup?: {
+    signIn: (input: { startUrl: string; region: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
+      finished: Promise<SsoSetupSignInOutcome>;
+      cancel: () => void;
+    };
+    roles: (input: { startUrl: string; region: string; accountId: string }) => Promise<string[]>;
+    /** Writes the profile and says its name. */
+    save: (input: { startUrl: string; region: string; account: SsoSetupAccount; roleName: string }) => Promise<string>;
+  };
   /**
    * Saves pasted AWS access keys as a profile on this machine, like `stacktape aws-profile:create`, and says which
    * profile it wrote. The identity is checked again afterwards. Absent, the page explains the terminal way only.
@@ -560,7 +584,39 @@ export const startWizardSession = async ({
     cancelAwsSignIn?.();
     cancelAwsSignIn = undefined;
   };
-  let awsCli: boolean | undefined;
+  let awsSso: WizardState['awsSso'];
+  /** Counts company sign-ins, so what an earlier one still says is ignored, and stops the one running. */
+  let awsSsoAttempt = 0;
+  let cancelAwsSso: (() => void) | undefined;
+  const stopAwsSso = (): void => {
+    awsSsoAttempt += 1;
+    cancelAwsSso?.();
+    cancelAwsSso = undefined;
+  };
+  /** The roles the company sign-in has in the account picked, for the role select. */
+  const loadSsoRoles = async (attempt: number, accountId: string): Promise<void> => {
+    if (awsSsoSetup === undefined || awsSso === undefined) return;
+    const { startUrl, region } = awsSso;
+    const roles = await awsSsoSetup.roles({ startUrl, region, accountId }).then(
+      (names) => ({ names }),
+      (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })
+    );
+    if (attempt !== awsSsoAttempt || awsSso?.step !== 'choosing' || awsSso.accountId !== accountId) return;
+    awsSso =
+      'error' in roles
+        ? {
+            ...awsSso,
+            problem: { field: 'account', detail: `Couldn't list your roles in this account: ${roles.error}` }
+          }
+        : roles.names.length === 0
+          ? {
+              ...awsSso,
+              roles: [],
+              problem: { field: 'account', detail: 'You have no role in this account. Choose another one.' }
+            }
+          : { ...awsSso, roles: roles.names };
+    publish(buildState());
+  };
   let price: PriceEstimate | undefined;
   /** The last price request came back empty, so the page says so instead of waiting for it. */
   let priceUnavailable = false;
@@ -938,6 +994,12 @@ export const startWizardSession = async ({
   /** The page's own look at the stack that runs now, or the last one. */
   let targetLook: Promise<unknown> | undefined;
   let pipeline: WizardState['pipeline'];
+  /** The stage the pipeline file deploys, which names the identity it deploys as. */
+  let pipelineStage: string | undefined;
+  /** Creating that identity, for the plan it was asked for: a changed profile or stage starts again from the offer. */
+  let accessRun:
+    | (Pick<WizardPipelineAccess, 'status' | 'detail' | 'accessKeyId' | 'keyExists'> & { planKey: string })
+    | undefined;
   /** Setup progress for one agent; a different chosen agent starts from the offer again. */
   let agentSetup: {
     agentId?: string;
@@ -1010,6 +1072,35 @@ export const startWizardSession = async ({
     ...(signedIn ? { deploysThroughConsole: deploysThroughConsole() } : {}),
     ...(signedIn && accountToConnect() !== undefined ? { connectsOnDeploy: true } : {})
   });
+
+  const planKeyOf = (plan: PipelineAccessPlan) => `${plan.kind}:${plan.accountId}:${plan.name}`;
+  const currentAccessPlan = (): PipelineAccessPlan | undefined =>
+    pipeline === undefined || pipelineStage === undefined
+      ? undefined
+      : pipelineAccessPlan({
+          host: pipeline.host,
+          projectName,
+          stage: pipelineStage,
+          accountId: identity?.available === true ? identity.accountId : undefined,
+          repository: gitRepository
+        });
+  const pipelineAccessState = (): { access?: WizardPipelineAccess } => {
+    const plan = currentAccessPlan();
+    if (plan === undefined) return {};
+    const run = accessRun?.planKey === planKeyOf(plan) ? accessRun : undefined;
+    return {
+      access: {
+        kind: plan.kind,
+        name: plan.name,
+        accountId: plan.accountId,
+        ...(plan.kind === 'role' ? { roleArn: plan.roleArn } : {}),
+        status: setUpPipelineAccess === undefined ? 'manual' : (run?.status ?? 'offered'),
+        ...(run?.detail === undefined ? {} : { detail: run.detail }),
+        ...(run?.accessKeyId === undefined ? {} : { accessKeyId: run.accessKeyId }),
+        ...(run?.keyExists === undefined ? {} : { keyExists: run.keyExists })
+      }
+    };
+  };
 
   const codingAgentSetupState = (): Pick<WizardState, 'codingAgentSetup'> => {
     // Offered once there is something deployed for the agent to work with.
@@ -1114,7 +1205,7 @@ export const startWizardSession = async ({
           recommendedPreferences: composition.recommendedPreferences,
           engineVersions: SETTINGS_CONTEXT.engineVersions as Record<string, string[]>
         }),
-    ...(pipeline === undefined ? {} : { pipeline }),
+    ...(pipeline === undefined ? {} : { pipeline: { ...pipeline, ...pipelineAccessState() } }),
     ...(configEdit === undefined ? {} : { configEdit }),
     ...(setSecret === undefined
       ? {}
@@ -1128,7 +1219,7 @@ export const startWizardSession = async ({
         }),
     ...(awsKeys === undefined ? {} : { awsKeys }),
     ...(awsSignIn === undefined ? {} : { awsSignIn }),
-    ...(awsCli === undefined ? {} : { awsCli: { installed: awsCli } }),
+    ...(awsSso === undefined ? {} : { awsSso }),
     ...(dismissedSecrets.size === 0
       ? {}
       : {
@@ -1498,12 +1589,6 @@ export const startWizardSession = async ({
     followDeclaredRegion();
     publish(buildState());
     if (answer.available) void lookUpSecrets();
-    else if (awsCliInstalled !== undefined) {
-      const installed = await awsCliInstalled().catch(() => false);
-      if (installed === awsCli) return;
-      awsCli = installed;
-      publish(buildState());
-    }
   };
 
   /**
@@ -2331,7 +2416,49 @@ export const startWizardSession = async ({
         // The pipeline deploys a configuration, so there has to be one. Nothing to say otherwise.
         if (writePipeline === undefined || configFile === undefined) return;
         pipeline = await writePipeline({ configFile, stage, region });
+        pipelineStage = stage;
         publish(buildState());
+      },
+      onPipelineAccess: async ({ newKey }) => {
+        const plan = currentAccessPlan();
+        if (setUpPipelineAccess === undefined || plan === undefined || accessRun?.status === 'working') {
+          return { state: buildState() };
+        }
+        const planKey = planKeyOf(plan);
+        accessRun = { planKey, status: 'working' };
+        publish(buildState());
+        // The profile the page shows: the one picked there, else the one the identity check found.
+        const profile = selectedProfile ?? (identity?.available === true ? identity.profile : undefined);
+        const outcome = await setUpPipelineAccess({
+          plan,
+          newKey,
+          ...(profile === undefined ? {} : { profile })
+        }).catch((error: unknown): PipelineAccessOutcome => ({
+          ok: false,
+          reason: 'failed',
+          detail: `Couldn't set up AWS access: ${error instanceof Error ? error.message : String(error)}`
+        }));
+        // The page moved to another account or stage meanwhile: this answer is for a plan no longer shown.
+        if (accessRun?.planKey !== planKey) return { state: buildState() };
+        if (outcome.ok === false) {
+          accessRun = {
+            planKey,
+            status: 'failed',
+            detail: outcome.detail,
+            ...(outcome.reason === 'key-exists' ? { keyExists: true as const } : {})
+          };
+          publish(buildState());
+          return { state: buildState() };
+        }
+        accessRun = {
+          planKey,
+          status: 'done',
+          detail: outcome.detail,
+          ...(outcome.kind === 'user' ? { accessKeyId: outcome.accessKey.accessKeyId } : {})
+        };
+        publish(buildState());
+        // The secret goes back in this answer only: not into the state every page receives.
+        return { state: buildState(), ...(outcome.kind === 'user' ? { accessKey: outcome.accessKey } : {}) };
       },
       onMode: (nextMode) => {
         if (deploymentInFlight()) return buildState();
@@ -2593,6 +2720,95 @@ export const startWizardSession = async ({
           if (ok) await resolveIdentity();
           else publish(buildState());
         });
+        return publishNow();
+      },
+      onAwsSso: async (request) => {
+        if (awsSsoSetup === undefined || deploymentInFlight()) return buildState();
+        if (request.action === 'cancel') {
+          stopAwsSso();
+          awsSso = undefined;
+          return publishNow();
+        }
+        if (request.action === 'start') {
+          stopAwsSso();
+          const attempt = awsSsoAttempt;
+          const { startUrl, region } = request;
+          awsSso = { step: 'signing-in', startUrl, region };
+          const signIn = awsSsoSetup.signIn({
+            startUrl,
+            region,
+            onPrompt: (prompt) => {
+              if (attempt !== awsSsoAttempt || awsSso === undefined) return;
+              awsSso = { ...awsSso, ...prompt };
+              publish(buildState());
+            }
+          });
+          cancelAwsSso = signIn.cancel;
+          // Not awaited: the person approves in another tab, and the page hears the rest over the event stream.
+          void signIn.finished.then(async (outcome) => {
+            if (attempt !== awsSsoAttempt) return;
+            cancelAwsSso = undefined;
+            if (outcome.ok === false) {
+              awsSso = {
+                step: 'form',
+                startUrl,
+                region,
+                problem: { ...(outcome.field === undefined ? {} : { field: outcome.field }), detail: outcome.detail }
+              };
+              publish(buildState());
+              return;
+            }
+            const only = outcome.accounts.length === 1 ? outcome.accounts[0]!.id : undefined;
+            awsSso = {
+              step: 'choosing',
+              startUrl,
+              region,
+              accounts: outcome.accounts,
+              ...(only === undefined ? {} : { accountId: only })
+            };
+            publish(buildState());
+            if (only !== undefined) await loadSsoRoles(attempt, only);
+          });
+          return publishNow();
+        }
+        if (awsSso?.step !== 'choosing' || awsSso.accounts === undefined) return buildState();
+        const account = awsSso.accounts.find((entry) => entry.id === request.accountId);
+        if (account === undefined) return buildState();
+        if (request.action === 'account') {
+          awsSso = { ...awsSso, accountId: account.id, roles: undefined, problem: undefined };
+          await loadSsoRoles(awsSsoAttempt, account.id);
+          return publishNow();
+        }
+        if (awsSso.roles?.includes(request.roleName) !== true) return buildState();
+        const choosing = awsSso;
+        awsSso = { ...choosing, step: 'saving' };
+        publish(buildState());
+        let profile: string;
+        try {
+          profile = await awsSsoSetup.save({
+            startUrl: choosing.startUrl,
+            region: choosing.region,
+            account,
+            roleName: request.roleName
+          });
+        } catch (error) {
+          awsSso = {
+            ...choosing,
+            problem: { detail: `Couldn't save the profile: ${error instanceof Error ? error.message : String(error)}` }
+          };
+          return publishNow();
+        }
+        // The new profile is the one to deploy with: everything learned with another belongs to another account.
+        awsSso = undefined;
+        selectedProfile = profile;
+        identity = undefined;
+        deployTarget = undefined;
+        forgetSecrets();
+        awsKeys = undefined;
+        stopAwsSignIn();
+        awsSignIn = undefined;
+        publish(buildState());
+        await Promise.all([resolveIdentity(), resolveProfiles()]);
         return publishNow();
       },
       onAwsKeys: async (keys) => {

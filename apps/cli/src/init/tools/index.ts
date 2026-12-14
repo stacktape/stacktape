@@ -160,7 +160,7 @@ const listDirArgs = z.object({ path: z.string().default('.') });
  * matching against it means a pattern cannot reach a file the policy excluded, however it is
  * written.
  */
-const matchesGlob = (path: string, pattern: string): boolean => {
+const compileGlob = (pattern: string): RegExp | undefined => {
   // Built by tokenising rather than by chained replaces. Chained replaces need a sentinel to stop
   // the single-star rule chewing through a double star, and a sentinel in the source is either a
   // character a path could legitimately contain or an invisible control code. Neither is worth it.
@@ -190,9 +190,9 @@ const matchesGlob = (path: string, pattern: string): boolean => {
   }
 
   try {
-    return new RegExp(`^${expression}$`).test(path);
+    return new RegExp(`^${expression}$`);
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -241,7 +241,7 @@ export const createInitTools = (): InitTool[] => [
         return {
           path: result.path,
           environmentVariableNames: result.environmentVariableNames,
-          note: 'Environment values never leave this machine. Names are the whole signal.'
+          note: 'Values stay local. See the project brief for inferred database engines and hosting providers.'
         };
       }
       if (!('contents' in result)) {
@@ -310,7 +310,8 @@ export const createInitTools = (): InitTool[] => [
     },
     execute: async (raw, context) => {
       const args = parseArgs(globArgs, 'glob', raw);
-      const matches = context.files.filter((path) => matchesGlob(path, args.pattern));
+      const expression = compileGlob(args.pattern);
+      const matches = expression ? context.files.filter((path) => expression.test(path)) : [];
       return {
         pattern: args.pattern,
         matches: matches.slice(0, MAX_GLOB_MATCHES),
@@ -349,28 +350,39 @@ export const createInitTools = (): InitTool[] => [
       const matches: Array<{ file: string; line: number; quote: string }> = [];
       let scanned = 0;
 
+      let truncated = false;
       for (const path of candidates) {
-        if (matches.length >= MAX_GREP_MATCHES || scanned >= MAX_GREP_FILES_SCANNED) break;
+        if (scanned >= MAX_GREP_FILES_SCANNED) {
+          truncated = true;
+          break;
+        }
         const result = await context.workspace.read(path);
         // Environment files and credential files are skipped rather than searched: a regex is a
         // perfectly good way to ask for a value, and this is the door it would come through.
-        if (!result.ok || !('contents' in result)) continue;
+        if (!result.ok || !('contents' in result) || result.contents.includes('\0')) continue;
         scanned += 1;
 
         const lines = result.contents.split(/\r?\n/);
         for (let index = 0; index < lines.length; index += 1) {
           const line = lines[index] ?? '';
-          if (!expression.test(line)) continue;
-          matches.push({ file: result.path, line: index + 1, quote: line.trim().slice(0, MAX_QUOTE_LENGTH) });
+          const match = expression.exec(line);
+          if (!match) continue;
+          // Keep the match in the cited fragment, even in a one-line manifest or minified source.
+          const contextLength = Math.max(0, MAX_QUOTE_LENGTH - match[0].length);
+          const start = Math.max(0, match.index - Math.floor(contextLength / 2));
+          const quote = line.slice(start, start + MAX_QUOTE_LENGTH).trim();
+          if (!quote) continue;
+          matches.push({ file: result.path, line: index + 1, quote });
           if (matches.length >= MAX_GREP_MATCHES) break;
         }
+        if (matches.length >= MAX_GREP_MATCHES) break;
       }
 
       return {
         pattern: args.pattern,
         matches,
         filesScanned: scanned,
-        truncated: matches.length >= MAX_GREP_MATCHES
+        truncated: truncated || matches.length >= MAX_GREP_MATCHES
       };
     }
   },

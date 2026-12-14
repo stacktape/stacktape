@@ -191,7 +191,7 @@ export const FAILURE_RULES: FailureRule[] = [
       /security token included in the request is (?:expired|invalid)|ExpiredToken|The provided token has expired|InvalidClientTokenId|Token has expired and refresh failed/i,
     explain: () => ({
       cause: "The AWS credentials for this deploy expired or aren't valid.",
-      action: 'Sign in to AWS again (for example, with `aws sso login`) or update your access keys, then deploy again.'
+      action: 'Sign in to AWS again with `stacktape aws login`, or update your access keys, then deploy again.'
     })
   },
   {

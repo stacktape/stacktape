@@ -50,10 +50,11 @@ export const SAVINGS = {
 
 /**
  * One week of the staging stage as a calendar of seven day rows: awake from 08:00 to 18:00 on working days, and once on
- * Saturday, when a visit woke it. The share of the week it sleeps is computed from these hours.
+ * Saturday, when a request woke it. The share of the week it sleeps is computed from these hours.
  */
 const AWAKE = { from: 8, to: 18 };
-const VISIT = { from: 13, to: 16 };
+/* Late in the day: off-hours, and its label fits on the track before it, also on a phone. */
+const VISIT = { from: 20, to: 23 };
 const WEEK = [
   { name: 'Mon', awake: AWAKE, visit: false },
   { name: 'Tue', awake: AWAKE, visit: false },
@@ -71,7 +72,7 @@ const clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 export const SLEEP = {
   title: 'Stages that sleep',
-  line: 'Staging and previews can stop containers and databases when idle and wake on the next visit.',
+  line: 'Staging and previews can pause containers and databases when idle, keeping networking and data in place. Opening the URL wakes them anytime.',
   stage: 'staging',
   range: '30 Nov – 6 Dec',
   /** The hours named under the calendar: the day's two ends, and the two the working day runs between. */
@@ -79,9 +80,12 @@ export const SLEEP = {
   days: WEEK,
   awake: 'Awake',
   asleep: 'Asleep',
-  visit: 'Woke on a visit',
+  visit: 'Woke on a request',
+  /** Under the hours: what waking costs the person who made that request. */
+  /* The word joiners and no-break spaces keep each duration on one line. */
+  foot: 'Only the first request waits: 1–\u20602\u00A0min, 4.5–\u20606\u00A0min with a database.',
   share: `${Math.round(((WEEK_HOURS - AWAKE_HOURS) / WEEK_HOURS) * 100)}% of the week`,
-  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} Monday to Friday, plus three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours. Production never sleeps.`
+  summary: `Staging is awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} Monday to Friday and ${clock(VISIT.from)} to ${clock(VISIT.to)} Saturday after a request woke it. It sleeps ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours. Waking takes 1–2 min, or 4.5–6 min with a database. Production never sleeps.`
 };
 
 /**

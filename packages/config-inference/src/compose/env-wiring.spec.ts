@@ -32,7 +32,7 @@ describe('wiringFor', () => {
   });
 
   it('leaves unwirable shapes honestly unwired', () => {
-    expect(wiringFor('postgres', 'POSTGRES_USER')).toEqual({ kind: 'none' });
+    expect(wiringFor('redis', 'REDIS_USER')).toEqual({ kind: 'none' });
     // A Redis database index is a number the app owns, not a value we can supply.
     expect(wiringFor('redis', 'REDIS_DB')).toEqual({ kind: 'none' });
     expect(wiringFor('redis', 'REDIS_PASSWORD')).toEqual({ kind: 'none' });
@@ -43,6 +43,7 @@ describe('wiringFor', () => {
   });
 
   it('routes password shapes to the generated database secret, and only for databases', () => {
+    expect(wiringFor('postgres', 'POSTGRES_USER')).toEqual({ kind: 'database-username' });
     expect(wiringFor('postgres', 'POSTGRES_PASSWORD')).toEqual({ kind: 'password-secret' });
     expect(wiringFor('mysql', 'MYSQL_PASSWD')).toEqual({ kind: 'password-secret' });
   });

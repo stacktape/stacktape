@@ -1,7 +1,6 @@
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
-import { exec } from '@utils/exec';
 import {
   getInstallsUrl,
   getLatestStacktapeRelease,
@@ -9,7 +8,14 @@ import {
   isNewerStacktapeVersion
 } from '@utils/versioning';
 import { valid } from 'semver';
-import { detectInstallationType, getInstallerUrl, getUpgradeCommand, runNativeInstaller } from './utils';
+import {
+  detectInstallationType,
+  getInstallerUrl,
+  getUpgradeCommand,
+  runNativeInstaller,
+  runPackageManagerUpgrade,
+  verifyUpgradeOnPath
+} from './utils';
 
 export const commandUpgrade = async () => {
   const currentVersion = getStacktapeVersion();
@@ -35,35 +41,32 @@ export const commandUpgrade = async () => {
     return { upgraded: false, currentVersion, latestVersion };
   }
 
-  const installationType = await detectInstallationType();
+  const installation = await detectInstallationType();
   const installerUrl = getInstallerUrl(installsUrl);
-  const upgradeCommand = getUpgradeCommand(installationType, { installerUrl, version: latestVersion });
-  const versions = `Current: ${tuiManager.makeBold(currentVersion)}\n${requestedVersion ? 'Requested' : 'Latest'}: ${tuiManager.makeBold(latestVersion)}`;
+  const upgradeCommand = getUpgradeCommand(installation, { installerUrl, version: latestVersion });
+  const versions = `from ${tuiManager.makeBold(currentVersion)} to ${tuiManager.makeBold(latestVersion)}`;
 
-  if (installationType.installationType === 'native') {
-    tuiManager.info(`${versions}\n\nRunning the installer from ${installerUrl}`);
-    await runNativeInstaller({ installerUrl, version: latestVersion });
-    tuiManager.success(`Stacktape upgraded to ${tuiManager.makeBold(latestVersion)}.`);
-    return { upgraded: true, currentVersion, latestVersion };
-  }
-
-  if (installationType.installationType === 'package-global') {
-    tuiManager.info(`${versions}\n\nRunning upgrade command:\n  ${tuiManager.colorize('yellow', upgradeCommand)}`);
-    if (process.platform === 'win32') {
-      await exec('powershell', ['-Command', upgradeCommand], { disableStdout: false });
+  if (installation.installationType === 'native' || installation.installationType === 'package-global') {
+    if (installation.installationType === 'native') {
+      tuiManager.info(`Upgrading Stacktape ${versions} with the installer from ${installerUrl}`);
+      await runNativeInstaller({ installerUrl, version: latestVersion });
     } else {
-      await exec('sh', ['-c', upgradeCommand], { disableStdout: false });
+      tuiManager.info(`Upgrading Stacktape ${versions}:\n  ${tuiManager.colorize('yellow', upgradeCommand)}`);
+      await runPackageManagerUpgrade(upgradeCommand);
     }
+    await verifyUpgradeOnPath({ version: latestVersion, installedBy: upgradeCommand });
     tuiManager.success(`Stacktape upgraded to ${tuiManager.makeBold(latestVersion)}.`);
     return { upgraded: true, currentVersion, latestVersion };
   }
 
-  const instructionPrefix =
-    installationType.installationType === 'package-local'
-      ? 'To upgrade Stacktape in your project'
-      : installationType.installationType === 'python-package'
-        ? 'Stacktape runs from its Python package. Change the version where you pin `stacktape`, or'
-        : 'Could not detect your installation method automatically. To upgrade Stacktape';
-  tuiManager.info(`${versions}\n\n${instructionPrefix}, run:\n  ${tuiManager.colorize('yellow', upgradeCommand)}`);
+  const instruction = {
+    'package-local': 'Stacktape is a dependency of your project. To upgrade it',
+    'package-temporary': `You run Stacktape through \`${upgradeCommand.split(' ')[0]}\`, which keeps using the version it downloaded first. To use ${latestVersion}`,
+    'python-package': 'Stacktape runs from its Python package. Change the version where you pin `stacktape`, or',
+    unknown: 'Stacktape could not tell how it was installed. To upgrade it'
+  }[installation.installationType];
+  tuiManager.info(
+    `Stacktape ${tuiManager.makeBold(latestVersion)} is available (you have ${currentVersion}).\n${instruction}, run:\n  ${tuiManager.colorize('yellow', upgradeCommand)}`
+  );
   return { upgraded: false, currentVersion, latestVersion, upgradeCommand };
 };

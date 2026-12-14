@@ -33,6 +33,56 @@ const makeRepo = async (files: Record<string, string>): Promise<string> => {
 };
 
 describe('the environment probe hosting claim', () => {
+  it('uses the real assignment and cites its location even with spaces, comments and multiline values', async () => {
+    root = await makeRepo({
+      '.env': [
+        'CERT = "first',
+        'DATABASE_URL=mysql://localhost/inside',
+        'last"',
+        'export DATABASE_URL = "postgresql+asyncpg://db.neon.tech/app" # app',
+        'REDIS_HOST = cache.upstash.io:6379 # cache'
+      ].join('\n')
+    });
+    const output = await environmentProbe.run(createProbeContext(root, ['.env']));
+    expect(output.dependencies).toMatchObject([
+      { kind: 'postgres', currentlyHostedOn: 'neon', evidence: [{ line: 4, quote: 'DATABASE_URL =' }] },
+      { kind: 'redis', currentlyHostedOn: 'upstash', evidence: [{ line: 5, quote: 'REDIS_HOST =' }] }
+    ]);
+    expect(JSON.stringify(output)).not.toMatch(/neon\.tech|upstash\.io|inside/);
+  });
+
+  it('uses real settings over examples in the same folder and never treats sample endpoints as live', async () => {
+    root = await makeRepo({
+      '.env.production.example': 'DATABASE_URL=postgres://db.neon.tech/app\nCACHE_STORE=file',
+      '.env.production': 'DATABASE_URL=jdbc:mysql://localhost/app\nCACHE_STORE=redis # enabled',
+      'other/example.env': 'DATABASE_URL=postgres://db.neon.tech/other'
+    });
+    const output = await environmentProbe.run(
+      createProbeContext(root, ['.env.production.example', '.env.production', 'other/example.env'])
+    );
+    expect(output.dependencies?.find((dep) => dep.kind === 'mysql')?.addressedBy).toEqual(['DATABASE_URL']);
+    const pg = output.dependencies?.find((dep) => dep.kind === 'postgres');
+    expect(pg?.evidence.map((item) => item.file)).toEqual(['other/example.env']);
+    expect(pg?.currentlyHostedOn).toBeUndefined();
+    expect(output.preferredDependencyKinds).toContain('redis');
+    expect(output.disabledDependencyKinds).toBeUndefined();
+  });
+
+  it('recognizes split database settings with a driver selector and a managed hostname', async () => {
+    root = await makeRepo({ '.env': 'DB_HOST=db.supabase.co\nDB_CONNECTION=pgsql\nDB_PORT=5432' });
+    const { facts } = await assembleCandidateFacts({ root, probes: [environmentProbe] });
+    expect(facts.dependencies).toMatchObject([
+      { kind: 'postgres', currentlyHostedOn: 'supabase', addressedBy: ['DB_HOST', 'DB_PORT'] }
+    ]);
+  });
+
+  it('does not provision an alternative driver listed only in a framework example', async () => {
+    root = await makeRepo({ '.env.example': 'DB_CONNECTION=pgsql\nDB_HOST=localhost\nDB_PORT=5432' });
+    const output = await environmentProbe.run(createProbeContext(root, ['.env.example']));
+    expect(output.dependencies).toEqual([]);
+    expect(output.preferredDependencyKinds).toBeUndefined();
+  });
+
   it('lets a managed provider beat the laptop, whichever file is read first', async () => {
     root = await makeRepo({
       // `.env` sorts (and is usually listed) before `.env.production`. First-wins here would

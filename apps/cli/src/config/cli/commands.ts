@@ -134,7 +134,11 @@ import {
   workflowStartRunId,
   spendStopId,
   workflowStep,
-  workflowWait
+  workflowWait,
+  ssoStartUrl,
+  ssoRegion,
+  ssoAccountId,
+  ssoRoleName
 } from './options';
 
 // ============ Command Definitions ============
@@ -377,9 +381,20 @@ By default, this command loads and validates the configuration, resolves resourc
   'aws-profile:create': {
     description: `Creates a new AWS profile on your system.
 
-You will be prompted to enter a profile name, AWS Access Key ID, and AWS Secret Access Key. The credentials are stored in the default AWS location in your home directory and can be used by other AWS tools.`,
+A profile signs in one of two ways:
+- **IAM Identity Center (SSO)**: you give your organization's start URL and its region, sign in through your browser, and choose the AWS account and role. Stacktape signs in again by itself when the session expires.
+- **Access key**: you paste an access key ID and secret access key.
+
+Without flags, the command asks for everything. With \`--sso-start-url\`, \`--sso-region\`, \`--sso-account-id\` and \`--sso-role-name\` it asks nothing; only the sign-in itself needs your browser. The profile is written to your AWS config and credentials files (\`~/.aws\`, or \`AWS_CONFIG_FILE\` and \`AWS_SHARED_CREDENTIALS_FILE\`), which other AWS tools read too. Nothing is sent to Stacktape.`,
     args: {
-      logLevel: logLevel.optional()
+      logLevel: logLevel.optional(),
+      profile: localUniversalArgs.profile,
+      region: awsRegion.optional(),
+      ssoStartUrl: ssoStartUrl.optional(),
+      ssoRegion: ssoRegion.optional(),
+      ssoAccountId: ssoAccountId.optional(),
+      ssoRoleName: ssoRoleName.optional(),
+      noBrowser: noBrowser.optional()
     },
     requiredArgs: [] as const
   },
@@ -409,6 +424,24 @@ You will be prompted to enter the name of the profile to delete.`,
     args: {
       logLevel: logLevel.optional(),
       showSensitiveValues: showSensitiveValues.optional()
+    },
+    requiredArgs: [] as const
+  },
+
+  'aws:login': {
+    description: `Signs in to AWS with an IAM Identity Center (SSO) profile.
+
+Opens your browser at your organization's sign-in page and waits until you approve it. The sign-in is saved where the AWS SDK and the AWS CLI read it, so other AWS tools use it too. When the session is still valid, or can be renewed without the browser, nothing opens.
+
+You rarely need this command: when a command needs AWS and the session expired, Stacktape signs in by itself in a terminal. Use it before running commands where no one can answer the browser, such as in \`--agent\` mode.
+
+Without \`--profile\`, the profile is the one other commands use (\`AWS_PROFILE\`, your saved default, or \`default\`). A profile that doesn't exist yet can be set up from here; see \`aws-profile create\`.`,
+    args: {
+      logLevel: logLevel.optional(),
+      profile: localUniversalArgs.profile,
+      agent: localUniversalArgs.agent,
+      outputFormat: localUniversalArgs.outputFormat,
+      noBrowser: noBrowser.optional()
     },
     requiredArgs: [] as const
   },
@@ -931,7 +964,9 @@ In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`ed
   },
 
   upgrade: {
-    description: `Upgrades Stacktape to the latest version.
+    description: `Upgrades Stacktape to the latest version with the installer or package manager (npm, pnpm, bun or Yarn) that installed it, then checks that the \`stacktape\` command on your PATH runs the new version.
+
+When Stacktape is a dependency of your project, or runs through \`npx\`, it prints the command to run instead.
 
 To install a specific version instead, pass it as an argument, for example \`stacktape upgrade 4.0.1\`.`,
     args: {

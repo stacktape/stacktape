@@ -376,7 +376,7 @@ describe('the compose probe', () => {
     expect(JSON.stringify(facts)).not.toContain('should-never-appear');
   });
 
-  it('wires split Compose addresses and retains only allow-listed operational defaults', async () => {
+  it('wires split Compose addresses and keeps the plain settings a Compose file states', async () => {
     root = await makeRepo({
       Dockerfile: 'FROM node:24\n',
       'docker-compose.yml': [
@@ -392,7 +392,15 @@ describe('the compose probe', () => {
         '      REDIS_HOST: ${REDIS_HOST:-redis}',
         '      REDIS_PORT: ${REDIS_PORT:-6379}',
         '      LOG_LEVEL: ${LOG_LEVEL:-info}',
-        '      OPAQUE_SETTING: do-not-retain-this-value',
+        '      MAIL_DRIVER: smtp',
+        '      ADMIN_PASS: do-not-retain-this-value',
+        '      SESSION_SEED: do0not0retain0this0value0c2VjcmV0c2VjcmV0',
+        '      ERRORS_URL: https://do-not-retain-this-value@errors.example.com/4',
+        '      TRACING_ENDPOINT: http://jaeger:4317',
+        '      METRICS_ADDRESS: statsd:8125',
+        '      CALLBACK_URL: http://localhost:3000/callback',
+        '      PUBLIC_URL: https://<APP_NAME>.example.com',
+        '      DOCS_URL: https://orders-docs.herokuapp.com',
         '  postgres:',
         '    image: postgres:16',
         '  redis:',
@@ -424,12 +432,54 @@ describe('the compose probe', () => {
       role: 'runtime-config',
       safeLiteralValue: 'info'
     });
-    expect(byName.OPAQUE_SETTING).toMatchObject({
-      role: 'runtime-config',
-      hasDeclaredValue: true
+    expect(byName.MAIL_DRIVER).toMatchObject({ role: 'runtime-config', safeLiteralValue: 'smtp' });
+    // A credential, an address that exists only locally and a placeholder are named, never copied.
+    for (const name of [
+      'ADMIN_PASS',
+      'SESSION_SEED',
+      'ERRORS_URL',
+      'TRACING_ENDPOINT',
+      'METRICS_ADDRESS',
+      'CALLBACK_URL',
+      'PUBLIC_URL',
+      'DOCS_URL'
+    ]) {
+      expect(byName[name]).toMatchObject({ role: 'runtime-config', hasDeclaredValue: true });
+      expect(byName[name]?.safeLiteralValue).toBeUndefined();
+    }
+    expect(JSON.stringify(facts)).not.toMatch(/do.not.retain.this.value/);
+  });
+
+  it('does not copy a setting of the database container the Compose file runs', async () => {
+    root = await makeRepo({
+      'backend/Dockerfile': 'FROM eclipse-temurin:21\n',
+      'compose.yaml': [
+        'services:',
+        '  backend:',
+        '    build: backend',
+        '    ports: ["8080:8080"]',
+        '    environment:',
+        '      - POSTGRES_DB=example',
+        '      - APP_LOCALE=en',
+        '  db:',
+        '    image: postgres',
+        '    environment:',
+        '      - POSTGRES_DB=example',
+        ''
+      ].join('\n')
     });
-    expect(byName.OPAQUE_SETTING?.safeLiteralValue).toBeUndefined();
-    expect(JSON.stringify(facts)).not.toContain('do-not-retain-this-value');
+
+    const { facts } = await assembleCandidateFacts({ root, probes: [dockerComposeProbe] });
+    const variables = facts.services[0]!.environmentVariables.map((variable) => [
+      variable.name,
+      variable.safeLiteralValue
+    ]);
+
+    // The database Stacktape creates has its own name, so `example` would be a wrong answer rather than a setting.
+    expect(variables).toEqual([
+      ['POSTGRES_DB', undefined],
+      ['APP_LOCALE', 'en']
+    ]);
   });
 
   it('keeps two independently named databases instead of collapsing them by engine', async () => {

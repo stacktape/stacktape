@@ -794,7 +794,9 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   const choosePath = (name: RegExp) => choose(page, name);
   await choosePath(/Through my company/);
   await expect(page.getByRole('radio', { name: /Through my company/ })).toBeChecked();
-  await expect(page.getByText('aws configure sso --profile default')).toBeVisible();
+  // The company sign-in happens on this page: no terminal command, and no AWS CLI.
+  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toBeVisible();
+  await expect(page.getByText(/aws (configure|sso)/)).toHaveCount(0);
   // Without an account: a quieter way below the two ways in, ending back on this page.
   await page.getByRole('button', { name: 'No AWS account yet?' }).click();
   await expect(page.getByRole('link', { name: /Create an AWS account/ })).toHaveAttribute(
@@ -817,6 +819,51 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   ).toBeVisible();
   await expect(deployButton(page)).toBeEnabled();
   await expect(page).toHaveURL(/#deploy$/);
+});
+
+test('without AWS credentials, a company sign-in on the page becomes the profile the deploy uses', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsSso: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Through my company/);
+  const startUrl = page.getByRole('textbox', { name: 'AWS access portal URL' });
+  // A start URL the page can tell is wrong is refused under its field, before anything is sent.
+  await startUrl.fill('acme');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Enter the whole address, like https://acme.awsapps.com/start.')).toBeVisible();
+  await startUrl.fill('acme.awsapps.com');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The sign-in waits in another tab, with the code to compare; nothing was saved yet.
+  await expect(page.getByText('WDJB-MJHT')).toBeVisible();
+  await expect(page.getByRole('link', { name: /sign-in page/ })).toHaveAttribute('href', /device\.sso\./);
+  wizard.release('aws-sso');
+  // Three accounts: none is preselected; one role is.
+  const account = page.getByRole('combobox', { name: 'AWS account' });
+  await expect(account).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Use this account' })).toBeDisabled();
+  await page.getByText('Choose an account', { exact: true }).click();
+  await page.getByRole('option', { name: /Acme production/ }).click();
+  await expect(page.locator('.w-path-body')).toContainText('AdministratorAccess');
+  await page.getByRole('button', { name: 'Use this account' }).click();
+  await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
+});
+
+test('a start URL AWS refuses is named under its field', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'no-credentials', awsSso: 'bad-start-url' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await choose(page, /Through my company/);
+  await page.getByRole('textbox', { name: 'AWS access portal URL' }).fill('https://acme.awsapps.com/start');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(/AWS refused the sign-in\. Check the start URL/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'AWS access portal URL' })).toHaveValue(
+    'https://acme.awsapps.com/start'
+  );
 });
 
 test('an expired AWS session names the other profiles of this machine', async ({ page, startWizard }) => {
@@ -1525,4 +1572,74 @@ test('an app whose only server is a function is not offered sleep', async ({ pag
   await analyzeAndReview(page);
   await expect(monthlyTotal(page)).toContainText(/\$\d+/);
   await expect(page.getByText('Sleep when unused')).toHaveCount(0);
+});
+
+/** Deploys the project as it was analysed, to `dev`, and waits for Live. */
+const deployToLive = async (page: Page) => {
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+};
+
+test('a GitHub pipeline gets its AWS role from one button that says first what it creates, and where', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'held' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+
+  const access = page.locator('.w-steps-left > li').first();
+  await expect(access).toContainText('Let GitHub deploy to AWS account 4815 1623 4200');
+  await expect(access).toContainText(
+    'Stacktape creates the IAM role saas-starter-dev-deploy with administrator access. Only pushes to main or master in acme/saas-starter can use it.'
+  );
+  await expect(page.getByText(/aws iam|aws configure|aws sso/)).toHaveCount(0);
+
+  await access.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(access.getByText('Setting up AWS access…')).toBeVisible();
+  wizard.release('pipeline-access');
+  await expect(access).toContainText('Created role saas-starter-dev-deploy.', { timeout: 10_000 });
+  await expect(page.getByText('arn:aws:iam::481516234200:role/saas-starter-dev-deploy')).toBeVisible();
+});
+
+test('a GitLab pipeline gets an access key, shown once and kept out of the state', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'gitlab' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitLab CI/CD file' }).click();
+
+  const access = page.locator('.w-steps-left > li').first();
+  await expect(access).toContainText(
+    'Stacktape creates the IAM user saas-starter-dev-deploy with administrator access, and an access key for GitLab.'
+  );
+  await access.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(access).toContainText('Created user saas-starter-dev-deploy with an access key.', { timeout: 10_000 });
+  await expect(access.getByText('fake-secret-1')).toBeVisible();
+  // The secret is in this page's memory only: not in the state any page can read.
+  const state = await page.evaluate(async () => (await fetch('/api/state')).text());
+  expect(state).not.toContain('fake-secret');
+  expect(state).toContain('AKIAFAKE1');
+
+  await access.getByRole('button', { name: 'I added it, hide the secret' }).click();
+  await expect(access.getByText('fake-secret-1')).toHaveCount(0);
+  await expect(access).toContainText('Its secret was shown once.');
+  await access.getByRole('button', { name: 'Make a new key' }).click();
+  await expect(access.getByText('fake-secret-2')).toBeVisible({ timeout: 10_000 });
+});
+
+test('a profile that may not change IAM is told so beside the button', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'denied' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+  await page.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(page.locator('.w-steps-left').getByRole('alert')).toContainText(
+    'may not change IAM in account 481516234200 (AWS refused iam:CreateRole). Ask whoever manages this AWS account for IAM access'
+  );
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });

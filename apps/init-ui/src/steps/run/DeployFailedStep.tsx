@@ -25,6 +25,7 @@ import {
   writtenConfig,
   type ConfigLine
 } from './failure';
+import { SignIn } from '../deploy/AwsConnect';
 import { addressLabels } from './live';
 import { isUpdate } from './run-state';
 import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink } from './target';
@@ -105,6 +106,7 @@ export function DeployFailedStep({
   busy,
   isStopped,
   onDeployAgain,
+  onAwsSignIn,
   onBackToDeploy,
   onBackToFile,
   accountActions
@@ -115,6 +117,8 @@ export function DeployFailedStep({
   /** `stacktape init` has ended, so the next deploy starts from the terminal. */
   isStopped: boolean;
   onDeployAgain: () => void;
+  /** Signs in to AWS again with the profile the deploy used, for an SSO session that expired. */
+  onAwsSignIn: (action: 'start' | 'cancel') => void;
   onBackToDeploy: () => void;
   /** Opens the configuration at a line of it. */
   onBackToFile: (line: number) => void;
@@ -272,6 +276,8 @@ export function DeployFailedStep({
 
       {!interrupted && (
         <TheFix
+          isStopped={isStopped}
+          onAwsSignIn={onAwsSignIn}
           agentFix={agentFix}
           agentName={agentName}
           configPath={configPath}
@@ -364,6 +370,8 @@ const priceText = (state: WizardState, price: PriceEstimate | undefined): string
 
 /** What to change, when it is known: the agent's change waiting to be deployed, the fix in this project, or the advice. */
 function TheFix({
+  isStopped,
+  onAwsSignIn,
   state,
   story,
   explained,
@@ -382,6 +390,8 @@ function TheFix({
   excerpt: ConfigLine[] | undefined;
   /** The script that failed after the deploy. */
   hook: string | undefined;
+  isStopped: boolean;
+  onAwsSignIn: (action: 'start' | 'cancel') => void;
 }) {
   if (agentFix !== undefined) {
     const changed = agentFix.changedResources ?? [];
@@ -450,31 +460,57 @@ function TheFix({
       <p className="w-fix-text is-lead">
         <WithCode text={first.action} />
       </p>
-      <FixAction explanation={first} state={state} />
+      <FixAction explanation={first} isStopped={isStopped} onAwsSignIn={onAwsSignIn} state={state} />
     </section>
+  );
+}
+
+/**
+ * Signing in again from the failure itself: the button, the sign-in running, and once it worked, a line that says so
+ * above this screen's Deploy again.
+ */
+function ExpiredSignIn({
+  state,
+  onAwsSignIn
+}: {
+  state: WizardState;
+  onAwsSignIn: (action: 'start' | 'cancel') => void;
+}) {
+  const [hasStarted, setStarted] = useState(false);
+  const isSignedIn = hasStarted && state.awsSignIn === undefined && state.awsIdentity?.available === true;
+  if (isSignedIn) {
+    return <p className="w-check-meta">Signed in to AWS. Deploy again to continue.</p>;
+  }
+  return (
+    <SignIn
+      isLocked={false}
+      onSignIn={(action) => {
+        setStarted(action === 'start');
+        onAwsSignIn(action);
+      }}
+      state={state}
+    />
   );
 }
 
 /** The button that does the advice, for the failures that have one. */
 function FixAction({
   explanation,
+  isStopped,
+  onAwsSignIn,
   state
 }: {
   explanation: ReturnType<typeof explainDeployFailure>[number];
+  isStopped: boolean;
+  onAwsSignIn: (action: 'start' | 'cancel') => void;
   state: WizardState;
 }): ReactNode {
   const { id, cause, link } = explanation;
   const profileName = state.awsProfiles?.selected ?? state.awsIdentity?.profile;
   const profile = state.awsProfiles?.available.find((candidate) => candidate.name === profileName);
-  if (id === 'aws-credentials-expired' && profile?.kind === 'sso') {
-    return (
-      <CommandLine
-        className="r-fix-command"
-        command={`aws sso login --profile ${profile.name}`}
-        fill
-        label="Copy sign-in command"
-      />
-    );
+  // With `stacktape init` gone, the next deploy runs in a terminal, which signs in by itself.
+  if (id === 'aws-credentials-expired' && profile?.kind === 'sso' && !isStopped) {
+    return <ExpiredSignIn onAwsSignIn={onAwsSignIn} state={state} />;
   }
   if (id === 'aws-access-denied') {
     const account = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;

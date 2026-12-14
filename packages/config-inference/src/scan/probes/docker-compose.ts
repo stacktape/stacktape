@@ -1138,7 +1138,12 @@ export const dockerComposeProbe: Probe = {
             evidence
           });
         } else {
-          const safeLiteralValue = safeDeclaredLiteral(entry.name, entry.value);
+          // `POSTGRES_DB=example` describes the database container in this file, not the one Stacktape creates.
+          const safeLiteralValue = dependencies.some((dependency) =>
+            variableNamesDependency(entry.name, dependency.kind)
+          )
+            ? undefined
+            : safeDeclaredLiteral(entry.name, entry.value);
           variables.push({
             name: entry.name,
             role: /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|CREDENTIAL|_KEY$/.test(entry.name)

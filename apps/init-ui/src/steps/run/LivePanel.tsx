@@ -13,7 +13,7 @@ import { DECISION_COPY } from '../../decisions';
 import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
 import { leftOutSecrets } from '../../secrets-model';
-import type { SignInRequest, WizardState } from '../../session';
+import type { AccessKey, SignInRequest, WizardState } from '../../session';
 import { fileSleepOf, sleepOffReason } from '../../stage-sleep';
 import { estimateOf } from '../review-costs';
 import { DeployActivity } from './DeployActivity';
@@ -40,6 +40,7 @@ export function LivePanel({
   busy,
   isStopped,
   onPipeline,
+  onPipelineAccess,
   onConnectCodingAgent,
   onRecheck,
   onSignIn,
@@ -53,6 +54,8 @@ export function LivePanel({
   /** `stacktape init` has ended. The app is live either way; only what the page would ask of it is off. */
   isStopped: boolean;
   onPipeline: (stage: string, region: string) => void;
+  /** Creates the pipeline's AWS access; an access key made for it comes back once. */
+  onPipelineAccess: (newKey: boolean) => Promise<AccessKey | undefined>;
   onConnectCodingAgent: () => void;
   onRecheck: () => void;
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
@@ -283,6 +286,7 @@ export function LivePanel({
           <PipelineCard
             isBusy={busy === 'pipeline'}
             isLocked={isStopped}
+            onAccess={onPipelineAccess}
             onWrite={onPipeline}
             region={deployment.region}
             stage={deployment.stage}

@@ -1837,6 +1837,18 @@ export const lanes: readonly Lane[] = [
     selections: ['release-installation']
   },
   {
+    id: 'release-upgrade',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-upgrade'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/cli/scripts/verify-release-artifact.ts', 'apps/cli/scripts/verify-global-upgrade.ts'],
+    requires: ['network'],
+    release: 'every-candidate',
+    proves:
+      '`stacktape upgrade` run through PATH upgrades global npm, bun and pnpm installations of the release package to the published release, refuses success while an older installation comes first on PATH, and only prints the command for a project dependency.',
+    selections: ['release-installation']
+  },
+  {
     id: 'release-installation-2',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-security'],
     level: 'focused',
@@ -4896,6 +4908,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/init/using-starter-project/utils.spec.ts',
       'apps/cli/src/commands/init/utils/git-detection.spec.ts',
       'apps/cli/src/init/cicd/cicd.spec.ts',
+      'apps/cli/src/init/cicd/pipeline-access.spec.ts',
       'apps/cli/src/init/deploy/failure.spec.ts',
       'apps/cli/src/init/deploy/generated-secrets.spec.ts',
       'apps/cli/src/init/deploy/run-deploy.spec.ts',
@@ -4904,7 +4917,6 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/write-config.spec.ts',
       'apps/cli/src/init/cli-command.spec.ts',
       'apps/cli/src/init/terminal-output.spec.ts',
-      'apps/cli/src/init/deploy/aws-sso-login.spec.ts',
       'apps/cli/src/init/template-preview/compile.spec.ts',
       'apps/cli/scripts/starter-projects/starters-mdx.spec.ts',
       'apps/cli/scripts/starter-projects/utils.spec.ts',
@@ -4966,7 +4978,6 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/editor/config-problems.spec.ts',
       'apps/init-ui/src/migrations.spec.ts',
       'apps/init-ui/src/navigation.spec.ts',
-      'apps/init-ui/src/pipeline-access.spec.ts',
       'apps/init-ui/src/reprice.spec.ts',
       'apps/init-ui/src/steps/deploy/aws-login.spec.ts',
       'apps/init-ui/src/steps/deploy/deploy-readiness.spec.ts',
@@ -5254,6 +5265,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cloudformation-stack-manager/progress-plan.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/deployment-mode.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/auto-rollback.spec.ts',
+      'apps/cli/src/domain/cloudformation-stack-manager/mask-change-set-secrets.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replace-in-failed-stack.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replacements.spec.ts',
       'apps/cli/src/aws/cloudformation.spec.ts',
@@ -5568,14 +5580,20 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/info-whoami/**',
       'apps/cli/src/commands/defaults-*/**',
       'apps/cli/src/commands/aws-profile-*/**',
+      'apps/cli/src/commands/aws-login/**',
       'apps/cli/src/commands/org-*/**',
       'apps/cli/src/commands/project-*/**',
       'apps/cli/src/app/operation-invocation-context.ts',
       'apps/cli/src/config/local-state-paths.ts',
       'apps/cli/src/config/params.ts',
-      'apps/cli/src/utils/aws-config.ts'
+      'apps/cli/src/utils/aws-config.ts',
+      'apps/cli/src/aws/sso-sign-in.ts',
+      'apps/cli/src/aws/sso-sign-in.fixture.ts'
     ],
     tests: [
+      'apps/cli/src/aws/sso-sign-in.spec.ts',
+      'apps/cli/src/app/global-state-manager/aws-sign-in.spec.ts',
+      'apps/cli/tests/cli-process/aws-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/api-key-storage.spec.ts',
       'apps/cli/src/app/global-state-manager/credential-store.spec.ts',
       'apps/cli/src/aws/identity.test.ts',
@@ -6107,7 +6125,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/release/verify-published-release.spec.ts',
       'apps/cli/src/utils/bin-executable.spec.ts',
       'apps/cli/src/commands/upgrade/upgrade.spec.ts',
-      'apps/cli/scripts/verify-release-artifact.ts'
+      'apps/cli/scripts/verify-release-artifact.ts',
+      'apps/cli/scripts/verify-global-upgrade.ts'
     ],
     lanes: [
       'release-rules',
@@ -6115,6 +6134,7 @@ export const slices: readonly Slice[] = [
       'windows-installer',
       'native-candidate',
       'release-installation',
+      'release-upgrade',
       'release-installation-2',
       'cli-test-characterization-npm',
       'cli-test-npm-declarations'
@@ -7683,6 +7703,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/app/tui-manager/launcher/__tests__/data.test.ts',
       'apps/cli/src/app/tui-manager/progress/__tests__/sink.test.ts',
       'apps/cli/src/app/tui-manager/progress/__tests__/stream-presenter.test.ts',
+      'apps/cli/src/app/tui-manager/progress/__tests__/exit-summary.test.ts',
       'apps/cli/src/app/tui-manager/progress/views/__tests__/dashboard.test.tsx',
       'apps/cli/src/app/tui-manager/prompt/__tests__/sink.test.ts',
       'apps/cli/src/commands/_utils/__tests__/debug-formatters.test.ts',

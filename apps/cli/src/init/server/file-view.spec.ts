@@ -31,6 +31,8 @@ beforeAll(async () => {
   );
   await writeFile(join(base, 'secret.txt'), 'outside the repository\n');
   await symlink(join(base, 'secret.txt'), join(root, 'escape.txt'));
+  await writeFile(join(root, 'prod.env'), 'REDIS_HOST=cache.example.test');
+  await symlink(join(root, 'prod.env'), join(root, 'settings.txt'));
   await symlink(join(root, 'package.json'), join(root, 'inside-link.json'));
   await mkdir(join(root, 'folder'));
 });
@@ -141,6 +143,10 @@ describe('reading a seen file', () => {
     expect(view.text.split('\n')).toHaveLength(FILE_VIEW_MAX_LINES);
   });
 
+  test.each(['prod.env', 'settings.txt'])('masks environment values through %s', async (path) => {
+    expect(await read(path, new Set([path]))).toMatchObject({ status: 'shown', masked: true, text: 'REDIS_HOST=••••' });
+  });
+
   test('masks every value in a .env file and keeps the keys and line numbers', async () => {
     expect(await read('.env.example')).toMatchObject({
       status: 'shown',
@@ -161,6 +167,7 @@ describe('masking .env text', () => {
     ['EMPTY=', 'EMPTY='],
     ['', ''],
     ['continuation of a multi-line value', '••••'],
+    ['CERT="start\nencoded==\n# data\nend"\nCERT=new', 'CERT=••••\n••••\n••••\n••••\nCERT=••••'],
     ['WINDOWS=crlf\r', 'WINDOWS=••••\r']
   ])('%p becomes %p', (input, expected) => {
     expect(maskEnvironmentText(input)).toBe(expected);

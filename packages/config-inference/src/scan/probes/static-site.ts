@@ -28,7 +28,7 @@ const statedStaticDirectories = async (
 ): Promise<Array<{ directory: string; readme: string; statement: RegExp }>> => {
   const readme = context.files.find((path) => /^readme\.md$/i.test(path));
   if (readme === undefined) return [];
-  const raw = await readText(context, readme, { fullFile: true });
+  const raw = await readText(context, readme);
   if (raw === undefined) return [];
   const sentences = raw
     .split(/(?<=[.!?])\s+|\r?\n/)
@@ -76,7 +76,7 @@ export const staticSiteProbe: Probe = {
     }
     for (const { directory, readme, statement } of await statedStaticDirectories(context)) {
       // oxlint-disable-next-line no-await-in-loop -- one README, read again only for the citation.
-      const raw = await readText(context, readme, { fullFile: true });
+      const raw = await readText(context, readme);
       const citation = raw === undefined ? undefined : citeFirstMatch(readme, raw, statement, 'servesStaticAssets');
       services.push(staticService(posix.basename(directory), directory, citation));
     }

@@ -206,7 +206,7 @@ export const messagingCallsProbe: Probe = {
     const found = new Map<'topic' | 'queue', Map<string, DependencyFact['evidence']>>();
     for (const path of candidates) {
       // oxlint-disable-next-line no-await-in-loop -- bounded, policy-controlled reads in a stable order.
-      const raw = await readText(context, path, { fullFile: true });
+      const raw = await readText(context, path);
       if (raw === undefined) continue;
       const matches = TARGETS.flatMap((target) => [...raw.matchAll(target.field)].map((match) => ({ target, match })));
       if (matches.length === 0) continue;

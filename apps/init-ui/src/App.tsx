@@ -10,7 +10,15 @@ import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, withConnectionPhase, type DeployEvent } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
 import { documentTitle } from './page-title';
-import { connect, LinkUsedError, SessionError, type ConnectionState, type Session, type WizardState } from './session';
+import {
+  connect,
+  LinkUsedError,
+  SessionError,
+  type AccessKey,
+  type ConnectionState,
+  type Session,
+  type WizardState
+} from './session';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
@@ -364,6 +372,7 @@ export function App() {
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
           }
+          onAwsSso={(request) => void run('aws-sso', () => session.awsSso(request), "Couldn't sign in to AWS.")}
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -420,6 +429,9 @@ export function App() {
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
+          }
           state={state}
         />
       )}
@@ -455,6 +467,17 @@ export function App() {
               "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
             )
           }
+          onPipelineAccess={async (newKey) => {
+            let accessKey: AccessKey | undefined;
+            await run(
+              'pipeline-access',
+              async () => {
+                ({ accessKey } = await session.pipelineAccess(newKey));
+              },
+              "Couldn't set up AWS access. Try again."
+            );
+            return accessKey;
+          }}
           onRecheck={accountActions.onRecheck}
           onSignIn={accountActions.onSignIn}
           state={state}

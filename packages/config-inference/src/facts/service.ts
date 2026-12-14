@@ -59,14 +59,12 @@ export const environmentVariableUseSchema = z.object({
    * `arn` is a function's name or ARN, which code passes to the Lambda `Invoke` API (`TAX_FUNCTION_NAME`).
    */
   targetServiceProperty: z.enum(['url', 'host', 'port', 'hostport', 'arn']).optional(),
-  /** A deployment manifest supplies a value, but init deliberately retained only its name. */
+  /** A deployment manifest gives the variable a value. `safeLiteralValue` holds it when it is a plain setting. */
   hasDeclaredValue: z.boolean().optional(),
   /**
-   * A deliberately retained, non-sensitive scalar from a deployment manifest.
-   *
-   * Probe code may populate this only for narrowly allow-listed operational settings such as a
-   * log level, worker count or timeout. Keeping those literals avoids asking somebody to create a
-   * secret for `LOG_LEVEL=info`; credentials and arbitrary values remain names-only.
+   * The value a committed deployment manifest gives the variable, kept when it is an ordinary setting
+   * (`LOG_CHANNEL=stderr`), so nobody has to create a secret for it. A credential, a placeholder and an address that
+   * only exists locally are left out: see `safeDeclaredLiteral`.
    */
   safeLiteralValue: z.string().max(200).optional(),
   /** False when the code has a working fallback for its absence. */
@@ -358,13 +356,14 @@ export const serviceShape = {
    * - `tcp-microservice`: a NestJS microservice that accepts TCP or gRPC connections instead of HTTP.
    * - `broker-microservice`: a NestJS microservice that consumes a message broker and accepts no connections.
    * - `no-http-server`: an HTTP framework is installed, but the file the start script runs starts no server.
+   * - `port-variable`: the code reads `PORT`, which Stacktape sets, so the port it listens on is not a number to find.
    *
    * The two microservice notes come from the program's own bootstrap, so they outrank an HTTP framework dependency.
    */
   listenerNotes: z
     .array(
       z.object({
-        kind: z.enum(['unread-port', 'tcp-microservice', 'broker-microservice', 'no-http-server']),
+        kind: z.enum(['unread-port', 'tcp-microservice', 'broker-microservice', 'no-http-server', 'port-variable']),
         path: repositoryPathSchema
       })
     )

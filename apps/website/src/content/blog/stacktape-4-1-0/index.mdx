@@ -1,0 +1,128 @@
+---
+title: 'Stacktape 4.1.0: public tunnels, cost estimates and sleeping stages'
+description:
+  Give local apps stable public HTTPS URLs from your own AWS account, see monthly cost estimates before infrastructure
+  deploys, scan running stages for safe savings, and let staging sleep when nobody uses it.
+date: 2026-12-03
+author: matus
+kind: release
+version: 4.1.0
+draft: false
+---
+
+Stacktape 4.1.0 helps you test webhooks locally and keep your AWS spend under control. It adds public HTTPS tunnels in
+your AWS account, local cost estimates, savings scans and sleeping staging environments.
+
+## Public HTTPS URLs for your laptop
+
+<Badge of="cli" />
+
+Testing a Stripe or GitHub webhook locally no longer needs a third-party tunnel. Run `stacktape tunnel --port 5173` to
+expose any local port at a stable public HTTPS URL in your own AWS account, or run `stacktape dev --public all` for
+local services and frontends.
+
+Traffic runs through your AWS account with no Stacktape server or account needed. The URL stays the same until you
+delete the tunnel or stage. You can add password protection and opt into WebSockets. See
+[stacktape tunnel](https://docs.stacktape.com/cli/tunnel).
+
+```bash
+$ stacktape tunnel --port 5173 --region eu-west-1
+```
+
+## See what a deploy will cost and find safe savings
+
+<Badge of="cli" />
+
+You should know what a change costs before next month's AWS bill arrives. The `stacktape init` review, infrastructure
+deploys and diffs show a monthly estimate at AWS list prices, with fixed costs and pay-per-use rates. Deploys and diffs
+show the change from your deployed version when available. Stacktape prices your config locally.
+
+For running stages, `stacktape cost` scans usage read-only and suggests config edits with dollar savings only when it
+can verify they are safe. See [cost estimates](https://docs.stacktape.com/managing-costs/cost-estimates) and
+[stacktape cost](https://docs.stacktape.com/cli/cost).
+
+```bash
+$ stacktape cost --region eu-west-1
+```
+
+## Staging that sleeps when nobody uses it
+
+<Badge of="cli" />
+
+Staging and preview environments rarely need to stay awake overnight or through the weekend. You can schedule
+non-production stages to pause supported containers and databases outside working hours and wake before work starts.
+With idle sleep, stages can wake when someone opens a supported endpoint or work arrives in a connected queue.
+
+Production stages stay awake, and waking a stage usually takes a few minutes. Once sleep is configured, you can also
+sleep or wake the stage by hand from the CLI or the Console. See
+[sleeping stages](https://docs.stacktape.com/managing-costs/sleeping-stages).
+
+```yaml title="stacktape.yml"
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+```
+
+## More new features
+
+- **Spend anomaly alerts** — Opt in to alerts when a resource spends far above normal and pause eligible runaway queue
+  triggers before they run up your bill.
+- **Spot containers** — Run Fargate services on cheaper, interruptible Spot capacity. Production Spot services require
+  at least one on-demand container.
+- **Shorter-pause database resizes** — Use `stacktape database resize` to change the size of supported RDS and Aurora
+  databases with shorter write pauses.
+- **Sleeping, Spot pull-request previews** — Non-production preview deploys now enable idle sleep and Spot capacity by
+  default where supported and omitted from config.
+- **Install from PyPI** — Run Stacktape from Python projects with `uvx stacktape init`, `uv tool install stacktape` or
+  `pip install stacktape`.
+- **Node.js 26 support** — Functions, custom resources and scripts now support the Node.js 26 runtime.
+- **Safer production databases from init** — `stacktape init` now protects production databases from deletion by default
+  while keeping dev and preview stages easy to delete.
+- **MCP browser sign-in** — The local MCP server in preview adds browser sign-in so coding agents can help you connect
+  smoothly.
+- **Private services without the Console** — Private services and internal load balancers now deploy using your own AWS
+  credentials alone.
+- **Console Costs and Savings pages** — View actual AWS spend per resource and verified savings suggestions inside the
+  Console.
+- **Live Slack app** — Receive live incident and deployment cards in Slack with buttons to acknowledge, mute, resolve or
+  roll back.
+
+## Improvements
+
+- **Direct organization picker** — `stacktape login` and `stacktape connect` now let you pick an organization directly.
+- **Clearer replacement and delete guidance** — Deploys distinguish confirmed from possible replacements. A blocked
+  database delete prints the AWS command to disable deletion protection.
+- **Refreshed database versions** — Relational databases now offer updated minor engine versions.
+- **Quiet monitoring during sleep** — Stacktape suppresses stage alarms and uptime check failures during sleep.
+
+## Bug fixes
+
+- **Swap space on small NAT instances** — Default small NAT instances now add swap space at boot to avoid out-of-memory
+  failures.
+- **CORS preflight handling** — Fixed CORS preflight responses and header rules on HTTP APIs and function URLs.
+- **Account-free TCP load balancers** — Fixed deploying TCP load balancers without a Stacktape account.
+- **Multi-part AWS cost reports** — Console billing now waits for every part of multi-part AWS cost reports before
+  calculating totals.
+
+## Upgrade
+
+See the [Stacktape 4.1.0 release on GitHub](https://github.com/stacktape/stacktape/releases/tag/4.1.0) for upgrade notes
+and the full changelog.
+
+```bash
+$ stacktape upgrade
+```
