@@ -33,6 +33,7 @@ export type WizardScenario = {
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   existingPipeline?: boolean;
+  pipelineAccess?: 'succeed' | 'held' | 'denied';
   agentSetup?: 'succeed' | 'fail' | 'held';
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
@@ -60,7 +61,17 @@ export type ScriptedWizard = {
   consoleOrigin: string;
   /** Lets a held step continue. */
   release: (
-    step: 'scan' | 'deploy' | 'aws' | 'aws-sign-in' | 'aws-sso' | 'target' | 'repair' | 'connect' | 'agent'
+    step:
+      | 'scan'
+      | 'deploy'
+      | 'aws'
+      | 'aws-sign-in'
+      | 'aws-sso'
+      | 'pipeline-access'
+      | 'target'
+      | 'repair'
+      | 'connect'
+      | 'agent'
   ) => void;
   /** Stops the CLI side, as Ctrl+C in the terminal would. */
   stop: () => Promise<void>;

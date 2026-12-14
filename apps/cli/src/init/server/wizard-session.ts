@@ -56,6 +56,7 @@ import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import type { AwsSsoPrompt, SsoSetupAccount, SsoSetupSignInOutcome } from '../deploy/aws-sso';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
+import { pipelineAccessPlan, type PipelineAccessOutcome, type PipelineAccessPlan } from '../cicd/pipeline-access';
 import { SLEEP_SUGGESTION_MINIMUM_SAVING_USD } from '@domain-services/price-estimate/estimate';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type StageSleepPrice } from '../pricing';
 import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
@@ -84,6 +85,7 @@ import {
   type WizardAwsIdentity,
   type WizardAwsProfile,
   type WizardDeployment,
+  type WizardPipelineAccess,
   type WizardServer,
   type WizardState,
   type WizardTemplatePreview
@@ -233,6 +235,7 @@ export const startWizardSession = async ({
   gitHost,
   gitRepository,
   writePipeline,
+  setUpPipelineAccess,
   codingAgentSetup,
   mode: initialMode,
   preferences: initialPreferences,
@@ -405,6 +408,15 @@ export const startWizardSession = async ({
     stage: string;
     region: string;
   }) => Promise<NonNullable<WizardState['pipeline']>>;
+  /**
+   * Creates the AWS identity the written pipeline deploys as, with the credentials of the profile the deploy uses.
+   * Absent (a connected account, reached through Stacktape's credentials), the page names what to create instead.
+   */
+  setUpPipelineAccess?: (input: {
+    plan: PipelineAccessPlan;
+    profile?: string;
+    newKey: boolean;
+  }) => Promise<PipelineAccessOutcome>;
   /**
    * Connects a coding agent to Stacktape (`stacktape mcp:add` for one agent). Absent in sessions that cannot change
    * the user's agent configuration; the page then offers nothing.
@@ -953,6 +965,12 @@ export const startWizardSession = async ({
   /** The page's own look at the stack that runs now, or the last one. */
   let targetLook: Promise<unknown> | undefined;
   let pipeline: WizardState['pipeline'];
+  /** The stage the pipeline file deploys, which names the identity it deploys as. */
+  let pipelineStage: string | undefined;
+  /** Creating that identity, for the plan it was asked for: a changed profile or stage starts again from the offer. */
+  let accessRun:
+    | (Pick<WizardPipelineAccess, 'status' | 'detail' | 'accessKeyId' | 'keyExists'> & { planKey: string })
+    | undefined;
   /** Setup progress for one agent; a different chosen agent starts from the offer again. */
   let agentSetup: {
     agentId?: string;
@@ -968,6 +986,35 @@ export const startWizardSession = async ({
   let docker: boolean | undefined;
   /** The profile flag every AWS call from here passes, so the page, the target check and the deploy agree. */
   const profileInput = (): { profile?: string } => (selectedProfile === undefined ? {} : { profile: selectedProfile });
+
+  const planKeyOf = (plan: PipelineAccessPlan) => `${plan.kind}:${plan.accountId}:${plan.name}`;
+  const currentAccessPlan = (): PipelineAccessPlan | undefined =>
+    pipeline === undefined || pipelineStage === undefined
+      ? undefined
+      : pipelineAccessPlan({
+          host: pipeline.host,
+          projectName,
+          stage: pipelineStage,
+          accountId: identity?.available === true ? identity.accountId : undefined,
+          repository: gitRepository
+        });
+  const pipelineAccessState = (): { access?: WizardPipelineAccess } => {
+    const plan = currentAccessPlan();
+    if (plan === undefined) return {};
+    const run = accessRun?.planKey === planKeyOf(plan) ? accessRun : undefined;
+    return {
+      access: {
+        kind: plan.kind,
+        name: plan.name,
+        accountId: plan.accountId,
+        ...(plan.kind === 'role' ? { roleArn: plan.roleArn } : {}),
+        status: setUpPipelineAccess === undefined ? 'manual' : (run?.status ?? 'offered'),
+        ...(run?.detail === undefined ? {} : { detail: run.detail }),
+        ...(run?.accessKeyId === undefined ? {} : { accessKeyId: run.accessKeyId }),
+        ...(run?.keyExists === undefined ? {} : { keyExists: run.keyExists })
+      }
+    };
+  };
 
   const codingAgentSetupState = (): Pick<WizardState, 'codingAgentSetup'> => {
     // Offered once there is something deployed for the agent to work with.
@@ -1072,7 +1119,7 @@ export const startWizardSession = async ({
           recommendedPreferences: composition.recommendedPreferences,
           engineVersions: SETTINGS_CONTEXT.engineVersions as Record<string, string[]>
         }),
-    ...(pipeline === undefined ? {} : { pipeline }),
+    ...(pipeline === undefined ? {} : { pipeline: { ...pipeline, ...pipelineAccessState() } }),
     ...(configEdit === undefined ? {} : { configEdit }),
     ...(setSecret === undefined
       ? {}
@@ -2202,7 +2249,49 @@ export const startWizardSession = async ({
         // The pipeline deploys a configuration, so there has to be one. Nothing to say otherwise.
         if (writePipeline === undefined || configFile === undefined) return;
         pipeline = await writePipeline({ configFile, stage, region });
+        pipelineStage = stage;
         publish(buildState());
+      },
+      onPipelineAccess: async ({ newKey }) => {
+        const plan = currentAccessPlan();
+        if (setUpPipelineAccess === undefined || plan === undefined || accessRun?.status === 'working') {
+          return { state: buildState() };
+        }
+        const planKey = planKeyOf(plan);
+        accessRun = { planKey, status: 'working' };
+        publish(buildState());
+        // The profile the page shows: the one picked there, else the one the identity check found.
+        const profile = selectedProfile ?? (identity?.available === true ? identity.profile : undefined);
+        const outcome = await setUpPipelineAccess({
+          plan,
+          newKey,
+          ...(profile === undefined ? {} : { profile })
+        }).catch((error: unknown): PipelineAccessOutcome => ({
+          ok: false,
+          reason: 'failed',
+          detail: `Couldn't set up AWS access: ${error instanceof Error ? error.message : String(error)}`
+        }));
+        // The page moved to another account or stage meanwhile: this answer is for a plan no longer shown.
+        if (accessRun?.planKey !== planKey) return { state: buildState() };
+        if (outcome.ok === false) {
+          accessRun = {
+            planKey,
+            status: 'failed',
+            detail: outcome.detail,
+            ...(outcome.reason === 'key-exists' ? { keyExists: true as const } : {})
+          };
+          publish(buildState());
+          return { state: buildState() };
+        }
+        accessRun = {
+          planKey,
+          status: 'done',
+          detail: outcome.detail,
+          ...(outcome.kind === 'user' ? { accessKeyId: outcome.accessKey.accessKeyId } : {})
+        };
+        publish(buildState());
+        // The secret goes back in this answer only: not into the state every page receives.
+        return { state: buildState(), ...(outcome.kind === 'user' ? { accessKey: outcome.accessKey } : {}) };
       },
       onMode: (nextMode) => {
         if (deploymentInFlight()) return buildState();

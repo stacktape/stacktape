@@ -8,7 +8,15 @@ import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, type DeployEvent } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
 import { documentTitle } from './page-title';
-import { connect, LinkUsedError, SessionError, type ConnectionState, type Session, type WizardState } from './session';
+import {
+  connect,
+  LinkUsedError,
+  SessionError,
+  type AccessKey,
+  type ConnectionState,
+  type Session,
+  type WizardState
+} from './session';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
@@ -444,6 +452,17 @@ export function App() {
               "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
             )
           }
+          onPipelineAccess={async (newKey) => {
+            let accessKey: AccessKey | undefined;
+            await run(
+              'pipeline-access',
+              async () => {
+                ({ accessKey } = await session.pipelineAccess(newKey));
+              },
+              "Couldn't set up AWS access. Try again."
+            );
+            return accessKey;
+          }}
           onRecheck={() =>
             void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again.")
           }

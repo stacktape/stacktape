@@ -105,6 +105,26 @@ export type AwsSsoRequest =
   | { action: 'account'; accountId: string }
   | { action: 'save'; accountId: string; roleName: string };
 
+/** The AWS identity a written pipeline deploys as, and how far creating it has got. */
+export type PipelineAccess = {
+  kind: 'role' | 'user';
+  /** The role's or the user's name. */
+  name: string;
+  accountId: string;
+  /** What to store as `AWS_DEPLOY_ROLE_ARN`, for a role. */
+  roleArn?: string;
+  /** `manual`: this session cannot create it, so the page names what to create in the IAM console. */
+  status: 'offered' | 'working' | 'done' | 'failed' | 'manual';
+  detail?: string;
+  /** The access key made for the user, by its id. Its secret was shown once and is not kept. */
+  accessKeyId?: string;
+  /** The user has an access key already, made earlier: another one can be made. */
+  keyExists?: true;
+};
+
+/** A new access key, shown once. */
+export type AccessKey = { accessKeyId: string; secretAccessKey: string };
+
 export type WizardState = {
   /** Server-assigned, increasing on every update. See `publish` below for what it is for. */
   revision?: number;
@@ -199,6 +219,8 @@ export type WizardState = {
     authSummary: string;
     requiredSecrets: Array<{ name: string; description: string }>;
     existingPath?: string;
+    /** The AWS identity the pipeline deploys as, in the account the page deploys to. Absent until that is known. */
+    access?: PipelineAccess;
   };
   /** The deploy, once one has been asked for. `events` is the CLI's own JSONL stream. */
   deployment?: {
@@ -498,6 +520,11 @@ export type Session = {
   ) => Promise<WizardState>;
   /** Write a deployment pipeline for the project's git host. */
   pipeline: (stage: string, region: string) => Promise<WizardState>;
+  /**
+   * Create the AWS identity the pipeline deploys as. An access key made for a user comes back here once, and nowhere
+   * else: the caller shows it and lets it go.
+   */
+  pipelineAccess: (newKey: boolean) => Promise<{ accessKey?: AccessKey }>;
   /** Connect the coding agent picked on the Start step to Stacktape, at user level. */
   connectCodingAgent: () => Promise<WizardState>;
   /** Re-check AWS credentials and the Stacktape sign-in, after the user fixed one in a terminal. */
@@ -656,6 +683,13 @@ export const connect = async (): Promise<Session> => {
       }
       publish((await written.json()) as WizardState);
       return current;
+    },
+    pipelineAccess: async (newKey) => {
+      const answered = await post('/api/pipeline-access', { newKey });
+      if (!answered.ok) throw new SessionError("Couldn't set up AWS access. Try again.");
+      const { state: next, accessKey } = (await answered.json()) as { state: WizardState; accessKey?: AccessKey };
+      publish(next);
+      return accessKey === undefined ? {} : { accessKey };
     },
     connectCodingAgent: async () => {
       const connected = await fetch('/api/coding-agent-setup', {

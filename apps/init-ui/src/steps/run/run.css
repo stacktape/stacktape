@@ -1329,8 +1329,21 @@
     margin-top: 4px;
   }
 
-  .w-steps-left .stp-ui-command-line {
+  /* A new access key, shown once: each value under its own label. */
+  .w-access-key {
+    display: block;
     margin-top: 8px;
+  }
+
+  .w-access-key-label {
+    display: block;
+    margin-top: 8px;
+    color: var(--w-subtle);
+    font-size: 13px;
+  }
+
+  .w-access-key .w-value .wizard-code {
+    overflow-wrap: anywhere;
   }
 
   .w-fail-more {

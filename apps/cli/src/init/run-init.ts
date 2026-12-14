@@ -19,6 +19,7 @@ import { modelFlagFor, modelsFor } from './agent/models';
 import { CliError } from '@utils/errors';
 import { getStacktapeVersion } from '@utils/versioning';
 import { detectRepository } from './cicd/detect-host';
+import { setUpPipelineAccess } from './cicd/pipeline-access';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
@@ -700,6 +701,21 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
               requiredSecrets: written.requiredSecrets,
               ...(written.existingPath === undefined ? {} : { existingPath: written.existingPath })
             };
+          }
+        }),
+    // A connected account (`--aws-account`) is reached through Stacktape's own credentials: the page names what to create.
+    ...(repository === undefined || options.awsAccount !== undefined
+      ? {}
+      : {
+          setUpPipelineAccess: async ({ plan, profile, newKey }) => {
+            const outcome = await setUpPipelineAccess({
+              plan,
+              newKey,
+              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+            });
+            // The access key's secret is on the page only, once.
+            if (outcome.ok) say(`\n${outcome.detail} Your pipeline deploys to AWS account ${plan.accountId} with it.`);
+            return outcome;
           }
         }),
     codingAgentSetup: {

@@ -171,6 +171,23 @@ export type WizardTemplatePreview =
   /** Nothing to compile yet, or the file does not parse. */
   | { status: 'unavailable'; detail: string };
 
+/** The AWS identity a written pipeline deploys as, and how far creating it has got. */
+export type WizardPipelineAccess = {
+  kind: 'role' | 'user';
+  /** The role's or the user's name. */
+  name: string;
+  accountId: string;
+  /** What to store as `AWS_DEPLOY_ROLE_ARN`, for a role. */
+  roleArn?: string;
+  /** `manual`: this session cannot create it, so the page names what to create in the IAM console. */
+  status: 'offered' | 'working' | 'done' | 'failed' | 'manual';
+  detail?: string;
+  /** The access key made for the user, by its id. Its secret was shown once and is not kept. */
+  accessKeyId?: string;
+  /** The user has an access key already, made earlier: another one can be made. */
+  keyExists?: true;
+};
+
 export type WizardState = {
   /**
    * Increments on every publish. Assigned by the server; callers never set it.
@@ -275,6 +292,11 @@ export type WizardState = {
     authSummary: string;
     requiredSecrets: Array<{ name: string; description: string }>;
     existingPath?: string;
+    /**
+     * The AWS identity the pipeline deploys as, in the account the page deploys to: a role on GitHub, a user with an
+     * access key elsewhere. Absent until that account is known.
+     */
+    access?: WizardPipelineAccess;
   };
   /** The deploy, once one has been asked for. */
   deployment?: WizardDeployment;
@@ -462,6 +484,14 @@ export type WizardServerHooks = {
   onSecretsCheck?: () => Promise<WizardState> | WizardState;
   /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
   onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
+  /**
+   * Creates the AWS identity the pipeline deploys as. An access key made for it comes back here once, beside the
+   * state, and is kept nowhere else.
+   */
+  onPipelineAccess?: (input: { newKey: boolean }) => Promise<{
+    state: WizardState;
+    accessKey?: { accessKeyId: string; secretAccessKey: string };
+  }>;
   /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
   onAwsSso?: (
     request:
@@ -1384,6 +1414,27 @@ export const startWizardServer = async ({
         }
         // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
         json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
+        return;
+      }
+
+      if (
+        url.pathname === '/api/pipeline-access' &&
+        request.method === 'POST' &&
+        hooks.onPipelineAccess !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { newKey?: unknown };
+          // What is created, and where, is the session's to say: the page only asks for it.
+          json(response, 200, await hooks.onPipelineAccess({ newKey: body.newKey === true }));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
         return;
       }
 

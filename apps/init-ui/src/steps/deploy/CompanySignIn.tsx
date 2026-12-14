@@ -5,6 +5,7 @@ import { TextField } from '@stacktape/ui-react/text-field';
 import { useState } from 'react';
 import { BiLinkExternal } from 'react-icons/bi';
 import { REGIONS, regionLabel } from '../../components/RegionPicker';
+import { groupedAccount } from '../../components/TargetFacts';
 import type { AwsSsoRequest, WizardState } from '../../session';
 import { ssoStartUrlProblem } from './aws-login';
 
@@ -193,7 +194,9 @@ function Choose({
   const isSaving = sso.step === 'saving' || busy === 'aws-sso';
   const accountOptions: SelectOption<string>[] = accounts.map((account) => ({
     value: account.id,
-    label: account.name === undefined ? account.id : `${account.name} (${account.id})`
+    label: account.name ?? groupedAccount(account.id),
+    searchText: `${account.name ?? ''} ${account.id}`,
+    ...(account.name === undefined ? {} : { description: groupedAccount(account.id) })
   }));
   const roleOptions: SelectOption<string>[] = (roles ?? []).map((name) => ({ value: name, label: name }));
   const accountProblem = sso.problem?.field === 'account' ? sso.problem.detail : undefined;

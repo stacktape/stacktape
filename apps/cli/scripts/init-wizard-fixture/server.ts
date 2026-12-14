@@ -86,6 +86,11 @@ export type WizardFixtureScenario = {
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   /** The repository already deploys from that host. */
   existingPipeline?: boolean;
+  /**
+   * What creating the pipeline's AWS access does, against an IAM kept in memory: `held` waits for `pipeline-access` on
+   * stdin, `denied` is refused for want of IAM permission. Defaults to `succeed`.
+   */
+  pipelineAccess?: 'succeed' | 'held' | 'denied';
   /** What connecting the coding agent to Stacktape does after a successful deploy. */
   agentSetup?: 'succeed' | 'fail' | 'held';
   /** What `stacktape connect` does when the Console is accepted after an account-free deploy. */
@@ -297,6 +302,9 @@ const main = async (
   const { agentOptions } = await import('../../src/init/run-init');
   const { writeComposedConfig } = await import('../../src/init/write-config');
   const { writePipeline } = await import('../../src/init/cicd/write-pipeline');
+  const { setUpPipelineAccess } = await import('../../src/init/cicd/pipeline-access');
+  const { fakeIam } = await import('../../src/init/cicd/pipeline-access.fixture');
+  const iam = fakeIam(scenario.pipelineAccess === 'denied' ? { deny: 'CreateRoleCommand' } : {});
   const { deployCommandLine } = await import('../../src/init/deploy/run-deploy');
   const { compileTemplatePreview } = await import('../../src/init/template-preview/compile');
   const { composeConfig } = await import('@stacktape/config-inference/compose');
@@ -700,6 +708,16 @@ const main = async (
               authSummary: written.authSummary,
               requiredSecrets: written.requiredSecrets
             };
+          },
+          setUpPipelineAccess: async ({ plan, profile, newKey }) => {
+            await sleep(400);
+            if (scenario.pipelineAccess === 'held') await waitFor('pipeline-access');
+            return setUpPipelineAccess({
+              plan,
+              newKey,
+              client: iam.client,
+              ...(profile === undefined ? {} : { profile })
+            });
           }
         }),
     codingAgentSetup: {

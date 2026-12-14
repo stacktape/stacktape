@@ -1210,3 +1210,73 @@ test('an app whose only server is a function is not offered sleep', async ({ pag
   await expect(monthlyTotal(page)).toContainText(/\$\d+/);
   await expect(page.getByText('Sleep when unused')).toHaveCount(0);
 });
+
+/** Deploys the project as it was analysed, to `dev`, and waits for Live. */
+const deployToLive = async (page: Page) => {
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+};
+
+test('a GitHub pipeline gets its AWS role from one button that says first what it creates, and where', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'held' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+
+  const access = page.locator('.w-steps-left > li').first();
+  await expect(access).toContainText('Let GitHub deploy to AWS account 4815 1623 4200');
+  await expect(access).toContainText(
+    'Stacktape creates the IAM role saas-starter-dev-deploy with administrator access. Only pushes to main or master in acme/saas-starter can use it.'
+  );
+  await expect(page.getByText(/aws iam|aws configure|aws sso/)).toHaveCount(0);
+
+  await access.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(access.getByText('Setting up AWS access…')).toBeVisible();
+  wizard.release('pipeline-access');
+  await expect(access).toContainText('Created role saas-starter-dev-deploy.', { timeout: 10_000 });
+  await expect(page.getByText('arn:aws:iam::481516234200:role/saas-starter-dev-deploy')).toBeVisible();
+});
+
+test('a GitLab pipeline gets an access key, shown once and kept out of the state', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'gitlab' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitLab CI/CD file' }).click();
+
+  const access = page.locator('.w-steps-left > li').first();
+  await expect(access).toContainText(
+    'Stacktape creates the IAM user saas-starter-dev-deploy with administrator access, and an access key for GitLab.'
+  );
+  await access.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(access).toContainText('Created user saas-starter-dev-deploy with an access key.', { timeout: 10_000 });
+  await expect(access.getByText('fake-secret-1')).toBeVisible();
+  // The secret is in this page's memory only: not in the state any page can read.
+  const state = await page.evaluate(async () => (await fetch('/api/state')).text());
+  expect(state).not.toContain('fake-secret');
+  expect(state).toContain('AKIAFAKE1');
+
+  await access.getByRole('button', { name: 'I added it, hide the secret' }).click();
+  await expect(access.getByText('fake-secret-1')).toHaveCount(0);
+  await expect(access).toContainText('Its secret was shown once.');
+  await access.getByRole('button', { name: 'Make a new key' }).click();
+  await expect(access.getByText('fake-secret-2')).toBeVisible({ timeout: 10_000 });
+});
+
+test('a profile that may not change IAM is told so beside the button', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'denied' });
+  await page.goto(wizard.url);
+  await deployToLive(page);
+  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+  await page.getByRole('button', { name: 'Set up AWS access' }).click();
+  await expect(page.locator('.w-steps-left').getByRole('alert')).toContainText(
+    'may not change IAM in account 481516234200 (AWS refused iam:CreateRole). Ask whoever manages this AWS account for IAM access'
+  );
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
