@@ -59,6 +59,7 @@ import { loadPersistedState, savePersistedState } from './utils';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
 import { selectAwsCredentialProfile } from './credential-source';
+import { awsSignInTerminal, createAwsSignInGuard, ensureAwsSignIn, profileToSignIn } from './aws-sign-in';
 import { loadApiKey, storeApiKey } from './credential-store';
 import { consumeRunnerCredentials, rememberEnvironmentApiKey } from './runner-credentials';
 import {
@@ -500,6 +501,11 @@ export class GlobalStateManager {
         readProfile: (profile) => readAwsProfile(profile, environment),
         profileCallerAccount: async (profile) => {
           const { assumedRoleIdentityPlugin } = await import('src/aws/identity');
+          await ensureAwsSignIn({
+            profile,
+            environment,
+            terminal: awsSignInTerminal({ interactive: canPromptPerson(this.rawArgs as StacktapeCliArgs) })
+          });
           return callerAccount(
             await loadProfileCredentials({
               profile,
@@ -585,9 +591,15 @@ export class GlobalStateManager {
       });
     };
     let provider: Promise<AwsCredentialsProvider> | undefined;
+    // An SSO session that expired is renewed, or signed in to again, before the SDK reads it.
+    const ensureSignedIn = createAwsSignInGuard({
+      profile: profileToSignIn(selectedProfile, process.env),
+      terminal: awsSignInTerminal({ interactive: canPromptPerson(this.rawArgs as StacktapeCliArgs) })
+    });
     const credentialsProvider: AwsCredentialsProvider = async () => {
       provider ??= loadProvider();
       try {
+        await ensureSignedIn();
         return await (
           await provider
         )();

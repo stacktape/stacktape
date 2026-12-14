@@ -129,7 +129,7 @@ describe('resolveLocalAwsAccount', () => {
     expect(error.message).toBe(
       'Could not find the AWS account of --profile dev: The SSO session associated with this profile has expired.'
     );
-    expect(error.hints).toEqual(['Run "aws sso login --profile dev", or pass --aws-account <name>.']);
+    expect(error.hints).toEqual(['Run "stacktape aws:login --profile dev", or pass --aws-account <name>.']);
   });
 
   test('fails closed when the profile keys are rejected', async () => {

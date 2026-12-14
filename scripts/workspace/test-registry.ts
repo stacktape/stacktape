@@ -5583,6 +5583,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/cli/src/aws/sso-sign-in.spec.ts',
+      'apps/cli/src/app/global-state-manager/aws-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/api-key-storage.spec.ts',
       'apps/cli/src/app/global-state-manager/credential-store.spec.ts',
       'apps/cli/src/aws/identity.test.ts',
