@@ -2,7 +2,6 @@
 
 In [TypeScript configs](/configuration/configuration-files), reuse values with plain TypeScript: constants, helper functions, imports, and conditionals. In YAML configs, define named values under `variables` and reference them with `$Var().variableName`. Neither format needs a separate templating language.
 
-
 ## TypeScript-native reuse
 
 Because [`defineConfig`](/configuration/configuration-files) is a regular TypeScript function, you can use constants, conditionals, loops, imports, and object spread directly.

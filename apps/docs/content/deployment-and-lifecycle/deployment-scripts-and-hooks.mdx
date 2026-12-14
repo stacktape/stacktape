@@ -12,7 +12,7 @@ Use a **hook** to run your existing build or migration CLI before or after a com
 - **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`, on your machine, a CI runner, or a bastion host.
 - **Deployment scripts** run as AWS Lambda functions inside CloudFormation during `after:deploy` or `before:delete`.
 
-{/* INFOGRAPHIC: Deploy and delete lifecycle timeline showing when each mechanism runs: beforeDeploy hook (local/CI) -> CloudFormation stack update -> releaseCommand (container image in VPC, before traffic shifts) -> after:deploy deployment script (AWS Lambda inside CloudFormation) -> afterDeploy hook (local/CI). Beneath it, delete flow: beforeDelete hook -> before:delete deployment script -> CloudFormation stack delete -> afterDelete hook. Caption: Where hooks, release commands, and deployment scripts run in the deploy and delete lifecycle. */}
+<DeployLifecyclePicture withDelete />
 
 ## Hooks vs deployment scripts
 

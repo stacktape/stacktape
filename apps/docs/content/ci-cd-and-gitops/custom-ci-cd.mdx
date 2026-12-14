@@ -9,7 +9,7 @@ seoDescription: 'Run Stacktape deploys from GitHub Actions, GitLab CI, Bitbucket
 
 Stacktape runs in any CI/CD system that executes shell commands: GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or custom scripts. Pass your `STACKTAPE_API_KEY` as a CI secret, then call [`deploy`](/cli/deploy) or [`delete`](/cli/delete) in your pipeline.
 
-{/* INFOGRAPHIC: Custom CI/CD pipeline flow: Git push -> CI worker (GitHub Actions / GitLab CI / Bitbucket / CircleCI) runs lint and tests -> runs npx stacktape deploy --yes with STACKTAPE_API_KEY -> CLI authenticates via Stacktape Console to assume the connected AWS account's role -> deploys to AWS and logs the deployment in the Console. Caption: How custom CI/CD authenticates and deploys. */}
+<CustomCiPicture />
 
 ## When to use custom CI/CD
 

@@ -14,7 +14,7 @@ In the Console, these rules are called **Git deployments**:
 - **Push to a branch:** deploys a fixed stage (such as `production`) on every push to one branch.
 - **Pull request opened:** deploys a `pr-<number>` preview stage for every pull request (merge request on GitLab) into one branch, redeploys on new commits, and deletes it when the pull request closes by default.
 
-{/* SCREENSHOT: Console Git deployments page (/projects/<project>/git-ops) showing two rules: Push to main -> production and Pull request into main -> pr-<number> previews, with recent deploy history bars and an expanded live previews list. */}
+<GitDeployPicture />
 
 ## When to use
 
@@ -99,7 +99,7 @@ Deleting a Git deployment stops future automatic deploys; stages it already depl
 
 ## What triggers a deployment
 
-{/* INFOGRAPHIC: PR preview lifecycle with Console GitOps: Pull request opened -> Stacktape deploys pr-42 on the EC2 runner and comments on the PR -> New commits pushed -> pr-42 redeployed -> PR merged or closed -> pr-42 deleted automatically (when enabled) and PR comment updated. Caption: Pull request preview lifecycle in Console GitOps. */}
+<PreviewsPicture />
 
 | Event | Result |
 |-------|--------|

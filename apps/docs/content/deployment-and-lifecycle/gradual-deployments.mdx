@@ -12,7 +12,7 @@ AWS CodeDeploy shifts traffic gradually between releases for [Lambda functions](
 - **Lambda functions**: CodeDeploy automatically rolls back to 100% on the previous version if the deploy fails (including a failed `beforeAllowTrafficFunction`), a configured rollback alarm fires, or the deploy is stopped.
 - **Container workloads**: CodeDeploy automatic rollback is disabled; use `beforeAllowTrafficFunction` to block a broken release before traffic shifts, and roll back afterward from the stage's **Activity** tab (**Roll back to this**) or with [`stacktape rollback`](/cli/rollback).
 
-{/* INFOGRAPHIC: Side-by-side traffic-shift charts comparing Canary (Canary10Percent5Minutes: beforeAllowTraffic hook -> 10% new / 90% old for 5 min -> 100% new -> afterTrafficShift hook) vs Linear (Linear10PercentEvery1Minute: 10% -> 20% -> ... -> 100% staircase over 10 min), with a rollback arrow back to 100% old on Lambda failure or alarm. Caption: Canary holds 10% traffic for one soak window; Linear ramps traffic in 10% steps. */}
+<TrafficShiftPicture />
 
 Use gradual deployments for production APIs where runtime-only bugs (memory leaks, connection-pool exhaustion, upstream regressions) slip past staging. Skip them in early dev where fast deploys matter more. [Worker services](/resources/compute/worker-service), [private services](/resources/compute/private-service), HTTP API Gateway containers, and Network Load Balancer containers don't support gradual deployments.
 

@@ -1,0 +1,168 @@
+---
+import ConsoleTabs from './ConsoleTabs.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A runner's Settings tab in the Console: Machine (instance size, when idle, build cache limit), GitHub Actions (the
+ * switch that runs jobs on this runner and the workflow label) and Setup commands. `section` says which one the page
+ * is about; the other steps back.
+ *
+ * Every word is the Console's (`pages/RunnersPage/RunnersPage.tsx`: `SettingsTab`, `RUNNER_TABS`, the instance and
+ * idle options). The switch is the shared `stp-ui-switch` from `@stacktape/ui-react`, drawn without its button.
+ */
+type Props = {
+  section: 'machine' | 'github';
+};
+
+const { section } = Astro.props;
+const machine = section === 'machine';
+const labels = {
+  machine:
+    "The Console's Settings tab of acme-shop's runner. Under Machine: Instance size Automatic; When idle, Stop after 15 minutes idle; Build cache limit 200 GiB. Below are the GitHub Actions and Setup commands sections.",
+  github:
+    "The Console's Settings tab of acme-shop's runner. In the GitHub Actions section, Run jobs on this runner is on: jobs with the label below run here. The workflow label is runs-on: [self-hosted, stacktape]."
+};
+---
+
+<Figure label={labels[section]}>
+  <ConsoleWindow crumbs={['Runners', 'acme-shop']}>
+    <ConsoleTabs tabs={['Overview', 'Metrics', 'Settings', 'Terminal']} active="Settings" />
+    <div class="runset">
+      <section class:list={['runset__section', !machine && 'runset__section--back']}>
+        <h3>Machine</h3>
+        <p class="runset__about">Applies to every runner of acme-shop, in each AWS account and region it deploys to.</p>
+        <div class="runset__row">
+          <p><b>Instance size</b><span>More CPU and memory build faster and cost more per hour.</span></p>
+          <span class="runset__field">Automatic</span>
+        </div>
+        <div class="runset__row">
+          <p><b>When idle</b><span>Stopping saves compute charges; the next job waits while it starts.</span></p>
+          <span class="runset__field">Stop after 15 minutes idle</span>
+        </div>
+        <div class="runset__row">
+          <p>
+            <b>Build cache limit</b><span>Docker layers and package downloads kept between deployments. Files unused for
+              14 days are removed.</span>
+          </p>
+          <span class="runset__field">200 GiB</span>
+        </div>
+      </section>
+      <section class:list={['runset__section', machine && 'runset__section--back']}>
+        <h3>GitHub Actions</h3>
+        <p class="runset__about">
+          Runs jobs of the connected private repository. Public repositories, forks and <code>pull_request_target</code>
+          jobs are rejected.
+        </p>
+        <div class="runset__row">
+          <p><b>Run jobs on this runner</b><span>Jobs with the label below run here.</span></p>
+          <span class="stp-ui-switch stp-ui-switch--checked" aria-hidden="true"><span
+              class="stp-ui-switch__thumb"
+            ></span></span>
+        </div>
+        <div class="runset__row">
+          <p><b>Workflow label</b><span>Add it to a job in your workflow file.</span></p>
+          <code class:list={['runset__field runset__label', !machine && 'runset__label--on']}
+          >runs-on: [self-hosted, stacktape]</code>
+        </div>
+      </section>
+      <section class="runset__section runset__section--back">
+        <h3>Setup commands</h3>
+        <p class="runset__about">Shell commands each deployment runs in a fresh copy of the code before it builds.</p>
+      </section>
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.runset {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.runset__section {
+  padding: 0.5rem 0.75rem;
+}
+
+.runset__section + .runset__section {
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+/* The section the page is not about steps back, as quiet rows do. */
+.runset__section--back {
+  opacity: 0.55;
+}
+
+.runset h3 {
+  margin: 0;
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.runset__about {
+  margin: 0.125rem 0 0.25rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.runset__about code {
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.runset__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.runset__row p {
+  display: grid;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.runset__row b {
+  color: var(--ig-text);
+  font-weight: 500;
+}
+
+.runset__row p span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.runset__field {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.runset__label {
+  font-family: var(--brand-font-mono);
+}
+
+.runset__label--on {
+  border-color: var(--ig-teal);
+  color: var(--ig-text);
+}
+
+@container ig (max-width: 34rem) {
+  .runset__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.375rem;
+  }
+
+  .runset__field {
+    justify-self: start;
+    white-space: normal;
+  }
+}
+</style>

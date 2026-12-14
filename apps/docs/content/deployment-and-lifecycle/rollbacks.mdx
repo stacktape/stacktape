@@ -22,8 +22,6 @@ Stacktape supports two rollback paths depending on your stack's state: **version
 
 Version rollback re-deploys an earlier release's CloudFormation template and reuses its stored Lambda bundles (S3) and container images (ECR) without rebuilding. Rolling back from `v000005` to `v000003` creates `v000006` with `v000003`'s template instead of rewriting history.
 
-{/* INFOGRAPHIC: Release history line showing `v000003` -> `v000004` -> `v000005 (bug)` -> rollback arrow from `v000003` creating new release `v000006`, with callouts showing reused CloudFormation template & Lambda zips from S3 and container images from ECR (no rebuild). Caption: "Version rollback reuses stored artifacts and records a new release." */}
-
 ### In the Console
 
 1. Open **Projects → `<project>` → `<stage>` → Activity**.
@@ -33,7 +31,7 @@ Version rollback re-deploys an earlier release's CloudFormation template and reu
 
 If a Git push rule deploys this stage, the next push to that branch deploys over the rollback.
 
-{/* SCREENSHOT: Stage Activity page with the "Roll back <stage>?" confirmation dialog open, showing "Now running", "Goes back to", the "What goes back" configuration diff, the "Database data and migrations aren't rolled back" notice, and the "Roll back" button. */}
+<StageDialogPicture dialog="rollback" />
 
 ### With the CLI
 

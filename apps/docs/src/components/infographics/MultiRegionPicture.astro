@@ -22,23 +22,21 @@ const regionRows = [
 <Figure
   label="The same stacktape.ts deploys twice: stacktape deploy --stage production --region eu-west-1 and --region us-east-1. Each creates its own CloudFormation stack, acme-shop-production, with its own web service and database. Route 53 routing between the regions and replication of data are set up separately."
 >
+  <Terminal
+    command="stacktape deploy --stage production --region eu-west-1"
+    lines={[{ text: '$ stacktape deploy --stage production --region us-east-1' }]}
+  />
   <Grid>
-    <div class="regions__one">
-      <Terminal command="stacktape deploy --stage production --region eu-west-1" />
-      <Place name="eu-west-1" note="Ireland">
-        <Sheet title="acme-shop-production" mono meta="its own stack" tone="on">
-          <Rows rows={regionRows} />
-        </Sheet>
-      </Place>
-    </div>
-    <div class="regions__one">
-      <Terminal command="stacktape deploy --stage production --region us-east-1" />
-      <Place name="us-east-1" note="N. Virginia">
-        <Sheet title="acme-shop-production" mono meta="its own stack">
-          <Rows rows={regionRows} />
-        </Sheet>
-      </Place>
-    </div>
+    <Place name="eu-west-1" note="Ireland">
+      <Sheet title="acme-shop-production" mono meta="its own stack" tone="on">
+        <Rows rows={regionRows} />
+      </Sheet>
+    </Place>
+    <Place name="us-east-1" note="N. Virginia">
+      <Sheet title="acme-shop-production" mono meta="its own stack">
+        <Rows rows={regionRows} />
+      </Sheet>
+    </Place>
   </Grid>
   <Sheet title="Set up separately" meta="not part of either stack" tone="quiet">
     <Rows
@@ -49,12 +47,3 @@ const regionRows = [
     />
   </Sheet>
 </Figure>
-
-<style>
-.regions__one {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  min-inline-size: 0;
-}
-</style>

@@ -1,5 +1,6 @@
 ---
 import type { StacktapeConfig } from '@stacktape/config';
+import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Isometric from './kit/Isometric.astro';
@@ -30,8 +31,6 @@ const TAB_NAMES = {
 const crumbs = { diagram: ['acme-shop', 'production'], aws: ['acme-shop', 'production', 'api'], outputs: ['acme-shop', 'production', 'mainDb'] }[tab];
 const title = { diagram: 'production', aws: 'api', outputs: 'mainDb' }[tab];
 const active = { diagram: 'Diagram', aws: 'AWS', outputs: 'Outputs' }[tab];
-const tabNames = TAB_NAMES[tab];
-const tabs = tabNames.map((text) => ({ text, css: text === active ? 'restab__tab restab__tab--on' : 'restab__tab' }));
 
 const deployed = { tone: 'ok', text: 'Deployed' } as const;
 const opened: Row[] = [{ name: 'ApiFunction', mono: true, detail: 'Lambda function', status: deployed, on: true }];
@@ -75,7 +74,7 @@ const labels = {
 
 <Figure label={labels[tab]}>
   <ConsoleWindow crumbs={crumbs} title={title}>
-    <p class="restab__tabs">{tabs.map((item) => <span class={item.css}>{item.text}</span>)}</p>
+    <ConsoleTabs tabs={TAB_NAMES[tab]} active={active} />
     <p class="restab__head" hidden={!isAws}><span>Name</span><span>Status</span></p>
     <p class="restab__head" hidden={tab !== 'outputs'}><span>Reference in your config, output and value</span></p>
     <div hidden={!isAws}><Rows rows={opened} /></div>
@@ -99,28 +98,6 @@ const labels = {
 </Figure>
 
 <style>
-/* The tabs wrap on a phone rather than scroll. */
-.restab__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.875rem;
-  margin: 0;
-  padding: 0 0.75rem;
-  border-block-end: 1px solid var(--ig-hair);
-}
-
-.restab__tab {
-  padding-block: 0.375rem 0.5rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.restab__tab--on {
-  box-shadow: inset 0 -2px 0 var(--ig-teal);
-  color: var(--ig-text);
-  font-weight: 600;
-}
-
 .restab__head {
   display: flex;
   justify-content: space-between;

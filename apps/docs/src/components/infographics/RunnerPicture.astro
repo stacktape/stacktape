@@ -1,0 +1,61 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * A project's build runner: one EC2 instance in the reader's AWS account for each project, account and region. Four
+ * slots, two for deploys (with CPU priority) and two for GitHub Actions jobs and AI runs, each with its own work
+ * directory, rootless Docker and cache quota. The build cache sits on its own encrypted gp3 volume that stays when the
+ * runner stops; the runner stops after 15 minutes idle by default.
+ *
+ * From `apps/docs/content/ci-cd-and-gitops/build-runners.mdx`; the default size is the Console's
+ * (`RunnersPage.tsx`: `c7a.2xlarge`, 8 vCPU, 16 GiB).
+ */
+---
+
+<Figure
+  label="The runner of the project acme-shop is one EC2 instance, a c7a.2xlarge, in your AWS account in eu-west-1. It has four slots: two for deploys, with CPU priority, and two for GitHub Actions jobs and AI runs, each with its own work directory and rootless Docker. Tools are on a 50 GiB root disk; the build cache is on its own encrypted disk that starts at 50 GiB, grows up to 200 GiB and stays when the runner stops after 15 minutes idle."
+>
+  <Place name="Your AWS account" note="eu-west-1">
+    <Grid>
+      <Sheet title="Runner of acme-shop" meta="EC2 · c7a.2xlarge">
+        <Rows
+          rows={[
+            { name: 'Deploy slot 1', detail: 'CPU priority' },
+            { name: 'Deploy slot 2', detail: 'CPU priority' },
+            { name: 'Background slot 1', detail: 'GitHub Actions jobs, AI runs' },
+            { name: 'Background slot 2', detail: 'GitHub Actions jobs, AI runs' }
+          ]}
+        />
+        <p class="runner__note">Each slot has its own work directory, rootless Docker and cache quota.</p>
+      </Sheet>
+      <Sheet title="Disks" meta="gp3">
+        <Rows
+          rows={[
+            { name: 'Root disk', detail: 'Pre-installed tools', value: '50 GiB' },
+            {
+              name: 'Build cache disk',
+              detail: 'Encrypted, grows up to 200 GiB, stays when the runner stops',
+              value: '50 GiB',
+              on: true
+            }
+          ]}
+        />
+        <p class="runner__note">Stops after 15 minutes idle; the next job starts it again.</p>
+      </Sheet>
+    </Grid>
+  </Place>
+</Figure>
+
+<style>
+.runner__note {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

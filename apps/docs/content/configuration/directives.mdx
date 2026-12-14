@@ -15,7 +15,7 @@ Some config values do not exist when you write the file (a database host is assi
 
 ## Local vs runtime directives
 
-{/* INFOGRAPHIC: Two-phase horizontal timeline: Phase 1 "Config parse time (Local)" listing $Stage(), $Region(), $File(), $CliArgs(), $StackOutput() -> arrow into "Synthesized CloudFormation template" -> Phase 2 "CloudFormation deploy time (Runtime)" listing $Secret(), $SsmParam(), $ResourceParam(), $CfFormat(), $CfStackOutput(). A crossed-out arrow from Phase 2 back into Phase 1 labeled "Local directives cannot wrap runtime values — use $CfFormat()". Caption: Local directives resolve before synthesis; runtime directives resolve during CloudFormation deployment. */}
+<DirectivePhasesPicture />
 
 | Category | Resolved when | Use for |
 |----------|---------------|---------|
@@ -571,8 +571,6 @@ Pass the full CloudFormation `stackName` and `outputName` (`OutputKey`). The Typ
 |-----------|----------------|---------------------|----------|
 | `$StackOutput()` | Config parse time (local) | None | You want a snapshot or cross-region lookup; source stack can be deleted independently |
 | `$CfStackOutput()` | CloudFormation deploy time | Referenced stack is locked | You want CloudFormation to prevent deleting the shared stack while this stack imports from it |
-
-{/* INFOGRAPHIC: Two-column comparison of Stack B reading an output from Stack A: left column "$StackOutput()" shows a one-time snapshot arrow at config parse time (works across regions, Stack A unlocked for deletion); right column "$CfStackOutput()" shows a CloudFormation Fn::ImportValue link with a lock icon (same region only, Stack A blocked from deletion while imported). Caption: Use $StackOutput() for loose or cross-region lookups and $CfStackOutput() when CloudFormation should lock the shared stack. */}
 
 ## Directive nesting
 

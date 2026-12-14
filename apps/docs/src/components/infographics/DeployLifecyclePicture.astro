@@ -26,11 +26,12 @@ const steps = [
   { lane: 'aws', name: 'New code goes live', what: 'Services and functions', fails: '', plain: true },
   { lane: 'aws', name: 'after:deploy', what: 'Deployment script, a Lambda function', fails: 'The CloudFormation deploy fails.' },
   { lane: 'machine', name: 'afterDeploy', what: 'Hook', fails: 'The new version stays live. The CLI exits non-zero, so CI fails.', on: true }
-].map((step, index) => ({
-  ...step,
-  number: index + 1,
-  css: `life__step life__step--${index + 1}${step.on ? ' life__step--on' : ''}${step.plain ? ' life__step--plain' : ''}`
-}));
+].map((step, index) =>
+  Object.assign(step, {
+    number: index + 1,
+    css: `life__step life__step--${index + 1}${step.on ? ' life__step--on' : ''}${step.plain ? ' life__step--plain' : ''}`
+  })
+);
 ---
 
 <Figure

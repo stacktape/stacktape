@@ -22,14 +22,14 @@ import Terminal from './kit/Terminal.astro';
     tone="on"
     lines={[
       { text: 'Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:', tone: 'quiet' },
-      { text: '  Change from the deployed version v000012: +$62/mo fixed' },
+      { text: '\u00a0\u00a0Change from the deployed version v000012: +$62/mo fixed' },
       { text: ' ' },
       { text: '~ api (web-service) - updated' },
-      { text: '    Changes: ECS::TaskDefinition: Cpu, Memory', tone: 'quiet' },
+      { text: '\u00a0\u00a0\u00a0\u00a0Changes: ECS::TaskDefinition: Cpu, Memory', tone: 'quiet' },
       { text: ' ' },
       { text: '~ mainDb (relational-database) - updated', tone: 'on' },
-      { text: '    Changes: RDS::DBInstance: DBName', tone: 'quiet' },
-      { text: '    Will replace: MainDbDbInstance (RDS::DBInstance)', tone: 'error' }
+      { text: '\u00a0\u00a0\u00a0\u00a0Changes: RDS::DBInstance: DBName', tone: 'quiet' },
+      { text: '\u00a0\u00a0\u00a0\u00a0Will replace: MainDbDbInstance (RDS::DBInstance)', tone: 'error' }
     ]}
   />
 </Figure>

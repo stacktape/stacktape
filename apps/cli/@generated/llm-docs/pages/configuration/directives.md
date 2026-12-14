@@ -492,7 +492,6 @@ Pass the full CloudFormation `stackName` and `outputName` (`OutputKey`). The Typ
 | `$StackOutput()` | Config parse time (local) | None | You want a snapshot or cross-region lookup; source stack can be deleted independently |
 | `$CfStackOutput()` | CloudFormation deploy time | Referenced stack is locked | You want CloudFormation to prevent deleting the shared stack while this stack imports from it |
 
-
 ## Directive nesting
 
 You can nest directives inside other directive arguments (for example `$CfFormat('{}/v1', $ResourceParam('api', 'url'))`). Stacktape resolves inner directives before the outer directive that consumes them.

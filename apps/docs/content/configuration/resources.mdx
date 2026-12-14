@@ -9,7 +9,7 @@ seoDescription: 'Define AWS infrastructure with Stacktape resources: typed abstr
 
 A Stacktape resource is a named piece of AWS infrastructure (an API, database, container service, or queue) declared under `resources` in your config. From one declaration, Stacktape generates the underlying CloudFormation resources, IAM roles, VPC security groups, and connection environment variables. When you need a CloudFormation property a resource doesn't expose, reach through with [overrides or transforms](/configuration/overrides-and-escape-hatches).
 
-{/* INFOGRAPHIC: One Stacktape WebService + RelationalDatabase wired with connectTo compiling into underlying AWS resources: ECS Task Definition, ECS Service, HTTP API Gateway, RDS DBInstance, VPC security group rule, IAM Role, and injected STP_DATABASE_CONNECTION_STRING env var. Caption: One resource block generates the CloudFormation template, IAM permissions, networking, and environment variables. */}
+<ConfigExpandPicture />
 
 ## Defining resources
 
@@ -172,7 +172,7 @@ In TypeScript, `environment` takes a key-value object (`{ QUEUE_URL: ... }`); in
 
 In the Stacktape Console, open a stage's **Overview** tab to see every resource's status, or open its **Diagram** tab to see how resources connect. Click any resource to inspect its **Outputs** (`$ResourceParam` values) and **AWS** tab (every underlying CloudFormation child resource and its AWS Console link).
 
-{/* SCREENSHOT: Stage Diagram tab in the Console showing a stack's connected compute, database, and storage resources */}
+<StageTabPicture tab="diagram" />
 
 From the CLI, run [`stacktape synth`](/cli/synth) to inspect the compiled CloudFormation template locally before deploying, or [`stacktape status`](/cli/info-stack) for a deployed stack.
 

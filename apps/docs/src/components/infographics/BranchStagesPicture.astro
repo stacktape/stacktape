@@ -1,0 +1,49 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Arrow from './kit/Arrow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * Stacks per Git branch: one config, and each branch or pull request deploys as its own stage. Long-lived branches
+ * keep their stages; a pull request's `pr-<number>` stage sleeps after 30 minutes without requests and is deleted when
+ * the pull request closes; a feature branch's stage lives until someone deletes it after the merge.
+ *
+ * From `apps/docs/content/ci-cd-and-gitops/stacks-per-git-branch-pattern.mdx` (its tables) and the preview defaults
+ * (`preview-defaults.ts`: sleep after 30 minutes).
+ */
+---
+
+<Figure
+  label="One stacktape.ts, a stage per branch. main deploys prod and develop deploys staging; both stay and update on every push. Pull request #42 deploys pr-42, which sleeps after 30 minutes without requests and is deleted when the pull request closes. The branch feat/payments deploys payments, which you delete after the merge."
+>
+  <Flow>
+    <Sheet title="stacktape.ts" mono class="branch-stages__config">
+      <Code lines={['defineConfig(', '  ({ stage }) => ({', '    …', '  })', ')']} />
+    </Sheet>
+    <Arrow label="--stage" mono note="one stage per branch" />
+    <Sheet class="branch-stages__list">
+      <Rows
+        head={['Branch → stage', 'Lifetime']}
+        rows={[
+          { name: 'main → prod', mono: true, detail: 'Updated on every merge', value: 'Stays' },
+          { name: 'develop → staging', mono: true, detail: 'Updated on every push', value: 'Stays' },
+          { name: 'PR #42 → pr-42', mono: true, detail: 'Sleeps after 30 min without requests', value: 'Deleted on close', on: true },
+          { name: 'feat/payments → payments', mono: true, detail: 'Short-lived', value: 'You delete it', quiet: true }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+:global(.branch-stages__config) {
+  flex: 0.8 1 0;
+}
+
+:global(.branch-stages__list) {
+  flex: 1.6 1 0;
+}
+</style>

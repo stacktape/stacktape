@@ -1,16 +1,37 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import BranchStagesPicture from '@/components/infographics/BranchStagesPicture.astro';
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import CodeSwapPicture from '@/components/infographics/CodeSwapPicture.astro';
 import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
 import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
+import ConnectToPicture from '@/components/infographics/ConnectToPicture.astro';
+import CustomCiPicture from '@/components/infographics/CustomCiPicture.astro';
+import DeployLifecyclePicture from '@/components/infographics/DeployLifecyclePicture.astro';
+import DeployPathsPicture from '@/components/infographics/DeployPathsPicture.astro';
+import DiffPicture from '@/components/infographics/DiffPicture.astro';
+import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
+import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
 import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
+import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
 import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import MultiRegionPicture from '@/components/infographics/MultiRegionPicture.astro';
 import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
+import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import ReleaseCommandPicture from '@/components/infographics/ReleaseCommandPicture.astro';
 import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
+import RunnerPicture from '@/components/infographics/RunnerPicture.astro';
+import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
+import SharedNetworkPicture from '@/components/infographics/SharedNetworkPicture.astro';
+import StageDialogPicture from '@/components/infographics/StageDialogPicture.astro';
 import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
+import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
+import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import TrafficShiftPicture from '@/components/infographics/TrafficShiftPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -71,21 +92,42 @@ const seo: DocsSeo = {
 const components = {
   ...reactMdxComponents,
   ApiReference,
+  BranchStagesPicture,
   CodeBlock,
   CodeDeployPicture,
+  CodeSwapPicture,
   ConfigExpandPicture,
   ConnectAccountPicture,
+  ConnectToPicture,
+  CustomCiPicture,
+  DeployLifecyclePicture,
+  DeployPathsPicture,
+  DiffPicture,
+  DirectivePhasesPicture,
+  EscapeHatchesPicture,
   GitDeployPicture,
+  GuardrailCheckPicture,
+  GuardrailRulesPicture,
   GuardrailsPicture,
   IntroHero,
   LocalDevPicture,
+  MultiRegionPicture,
   NoAccountPicture,
+  PreviewsPicture,
+  ReleaseCommandPicture,
   ResourceLogsPicture,
+  RunnerPicture,
+  RunnerSettingsPicture,
+  SharedNetworkPicture,
   StackPicture,
+  StageDialogPicture,
   StageLivePicture,
   StageStacksPicture,
+  StageTabPicture,
+  StagesPicture,
   StarterProjectGallery,
-  Tabs
+  Tabs,
+  TrafficShiftPicture
 };
 ---
 

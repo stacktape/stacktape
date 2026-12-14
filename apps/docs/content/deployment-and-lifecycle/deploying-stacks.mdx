@@ -18,7 +18,7 @@ In the Stacktape Console, open your project under **Projects**:
 - **Create a new stage**: click **New stage** in the project's stage bar, choose a name, AWS account, and region, and deploy a commit from your repo (or run the generated CLI command).
 - **Live progress & history**: open a stage's **Activity** tab to watch deploy logs, inspect config diffs, or roll back (**Roll back to this**).
 
-{/* SCREENSHOT: Stage Deploy dialog in the Console ("Deploy to production?") showing the currently running commit, "Deploy latest commit" / "Redeploy last attempted commit" radio options, the "If it fails" rollback summary, and the Deploy button */}
+<StageDialogPicture dialog="deploy" />
 
 ## Deploying from the CLI
 
@@ -73,7 +73,7 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 
 Every deploy automatically picks either a **full deployment** through CloudFormation or a **fast deployment** that updates changed code directly. Both create a versioned release you can roll back to when workloads or infrastructure change.
 
-{/* INFOGRAPHIC: Decision flow splitting Full deploy vs Fast deploy: Only function code or Stacktape-built container images changed (no aliases, blue/green, or after:deploy script) -> Fast deploy (direct Lambda update in seconds, or ECS rolling update); Infrastructure, config, IAM, tags, aliases, blue/green, after:deploy script, or --full -> Full deploy through CloudFormation. Caption: Stacktape automatically picks fast code updates when no infrastructure changed. */}
+<CodeDeployPicture />
 
 <FeatureComparisonTable
   columns={['Full deploy', 'Fast deploy']}

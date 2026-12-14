@@ -14,7 +14,7 @@ Stacktape compiles your config into an AWS CloudFormation template. Check a reso
 - **Raw CloudFormation resources**: add a single AWS resource Stacktape doesn't have a built-in type for (such as a CloudWatch dashboard or SES configuration set).
 - **AWS CDK constructs**: add several interrelated AWS resources when raw CloudFormation gets verbose.
 
-{/* INFOGRAPHIC: Four-step escape-hatch ladder from highest to lowest abstraction: 1) Native properties (recommended first), 2) overrides (static CloudFormation properties on child resources), 3) transforms (TypeScript function modifying generated Properties), 4) cloudformationResources / AwsCdkConstruct (adding new AWS resources), with one short example on each step. Caption: Pick the smallest escape hatch that reaches the AWS setting you need. */}
+<EscapeHatchesPicture />
 
 Stacktape validates override target names, but it doesn't validate every CloudFormation property value. Overrides and transforms also depend on the shape of Stacktape's generated child resources, which can change across major versions. Inspect the compiled template with `stacktape synth` before deploying.
 
@@ -28,7 +28,7 @@ Overrides and transforms target a child resource by its CloudFormation logical I
 
 For a deployed stage, open **Projects** in the Stacktape Console, select your project and stage, click the resource, and open its **AWS** tab. Every CloudFormation child resource is listed with its logical ID, AWS type, and physical ID; click any row to expand its deployed CloudFormation properties.
 
-{/* SCREENSHOT: Stage resource detail page on the AWS tab in the Console showing a Lambda function's CloudFormation child resources (logical IDs such as ApiFunction, ApiRole, ApiLogGroup) with one row expanded to show its Properties */}
+<StageTabPicture tab="aws" />
 
 Before deploying (or from a terminal), run [`stacktape synth`](/cli/synth) to write `compiled-template.yaml` locally, or [`stacktape status`](/cli/info-stack) for a deployed stack:
 

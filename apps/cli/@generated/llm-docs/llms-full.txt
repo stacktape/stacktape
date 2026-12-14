@@ -9805,7 +9805,6 @@ For [relational databases](/resources/databases/relational-database) and [Redis 
 
 ### NAT: internet access from private subnets
 
-
 Workloads in private subnets reach the internet through the stack's NAT, leaving via one static Elastic IP per availability zone (ready for external allowlists). Three resource types use it:
 
 - Container workloads with `usePrivateSubnetsWithNAT: true` (requires `stackConfig.nat`).
@@ -10396,7 +10395,6 @@ Pass the full CloudFormation `stackName` and `outputName` (`OutputKey`). The Typ
 | `$StackOutput()` | Config parse time (local) | None | You want a snapshot or cross-region lookup; source stack can be deleted independently |
 | `$CfStackOutput()` | CloudFormation deploy time | Referenced stack is locked | You want CloudFormation to prevent deleting the shared stack while this stack imports from it |
 
-
 ## Directive nesting
 
 You can nest directives inside other directive arguments (for example `$CfFormat('{}/v1', $ResourceParam('api', 'url'))`). Stacktape resolves inner directives before the outer directive that consumes them.
@@ -10507,7 +10505,6 @@ Define scripts in the top-level `scripts` section. Local scripts can run shell c
 | `local-script` | Your machine or CI runner | Builds, seeding, linting, tasks against public endpoints |
 | `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local CLI tools (`prisma`, `psql`, `redis-cli`) against VPC-only resources |
 | `bastion-script` | The bastion EC2 instance in your VPC | Shell commands directly inside the VPC without local tool requirements |
-
 
 Start with `local-script`. Switch to `local-script-with-bastion-tunneling` when the target database or Redis has no public endpoint, or `bastion-script` when you want commands to run directly inside the VPC.
 
@@ -12369,7 +12366,6 @@ A stage is a named deployment of your project, such as `dev`, `staging`, or `pro
 
 In the Stacktape Console, open your project under **Projects**. Your stages appear as tabs across the top of the project with a live status dot on each.
 
-
 - **Create and deploy a stage**: click **New stage**, enter a stage name, choose an AWS account and region, and deploy a commit from your connected Git repository (or run the prefilled CLI command).
 - **Redeploy an existing stage**: open the stage and click **Deploy stage**.
 - **Delete a stage**: open the stage's **Settings** tab and click **Delete stage** (removes only that stage's stack; other stages are untouched).
@@ -12751,7 +12747,6 @@ Source: `apps/docs/content/configuration/variables-and-reuse.mdx`
 Route: `/configuration/variables-and-reuse`
 
 In [TypeScript configs](/configuration/configuration-files), reuse values with plain TypeScript: constants, helper functions, imports, and conditionals. In YAML configs, define named values under `variables` and reference them with `$Var().variableName`. Neither format needs a separate templating language.
-
 
 ## TypeScript-native reuse
 
@@ -14642,7 +14637,6 @@ Deploying to two regions doesn't sync their data. Configure replication separate
 
 In the Stacktape Console, go to **Security → Guardrails**, enable **Region restriction**, choose your **Allowed regions** (such as `eu-west-1` and `eu-central-1`), and pick all stages or production stages only. Stacktape checks the region after `beforeDeploy` hooks and before packaging. See [Region restriction guardrail](/guardrails/deployment#region-restriction).
 
-
 ## Monitoring and deleting regional stacks
 
 Logs, metrics, and alarms are scoped per region:
@@ -14981,7 +14975,6 @@ Stacktape supports two rollback paths depending on your stack's state: **version
 ## Version rollback
 
 Version rollback re-deploys an earlier release's CloudFormation template and reuses its stored Lambda bundles (S3) and container images (ECR) without rebuilding. Rolling back from `v000005` to `v000003` creates `v000006` with `v000003`'s template instead of rewriting history.
-
 
 ### In the Console
 

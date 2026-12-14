@@ -23,10 +23,10 @@ const linear = minutes.map((minute) => Math.min(100, (Math.floor(minute) + 1) * 
 >
   <Grid>
     <Sheet title="Canary10Percent5Minutes" mono meta="10%, then all after 5 min" tone="on">
-      <LineChart values={canary} from={0} max={110} limit={{ value: 100, label: "100%" }} start="0 min" end="10 min" />
+      <LineChart values={canary} from={0} max={110} start="0 min" end="10 min" />
     </Sheet>
     <Sheet title="Linear10PercentEvery1Minute" mono meta="10% more every minute">
-      <LineChart values={linear} max={110} limit={{ value: 100, label: "100%" }} start="0 min" end="10 min" />
+      <LineChart values={linear} max={110} start="0 min" end="10 min" />
     </Sheet>
   </Grid>
   <Sheet>

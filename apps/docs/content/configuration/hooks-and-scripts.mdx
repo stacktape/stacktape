@@ -19,8 +19,6 @@ Define scripts in the top-level `scripts` section. Local scripts can run shell c
 | `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local CLI tools (`prisma`, `psql`, `redis-cli`) against VPC-only resources |
 | `bastion-script` | The bastion EC2 instance in your VPC | Shell commands directly inside the VPC without local tool requirements |
 
-{/* INFOGRAPHIC: Three side-by-side execution paths from "Developer / CI machine" into AWS: (1) "local-script" runs locally and connects directly to public AWS endpoints; (2) "local-script-with-bastion-tunneling" runs local tools (prisma, psql) through an SSM port-forward tunnel via the Bastion host to a VPC-only database or Redis; (3) "bastion-script" sends shell commands over AWS Systems Manager to run directly on the Bastion EC2 instance inside the VPC. Caption: Choose a script type based on where your tools run and whether the target is VPC-only. */}
-
 Start with `local-script`. Switch to `local-script-with-bastion-tunneling` when the target database or Redis has no public endpoint, or `bastion-script` when you want commands to run directly inside the VPC.
 
 ### Local script
@@ -245,7 +243,7 @@ To run database migrations, use a [release command](/deployment-and-lifecycle/re
 
 ### When a hook fails
 
-{/* INFOGRAPHIC: Horizontal deploy timeline with four blocks: (1) "beforeDeploy hook" labeled "failure stops the stack update", (2) "releaseCommand" labeled "runs inside VPC before workloads get new code; failure stops rollout", (3) "Workloads updated" labeled "new version goes live", (4) "afterDeploy hook" labeled "failure exits non-zero in CLI/CI, but does NOT roll back". Caption: Use releaseCommand to gate a rollout; afterDeploy runs after the new version is already live. */}
+<DeployLifecyclePicture />
 
 A failed hook stops the command with an error and skips any remaining hooks in that list:
 

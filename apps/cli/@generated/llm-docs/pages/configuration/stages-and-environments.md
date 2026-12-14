@@ -7,7 +7,6 @@ A stage is a named deployment of your project, such as `dev`, `staging`, or `pro
 
 In the Stacktape Console, open your project under **Projects**. Your stages appear as tabs across the top of the project with a live status dot on each.
 
-
 - **Create and deploy a stage**: click **New stage**, enter a stage name, choose an AWS account and region, and deploy a commit from your connected Git repository (or run the prefilled CLI command).
 - **Redeploy an existing stage**: open the stage and click **Deploy stage**.
 - **Delete a stage**: open the stage's **Settings** tab and click **Delete stage** (removes only that stage's stack; other stages are untouched).

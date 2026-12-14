@@ -11,7 +11,7 @@ The `$ResourceParam` [directive](/configuration/directives) reads deploy-time ou
 
 To inspect live values for a deployed resource in the Stacktape Console, open the stage, click the resource, and open its **Outputs** tab. It shows every parameter value (revealing sensitive ones if your role can view parameters) and a copyable `$ResourceParam(...)` reference. From the CLI, run [`stacktape param get`](/cli/param-get) (pass `--show-secrets` to reveal sensitive parameters stored in SSM Parameter Store).
 
-{/* SCREENSHOT: Resource detail page on the Outputs tab in the Console showing a resource's parameter names, live values (with a sensitive value hidden), and copyable $ResourceParam() references */}
+<StageTabPicture tab="outputs" />
 
 ## Syntax
 

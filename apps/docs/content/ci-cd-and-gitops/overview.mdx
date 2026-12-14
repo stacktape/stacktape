@@ -9,7 +9,7 @@ seoDescription: 'Automate Stacktape deploys with Console GitOps, custom CI/CD pi
 
 Stacktape gives you three ways to automate deployments: **GitOps in the Console**, **custom CI/CD pipelines** calling the Stacktape CLI, and [**self-hosted GitHub Actions runners**](/ci-cd-and-gitops/self-hosted-github-actions-runners). Use Console GitOps when you want branch deploys and PR previews with no pipeline files. Use custom CI/CD or self-hosted runners when you need tests, approvals, or custom steps before deploying.
 
-{/* INFOGRAPHIC: Three automated deployment paths from a Git repo to AWS: (1) GitOps in Console — push/PR webhook -> Stacktape Console -> project EC2 runner in your AWS account -> deploy to AWS; (2) Custom CI/CD — CI worker (GitHub Actions, GitLab CI, Bitbucket, CircleCI) runs tests then npx stacktape deploy with STACKTAPE_API_KEY -> deploys to AWS; (3) Self-hosted GitHub Actions — GitHub workflow_job webhook -> Stacktape Console -> project EC2 runner in your AWS account (up to 32 vCPU, persistent EBS cache) -> deploys to AWS. Caption: Three ways to automate Stacktape deploys. */}
+<DeployPathsPicture />
 
 ## Automation options at a glance
 
