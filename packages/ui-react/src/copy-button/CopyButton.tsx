@@ -49,7 +49,7 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
  * Copies on demand and holds the outcome for {@link COPY_FEEDBACK_MS}. A refused clipboard or a value that fails to load
  * is a designed state: the icon becomes a cross, and `onFailure` hears why so the host can say how to copy by hand.
  */
-export function useCopy(source: CopySource, onFailure?: (message: string) => void) {
+export function useCopy(source: CopySource, onFailure?: (message: string) => void, onCopy?: () => void) {
   const [state, setState] = useState<CopyState>('idle');
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -70,7 +70,10 @@ export function useCopy(source: CopySource, onFailure?: (message: string) => voi
       onFailure?.("Couldn't load the value to copy. Try again.");
       return settle('failed');
     }
-    if (await copyToClipboard(text)) return settle('copied');
+    if (await copyToClipboard(text)) {
+      onCopy?.();
+      return settle('copied');
+    }
     onFailure?.(CLIPBOARD_BLOCKED);
     settle('failed');
   };
@@ -186,6 +189,7 @@ export function CopyIconButton({
   iconSize = 16,
   variant = 'plain',
   className,
+  onCopy,
   onFailure
 }: {
   value: CopySource;
@@ -198,13 +202,19 @@ export function CopyIconButton({
   iconSize?: number;
   variant?: ButtonVariant;
   className?: string;
+  /** The value is on the clipboard. */
+  onCopy?: () => void;
   onFailure?: (message: string) => void;
 }) {
   const [failure, setFailure] = useState<string | undefined>();
-  const { state, copy } = useCopy(value, (message) => {
-    setFailure(message);
-    onFailure?.(message);
-  });
+  const { state, copy } = useCopy(
+    value,
+    (message) => {
+      setFailure(message);
+      onFailure?.(message);
+    },
+    onCopy
+  );
   const button = (
     <IconButton
       className={['stp-ui-copy-button', className].filter(Boolean).join(' ')}

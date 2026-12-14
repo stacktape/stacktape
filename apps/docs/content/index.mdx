@@ -37,21 +37,13 @@ No sign-up or AWS keys required.
 ## What Stacktape does
 
 - **[Optimal AWS infrastructure](/configuration/resources)** — Declare services and databases in one file; Stacktape wires VPCs, IAM roles, HTTPS routing, and logs into plain CloudFormation you can override or extend with AWS CDK.
-  {/* INFOGRAPHIC: 6 declared resources in stacktape.ts expanding into a wired AWS stack (ECS Fargate, RDS, VPC, IAM, TLS, CloudWatch); caption: "One config file compiles into plain CloudFormation." */}
 - **[Fast deployments and CI](/deployment-and-lifecycle/deploying-stacks)** — Code-only deploys skip CloudFormation for Lambda functions and ECS containers, with built-in Git push deploys and sleeping PR previews.
-  {/* INFOGRAPHIC: Horizontal bar comparison showing code-only deploy skipping CloudFormation alongside a Git push -> PR preview flow; caption: "Skip CloudFormation when only code changes." */}
 - **[Cost optimization](/managing-costs/overview)** — Get exact config edits that cut your AWS bill from 14 days of usage, plus non-production stages that sleep when idle.
-  {/* INFOGRAPHIC: Mini cost-edit card showing a suggested instance change with monthly savings and a sleeping stage schedule bar; caption: "Actionable config edits and sleeping stages." */}
 - **[Observability and incidents](/observability/overview)** — Read AWS logs, metrics, traces, and errors in one place, and gather incident context for your team or coding agent.
-  {/* INFOGRAPHIC: Mini alert-to-incident pipeline showing Alarm -> Logs + Errors + Traces -> Incident summary; caption: "Logs, errors, traces, and incidents in one view." */}
 - **[Local dev that mirrors AWS](/local-development/dev-mode-overview)** — Run containers, frontends, and supported databases locally while connected to your real AWS services.
-  {/* INFOGRAPHIC: Split laptop (local containers + Postgres) connected via tunnel to AWS (API Gateway, S3, SQS, Lambda); caption: "Local speed against real AWS services." */}
 - **[Built for coding agents](/using-with-ai/overview)** — Connect Claude Code, Codex, Cursor, or other agents with a compact MCP server, structured JSON output, and background dev mode.
-  {/* INFOGRAPHIC: Coding agent connected to local Stacktape MCP server with deploy, logs, and dev-mode loop; caption: "Compact MCP tools built for coding agents." */}
 - **[Security and guardrails](/guardrails/overview)** — Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
-  {/* INFOGRAPHIC: Deploy blocked by guardrail badge ("Keep SQL private") plus nightly dependency scan timeline; caption: "Guardrails at deploy time, vulnerability scans nightly." */}
 - **[Your AWS account, no lock-in](/without-an-account/overview)** — Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
-  {/* INFOGRAPHIC: Traffic arrow directly to user's AWS account (CloudFormation stack) with separate AWS bill and MIT CLI badge; caption: "Runs in your AWS account, even without the Console." */}
 
 ## How it works
 

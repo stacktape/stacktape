@@ -126,3 +126,50 @@ export const renderCodeTabs = (props: CodeBlockProps) =>
       };
     })
   );
+
+export type CommandShell = 'unix' | 'powershell';
+export type CommandTab = { label: string; command: string; shell: CommandShell };
+
+const SHELLS: Record<string, CommandShell> = {
+  bash: 'unix',
+  zsh: 'unix',
+  powershell: 'powershell',
+  ps1: 'powershell',
+  pwsh: 'powershell'
+};
+
+/** A line of a script rather than of a command someone types: control flow, a function, a here-document. */
+const SCRIPT_LINE =
+  /^\s*(?:if|then|elif|else|fi|for|while|until|do|done|case|esac|function)\b|^\s*[{}]\s*$|<<|\)\s*\{\s*$/;
+
+const dedent = (code: string) => {
+  const lines = code.replace(/\r\n/g, '\n').split('\n');
+  const indents = lines.filter((line) => line.trim()).map((line) => /^[ \t]*/.exec(line)![0].length);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  return lines
+    .map((line) => line.slice(cut).trimEnd())
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '');
+};
+
+/**
+ * The example's tabs as commands a reader types, when every tab is one: shell lines, each a command, a comment or the
+ * continuation of the line before it. Those are drawn as the Console draws a command (`@stacktape/ui-react`
+ * `CommandLine`), with a prompt; a script, an annotated or a typed example stays a highlighted code block.
+ */
+export const commandTabs = (props: CodeBlockProps): CommandTab[] | undefined => {
+  if (props.intellisense || props.stacktapeConfig) return undefined;
+  const tabs: CommandTab[] = [];
+  for (const tab of getTabs(props)) {
+    const shell = SHELLS[normalizeLanguage(tab.lang || props.lang)];
+    const command = dedent(tab.code);
+    if (!shell || !command || command.includes('[!code')) return undefined;
+    const lines = command.split('\n');
+    const typed = lines.every(
+      (line, index) => !SCRIPT_LINE.test(line) && (!/^\s/.test(line) || (lines[index - 1]?.endsWith('\\') ?? false))
+    );
+    if (!typed) return undefined;
+    tabs.push({ label: tab.label, command, shell });
+  }
+  return tabs;
+};

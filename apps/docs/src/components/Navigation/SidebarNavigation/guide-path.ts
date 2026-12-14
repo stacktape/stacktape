@@ -27,12 +27,17 @@ export const flattenVisibleItems = (
 // DOM. Straight vertical segments between same-depth items and a square step at the midpoint
 // between rows when the depth changes, so the rail keeps the brand's square corners. Extends up to y=0 and down
 // past the last row so the line never starts or ends mid-row.
-export const buildGuidePath = (flat: { depth: number; centerY: number }[], totalHeight: number) => {
+// The table of contents draws the same rail along its headings, with its own left edge (`xBase`).
+export const buildGuidePath = (
+  flat: { depth: number; centerY: number }[],
+  totalHeight: number,
+  { xBase = GUIDE_X_BASE, step = GUIDE_INDENT_STEP }: { xBase?: number; step?: number } = {}
+) => {
   if (flat.length === 0) return null;
 
   const minDepth = Math.min(...flat.map((f) => f.depth));
   const maxDepth = Math.max(...flat.map((f) => f.depth));
-  const depthToX = (d: number) => GUIDE_X_BASE + (d - minDepth) * GUIDE_INDENT_STEP;
+  const depthToX = (d: number) => xBase + (d - minDepth) * step;
 
   const pts = flat.map((it) => ({ x: depthToX(it.depth), y: it.centerY }));
 

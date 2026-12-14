@@ -28,87 +28,41 @@
 .stp-tab-panel > .docs-code:last-child {
   margin-bottom: 0;
 }
-/* The tabs, or the example's file name, are the panel's top edge, with Copy at its end. Their look is the docs' one tab
- * style (see `.stp-doc-tabs` in global.css): quiet labels, the selected one in full text over a teal rule. */
+/* The tabs, or the example's file name, are the panel's top edge, with Copy at its end. The tabs are the docs' one tab
+ * style for content (`.stp-doc-tabs` in global.css): quiet labels, the selected one in full text over a teal rule. */
 .docs-code .stp-code-bar {
   display: flex;
   align-items: center;
   min-width: 0;
+  min-height: 2.25rem;
   border: 1px solid var(--code-border);
   border-bottom-color: var(--code-divider);
   background: var(--code-bg);
 }
-.docs-code .stp-tab-container {
-  display: flex;
+.docs-code .stp-code-tabs {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 0 0.25rem;
-}
-/* More tabs than fit (a phone) scroll sideways; the strip fades out where more of them wait. */
-@property --stp-tabs-fade {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-@supports (animation-timeline: scroll()) {
-  .docs-code .stp-tab-container {
-    mask-image: linear-gradient(to left, transparent, #000 var(--stp-tabs-fade));
-    animation: stp-tabs-fade linear both;
-    animation-timeline: scroll(self inline);
-  }
-}
-@keyframes stp-tabs-fade {
-  from {
-    --stp-tabs-fade: 2rem;
-  }
-  95% {
-    --stp-tabs-fade: 2rem;
-  }
-  to {
-    --stp-tabs-fade: 0px;
-  }
+  --stp-tabs-border: transparent;
 }
 .docs-code .stp-code-file {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
   padding: 0 1.125rem;
   color: var(--docs-soft);
-  font: 500 0.8125rem / 2.1875rem var(--font-mono);
+  font: 500 0.8125rem / 2.25rem var(--font-mono);
   white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.docs-code .stp-tab-button {
-  flex: none;
-  height: 2.1875rem;
-  margin-bottom: -1px;
-  padding: 0 0.875rem;
-  border-bottom: 2px solid transparent;
-  color: var(--docs-quiet);
-  font: 500 0.8125rem / 1 var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 120ms ease;
-}
-.docs-code .stp-tab-button:hover,
-.docs-code .stp-tab-button.is-active {
-  color: var(--brand-text);
-}
-.docs-code .stp-tab-button.is-active {
-  border-bottom-color: var(--code-accent);
+  scrollbar-width: none;
 }
 .docs-code .stp-code-bar + .stacktape-code-block-shell {
   border-top: 0;
 }
-.docs-code .stp-tab-button:focus-visible,
 .docs-code [data-hover]:focus-visible {
   outline: 2px solid var(--code-accent);
   outline-offset: -2px;
 }
 
-/* Stack the panels so switching tabs (including OS detection) never moves the next paragraph. */
+/* Stack the panels so switching tabs never moves the next paragraph. */
 .stacktape-code-block-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -118,48 +72,88 @@
   border: 1px solid var(--code-border);
   background: var(--code-bg);
 }
-/* Always visible, also without hover: a square icon button in the panel's corner. The starter gallery's command
- * boxes use the same button. */
-.copy-button {
-  --stp-control-height: 1.75rem;
-  width: 1.75rem;
-  border: 1px solid var(--docs-code-border);
-  background: var(--docs-code);
+
+/* Copy: the Console's copy icon, which turns into a check mark. It fades in while the pointer is over the example or the
+ * example has focus, and stays on touch screens, which have no hover. The starter gallery's commands use it too. */
+.copy-button,
+.docs-command .stp-ui-command-line__copy.stp-ui-button {
   color: var(--docs-quiet);
+  transition:
+    opacity 160ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
 }
-.copy-button:hover {
-  border-color: rgb(255 255 255 / 18%);
+.copy-button:hover,
+.docs-command .stp-ui-command-line__copy.stp-ui-button:hover {
+  background: var(--docs-hover);
   color: var(--brand-text);
 }
-.copy-button:is([aria-label='Code copied'], [aria-label='Command copied']) {
-  color: var(--brand-teal);
+@media (hover: hover) {
+  :is(.docs-code, .stp-starter-command) :is(.copy-button, .stp-ui-command-line__copy) {
+    opacity: 0;
+  }
+  :is(.docs-code, .stp-starter-command):is(:hover, :focus-within) :is(.copy-button, .stp-ui-command-line__copy),
+  :is(.copy-button, .stp-ui-command-line__copy):has([data-copy-state='copied'], [data-copy-state='failed']) {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-button,
+  .docs-command .stp-ui-command-line__copy.stp-ui-button {
+    transition: none;
+  }
 }
 .stacktape-code-block-shell .copy-button {
   grid-area: 1 / 2;
-  margin: 0.5rem 0.5rem 0 0;
+  margin: 0.4375rem 0.4375rem 0 0;
 }
 .stp-code-bar .copy-button {
   flex: none;
   margin: 0 0.25rem 0 0.375rem;
 }
-.docs-code .copy-button[aria-label='Code copied'] svg:first-child,
-.docs-code .copy-button:not([aria-label='Code copied']) svg:last-child {
-  display: none;
-}
 @media (pointer: coarse) {
   .copy-button {
-    --stp-control-height: 2.25rem;
-    width: 2.25rem;
+    width: 2.25rem !important;
+    height: 2.25rem !important;
   }
   .stacktape-code-block-shell .copy-button {
     margin: 0.25rem 0.25rem 0 0;
   }
-  .stp-code-bar .copy-button {
-    --stp-control-height: 2rem;
-    width: 2rem;
-    margin-inline-end: 0.125rem;
-  }
 }
+
+/* A command a reader types: the Console's command line (`@stacktape/ui-react`) on the code inset, as wide as the text. */
+.docs-command {
+  --stp-ui-command-background: var(--code-bg);
+  --stp-ui-command-border: var(--code-border);
+  --stp-ui-command-radius: 0;
+  --stp-ui-code-font: var(--code-font);
+  --stp-ui-code-size: 13.5px;
+  --stp-ui-code-line-height: 1.375rem;
+  --stp-ui-command-program: var(--brand-teal);
+  font-variant-ligatures: none;
+}
+.docs-command .stp-ui-command-line__body {
+  padding: 0.4375rem 0.4375rem 0.4375rem 1.125rem;
+}
+.docs-command .stp-ui-command-line__text {
+  padding-block: 0.1875rem;
+}
+/* The ways to run it: the shared tabs in the Console's tape, on the strip above the command. */
+.docs-command .stp-ui-command-line__header {
+  padding: 0.3125rem 0.375rem;
+  overflow: hidden;
+}
+.docs-command .brand-tabs.stp-ui-tabs {
+  --stp-tabs-padding: 2px;
+  --stp-tab-height: 1.75rem;
+  --stp-tab-padding-x: 0.5625rem;
+  --stp-tab-font-size: 0.8125rem;
+}
+.docs-command .stp-ui-tabs__list {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .stacktape-code-block {
   grid-area: 1 / 1;
   overflow-x: auto;
@@ -311,4 +305,25 @@
 .twoslash-popup-container a {
   color: var(--code-accent);
   text-decoration: underline;
+}
+
+/* On a phone a line is often narrower than one option: a command keeps its lines, as the Console shows it there, and
+ * scrolls sideways to the rest. Every way to run it is then one line high, so its box reserves no empty lines. */
+@media (width < 640px) {
+  .docs-command .stp-ui-command-line__text {
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+  }
+  .docs-command .stp-ui-command-line__line {
+    min-width: max-content;
+  }
+  .docs-command .stp-ui-command-line__words,
+  .docs-command .stp-ui-command-line__note {
+    white-space: pre;
+  }
+  .docs-command .stp-ui-command-line__group {
+    max-width: none;
+    overflow-wrap: normal;
+  }
 }

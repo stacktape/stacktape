@@ -13,7 +13,7 @@ Connect your repository in the Stacktape Console for push-to-deploy and pull req
 
 Console Git deployments watch GitHub (Stacktape GitHub App), GitLab (`gitlab.com` groups), or Bitbucket Cloud and run builds on an EC2 runner inside your own AWS account.
 
-{/* INFOGRAPHIC: Git push or PR opened -> Stacktape Console -> EC2 build runner in user's AWS account -> staging/production stage or pr-42 preview stage; caption: "Console Git deployments build and deploy inside your own AWS account." */}
+<GitDeployPicture project="my-app" />
 
 1. Connect your Git provider under **Configuration → Git connections**.
 2. Open your project in **Projects** (if it shows **No Git repository**, click **Connect** first), open **Project settings** (gear icon), and click **Configure Git deployments**. (After deploying a new stage interactively, the CLI can also offer to set up deploys from your current branch.)
@@ -22,8 +22,6 @@ Console Git deployments watch GitHub (Stacktape GitHub App), GitLab (`gitlab.com
    - **Pull request opened** — deploys a `pr-<number>` preview stage (for example, stack `my-app-pr-42`), redeploys on new commits, and comments on the PR. Pull requests from forks are never deployed.
 
 Multiple pushes to the same stage queue and run one after another, never concurrently.
-
-{/* SCREENSHOT: Console Configure Git deployments dialog showing Push to a branch and Pull request opened tabs and the Delete preview stage when the pull request closes checkbox */}
 
 AWS bills the runner and preview stages separately:
 

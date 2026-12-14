@@ -129,8 +129,10 @@ const { title, labels, lead, answer } = Astro.props;
   line-height: 1.55;
 }
 
-.intro-hero__start > :global(.docs-code) {
-  grid-row: 2;
+/* The command. Its tabs make it a component in the browser; its island wrapper takes no box, so the command is the
+ * grid's item. */
+.intro-hero__start :global(.docs-code) {
+  grid-area: 2 / 1;
   margin: 0 var(--start-pad);
 }
 
@@ -215,17 +217,13 @@ const { title, labels, lead, answer } = Astro.props;
     margin-block-start: 1.5rem;
   }
 
-  /* The command spans the card, so the seven ways to run it fit one row of a phone. */
-  .intro-hero__start > :global(.docs-code) {
+  /* The command spans the card on a phone. */
+  .intro-hero__start :global(.docs-code) {
     margin-inline: 1px;
   }
 
-  .intro-hero__start > :global(.docs-code) :global(:is(.stp-code-bar, .stacktape-code-block-shell)) {
+  .intro-hero__start :global(.stp-ui-command-line) {
     border-inline: 0;
-  }
-
-  .intro-hero__start > :global(.docs-code) :global(.stp-tab-button) {
-    padding-inline: 0.5rem;
   }
 }
 </style>

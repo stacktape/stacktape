@@ -24,7 +24,7 @@ const { kind = 'slack', where, time, link, tone = 'default' } = Astro.props;
     <span>{kind === 'slack' ? 'Slack' : 'Email'}</span>
   </p>
   <div class="ig-msg__post">
-    <img class="ig-msg__avatar" src="/favicon.svg" alt="" width="28" height="28" />
+    <img class="ig-msg__avatar" src="/favicon.svg" alt="Stacktape" width="28" height="28" />
     <p class="ig-msg__from">
       <b>Stacktape</b>
       {kind === 'slack' ? <i>APP</i> : null}
