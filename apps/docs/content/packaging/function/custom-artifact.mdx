@@ -11,7 +11,7 @@ seoDescription: 'Deploy a pre-built Lambda zip, directory, or binary with Stackt
 
 Use `custom-artifact` when your CI pipeline already builds the deployment zip or uses custom tooling. If you want Stacktape to build from source, use [`js-bundle`](/packaging/function/js-bundle) (JS/TS) or [`buildpack`](/packaging/function/buildpack) (Python, Java, Go, Ruby, .NET, Rust).
 
-{/* INFOGRAPHIC: Custom artifact deploy flow: Three accepted packagePath inputs (.zip uploaded as-is, directory auto-zipped, or single file/binary auto-zipped) + explicit handler and resource runtime -> S3 deployment bucket -> AWS Lambda function or durable workflow. Caption: "Point packagePath at a zip, directory, or binary; Stacktape handles zipping and upload." */}
+<PackagingFlowPicture type="custom-artifact" />
 
 ## Basic example
 

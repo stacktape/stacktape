@@ -11,7 +11,7 @@ seoDescription: 'Build container images from a JavaScript or TypeScript entry fi
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-{/* INFOGRAPHIC: Container js-bundle pipeline: Single JS/TS entry file -> Bundler (single minified bundle + source maps) + Docker install of native/excluded dependencies -> Minimal runtime image (Node.js Alpine by default, Debian glibc with requiresGlibcBinaries, or Bun/Deno slim) -> managed Amazon ECR repository. Caption: "One entry file becomes a minimal container image without writing a Dockerfile." */}
+<PackagingFlowPicture type="container-js-bundle" />
 
 ## When to use
 

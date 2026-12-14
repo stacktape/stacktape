@@ -46,7 +46,6 @@ Open **Security** in the Console sidebar:
 - **Guardrails (`/guardrails`)**: rules checked by the CLI during deploy.
 - **Settings (`/security/settings`)**: per-account **Configuration** and **Packages** switches, stage config snippet, connected security alert channels, and active guardrail count.
 
-
 Click any finding to see **Status**, **How to fix it** (with TypeScript/YAML snippet and **Copy for coding agent**), and **About this finding** (resource/package, advisory link to OSV.dev, CVSS rating, and guardrail status).
 
 ## Finding lifecycle and stage types

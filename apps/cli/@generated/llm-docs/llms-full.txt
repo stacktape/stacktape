@@ -22018,7 +22018,6 @@ export default defineConfig(() => {
 
 ## Multi-stage builds and layer caching
 
-
 Order instructions from least-frequently changed to most-frequently changed so Docker reuses the dependency layer on code-only edits:
 
 ```dockerfile
@@ -22033,6 +22032,7 @@ RUN npm ci --omit=dev
 COPY . .
 CMD ["node", "src/server.js"]
 ```
+
 
 For smaller production images, use a multi-stage build (run `npm prune --omit=dev` in the builder stage if you want to strip dev dependencies before copying `node_modules`):
 
@@ -23331,8 +23331,8 @@ export default defineConfig(() => {
 
 ### Source maps
 
-
 By default, Stacktape uploads source maps (without source code) to your stack's deployment bucket instead of shipping them inside the Lambda zip. Maps are retained for every release you can [roll back](/cli/rollback) to, and [Error tracking](/observability/error-tracking) uses them to show original file, line, and function names.
+
 
 - **`keepSourceMapsInPackage: true`:** Includes maps in the zip and enables Node.js `--enable-source-maps` so raw CloudWatch logs are mapped too (larger zip and slower cold starts).
 - **`outputSourceMapsTo`:** Also writes complete maps (with original source) to a local directory for uploading to Sentry or Datadog.
@@ -23340,8 +23340,8 @@ By default, Stacktape uploads source maps (without source code) to your stack's 
 
 ## Shared code between functions
 
-
 When a stack has two or more compatible JS/TS Lambda functions, Stacktape builds them in one pass and moves shared npm dependencies into up to **three** [Lambda layers](https://docs.aws.amazon.com/lambda/latest/dg/chapter-layers.html) (leaving two of Lambda's five layer slots free for your own layers).
+
 
 - Your own shared modules stay in each function's zip while totaling 2 MB or less, so editing shared code deploys quickly without publishing a new layer version (unless a shared module runs setup code before packages load, in which case modules and packages stay together in layers to preserve load order).
 - Code used by only one function is never moved to a layer.
@@ -26290,7 +26290,6 @@ Open **Projects → `<project>` → `<stage>` → `<job>`** in the Console:
 - **Track or stop runs:** open the **Runs** tab to inspect run status and history, and click **Stop** on an active run to cancel it.
 - **Read logs:** open the **Logs** tab (or **Observability → Logs**). From the CLI, run [`stacktape logs`](/cli/logs).
 
-
 ## Compute resources
 
 Declare whole vCPUs (`cpu`), memory in MB (`memory`), and optionally `gpu` (for ML training or GPU rendering):
@@ -27224,7 +27223,6 @@ You can also approve or reject directly on the run in the Stacktape Console (**A
 
 Open **Projects → `<project>` → `<stage>` → `<workflow>` → Runs** in the Console to filter runs (**Needs approval**, **Running or waiting**, **Paused**, **Failed**, **Timed out**, **Stopped**, **Succeeded**), click **Start run** (with JSON **Payload** and optional **Run ID**) or **Rerun failed runs**, and open any run to inspect steps, logs, inputs, and outputs or click **Approve**, **Reject**, **Stop**, **Resume**, or **Run again**.
 
-
 Every Console action has a CLI equivalent: [`workflow runs`](/cli/workflow-runs), [`workflow show`](/cli/workflow-show), [`workflow start`](/cli/workflow-start), [`workflow approve`](/cli/workflow-approve), [`workflow reject`](/cli/workflow-reject), [`workflow stop`](/cli/workflow-stop), [`workflow resume`](/cli/workflow-resume), and [`workflow rerun`](/cli/workflow-rerun).
 
 ## Starting runs
@@ -27535,7 +27533,6 @@ export default defineConfig(() => {
 Lambda@Edge writes logs in the AWS region where each request ran, not necessarily your stack's region. By default, Stacktape creates regional CloudWatch log groups with `180` days of retention. Configure `logging.retentionDays`, `logging.logClass`, or `logging.disabled` on the resource (AWS does not allow changing the log class of an existing group).
 
 To read logs in the Console, open the edge function, go to its **Logs** tab, and pick the execution region from the **Source** selector (switch between **History** and **Live tail**).
-
 
 From the CLI, `stacktape logs` skips edge functions. Run [`stacktape status --agent`](/cli/info-stack) for the regional `logs-<region>` CloudWatch links, or check `/aws/lambda/us-east-1.<function-name>` in CloudWatch Logs in the execution region.
 
@@ -29049,7 +29046,6 @@ Set `enableRemoteSessions: true` and deploy to enable ECS Exec and SSM permissio
 
 In the Console, open the workload's **Shell** tab, pick the **Task** and **Container**, and click **Connect** to open an interactive terminal in the browser. Each session is recorded in the audit log.
 
-
 From the CLI, run [`stacktape container shell`](/cli/container-session).
 
 ## FAQ
@@ -29518,7 +29514,6 @@ In the Console, open the service to inspect:
 - **Logs** tab: search **History** or stream **Live tail**.
 - **Tasks** tab: check running task health and stopped-task crash reasons.
 - **Metrics** tab: CPU and memory utilization.
-
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
@@ -30714,7 +30709,6 @@ In the Console, open the worker to inspect:
 - **Logs** tab: search **History** or stream **Live tail**.
 - **Metrics** tab: track CPU and memory utilization to right-size tasks and scaling targets.
 - **Tasks** tab: inspect running containers and crash reasons.
-
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
@@ -44649,7 +44643,6 @@ Open **Account** from the profile menu at the top right (`/account-settings`) to
 
 Organization-wide sign-in rules (requiring two-step verification or single sign-on) live under **Organization settings** (see [Requiring two-factor sign-in](/stacktape-console/team-and-access-control#requiring-two-factor-sign-in) and [Single sign-on](/stacktape-console/single-sign-on)).
 
-
 ## Profile
 
 - **Name**: shown to teammates; edit it and click **Save**.
@@ -44769,7 +44762,6 @@ Route: `/stacktape-console/api-keys`
 Stacktape API keys authenticate the CLI in non-interactive environments such as CI/CD pipelines, build servers, and scripts. On your own machine, use [`stacktape login`](/cli/login) instead of creating a static key.
 
 Open **API keys** (`/api-keys`) under **Organization** in the Stacktape Console sidebar.
-
 
 ## Organization keys vs. personal keys
 
@@ -44918,7 +44910,6 @@ Filters are stored in the URL so you can share any view:
 
 ## Live CloudTrail reads and retention
 
-
 Stacktape does not copy CloudTrail events into its own storage. When you open or filter the page, Stacktape reads management events live through each account's connection role across:
 
 - Every connected AWS account (or the one selected),
@@ -45064,7 +45055,6 @@ Route: `/stacktape-console/billing-and-subscription`
 AWS bills you directly for your infrastructure. Stacktape bills separately based on the monthly AWS spend of the stacks it manages—with no per-seat, per-deployment, or per-request fees. (Using the open-source CLI without a Stacktape account is free with no spend limit; see [Without a Stacktape account](/without-an-account/overview).)
 
 Open **Billing** (`/billing`) under **Costs** in the Console sidebar to see your plan, current-month fee estimate, payment details, and invoices. Click **Compare plans** or **Upgrade** there to open **Subscription plans** (`/subscription-plans`).
-
 
 ## Subscription plans
 
@@ -45609,7 +45599,6 @@ Open **Security** in the Console sidebar:
 - **Guardrails (`/guardrails`)**: rules checked by the CLI during deploy.
 - **Settings (`/security/settings`)**: per-account **Configuration** and **Packages** switches, stage config snippet, connected security alert channels, and active guardrail count.
 
-
 Click any finding to see **Status**, **How to fix it** (with TypeScript/YAML snippet and **Copy for coding agent**), and **About this finding** (resource/package, advisory link to OSV.dev, CVSS rating, and guardrail status).
 
 ## Finding lifecycle and stage types
@@ -45803,7 +45792,6 @@ Route: `/stacktape-console/team-and-access-control`
 Open **Members** (`/users`) under **Organization** in the sidebar to invite teammates, assign roles, scope project and AWS account access, and remove members safely.
 
 The summary line under the heading shows total members, pending or expired invitations, and how many members still use a password without two-step verification. Filter the table by **Search members** or **Role**, or click any member's row to open their detail page (Owners and Admins can open anyone's; Developers and Viewers can open their own).
-
 
 ## Roles
 

@@ -4,7 +4,6 @@ Open **Members** (`/users`) under **Organization** in the sidebar to invite team
 
 The summary line under the heading shows total members, pending or expired invitations, and how many members still use a password without two-step verification. Filter the table by **Search members** or **Role**, or click any member's row to open their detail page (Owners and Admins can open anyone's; Developers and Viewers can open their own).
 
-
 ## Roles
 
 | Role | Can do | Reaches |

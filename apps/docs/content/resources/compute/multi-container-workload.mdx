@@ -97,7 +97,7 @@ export default defineConfig(() => {
 
 `apiGateway` exposes a public URL forwarding to `server:3000`. `workload-internal` opens port `9090` on `metrics` for other containers in the same task without exposing it externally.
 
-{/* INFOGRAPHIC: Diagram of one Fargate ECS task (0.5 vCPU / 1024 MB shared) containing three containers: migrate (essential: false, exits 0) with a dependsOn: SUCCESS arrow to server (port 3000, receiving traffic from HttpApiGateway) which calls metrics (port 9090, workload-internal) over localhost. Caption: Containers in a Fargate multi-container workload share CPU, memory, and localhost. */}
+<TaskContainersPicture />
 
 ## Containers
 
@@ -740,8 +740,6 @@ From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/m
 Set `enableRemoteSessions: true` and deploy to enable ECS Exec and SSM permissions for the workload.
 
 In the Console, open the workload's **Shell** tab, pick the **Task** and **Container**, and click **Connect** to open an interactive terminal in the browser. Each session is recorded in the audit log.
-
-{/* SCREENSHOT: Multi-container workload page in the Stacktape Console on the Shell tab, showing the Task and Container dropdowns, Connect/Disconnect button, and an active terminal session */}
 
 From the CLI, run [`stacktape container shell`](/cli/container-session).
 

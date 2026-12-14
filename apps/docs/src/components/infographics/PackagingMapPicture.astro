@@ -1,0 +1,61 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Place from './kit/Place.astro';
+import ResourceChips from './ResourceChips.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * Which packaging applies to which resource (`packaging/overview.mdx`; the packaging types are the `type` values of the
+ * config schema's Lambda and container packaging unions in `@stacktape/config`): function resources get a Lambda zip
+ * from js-bundle, buildpack or custom-artifact; container resources get an OCI image from js-bundle, buildpack or
+ * dockerfile (built and pushed to a managed ECR repository) or prebuilt-image (referenced, not built).
+ */
+const functionResources = [
+  { type: 'function', name: 'Lambda function' },
+  { type: 'edge-lambda-function', name: 'Edge function' },
+  { type: 'durable-workflow', name: 'Durable workflow' },
+  { type: 'deployment-script', name: 'Deployment script' },
+  { type: 'custom-resource-definition', name: 'Custom resource' }
+];
+const containerResources = [
+  { type: 'web-service', name: 'Web service' },
+  { type: 'private-service', name: 'Private service' },
+  { type: 'worker-service', name: 'Worker service' },
+  { type: 'multi-container-workload', name: 'Multi-container workload' },
+  { type: 'batch-job', name: 'Batch job' },
+  { type: 'agentcore-runtime', name: 'AgentCore runtime' }
+];
+const functionTypes: Row[] = [
+  { name: 'js-bundle', mono: true, detail: 'JavaScript and TypeScript' },
+  { name: 'buildpack', mono: true, detail: 'Python, Java, Go, Ruby, .NET, Rust' },
+  { name: 'custom-artifact', mono: true, detail: 'A zip, folder or file you built' }
+];
+const containerTypes: Row[] = [
+  { name: 'js-bundle', mono: true, detail: 'One JS or TS entry file, no Dockerfile' },
+  { name: 'buildpack', mono: true, detail: 'Detected by Railpack, no Dockerfile' },
+  { name: 'dockerfile', mono: true, detail: 'Your own Dockerfile' },
+  { name: 'prebuilt-image', mono: true, detail: 'An image already in a registry' }
+];
+---
+
+<Figure
+  label="The resource type decides the artifact. Lambda functions, edge functions, durable workflows, deployment scripts and custom resources get a Lambda zip, built with js-bundle, buildpack or custom-artifact. Web, private and worker services, multi-container workloads, batch jobs and AgentCore runtimes get a container image, built with js-bundle, buildpack or dockerfile, or taken from a registry with prebuilt-image."
+>
+  <Grid>
+    <Place name="Function packaging" note="Lambda zip">
+      <ResourceChips items={functionResources} />
+      <Sheet title="Packaging types">
+        <Rows rows={functionTypes} />
+      </Sheet>
+    </Place>
+    <Place name="Container packaging" note="Container image in ECR">
+      <ResourceChips items={containerResources} />
+      <Sheet title="Packaging types">
+        <Rows rows={containerTypes} />
+      </Sheet>
+    </Place>
+  </Grid>
+</Figure>

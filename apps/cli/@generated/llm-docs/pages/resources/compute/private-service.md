@@ -412,7 +412,6 @@ In the Console, open the service to inspect:
 - **Tasks** tab: check running task health and stopped-task crash reasons.
 - **Metrics** tab: CPU and memory utilization.
 
-
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
 ## Remote sessions

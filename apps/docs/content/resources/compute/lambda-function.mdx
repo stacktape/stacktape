@@ -346,7 +346,7 @@ export default defineConfig(() => {
 
 Add event sources to `events`. Stacktape supports 14 trigger types and wires the required AWS permissions automatically.
 
-{/* INFOGRAPHIC: Left column showing trigger groups (HTTP: API Gateway, ALB, Function URL, WebSocket, AppSync; Async/Events: Schedule, S3, SNS, EventBridge, CloudWatch Logs/Alarms; Queues & Streams: SQS, DynamoDB Streams, Kinesis, Kafka) with arrows into a center LambdaFunction block (0 to N auto-scaling, 128 MB–10,240 MB, up to 30 min timeout), outputting right to connectTo resources (DynamoDB, RDS, S3) and async destinations (onSuccess / onFailure). Caption: How triggers invoke a Lambda function and route its results. */}
+<LambdaTriggersPicture />
 
 | Trigger type | Event discriminator | Docs |
 |---|---|---|
@@ -768,7 +768,7 @@ Open the function in the Console to inspect and test it:
 - **Metrics** tab: check invocations, errors, and duration (also on **Metrics**).
 - **Invoke** tab: send a test HTTP request or event directly and inspect the response, duration, billed time, memory used, and cold start time.
 
-{/* SCREENSHOT: Lambda function page in the Stacktape Console on the Invoke tab, showing a test HTTP request on the left and the JSON response with Status, Took, Billed, Memory, and Cold start report on the right */}
+<LambdaInvokePicture />
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 

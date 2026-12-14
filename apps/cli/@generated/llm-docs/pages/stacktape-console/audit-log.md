@@ -42,7 +42,6 @@ Filters are stored in the URL so you can share any view:
 
 ## Live CloudTrail reads and retention
 
-
 Stacktape does not copy CloudTrail events into its own storage. When you open or filter the page, Stacktape reads management events live through each account's connection role across:
 
 - Every connected AWS account (or the one selected),

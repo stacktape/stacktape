@@ -13,7 +13,7 @@ Single sign-on lets your team sign in to Stacktape through Okta, Microsoft Entra
 
 Open **Single sign-on** under **Organization settings** (`/organization-settings#single-sign-on`, from the organization menu at the top, or linked from **Members**).
 
-{/* INFOGRAPHIC: 5-step horizontal setup flow: 1. Verify email domain (DNS TXT) -> 2. Connect IdP (SAML 2.0 or OIDC) -> 3. Test sign-in -> 4. Access (Role for new members + Require SSO; Owners exempt) -> 5. Optional SCIM bearer token. Caption: "Complete steps 1–3 before requiring SSO; Owners stay exempt so a broken IdP never locks you out." */}
+<SsoSetupPicture />
 
 ## How members sign in
 
@@ -22,8 +22,6 @@ Members click **Sign in with SSO** on the Stacktape sign-in page and enter their
 SSO sign-in counts as two-step verification and works with [`stacktape login`](/cli/login) in the CLI.
 
 <Warning>Anyone in a verified domain whom your IdP allows into the Stacktape app automatically joins your organization—removing them only on **Members** lets them rejoin on next SSO sign-in. Remove them in your identity provider too (or use SCIM).</Warning>
-
-{/* SCREENSHOT: Single sign-on section in Organization settings (/organization-settings#single-sign-on) showing the five collapsible setup steps with verified domain, connected SAML provider, passed test sign-in, and Access / SCIM panels */}
 
 ## 1. Verify your email domains
 

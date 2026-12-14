@@ -1,0 +1,54 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * What connecting an AWS account creates and how Stacktape gets in (`stacktape-console/aws-permissions.mdx`, checked
+ * against `api/src/utils/connected-aws-account.ts` by the page's writers): one CloudFormation stack in eu-west-1 with
+ * the IAM role, the cost report bucket and the connection custom resource. Stacktape's AWS account 977946299200 assumes
+ * the role only with the connection's ExternalId and gets short-lived STS credentials; Console actions started by a
+ * person set the SourceIdentity `stp-<userId>`, which CloudTrail records.
+ */
+const caller: Row[] = [
+  { name: 'Short-lived STS credentials', detail: 'No access keys stored anywhere' },
+  { name: 'Who started it', detail: 'CloudTrail records stp-<userId> as SourceIdentity' }
+];
+const stack: Row[] = [
+  { name: 'IAM role', detail: 'AdministratorAccess + StacktapeReporting' },
+  { name: 'Cost report bucket', detail: 'Private, daily reports kept 30 days' },
+  { name: 'Connection custom resource', detail: 'Tells Stacktape when the stack changes', quiet: true }
+];
+---
+
+<Figure
+  label="Stacktape's AWS account 977946299200 calls sts:AssumeRole with your connection's ExternalId and gets short-lived credentials; no access keys are stored. The role lives in one CloudFormation stack in eu-west-1 in your AWS account, next to a private bucket for daily cost reports and a custom resource that reports stack changes to Stacktape."
+>
+  <Flow>
+    <Place name="Stacktape" note="AWS account 977946299200" class="trust__caller">
+      <Sheet>
+        <Rows rows={caller} />
+      </Sheet>
+    </Place>
+    <Arrow label="sts:AssumeRole" mono note="only with your ExternalId" />
+    <Place name="Your AWS account" note="eu-west-1" class="trust__account">
+      <Sheet title="stacktape-<connectionId>" mono meta="CloudFormation stack" tone="on">
+        <Rows rows={stack} />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.trust__caller) {
+  flex: 0.85 1 0;
+}
+
+:global(.trust__account) {
+  flex: 1.15 1 0;
+}
+</style>

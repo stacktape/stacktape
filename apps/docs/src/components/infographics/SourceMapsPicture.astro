@@ -1,0 +1,50 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * Where a JS/TS Lambda's source maps go by default (`packaging/function/js-bundle.mdx`, "Source maps"): the minified
+ * bundle ships in the function's zip; the maps, without source code, go to the stack's deployment bucket and are kept
+ * for every release that can be rolled back to; Error tracking (`/issues`, sidebar label from `Navigation.tsx`) uses
+ * them to show the original file, line and function.
+ */
+const lambdaZip: Row[] = [{ name: 'index.js', mono: true, detail: 'Minified, no maps: a small zip' }];
+const deploymentBucket: Row[] = [{ name: 'index.js.map', mono: true, detail: 'No source code, kept for rollbacks' }];
+const trace = [
+  "TypeError: Cannot read properties of undefined (reading 'id')",
+  { text: '  at chargeCard (src/payments.ts:42:17)', kind: 'on' as const },
+  '  at handler (src/api.ts:18:9)'
+];
+---
+
+<Figure
+  label="The minified index.js ships in the Lambda zip without source maps, so the zip stays small. The maps, without source code, go to the stack's deployment bucket and are kept for every release you can roll back to. Error tracking in the Console reads them and shows the original file, line and function, such as chargeCard in src/payments.ts line 42."
+>
+  <Flow>
+    <Place name="Your AWS account">
+      <Sheet title="Lambda zip" meta="api">
+        <Rows rows={lambdaZip} />
+      </Sheet>
+      <Sheet title="Deployment bucket" tone="on">
+        <Rows rows={deploymentBucket} />
+      </Sheet>
+    </Place>
+    <Arrow label="Maps the stack trace" dashed />
+    <ConsoleWindow crumbs={['Error tracking', 'api']} class="maps__page">
+      <Code lines={trace} />
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+:global(.maps__page) {
+  flex: 1.3 1 0;
+}
+</style>

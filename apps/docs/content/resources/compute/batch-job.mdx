@@ -9,7 +9,7 @@ seoDescription: 'Run long-running container jobs on AWS with Stacktape. Configur
 
 A Stacktape batch job runs a containerized task to completion on AWS Batch (data processing, ML training, video encoding, imports). AWS starts EC2 instances when jobs queue and terminates them once the queue drains, so you only pay while instances run. Spot capacity cuts compute cost by up to 90% for restartable jobs.
 
-{/* INFOGRAPHIC: 4-step horizontal execution flow. Step 1: Triggers (schedule, S3, SQS, SNS, streams, HTTP/ALB, EventBridge, or Console "Run now") → Step 2: AWS Batch queues job & launches x86 AL2023 EC2 (On-Demand or Spot, optional GPU) → Step 3: Container runs with `STP_TRIGGER_EVENT_DATA` + `STP_CURRENT_ATTEMPT`, streams stdout/stderr to CloudWatch Logs → Step 4: Exits & terminates EC2 when queue is empty (or retries on failure/timeout/Spot SIGTERM). Caption: "AWS Batch starts EC2 compute for queued jobs and terminates it when work finishes." */}
+<BatchJobRunPicture />
 
 ## When to use
 
@@ -68,8 +68,6 @@ Open **Projects → `<project>` → `<stage>` → `<job>`** in the Console:
 - **Run on demand:** click **Run now**, enter a JSON **Input** payload, and click **Run now** to start one run without changing the job's schedule.
 - **Track or stop runs:** open the **Runs** tab to inspect run status and history, and click **Stop** on an active run to cancel it.
 - **Read logs:** open the **Logs** tab (or **Observability → Logs**). From the CLI, run [`stacktape logs`](/cli/logs).
-
-{/* SCREENSHOT: Console Batch Job resource page on the Runs tab with the "Run <job> now" modal open showing the JSON Input editor and primary "Run now" button, with recent job runs visible behind it. */}
 
 ## Compute resources
 

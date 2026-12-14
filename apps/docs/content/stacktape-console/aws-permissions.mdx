@@ -9,7 +9,7 @@ seoDescription: 'What Stacktape creates in your AWS account when you connect it:
 
 Connecting an AWS account deploys one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) that creates a cross-account IAM role and a private S3 bucket for daily AWS cost reports. Stacktape assumes that role with short-lived STS credentials—never static access keys. For setup steps, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
-{/* INFOGRAPHIC: Cross-account trust diagram showing Stacktape AWS Account (977946299200) calling sts:AssumeRole with unique sts:ExternalId and stp-* SourceIdentity -> Customer AWS Account CloudFormation stack stacktape-<connectionId> in eu-west-1 containing IAM Role (AdministratorAccess + StacktapeReporting inline policy) and private S3 bucket stacktape-cur-<connectionId> (public access blocked, 30-day lifecycle). Caption: "One CloudFormation stack in eu-west-1 grants temporary STS access with no static keys." */}
+<AwsRoleTrustPicture />
 
 ## What the connection stack creates
 

@@ -55,7 +55,6 @@ Open **Projects → `<project>` → `<stage>` → `<job>`** in the Console:
 - **Track or stop runs:** open the **Runs** tab to inspect run status and history, and click **Stop** on an active run to cancel it.
 - **Read logs:** open the **Logs** tab (or **Observability → Logs**). From the CLI, run [`stacktape logs`](/cli/logs).
 
-
 ## Compute resources
 
 Declare whole vCPUs (`cpu`), memory in MB (`memory`), and optionally `gpu` (for ML training or GPU rendering):

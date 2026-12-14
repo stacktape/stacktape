@@ -1,0 +1,66 @@
+---
+import Arrow from './kit/Arrow.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * The two checks of every deploy (`stacktape-console/security-scanning.mdx`; CLI side in
+ * `apps/cli/src/commands/_utils/security-inventory-step.ts` and `apps/cli/src/domain/security-inventory/`): the CLI
+ * evaluates configuration rules during the deploy and sends the findings, never secret values; Trivy writes a CycloneDX
+ * package list to the stack's deployment bucket in the reader's AWS account, which the Console reads after the deploy
+ * and every night and checks against OSV.dev, keeping only matches. Finding titles and severities from the page's
+ * table and `ui/src/pages/SecurityPage/shared.tsx`; lodash 4.17.20 is a real advisory fixed in 4.17.21.
+ */
+const deploy: Row[] = [
+  { name: 'Configuration checks', detail: 'Findings go to the Console, secret values never do' },
+  { name: 'Package list', detail: 'Trivy, from lockfiles and rebuilt images' }
+];
+const bucket: Row[] = [{ name: 'Deployment bucket', detail: 'The package list stays here' }];
+const findings: Row[] = [
+  { name: 'Secret stored as a plain environment variable', detail: 'api · production', status: { tone: 'error', text: 'Critical' } },
+  { name: 'Database reachable from the internet', detail: 'mainDb · production', status: { tone: 'warn', text: 'High' } },
+  { name: 'lodash 4.17.20', mono: true, detail: 'Upgrade to 4.17.21', status: { tone: 'warn', text: 'High' } }
+];
+---
+
+<Figure
+  label="During a deploy the CLI runs the configuration checks and sends their findings to the Console, never secret values. Trivy writes the stack's package list to its deployment bucket in your AWS account. After the deploy and every night, the Console reads that list and checks it against OSV.dev. Security then lists what to fix, such as a secret in a plain environment variable, a database reachable from the internet and a vulnerable lodash version."
+>
+  <Flow>
+    <div class="scan__sources">
+      <Place name="Your machine or runner">
+        <Sheet title="stacktape deploy" mono meta="production">
+          <Rows rows={deploy} />
+        </Sheet>
+      </Place>
+      <Place name="Your AWS account">
+        <Sheet tone="on">
+          <Rows rows={bucket} />
+        </Sheet>
+      </Place>
+    </div>
+    <Arrow label="After deploy and nightly" note="packages checked against OSV.dev" dashed />
+    <ConsoleWindow crumbs={['Security', 'Overview']} title="All fixes" class="scan__page">
+      <Rows rows={findings} />
+    </ConsoleWindow>
+  </Flow>
+</Figure>
+
+<style>
+.scan__sources {
+  display: flex;
+  flex: 0.9 1 0;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+:global(.scan__page) {
+  flex: 1.3 1 0;
+}
+</style>

@@ -1,0 +1,58 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * What one `Convex` resource puts in the reader's AWS account (`apps/cli/src/domain/config-manager/utils/convex.ts`,
+ * `content/resources/compute/convex.mdx`): an Application Load Balancer with the `cloud` origin (port 3210, the API and
+ * WebSockets), the `site` origin (3211, HTTP actions) and the optional dashboard; the single `convex-backend` container
+ * (0.5 vCPU, 1 GB by default) and the dashboard container (0.25 vCPU, 512 MB); a dedicated Postgres database
+ * (`db.t4g.micro` by default) and five S3 buckets. After the deploy, Stacktape creates the admin key and runs
+ * `npx convex deploy --codegen disable --typecheck try` (`apps/cli/src/commands/_utils/convex-post-deploy.ts`).
+ */
+---
+
+<Figure
+  label="One Convex resource in your AWS account: a load balancer with the cloud origin for the API and WebSockets, the site origin for HTTP actions and the optional dashboard; the convex-backend container and the dashboard container; a dedicated Postgres database and five S3 buckets. After the deploy, Stacktape pushes your Convex functions with npx convex deploy."
+>
+  <Place name="Your AWS account" tag="Convex">
+    <Flow align="stretch">
+      <Sheet title="Load balancer" meta="HTTPS">
+        <Rows
+          rows={[
+            { name: 'cloud', mono: true, detail: 'API, WebSockets · 3210' },
+            { name: 'site', mono: true, detail: 'httpAction() · 3211' },
+            { name: 'dashboard', mono: true, detail: 'Optional, by IP', quiet: true }
+          ]}
+        />
+      </Sheet>
+      <Arrow />
+      <Sheet title="Containers" meta="ECS Fargate" tone="on">
+        <Rows
+          rows={[
+            { name: 'convex-backend', mono: true, detail: '0.5 vCPU, 1 GB', on: true },
+            { name: 'convex-dashboard', mono: true, detail: '0.25 vCPU, 512 MB', quiet: true }
+          ]}
+        />
+      </Sheet>
+      <Arrow />
+      <Sheet title="Data" meta="Private">
+        <Rows
+          rows={[
+            { name: 'Postgres', icon: 'relational-database', detail: 'db.t4g.micro' },
+            { name: '5 S3 buckets', icon: 'bucket', detail: 'Convex storage' }
+          ]}
+        />
+      </Sheet>
+    </Flow>
+  </Place>
+  <Terminal
+    command="npx convex deploy --codegen disable --typecheck try"
+    meta="Stacktape runs it after each deploy"
+  />
+</Figure>

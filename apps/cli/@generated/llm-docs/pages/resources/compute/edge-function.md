@@ -180,7 +180,6 @@ Lambda@Edge writes logs in the AWS region where each request ran, not necessaril
 
 To read logs in the Console, open the edge function, go to its **Logs** tab, and pick the execution region from the **Source** selector (switch between **History** and **Live tail**).
 
-
 From the CLI, `stacktape logs` skips edge functions. Run [`stacktape status --agent`](/cli/info-stack) for the regional `logs-<region>` CloudWatch links, or check `/aws/lambda/us-east-1.<function-name>` in CloudWatch Logs in the execution region.
 
 CloudFront replicas can linger for a few hours after you delete a distribution. If AWS refuses to delete the function because replicas remain, Stacktape deletes its log groups and IAM role so stack deletion completes; a later deploy with the same stack and function names can reuse the function.

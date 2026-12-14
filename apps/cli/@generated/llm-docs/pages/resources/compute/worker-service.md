@@ -384,7 +384,6 @@ In the Console, open the worker to inspect:
 - **Metrics** tab: track CPU and memory utilization to right-size tasks and scaling targets.
 - **Tasks** tab: inspect running containers and crash reasons.
 
-
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
 ## Remote sessions
