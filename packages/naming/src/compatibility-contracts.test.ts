@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { getStpNameForAlarm } from './alarm-names';
 import { cfLogicalNames } from './cloudformation-logical-names';
 import {
-  NEW_STACK_DEFAULT_DOMAINS_VERSION,
+  HASHED_DEFAULT_DOMAINS_VERSION,
+  REGISTERED_DEFAULT_DOMAINS_VERSION,
   getDefaultDomainRootSuffix,
   getDefaultDomainSuffixForStack,
   getPrefixForUserAppResourceDefaultDomainName,
@@ -132,7 +133,8 @@ describe('migrated naming compatibility contracts', () => {
     // Version 1 is the 32-bit hash existing stacks keep; version 2 is a SHA-256 prefix no chosen stack name can match.
     expect(getDefaultDomainSuffixForStack({ ...stack, version: 1 })).toBe('-de773011.stacktape-app.com');
     expect(getDefaultDomainSuffixForStack({ ...stack, version: 2 })).toBe('-c5dea6d84fd625d0c074.stacktape-app.com');
-    expect(NEW_STACK_DEFAULT_DOMAINS_VERSION).toBe(2);
+    expect(HASHED_DEFAULT_DOMAINS_VERSION).toBe(2);
+    expect(REGISTERED_DEFAULT_DOMAINS_VERSION).toBe(3);
     for (const version of [1, 2]) {
       const suffix = getDefaultDomainSuffixForStack({ ...stack, version })!;
       expect(getDefaultDomainRootSuffix({ version })).toBe('.stacktape-app.com');
@@ -142,7 +144,10 @@ describe('migrated naming compatibility contracts', () => {
     // The fields are separated: moving characters between the region and the stack name changes the suffix.
     const shifted = { ...stack, region: 'eu-west-1m', stackName: 'y-project-production', version: 2 };
     expect(getDefaultDomainSuffixForStack(shifted)).not.toBe(getDefaultDomainSuffixForStack({ ...stack, version: 2 }));
-    expect(getDefaultDomainSuffixForStack({ ...stack, version: 3 })).toBeUndefined();
+    // A version 3 name the registry did not hand out uses the version 2 suffix.
+    expect(getDefaultDomainSuffixForStack({ ...stack, version: 3 })).toBe('-c5dea6d84fd625d0c074.stacktape-app.com');
+    expect(getDefaultDomainRootSuffix({ version: 3 })).toBe('.stacktape-app.com');
+    expect(getDefaultDomainSuffixForStack({ ...stack, version: 4 })).toBeUndefined();
   });
 
   test('preserves helper Lambda physical names and truncation', () => {

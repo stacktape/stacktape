@@ -20206,6 +20206,7 @@
         "page:/resources/networking/custom-domains#when-to-use",
         "page:/resources/networking/custom-domains#when-not-to-use",
         "page:/resources/networking/custom-domains#supported-resources",
+        "page:/resources/networking/custom-domains#addresses-under-stacktape-app-com",
         "page:/resources/networking/custom-domains#prerequisites",
         "page:/resources/networking/custom-domains#basic-example",
         "page:/resources/networking/custom-domains#tls-certificates",

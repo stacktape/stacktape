@@ -269,11 +269,7 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
         domainManager.getDefaultDomainForResource({
           stpResourceName: name,
           cdn: true,
-          customPrefix:
-            isCompositeWebResourceType(definition.configParentResourceType) &&
-            `${configManager.findImmediateParent({ nameChain: definition.nameChain }).name.toLowerCase()}-${
-              calculatedStackOverviewManager.context.stackName
-            }`
+          customPrefix: configManager.cdnDefaultDomainCustomPrefix(definition)
         });
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.cloudfrontDistribution(

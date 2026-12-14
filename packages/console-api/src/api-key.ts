@@ -324,7 +324,15 @@ export const defaultDomainsInfoInputSchema = z.object({
    * The default-domain version of the deployed stack's existing default domains, read by the CLI from the deployed
    * template; `null` when the stack has none. CLIs that omit it get the version the Console reads from the stack.
    */
-  deployedVersion: z.number().int().positive().nullable().optional()
+  deployedVersion: z.number().int().positive().nullable().optional(),
+  /**
+   * The default-domain prefixes the configuration needs (`web-myshop-production`), one per resource or CDN that gets an
+   * automatic `*.stacktape-app.com` name. A CLI that sends this list, even empty, gets version 3 registered names for a
+   * stack without default domains. Released CLIs omit it and keep getting version 2.
+   */
+  defaultDomainPrefixes: z.array(z.string().max(253)).max(500).optional(),
+  /** The names before `.stacktape-app.com` that the configuration chose in `customDomains`. */
+  chosenLabels: z.array(z.string().max(253)).max(500).optional()
 });
 
 export const createProjectFromCliInputSchema = z.object({
@@ -766,10 +774,39 @@ export type CanDeployResponse = {
 };
 
 export type DefaultDomainsInfoResponse = {
-  /** Both suffixes are absent for domain scheme versions that no longer publish a default domain. */
+  /**
+   * Both suffixes are absent for domain scheme versions that no longer publish a default domain. For version 3, the
+   * suffix is the version 2 one, which a CLI appends to a prefix that has no entry in `domains`.
+   */
   suffix?: string;
   certDomainSuffix?: string;
   version: number;
+  /** Version 3 only: the full domain registered for each prefix the CLI sent. */
+  domains?: Record<string, string>;
+};
+
+/** The `reason` of a refusal of a `*.stacktape-app.com` name chosen in `customDomains`. */
+export const STACKTAPE_APP_NAME_REFUSAL_REASON = 'STACKTAPE_APP_NAME_REFUSED';
+
+/**
+ * Why the Console refuses a chosen name: `INVALID` (format), `RESERVED` (a reserved name or word), `BLOCKED` (blocked
+ * after an abuse report), `TAKEN` (another organization holds it), `TAKEN_IN_ORGANIZATION` (another stack of the same
+ * organization holds it) or `LIMIT_REACHED` (the organization holds the maximum number of chosen names).
+ */
+export type StacktapeAppNameProblem =
+  | 'INVALID'
+  | 'RESERVED'
+  | 'BLOCKED'
+  | 'TAKEN'
+  | 'TAKEN_IN_ORGANIZATION'
+  | 'LIMIT_REACHED';
+
+export type StacktapeAppNameRefusal = {
+  reason: typeof STACKTAPE_APP_NAME_REFUSAL_REASON;
+  label: string;
+  problem: StacktapeAppNameProblem;
+  /** The stack holding the name, only when it belongs to the same organization. */
+  holderStackName?: string;
 };
 
 export type OrganizationSummary = {

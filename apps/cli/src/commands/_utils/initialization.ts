@@ -464,7 +464,9 @@ export const initializeStackOperationLifecycle = async ({
               domainManager.loadDefaultDomainsInfo({
                 stackName: stackContext.stackName,
                 deployedTemplate: stackManager.existingStackDetails ? templateManager.oldTemplate : undefined,
-                fromControlPlane: usesConsole
+                fromControlPlane: usesConsole,
+                // The configuration is loaded above, so the names the stack needs are known.
+                addresses: configManager.stacktapeAppAddresses
               })
             ),
           deploymentArtifactManager.init({
@@ -838,7 +840,9 @@ export const initializeStackServicesForDevPhase2 = async (stackContext: StackCon
     stackName: stackContext.stackName,
     deployedTemplate:
       deployedStack && deployedStack.StackStatus !== 'DELETE_COMPLETE' ? templateManager.oldTemplate : undefined,
-    fromControlPlane: !globalStateManager.isAccountFree
+    fromControlPlane: !globalStateManager.isAccountFree,
+    // Phase 1 loaded the configuration.
+    addresses: configManager.stacktapeAppAddresses
   });
 
   await Promise.all([
