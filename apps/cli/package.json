@@ -196,6 +196,8 @@
     "@aws-sdk/client-sfn": "3.1171.0",
     "@aws-sdk/client-sqs": "3.1171.0",
     "@aws-sdk/client-ssm": "3.1171.0",
+    "@aws-sdk/client-sso": "3.1171.0",
+    "@aws-sdk/client-sso-oidc": "3.1171.0",
     "@aws-sdk/client-sts": "3.1171.0",
     "@aws-sdk/client-wafv2": "3.1171.0",
     "@aws-sdk/client-xray": "3.1171.0",
