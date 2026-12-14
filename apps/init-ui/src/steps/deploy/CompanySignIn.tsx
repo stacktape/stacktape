@@ -11,6 +11,15 @@ import { ssoStartUrlProblem } from './aws-login';
 
 type Sso = NonNullable<WizardState['awsSso']>;
 
+/** What went wrong that no field is about, above the form's button. */
+function Problem({ text }: { text: string | undefined }) {
+  return text === undefined ? null : (
+    <p className="w-error-text" role="alert">
+      {text}
+    </p>
+  );
+}
+
 /**
  * Signing in through a company's IAM Identity Center without a terminal: the portal URL and its region, a sign-in in the
  * browser, then the account and the role. The profile is saved on this machine and the AWS check runs again.
@@ -118,11 +127,7 @@ function StartForm({
             : { message: regionProblem, messageTone: 'error' as const })}
         />
       </div>
-      {otherProblem !== undefined && (
-        <p className="w-error-text" role="alert">
-          {otherProblem}
-        </p>
-      )}
+      <Problem text={otherProblem} />
       <div className="w-check-again">
         <Button
           className="w-steady"
@@ -252,11 +257,7 @@ function Choose({
           value={roleOptions.find((option) => option.value === role) ?? null}
         />
       </div>
-      {otherProblem !== undefined && (
-        <p className="w-error-text" role="alert">
-          {otherProblem}
-        </p>
-      )}
+      <Problem text={otherProblem} />
       <div className="w-check-again">
         <Button
           className="w-steady"
