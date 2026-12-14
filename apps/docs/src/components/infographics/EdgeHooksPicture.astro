@@ -1,0 +1,43 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * When each CDN edge-function hook runs, for a request CloudFront answers from its cache and for one it has to fetch.
+ * The hooks map to CloudFront's events in `apps/cli/.../_utils/cdn.ts`: `onRequest` viewer-request, `onOriginRequest`
+ * origin-request, `onOriginResponse` origin-response, `onResponse` viewer-response; a hook row's value is that event.
+ * Viewer events run on every request, origin events only on a cache miss (the hook table in
+ * `resources/networking/cdn.mdx`).
+ */
+const hook = (name: string, detail: string, event: string): Row => ({ name, mono: true, detail, value: event });
+const step = (name: string, detail: string): Row => ({ name, detail, quiet: true });
+
+const request = hook('onRequest', 'Auth checks, rewrites, early 401', 'viewer request');
+const response = hook('onResponse', 'Security headers, cookies', 'viewer response');
+
+const hit = [request, step('Cache', 'Has a copy and returns it'), response];
+const miss = [
+  request,
+  step('Cache', 'Has no copy'),
+  hook('onOriginRequest', 'Rewrites the origin path or headers', 'origin request'),
+  step('Origin', 'Your API, bucket or load balancer answers'),
+  hook('onOriginResponse', 'Changes the response before caching', 'origin response'),
+  response
+];
+---
+
+<Figure
+  label="On a cache hit only two edge hooks run: onRequest before the cache lookup and onResponse before the reply. On a cache miss, onOriginRequest runs before CloudFront calls the origin and onOriginResponse after it answers, before the response is cached."
+>
+  <Grid>
+    <Sheet title="Cache hit" meta="2 hooks run">
+      <Rows rows={hit} />
+    </Sheet>
+    <Sheet title="Cache miss" meta="all 4 hooks run" tone="on">
+      <Rows rows={miss} />
+    </Sheet>
+  </Grid>
+</Figure>

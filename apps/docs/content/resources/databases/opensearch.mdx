@@ -103,8 +103,6 @@ export default defineConfig(() => {
 - **Dedicated master nodes (`dedicatedMasterType`, `dedicatedMasterCount`):** manage cluster state and shard allocation. [AWS recommends 3](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-dedicatedmasternodes.html) in production for quorum.
 - **UltraWarm nodes (`warmType`, `warmCount`):** lower-cost, higher-latency storage for historical logs or infrequently queried indices.
 
-{/* INFOGRAPHIC: 3-AZ production OpenSearch topology inside a VPC: 3 Availability Zones (AZ-1, AZ-2, AZ-3 Standby), each with 1 dedicated master node (m6g.large.search, 3-node quorum) and 1 data node (r6g.large.search + 100 GiB GP3 EBS volume), receiving SigV4-signed HTTPS traffic on port 443 from connected VPC workloads. Caption: Production 3-AZ OpenSearch cluster with dedicated masters and Multi-AZ with Standby. */}
-
 ### Production example
 
 Three data nodes and three dedicated masters across 3 AZs with Standby (qualifies for the [99.99% OpenSearch SLA](https://aws.amazon.com/opensearch-service/sla/)), plus GP3 storage above AWS's default 3,000 IOPS / 125 MiB/s baseline:
@@ -303,7 +301,7 @@ export default defineConfig(() => {
 
 In the Console, open the OpenSearch domain and click **Connect** for ready-to-copy instructions (**From your app**, **From your laptop**, or **Run one query**).
 
-{/* SCREENSHOT: OpenSearch domain page in the Stacktape Console with the Connect modal open showing the From your app, From your laptop, and Run one query tabs */}
+<ConnectDialogPicture resource="opensearch" />
 
 From the CLI, run queries with [`stacktape query opensearch`](/cli/query-opensearch). See [connecting resources](/configuration/connecting-resources) for all injected variables.
 

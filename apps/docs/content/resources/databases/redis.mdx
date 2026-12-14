@@ -25,8 +25,6 @@ A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store
 
 `engine.type` has no default because it changes billing, scaling, and multi-key command behavior.
 
-{/* INFOGRAPHIC: Decision comparison of valkey-serverless vs node-based valkey. Left card: valkey-serverless (~$6/mo idle for 100 MB min, ~$61/GB-month + ECPUs, auto-scaling & Multi-AZ built in, cluster mode requires {hash-tag} for multi-key commands). Right card: valkey node (~$9.40/mo cache.t4g.micro, predictable hourly billing, unsharded multi-key commands work out of the box, optional replicas/sharding). Center callout arrow showing ~150 MB data crossover where a small valkey node becomes cheaper. Caption: Valkey Serverless vs node-based Valkey cost and compatibility tradeoffs. */}
-
 | | `valkey-serverless` | `valkey` | `redis` |
 |---|---|---|---|
 | How it runs | Serverless, auto-scales | Fixed-size nodes | Fixed-size Redis OSS nodes |
@@ -308,7 +306,7 @@ export default defineConfig(() => {
 
 To connect from your laptop, open the cache in the Console and click **Connect** (switch to **From your laptop** or **Run one query** for exact tunnel and query commands). You need a [bastion host](/resources/security/bastion-host) in the stack to use [`stacktape bastion tunnel`](/cli/bastion-tunnel) or [`stacktape query redis`](/cli/query-redis).
 
-{/* SCREENSHOT: Redis resource page in the Stacktape Console with the Connect dialog open on the From your laptop tab showing the bastion tunnel and redis-cli commands */}
+<ConnectDialogPicture resource="redis" />
 
 ## Connecting from workloads
 

@@ -9,7 +9,7 @@ seoDescription: 'Deploy Next.js apps on AWS with Stacktape: SSR Lambda, S3 stati
 
 `nextjs-web` deploys a Next.js app on AWS using OpenNext: Lambda (or Lambda@Edge) for SSR, S3 for static assets and ISR cache, CloudFront for CDN delivery, a dedicated image optimization Lambda, and an SQS FIFO queue, DynamoDB tag table, and revalidation Lambdas for ISR.
 
-{/* INFOGRAPHIC: OpenNext architecture diagram for nextjs-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_next/** static assets & ISR cache) + Server Lambda (regional or Lambda@Edge, optional warmer Lambda) + Image Optimization Lambda + ISR revalidation pipeline (SQS FIFO -> revalidation Lambda + DynamoDB tag table). Caption: "Stacktape provisions the full OpenNext stack on AWS from a single nextjs-web resource." */}
+<SsrWebPicture framework="nextjs" />
 
 ## When to use
 
@@ -301,7 +301,7 @@ export default defineConfig(() => {
 - **Overrides**: use `fileOptions` (matching uploaded paths under `_assets/`) for extra headers; Stacktape applies its `Cache-Control` rules last. Use `cdn.defaultCachingOptions` or `cdn.pathCachingOverrides` for SSR TTLs.
 - **Manual cache clearing**: open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**) or inspect **Recent cache clears**.
 
-{/* SCREENSHOT: Console nextjs-web resource CDN tab showing edge status, served domains, "Clear cache" button, and "Recent cache clears". */}
+<CdnCachePicture type="nextjs-web" />
 
 ## Request routing and security
 

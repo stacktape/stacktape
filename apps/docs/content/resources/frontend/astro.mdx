@@ -9,7 +9,7 @@ seoDescription: "Deploy an Astro SSR app on AWS with Stacktape using Lambda for 
 
 `astro-web` deploys an Astro SSR app with a streaming AWS Lambda function for server rendering, an S3 bucket for static assets, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Request routing diagram for astro-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_astro/** immutable, public/, prerendered HTML) for static GET/HEAD requests, and streaming SSR Lambda for on-demand routes, form posts, and Astro Actions (direct Lambda URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and routes on-demand requests to a streaming SSR Lambda." */}
+<SsrWebPicture framework="astro" />
 
 ## When to use
 
@@ -138,8 +138,6 @@ Attach hostnames to CloudFront with `customDomains` (omit `https://`). CloudFron
 
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
-
-{/* SCREENSHOT: Console Configuration -> Domains page showing a domain with status "Ready" and issued HTTPS certificates. */}
 
 <CodeBlock
   intellisense

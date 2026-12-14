@@ -1,0 +1,69 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import type { Row } from './kit/types';
+
+/*
+ * The Console's Third-party providers page (under Configuration) with one provider connected for the chosen AWS
+ * account. Words from the Console source: the page title, the "AWS account" picker, the Provider and Status columns,
+ * each provider's name over what it is used for, "Connected" / "Not connected" and the line under each status
+ * (`ui/src/pages/3rdPartyProviders/Index.tsx`), the Configuration section's pages in their order
+ * (`ui/src/components/Navigation/Navigation.tsx`).
+ */
+type Props = { provider: 'mongodb-atlas' | 'upstash' };
+
+const { provider } = Astro.props;
+const account = 'acme-production';
+
+const connected = (name: string): Row => ({
+  name,
+  detail: `Deploys in ${account} use these credentials`,
+  status: { tone: 'ok', text: 'Connected' }
+});
+const notConnected = (name: string, one: string): Row => ({
+  name,
+  detail: `Needed only by stacks with ${one}`,
+  status: { tone: 'off', text: 'Not connected' },
+  quiet: true
+});
+
+const atlas = 'MongoDB Atlas';
+const upstash = 'Upstash';
+const rows =
+  provider === 'mongodb-atlas'
+    ? [connected(atlas), notConnected(upstash, 'an Upstash database')]
+    : [notConnected(atlas, 'an Atlas cluster'), connected(upstash)];
+const name = provider === 'mongodb-atlas' ? atlas : upstash;
+const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets', 'Parameters', 'Third-party providers', 'AI settings'];
+---
+
+<Figure
+  label={`The Console's Third-party providers page, under Configuration, for the AWS account ${account}: ${name} is Connected, so deploys in that account use its credentials.`}
+>
+  <ConsoleWindow
+    crumbs={['Third-party providers']}
+    nav={nav}
+    active="Third-party providers"
+    title="Third-party providers"
+  >
+    <p class="providers__account">AWS account <b>{account}</b></p>
+    <Rows rows={rows} head={['Provider', 'Status']} />
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.providers__account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0.75rem 0.75rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.providers__account b {
+  color: var(--ig-text);
+  font-weight: 500;
+}
+</style>

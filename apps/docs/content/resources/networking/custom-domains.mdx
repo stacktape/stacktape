@@ -9,7 +9,7 @@ seoDescription: 'Attach custom domains to Stacktape API Gateways, Load Balancers
 
 Serve your Stacktape resources at your own hostnames (such as `api.example.com` or `app.example.com`). Move DNS to Route 53 so Stacktape creates DNS records and manages certificates automatically, or [keep DNS at your current provider](#external-dns).
 
-{/* INFOGRAPHIC: Two ways to connect a custom domain. Top lane (Move DNS to Route 53): Console Configuration -> Domains -> Add domain -> Copy existing DNS records -> Point registrar nameservers to Route 53 -> Request free ACM certificates -> Config needs only domainName. Bottom lane (Keep DNS where it is): Request ACM cert -> Add validation CNAME at DNS provider -> Config sets domainName + customCertificateArn + disableDnsRecordCreation: true -> Point CNAME at AWS hostname after deploy. Caption: Route 53 automates DNS records and certificates; external DNS keeps your existing DNS provider. */}
+<DomainSetupPicture />
 
 ## When to use
 
@@ -52,7 +52,7 @@ For Stacktape-managed DNS, point your domain's nameservers at a Route 53 hosted 
    - **HTTPS certificates**: click **Request certificates**. Stacktape requests free ACM certificates covering `example.com` and `*.example.com` in your AWS account's preferred region and in `us-east-1` (required for CloudFront), and adds their DNS validation records automatically.
 4. Wait until the domain status shows **Ready** (certificates issued in ACM). Once ready, deploy and Stacktape discovers the Route 53 zone and certificates automatically.
 
-{/* SCREENSHOT: Console Configuration -> Domains page with one Ready domain row expanded showing Names in use and issued HTTPS certificates */}
+<DomainsConsolePicture />
 
 ### Using the CLI
 

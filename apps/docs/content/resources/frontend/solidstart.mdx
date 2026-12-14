@@ -9,7 +9,7 @@ seoDescription: 'Deploy SolidStart apps on AWS with Stacktape. SSR on Lambda, S3
 
 `solidstart-web` builds a SolidStart app with the Nitro `aws-lambda` preset and deploys AWS Lambda for SSR and server functions, S3 for static assets, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Architecture diagram of solidstart-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_build/** immutable, public/, prerendered pages) + Nitro aws-lambda SSR Lambda (dynamic pages & server functions; direct function URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and routes dynamic SSR and server functions to Lambda." */}
+<SsrWebPicture framework="solidstart" />
 
 ## When to use
 

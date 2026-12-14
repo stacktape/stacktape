@@ -9,7 +9,7 @@ seoDescription: 'Deploy Remix SSR apps on AWS with Stacktape: streaming Lambda S
 
 `remix-web` deploys a Remix app with streaming SSR on AWS Lambda, static assets on S3, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Request routing diagram for remix-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (assets/** immutable, public/, prerendered pages) + streaming SSR Lambda (loaders, actions, responses > 6 MB; direct URL hits return 403). Caption: "CloudFront serves static assets from S3 and streams Remix loaders, actions, and SSR routes from Lambda." */}
+<SsrWebPicture framework="remix" />
 
 ## When to use
 

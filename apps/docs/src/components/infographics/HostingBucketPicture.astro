@@ -1,0 +1,65 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * A hosting bucket deploy: the build output in `uploadDirectoryPath`, the `injectEnvironment` values written into every
+ * HTML file as `window.STP_INJECTED_ENV` before the upload (`apps/cli/src/commands/_utils/common.ts`), the files in S3
+ * with the cache headers of their preset (`apps/cli/src/aws/s3-upload-options.ts`: HTML `max-age=0, s-maxage=31536000,
+ * must-revalidate`, hashed assets of framework presets `max-age=31536000, immutable`), and CloudFront in front with
+ * clean URLs and optional route rewrites (`apps/docs/content/resources/frontend/static-hosting.mdx`).
+ */
+const html = [
+  '<head>',
+  { text: '<script>window.STP_INJECTED_ENV = {', kind: 'add' as const },
+  { text: '  "API_URL":', kind: 'add' as const },
+  { text: '    "https://api.acme-shop.com"', kind: 'add' as const },
+  { text: '}</script>', kind: 'add' as const },
+  '<script src="/assets/index-4f2a.js">',
+  '</head>'
+];
+
+const files: Row[] = [
+  { name: 'HTML', detail: 'Browsers revalidate it; CloudFront keeps it until the next deploy' },
+  { name: 'Hashed assets', detail: 'Cached for a year with a framework or SPA preset' }
+];
+
+const cdn: Row[] = [
+  { name: 'www.acme-shop.com', mono: true, detail: 'Your domain, from customDomains' },
+  { name: '/about → about.html', mono: true, detail: 'Clean URLs' },
+  { name: '/api/* → your API', mono: true, detail: 'Optional routeRewrites', quiet: true }
+];
+---
+
+<Figure
+  label="stacktape deploy builds the frontend, writes the injectEnvironment values into every HTML file as window.STP_INJECTED_ENV, and uploads the files to an S3 bucket with cache headers: HTML is revalidated, hashed assets are cached for a year. CloudFront serves the bucket at your domain with clean URLs, and can route paths such as /api/* to your API."
+>
+  <Flow align="stretch">
+    <Place name="Your build" note="uploadDirectoryPath" class="hosting__build">
+      <Sheet title="dist/index.html" mono meta="after injectEnvironment">
+        <Code lines={html} />
+      </Sheet>
+    </Place>
+    <Arrow label="stacktape deploy" mono note="builds, injects, uploads" />
+    <Place name="Your AWS account">
+      <Sheet title="S3 bucket" meta="the files">
+        <Rows rows={files} />
+      </Sheet>
+      <Sheet title="CloudFront" meta="serves them" tone="on">
+        <Rows rows={cdn} />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.hosting__build) {
+  flex: 1.5 1 0;
+}
+</style>

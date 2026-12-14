@@ -9,7 +9,7 @@ seoDescription: "Deploy SvelteKit SSR apps on AWS with Stacktape. Configure app 
 
 `sveltekit-web` deploys a SvelteKit app with streaming SSR on AWS Lambda, static assets on S3, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Request routing diagram for sveltekit-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_app/** immutable, public/, prerendered pages) + streaming SSR Lambda (@sveltejs/adapter-node, form actions, +server.ts, responses > 6 MB; direct URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and streams SSR routes and actions from Lambda." */}
+<SsrWebPicture framework="sveltekit" />
 
 ## When to use
 

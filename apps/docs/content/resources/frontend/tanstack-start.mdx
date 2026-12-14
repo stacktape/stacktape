@@ -9,7 +9,7 @@ seoDescription: 'Deploy TanStack Start apps on AWS with Stacktape: SSR on Lambda
 
 `tanstack-web` builds a TanStack Start app with the Nitro `aws-lambda` preset and deploys AWS Lambda for SSR and server functions, S3 for static assets, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Architecture diagram of tanstack-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (assets/** immutable, public/, Nitro-prerendered pages) + Nitro aws-lambda SSR Lambda (SSR routes & server functions; direct function URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and routes SSR and server functions to Lambda." */}
+<SsrWebPicture framework="tanstack" />
 
 ## When to use
 

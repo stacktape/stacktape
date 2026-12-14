@@ -19,8 +19,6 @@ seoDescription: 'Deploy Upstash Redis with Stacktape. Connect from Lambda over H
 
 Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need single-digit-millisecond in-VPC latency, run always-on containers ([web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service)) at sustained high request volume where per-command pricing costs more than an hourly node, or need Redis commands Upstash doesn't support.
 
-{/* INFOGRAPHIC: Side-by-side comparison diagram: Left shows Lambda -> HTTPS REST API -> Upstash Redis (outside VPC, no connection pool needed, pay per command). Right shows Containers/Lambda in VPC -> TCP -> AWS ElastiCache Redis (in-VPC latency, per-hour node pricing). Caption: "Upstash Redis connects over HTTPS with no VPC; ElastiCache Redis runs inside your VPC over TCP." */}
-
 | Criteria | Upstash Redis | Redis (ElastiCache) |
 |---|---|---|
 | Pricing model | Per command + storage (pay-as-you-go) | Per-hour per-node |
@@ -39,7 +37,7 @@ Connect Upstash once per AWS account in the Stacktape Console:
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store in `eu-west-1`. Every stack deployed to that AWS account uses them automatically, so you can omit `providerConfig.upstash` from `stacktape.ts`.
 
-{/* SCREENSHOT: Console Configuration -> Third-party providers page showing Upstash with status "Connected" and the Connect/actions controls. */}
+<ProvidersConsolePicture provider="upstash" />
 
 To override credentials per stack (or configure them in code without the Console), add `providerConfig.upstash` to `stacktape.ts` with `apiKey` stored as a [secret](/configuration/secrets) (via **Configuration → Secrets → New secret** or [`stacktape secret set`](/cli/secret-set)) and referenced with `$Secret()`.
 

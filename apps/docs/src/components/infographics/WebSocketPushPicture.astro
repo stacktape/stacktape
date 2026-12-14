@@ -1,0 +1,79 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Step from './kit/Step.astro';
+
+/*
+ * A WebSocket API's life in four steps, with the names of the docs page's basic example (a gateway `realtime`, the
+ * functions `connections` and `messages`). Facts from `resources/networking/websocket-api-gateway.mdx`: `$connect`
+ * runs once at the handshake and is the only place an authorizer runs; a message's `action` picks the route
+ * (`$request.body.action`), `$default` takes the rest; a function pushes to a client through the HTTPS Management API
+ * (`PostToConnection`, endpoint in `STP_REALTIME_MANAGEMENT_ENDPOINT`); `$disconnect` is best-effort, so connection IDs
+ * are stored with a TTL and deleted on `GoneException`. Stacktape creates no connection table.
+ */
+const label =
+  'A client opens a wss:// connection: $connect runs the connections function once, after an optional authorizer, and it saves the connection ID in your DynamoDB table. Each message names an action that picks its route, such as sendMessage, handled by the messages function. A function pushes messages back through the HTTPS Management API with PostToConnection. $disconnect is best-effort, so stale IDs expire with a TTL or are deleted on GoneException.';
+---
+
+<Figure label={label}>
+  <Grid>
+    <Step number={1} title="The client connects">
+      <Sheet title="realtime" mono meta="wss://…">
+        <Rows
+          rows={[
+            { name: '$connect', mono: true, detail: 'Once, after the optional authorizer', value: 'connections' },
+            { name: 'connections', mono: true, icon: 'dynamo-db-table', detail: 'Your table: connection ID, TTL', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={2} title="Each message picks a route">
+      <Sheet title="From the client" meta="JSON">
+        <Code lines={['{ "action": "sendMessage",', '  "text": "hi" }']} />
+        <Rows
+          rows={[
+            { name: 'sendMessage', mono: true, detail: 'Matches action', value: 'messages' },
+            { name: '$default', mono: true, detail: 'No matching action', value: 'messages', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={3} title="Your code pushes back" on>
+      <Sheet title="messages" mono meta="Lambda function" tone="on">
+        <Code
+          lines={[
+            'new PostToConnectionCommand({',
+            '  ConnectionId: id,',
+            '  Data: message',
+            '})'
+          ]}
+        />
+        <p class="ws__note">Over HTTPS to the Management API. Any workload with connectTo can push too.</p>
+      </Sheet>
+    </Step>
+    <Step number={4} title="Closed connections are cleaned up">
+      <Sheet title="realtime" mono meta="after close">
+        <Rows
+          rows={[
+            { name: '$disconnect', mono: true, detail: 'Best-effort, may never run', value: 'connections' },
+            { name: 'GoneException', mono: true, detail: 'Push to a closed connection: delete its ID' },
+            { name: 'TTL', detail: 'Expires the IDs nothing deleted', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Step>
+  </Grid>
+</Figure>
+
+<style>
+.ws__note {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

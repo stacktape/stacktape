@@ -9,7 +9,7 @@ seoDescription: 'Host static sites on S3 and CloudFront with Stacktape. Configur
 
 `hosting-bucket` uploads static frontend files to S3 and serves them through CloudFront. Use it for static sites, SPAs, and prerendered framework builds that output HTML, CSS, JS, and assets with no server process.
 
-{/* INFOGRAPHIC: Architecture diagram of hosting-bucket: Build command -> uploadDirectoryPath (injectEnvironment writes window.STP_INJECTED_ENV into HTML) -> S3 bucket -> CloudFront CDN (optional WAF, edge functions, and routeRewrites forwarding /api/* to an API origin) -> Browser. Caption: "Stacktape builds your frontend, uploads static files to S3, and serves them through CloudFront." */}
+<HostingBucketPicture />
 
 ## When to use
 
@@ -141,7 +141,7 @@ export default defineConfig(() => {
 
 To clear cached files manually after a deploy, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**). The same tab shows edge status, served domains, and **Recent cache clears**.
 
-{/* SCREENSHOT: Console hosting-bucket resource CDN tab showing "Serving" status, CloudFront and custom domain links, "Clear cache" button, and "Recent cache clears" list. */}
+<CdnCachePicture type="hosting-bucket" />
 
 ## Custom domains
 

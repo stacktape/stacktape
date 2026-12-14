@@ -31615,7 +31615,6 @@ export default defineConfig(() => {
 
 Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas clusters in the stack share this mode.
 
-
 | Mode | Who can connect | Use case |
 |---|---|---|
 | `internet` (default) | Anyone with credentials (`0.0.0.0/0`) | Dev without fixed IPs |
@@ -31817,7 +31816,6 @@ export default defineConfig(() => {
 - **Data nodes (`instanceType`, `instanceCount`):** store indices and serve queries. Start with `t3.small.search` or `t3.medium.search` in dev; use memory-optimized nodes like `r6g.large.search` in production.
 - **Dedicated master nodes (`dedicatedMasterType`, `dedicatedMasterCount`):** manage cluster state and shard allocation. [AWS recommends 3](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-dedicatedmasternodes.html) in production for quorum.
 - **UltraWarm nodes (`warmType`, `warmCount`):** lower-cost, higher-latency storage for historical logs or infrequently queried indices.
-
 
 ### Production example
 
@@ -32148,7 +32146,6 @@ A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store
 ## Choose an engine
 
 `engine.type` has no default because it changes billing, scaling, and multi-key command behavior.
-
 
 | | `valkey-serverless` | `valkey` | `redis` |
 |---|---|---|---|
@@ -33217,7 +33214,6 @@ Route: `/resources/databases/upstash-redis`
 ## When NOT to use
 
 Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need single-digit-millisecond in-VPC latency, run always-on containers ([web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service)) at sustained high request volume where per-command pricing costs more than an hourly node, or need Redis commands Upstash doesn't support.
-
 
 | Criteria | Upstash Redis | Redis (ElastiCache) |
 |---|---|---|
@@ -37327,8 +37323,8 @@ Route: `/resources/networking/application-load-balancer`
 
 Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$18/month (AWS Free Tier eligible) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
-Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
 
+Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
 
 ## When to use
 
@@ -37785,7 +37781,6 @@ Source: `apps/docs/content/resources/networking/cdn.mdx`
 Route: `/resources/networking/cdn`
 
 Attaches an AWS CloudFront distribution to a [bucket](/resources/storage/s3-bucket), [HTTP API Gateway](/resources/networking/http-api-gateway), [Application Load Balancer](/resources/networking/application-load-balancer), or [Lambda function](/resources/compute/lambda-function). CloudFront has no monthly base fee: you pay per request (~$0.01 per 10,000 requests) plus data transfer out.
-
 
 ## When to use
 
@@ -38529,8 +38524,8 @@ Route: `/resources/networking/http-api-gateway`
 
 Creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, JSON access logging, built-in throttling, and pay-per-request pricing (~$1 per million requests, $0 when idle).
 
-Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
+Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
 ## When to use
 

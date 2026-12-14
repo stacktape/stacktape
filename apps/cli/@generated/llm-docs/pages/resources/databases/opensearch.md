@@ -84,7 +84,6 @@ export default defineConfig(() => {
 - **Dedicated master nodes (`dedicatedMasterType`, `dedicatedMasterCount`):** manage cluster state and shard allocation. [AWS recommends 3](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-dedicatedmasternodes.html) in production for quorum.
 - **UltraWarm nodes (`warmType`, `warmCount`):** lower-cost, higher-latency storage for historical logs or infrequently queried indices.
 
-
 ### Production example
 
 Three data nodes and three dedicated masters across 3 AZs with Standby (qualifies for the [99.99% OpenSearch SLA](https://aws.amazon.com/opensearch-service/sla/)), plus GP3 storage above AWS's default 3,000 IOPS / 125 MiB/s baseline:

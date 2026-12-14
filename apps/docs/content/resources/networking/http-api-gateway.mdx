@@ -9,9 +9,9 @@ seoDescription: 'Deploy AWS API Gateway HTTP APIs with Stacktape. Pay-per-reques
 
 Creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, JSON access logging, built-in throttling, and pay-per-request pricing (~$1 per million requests, $0 when idle).
 
-Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
+<GatewayRoutesPicture kind="http-api" />
 
-{/* INFOGRAPHIC: HTTP API Gateway request flow. Left: Client sends HTTPS request to custom domain or *.stacktape-app.com. Center: HTTP API Gateway handling TLS, CORS preflight, route matching (/users, /users/{id}, /{proxy+}), and optional route authorizer. Right: Dispatches to Lambda Function, Container (via automatic VPC Link), or Batch Job, while JSON access logs stream to CloudWatch & Console Logs. Caption: Routes live on each target resource; API Gateway handles TLS, CORS, authorization, and access logging up front. */}
+Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
 ## When to use
 

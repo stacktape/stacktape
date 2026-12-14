@@ -9,7 +9,7 @@ seoDescription: 'Deploy Nuxt SSR apps on AWS with Stacktape. Lambda-based server
 
 `nuxt-web` builds a Nuxt app with the Nitro `aws-lambda` preset and deploys AWS Lambda for SSR and Nitro server routes, S3 for static assets, and a CloudFront CDN.
 
-{/* INFOGRAPHIC: Architecture diagram of nuxt-web: Browser -> CloudFront CDN (optional WAF + secret origin header) -> S3 bucket (_nuxt/** immutable, public/, prerendered pages) + Nitro aws-lambda SSR Lambda (dynamic pages and Nitro API routes; direct function URL hits return 403). Caption: "CloudFront serves prerendered pages and static assets from S3 and routes dynamic requests and Nitro API routes to Lambda." */}
+<SsrWebPicture framework="nuxt" />
 
 ## When to use
 

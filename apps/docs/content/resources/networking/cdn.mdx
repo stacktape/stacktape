@@ -9,8 +9,6 @@ seoDescription: 'Attach an AWS CloudFront CDN to Stacktape buckets, API Gateways
 
 Attaches an AWS CloudFront distribution to a [bucket](/resources/storage/s3-bucket), [HTTP API Gateway](/resources/networking/http-api-gateway), [Application Load Balancer](/resources/networking/application-load-balancer), or [Lambda function](/resources/compute/lambda-function). CloudFront has no monthly base fee: you pay per request (~$0.01 per 10,000 requests) plus data transfer out.
 
-{/* INFOGRAPHIC: Multi-origin CDN with routeRewrites. Left: Global users hitting one domain (app.example.com). Center: CloudFront Edge with optional CDN WAF and edge functions. Right: Path routing splits /assets/* -> S3 Bucket (6-month default TTL) and /* -> HTTP API Gateway / ALB / Lambda / External origin (0s default TTL). Caption: One CloudFront distribution can serve static assets from S3 and API traffic from your backend under a single domain. */}
-
 ## When to use
 
 - **Static sites and SPAs**: serve HTML, CSS, JS, and images from a bucket (6-month default TTL when objects have no cache headers; invalidated automatically on deploy).
@@ -259,6 +257,8 @@ Supported values: cookies (`none`, `all`, `whitelist`, `allExcept`), headers (`n
 
 Route different path patterns (such as `/assets/*` or `/api/*`) to different origins on one distribution. Rewrites match in order, first match wins, and unmatched paths go to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.
 
+<GatewayRoutesPicture kind="cdn" />
+
 <CodeBlock
   intellisense
   tabs={[
@@ -393,7 +393,7 @@ CloudFront viewer certificates must live in ACM `us-east-1`, regardless of your 
 
 Attach [edge Lambda functions](/resources/compute/edge-function) to CloudFront request/response hooks (top-level or per `routeRewrites` entry). Keep them lightweight (JWT checks, rewrites, security headers) because edge functions replicate globally and deploy slower than origin code.
 
-{/* INFOGRAPHIC: CloudFront edge function hook lifecycle. Left to right pipeline: Client -> [onRequest] -> CloudFront Cache -> (cache miss) -> [onOriginRequest] -> Origin -> [onOriginResponse] -> Cache Store -> [onResponse] -> Client. Note on cache hit arrow bypassing origin hooks straight to onResponse. Caption: onRequest runs before cache lookup; origin hooks run only on cache misses. */}
+<EdgeHooksPicture />
 
 | Hook | Runs when | Typical use |
 |---|---|---|

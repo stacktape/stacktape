@@ -1,13 +1,29 @@
 ---
+import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
+import ConnectDialogPicture from '@/components/infographics/ConnectDialogPicture.astro';
+import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
+import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import DomainSetupPicture from '@/components/infographics/DomainSetupPicture.astro';
+import DomainsConsolePicture from '@/components/infographics/DomainsConsolePicture.astro';
+import DsqlAuthPicture from '@/components/infographics/DsqlAuthPicture.astro';
+import DynamoItemsPicture from '@/components/infographics/DynamoItemsPicture.astro';
+import DynamoKeysPicture from '@/components/infographics/DynamoKeysPicture.astro';
+import EdgeHooksPicture from '@/components/infographics/EdgeHooksPicture.astro';
+import GatewayRoutesPicture from '@/components/infographics/GatewayRoutesPicture.astro';
+import HostingBucketPicture from '@/components/infographics/HostingBucketPicture.astro';
 import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
 import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import ProvidersConsolePicture from '@/components/infographics/ProvidersConsolePicture.astro';
+import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import WebSocketPushPicture from '@/components/infographics/WebSocketPushPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
@@ -35,6 +51,27 @@ const sections = [
   ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
   ['connect-aws', 'Connect your AWS account'],
+  ['ssr-web', 'Framework web routing'],
+  ['ssr-web-nextjs', 'Next.js routing'],
+  ['hosting-bucket', 'Static hosting'],
+  ['cdn-cache', 'CDN tab and cache clears'],
+  ['routes-http-api', 'HTTP API routes'],
+  ['routes-alb', 'Load balancer rules'],
+  ['routes-nlb', 'Network load balancer listeners'],
+  ['routes-appsync', 'AppSync resolvers'],
+  ['routes-cdn', 'CDN origins'],
+  ['edge-hooks', 'Edge function hooks'],
+  ['websocket', 'WebSocket push'],
+  ['domain-setup', 'Two ways to connect a domain'],
+  ['domains-console', 'Domains page'],
+  ['providers', 'Third-party providers'],
+  ['connect-dialog', 'Connect dialog'],
+  ['dynamo-keys', 'DynamoDB keys'],
+  ['dynamo-items', 'DynamoDB Items tab'],
+  ['rds-engines', 'Database engines'],
+  ['database-resize', 'Database resize'],
+  ['database-backups', 'Database backups'],
+  ['dsql-auth', 'Aurora DSQL sign-in'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -114,6 +151,91 @@ const stackConfig = {
   <h2 id="connect-aws">Connect your AWS account</h2>
   <p>{before}</p>
   <ConnectAwsPicture />
+  <p>{after}</p>
+  <h2 id="ssr-web">Framework web routing</h2>
+  <p>{before}</p>
+  <SsrWebPicture framework="sveltekit" />
+  <p>{after}</p>
+  <h2 id="ssr-web-nextjs">Next.js routing</h2>
+  <p>{before}</p>
+  <SsrWebPicture framework="nextjs" />
+  <p>{after}</p>
+  <h2 id="hosting-bucket">Static hosting</h2>
+  <p>{before}</p>
+  <HostingBucketPicture />
+  <p>{after}</p>
+  <h2 id="cdn-cache">CDN tab and cache clears</h2>
+  <p>{before}</p>
+  <CdnCachePicture type="hosting-bucket" />
+  <p>{after}</p>
+  <h2 id="routes-http-api">HTTP API routes</h2>
+  <p>{before}</p>
+  <GatewayRoutesPicture kind="http-api" />
+  <p>{after}</p>
+  <h2 id="routes-alb">Load balancer rules</h2>
+  <p>{before}</p>
+  <GatewayRoutesPicture kind="alb" />
+  <p>{after}</p>
+  <h2 id="routes-nlb">Network load balancer listeners</h2>
+  <p>{before}</p>
+  <GatewayRoutesPicture kind="nlb" />
+  <p>{after}</p>
+  <h2 id="routes-appsync">AppSync resolvers</h2>
+  <p>{before}</p>
+  <GatewayRoutesPicture kind="appsync" />
+  <p>{after}</p>
+  <h2 id="routes-cdn">CDN origins</h2>
+  <p>{before}</p>
+  <GatewayRoutesPicture kind="cdn" />
+  <p>{after}</p>
+  <h2 id="edge-hooks">Edge function hooks</h2>
+  <p>{before}</p>
+  <EdgeHooksPicture />
+  <p>{after}</p>
+  <h2 id="websocket">WebSocket push</h2>
+  <p>{before}</p>
+  <WebSocketPushPicture />
+  <p>{after}</p>
+  <h2 id="domain-setup">Two ways to connect a domain</h2>
+  <p>{before}</p>
+  <DomainSetupPicture />
+  <p>{after}</p>
+  <h2 id="domains-console">Domains page</h2>
+  <p>{before}</p>
+  <DomainsConsolePicture />
+  <p>{after}</p>
+  <h2 id="providers">Third-party providers</h2>
+  <p>{before}</p>
+  <ProvidersConsolePicture provider="mongodb-atlas" />
+  <p>{after}</p>
+  <h2 id="connect-dialog">Connect dialog</h2>
+  <p>{before}</p>
+  <ConnectDialogPicture resource="redis" />
+  <ConnectDialogPicture resource="opensearch" />
+  <p>{after}</p>
+  <h2 id="dynamo-keys">DynamoDB keys</h2>
+  <p>{before}</p>
+  <DynamoKeysPicture />
+  <p>{after}</p>
+  <h2 id="dynamo-items">DynamoDB Items tab</h2>
+  <p>{before}</p>
+  <DynamoItemsPicture />
+  <p>{after}</p>
+  <h2 id="rds-engines">Database engines</h2>
+  <p>{before}</p>
+  <RdsEnginesPicture />
+  <p>{after}</p>
+  <h2 id="database-resize">Database resize</h2>
+  <p>{before}</p>
+  <DatabaseResizePicture />
+  <p>{after}</p>
+  <h2 id="database-backups">Database backups</h2>
+  <p>{before}</p>
+  <DatabaseBackupsPicture />
+  <p>{after}</p>
+  <h2 id="dsql-auth">Aurora DSQL sign-in</h2>
+  <p>{before}</p>
+  <DsqlAuthPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

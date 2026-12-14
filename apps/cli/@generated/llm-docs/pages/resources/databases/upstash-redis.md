@@ -12,7 +12,6 @@
 
 Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need single-digit-millisecond in-VPC latency, run always-on containers ([web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service)) at sustained high request volume where per-command pricing costs more than an hourly node, or need Redis commands Upstash doesn't support.
 
-
 | Criteria | Upstash Redis | Redis (ElastiCache) |
 |---|---|---|
 | Pricing model | Per command + storage (pay-as-you-go) | Per-hour per-node |

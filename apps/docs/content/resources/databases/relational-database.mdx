@@ -66,7 +66,7 @@ This creates a PostgreSQL 16 RDS instance (2 vCPUs, 1 GB RAM, ~$12/month) with i
 
 Stacktape supports three AWS RDS engine families:
 
-{/* INFOGRAPHIC: Three-column architecture diagram comparing Standard RDS (1 primary instance + optional Multi-AZ standby, gp3 EBS storage), Provisioned Aurora (writer + read replicas sharing 3-AZ cluster storage), and Aurora Serverless v2 (auto-scaling 0–10 ACUs with idle pause over 3-AZ storage). Caption: "Choose between fixed RDS instances, clustered Aurora, and auto-scaling Aurora Serverless v2." */}
+<RdsEnginesPicture />
 
 <FeatureComparisonTable
   columns={["RDS", "Aurora", "Aurora Serverless v2"]}
@@ -338,7 +338,7 @@ export default defineConfig(() => {
 
 Change `instanceSize` in config and deploy (or switch an Aurora database between fixed instances and Serverless v2 by changing its engine type). Your data stays intact; only the compute changes.
 
-{/* INFOGRAPHIC: Horizontal timeline comparison of Plain resize (113–152 s connection outage during restart) vs Short-pause resize (Aurora: 30–40 min total with two ~8 s write pauses via temporary instance; RDS: 20–30 min Blue/Green copy with 13–16 s write pause at switchover). Caption: "Short-pause resize trades longer deploy time for a few seconds of write downtime instead of a multi-minute restart." */}
+<DatabaseResizePicture />
 
 | Method | Measured write pause (small idle DB) | Total time | How it works |
 |--------|--------------------------------------|------------|--------------|
@@ -626,7 +626,7 @@ Add `evaluation` settings on any trigger to avoid alerting on brief spikes. [Exp
 
 Open the database's **Backups** tab in the Console to view the point-in-time restore timeline, copy AWS CLI restore steps for any timestamp or snapshot, or click **Take snapshot** before a risky migration.
 
-{/* SCREENSHOT: Console database resource Backups tab showing the point-in-time restore timeline ("What can be restored"), Snapshots table with restore command copy buttons, and the "Take snapshot" button. */}
+<DatabaseBackupsPicture />
 
 - **Automated backups (`automatedBackupRetentionDays`)**: daily backups kept for `1` day by default (range `0`–`35`; Aurora requires at least `1`). Use at least `7` in production.
 - **Maintenance window (`preferredMaintenanceWindow`)**: e.g. `Sun:02:00-Sun:04:00` (UTC). Defaults to Sunday 02:00–04:00 using a fixed regional offset (falling back to UTC), with the daily 30-minute backup window starting one hour earlier.

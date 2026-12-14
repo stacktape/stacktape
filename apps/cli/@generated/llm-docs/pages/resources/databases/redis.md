@@ -18,7 +18,6 @@ A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store
 
 `engine.type` has no default because it changes billing, scaling, and multi-key command behavior.
 
-
 | | `valkey-serverless` | `valkey` | `redis` |
 |---|---|---|---|
 | How it runs | Serverless, auto-scales | Fixed-size nodes | Fixed-size Redis OSS nodes |

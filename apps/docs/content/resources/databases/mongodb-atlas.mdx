@@ -65,7 +65,7 @@ Connect MongoDB Atlas once per AWS account in the Console so every stack in that
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store (Owners and Admins can view, update, or disconnect them).
 
-{/* SCREENSHOT: Third-party providers page in the Stacktape Console showing MongoDB Atlas connected for an AWS account with status Connected */}
+<ProvidersConsolePicture provider="mongodb-atlas" />
 
 To override credentials per config instead, set `publicKey`, `privateKey` (via [`$Secret()`](/configuration/secrets)), and `organizationId` under `providerConfig.mongoDbAtlas`. Never commit Atlas private keys in plain text.
 
@@ -277,8 +277,6 @@ export default defineConfig(() => {
 ## Networking
 
 Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas clusters in the stack share this mode.
-
-{/* INFOGRAPHIC: Four-panel access diagram for providerConfig.mongoDbAtlas.accessibility showing which clients can reach the MongoDB Atlas cluster: internet (0.0.0.0/0), whitelisted-ips-only (listed CIDRs only), vpc (any workload in stack VPC via peering + whitelistedIps), and scoping-workloads-in-vpc (only connectTo workloads' security groups + whitelistedIps). Caption: MongoDB Atlas network access modes apply across the stack's Atlas project. */}
 
 | Mode | Who can connect | Use case |
 |---|---|---|

@@ -1,0 +1,176 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * What a front door does with each request: the routes, rules, listeners, fields or paths it holds on the left, and
+ * the workloads they lead to on the right. One picture for the networking resources that share that shape.
+ *
+ * - `http-api`: routes on method and path, exact paths before wildcards; containers through a VPC link Stacktape
+ *   creates, batch jobs started per request (`packages/config/src/batch-jobs.ts` accepts `HttpApiIntegration`); CORS
+ *   preflights, per-route authorizers and JSON access logs (docs page `resources/networking/http-api-gateway.mdx`).
+ * - `alb`: rules by priority, lowest first, first match wins; without `defaultAction` a listener answers 500
+ *   (`getDefaultActionForListener` in `apps/cli/.../application-load-balancers/utils.ts`); default listeners are HTTPS
+ *   443 and HTTP 80 redirecting to it.
+ * - `nlb`: one target per listener; TCP passes through, TLS ends at the load balancer
+ *   (`packages/config/src/network-load-balancer.ts`).
+ * - `appsync`: one Lambda function per schema field; `aws-iam`, `user-auth-pool` or `api-key`; query depth capped
+ *   at 10.
+ * - `cdn`: `routeRewrites` match in order, unmatched paths go to the parent resource; bucket origins default to a
+ *   6-month TTL (15,768,000 s), dynamic origins to 0 (`apps/cli/.../_utils/cdn.ts`).
+ */
+type Kind = 'alb' | 'appsync' | 'cdn' | 'http-api' | 'nlb';
+
+type Props = { kind: Kind };
+
+type Door = {
+  title: string;
+  meta: string;
+  head: [string, string];
+  routes: Row[];
+  note: string;
+  arrow: string;
+  arrowNote?: string;
+  targets: Row[];
+  label: string;
+};
+
+const route = (name: string, detail: string, value: string): Row => ({ name, mono: true, detail, value });
+
+const doors: Record<Kind, Door> = {
+  'http-api': {
+    title: 'HTTP API Gateway',
+    meta: 'api.example.com',
+    head: ['Route', 'Goes to'],
+    routes: [
+      route('GET /users', 'Exact path, matched first', 'usersApi'),
+      route('GET /users/{id}', 'Path parameter', 'usersApi'),
+      route('* /app/{proxy+}', 'Catch-all', 'app'),
+      route('POST /reports', 'Starts a job', 'reportJob')
+    ],
+    note: 'Handles TLS, CORS preflights and per-route authorizers, and writes JSON access logs',
+    arrow: 'Invokes',
+    arrowNote: 'containers through a VPC link',
+    targets: [
+      { name: 'usersApi', mono: true, icon: 'function', detail: 'Lambda function' },
+      { name: 'app', mono: true, icon: 'multi-container-workload', detail: 'Multi-container workload' },
+      { name: 'reportJob', mono: true, icon: 'batch-job', detail: 'Batch job, one run per request' }
+    ],
+    label:
+      'An HTTP API Gateway matches each request on method and path, exact paths first, and invokes a Lambda function, a container workload through a VPC link, or a batch job. It handles TLS, CORS preflights and authorizers, and writes access logs.'
+  },
+  alb: {
+    title: 'Application Load Balancer',
+    meta: ':443, and :80 redirecting to it',
+    head: ['Rule, lowest priority first', 'Goes to'],
+    routes: [
+      route('/users/*', 'Priority 10', 'usersApi'),
+      route('/orders/*', 'Priority 20', 'ordersApi'),
+      route('Host admin.example.com', 'Priority 30', 'admin'),
+      { name: 'Anything else', detail: 'defaultAction, or a 500 response', value: '500', quiet: true }
+    ],
+    note: 'Rules can also match methods, headers, query parameters and source IPs',
+    arrow: 'First match',
+    targets: [
+      { name: 'usersApi', mono: true, icon: 'function', detail: 'Lambda function' },
+      { name: 'ordersApi', mono: true, icon: 'function', detail: 'Lambda function' },
+      { name: 'admin', mono: true, icon: 'multi-container-workload', detail: 'Multi-container workload' }
+    ],
+    label:
+      'An Application Load Balancer checks its rules from the lowest priority number up: /users/* goes to usersApi, /orders/* to ordersApi, the host admin.example.com to the admin container workload. A request no rule matches gets the default action, or a 500 response.'
+  },
+  nlb: {
+    title: 'Network Load Balancer',
+    meta: 'mqtt.example.com',
+    head: ['Listener', 'Goes to'],
+    routes: [
+      route('TCP :1883', 'Passed through untouched', 'broker :1883'),
+      route('TLS :8883', 'TLS ends here, plain TCP after', 'broker :1883')
+    ],
+    note: 'No paths or headers: each listener port has exactly one target. whitelistIps limits who connects.',
+    arrow: 'Forwards',
+    arrowNote: 'TCP, no HTTP parsing',
+    targets: [{ name: 'broker', mono: true, icon: 'multi-container-workload', detail: 'Container port 1883' }],
+    label:
+      'A Network Load Balancer forwards each listener port to one container port: TCP 1883 passes through untouched, and TLS 8883 is decrypted at the load balancer and forwarded as plain TCP to the broker container on port 1883.'
+  },
+  appsync: {
+    title: 'AppSync API',
+    meta: 'schema.graphql',
+    head: ['Field', 'Resolved by'],
+    routes: [
+      route('Query.user', 'Reads one user', 'getUser'),
+      route('Mutation.createOrder', 'Writes an order', 'createOrder')
+    ],
+    note: 'Auth: aws-iam, user-auth-pool or api-key. Query depth capped at 10.',
+    arrow: 'Invokes',
+    arrowNote: 'one function per field',
+    targets: [
+      { name: 'getUser', mono: true, icon: 'function', detail: 'Gets arguments, identity and source' },
+      { name: 'createOrder', mono: true, icon: 'function', detail: 'Called with a scoped IAM role' }
+    ],
+    label:
+      'An AppSync API checks each GraphQL request against schema.graphql and its auth mode, then invokes the Lambda function attached to each field: Query.user runs getUser, Mutation.createOrder runs createOrder.'
+  },
+  cdn: {
+    title: 'CloudFront',
+    meta: 'app.example.com',
+    head: ['Path', 'Goes to'],
+    routes: [
+      route('/assets/*', 'routeRewrites, first match wins', 'assets'),
+      route('/*', 'Everything else', 'api')
+    ],
+    note: 'Optional firewall and edge functions in front of both',
+    arrow: 'Cache miss',
+    targets: [
+      { name: 'assets', mono: true, icon: 'bucket', detail: 'Bucket, cached 6 months by default' },
+      { name: 'api', mono: true, icon: 'http-api-gateway', detail: 'HTTP API, cached only when it sends Cache-Control' }
+    ],
+    label:
+      'One CloudFront distribution serves app.example.com: /assets/* comes from the assets bucket, cached for 6 months by default, and every other path from the api HTTP API Gateway, cached only when the API sends Cache-Control headers.'
+  }
+};
+
+const { kind } = Astro.props;
+const door = doors[kind];
+---
+
+<Figure label={door.label}>
+  <Flow align="stretch">
+    <Sheet title={door.title} meta={door.meta} tone="on" class="routes__door">
+      <Rows rows={door.routes} head={door.head} />
+      <p class="routes__note">{door.note}</p>
+    </Sheet>
+    <Arrow label={door.arrow} note={door.arrowNote} />
+    <div class="routes__targets">
+      <Sheet title="Targets">
+        <Rows rows={door.targets} />
+      </Sheet>
+    </div>
+  </Flow>
+</Figure>
+
+<style>
+:global(.routes__door) {
+  flex: 1.4 1 0;
+}
+
+.routes__targets {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+.routes__note {
+  margin: auto 0 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

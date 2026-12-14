@@ -52,7 +52,7 @@ Use a [relational database](/resources/databases/relational-database) instead wh
 
 Add the cluster to `connectTo` to inject non-secret connection details and grant the workload `dsql:DbConnectAdmin` on this cluster only.
 
-{/* INFOGRAPHIC: Authentication flow from a Lambda or container workload (IAM role granted dsql:DbConnectAdmin via connectTo) -> generates a short-lived IAM auth token per new pooled connection (no static password) -> connects over TLS on port 5432 to the Aurora DSQL cluster -> pool recycles connections before the 60-minute session limit. Caption: How workloads connect to Aurora DSQL using IAM tokens instead of passwords. */}
+<DsqlAuthPicture />
 
 <CodeBlock
   intellisense

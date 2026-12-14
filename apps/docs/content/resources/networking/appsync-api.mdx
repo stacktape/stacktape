@@ -11,7 +11,7 @@ Creates a managed, pay-per-request AWS AppSync GraphQL endpoint backed by Lambda
 
 Each configured field maps directly to one Lambda function (no VTL or pipeline resolvers to learn). The handler receives the standard AppSync event with `arguments`, `identity`, `source`, and field metadata.
 
-{/* INFOGRAPHIC: AppSync GraphQL flow. Left: Client sends GraphQL query/mutation with explicit auth (IAM, Cognito user-auth-pool, or API key). Center: AppSync API validating against schema.graphql (query depth <= 10, max 1000 resolvers). Right: Direct field-to-Lambda arrows (Query.user -> getUser Lambda, Mutation.createOrder -> createOrder Lambda), with error logs going to CloudWatch. Caption: Each GraphQL field invokes its own Lambda function with scoped IAM permissions. */}
+<GatewayRoutesPicture kind="appsync" />
 
 ## Basic example
 

@@ -66,7 +66,7 @@ The primary key uniquely identifies each item and **cannot be changed after tabl
 - **Simple key (`partitionKey` only):** one item per partition key value (for example, `userId`). Pick a high-cardinality attribute to spread load evenly.
 - **Composite key (`partitionKey` + `sortKey`):** multiple items share a partition key and sort by `sortKey` for range queries (for example, one user's orders sorted by `createdAt`).
 
-{/* INFOGRAPHIC: Two side-by-side table partitions comparing a simple key (userId -> single item per partition) and a composite key (userId partition holding multiple items ordered by createdAt sortKey, with a bracket showing a date-range query). Caption: A sort key lets you run range queries inside a partition. */}
+<DynamoKeysPicture />
 
 <CodeBlock
   intellisense
@@ -351,7 +351,7 @@ Open the table in the Console to inspect data and capacity without opening AWS:
 - **Items** tab: choose the table or a secondary index under **Read from**, search by key with **Find** (or browse scanned rows), and use **Add item**, **Edit**, or **Delete** directly. Production writes ask for confirmation and are recorded in the audit log.
 - **Metrics** tab: monitor read and write capacity used.
 
-{/* SCREENSHOT: DynamoDB table page in the Stacktape Console on the Items tab, showing the Read from index picker, partition key input, Find and Add item buttons, and a table of items with one expanded JSON detail row */}
+<DynamoItemsPicture />
 
 From the CLI, query a table with [`stacktape query dynamodb`](/cli/query-dynamodb).
 

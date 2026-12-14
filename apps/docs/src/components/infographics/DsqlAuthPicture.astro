@@ -1,0 +1,41 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * How a workload reaches an Aurora DSQL cluster with no password: `connectTo` grants its role `dsql:DbConnectAdmin`
+ * on that cluster only (`resource-resolvers/_utils/role-helpers.ts`) and injects the endpoint, port 5432 and the
+ * `admin` user (`resource-resolvers/dsql-databases/index.ts`). The workload signs a short-lived IAM token for each new
+ * connection and sends it as the PostgreSQL password over TLS; DSQL ends a session after 60 minutes, so pools recycle
+ * connections before that (`content/resources/databases/dsql.mdx`).
+ */
+---
+
+<Figure
+  label="connectTo gives the api function's role dsql:DbConnectAdmin on the database cluster and injects its endpoint, port 5432 and the admin user. For each new connection, api signs a short-lived IAM token and sends it as the password over TLS. DSQL ends sessions after 60 minutes, so the pool opens new connections before that."
+>
+  <Flow align="stretch">
+    <Sheet title="api" mono meta="Lambda function">
+      <Rows
+        rows={[
+          { name: 'IAM role', detail: 'dsql:DbConnectAdmin on this cluster, from connectTo' },
+          { name: 'STP_DATABASE_ENDPOINT', mono: true, detail: 'Port 5432, user admin, no password' },
+          { name: 'Connection pool', detail: 'Signs a new IAM token for each connection' }
+        ]}
+      />
+    </Sheet>
+    <Arrow label="IAM token as password" note="over TLS" />
+    <Sheet title="database" mono meta="Aurora DSQL cluster" tone="on">
+      <Rows
+        rows={[
+          { name: 'Checks the token', detail: 'Against the role’s IAM permissions' },
+          { name: 'Sessions last 60 minutes', detail: 'Recycle pooled connections before that' },
+          { name: 'Nothing to size', detail: 'No instances, capacity or VPC rules', quiet: true }
+        ]}
+      />
+    </Sheet>
+  </Flow>
+</Figure>

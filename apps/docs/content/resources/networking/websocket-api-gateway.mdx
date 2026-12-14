@@ -11,7 +11,7 @@ Creates a managed, pay-per-use AWS WebSocket API backed by Lambda functions. Def
 
 The default route selection expression is `$request.body.action`, so sending `{ "action": "sendMessage", "text": "hello" }` invokes the function owning `sendMessage`.
 
-{/* INFOGRAPHIC: Serverless WebSocket architecture. Left: Browser/Mobile client opening wss:// connection. Top flow: $connect (optional Lambda authorizer) -> connections Lambda writes connectionId + TTL to DynamoDB. Middle flow: Client sends JSON {"action":"sendMessage"} -> WebSocket API Gateway routes via $request.body.action -> messages Lambda (or any connectTo workload) pushes to clients via HTTPS Management API (PostToConnection). Bottom flow: $disconnect (best-effort) + GoneException cleanup removes stale IDs from DynamoDB. Caption: Clients connect over wss://; workloads push messages back through the HTTPS Management API. */}
+<WebSocketPushPicture />
 
 ## When to use
 

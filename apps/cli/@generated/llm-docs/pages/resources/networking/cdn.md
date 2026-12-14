@@ -2,7 +2,6 @@
 
 Attaches an AWS CloudFront distribution to a [bucket](/resources/storage/s3-bucket), [HTTP API Gateway](/resources/networking/http-api-gateway), [Application Load Balancer](/resources/networking/application-load-balancer), or [Lambda function](/resources/compute/lambda-function). CloudFront has no monthly base fee: you pay per request (~$0.01 per 10,000 requests) plus data transfer out.
 
-
 ## When to use
 
 - **Static sites and SPAs**: serve HTML, CSS, JS, and images from a bucket (6-month default TTL when objects have no cache headers; invalidated automatically on deploy).

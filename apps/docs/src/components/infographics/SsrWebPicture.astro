@@ -1,0 +1,192 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import type { Row } from './kit/types';
+
+/*
+ * Where CloudFront sends each request of a framework web resource. For the six single-Lambda frameworks, a GET or HEAD
+ * request for a path the bucket may hold tries the bucket first and falls back to the server function when the bucket
+ * answers 403 or 404; other methods go to the server function (`getSsrWebRoutingFunctionCode` in
+ * `apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/ssr-web-shared.ts`). The hashed
+ * asset directory and its year-long immutable cache header are in `apps/cli/src/domain/config-manager/utils/ssr-webs.ts`;
+ * Astro, SvelteKit and Remix stream responses, the Nitro frameworks (Nuxt, SolidStart, TanStack Start) return a
+ * buffered result. The function URL answers 403 without the stack's CDN origin secret
+ * (`packages/packaging/src/web/ssr-web-shared.ts`).
+ *
+ * Next.js runs OpenNext: `_next/image*` goes to the image optimization function, static files to the bucket under
+ * `_assets`, everything else to the server function, which keeps ISR pages in the bucket and queues revalidations in an
+ * SQS FIFO queue (`apps/cli/src/domain/config-manager/utils/nextjs-webs.ts`).
+ */
+type Framework = 'astro' | 'nextjs' | 'nuxt' | 'remix' | 'solidstart' | 'sveltekit' | 'tanstack';
+
+type Props = { framework: Framework };
+
+type Setup = {
+  type: string;
+  name: string;
+  requests: Row[];
+  bucketMeta: string;
+  bucket: Row[];
+  server: Row[];
+  /** Next.js only: the image optimization function and the ISR extras. */
+  image?: Row[];
+  also?: string;
+};
+
+const bucket = 'Bucket';
+const server = 'Server function';
+const lock = { name: 'Origin lock', detail: 'Its URL answers 403 to requests that skip CloudFront' };
+
+const singleLambda = (
+  type: string,
+  name: string,
+  assets: string,
+  page: Row,
+  action: Row,
+  serverRows: Row[]
+): Setup => ({
+  type,
+  name,
+  requests: [
+    { name: `GET /${assets}/…`, mono: true, detail: 'Hashed JS, CSS and fonts', value: bucket },
+    { name: 'GET /about', mono: true, detail: 'Prerendered page', value: bucket },
+    page,
+    action
+  ],
+  bucketMeta: 'static files',
+  bucket: [
+    { name: `${assets}/**`, mono: true, detail: 'Cached for a year, never changes' },
+    { name: 'Prerendered pages, public files', detail: 'Cached at the edge until the next deploy' }
+  ],
+  server: [...serverRows, lock]
+});
+
+const streams = { name: 'Streams the response', detail: 'HTML as it renders, bodies over 6 MB' };
+const nitro = { name: 'Nitro aws-lambda preset', detail: 'Returns the whole response at once' };
+const onRequest = (path: string, detail: string): Row => ({ name: `GET ${path}`, mono: true, detail, value: server });
+const post = (path: string, detail: string): Row => ({ name: `POST ${path}`, mono: true, detail, value: server });
+
+const setups: Record<Framework, Setup> = {
+  astro: singleLambda(
+    'astro-web',
+    'Astro',
+    '_astro',
+    onRequest('/orders', 'On-demand route'),
+    post('/_actions/…', 'Astro Action'),
+    [streams]
+  ),
+  sveltekit: singleLambda(
+    'sveltekit-web',
+    'SvelteKit',
+    '_app',
+    onRequest('/orders', 'Rendered on request'),
+    post('/login', 'Form action'),
+    [streams]
+  ),
+  remix: singleLambda(
+    'remix-web',
+    'Remix',
+    'assets',
+    onRequest('/orders', 'Loader and render'),
+    post('/orders', 'Action'),
+    [streams]
+  ),
+  nuxt: singleLambda(
+    'nuxt-web',
+    'Nuxt',
+    '_nuxt',
+    onRequest('/orders', 'Rendered on request'),
+    post('/api/orders', 'Nitro server route'),
+    [nitro]
+  ),
+  solidstart: singleLambda(
+    'solidstart-web',
+    'SolidStart',
+    '_build',
+    onRequest('/orders', 'Rendered on request'),
+    post('/_server', 'Server function'),
+    [nitro]
+  ),
+  tanstack: singleLambda(
+    'tanstack-web',
+    'TanStack Start',
+    'assets',
+    onRequest('/orders', 'Rendered on request'),
+    post('/_serverFn/…', 'Server function'),
+    [nitro]
+  ),
+  nextjs: {
+    type: 'nextjs-web',
+    name: 'Next.js',
+    requests: [
+      { name: 'GET /_next/static/…', mono: true, detail: 'Hashed JS, CSS and fonts', value: bucket },
+      { name: 'GET /_next/image?url=…', mono: true, detail: 'Resized image', value: 'Image function' },
+      onRequest('/orders', 'Rendered or from the ISR cache'),
+      post('/api/orders', 'Route handler')
+    ],
+    bucketMeta: 'static files, ISR cache',
+    bucket: [{ name: '_next/static/**', mono: true, detail: 'Cached for a year, never changes' }],
+    server: [{ name: 'Renders pages, reads the ISR cache', detail: 'Regional, or Lambda@Edge with useEdgeLambda' }, lock],
+    image: [{ name: 'Resizes and converts images', detail: 'Its URL is locked to CloudFront too' }],
+    also: 'Also for ISR: an SQS FIFO revalidation queue, its Lambda function and a DynamoDB tag table'
+  }
+};
+
+const { framework } = Astro.props;
+const setup = setups[framework];
+const where = setup.image ? 'an S3 bucket, a server function or an image function' : 'an S3 bucket or a Lambda function';
+const label = `CloudFront sends each request of a ${setup.name} app (${setup.type}) to ${where}. Hashed assets and prerendered pages come from the bucket; pages rendered on request and other methods than GET go to the server function, which refuses requests that skip CloudFront.`;
+---
+
+<Figure label={label}>
+  <Flow align="stretch">
+    <Sheet title="CloudFront" meta={setup.type} class="ssr__cdn">
+      <Rows rows={setup.requests} head={['Request', 'Goes to']} />
+      <p class="ssr__note">Optional web application firewall in front</p>
+    </Sheet>
+    <Arrow label="Cache miss" note="by path and method" />
+    <div class="ssr__origins">
+      <Sheet title="S3 bucket" meta={setup.bucketMeta}>
+        <Rows rows={setup.bucket} />
+      </Sheet>
+      <Sheet title="Lambda function" meta="server" tone="on">
+        <Rows rows={setup.server} />
+      </Sheet>
+      <div hidden={!setup.image}>
+        <Sheet title="Lambda function" meta="image optimization">
+          <Rows rows={setup.image ?? []} />
+        </Sheet>
+      </div>
+      <p class="ssr__also" hidden={!setup.also}>{setup.also}</p>
+    </div>
+  </Flow>
+</Figure>
+
+<style>
+:global(.ssr__cdn) {
+  flex: 1.25 1 0;
+}
+
+.ssr__origins {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.ssr__note,
+.ssr__also {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.ssr__note {
+  margin-block-start: auto;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+</style>

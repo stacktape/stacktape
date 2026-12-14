@@ -9,9 +9,9 @@ seoDescription: 'Deploy an AWS Application Load Balancer with Stacktape. Path, h
 
 Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$18/month (AWS Free Tier eligible) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
-Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
+<GatewayRoutesPicture kind="alb" />
 
-{/* INFOGRAPHIC: ALB Layer 7 routing flow. Left: HTTPS clients (:443, :80 -> :443 redirect) optionally passing through CloudFront CDN and Regional WAF. Center: Application Load Balancer evaluating priority-ordered rules (Priority 10: /users/* -> usersApi Lambda; Priority 20: /orders/* -> ordersApi Container; Unmatched -> defaultAction redirect or HTTP 500). Caption: Listener rules evaluate from lowest priority number to highest; the first match wins. */}
+Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
 
 ## When to use
 

@@ -234,7 +234,6 @@ export default defineConfig(() => {
 
 Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas clusters in the stack share this mode.
 
-
 | Mode | Who can connect | Use case |
 |---|---|---|
 | `internet` (default) | Anyone with credentials (`0.0.0.0/0`) | Dev without fixed IPs |

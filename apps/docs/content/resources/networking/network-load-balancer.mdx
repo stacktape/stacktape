@@ -9,7 +9,7 @@ seoDescription: 'Deploy an AWS Network Load Balancer for TCP and TLS container w
 
 Creates an AWS Network Load Balancer (NLB) that forwards Layer 4 TCP and TLS traffic to container workloads with no HTTP parsing overhead. Use it for MQTT brokers, gRPC with TLS pass-through, database proxies, or game servers.
 
-{/* INFOGRAPHIC: NLB Layer 4 port-based forwarding. Left: Clients connecting over TCP (:1883 MQTT) and TLS (:8883 MQTT or :443 gRPC). Center: Network Load Balancer with per-listener whitelistIps and optional TLS termination (using customDomains, customCertificateArns, or default certificate). Right: 1:1 port forwarding to target containers (each listener binds to one container integration via listenerPort -> containerPort). Caption: Each NLB listener forwards a single TCP or TLS port directly to one container target. */}
+<GatewayRoutesPicture kind="nlb" />
 
 ## When to use
 

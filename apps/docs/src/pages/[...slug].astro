@@ -1,6 +1,22 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
+import ConnectDialogPicture from '@/components/infographics/ConnectDialogPicture.astro';
+import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
+import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
+import DomainSetupPicture from '@/components/infographics/DomainSetupPicture.astro';
+import DomainsConsolePicture from '@/components/infographics/DomainsConsolePicture.astro';
+import DsqlAuthPicture from '@/components/infographics/DsqlAuthPicture.astro';
+import DynamoItemsPicture from '@/components/infographics/DynamoItemsPicture.astro';
+import DynamoKeysPicture from '@/components/infographics/DynamoKeysPicture.astro';
+import EdgeHooksPicture from '@/components/infographics/EdgeHooksPicture.astro';
+import GatewayRoutesPicture from '@/components/infographics/GatewayRoutesPicture.astro';
+import HostingBucketPicture from '@/components/infographics/HostingBucketPicture.astro';
+import ProvidersConsolePicture from '@/components/infographics/ProvidersConsolePicture.astro';
+import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
+import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
+import WebSocketPushPicture from '@/components/infographics/WebSocketPushPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -61,11 +77,27 @@ const seo: DocsSeo = {
 const components = {
   ...reactMdxComponents,
   ApiReference,
+  CdnCachePicture,
   CodeBlock,
+  ConnectDialogPicture,
+  DatabaseBackupsPicture,
+  DatabaseResizePicture,
+  DomainSetupPicture,
+  DomainsConsolePicture,
+  DsqlAuthPicture,
+  DynamoItemsPicture,
+  DynamoKeysPicture,
+  EdgeHooksPicture,
+  GatewayRoutesPicture,
+  HostingBucketPicture,
   IntroHero,
+  ProvidersConsolePicture,
+  RdsEnginesPicture,
+  SsrWebPicture,
   StackPicture,
   StarterProjectGallery,
-  Tabs
+  Tabs,
+  WebSocketPushPicture
 };
 ---
 
