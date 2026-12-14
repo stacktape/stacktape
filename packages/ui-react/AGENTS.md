@@ -16,6 +16,10 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
 - `resource-icon` owns the product-wide resource-to-icon/category mapping. `framework-icon` owns reusable framework
   artwork. The isometric diagram colours its own shapes by the same catalog's categories; do not put product category
   meaning under `isometric-diagram` or reproduce the mapping in an application.
+- `resource-shape` draws one resource's isometric diagram shape at icon size, with the diagram's own drawing code in its
+  small form (`node-shapes.tsx`, `detail: 'icon'`). Use it beside a resource's name where the diagram is shown nearby
+  (the init wizard's rows), so a row and its node are the same object; Console keeps the flat `resource-icon`. It loads
+  no layout, renderer or stylesheet.
 - `command-line` is the one way to show a command to paste into a terminal: a prompt, the program accented, flags muted,
   wrapping between options, and a copy button. `copy-button` holds the copy buttons and the copied/failed feedback it
   uses. The Console still carries its own `Misc/CommandLine` until it switches to these subpaths.

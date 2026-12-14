@@ -107,6 +107,10 @@
       "types": "./dist/resource-icon/catalog.d.ts",
       "default": "./dist/resource-icon/catalog.js"
     },
+    "./resource-shape": {
+      "types": "./dist/resource-shape/ResourceShape.d.ts",
+      "default": "./dist/resource-shape/ResourceShape.js"
+    },
     "./section-loader": {
       "types": "./dist/section-loader/SectionLoader.d.ts",
       "default": "./dist/section-loader/SectionLoader.js"
