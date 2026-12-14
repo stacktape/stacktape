@@ -20,7 +20,13 @@ the reader and how their work gets easier. Lead every feature with the reader's 
 clause at most. Saying plainly why a change is good for the reader is welcome; every sentence must still be a fact.
 
 The owner rejected the first v4 drafts (December 2026) as "too technical", with too much about known issues and required
-actions, and too long. The rules below follow from that.
+actions, and too long. On 14 December he asked for the texts to be "more of a marketing material than super-honest
+technical release notes", with much less upgrade advice, the structure of the 3.7.0 release, and features picked for how
+interesting they are rather than how much code changed. The rules below follow from that.
+
+**Pick by marketability.** Choose the A items by how well they sell to the two personas: a pain they feel, a difference
+from other platforms, something that can be shown, and a claim technical readers believe. A major release post also
+covers the earlier releases of the previous major version that were never announced.
 
 ## What each release gets
 
@@ -77,10 +83,10 @@ texts summarize, briefly:
 - **The major post** has one short section for users of the previous major version: their stacks keep running until they
   deploy with the new version, and the upgrade guide lists what changes. Two to four sentences, no tables. It comes
   after the features, just before "Get started".
-- **The major GitHub body** says the same in one paragraph with the guide link.
-- **A minor or patch GitHub body** has a short "Before you upgrade" section only when a change would hurt a user who
-  upgrades without reading: one plain sentence for each such change, saying what to do. Everything else that changed
-  behaviour goes in the collapsed list. The minor post links to it in one sentence.
+- **The major GitHub body** says the same in one or two sentences with the guide link, collapsed in `<details>`.
+- **A minor or patch GitHub body** has collapsed "Upgrade notes" only when a change would hurt a user who upgrades
+  without reading: one short plain sentence for each such change, saying what to do. The minor post links to them in one
+  sentence and does not repeat them.
 
 Upgrade notes always go at the end of a text, after the features and the collapsed list, never at the top: the reader
 first learns what they get. These always appear somewhere, however small: security fixes, and anything that changes what
@@ -100,22 +106,41 @@ An A section in a post is 80 to 150 words:
 
 ## Skeletons
 
+Every text follows the shape of the [3.7.0 release](https://github.com/stacktape/stacktape/releases/tag/3.7.0):
+highlights first, then lists of one-sentence bullets that start with a bold title (`- **Title** — sentence`). GitHub
+bodies use these headings and end with the community links:
+
+```md
+## :star2: Highlights
+
+## :rocket: New Features
+
+## :sparkles: Improvements
+
+## :hammer: Bug fixes
+
+[Docs](https://docs.stacktape.com) • [Slack](<invite link>) • [X](https://x.com/stacktape)
+```
+
+Blog posts use the same order without emoji: each highlight is its own `##` section, then `## More new features`,
+`## Improvements` and, in minor posts, a short `## Bug fixes`. Leave out a section that would be empty.
+
 ### GitHub body, patch and minor
 
 1. One sentence that says what the release brings.
 2. The A items: a heading that links to the post's section and two or three sentences each, with the post's image (as a
    GIF for a video), config sample or command where it has one. One visual per item at most. A patch release has no A
    items, only a short list of fixes.
-3. A collapsed list (`<details>`) of the B and C items, one plain line each, at most 15 lines.
-4. "Before you upgrade", if needed (see above).
-5. The upgrade command.
+3. New features, improvements and bug fixes as bold-title bullets, one sentence each.
+4. Upgrade notes, if needed, collapsed in `<details><summary>Upgrade notes</summary>` (see above).
+5. The upgrade command and the community links.
 
 ### Blog post, minor
 
 1. Two sentences: what the release brings and who will notice.
 2. The A sections.
-3. A short list of the B items.
-4. One sentence linking the GitHub release for everything else and for anything to check before upgrading.
+3. The B items as bold-title lists: more new features, improvements, at most six bug fixes.
+4. One sentence linking the GitHub release for upgrade notes.
 5. The upgrade command.
 
 ### Major release
@@ -147,10 +172,12 @@ particular:
 1. Start from the effect on the reader, then the reason in one clause.
 2. Prefer the concrete effect to an adjective: "a code change goes live without CloudFormation" over "blazing fast".
    Praise words such as "powerful", "seamless" and "effortless" carry no information.
-3. "You" is the reader. Use "we" only for a decision or an admission.
+3. "You" is the reader. "We" is welcome for what we built.
 4. Use plain, short sentences that read aloud well. No rhetorical questions, no "it's not X, it's Y", no exclamation
-   marks, no emoji.
-5. Titles say what the reader gets: "Stages that sleep when nobody uses them", not "Supercharge your staging" and not
+   marks, and no emoji outside the GitHub section headings.
+5. Light marketing is expected: say plainly why a feature is good for the reader and give its strongest true fact. Every
+   sentence must still be true; leave limits a reader would not miss to the docs.
+6. Titles say what the reader gets: "Stages that sleep when nobody uses them", not "Supercharge your staging" and not
    "`sleep` configuration".
 
 A feature section in this voice:
