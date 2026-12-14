@@ -27,7 +27,7 @@ import {
   type SecretDraft,
   type SecretEntry
 } from '../secrets-model';
-import type { AwsSsoRequest, WizardState } from '../session';
+import type { AwsSignInAction, AwsSsoRequest, WizardState } from '../session';
 import { blockedTargetCopy } from '../target-copy';
 import { awsProblemOf } from './deploy/aws-login';
 import { AnotherAwsLogin, AwsConnect, type LastCheck } from './deploy/AwsConnect';
@@ -127,7 +127,7 @@ export function DeployStep({
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
   onAwsProfile: (profile: string) => void;
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSignIn: (action: AwsSignInAction) => void;
   onAwsSso: (request: AwsSsoRequest) => void;
   onDismissSecret: (name: string, dismissed: boolean) => Promise<void>;
   onRecheck: () => Promise<void>;

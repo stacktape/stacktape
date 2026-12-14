@@ -83,7 +83,10 @@ export type WizardAwsIdentity =
  * An AWS profile on this machine, by name, as `~/.aws/config` and `~/.aws/credentials` declare it. Never its keys: `kind`
  * says only how it signs in, so the page can say "SSO" or "access key" beside the name.
  */
-export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+/** Why a browser sign-in failed, for the page's sentence: what AWS said, or anything else (then `detail`). */
+export type WizardAwsSignInFailure = 'denied' | 'timeout' | 'permission' | 'other';
+
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 'role' | 'other'; region?: string };
 
 /**
  * The Stacktape Console, after a successful deploy.
@@ -383,10 +386,22 @@ export type WizardState = {
   /** The variable the app reads each secret left out of the file as, by secret name. */
   dismissedVariables?: Record<string, string>;
   /**
-   * Signing in to AWS again from the page, as `stacktape aws login` does: running, with the address and the code to
-   * approve, or how it failed.
+   * Signing in to AWS from the page: again with the profile the deploy uses, as `stacktape aws login` does, or
+   * (`way: 'browser'`) for the first time on AWS's own sign-in page as a root or IAM user, which ends in a new profile.
+   * Running, with the address to open and the code to confirm (SSO) or a code to paste back (`needsCode`, when the
+   * browser is on another computer); or how it failed. Never carries a credential, a token or an authorization code.
    */
-  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  awsSignIn?:
+    | {
+        status: 'running';
+        way?: 'browser';
+        url?: string;
+        code?: string;
+        needsCode?: boolean;
+        /** Why the pasted code could not be used. */
+        codeProblem?: string;
+      }
+    | { status: 'failed'; way?: 'browser'; reason?: WizardAwsSignInFailure; detail: string };
   /**
    * Setting up a profile that signs in through a company's IAM Identity Center, from the page: the form, the sign-in
    * running with the address and code to approve, then the account and the role to choose. Never carries a token.
@@ -507,8 +522,11 @@ export type WizardServerHooks = {
   onSecretsConfirmed?: (confirmed: boolean) => Promise<WizardState> | WizardState;
   /** Asks AWS again which of the secrets the configuration reads exist. */
   onSecretsCheck?: () => Promise<WizardState> | WizardState;
-  /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
-  onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
+  /**
+   * Starts signing in to AWS with the profile the deploy uses (`start`), or for the first time in the browser
+   * (`browser`), takes the code the AWS page showed (`code`), or stops a sign-in still running.
+   */
+  onAwsSignIn?: (action: 'start' | 'cancel' | 'browser' | { code: string }) => Promise<WizardState> | WizardState;
   /**
    * Creates the AWS identity the pipeline deploys as. An access key made for it comes back here once, beside the
    * state, and is kept nowhere else.
@@ -1454,19 +1472,30 @@ export const startWizardServer = async ({
         return;
       }
 
-      if (
-        (url.pathname === '/api/aws-sign-in/start' || url.pathname === '/api/aws-sign-in/cancel') &&
-        request.method === 'POST' &&
-        hooks.onAwsSignIn !== undefined
-      ) {
+      const awsSignInAction = /^\/api\/aws-sign-in\/(start|cancel|browser|code)$/.exec(url.pathname)?.[1];
+      if (awsSignInAction !== undefined && request.method === 'POST' && hooks.onAwsSignIn !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
             error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
           });
           return;
         }
-        // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
-        json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
+        if (awsSignInAction === 'code') {
+          try {
+            const body = JSON.parse(await readBody(request)) as { code?: unknown };
+            const code = typeof body.code === 'string' ? body.code.trim() : '';
+            if (!/^[A-Za-z0-9+/=_-]{8,4096}$/.test(code)) {
+              json(response, 400, { error: "That isn't the code AWS showed. Copy all of it." });
+              return;
+            }
+            json(response, 200, await hooks.onAwsSignIn({ code }));
+          } catch {
+            json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+          }
+          return;
+        }
+        // Which profile signs in, and where, is the session's to say; nothing from the browser reaches an argument list.
+        json(response, 200, await hooks.onAwsSignIn(awsSignInAction as 'start' | 'cancel' | 'browser'));
         return;
       }
 

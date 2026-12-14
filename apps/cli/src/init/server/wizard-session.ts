@@ -258,6 +258,7 @@ export const startWizardSession = async ({
   findSecrets,
   createAwsProfile,
   signInToAws,
+  awsBrowserSignIn,
   awsSsoSetup,
   templatePreview,
   nearbyApps,
@@ -478,6 +479,21 @@ export const startWizardSession = async ({
   signInToAws?: (input: { profile: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
     finished: Promise<{ ok: boolean; detail: string }>;
     cancel: () => void;
+    /** A browser sign-in whose browser is on another computer: the code the AWS page shows. */
+    submitCode?: (code: string) => Promise<{ ok: true } | { ok: false; detail: string }>;
+  };
+  /**
+   * Signs in for the first time on AWS's own sign-in page as a root or IAM user, in the region given, and saves the
+   * profile that uses the sign-in. `needsCode`: the browser is on another computer, and the person pastes back the code
+   * the AWS page shows (`submitCode`). Absent, the page does not offer it.
+   */
+  awsBrowserSignIn?: (input: { region: string; onPrompt: (prompt: { url: string; needsCode: boolean }) => void }) => {
+    finished: Promise<
+      | { ok: true; profile: string }
+      | { ok: false; reason: 'denied' | 'timeout' | 'permission' | 'cancelled' | 'other'; detail: string }
+    >;
+    cancel: () => void;
+    submitCode: (code: string) => Promise<{ ok: true } | { ok: false; detail: string }>;
   };
   /**
    * Sets up a profile that signs in through a company's IAM Identity Center, from the page: the start URL and region,
@@ -577,12 +593,15 @@ export const startWizardSession = async ({
   let awsSignIn: WizardState['awsSignIn'];
   /** Stops the AWS sign-in still running, if any. */
   let cancelAwsSignIn: (() => void) | undefined;
+  /** Takes the code the AWS page showed, for a browser sign-in whose browser is on another computer. */
+  let submitAwsSignInCode: ((code: string) => Promise<{ ok: true } | { ok: false; detail: string }>) | undefined;
   /** Counts sign-ins, so what an earlier one still says is ignored. */
   let awsSignInAttempt = 0;
   const stopAwsSignIn = (): void => {
     awsSignInAttempt += 1;
     cancelAwsSignIn?.();
     cancelAwsSignIn = undefined;
+    submitAwsSignInCode = undefined;
   };
   let awsSso: WizardState['awsSso'];
   /** Counts company sign-ins, so what an earlier one still says is ignored, and stops the one running. */
@@ -2695,6 +2714,61 @@ export const startWizardSession = async ({
         return publishNow();
       },
       onAwsSignIn: async (action) => {
+        if (typeof action === 'object') {
+          // Only a sign-in whose browser is on another computer takes a code.
+          if (submitAwsSignInCode === undefined || awsSignIn?.status !== 'running' || awsSignIn.needsCode !== true) {
+            return buildState();
+          }
+          const attempt = awsSignInAttempt;
+          const accepted = await submitAwsSignInCode(action.code);
+          if (attempt !== awsSignInAttempt || awsSignIn?.status !== 'running') return buildState();
+          const running = { ...awsSignIn };
+          delete running.codeProblem;
+          awsSignIn = accepted.ok === true ? running : { ...running, codeProblem: accepted.detail };
+          return publishNow();
+        }
+        if (action === 'browser') {
+          if (awsBrowserSignIn === undefined || deploymentInFlight()) return buildState();
+          stopAwsSignIn();
+          stopAwsSso();
+          awsSso = undefined;
+          awsSignIn = { status: 'running', way: 'browser' };
+          const attempt = awsSignInAttempt;
+          const signIn = awsBrowserSignIn({
+            region: declaredRegion(),
+            onPrompt: ({ url, needsCode }) => {
+              if (attempt !== awsSignInAttempt) return;
+              awsSignIn = { status: 'running', way: 'browser', url, ...(needsCode ? { needsCode } : {}) };
+              publish(buildState());
+            }
+          });
+          cancelAwsSignIn = signIn.cancel;
+          submitAwsSignInCode = signIn.submitCode;
+          // Not awaited: the person signs in in another tab, and the page hears the rest over the event stream.
+          void signIn.finished.then(async (outcome) => {
+            if (attempt !== awsSignInAttempt) return;
+            stopAwsSignIn();
+            if (outcome.ok === false) {
+              awsSignIn =
+                outcome.reason === 'cancelled'
+                  ? undefined
+                  : { status: 'failed', way: 'browser', reason: outcome.reason, detail: outcome.detail };
+              publish(buildState());
+              return;
+            }
+            // The new profile is the one to deploy with: everything learned with another belongs to another account.
+            awsSignIn = undefined;
+            selectedProfile = outcome.profile;
+            identity = undefined;
+            deployTarget = undefined;
+            forgetSecrets();
+            awsKeys = undefined;
+            publish(buildState());
+            await Promise.all([resolveIdentity(), resolveProfiles()]);
+            publish(buildState());
+          });
+          return publishNow();
+        }
         stopAwsSignIn();
         const profile = selectedProfile ?? identity?.profile;
         if (action === 'cancel' || signInToAws === undefined || profile === undefined) {
@@ -2712,6 +2786,7 @@ export const startWizardSession = async ({
           }
         });
         cancelAwsSignIn = login.cancel;
+        submitAwsSignInCode = login.submitCode;
         // Not awaited: the user is in another tab for a while, and the page hears the rest over the event stream.
         void login.finished.then(async ({ ok, detail }) => {
           if (attempt !== awsSignInAttempt) return;
@@ -2731,6 +2806,11 @@ export const startWizardSession = async ({
         }
         if (request.action === 'start') {
           stopAwsSso();
+          // One sign-in at a time: the browser one stops when the company one starts.
+          if (awsSignIn?.way === 'browser') {
+            stopAwsSignIn();
+            awsSignIn = undefined;
+          }
           const attempt = awsSsoAttempt;
           const { startUrl, region } = request;
           awsSso = { step: 'signing-in', startUrl, region };

@@ -83,7 +83,11 @@ export const listAwsProfiles = async (credentialsFilePath = fsPaths.awsCredentia
   });
 };
 
-export type AwsProfileDescription = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+export type AwsProfileDescription = {
+  name: string;
+  kind: 'sso' | 'login' | 'keys' | 'role' | 'other';
+  region?: string;
+};
 
 /**
  * The AWS profiles on this machine, by name, with how each signs in and its region: what a person needs to pick one.
@@ -120,7 +124,9 @@ export const describeAwsProfiles = ({
           : typeof field(keys, 'aws_access_key_id') === 'string' ||
               typeof field(settings, 'aws_access_key_id') === 'string'
             ? 'keys'
-            : 'other';
+            : typeof field(settings, 'login_session') === 'string'
+              ? 'login'
+              : 'other';
     const region = profileRegionFromConfig(config, name);
     return { name, kind, ...(region === undefined ? {} : { region }) };
   });
@@ -230,4 +236,91 @@ export const writeSsoProfile = async ({
   ]);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, next);
+};
+
+/** Why a profile can't hold a browser sign-in: it has keys, which the AWS SDK would use instead of the sign-in. */
+export const loginProfileConflict = async (profile: string): Promise<string | undefined> => {
+  const [credentials, config] = await Promise.all([
+    getIniFileContent(fsPaths.awsCredentialsFilePath()),
+    getIniFileContent(fsPaths.awsConfigFilePath())
+  ]);
+  const field = (content: unknown, section: string, key: string) => {
+    const value =
+      content !== null && typeof content === 'object'
+        ? (content as Record<string, Record<string, unknown> | undefined>)[section]?.[key]
+        : undefined;
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  };
+  const configSection = profile === 'default' ? 'default' : `profile ${profile}`;
+  if (
+    field(credentials, profile, 'aws_access_key_id') !== undefined ||
+    field(config, configSection, 'aws_access_key_id') !== undefined
+  ) {
+    return `Profile "${profile}" has an access key, which AWS tools would use instead of the browser sign-in.`;
+  }
+  for (const key of ['sso_session', 'sso_start_url', 'role_arn', 'credential_process', 'web_identity_token_file']) {
+    if (field(config, configSection, key) !== undefined || field(credentials, profile, key) !== undefined) {
+      return `Profile "${profile}" already gets its credentials another way (${key}).`;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Writes a profile that uses a browser sign-in (`login_session`), as `aws login` does. Refuses a profile with keys or
+ * another credential source: the AWS SDK would use those instead, so the two must never share a profile.
+ */
+export const writeLoginProfile = async ({
+  profile,
+  loginSession,
+  region
+}: {
+  profile: string;
+  loginSession: string;
+  /** The region commands with this profile use. */
+  region?: string;
+}) => {
+  const conflict = await loginProfileConflict(profile);
+  if (conflict !== undefined) throw new Error(conflict);
+  const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+  const { dirname } = await import('node:path');
+  const path = fsPaths.awsConfigFilePath();
+  const current = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const next = upsertIniSections(current, [
+    {
+      header: profile === 'default' ? 'default' : `profile ${profile}`,
+      values: { login_session: loginSession, ...(region === undefined ? {} : { region }) }
+    }
+  ]);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, next);
+};
+
+/**
+ * The profile a browser sign-in is saved as: the one that already holds this principal's sign-in, `default` on a
+ * machine without profiles, or one named after the user (`alice`, `root`) beside the others.
+ */
+export const loginProfileName = async ({ loginSession, label }: { loginSession: string; label: string }) => {
+  const config = (await getIniFileContent(fsPaths.awsConfigFilePath())) as
+    | Record<string, Record<string, unknown>>
+    | undefined;
+  for (const [section, values] of Object.entries(config ?? {})) {
+    if (values?.login_session === loginSession && (section === 'default' || section.startsWith('profile '))) {
+      return section.replace(/^profile /, '');
+    }
+  }
+  const taken = new Set((await getAwsProfileDescriptions().catch(() => [])).map((entry) => entry.name));
+  if (taken.size === 0) return 'default';
+  const base =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'aws';
+  for (let index = 1; ; index += 1) {
+    const name = index === 1 ? base : `${base}-${index}`;
+    if (!taken.has(name)) return name;
+  }
 };

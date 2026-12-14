@@ -24,7 +24,8 @@ import {
 } from '../../../scripts/operations/loopback-console';
 import { createWizardSignInDependencies } from '../../commands/init/wizard-sign-in';
 import { startFakeIdentityCenter } from '../../aws/sso-sign-in.fixture';
-import { saveSsoSetupProfile, ssoSetupRoles, startSsoSetupSignIn } from '../deploy/aws-sso';
+import { saveSsoSetupProfile, ssoSetupRoles, startSsoSetupSignIn, startWizardBrowserSignIn } from '../deploy/aws-sso';
+import { browse, startFakeSignIn } from '../../aws/login-sign-in.fixture';
 import { setUpPipelineAccess } from '../cicd/pipeline-access';
 import { fakeIam } from '../cicd/pipeline-access.fixture';
 
@@ -3124,6 +3125,135 @@ describe('what the page sets besides choices', () => {
       else process.env.AWS_SHARED_CREDENTIALS_FILE = originalCredentials;
       await rm(home, { recursive: true, force: true });
     }
+  });
+
+  it('signs in with the browser from the page, deploys with the new profile, and keeps every secret out of the state and logs', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'stp-wizard-login-'));
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      HOME: home,
+      AWS_CONFIG_FILE: join(home, 'config'),
+      AWS_SHARED_CREDENTIALS_FILE: join(home, 'credentials'),
+      AWS_LOGIN_CACHE_DIRECTORY: join(home, 'login-cache')
+    });
+    await writeFile(join(home, 'config'), '[profile other]\nregion = us-east-1\n');
+    const fake = await startFakeSignIn();
+    const logged: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (...parts: unknown[]) => logged.push(parts.map(String).join(' '));
+    console.error = (...parts: unknown[]) => logged.push(parts.map(String).join(' '));
+    const seen: string[] = [];
+    let allowSignIn: () => void = () => {};
+    const signInAllowed = new Promise<void>((resolve) => {
+      allowSignIn = resolve;
+    });
+    try {
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: factsFor(),
+        awsIdentity: async ({ profile }) =>
+          profile === 'alice'
+            ? { available: true, accountId: '111122223333', arn: 'arn:aws:iam::111122223333:user/alice', profile }
+            : { available: false, reason: 'no-credentials', detail: 'None found.' },
+        awsBrowserSignIn: ({ region, onPrompt }) =>
+          startWizardBrowserSignIn({
+            region,
+            onPrompt,
+            endpoints: { signIn: fake.url },
+            // The person's browser, which finishes once the test lets it.
+            openBrowser: async (url) => {
+              await signInAllowed;
+              return browse(url);
+            }
+          })
+      });
+      const { post, get } = await connect();
+      const state = async () => {
+        const current = (await get('/api/state')) as PageState;
+        seen.push(JSON.stringify(current));
+        return current;
+      };
+      const until = async (done: (current: PageState) => boolean) => {
+        for (let attempt = 0; attempt < 300 && !done(await state()); attempt += 1) await Bun.sleep(20);
+        return state();
+      };
+
+      expect((await post('/api/aws-sign-in/browser')).state.awsSignIn).toMatchObject({
+        status: 'running',
+        way: 'browser'
+      });
+      const running = await until((current) => current.awsSignIn?.status === 'running' && 'url' in current.awsSignIn);
+      expect(running.awsSignIn).toMatchObject({ status: 'running', way: 'browser' });
+      expect(running.awsSignIn?.status === 'running' && running.awsSignIn.url).toStartWith(`${fake.url}/v1/authorize?`);
+      // Nothing to paste when the browser is on this machine.
+      expect((await post('/api/aws-sign-in/code', { code: 'QUJDREVGR0g=' })).state.awsSignIn).not.toHaveProperty(
+        'codeProblem'
+      );
+      allowSignIn();
+      const signedIn = await until((current) => current.awsIdentity?.available === true);
+      expect(signedIn.awsSignIn).toBeUndefined();
+      expect(signedIn.awsIdentity).toMatchObject({ available: true, profile: 'alice' });
+      const config = await Bun.file(join(home, 'config')).text();
+      expect(config).toContain('[profile other]\nregion = us-east-1\n');
+      expect(config).toContain('[profile alice]\nlogin_session = arn:aws:iam::111122223333:user/alice\nregion = ');
+
+      // The credentials, the refresh token, the authorization code and the DPoP key went to the cache file only.
+      const cacheFile = (await Array.fromAsync(new Bun.Glob('*.json').scan(join(home, 'login-cache'))))[0]!;
+      const dpopKey = (JSON.parse(await Bun.file(join(home, 'login-cache', cacheFile)).text()) as { dpopKey: string })
+        .dpopKey;
+      const everything = [...seen, ...logged].join('\n');
+      for (const secret of [...fake.issued, dpopKey]) expect(everything).not.toContain(secret);
+      expect(fake.problems).toEqual([]);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      fake.stop();
+      for (const key of ['HOME', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AWS_LOGIN_CACHE_DIRECTORY']) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('says why a browser sign-in failed, and takes a code only from a browser on another computer', async () => {
+    let finish: (outcome: { ok: false; reason: 'denied' | 'permission'; detail: string }) => void = () => {};
+    const codes: string[] = [];
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: factsFor(),
+      awsIdentity: async () => ({ available: false, reason: 'no-credentials', detail: 'None found.' }),
+      awsBrowserSignIn: ({ onPrompt }) => {
+        onPrompt({ url: 'https://eu-west-1.signin.aws.amazon.com/v1/authorize', needsCode: true });
+        return {
+          finished: new Promise((resolve) => (finish = resolve)),
+          cancel: () => {},
+          submitCode: async (code) => {
+            codes.push(code);
+            return code === 'QUJDREVGR0g=' ? { ok: true } : { ok: false, detail: "That isn't the code AWS showed." };
+          }
+        };
+      }
+    });
+    const { post } = await connect();
+    expect((await post('/api/aws-sign-in/browser')).state.awsSignIn).toMatchObject({ needsCode: true });
+    expect((await post('/api/aws-sign-in/code', { code: 'not a code; rm -rf' })).status).toBe(400);
+    expect((await post('/api/aws-sign-in/code', { code: 'V1JPTkdDT0RF' })).state.awsSignIn).toMatchObject({
+      codeProblem: "That isn't the code AWS showed."
+    });
+    expect((await post('/api/aws-sign-in/code', { code: 'QUJDREVGR0g=' })).state.awsSignIn).not.toHaveProperty(
+      'codeProblem'
+    );
+    expect(codes).toEqual(['V1JPTkdDT0RF', 'QUJDREVGR0g=']);
+    finish({ ok: false, reason: 'permission', detail: 'No permission.' });
+    await Bun.sleep(20);
+    expect((await post('/api/aws-sign-in/code', { code: 'QUJDREVGR0g=' })).state.awsSignIn).toEqual({
+      status: 'failed',
+      way: 'browser',
+      reason: 'permission',
+      detail: 'No permission.'
+    });
   });
 
   it('creates the access a GitLab pipeline deploys with, shows the key once, and keeps it out of the state and logs', async () => {

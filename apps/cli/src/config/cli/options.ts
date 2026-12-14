@@ -624,6 +624,10 @@ export const ssoStartUrl = z.string().describe(`#### SSO Start URL
 ---
 The start URL of your organization's AWS access portal (IAM Identity Center), for example \`https://acme.awsapps.com/start\`. Giving it creates a profile that signs in through your browser instead of with an access key.`);
 
+export const browserSignIn = z.boolean().describe(`#### Browser Sign-In
+---
+Creates a profile that signs in with your browser on AWS's own sign-in page, as a root user or an IAM user, instead of with an access key. Stacktape gets temporary credentials and renews them by itself for up to 12 hours. An IAM user needs the \`signin:AuthorizeOAuth2Access\` and \`signin:CreateOAuth2Token\` permissions, which AdministratorAccess includes.`);
+
 export const ssoRegion = z.string().describe(`#### SSO Region
 ---
 The AWS region your organization's IAM Identity Center is in, for example \`eu-west-1\`. Ask whoever manages your AWS access if you're not sure.`);
@@ -877,7 +881,8 @@ export const allCliArgsSchema = z.object({
   ssoStartUrl: ssoStartUrl.optional(),
   ssoRegion: ssoRegion.optional(),
   ssoAccountId: ssoAccountId.optional(),
-  ssoRoleName: ssoRoleName.optional()
+  ssoRoleName: ssoRoleName.optional(),
+  browserSignIn: browserSignIn.optional()
 });
 
 // Inferred type from Zod schema

@@ -5588,12 +5588,17 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/config/params.ts',
       'apps/cli/src/utils/aws-config.ts',
       'apps/cli/src/aws/sso-sign-in.ts',
-      'apps/cli/src/aws/sso-sign-in.fixture.ts'
+      'apps/cli/src/aws/sso-sign-in.fixture.ts',
+      'apps/cli/src/aws/login-sign-in.ts',
+      'apps/cli/src/aws/login-sign-in.fixture.ts'
     ],
     tests: [
       'apps/cli/src/aws/sso-sign-in.spec.ts',
+      'apps/cli/src/aws/login-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/aws-sign-in.spec.ts',
+      'apps/cli/src/app/global-state-manager/aws-login-renewal.spec.ts',
       'apps/cli/tests/cli-process/aws-sign-in.spec.ts',
+      'apps/cli/tests/cli-process/aws-browser-sign-in.spec.ts',
       'apps/cli/src/app/global-state-manager/api-key-storage.spec.ts',
       'apps/cli/src/app/global-state-manager/credential-store.spec.ts',
       'apps/cli/src/aws/identity.test.ts',

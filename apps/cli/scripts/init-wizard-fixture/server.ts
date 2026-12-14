@@ -117,8 +117,17 @@ export type WizardFixtureScenario = {
   awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   /** Whether Docker answers on this machine (the release command of an SSR site needs it). Defaults to true. */
   docker?: boolean;
-  /** How the default AWS profile signs in. Defaults to access keys; `sso` has a session that can expire. */
-  profileKind?: 'keys' | 'sso';
+  /**
+   * How the default AWS profile signs in. Defaults to access keys; `sso` has a session that can expire, and `login` is a
+   * browser sign-in as a root or IAM user whose session can end too.
+   */
+  profileKind?: 'keys' | 'sso' | 'login';
+  /**
+   * What signing in for the first time on AWS's own sign-in page does: `held` waits for `aws-browser` on stdin before
+   * it is finished; `denied`, `timeout` and `permission` fail as AWS would; `cross-device` shows the address and waits
+   * for the code `QUJDREVGR0g=` to be pasted on the page.
+   */
+  awsBrowser?: 'succeed' | 'held' | 'denied' | 'timeout' | 'permission' | 'cross-device';
   /** What signing in to AWS from the page does: `held` waits for `aws-sign-in` on stdin. */
   awsSignIn?: 'succeed' | 'fail' | 'held';
   /**
@@ -453,9 +462,16 @@ const main = async (
       arn: 'arn:aws:iam::112233445566:user/sam'
     }
   ] as const;
-  const profileNamed = (name: string | undefined) => PROFILES.find((entry) => entry.name === name) ?? PROFILES[0];
+  const profileNamed = (name: string | undefined) =>
+    PROFILES.find((entry) => entry.name === name) ??
+    // A browser sign-in saved from the page signs in as the IAM user who signed in.
+    (name !== undefined && name === savedProfile && savedProfileKind === 'login'
+      ? { ...PROFILES[0]!, name, arn: `arn:aws:iam::${ACCOUNT_ID}:user/alice` }
+      : PROFILES[0]!);
   /** The profile that keys pasted on the page were saved as. */
   let savedProfile: string | undefined;
+  /** How the profile saved from the page signs in. */
+  let savedProfileKind: 'keys' | 'login' = 'keys';
   const AGENT_VERSIONS = { 'claude-code': '2.1.296 (Claude Code)', codex: 'codex-cli 0.98.0' } as const;
   /** Timeline entries as `toTimelineEntry` labels a Claude Code session's tool calls: the tool, then its path or pattern. */
   const SCAN_TIMELINE: Array<{ kind: string; label: string }> = recordedFiles?.timeline ?? [
@@ -630,6 +646,59 @@ const main = async (
         return profile;
       }
     },
+    awsBrowserSignIn: ({ onPrompt }) => {
+      let stop: () => void = () => {};
+      let pasted: (code: string) => void = () => {};
+      const cancelled = new Promise<{ ok: false; reason: 'cancelled'; detail: string }>((resolve) => {
+        stop = () => resolve({ ok: false, reason: 'cancelled', detail: 'The sign-in was cancelled.' });
+      });
+      const codePasted = new Promise<string>((resolve) => {
+        pasted = resolve;
+      });
+      const url =
+        'https://eu-west-1.signin.aws.amazon.com/v1/authorize?response_type=code&client_id=arn%3Aaws%3Asignin%3A%3A%3Adevtools%2Fsame-device';
+      const finished = (async () => {
+        await sleep(150);
+        const isCrossDevice = scenario.awsBrowser === 'cross-device';
+        onPrompt({ url, needsCode: isCrossDevice });
+        if (isCrossDevice) await codePasted;
+        else if (scenario.awsBrowser === 'held') await waitFor('aws-browser');
+        else await sleep(800);
+        if (scenario.awsBrowser === 'denied') {
+          return {
+            ok: false as const,
+            reason: 'denied' as const,
+            detail: 'The sign-in was denied or cancelled in the browser.'
+          };
+        }
+        if (scenario.awsBrowser === 'timeout') {
+          return { ok: false as const, reason: 'timeout' as const, detail: "The sign-in wasn't finished in time." };
+        }
+        if (scenario.awsBrowser === 'permission') {
+          return {
+            ok: false as const,
+            reason: 'permission' as const,
+            detail: 'This IAM user may not sign in to developer tools with the browser.'
+          };
+        }
+        const profile = savedProfile ?? (scenario.aws === 'no-credentials' ? 'default' : 'alice');
+        savedProfile = profile;
+        savedProfileKind = 'login';
+        if (scenario.aws === 'no-credentials') scenario.aws = 'available';
+        return { ok: true as const, profile };
+      })();
+      return {
+        finished: Promise.race([finished, cancelled]),
+        cancel: stop,
+        submitCode: async (code: string) => {
+          await sleep(100);
+          if (code !== 'QUJDREVGR0g=')
+            return { ok: false as const, detail: "That isn't the code AWS showed. Copy all of it." };
+          pasted(code);
+          return { ok: true as const };
+        }
+      };
+    },
     signInToAws: ({ onPrompt }) => {
       let stop: () => void = () => {};
       const cancelled = new Promise<{ ok: boolean; detail: string }>((resolve) => {
@@ -660,7 +729,7 @@ const main = async (
     // A machine without credentials has no AWS files either, so no profiles.
     awsProfiles: async () => {
       if (scenario.aws === 'no-credentials') return [];
-      const listed: Array<{ name: string; kind: 'keys' | 'sso'; region?: string }> = (
+      const listed: Array<{ name: string; kind: 'keys' | 'sso' | 'login'; region?: string }> = (
         scenario.singleProfile === true ? PROFILES.slice(0, 1) : PROFILES
       ).map(({ name, kind, ...rest }) => ({
         name,
@@ -669,7 +738,7 @@ const main = async (
       }));
       return savedProfile === undefined || listed.some((entry) => entry.name === savedProfile)
         ? listed
-        : [...listed, { name: savedProfile, kind: 'keys' }];
+        : [...listed, { name: savedProfile, kind: savedProfileKind }];
     },
     dockerAvailable: async () => scenario.docker !== false,
     awsIdentity: async ({ profile }) => {

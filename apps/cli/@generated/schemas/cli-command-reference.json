@@ -285,6 +285,15 @@
     "positionals": [],
     "args": [
       {
+        "name": "browserSignIn",
+        "description": "#### Browser Sign-In\n---\nCreates a profile that signs in with your browser on AWS's own sign-in page, as a root user or an IAM user, instead of with an access key. Stacktape gets temporary credentials and renews them by itself for up to 12 hours. An IAM user needs the `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` permissions, which AdministratorAccess includes.",
+        "required": false,
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "browser-sign-in"
+      },
+      {
         "name": "help",
         "description": "#### Show Help\n---\nIf provided, the command will not execute and will instead print help information.",
         "required": false,

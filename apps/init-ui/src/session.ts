@@ -61,7 +61,7 @@ type WizardExistingDeployment = {
 type WizardModelOption = { id: string; label: string; description: string };
 
 /** An AWS profile on this machine, as `~/.aws` declares it: its name, how it signs in, and its region. */
-export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 'role' | 'other'; region?: string };
 
 export type WizardAgentOption = {
   id: string;
@@ -112,6 +112,8 @@ export type SignInRequest =
 
 /** The screens that show the sign-up box. */
 export type AccountBoxScreen = 'deploy' | 'deploy_failed';
+
+export type AwsSignInAction = 'start' | 'cancel' | 'browser' | { code: string };
 
 export type AwsSsoRequest =
   | { action: 'start'; startUrl: string; region: string }
@@ -339,7 +341,9 @@ export type WizardState = {
     failures?: Record<string, string>;
   };
   /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
-  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  awsSignIn?:
+    | { status: 'running'; way?: 'browser'; url?: string; code?: string; needsCode?: boolean; codeProblem?: string }
+    | { status: 'failed'; way?: 'browser'; reason?: 'denied' | 'timeout' | 'permission' | 'other'; detail: string };
   /**
    * Setting up a profile that signs in through a company's IAM Identity Center from this page: the form, the sign-in
    * running with the address and code to approve, then the account and the role to choose.
@@ -573,8 +577,11 @@ export type Session = {
   confirmSecrets: (confirmed: boolean) => Promise<WizardState>;
   /** Asks AWS again which of the secrets the configuration reads exist. */
   checkSecrets: () => Promise<WizardState>;
-  /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
-  signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
+  /**
+   * Signs in to AWS on this machine: again with the profile the deploy uses (`start`), for the first time on AWS's own
+   * sign-in page (`browser`), with the code that page showed (`code`), or stops a sign-in still running.
+   */
+  signInToAws: (action: AwsSignInAction) => Promise<WizardState>;
   /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
   awsSso: (request: AwsSsoRequest) => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
@@ -862,8 +869,14 @@ export const connect = async (): Promise<Session> => {
       return current;
     },
     signInToAws: async (action) => {
-      const started = await post(`/api/aws-sign-in/${action}`, {});
-      if (!started.ok) throw new SessionError("Couldn't start AWS sign-in.");
+      const started =
+        typeof action === 'object'
+          ? await post('/api/aws-sign-in/code', { code: action.code })
+          : await post(`/api/aws-sign-in/${action}`, {});
+      if (!started.ok) {
+        const problem = (await started.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't start AWS sign-in.");
+      }
       publish((await started.json()) as WizardState);
       return current;
     },

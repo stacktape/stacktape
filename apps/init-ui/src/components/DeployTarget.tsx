@@ -14,6 +14,7 @@ type Identity = NonNullable<WizardState['awsIdentity']>;
 
 const KIND_WORDS: Record<WizardAwsProfile['kind'], string> = {
   sso: 'SSO sign-in',
+  login: 'Browser sign-in',
   keys: 'Access key',
   role: 'Assumed role',
   other: 'AWS profile'

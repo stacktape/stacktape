@@ -23,7 +23,14 @@ import { setUpPipelineAccess } from './cicd/pipeline-access';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
-import { saveSsoSetupProfile, signInToAwsProfile, ssoSetupRoles, startSsoSetupSignIn } from './deploy/aws-sso';
+import { browserIsElsewhere } from '@application-services/global-state-manager/aws-sign-in';
+import {
+  saveSsoSetupProfile,
+  signInToAwsProfile,
+  ssoSetupRoles,
+  startSsoSetupSignIn,
+  startWizardBrowserSignIn
+} from './deploy/aws-sso';
 import { resolveAwsIdentity } from './deploy/credentials';
 import { findExistingSecrets } from './deploy/find-secrets';
 import { cliCommand } from './cli-command';
@@ -541,10 +548,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
   let savedAwsProfile: string | undefined;
   const signInBrowser =
-    options.openBrowser !== undefined &&
-    (process.env.TERM_PROGRAM === 'vscode' || process.env.SSH_CONNECTION === undefined)
-      ? { openBrowser: options.openBrowser }
-      : {};
+    options.openBrowser !== undefined && !browserIsElsewhere() ? { openBrowser: options.openBrowser } : {};
   /** The run for an app folder below this one, once the page has gone on to it. It is this session from then on. */
   let openedFolder: InitOutcome | undefined;
   let endWithOpenedFolder: () => void = () => {};
@@ -925,6 +929,17 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     // The CLI opens the sign-in page itself, as the page's own link would be blocked after waiting for AWS. Over SSH the
     // browser is on another computer: the page shows the link instead.
     signInToAws: ({ profile, onPrompt }) => signInToAwsProfile({ profile, onPrompt, ...signInBrowser }),
+    // Without a browser here (SSH), AWS's page shows a code that the person pastes back on the wizard page.
+    awsBrowserSignIn: ({ region, onPrompt }) => {
+      const running = startWizardBrowserSignIn({ region, onPrompt, ...signInBrowser });
+      return {
+        ...running,
+        finished: running.finished.then((outcome) => {
+          if (outcome.ok) say(`\nSaved your AWS sign-in as AWS profile ${outcome.profile}.`);
+          return outcome;
+        })
+      };
+    },
     awsSsoSetup: {
       signIn: ({ startUrl, region, onPrompt }) => startSsoSetupSignIn({ startUrl, region, onPrompt, ...signInBrowser }),
       roles: (input) => ssoSetupRoles(input),

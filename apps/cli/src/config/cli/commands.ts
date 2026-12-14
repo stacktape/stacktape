@@ -138,7 +138,8 @@ import {
   ssoStartUrl,
   ssoRegion,
   ssoAccountId,
-  ssoRoleName
+  ssoRoleName,
+  browserSignIn
 } from './options';
 
 // ============ Command Definitions ============
@@ -381,11 +382,12 @@ By default, this command loads and validates the configuration, resolves resourc
   'aws-profile:create': {
     description: `Creates a new AWS profile on your system.
 
-A profile signs in one of two ways:
+A profile signs in one of three ways:
+- **Browser sign-in**: you sign in on AWS's own sign-in page as a root user or an IAM user, as you do for the AWS web console. Stacktape gets temporary credentials and renews them by itself for up to 12 hours, then signs in again when needed.
 - **IAM Identity Center (SSO)**: you give your organization's start URL and its region, sign in through your browser, and choose the AWS account and role. Stacktape signs in again by itself when the session expires.
 - **Access key**: you paste an access key ID and secret access key.
 
-Without flags, the command asks for everything. With \`--sso-start-url\`, \`--sso-region\`, \`--sso-account-id\` and \`--sso-role-name\` it asks nothing; only the sign-in itself needs your browser. The profile is written to your AWS config and credentials files (\`~/.aws\`, or \`AWS_CONFIG_FILE\` and \`AWS_SHARED_CREDENTIALS_FILE\`), which other AWS tools read too. Nothing is sent to Stacktape.`,
+Without flags, the command asks for everything. \`--browser-sign-in\` chooses the browser sign-in. With \`--sso-start-url\`, \`--sso-region\`, \`--sso-account-id\` and \`--sso-role-name\` it asks nothing; only the sign-in itself needs your browser. With \`--no-browser\`, the browser sign-in prints an address to open on any computer and asks for the code that page shows. The profile is written to your AWS config and credentials files (\`~/.aws\`, or \`AWS_CONFIG_FILE\` and \`AWS_SHARED_CREDENTIALS_FILE\`), which other AWS tools read too. Nothing is sent to Stacktape.`,
     args: {
       logLevel: logLevel.optional(),
       profile: localUniversalArgs.profile,
@@ -394,6 +396,7 @@ Without flags, the command asks for everything. With \`--sso-start-url\`, \`--ss
       ssoRegion: ssoRegion.optional(),
       ssoAccountId: ssoAccountId.optional(),
       ssoRoleName: ssoRoleName.optional(),
+      browserSignIn: browserSignIn.optional(),
       noBrowser: noBrowser.optional()
     },
     requiredArgs: [] as const
@@ -429,9 +432,9 @@ You will be prompted to enter the name of the profile to delete.`,
   },
 
   'aws:login': {
-    description: `Signs in to AWS with an IAM Identity Center (SSO) profile.
+    description: `Signs in to AWS with a profile that signs in through the browser.
 
-Opens your browser at your organization's sign-in page and waits until you approve it. The sign-in is saved where the AWS SDK and the AWS CLI read it, so other AWS tools use it too. When the session is still valid, or can be renewed without the browser, nothing opens.
+For an IAM Identity Center (SSO) profile, it opens your organization's sign-in page and waits until you approve it. For a browser sign-in profile (a root user or an IAM user), it opens AWS's own sign-in page. The sign-in is saved where the AWS SDK and the AWS CLI read it, so other AWS tools use it too. When the session is still valid, or can be renewed without the browser, nothing opens.
 
 You rarely need this command: when a command needs AWS and the session expired, Stacktape signs in by itself in a terminal. Use it before running commands where no one can answer the browser, such as in \`--agent\` mode.
 

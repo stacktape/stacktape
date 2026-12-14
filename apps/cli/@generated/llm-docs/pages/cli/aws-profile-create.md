@@ -23,6 +23,7 @@ If a profile with the chosen name already exists in your credentials or config f
 
 | Option | Required | Type | Description | Values |
 | --- | --- | --- | --- | --- |
+| `--browser-sign-in` | no | `boolean` | Browser Sign-In — Creates a profile that signs in with your browser on AWS's own sign-in page, as a root user or an IAM user, instead of with an access key. Stacktape gets temporary credentials and renews them by itself for up to 12 hours. An IAM user needs the `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` permissions, which AdministratorAccess includes. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login`, `aws login` and `aws-profile create` still wait for sign-in. Useful for a forwarded port, another device, or a different browser. | - |

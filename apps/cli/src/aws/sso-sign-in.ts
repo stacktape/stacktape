@@ -42,6 +42,8 @@ export type SsoSession = {
 /** What a profile is, as far as signing in goes. */
 export type AwsProfileSignIn =
   | { kind: 'sso'; profile: string; session: SsoSession; accountId?: string; roleName?: string }
+  /** A browser sign-in as a root or IAM user (`login_session`): see `login-sign-in.ts`. */
+  | { kind: 'login'; profile: string; loginSession: string; region?: string }
   | { kind: 'keys' | 'role' | 'other'; profile: string }
   | { kind: 'missing'; profile: string }
   | { kind: 'invalid'; profile: string; problem: string };
@@ -134,7 +136,12 @@ export const readAwsProfileSignIn = async (
     };
   }
   if (name !== profile || stringField(data, 'role_arn') !== undefined) return { kind: 'role', profile };
+  // Keys come before a browser sign-in in the AWS SDK, so a profile with both uses its keys.
   if (stringField(data, 'aws_access_key_id') !== undefined) return { kind: 'keys', profile };
+  const loginSession = stringField(data, 'login_session');
+  if (loginSession !== undefined) {
+    return { kind: 'login', profile, loginSession, ...optional('region', stringField(data, 'region')) };
+  }
   return { kind: 'other', profile };
 };
 

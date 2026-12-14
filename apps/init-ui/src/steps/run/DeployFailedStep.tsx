@@ -10,7 +10,7 @@ import { WithCode } from '../../components/FailureExplanation';
 import { resourcesOf } from '../../config-resources';
 import { scriptCommand, stackCommand } from '../../deploy-commands';
 import { CONNECT_PHASE, spokenDuration, type DeployModel } from '../../deploy-model';
-import type { PriceEstimate, WizardState } from '../../session';
+import type { AwsSignInAction, PriceEstimate, WizardState } from '../../session';
 import { estimateOf } from '../review-costs';
 import { aftermathOf, preparedText, wasInterrupted, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
@@ -118,7 +118,7 @@ export function DeployFailedStep({
   isStopped: boolean;
   onDeployAgain: () => void;
   /** Signs in to AWS again with the profile the deploy used, for an SSO session that expired. */
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSignIn: (action: AwsSignInAction) => void;
   onBackToDeploy: () => void;
   /** Opens the configuration at a line of it. */
   onBackToFile: (line: number) => void;
@@ -391,7 +391,7 @@ function TheFix({
   /** The script that failed after the deploy. */
   hook: string | undefined;
   isStopped: boolean;
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSignIn: (action: AwsSignInAction) => void;
 }) {
   if (agentFix !== undefined) {
     const changed = agentFix.changedResources ?? [];
@@ -469,13 +469,7 @@ function TheFix({
  * Signing in again from the failure itself: the button, the sign-in running, and once it worked, a line that says so
  * above this screen's Deploy again.
  */
-function ExpiredSignIn({
-  state,
-  onAwsSignIn
-}: {
-  state: WizardState;
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
-}) {
+function ExpiredSignIn({ state, onAwsSignIn }: { state: WizardState; onAwsSignIn: (action: AwsSignInAction) => void }) {
   const [hasStarted, setStarted] = useState(false);
   const isSignedIn = hasStarted && state.awsSignIn === undefined && state.awsIdentity?.available === true;
   if (isSignedIn) {
@@ -502,7 +496,7 @@ function FixAction({
 }: {
   explanation: ReturnType<typeof explainDeployFailure>[number];
   isStopped: boolean;
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSignIn: (action: AwsSignInAction) => void;
   state: WizardState;
 }): ReactNode {
   const { id, cause, link } = explanation;

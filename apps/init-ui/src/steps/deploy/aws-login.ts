@@ -1,4 +1,4 @@
-import type { WizardState } from '../../session';
+import type { WizardAwsProfile, WizardState } from '../../session';
 
 type Identity = NonNullable<WizardState['awsIdentity']>;
 
@@ -24,7 +24,7 @@ export const awsProblemOf = (identity: Extract<Identity, { available: false }>):
 };
 
 /** How the profile in use signs in, when the machine's AWS files say. */
-export const profileKind = (state: WizardState, identity: Identity): 'sso' | 'keys' | 'role' | 'other' | undefined =>
+export const profileKind = (state: WizardState, identity: Identity): WizardAwsProfile['kind'] | undefined =>
   state.awsProfiles?.available.find((profile) => profile.name === (identity.profile ?? 'default'))?.kind;
 
 /**
