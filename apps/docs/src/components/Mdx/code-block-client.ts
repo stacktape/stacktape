@@ -1,71 +1,73 @@
-import { detectInstallPlatform, type InstallPlatform } from '@stacktape/ui-react/install-platform';
 import { trackCopiedCode } from '@/utils/analytics';
 
-const labels: Record<`${InstallPlatform['os']}-${InstallPlatform['arch']}`, string[]> = {
-  'macos-arm64': ['macOS (Apple silicon)', 'macOS'],
-  'macos-x64': ['macOS (Intel)', 'macOS'],
-  'linux-x64': ['Linux (x64)', 'Linux'],
-  'linux-arm64': ['Linux (ARM64)', 'Linux'],
-  'windows-x64': ['Windows (x64)', 'Windows (PowerShell)', 'Windows'],
-  'windows-arm64': ['Windows (ARM64)', 'Windows (PowerShell)', 'Windows']
-};
+/** As long as the Console's copy icon shows its check mark (`@stacktape/ui-react` `COPY_FEEDBACK_MS`). */
+const COPY_FEEDBACK_MS = 1500;
+type CopyState = 'idle' | 'copied' | 'failed';
 
+// A code example's tabs are the shared tabs, drawn static (DocsCodeBlock). Selecting one shows its panel; the panels
+// share one grid cell, so the next paragraph never moves.
 const selectTab = (group: HTMLElement, tab: HTMLElement) => {
-  group.querySelectorAll('[data-code-tab]').forEach((button) => {
-    button.setAttribute('aria-pressed', String(button === tab));
-    button.classList.toggle('is-active', button === tab);
+  const tabs = [...group.querySelectorAll<HTMLElement>('.stp-code-tabs [role="tab"]')];
+  tabs.forEach((each) => {
+    const active = each === tab;
+    each.setAttribute('aria-selected', String(active));
+    each.tabIndex = active ? 0 : -1;
+    each.classList.toggle('stp-ui-tab--active', active);
   });
   group.querySelectorAll('.stacktape-code-block').forEach((panel, index) => {
-    panel.setAttribute('aria-hidden', String(index !== Number(tab.dataset.codeTab)));
+    panel.setAttribute('aria-hidden', String(index !== tabs.indexOf(tab)));
   });
 };
 
-const osLabels = new Set(Object.values(labels).flat());
-
-// Only a group of installers alone follows the reader's system. A group that also offers npm, pnpm, bun or uv keeps its
-// first tab, as on stacktape.com: `npx stacktape init` is the way in, and the page never swaps a command after load.
-const selectInstallTabs = async () => {
-  const groups = [...document.querySelectorAll<HTMLElement>('.docs-code:has([data-code-tab])')].filter((group) =>
-    [...group.querySelectorAll('[data-code-tab]')].every((tab) => osLabels.has(tab.textContent ?? ''))
-  );
-  if (!groups.length) return;
-  const platform = await detectInstallPlatform();
-  if (!platform) return;
-  for (const group of groups) {
-    if (group.dataset.chosen) continue;
-    const tabs = [...group.querySelectorAll<HTMLElement>('[data-code-tab]')];
-    const tab = labels[`${platform.os}-${platform.arch}`]
-      .map((label) => tabs.find((el) => el.textContent === label))
-      .find(Boolean);
-    if (tab) selectTab(group, tab);
-  }
+/** The shared copy icon's state: the copy glyph, or the check mark or cross it turns into. */
+const showCopyState = (button: HTMLElement, state: CopyState) => {
+  const icon = button.querySelector<HTMLElement>('.stp-ui-copy-icon');
+  if (!icon) return;
+  icon.dataset.copyState = state;
+  icon.querySelectorAll('.stp-ui-copy-icon__glyph').forEach((glyph, index) => {
+    glyph.toggleAttribute('data-shown', ['idle', 'copied', 'failed'][index] === state);
+  });
+  const announcement = button.parentElement?.querySelector('output');
+  if (announcement) announcement.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : '';
 };
 
+const copyTimers = new WeakMap<HTMLElement, number>();
+
 const copy = async (group: HTMLElement, button: HTMLElement) => {
-  const panel = group.querySelector<HTMLElement>('.stacktape-code-block[aria-hidden="false"]');
+  const panel = group.matches('[data-code]')
+    ? group
+    : group.querySelector<HTMLElement>('.stacktape-code-block[aria-hidden="false"]');
   const code = panel?.dataset.code;
   if (!code) return;
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code);
-    else {
-      const field = document.createElement('textarea');
-      field.style.position = 'fixed';
-      field.value = code;
-      document.body.append(field);
-      field.select();
-      try {
-        if (!document.execCommand('copy')) throw new Error('Copy failed');
-      } finally {
-        field.remove();
-        button.focus({ preventScroll: true });
-      }
+  // The async clipboard first; where a browser refuses it, a selected field and `copy`, as the shared copy button does.
+  const copied = await navigator.clipboard?.writeText(code).then(
+    () => true,
+    () => false
+  );
+  let state: CopyState = 'copied';
+  if (!copied) {
+    const field = document.createElement('textarea');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    field.value = code;
+    document.body.append(field);
+    field.select();
+    try {
+      if (!document.execCommand('copy')) state = 'failed';
+    } catch {
+      state = 'failed';
+    } finally {
+      field.remove();
+      button.focus({ preventScroll: true });
     }
-    button.setAttribute('aria-label', 'Code copied');
-    trackCopiedCode(code, panel);
-  } catch {
-    button.setAttribute('aria-label', 'Copy failed');
   }
-  window.setTimeout(() => button.setAttribute('aria-label', 'Copy code'), 1500);
+  if (state === 'copied') trackCopiedCode(code, panel);
+  showCopyState(button, state);
+  window.clearTimeout(copyTimers.get(button));
+  copyTimers.set(
+    button,
+    window.setTimeout(() => showCopyState(button, 'idle'), COPY_FEEDBACK_MS)
+  );
 };
 
 const positionPopup = (popup: HTMLElement, anchor: HTMLElement) => {
@@ -143,14 +145,12 @@ export function setupCodeBlocks() {
       return;
     }
     hide();
-    const group = event.target.closest<HTMLElement>('.docs-code');
+    // A command with tabs is a component of its own; only static examples are handled here.
+    const group = event.target.closest<HTMLElement>('.docs-code:not(.docs-command), .docs-command[data-static-copy]');
     if (!group) return;
-    const tab = event.target.closest<HTMLElement>('[data-code-tab]');
-    if (tab) {
-      group.dataset.chosen = 'true';
-      selectTab(group, tab);
-    }
-    const button = event.target.closest<HTMLElement>('.copy-button');
+    const tab = event.target.closest<HTMLElement>('.stp-code-tabs [role="tab"]');
+    if (tab) selectTab(group, tab);
+    const button = event.target.closest<HTMLElement>('.copy-button, .stp-ui-command-line__copy');
     if (button) void copy(group, button);
   });
 
@@ -163,6 +163,24 @@ export function setupCodeBlocks() {
     } else if (!token && !popup.contains(event.target as Node)) hide();
   });
   document.addEventListener('keydown', (event) => {
+    // The shared tabs' keys: the arrows, Home and End move to a tab and select it.
+    const tab =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('.stp-code-tabs [role="tab"]') : null;
+    if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      const group = tab.closest<HTMLElement>('.docs-code')!;
+      const tabs = [...group.querySelectorAll<HTMLElement>('.stp-code-tabs [role="tab"]')];
+      const at = tabs.indexOf(tab);
+      const next =
+        event.key === 'Home'
+          ? tabs[0]
+          : event.key === 'End'
+            ? tabs.at(-1)!
+            : tabs[(at + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      event.preventDefault();
+      next.focus();
+      selectTab(group, next);
+      return;
+    }
     if (event.key === 'Escape' && anchor) {
       if (popup.contains(document.activeElement)) anchor.focus({ preventScroll: true });
       hide();
@@ -210,5 +228,4 @@ export function setupCodeBlocks() {
   );
   window.addEventListener('resize', hide);
   document.addEventListener('astro:before-swap', hide);
-  document.addEventListener('astro:page-load', selectInstallTabs);
 }

@@ -17,7 +17,7 @@ Connect your AWS account in the Stacktape Console, generate a config with `npx s
 4. AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
 5. Return to the Console. Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
 
-{/* SCREENSHOT: Console AWS accounts page showing the Connect an AWS account panel with the Account name field and Open AWS CloudFormation button */}
+<ConnectAccountPicture />
 
 ## Sign in to the CLI
 
@@ -81,7 +81,7 @@ The browser wizard deploys only with AWS credentials on your machine; without th
 
 If you kept **Projects** open in the Console, it watches for your first deploy and opens the project automatically. Otherwise open **Projects**, select your project, and open the `dev` stage to inspect live URLs, resources, **Logs**, **Metrics**, and deploy history.
 
-{/* SCREENSHOT: Console Projects stage Overview page for a newly deployed dev stage showing live URL, resources, and status */}
+<StageLivePicture />
 
 You can also tail CloudWatch logs from your terminal using a resource name from your config (for example, `api`):
 

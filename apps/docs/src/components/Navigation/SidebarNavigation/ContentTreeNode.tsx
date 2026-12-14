@@ -15,7 +15,9 @@ const DEPTH_STEP = 12;
 
 // Static row styling lives in the `.stp-nav-row` (+ `.is-active`) class in global.css. Only the
 // per-depth left margin (dynamic) is applied inline.
-const labelBase = 'flex-1 min-w-0 leading-[1.4] truncate select-none';
+// Labels wrap rather than end in an ellipsis: the sidebar is wide enough for every title on one line, and a longer
+// one later still reads in full.
+const labelBase = 'flex-1 min-w-0 leading-[1.4] select-none [text-wrap:pretty]';
 const labelSubgroup = clsx(labelBase, 'text-[13px] font-medium text-fc-lighter');
 const labelLeaf = clsx(labelBase, 'text-[14px] font-normal');
 const iconWrapClass = 'shrink-0 inline-flex text-fc-light';

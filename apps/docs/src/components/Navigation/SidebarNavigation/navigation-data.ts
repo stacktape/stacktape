@@ -35,7 +35,7 @@ export type NavGroup = {
 
 // Words that should keep their canonical casing in virtual subgroup labels (instead of being
 // title-cased like "Cli" or "Aws"). Add as needed.
-const acronyms = new Set(['cli', 'aws', 'api', 'sdk', 'mcp', 'cdn', 'cdk', 'sql', 'efs', 'sns', 'sqs', 'waf']);
+const acronyms = new Set(['ai', 'cli', 'aws', 'api', 'sdk', 'mcp', 'cdn', 'cdk', 'sql', 'efs', 'sns', 'sqs', 'waf']);
 
 const capitalizeSegment = (segment: string) =>
   segment

@@ -97,7 +97,7 @@ function NestedPropertyRow({ property, onClick }: { property: ApiProperty; onCli
     <button
       type="button"
       onClick={onClick}
-      className="font-sans block w-full text-left bg-transparent border-none rounded-[6px] px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
+      className="font-sans block w-full text-left bg-transparent border-none px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
       style={{ color: tokens.text }}
     >
       <div className="flex flex-wrap items-baseline min-w-0">
@@ -138,7 +138,7 @@ function NestedBranchRow({
     <button
       type="button"
       onClick={onClick}
-      className="font-sans block w-full text-left bg-transparent border-none rounded-[6px] px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
+      className="font-sans block w-full text-left bg-transparent border-none px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
       style={{ color: tokens.text }}
     >
       <div className="flex flex-wrap items-baseline gap-2 min-w-0">

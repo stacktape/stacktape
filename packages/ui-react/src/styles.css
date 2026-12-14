@@ -2012,6 +2012,23 @@
     user-select: none;
   }
 
+  /* A line that continues the one before it keeps the prompt's room, empty, and is indented a little more. */
+  .stp-ui-command-line__line[data-continued] .stp-ui-command-line__prompt {
+    visibility: hidden;
+  }
+
+  .stp-ui-command-line__line[data-continued] .stp-ui-command-line__words {
+    padding-left: 2ch;
+  }
+
+  /* A comment or a blank line: no prompt, muted, kept as written. */
+  .stp-ui-command-line__note {
+    min-height: var(--stp-ui-code-line-height, 20px);
+    color: var(--stp-text-subtle);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .stp-ui-command-line__words {
     flex: 1;
     min-width: 0;

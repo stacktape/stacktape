@@ -15,7 +15,6 @@ Console Git deployments watch GitHub (Stacktape GitHub App), GitLab (`gitlab.com
 
 Multiple pushes to the same stage queue and run one after another, never concurrently.
 
-
 AWS bills the runner and preview stages separately:
 
 - The first rule creates an EC2 runner for that project, account, and region. Even when stopped, its default disks (50 GiB root + 50 GiB cache) cost about $8.80/month in `eu-west-1` until you remove the runner. A self-hosted GitHub Actions runner can share those disks.

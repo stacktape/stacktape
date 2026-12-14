@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
-import { BiCheck, BiCopy, BiLogoGithub } from 'react-icons/bi';
+import { useMemo, useRef, useState } from 'react';
+import { BiLogoGithub } from 'react-icons/bi';
 import { LuPackage, LuSearch, LuX } from 'react-icons/lu';
 import clsx from 'clsx';
 import { colors } from '@/styles/variables';
 import { publicStarterProjects, type StarterProject } from '@/utils/starter-projects';
 import { Img as Image } from '@/components/Img';
 import { GridList } from '@stacktape/ui-react/grid-list';
-import { IconButton } from '@stacktape/ui-react/icon-button';
+import { CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { trackCopiedCode } from '@/utils/analytics';
 
 type Project = StarterProject;
@@ -78,26 +78,22 @@ const chipClassName = (active: boolean) => clsx('stp-filter-chip', active && 'is
 // The command is the same on every card but for its ID, so each card shows it the same way: the command on one line
 // (on a narrow card, broken before `--starter-id`), the ID, the part a reader compares, on its own line below it.
 function CopyCommand({ starterId }: { starterId: string }) {
-  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   const command = `npx stacktape init --starter-id ${starterId}`;
   return (
-    <div className="stp-starter-command">
+    <div className="stp-starter-command" ref={ref}>
       <code>
         <span>
           <span>npx stacktape init</span> <span>--starter-id</span>
         </span>{' '}
         <span className="stp-starter-command__id">{starterId}</span>
       </code>
-      <IconButton
+      <CopyIconButton
         className="copy-button"
-        label={copied ? 'Command copied' : 'Copy command'}
-        icon={copied ? <BiCheck size={16} /> : <BiCopy size={16} />}
-        onClick={async (event) => {
-          await navigator.clipboard.writeText(command);
-          trackCopiedCode(command, event.currentTarget);
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        }}
+        label="Copy command"
+        onCopy={() => trackCopiedCode(command, ref.current)}
+        tooltip={null}
+        value={command}
       />
     </div>
   );

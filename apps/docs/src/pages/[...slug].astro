@@ -1,38 +1,48 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import AgentCoreGatewayPicture from '@/components/infographics/AgentCoreGatewayPicture.astro';
+import AgentCoreRuntimePicture from '@/components/infographics/AgentCoreRuntimePicture.astro';
 import AlarmTriggerPicture from '@/components/infographics/AlarmTriggerPicture.astro';
-import CronFieldsPicture from '@/components/infographics/CronFieldsPicture.astro';
-import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
-import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
-import SqsBatchFailuresPicture from '@/components/infographics/SqsBatchFailuresPicture.astro';
-import TriggerDeliveryPicture from '@/components/infographics/TriggerDeliveryPicture.astro';
-import KafkaNetworkPicture from '@/components/infographics/KafkaNetworkPicture.astro';
-import KinesisShardsPicture from '@/components/infographics/KinesisShardsPicture.astro';
-import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
-import SharedEmailIdentityPicture from '@/components/infographics/SharedEmailIdentityPicture.astro';
-import SqsRetryPicture from '@/components/infographics/SqsRetryPicture.astro';
-import TopicFanOutPicture from '@/components/infographics/TopicFanOutPicture.astro';
 import AuthPoolFlowPicture from '@/components/infographics/AuthPoolFlowPicture.astro';
 import AuthPoolUsersPicture from '@/components/infographics/AuthPoolUsersPicture.astro';
 import BastionConnectPicture from '@/components/infographics/BastionConnectPicture.astro';
 import BastionTunnelPicture from '@/components/infographics/BastionTunnelPicture.astro';
-import WafRulesPicture from '@/components/infographics/WafRulesPicture.astro';
-import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
-import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
-import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
-import StateMachinePicture from '@/components/infographics/StateMachinePicture.astro';
 import BucketObjectsPicture from '@/components/infographics/BucketObjectsPicture.astro';
-import S3LifecyclePicture from '@/components/infographics/S3LifecyclePicture.astro';
+import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
+import CronFieldsPicture from '@/components/infographics/CronFieldsPicture.astro';
+import CustomResourcePicture from '@/components/infographics/CustomResourcePicture.astro';
+import DeploymentScriptPicture from '@/components/infographics/DeploymentScriptPicture.astro';
 import EfsSharedPicture from '@/components/infographics/EfsSharedPicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
+import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
+import KafkaNetworkPicture from '@/components/infographics/KafkaNetworkPicture.astro';
+import KinesisShardsPicture from '@/components/infographics/KinesisShardsPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
+import S3LifecyclePicture from '@/components/infographics/S3LifecyclePicture.astro';
+import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
+import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
+import SharedEmailIdentityPicture from '@/components/infographics/SharedEmailIdentityPicture.astro';
+import SqsBatchFailuresPicture from '@/components/infographics/SqsBatchFailuresPicture.astro';
+import SqsRetryPicture from '@/components/infographics/SqsRetryPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
+import StateMachinePicture from '@/components/infographics/StateMachinePicture.astro';
+import TemplateMergePicture from '@/components/infographics/TemplateMergePicture.astro';
+import TopicFanOutPicture from '@/components/infographics/TopicFanOutPicture.astro';
+import TriggerDeliveryPicture from '@/components/infographics/TriggerDeliveryPicture.astro';
+import WafRulesPicture from '@/components/infographics/WafRulesPicture.astro';
+import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
+import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
+import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
-import AgentCoreRuntimePicture from '@/components/infographics/AgentCoreRuntimePicture.astro';
-import AgentCoreGatewayPicture from '@/components/infographics/AgentCoreGatewayPicture.astro';
-import TemplateMergePicture from '@/components/infographics/TemplateMergePicture.astro';
-import CustomResourcePicture from '@/components/infographics/CustomResourcePicture.astro';
-import DeploymentScriptPicture from '@/components/infographics/DeploymentScriptPicture.astro';
 import StackPicture from '@/components/mdx-islands/StackPicture.astro';
 import StarterProjectGallery from '@/components/mdx-islands/StarterProjectGallery.astro';
 import Tabs from '@/components/mdx-islands/Tabs.astro';
@@ -89,41 +99,51 @@ const seo: DocsSeo = {
 // Static React components plus the `.astro` island wrappers for the interactive ones.
 const components = {
   ...reactMdxComponents,
-  WorkflowReplayPicture,
-  WorkflowApprovalPicture,
-  WorkflowVersionsPicture,
-  StateMachinePicture,
-  BucketObjectsPicture,
-  S3LifecyclePicture,
-  EfsSharedPicture,
+  AgentCoreGatewayPicture,
+  AgentCoreRuntimePicture,
   AlarmTriggerPicture,
-  CronFieldsPicture,
-  HttpRoutingPicture,
-  S3TriggerLoopPicture,
-  SqsBatchFailuresPicture,
-  TriggerDeliveryPicture,
-  KafkaNetworkPicture,
-  KinesisShardsPicture,
-  SendEventPicture,
-  SharedEmailIdentityPicture,
-  SqsRetryPicture,
-  TopicFanOutPicture,
+  ApiReference,
   AuthPoolFlowPicture,
   AuthPoolUsersPicture,
   BastionConnectPicture,
   BastionTunnelPicture,
-  WafRulesPicture,
-  ApiReference,
+  BucketObjectsPicture,
   CodeBlock,
-  IntroHero,
-  AgentCoreRuntimePicture,
-  AgentCoreGatewayPicture,
-  TemplateMergePicture,
+  CodeDeployPicture,
+  ConfigExpandPicture,
+  ConnectAccountPicture,
+  CronFieldsPicture,
   CustomResourcePicture,
   DeploymentScriptPicture,
+  EfsSharedPicture,
+  GitDeployPicture,
+  GuardrailsPicture,
+  HttpRoutingPicture,
+  IntroHero,
+  KafkaNetworkPicture,
+  KinesisShardsPicture,
+  LocalDevPicture,
+  NoAccountPicture,
+  ResourceLogsPicture,
+  S3LifecyclePicture,
+  S3TriggerLoopPicture,
+  SendEventPicture,
+  SharedEmailIdentityPicture,
+  SqsBatchFailuresPicture,
+  SqsRetryPicture,
   StackPicture,
+  StageLivePicture,
+  StageStacksPicture,
   StarterProjectGallery,
-  Tabs
+  StateMachinePicture,
+  Tabs,
+  TemplateMergePicture,
+  TopicFanOutPicture,
+  TriggerDeliveryPicture,
+  WafRulesPicture,
+  WorkflowApprovalPicture,
+  WorkflowReplayPicture,
+  WorkflowVersionsPicture
 };
 ---
 

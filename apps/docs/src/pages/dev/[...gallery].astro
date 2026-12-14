@@ -1,12 +1,20 @@
 ---
 import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
 import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
 import TriggerDeliveryPicture from '@/components/infographics/TriggerDeliveryPicture.astro';
 import SqsBatchFailuresPicture from '@/components/infographics/SqsBatchFailuresPicture.astro';
@@ -64,6 +72,14 @@ const sections = [
   ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
   ['connect-aws', 'Connect your AWS account'],
+  ['config-expand', 'Config to CloudFormation'],
+  ['connect-account', 'Connect an AWS account (Quickstart)'],
+  ['stage-live', 'A stage after its first deploy'],
+  ['stage-stacks', 'One stack per stage'],
+  ['resource-logs', 'Logs tab'],
+  ['git-deploy', 'Git deployments'],
+  ['guardrails', 'Guardrails'],
+  ['no-account', 'Without a Stacktape account'],
   ['trigger-delivery', 'Push and poll triggers'],
   ['sqs-batch-failures', 'SQS batch failures'],
   ['s3-trigger-loop', 'S3 trigger loop'],
@@ -175,6 +191,37 @@ const stackConfig = {
   <p>{before}</p>
   <ConnectAwsPicture />
   <p>{after}</p>
+  <h2 id="config-expand">Config to CloudFormation</h2>
+  <p>{before}</p>
+  <ConfigExpandPicture />
+  <p>{after}</p>
+  <h2 id="connect-account">Connect an AWS account (Quickstart)</h2>
+  <p>{before}</p>
+  <ConnectAccountPicture />
+  <p>{after}</p>
+  <h2 id="stage-live">A stage after its first deploy</h2>
+  <p>{before}</p>
+  <StageLivePicture />
+  <p>{after}</p>
+  <h2 id="stage-stacks">One stack per stage</h2>
+  <p>{before}</p>
+  <StageStacksPicture />
+  <p>{after}</p>
+  <h2 id="resource-logs">Logs tab</h2>
+  <p>{before}</p>
+  <ResourceLogsPicture />
+  <p>{after}</p>
+  <h2 id="git-deploy">Git deployments</h2>
+  <p>{before}</p>
+  <GitDeployPicture />
+  <p>{after}</p>
+  <h2 id="guardrails">Guardrails</h2>
+  <p>{before}</p>
+  <GuardrailsPicture />
+  <p>{after}</p>
+  <h2 id="no-account">Without a Stacktape account</h2>
+  <p>{before}</p>
+  <NoAccountPicture />
   <h2 id="trigger-delivery">Push and poll triggers</h2>
   <p>{before}</p>
   <TriggerDeliveryPicture />
