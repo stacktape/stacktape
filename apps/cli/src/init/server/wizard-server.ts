@@ -109,7 +109,7 @@ export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 
  * signs in when needed, then connects the AWS account; nothing deployed changes.
  */
 export type WizardConsoleConnection =
-  | { status: 'linked' | 'offered' | 'dismissed' | 'signing-in' | 'connecting' | 'connected' }
+  | { status: 'linked' | 'offered' | 'signing-in' | 'connecting' | 'connected' }
   | { status: 'failed'; detail: string };
 
 /**
@@ -524,11 +524,11 @@ export type WizardServerHooks = {
   /** Called when the user asks to connect their coding agent to Stacktape. Publishes for itself, like `onDeploy`. */
   onCodingAgentSetup: () => Promise<void> | void;
   /**
-   * Called when the user accepts or sets aside the Console offer after a deploy. Publishes for itself, like
-   * `onSignIn`: signing in and connecting finish minutes after the click. `returnAddress` is where a sign-in window can
-   * come back to, when there is such a place.
+   * Called when the user accepts the Console offer after a deploy. Publishes for itself, like `onSignIn`: signing in
+   * and connecting finish minutes after the click. `returnAddress` is where a sign-in window can come back to, when
+   * there is such a place.
    */
-  onConsoleConnection: (action: 'connect' | 'dismiss', returnAddress: string | undefined) => Promise<void> | void;
+  onConnectConsole: (returnAddress: string | undefined) => Promise<void> | void;
   /**
    * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
    * the edited file in the other format.
@@ -1384,21 +1384,16 @@ export const startWizardServer = async ({
         return;
       }
 
-      // Accepts or sets aside the Console offer. The action is in the path; there is no body.
-      if (url.pathname.startsWith('/api/console-connection/') && request.method === 'POST') {
+      // Accepts the Console offer. There is no body.
+      if (url.pathname === '/api/console-connection/connect' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
             error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
           });
           return;
         }
-        const action = url.pathname.slice('/api/console-connection/'.length);
-        if (action !== 'connect' && action !== 'dismiss') {
-          json(response, 404, { error: 'Not found.' });
-          return;
-        }
         try {
-          await hooks.onConsoleConnection(action, signInReturnAddress(request, port));
+          await hooks.onConnectConsole(signInReturnAddress(request, port));
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {

@@ -20,6 +20,13 @@ export const money = (amount: number): string => {
   return amount === 0 ? '$0' : `$${amount.toFixed(2)}`;
 };
 
+/**
+ * A month's total as Review shows it: "About $32", "From about $6". Its prices are for the region the file starts with,
+ * and the region is chosen a step later.
+ */
+export const roughly = (totalText: string): string =>
+  totalText.startsWith('From ') ? totalText.replace('From ', 'From about ') : `About ${totalText}`;
+
 /** A price that is compared in cents: what a million requests cost at each memory size. */
 export const exactMoney = (amount: number): string =>
   Math.abs(amount) >= 100 ? `$${Math.round(amount).toLocaleString('en-US')}` : `$${amount.toFixed(2)}`;

@@ -24,7 +24,7 @@ export const signInReturnAddress = (request: IncomingMessage, port: number): str
 
 /** The wizard's background, text colour and font, so the window does not flash white before it closes. */
 const STYLE =
-  ':root{color-scheme:dark}body{margin:0;display:grid;min-height:100vh;place-items:center;background:#141919;color:#d2d8d8;font:400 15px/1.5 Inter,system-ui,sans-serif}p{margin:0;padding:24px;text-align:center}';
+  ':root{color-scheme:dark}body{margin:0;display:grid;min-height:100vh;place-items:center;background:#141919;color:#d2d8d8;font:400 15px/1.5 Inter,system-ui,sans-serif}p{margin:0;padding:24px;text-align:center;text-wrap:balance}';
 /** The code leaves the address bar and the history at once, although it has been used by now. */
 const CLEAN_ADDRESS = "history.replaceState(null,'',location.pathname);";
 /** The line appears only if the window is still there after it was told to close. */

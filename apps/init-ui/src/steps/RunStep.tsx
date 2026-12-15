@@ -26,7 +26,7 @@ export function RunStep({
   onConnectCodingAgent,
   onRecheck,
   onSignIn,
-  onConsoleConnection
+  onConnectConsole
 }: {
   state: WizardState;
   model: DeployModel;
@@ -38,7 +38,7 @@ export function RunStep({
   onConnectCodingAgent: () => void;
   onRecheck: () => void;
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
-  onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState | undefined>;
+  onConnectConsole: () => Promise<WizardState | undefined>;
 }) {
   const deployment = state.deployment!;
   const isLive = deployment.status === 'succeeded';
@@ -120,7 +120,7 @@ export function RunStep({
           isStopped={isStopped}
           model={model}
           onConnectCodingAgent={onConnectCodingAgent}
-          onConsoleConnection={onConsoleConnection}
+          onConnectConsole={onConnectConsole}
           onPipeline={onPipeline}
           onPipelineAccess={onPipelineAccess}
           onRecheck={onRecheck}

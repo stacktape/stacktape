@@ -1,6 +1,7 @@
+import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiChevronRight, BiCopy, BiDownArrowAlt, BiError, BiSearch, BiX } from 'react-icons/bi';
+import { BiCheck, BiChevronRight, BiDownArrowAlt, BiError, BiSearch, BiX } from 'react-icons/bi';
 import { clock, spokenDuration, type DeployModel, type DeployPhase, type LogEntry } from '../../deploy-model';
 import { NO_BROWSER_OFFERS } from '../../components/Field';
 import { awsTypeName } from './aws-types';
@@ -85,7 +86,6 @@ export function DeployLog({
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const [copied, setCopied] = useState(false);
   const [following, setFollowing] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const now = useNow(live);
@@ -94,13 +94,17 @@ export function DeployLog({
   const warnings = model.log.filter((entry) => entry.kind === 'line' && entry.level === 'warn').length;
   const errors = model.log.filter((entry) => entry.kind === 'line' && entry.level === 'error').length;
   const sections = useMemo(() => sectionsOf(model.log, model.phases), [model.log, model.phases]);
-  const matches = (entry: LogEntry) =>
-    (filter === 'all' || entry.level === filter) &&
-    (needle === '' || entry.text.toLowerCase().includes(needle) || (entry.source ?? '').toLowerCase().includes(needle));
   const narrowed = filter !== 'all' || needle !== '';
-  const visible = sections
-    .map((section) => Object.assign({}, section, { lines: section.lines.filter(matches) }))
-    .filter((section) => !narrowed || section.lines.length > 0);
+  const visible = useMemo(() => {
+    const matches = (entry: LogEntry) =>
+      (filter === 'all' || entry.level === filter) &&
+      (needle === '' ||
+        entry.text.toLowerCase().includes(needle) ||
+        (entry.source ?? '').toLowerCase().includes(needle));
+    return sections
+      .map((section) => Object.assign({}, section, { lines: section.lines.filter(matches) }))
+      .filter((section) => !narrowed || section.lines.length > 0);
+  }, [sections, filter, needle, narrowed]);
   const shownLines = visible.reduce((sum, section) => sum + section.lines.length, 0);
   const totalLines = sections.reduce((sum, section) => sum + section.lines.length, 0);
 
@@ -115,21 +119,17 @@ export function DeployLog({
     scroller.current?.querySelector('.r-line.is-error')?.scrollIntoView({ block: 'center' });
   }, [failed]);
 
-  const copy = async () => {
-    const text = visible
-      .flatMap((section) => [
-        ...(section.entry === undefined ? [] : [`── ${section.entry.text}`]),
-        ...section.lines.map(plainLine)
-      ])
-      .join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // The log is on screen to select by hand.
-    }
-  };
+  // What Copy copies: the lines on screen.
+  const shownText = useMemo(
+    () =>
+      visible
+        .flatMap((section) => [
+          ...(section.entry === undefined ? [] : [`── ${section.entry.text}`]),
+          ...section.lines.map(plainLine)
+        ])
+        .join('\n'),
+    [visible]
+  );
 
   return (
     <div className={`r-log${className === undefined ? '' : ` ${className}`}`}>
@@ -158,10 +158,7 @@ export function DeployLog({
             value={query}
           />
         </label>
-        <button className="r-log-copy" onClick={() => void copy()} type="button">
-          {copied ? <BiCheck aria-hidden size={15} /> : <BiCopy aria-hidden size={14} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <CopyButton ariaLabel="Copy log" className="r-log-copy" value={shownText} variant="plain" />
       </div>
       <div
         aria-label="Deploy log"

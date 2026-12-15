@@ -99,30 +99,6 @@
     margin: 0;
   }
 
-  /* Review's two lines have the whole width, whatever the panes under them are. */
-  .ws-head[data-phase='review'] {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--w-gap);
-  }
-
-  /* Review's region, at the end of the title's line. */
-  .ws-head > .rv-region {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-
-  .ws-head:has(> .rv-region) > .ws-title {
-    grid-column: 1;
-  }
-
-  .ws-head-side {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: end;
-    margin: 0;
-  }
-
   /* The scan's Stop and the reveal's Skip, at the same place. The one that was there stays at the end. */
   .ws-head-actions {
     display: flex;
@@ -606,41 +582,8 @@
     --stp-tab-font-size: 12px;
   }
 
-  .ws-editor-icon-button {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 32px;
-    min-width: 32px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--w-radius-small);
-    background: transparent;
+  .ws-editor-copy {
     color: var(--w-subtle);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background 140ms var(--w-ease),
-      color 140ms var(--w-ease);
-  }
-
-  .ws-editor-icon-button:hover:not(:disabled) {
-    background: var(--w-hover);
-    color: var(--w-text);
-  }
-
-  .ws-editor-icon-button:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  .ws-editor-icon-button:focus-visible {
-    outline: 2px solid var(--w-brand);
-    outline-offset: 1px;
   }
 
   /* ── Under the code: what is wrong with the file, then whether it works and what to do with edits ── */
@@ -895,9 +838,9 @@
       min-width: 64px;
     }
 
-    .ws-editor-icon-button {
+    .ws-editor-copy {
+      width: 44px;
       height: 44px;
-      min-width: 44px;
     }
 
     .ws-status-main:empty + .ws-status-actions {
@@ -1141,20 +1084,35 @@
     overflow-wrap: anywhere;
   }
 
+  /* What the app is, then who read the project, quieter: one line with the title. */
   .ws-summary {
-    overflow: hidden;
+    display: flex;
+    gap: 0 10px;
     color: var(--w-muted);
     font-size: 14px;
     line-height: 22px;
     white-space: nowrap;
+  }
+
+  .ws-head[data-phase='review'] > .ws-summary {
+    grid-column: 1 / -1;
+  }
+
+  .ws-summary-text {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .ws-receipt {
-    color: var(--w-muted);
+    flex: none;
+    color: var(--w-subtle);
     font-size: 13px;
-    line-height: 22px;
-    white-space: nowrap;
+  }
+
+  .ws-receipt::before {
+    margin-right: 10px;
+    content: '·';
   }
 
   .ws-review-note {
@@ -1224,18 +1182,6 @@
       gap: 4px;
     }
 
-    /* Stacked, the region is the head's last line: its name, then the select to the end of the line. */
-    .ws-head > .rv-region {
-      margin-top: 12px;
-    }
-
-    .ws-head > .rv-region .rv-region-control {
-      --stp-control-height: 44px;
-
-      flex: 1;
-      width: auto;
-    }
-
     .ws-head > .ws-title {
       white-space: normal;
       overflow-wrap: anywhere;
@@ -1246,12 +1192,14 @@
       min-height: 44px;
     }
 
-    .ws-head-side {
-      align-self: flex-start;
+    /* What the app is on as many lines as it needs, then who read the project on its own. */
+    .ws-head[data-phase='review'] .ws-summary {
+      flex-direction: column;
+      white-space: normal;
     }
 
-    .ws-head[data-phase='review'] .ws-summary {
-      white-space: normal;
+    .ws-receipt::before {
+      content: none;
     }
 
     .ws-switch {
@@ -1313,7 +1261,7 @@
     }
 
     /* After the analysis Review's own lines come in over the picture, which slides down to make room. */
-    .ws[data-arrived] :is(.ws-head .ws-summary, .ws-head .ws-receipt, .ws-switch) {
+    .ws[data-arrived] :is(.ws-head .ws-summary, .ws-switch) {
       animation: ws-fade-in 420ms var(--w-ease) backwards;
     }
   }
@@ -1388,15 +1336,18 @@
       flex: none;
     }
 
-    .ws-bar-slot .w-bar-amount,
-    .ws-bar-slot .w-bar-figure {
+    .ws-bar-slot .w-bar-amount {
       align-items: center;
-      white-space: normal;
     }
 
-    /* Two lines, "/month estimated" over "AWS cost + usage", the help mark right after them. */
-    .ws-bar-slot .w-bar-amount small {
-      max-width: 9.4em;
+    /* Two lines, "About $32" over "/month on AWS + usage". */
+    .ws-bar-slot .w-bar-figure {
+      display: block;
+      line-height: 20px;
+    }
+
+    .ws-bar-slot .w-bar-figure small:last-child {
+      display: block;
       font-size: 12px;
       line-height: 15px;
     }

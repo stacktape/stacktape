@@ -44,21 +44,21 @@ export const databaseAddressCommand = (database: string, target: StackTarget): s
   cli(`param get ${database} connectionString --show-secrets ${locationArguments(target)}`);
 
 /**
- * The command for every deploy after this one, or the one that deletes the stack. The configuration says the project and the region, so run in its folder
+ * The command for every deploy after this one. The configuration says the project and the region, so run in its folder
  * the command needs only the stage; where the file was edited not to, everything is spelled out.
  */
-export const nextStackCommand = (action: 'deploy' | 'delete', state: WizardState): string => {
+export const nextDeployCommand = (state: WizardState): string => {
   const target = stackTarget(state);
   const text = writtenConfig(state);
   const says = (key: string, value: string) =>
     text.split('\n').some((line) => new RegExp(`^\\s*${key}:\\s*['"]?([^'",\\s]+)`).exec(line)?.[1] === value);
   const isFound = /^stacktape\.(yml|ts)$/.test(target.configPath);
   if (!isFound || !says('projectName', target.projectName) || !says('region', target.region)) {
-    return stackCommand(action, target);
+    return stackCommand('deploy', target);
   }
   return cli(
     [
-      `${action} --stage ${target.stage}`,
+      `deploy --stage ${target.stage}`,
       ...(target.profile === undefined ? [] : [`--profile ${quoteArgument(target.profile)}`]),
       ...(target.awsAccount === undefined ? [] : [`--aws-account ${quoteArgument(target.awsAccount)}`])
     ].join(' ')
@@ -98,19 +98,22 @@ export function StackLink({ state, children }: { state: WizardState; children: R
   );
 }
 
-/** A command with what it is for, over it. */
+/** A command with what it is for over it, and what to know before running it. */
 export function LabelledCommand({
   label,
   command,
-  copyLabel
+  copyLabel,
+  children
 }: {
-  label: ReactNode;
+  label: string;
   command: string;
   copyLabel: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="r-command">
-      <p>{label}</p>
+      <p className="r-command-label">{label}</p>
+      {children !== undefined && <p>{children}</p>}
       <CommandLine command={command} fill label={copyLabel} />
     </div>
   );

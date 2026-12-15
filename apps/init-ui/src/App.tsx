@@ -338,7 +338,6 @@ export function App() {
           onFormatChange={setFormat}
           openAtLine={fileLine}
           onSetting={(change) => void run('setting', () => session.setSetting(change), "Couldn't update that setting.")}
-          onRegion={(region) => void run('region', () => session.setRegion(region), "Couldn't switch to that region.")}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
           onStop={() =>
@@ -450,16 +449,14 @@ export function App() {
               `Couldn't add Stacktape to your coding agent. Try again, or run ${cli('mcp add')}.`
             )
           }
-          onConsoleConnection={async (action) => {
+          onConnectConsole={async () => {
             let next: WizardState | undefined;
             await run(
-              `console-${action}`,
+              'console-connect',
               async () => {
-                next = await session.consoleConnection(action);
+                next = await session.connectConsole();
               },
-              action === 'connect'
-                ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
-                : "Couldn't dismiss the Console prompt. Try again."
+              `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
             );
             return next;
           }}

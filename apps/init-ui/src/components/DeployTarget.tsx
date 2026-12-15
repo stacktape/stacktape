@@ -284,7 +284,7 @@ export function DeployTarget({
             <span className="w-target-label">Region</span>
             <div className="w-target-control">
               <div className="w-target-region">
-                <RegionPicker hideLabel isDisabled={isLocked} onChange={onRegion} value={region} />
+                <RegionPicker isDisabled={isLocked} onChange={onRegion} value={region} />
               </div>
               {refused !== undefined && (
                 <p className="w-target-hint">

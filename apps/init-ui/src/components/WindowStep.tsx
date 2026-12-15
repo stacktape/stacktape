@@ -50,7 +50,9 @@ export function WindowStep({
             ? 'The sign-in window was closed'
             : `Waiting for ${PROVIDER_LABEL[signIn.provider]}`}
       </output>
-      {!isBlocked && !isClosed && <p className="w-quiet">Finish in the window that opened.</p>}
+      {!isBlocked && (
+        <p className="w-quiet">{isClosed ? "You're not signed in yet." : 'Finish in the window that opened.'}</p>
+      )}
       <div className="w-window-ways" ref={first}>
         {address !== undefined &&
           (isBlocked ? (

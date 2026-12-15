@@ -14,6 +14,7 @@ import {
   perMillionRequests,
   requestCount,
   resourcePrice,
+  roughly,
   secretNamesIn,
   secretsDetail,
   trafficExamples,
@@ -327,5 +328,12 @@ describe('the price of a stage that sleeps', () => {
     expect(awake.asleepText).toBeUndefined();
     // $33 + $22 + $0.40 awake; $7 + $0.40 asleep.
     expect([awake.totalText, asleep.totalText, asleep.asleepText]).toEqual(['$55', '$55', '$7']);
+  });
+});
+
+describe("Review's total", () => {
+  it('is approximate, also when a part has no price', () => {
+    expect(roughly('$32')).toBe('About $32');
+    expect(roughly('From $6')).toBe('From about $6');
   });
 });

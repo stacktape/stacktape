@@ -19,9 +19,7 @@ import {
   type ReactNode
 } from 'react';
 import { BiErrorCircle } from 'react-icons/bi';
-import { InfoTip } from '../components/InfoTip';
 import { Diagram } from '../components/lazy-diagram';
-import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
@@ -67,10 +65,6 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
 
 /** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
 const LOOKED_AT = new Set<string>();
-
-/** The region a hand-edited file declares at its top level, when it says one plainly. */
-const regionIn = (yaml: string | undefined): string | undefined =>
-  yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
 
 /** The picture's "public" mark under the pointer, when it is on one. */
 const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
@@ -258,43 +252,6 @@ const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): num
   }, [list, parts]);
   return from;
 };
-
-/**
- * Where the app runs: one choice for the whole page, which changes every price in the list. It stands in the page's
- * head, apart from the list, so it reads as a choice to make rather than as the list's heading. It shows the file's
- * region; a hand-edited file says its own.
- */
-export function ReviewRegion({
-  state,
-  isLocked,
-  isBroken,
-  onRegion
-}: {
-  state: WizardState;
-  isLocked: boolean;
-  isBroken: boolean;
-  onRegion: (region: string) => void;
-}) {
-  return (
-    <div className="rv-region">
-      <span className="rv-region-name">
-        Region
-        <InfoTip about="region">
-          This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
-        </InfoTip>
-      </span>
-      <div className="rv-region-control">
-        <RegionPicker
-          hideLabel
-          isDisabled={isLocked || isBroken}
-          onChange={onRegion}
-          value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-          width="100%"
-        />
-      </div>
-    </div>
-  );
-}
 
 /**
  * Review's left side: what gets created and what it costs, as one list that reads like a bill. Its total is in the bar

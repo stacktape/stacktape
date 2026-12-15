@@ -7,7 +7,6 @@ import {
   hasUsableValue,
   initialDraft,
   isShownValue,
-  leftOutByKind,
   leftOutSecrets,
   localValueReason,
   planSecrets,
@@ -342,27 +341,5 @@ describe('the one list of secrets', () => {
       },
       { name: 'api_key', variable: 'API_KEY', reason: undefined }
     ]);
-  });
-
-  it('tells Live the secrets that can wait, with the reason Deploy gave, from the ones the person skipped', () => {
-    const { canWait, skipped } = leftOutByKind([
-      {
-        name: 'stripe_webhook_secret',
-        variable: 'STRIPE_WEBHOOK_SECRET',
-        reason: 'Only webhooks need this. You can add it once you set one up.'
-      },
-      { name: 'api_key', variable: 'API_KEY', reason: undefined },
-      {
-        name: 'sentry_dsn',
-        variable: 'SENTRY_DSN',
-        reason: 'This is for error reporting or analytics. Your app usually runs without it.'
-      }
-    ]);
-    expect(canWait).toEqual([
-      { name: 'stripe_webhook_secret', variable: 'STRIPE_WEBHOOK_SECRET', reason: 'Only webhooks need this.' },
-      { name: 'sentry_dsn', variable: 'SENTRY_DSN', reason: 'This is for error reporting or analytics.' }
-    ]);
-    expect(skipped).toEqual([{ name: 'api_key', variable: 'API_KEY', reason: undefined }]);
-    expect(leftOutByKind([])).toEqual({ canWait: [], skipped: [] });
   });
 });

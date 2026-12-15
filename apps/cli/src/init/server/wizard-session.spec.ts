@@ -2063,7 +2063,7 @@ describe('signing in to Stacktape from the page', () => {
     });
   });
 
-  it('says why connecting failed, and "Not now" sets the offer aside', async () => {
+  it('says why connecting failed', async () => {
     const fake = await fakeStacktape();
     const page = await open(fake, {
       connectConsole: async () => ({ ok: false, detail: 'Not authorized to perform cloudformation:CreateStack.' })
@@ -2082,25 +2082,6 @@ describe('signing in to Stacktape from the page', () => {
       status: 'failed',
       detail: 'Not authorized to perform cloudformation:CreateStack.'
     });
-
-    const dismissed = await page.post('/api/console-connection/dismiss');
-    expect(dismissed.state.consoleConnection).toEqual({ status: 'dismissed' });
-  });
-
-  it('ends a sign-in started from the offer when it is set aside', async () => {
-    const fake = await fakeStacktape({ answers: ['authorization_pending'] });
-    const page = await open(fake, { connectConsole: async () => ({ ok: true, detail: 'Connected.' }) });
-    await page.post('/api/write', { format: 'yaml' });
-    await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
-    await page.until((candidate) => candidate.deployment?.status === 'succeeded');
-
-    await page.post('/api/console-connection/connect');
-    const dismissed = await page.post('/api/console-connection/dismiss');
-    expect(dismissed.state.consoleConnection).toEqual({ status: 'dismissed' });
-    expect(dismissed.state.signIn).toEqual({ step: 'signed-out' });
-    const pollsAtDismiss = fake.device.polls.length;
-    await Bun.sleep(300);
-    expect(fake.device.polls).toHaveLength(pollsAtDismiss);
   });
 
   it('keeps the device code, the session token and the API key out of everything the page is sent', async () => {

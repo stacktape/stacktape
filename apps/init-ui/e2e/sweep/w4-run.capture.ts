@@ -59,8 +59,8 @@ const showLog = (page: Page) =>
     .first()
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-const openDelete = async (page: Page) => {
-  await page.getByRole('button', { name: /^Delete (command|steps)$/ }).click();
+const openCommands = async (page: Page) => {
+  await page.getByRole('button', { name: 'Show commands' }).click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 };
@@ -782,18 +782,20 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     viewportOnly: true,
     reach: () => page.getByRole('button', { name: /^Copy app address/ }).click()
   });
+  const logs = page.getByRole('dialog', { name: 'Deployment logs' });
   await shoot({
-    title: 'Deploy details opened',
-    note: 'They pressed "View steps and log" under the live app.',
-    reach: () => page.getByRole('button', { name: 'View steps and log' }).click()
+    title: 'Deployment logs',
+    note: 'They pressed "View deployment logs" under the address of their app.',
+    overlay: true,
+    reach: () => page.getByRole('button', { name: 'View deployment logs' }).click()
   });
   await shoot({
-    title: 'Deploy details, log',
-    note: 'They switched the deploy details to the log.',
-    viewportOnly: true,
-    reach: () => page.locator('#deploy-details').getByRole('tab', { name: /^Log/ }).click()
+    title: 'Deployment logs, steps',
+    note: 'They switched the deployment logs to the steps.',
+    overlay: true,
+    reach: () => logs.getByRole('tab', { name: 'Steps' }).click()
   });
-  await page.getByRole('button', { name: 'View steps and log' }).click();
+  await logs.getByRole('button', { name: 'Close' }).click();
   await shootTip(
     context,
     'Help about the Stacktape Console',
@@ -807,10 +809,10 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     'adding Stacktape to Claude Code'
   );
   await shoot({
-    title: 'Delete command opened',
-    note: 'They opened "Delete command" at the end of the page.',
+    title: 'Terminal commands opened',
+    note: 'They opened "Show commands" at the end of the page.',
     viewportOnly: true,
-    reach: () => openDelete(page)
+    reach: () => openCommands(page)
   });
 });
 
@@ -834,7 +836,7 @@ flow('live, coding agent', { ...NEW_CUSTOMER, agentSetup: 'held' }, async (conte
     title: 'Stacktape added to Claude Code',
     note: 'Claude Code now has the Stacktape tools.',
     viewportOnly: true,
-    reach: () => page.locator('.r-prompts').first().waitFor()
+    reach: () => page.getByText('Stacktape added to Claude Code').waitFor()
   });
 });
 
@@ -916,7 +918,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
     reach: () => page.getByText('Connected to the Stacktape Console').waitFor({ timeout: 15_000 })
   });
   await page.getByRole('button', { name: 'Add to Claude Code' }).click();
-  await page.getByRole('button', { name: /^Create .* file$/ }).click();
+  await page.getByRole('button', { name: 'Create file' }).click();
   await shoot({
     title: 'Live, everything set up',
     note: 'They connected the Console, added Stacktape to Claude Code and added the GitHub pipeline.',
@@ -964,15 +966,6 @@ flow('live, sign-in window blocked', NEW_CUSTOMER, async ({ page, start, shoot }
       await consoleRow(page)
         .getByRole('button', { name: /^(Connect to the Console|Try again)$/ })
         .waitFor();
-    }
-  });
-  await shoot({
-    title: 'Console, not now',
-    note: 'They pressed "Not now" on the Stacktape Console offer.',
-    viewportOnly: true,
-    reach: async () => {
-      await consoleRow(page).getByRole('button', { name: 'Not now' }).click();
-      await page.getByText(/later to connect this AWS account/).waitFor();
     }
   });
 });
@@ -1076,7 +1069,7 @@ for (const [host, name] of [
     await start();
     await deployFromStart(page);
     await waitForLive(page);
-    const add = page.getByRole('button', { name: /^Create .* file$/ });
+    const add = page.getByRole('button', { name: 'Create file' });
     await shoot({
       title: `${name} pipeline offered`,
       note: `The repository is on ${name}; the page offers to deploy on every push.`,
@@ -1121,7 +1114,7 @@ flow(
       note: 'They pressed "Set up AWS access", but their AWS profile may not create IAM roles.',
       viewportOnly: true,
       reach: async () => {
-        await page.getByRole('button', { name: /^Create .* file$/ }).click();
+        await page.getByRole('button', { name: 'Create file' }).click();
         await page.getByRole('button', { name: 'Set up AWS access' }).click();
         const refused = page.getByText(/may not change IAM/);
         await refused.waitFor({ timeout: 10_000 });
@@ -1140,7 +1133,7 @@ flow('live, pipeline already there', { ...NEW_CUSTOMER, existingPipeline: true }
     note: 'The repository already had .github/workflows/deploy.yml, so the new pipeline was written beside it.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: /^Create .* file$/ }).click();
+      await page.getByRole('button', { name: 'Create file' }).click();
       const written = page.getByText('deploy.stacktape.yml');
       await written.waitFor();
       await written.evaluate((element) => element.scrollIntoView({ block: 'center' }));
@@ -1187,10 +1180,10 @@ flow('live in production', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await pressDeploy(page);
   await waitForLive(page);
   await shoot({
-    title: 'Delete steps opened',
-    note: 'They deployed to "production", where the database is protected from deletion, and opened "Delete steps" at the end of the page.',
+    title: 'Terminal commands in production',
+    note: 'They deployed to "production", where the database is protected from deletion, and opened "Show commands" at the end of the page.',
     viewportOnly: true,
-    reach: () => openDelete(page)
+    reach: () => openCommands(page)
   });
 });
 

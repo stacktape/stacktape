@@ -134,7 +134,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.getByText('A Next.js app, using a Postgres database.')).toBeVisible();
   // Beside the picture is the bill: a line per resource with its size and price. The total is in the bar, and opens
   // to where its prices come from.
-  await expect(monthlyTotal(page)).toContainText(/\$\d+/);
+  await expect(monthlyTotal(page)).toContainText(/About\s*\$\d+\s*\/month on AWS/);
   const cost = page.getByRole('region', { name: 'Estimated monthly cost' });
   await expect(cost).toBeHidden();
   await monthlyTotal(page).click();
@@ -177,15 +177,18 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   // Secrets and migrations wait for the Deploy step, where they can be resolved.
   await expect(page.getByText('secrets your app reads')).toHaveCount(0);
 
-  await page.getByRole('combobox', { name: 'Region' }).click();
-  await page.getByRole('option', { name: /us-east-1/ }).click();
-  await expect(page.locator('.monaco-editor .view-line', { hasText: 'region: us-east-1' })).toBeVisible();
+  // Where it runs is the Deploy step's question, not this one's.
+  await expect(page.getByRole('combobox', { name: 'Region' })).toHaveCount(0);
 
   // The session survives a reload on its cookie; the one-time token is long gone from the address bar.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save and continue' })).toBeVisible();
   await continueToDeploy(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
+  await waitForTarget(page);
+  await page.getByRole('combobox', { name: 'Region' }).click();
+  await page.getByRole('option', { name: /us-east-1/ }).click();
+  await expect.poll(() => configYaml(page)).toContain('region: us-east-1');
   await waitForTarget(page);
   // A new stack needs no words under the three controls; only a stack that is already there does.
   await expect(page.locator('#deploy-aws .w-target-line')).toHaveCount(0);
@@ -282,18 +285,26 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   // What the deploy did stays one click away under the live app.
-  await page.getByRole('button', { name: /View steps and log/ }).click();
-  await expect(page.locator('#deploy-details').getByRole('region', { name: 'Postgres database' })).toContainText(
-    'done'
-  );
+  await page.getByRole('button', { name: 'View deployment logs' }).click();
+  const logs = page.getByRole('dialog', { name: 'Deployment logs' });
+  await expect(logs.getByRole('log', { name: 'Deploy log' })).toContainText('Building Nextjs project');
+  await logs.getByRole('tab', { name: 'Steps' }).click();
+  await expect(logs.getByRole('region', { name: 'Postgres database' })).toContainText('done');
+  await page.keyboard.press('Escape');
+  await expect(logs).toHaveCount(0);
   // Adding Stacktape to the coding agent says what it gives, then what to ask it.
   const agentRow = page.getByRole('region', { name: 'Add Stacktape to Claude Code' });
   await agentRow.getByRole('button', { name: 'Add to Claude Code' }).click();
-  await expect(agentRow).toContainText('Deploy my latest changes to dev');
+  await expect(agentRow).toContainText('Check dev logs for errors from the last hour');
   await expect(page.getByRole('link', { name: 'Open app' })).toHaveAttribute('href', /stacktape-app\.com/);
   // The region picked for this deploy is in the file now, so the next deploy's command needs only the stage.
   await expect(page.locator('.w-lede')).toContainText('us-east-1');
+  await page.getByRole('button', { name: 'Show commands' }).click();
   await expect(page.locator('.stp-ui-command-line').first()).toContainText('stacktape deploy --stage dev');
+  // The price is for that region too.
+  await page.getByRole('button', { name: 'About the estimated cost' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toContainText('AWS list prices in us-east-1');
+  await page.mouse.move(0, 0);
   // Deployed signed in: the stage is already in the Console, so the page links there and offers nothing.
   await expect(page.getByRole('region', { name: 'Stacktape Console' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveAttribute(
@@ -1427,15 +1438,20 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(live).toContainText('Site');
 
   // The database is protected on production stages only, so `dev` is removed with one delete.
-  const manage = page.getByRole('region', { name: 'Delete this stack' });
-  await expect(manage).toContainText('All data in mainDatabase is deleted too, with no backup.');
-  await expect(manage).not.toContainText('Deletion protection is on');
-  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
-  await expect(manage.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
-  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
+  const commands = page.getByRole('region', { name: 'Terminal commands' });
+  await expect(commands.getByText(/stacktape delete/)).toBeHidden();
+  await commands.getByRole('button', { name: 'Show commands' }).click();
+  await expect(commands).toContainText('All data in mainDatabase is deleted too, with no backup.');
+  await expect(commands).not.toContainText('Deletion protection is on');
+  await expect(commands.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
+  // The one place on the page with the command and what it deletes.
+  await expect(page.getByText(/stacktape delete --config/)).toHaveCount(1);
+  await expect(page.getByText(/All data in/)).toHaveCount(1);
 
   const consoleOffer = page.getByRole('region', { name: 'Stacktape Console' });
-  await expect(consoleOffer).toContainText('free up to $200/month of managed AWS spend');
+  await consoleOffer.getByRole('button', { name: 'About the Stacktape Console' }).hover();
+  await expect(page.locator('.stp-ui-tooltip')).toContainText('free up to $200/month of managed AWS spend');
+  await page.mouse.move(0, 0);
   const consoleTab = page.waitForEvent('popup');
   await consoleOffer.getByRole('button', { name: 'Connect to the Console' }).click();
   const signIn = await consoleTab;
@@ -1800,7 +1816,7 @@ test('signed in with the AWS account connected, the summary names the organizati
   await expect(page.getByRole('link', { name: 'Open in the Console' })).toBeVisible();
 });
 
-test('a Console connection that fails says why, and "Not now" leaves one quiet line', async ({ page, startWizard }) => {
+test('a Console connection that fails says why, and can be tried again', async ({ page, startWizard }) => {
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', connect: 'fail' });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
@@ -1819,8 +1835,8 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
     timeout: 10_000
   });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
-  await offer.getByRole('button', { name: 'Not now' }).click();
-  await expect(page.getByText(/Run .*stacktape connect.* later to connect this AWS account/)).toBeVisible();
+  await expect(offer).toContainText('Try again, or run stacktape connect later.');
+  await expect(offer.getByRole('button', { name: 'Try connecting again' })).toBeEnabled();
 });
 
 test('a stage can sleep when unused: off at first, priced beside the awake cost, never for production', async ({
@@ -1899,7 +1915,7 @@ test('a GitHub pipeline gets its AWS role from one button that says first what i
   const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'held' });
   await page.goto(wizard.url);
   await deployToLive(page);
-  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+  await page.getByRole('button', { name: 'Create file' }).click();
 
   const access = page.locator('.w-steps-left > li').first();
   await expect(access).toContainText('Let GitHub deploy to AWS account 4815 1623 4200');
@@ -1919,7 +1935,7 @@ test('a GitLab pipeline gets an access key, shown once and kept out of the state
   const wizard = await startWizard({ project: 'saas-starter', gitHost: 'gitlab' });
   await page.goto(wizard.url);
   await deployToLive(page);
-  await page.getByRole('button', { name: 'Create GitLab CI/CD file' }).click();
+  await page.getByRole('button', { name: 'Create file' }).click();
 
   const access = page.locator('.w-steps-left > li').first();
   await expect(access).toContainText(
@@ -1944,7 +1960,7 @@ test('a profile that may not change IAM is told so beside the button', async ({ 
   const wizard = await startWizard({ project: 'saas-starter', gitHost: 'github', pipelineAccess: 'denied' });
   await page.goto(wizard.url);
   await deployToLive(page);
-  await page.getByRole('button', { name: 'Create GitHub Actions file' }).click();
+  await page.getByRole('button', { name: 'Create file' }).click();
   await page.getByRole('button', { name: 'Set up AWS access' }).click();
   await expect(page.locator('.w-steps-left').getByRole('alert')).toContainText(
     'may not change IAM in account 481516234200 (AWS refused iam:CreateRole). Ask whoever manages this AWS account for IAM access'
