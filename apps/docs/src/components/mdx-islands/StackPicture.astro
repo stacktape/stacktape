@@ -67,7 +67,7 @@ const diagrams =
 
 const deploy = account
   ? `One CloudFormation stack, ${stack}, in your AWS account, with the web service api and the Postgres database mainDb.`
-  : `stacktape deploy reads stacktape.ts in your repository, which declares the web service api and the Postgres database mainDb, and uses your AWS credentials to create one CloudFormation stack, ${stack}, in your AWS account.`;
+  : `stacktape deploy reads stacktape.ts in your repository, which declares the web service api and the Postgres database mainDb, and creates one CloudFormation stack, ${stack}, in your AWS account.`;
 const label = `${deploy} Users reach api over HTTPS through an HTTP API and a VPC link, and api connects to mainDb inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.${artifacts ? ' The S3 deployment bucket and the ECR image repository are outside the stack.' : ''}${console ? ' The optional Stacktape Console shows deploy history, costs and alerts, and is never in the request path.' : ''}`;
 ---
 
@@ -83,7 +83,7 @@ const label = `${deploy} Users reach api over HTTPS through an HTTP API and a VP
         />
       </Sheet>
     </Place>
-    <Arrow label="stacktape deploy" mono note="with your AWS credentials" />
+    <Arrow label="stacktape deploy" mono note="from your terminal, Git or CI" />
     <Place name="Your AWS account" class="stack-picture__aws">
       <Sheet title={stack} mono meta="One CloudFormation stack" tone="on">
         <Fragment set:html={diagrams} />
