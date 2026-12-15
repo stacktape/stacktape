@@ -2,14 +2,14 @@ import type {
   AuthoringStacktapeConfig,
   CompiledStacktapeConfig,
   DefinedStacktapeConfig,
-  GetConfigParams
+  ConfigRunParams
 } from './config.js';
 import { compileAuthoringConfig, getConfigSettings, isCompiledStacktapeConfig } from './config.js';
 import { renderTypescriptConfig } from './typescript-source.js';
 import { parseYaml, stringifyToYaml } from './yaml.js';
 
 /** Default params for executing defineConfig */
-const DEFAULT_CONFIG_PARAMS: GetConfigParams = {
+const DEFAULT_CONFIG_PARAMS: ConfigRunParams = {
   stage: 'dev',
   projectName: 'test',
   region: 'us-east-1',
@@ -86,13 +86,13 @@ type ConfigExport = Record<string, unknown> | DefinedStacktapeConfig;
 
 const typescriptConfigToObject = (
   configOrFn: ConfigExport,
-  params: Partial<GetConfigParams> = {}
+  params: Partial<ConfigRunParams> = {}
 ): Record<string, unknown> => {
   // A config that declares its settings runs with them, the way the CLI runs it without overriding flags.
   const settings = Object.fromEntries(
     Object.entries(getConfigSettings(configOrFn) ?? {}).filter(([, value]) => value !== undefined)
-  ) as Partial<GetConfigParams>;
-  const mergedParams: GetConfigParams = { ...DEFAULT_CONFIG_PARAMS, ...settings, ...params };
+  ) as Partial<ConfigRunParams>;
+  const mergedParams: ConfigRunParams = { ...DEFAULT_CONFIG_PARAMS, ...settings, ...params };
 
   // If it's a function (from defineConfig), call it
   const configOrCompiled: Record<string, unknown> | CompiledStacktapeConfig =
@@ -124,7 +124,7 @@ const typescriptConfigToObject = (
  *
  * @throws Error if config contains transforms or other content YAML cannot represent
  */
-export const convertAuthoringConfigToYaml = (input: ConfigExport, params: Partial<GetConfigParams> = {}): string => {
+export const convertAuthoringConfigToYaml = (input: ConfigExport, params: Partial<ConfigRunParams> = {}): string => {
   if (!input || (typeof input !== 'object' && typeof input !== 'function')) {
     throw new TypeError('Expected an already-loaded Stacktape authoring config, not source text.');
   }

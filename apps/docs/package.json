@@ -23,6 +23,7 @@
     "@stacktape/analytics": "workspace:*",
     "@stacktape/config": "workspace:*",
     "@stacktape/config-authoring": "workspace:*",
+    "@stacktape/console-api": "workspace:*",
     "@stacktape/design-tokens": "workspace:*",
     "@stacktape/ui-react": "workspace:*",
     "@typescript/vfs": "1.6.4",

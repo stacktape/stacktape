@@ -3,10 +3,10 @@ import { dirname, join } from 'node:path';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { ConfigResolver } from '@domain-services/config-manager/config-resolver';
 import type { StacktapeConfig } from '@stacktape/config';
-import type { GetConfigParams } from '@stacktape/config-authoring/tooling';
+import type { ConfigRunParams } from '@stacktape/config-authoring/tooling';
 
 const smokeConfigPath = join(process.cwd(), '_test-stacks', 'config-loading-smoke', 'stacktape.ts');
-const smokeAuthoringParams: GetConfigParams = {
+const smokeAuthoringParams: ConfigRunParams = {
   projectName: 'smoke',
   stage: 'tst',
   region: 'eu-west-1',

@@ -1,6 +1,7 @@
 import * as authoring from '@stacktape/config-authoring';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import { convertAuthoringConfigToYaml } from '@stacktape/config-authoring/converter';
+import { isProductionStageName } from '@stacktape/console-api/stages';
 import ts from 'typescript';
 
 /**
@@ -8,13 +9,15 @@ import ts from 'typescript';
  *
  * The example runs, and what it returns is written as YAML, so the two tabs cannot drift apart. `stage` and `region` are
  * placeholders while it runs and become `$Stage()` and `$Region()`. A value that depends on `isProd` is found by running
- * the example for both and becomes `$IsProd()` or `$IfProd(production, otherwise)`.
+ * the example for a production stage and for another one, and becomes `$IsProd()` or `$IfProd(production, otherwise)`.
  */
 const PLACEHOLDERS = { 'stage': '$Stage()', 'region': '$Region()' } as const;
 const placeholder = /(?:stage|region)/g;
 const [STAGE, REGION] = Object.keys(PLACEHOLDERS);
+/** `isProd` comes from the name of the stage, and this one counts as production. */
+const PRODUCTION_STAGE = '-prod-';
 
-type Params = { stage: string; region: string; isProd: boolean };
+type Params = { stage: string; region: string };
 type Config = Record<string, unknown>;
 
 const requireStacktape = (name: string) => {
@@ -125,17 +128,18 @@ export const configExampleToYaml = (code: string): string => {
     }
     return compiled.config as unknown as Config;
   };
-  const production = run({ stage: STAGE, region: REGION, isProd: true });
-  const otherwise = run({ stage: STAGE, region: REGION, isProd: false });
+  const production = JSON.parse(
+    JSON.stringify(run({ stage: PRODUCTION_STAGE, region: REGION })).replaceAll(PRODUCTION_STAGE, STAGE)
+  ) as Config;
+  const otherwise = run({ stage: STAGE, region: REGION });
 
   // A config that decides by the stage or the region (`stage === 'main'`) does something the placeholders did not show.
   const texts = textsOf(code);
   const probe = (stage: string, region: string) => {
-    const isProd = stage === 'production';
-    const expected = JSON.stringify(isProd ? production : otherwise)
+    const expected = JSON.stringify(isProductionStageName(stage) ? production : otherwise)
       .replaceAll(STAGE, stage)
       .replaceAll(REGION, region);
-    return JSON.stringify(run({ stage, region, isProd })) === expected;
+    return JSON.stringify(run({ stage, region })) === expected;
   };
   if (!['production', 'staging', 'dev', 'pr-1', ...texts].every((stage) => probe(stage, 'eu-west-1'))) {
     throw new Error('it decides by the name of the stage (for production or not, use `isProd`)');

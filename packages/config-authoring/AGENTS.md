@@ -46,6 +46,11 @@ effective values to the callback and copies the declared values into the seriali
 `projectName` or `region` is rejected. `defineConfig(fn)` without settings remains valid; its callback receives a
 project name only when a CLI argument or persisted default selected one.
 
+`defineConfig` computes the callback's `isProd` from the stage name; callers never pass it. `$IsProd()` and `$IfProd()`
+also honor a literal `stackConfig.stageType` (`isProductionForDirectives`, shared with the cost scan). Do not export
+them as functions: in TypeScript a directive is a string while the config runs, so `$IsProd() ? a : b` would always
+choose `a`.
+
 Resource constructor props are derived from `@stacktape/config`'s discriminated resource union. Keep that model as the
 source of truth instead of hand-maintaining a parallel props hierarchy. `resources.ts` deliberately exports each runtime
 class explicitly: the source exports, generator metadata, npm declarations and Monaco declarations must name the same

@@ -10,10 +10,10 @@ import type {
   AuthoringStacktapeConfig,
   CloudFormationTemplate,
   CompiledStacktapeConfig,
+  ConfigRunParams,
   ConfigSettings,
   DefinedStacktapeConfig,
   FinalTransform,
-  GetConfigParams,
   ResourceTransform
 } from './config.js';
 import {
@@ -32,10 +32,10 @@ export type {
   AuthoringStacktapeConfig,
   CloudFormationTemplate,
   CompiledStacktapeConfig,
+  ConfigRunParams,
   ConfigSettings,
   DefinedStacktapeConfig,
   FinalTransform,
-  GetConfigParams,
   ResourceTransform
 };
 export {

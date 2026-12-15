@@ -39,6 +39,7 @@
     "login:vscode": "vsce login stacktape"
   },
   "dependencies": {
+    "@stacktape/config-authoring": "workspace:*",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
