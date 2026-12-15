@@ -213,10 +213,7 @@ export function StarterProjectGallery() {
       </p>
 
       {filtered.length > 0 ? (
-        <GridList
-          minItemWidth="320px"
-          className="gap-[14px] max-[870px]:![grid-template-columns:1fr_1fr] max-[650px]:block max-[650px]:w-full max-[650px]:[&>div]:mb-[14px]"
-        >
+        <GridList minItemWidth="320px" className="gap-[14px] max-[870px]:![grid-template-columns:minmax(0,1fr)]">
           {filtered.map((project) => (
             <StarterCard key={project.starterProjectId} project={project} />
           ))}

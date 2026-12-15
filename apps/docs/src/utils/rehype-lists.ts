@@ -9,7 +9,7 @@ import type { AstNode, AstParent } from './ast';
  *   `@stacktape/ui-react/steps`,
  * - `<Steps>` with `<Step title="…">` writes such steps by hand, for a step whose instructions are more than a line.
  *
- * Every other list stays a plain list.
+ * Every other list stays a plain list, and so does one in a `<div className="…">`, which lays it out its own way.
  */
 export function rehypeLists() {
   return (tree: AstNode) => {
@@ -42,12 +42,17 @@ const textOf = (node: AstNode): string =>
 
 function transform(parent: AstParent, isInsideItem: boolean) {
   parent.children = parent.children.map((node) => {
-    if (!Array.isArray(node.children)) return node;
+    if (!Array.isArray(node.children) || isOwnLayout(node)) return node;
     const list = isInsideItem ? node : designedList(node);
     transform(list as AstParent, isInsideItem || isElement(node, 'li'));
     return list;
   });
 }
+
+const isOwnLayout = (node: AstNode) =>
+  node.type === 'mdxJsxFlowElement' &&
+  node.name === 'div' &&
+  ((node.attributes as AstNode[] | undefined) ?? []).some(({ name }) => name === 'className');
 
 const designedList = (node: AstNode): AstNode => {
   if (node.type === 'mdxJsxFlowElement' && node.name === 'Steps') return stepsOf(childrenOf(node).map(writtenStep));

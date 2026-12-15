@@ -45,6 +45,16 @@ test('a list stays plain when one item has no name of its own', () => {
   );
 });
 
+test('a list in a div with a class of its own keeps the layout that class gives it', () => {
+  const points = {
+    type: 'mdxJsxFlowElement',
+    name: 'div',
+    attributes: [{ type: 'mdxJsxAttribute', name: 'className', value: 'stp-points' }],
+    children: [el('ul', lead('Format:', ' a zip file.'))]
+  };
+  assert.equal(draw(points), '<ul><li><strong>Format:</strong> a zip file.</li></ul>');
+});
+
 test('three or more numbered items with a bold lead become steps, two stay a numbered list', () => {
   const items = [lead('Build:', ' packages the code.'), lead('Deploy', ' the stage.'), lead('Check.', '')];
   const drawn = draw(el('ol', ...items));

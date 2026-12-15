@@ -1110,6 +1110,8 @@ button.stp-nav-row {
   bottom: 0;
   padding-block-end: 1.25rem;
   background: var(--docs-chrome);
+  /* Rounding can leave the last pixels of the sidebar below it, where a row would show through. */
+  box-shadow: 0 0.5rem 0 var(--docs-chrome);
 }
 .docs-sidebar:not(.docs-sidebar--drawer) .stp-version-link:not(.stp-version-link--back)::before {
   position: absolute;

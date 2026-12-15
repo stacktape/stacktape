@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
+import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
 import { PreviousNext, type PagerTarget } from '@/components/Mdx/PreviousNext';
 import type { NavPage } from '@/components/Navigation/SidebarNavigation/navigation-data';
 import { entryToUrlSlug, slugToUrl } from '@/utils/route-slugs';
@@ -10,11 +11,15 @@ type Props = { previous?: NavPage; next?: NavPage };
 const { previous, next } = Astro.props;
 const entries = await getCollection('docs');
 
-/** A resource's page lists that resource's parameters: the same tag says whose icon the link to it shows. */
-const resourceOf = (url: string) =>
-  entries
-    .find(({ id }) => slugToUrl(entryToUrlSlug(id)) === url)
-    ?.body?.match(/<ReferenceableParams\s+resource="([^"]+)"/)?.[1];
+/**
+ * A resource's page lists that resource's parameters: the same tag says whose icon the link to it shows. A third
+ * party's logo is an image file, which a page rendered at build time cannot address, so its link shows the section's icon.
+ */
+const resourceOf = (url: string) => {
+  const body = entries.find(({ id }) => slugToUrl(entryToUrlSlug(id)) === url)?.body;
+  const resource = body?.match(/<ReferenceableParams\s+resource="([^"]+)"/)?.[1];
+  return resource && getResourceVisual(resource)?.icon.kind === 'aws' ? resource : undefined;
+};
 
 const target = (page: NavPage | undefined): PagerTarget | undefined =>
   page && { url: page.url, title: page.title, section: page.trail.at(-1), icon: page.icon, resourceType: resourceOf(page.url) };
