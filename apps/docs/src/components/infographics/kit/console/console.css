@@ -183,8 +183,13 @@
   flex: none;
 }
 
-.cs-top__crumbs > :nth-child(2):not(.cs-top__here) {
-  flex-shrink: 100;
+.cs-top__crumbs > :not(.cs-top__here) {
+  flex-shrink: 1;
+}
+
+.cs-top__crumbs > .cs-top__here {
+  flex-shrink: 0;
+  max-inline-size: 60%;
 }
 
 .cs-top__crumbs span + span::before {
@@ -202,7 +207,8 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex: 0 100 11rem;
+  /* The search gives up all of its spare room first: a breadcrumb that is half a pixel short is cut. */
+  flex: 0 100000 11rem;
   min-inline-size: 8rem;
   min-block-size: 2.1875rem;
   margin-inline-start: auto !important;
@@ -861,6 +867,26 @@
   font-size: 0.75rem;
 }
 
+/* A part of the whole: a thin bar and the percentage, as in the Console's cost tables. */
+.cs-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.25rem;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.cs-share i {
+  block-size: 0.25rem;
+  background: linear-gradient(var(--cs-line), var(--cs-line)) 0 / var(--cs-part) 100% no-repeat rgb(255 255 255 / 9%);
+}
+
+.cs-cell__text:has(> .cs-share) {
+  flex: 1;
+}
+
 .cs-unit {
   color: var(--cs-muted);
   font-weight: 450;
@@ -874,6 +900,67 @@
 
 .cs-table__open {
   color: var(--cs-muted);
+}
+
+/* A kit list of rows in a panel takes the Console's type and room. */
+.cs-panel__body .ig-rows:not(.ig-rows--flush) :is(.ig-row, .ig-rows__head) {
+  padding-inline: 1rem;
+}
+
+.cs-panel__body .ig-rows__head {
+  padding-block: 0.5rem;
+  border-color: var(--cs-rule);
+  color: var(--cs-muted);
+  font-weight: 500;
+}
+
+.cs-panel__body .ig-rows > .ig-row + .ig-row {
+  border-color: var(--cs-rule);
+}
+
+/* A line of text over a panel's list. */
+.cs-intro {
+  padding: 0.75rem 1rem;
+}
+
+.cs-intro > .cs-status {
+  margin-inline-end: 0.5rem;
+}
+
+.cs-panel p > code {
+  font-size: 0.75rem;
+}
+
+/* A file or a response in a panel: the pressed-in box of the Console's editor. */
+.cs-panel .ig-code {
+  border: 1px solid var(--cs-field-line);
+  background: var(--cs-field);
+}
+
+/* ---- Settings ---- */
+
+.cs-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  min-block-size: 3.5rem;
+  padding: 0.625rem 1rem;
+}
+
+.cs-setting + .cs-setting,
+.cs-intro + .cs-setting {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-setting__name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.cs-setting > .cs-field__box {
+  min-inline-size: 9.5rem;
 }
 
 /* ---- Metrics, facts ---- */
@@ -916,6 +1003,44 @@
   inline-size: 4rem;
   block-size: 2.375rem;
   color: var(--cs-line);
+}
+
+.cs-metric--tile {
+  display: grid;
+  justify-content: stretch;
+  align-items: start;
+  gap: 0.375rem;
+  padding: 0.75rem 1rem 0.5rem;
+}
+
+.cs-metric--tile span {
+  font-weight: 600;
+}
+
+.cs-metric--tile b {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.cs-metric--tile small {
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+  white-space: normal;
+}
+
+.cs-metric--tile svg {
+  align-self: end;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 2.75rem;
+}
+
+/* The chosen tile: the table below lists the resources behind it. */
+.cs-metric--on {
+  box-shadow:
+    var(--cs-panel-shadow),
+    inset 0 3px 0 var(--cs-line);
 }
 
 .cs-metric--error svg {
@@ -1023,6 +1148,10 @@
   padding: 0.25rem 1rem 0.25rem 0.75rem;
   color: var(--cs-muted);
   font-weight: 400;
+}
+
+.cs-logs--plain .cs-log {
+  grid-template-columns: 0.875rem 5.5rem 2.375rem minmax(0, 1fr);
 }
 
 .cs-log i {
@@ -1163,6 +1292,16 @@
 }
 
 @container cs (max-width: 34rem) {
+  .cs-panel__body .ig-rows:not(.ig-rows--flush) :is(.ig-row, .ig-rows__head),
+  .cs-intro,
+  .cs-setting {
+    padding-inline: 0.75rem;
+  }
+
+  .cs-setting:has(> .cs-field__box:not([hidden]), > .cs-mono) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .cs-segments__tab {
     padding-inline: 0.625rem;
   }
@@ -1210,7 +1349,7 @@
     display: none;
   }
 
-  .cs-log {
+  .cs-logs .cs-log {
     grid-template-columns: 5.75rem minmax(0, 1fr);
     padding-inline: 0.75rem;
   }

@@ -1,51 +1,23 @@
 ---
-import Bar from './Bar.astro';
-import type { Bar as BarData } from './types';
+import './charts/bars.css';
+import './charts/chart.css';
+import { Bars, type BarsProps } from './charts/Bars';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
 
 /*
- * A horizontal bar chart: one row per bar, its label on the left, the bar, and what it says at the bar's end. Bars are
- * grey; the `on` bar (the one the picture is about) is teal and its number is in the heading face. Bars are sized
- * against the largest value, so order them as the reader should compare them (fastest first for times).
+ * A horizontal bar chart, for comparing amounts: times, prices, sizes. Every bar says its value at its end. Order them
+ * the way the reader compares them: times from the fastest to the slowest. `on` marks the one the picture is about.
  *
- * `note` is a quiet line under the chart: where the numbers come from.
+ * `groups` puts the same comparison side by side for several cases (1, 5 and 25 functions). `series` with `parts` on
+ * each bar stacks what an amount is made of. `range` draws the spread of the runs behind a median. `type` puts the
+ * resource beside its label.
  */
-type Props = {
-  bars: BarData[];
-  note?: string;
-};
+type Props = BarsProps & FrameProps;
 
-const { bars, note } = Astro.props;
-const largest = Math.max(...bars.map((bar) => bar.value));
+const { bars, groups, series, unit, axis, note } = Astro.props;
 ---
 
-<div class="ig-bars">
-  {bars.map((bar) => <Bar {...bar} share={bar.value / largest} />)}
-  {note ? <p class="ig-bars__note">{note}</p> : null}
-</div>
-
-<style>
-.ig-bars {
-  display: grid;
-  grid-template-columns: minmax(6rem, auto) minmax(0, 1fr);
-  row-gap: 0.5rem;
-  column-gap: 0.875rem;
-  padding: 0.75rem;
-}
-
-.ig-bars__note {
-  grid-column: 1 / -1;
-  margin: 0.25rem 0 0;
-  padding-block-start: 0.5rem;
-  border-block-start: 1px solid var(--ig-hair);
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-/* A phone: each label over its bar. */
-@container ig (max-width: 30rem) {
-  .ig-bars {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 0.625rem;
-  }
-}
-</style>
+<Framed {...frameOf(Astro.props)}>
+  <Bars bars={bars} groups={groups} series={series} unit={unit} axis={axis} note={note} />
+</Framed>

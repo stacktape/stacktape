@@ -36,10 +36,10 @@ const code: DiffLine[] = raw
       { text: '}', kind: 'on' }
     ]
   : [
-      { text: 'api: new LambdaFunction(…),' },
-      { text: 'notifications: new AwsCdkConstruct({', kind: 'on' },
+      { text: 'const api = new LambdaFunction(…);' },
+      { text: 'const notifications = new AwsCdkConstruct({', kind: 'on' },
       { text: "  entryfilePath: './cdk/notification-topic.ts'", kind: 'on' },
-      { text: '})', kind: 'on' }
+      { text: '});', kind: 'on' }
     ];
 
 const rows: Row[] = raw

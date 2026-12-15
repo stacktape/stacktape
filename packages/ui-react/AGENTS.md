@@ -30,7 +30,9 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
 - `config-editor` is the editor frame: view navigation, panels, overlays and fullscreen layout. The host supplies the
   panels' content, Monaco behavior and actions.
 - `isometric-diagram` is an independent component that accepts a parsed `StacktapeConfig`. It does not belong to or
-  import ConfigEditor. Keep its entry point lazy in applications.
+  import ConfigEditor. Keep its entry point lazy in applications. `isometric-diagram/resource-solid` draws one resource
+  as the solid of that diagram, and `resource-icon/aws-zone-icon` the icon of a VPC, a subnet or an account; the
+  documentation's static diagrams use both.
 - `monaco-editor` is the small lifecycle-safe base for Monaco models and editor instances. It has no Stacktape language
   services or toolbar.
 - `monaco-yaml` is the Stacktape YAML language setup (schema associations, directive-aware diagnostics and the Monaco

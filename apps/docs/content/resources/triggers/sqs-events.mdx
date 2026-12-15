@@ -9,6 +9,8 @@ seoDescription: 'Trigger Lambda functions from SQS queues in Stacktape. Configur
 
 An SQS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when messages arrive in an [SQS queue](/resources/messaging/sqs-queue). Lambda polls the queue and invokes your function when `batchSize` is reached, `maxBatchWindowSeconds` expires, or the 6 MB payload limit is hit.
 
+<SqsEventsPicture />
+
 ## When to use
 
 - **Work queues**: offload background work (image processing, emails, reports) from your API.

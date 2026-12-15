@@ -1,0 +1,20 @@
+---
+import './charts/chart.css';
+import './parts/compare.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
+import { Compare, type CompareProps } from './parts/Compare';
+
+/*
+ * Two or three options side by side, with the same few facts for each, so the reader sees what they would gain and pay.
+ * Three to five facts that decide; everything else belongs in a table. `on` marks the one to take when nothing else
+ * decides, with `pick` on its label. When the choice follows from the reader's app, `<Decision>` is quicker to read.
+ */
+type Props = CompareProps & FrameProps;
+
+const { options, facts, pick, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)} readable>
+  <Compare options={options} facts={facts} pick={pick} note={note} />
+</Framed>

@@ -92,6 +92,9 @@ For eligible code-only updates, Stacktape updates Lambda functions and container
 - **Lambda functions** update in seconds.
 - **Container services** run a rolling deployment and finish a few seconds after new containers are healthy and registered, while old containers drain in the background ([details](/resources/compute/web-service#how-deploys-replace-containers)). Behind an HTTP API Gateway, add an `internalHealthCheck`; without one, the deploy waits about 3 extra minutes for old containers to stop.
 
+The more functions a change touches, the more this saves:
+
+
 Stacktape falls back to CloudFormation (and prints why) when:
 
 - The stack is new, or anything changed beyond function code or Stacktape-built container images (config, env vars, IAM, resources, external images, stack tags, termination protection).

@@ -1,0 +1,27 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * What `multiAz: true` adds to a standard RDS database: a standby in a second Availability Zone that gets every write
+ * and takes over under the same endpoint when the first zone fails (`relational-database.mdx`, "High availability and
+ * read replicas"; AWS's Multi-AZ instance deployments). The standby answers no queries.
+ */
+---
+
+<Architecture
+  label="With multiAz: true a standard RDS database runs in two Availability Zones. The web service api reads from and writes to mainDb in zone A. Every write is copied to a standby in zone B. When zone A fails, the standby takes over under the same endpoint."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'a', in: 'aws', kind: 'zone', name: 'Availability Zone A' },
+    { id: 'b', in: 'aws', kind: 'zone', name: 'Availability Zone B' }
+  ]}
+  nodes={[
+    { id: 'api', in: 'aws', type: 'web-service', name: 'api', mono: true, detail: 'One endpoint for both' },
+    { id: 'main', in: 'a', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Answers every query', on: true },
+    { id: 'standby', in: 'b', type: 'relational-database', name: 'Standby', detail: 'Gets every write,\nanswers no queries' }
+  ]}
+  links={[
+    { from: 'api', to: 'main', label: 'Reads and writes' },
+    { from: 'api', to: 'standby', label: 'Only if zone A fails', dashed: true, tone: 'quiet' }
+  ]}
+/>

@@ -91,6 +91,10 @@ stackConfig:
 
 <SleepPicture />
 
+Containers and the database instance stop billing while the stage sleeps. Its storage does not:
+
+<SleepCostPicture />
+
 ### What counts as use
 
 Every 5 minutes, Stacktape checks whether the stage was idle for the full `afterMinutes` window:

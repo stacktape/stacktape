@@ -1,0 +1,19 @@
+---
+import './charts/chart.css';
+import './charts/scale.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import { Scale, type ScaleProps } from './charts/Scale';
+import Framed from './Framed.astro';
+
+/*
+ * How many run as load changes: from none at night to many at a peak. Each step draws its copies and says their number.
+ * Three to five steps. For the exact curve over time use `<LineChart>` with a `step` series.
+ */
+type Props = ScaleProps & FrameProps;
+
+const { type, unit, units, steps, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Scale type={type} unit={unit} units={units} steps={steps} note={note} />
+</Framed>

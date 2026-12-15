@@ -1,0 +1,22 @@
+---
+import './charts/chart.css';
+import './parts/sequence.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
+import { Sequence, type SequenceProps } from './parts/Sequence';
+
+/*
+ * A sequence: who talks to whom, in order. Two to five actors across the top, the messages numbered down the page. Use
+ * it when the order and the direction are the point: a sign-in, a webhook, a deploy from a push.
+ *
+ * A message to itself is something the actor does ("Runs the migration"). `reply` answers, `bad` fails, `on` is the one
+ * the picture is about. `{ pause: '30 seconds later' }` says that time passes. On a phone it becomes a numbered list.
+ */
+type Props = SequenceProps & FrameProps;
+
+const { actors, messages, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Sequence actors={actors} messages={messages} note={note} />
+</Framed>

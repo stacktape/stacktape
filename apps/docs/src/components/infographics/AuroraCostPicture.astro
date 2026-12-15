@@ -1,0 +1,35 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * When paying by the hour costs less than an instance that runs all month, for the same 2 GB of memory: Aurora
+ * Serverless v2 at one ACU (1 ACU is about 2 GB, `minCapacity: 0` so it pauses) against a db.t4g.small. Compute only.
+ */
+const serverless = (hoursADay: number) => hoursADay * 30 * PRICES.auroraAcuHour;
+const instance = PRICES.postgresT4gSmallHour * HOURS_A_MONTH;
+const crossing = instance / serverless(1);
+---
+
+<LineChart
+  label={`What 2 GB of database costs a month by how many hours a day it is used. Aurora Serverless v2 at one ACU costs ${dollars(serverless(2))} at 2 hours a day and ${dollars(serverless(24))} around the clock. A db.t4g.small instance costs ${dollars(instance)} at any use. They cost the same at about ${Math.round(crossing)} hours a day.`}
+  title={`Serverless costs less when it works under ${Math.round(crossing)} hours a day`}
+  meta="Compute a month, 2 GB of memory"
+  unit="$"
+  x={{
+    to: 24,
+    title: 'Hours a day with open connections',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 6, label: '6 h' },
+      { at: 12, label: '12 h' },
+      { at: 18, label: '18 h' },
+      { at: 24, label: '24 h' }
+    ]
+  }}
+  series={[
+    { name: 'Serverless v2', points: [[0, 0], [24, serverless(24)]], text: `${dollars(serverless(24))} a month` },
+    { name: 'db.t4g.small', points: [[0, instance], [24, instance]], text: `${dollars(instance)} a month`, color: 'grey' }
+  ]}
+  source={`Aurora at 1 ACU while in use, paused the rest of the time. Storage is extra for both. ${PRICE_SOURCE}`}
+/>

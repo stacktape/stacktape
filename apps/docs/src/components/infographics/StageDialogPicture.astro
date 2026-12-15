@@ -48,9 +48,6 @@ const labels = {
           <i class="brand-round"></i><b>Redeploy last attempted commit</b><span>Add gift cards <code
             >a1b2c3d</code></span>
         </p>
-        <p class="dialog__note">
-          <b>If it fails:</b> Rolls back automatically so production keeps running its current version.
-        </p>
       </div>
       <div class="dialog__body" hidden={dialog !== 'rollback'}>
         <p><b>acme-shop / production</b> goes back to v000003, deployed 2 days ago.</p>
@@ -89,6 +86,9 @@ const labels = {
         <Field label="Type dev to confirm" value="dev" on />
       </div>
       <Fragment slot="footer">
+        <p class="dialog__note" hidden={dialog !== 'deploy'}>
+          <b>If it fails:</b> Rolls back automatically so production keeps running its current version.
+        </p>
         <Button text="Cancel" />
         <Button text={confirm} kind={dialog === 'delete' ? 'danger' : 'primary'} />
       </Fragment>
@@ -114,7 +114,7 @@ const labels = {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ig-quiet);
+  color: var(--cs-muted);
   font-family: var(--brand-font-mono);
   font-size: 0.75rem;
 }
@@ -128,7 +128,7 @@ const labels = {
 
 .dialog__fact span {
   grid-row: span 2;
-  color: var(--ig-quiet);
+  color: var(--cs-muted);
 }
 
 .dialog__fact code {
@@ -137,40 +137,40 @@ const labels = {
 
 .dialog__choice {
   display: grid;
-  grid-template-columns: 1rem minmax(0, 1fr);
-  column-gap: 0.5rem;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  column-gap: 0.625rem;
   align-items: center;
 }
 
 /* The radio: a true circle, filled for the chosen commit. */
 .dialog__choice i {
-  inline-size: 0.875rem;
-  block-size: 0.875rem;
-  border: 1px solid var(--ig-faint);
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid rgb(255 255 255 / 34%);
+  background: var(--cs-field);
   border-radius: 50%;
 }
 
 .dialog__choice--on i {
-  border: 4px solid var(--ig-teal);
-  background: var(--ig-text);
+  border: 5px solid var(--cs-line);
+  background: #fff;
 }
 
 .dialog__choice span {
   grid-column: 2;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
+  color: var(--cs-muted);
 }
 
-.dialog__note,
-.dialog__section {
-  color: var(--ig-quiet);
+.dialog__note {
+  flex: 1 1 100%;
+  color: var(--cs-muted);
   font-size: 0.75rem;
 }
 
 .dialog__section {
   padding-block-start: 0.25rem;
-  border-block-start: 1px solid var(--ig-hair);
-  color: var(--ig-text);
+  border-block-start: 1px solid var(--cs-rule);
+  color: var(--cs-strong);
   font-weight: 600;
 }
 

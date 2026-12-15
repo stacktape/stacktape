@@ -2,8 +2,8 @@
 import Figure from './kit/Figure.astro';
 import Grid from './kit/Grid.astro';
 import Sheet from './kit/Sheet.astro';
-import Tracks from './kit/Tracks.astro';
-import type { Track } from './kit/types';
+import Timeline from './kit/Timeline.astro';
+import type { TimelineRow } from './kit/charts/Timeline';
 
 /*
  * When compute bills over one weekday, for the four ways to run code that the page compares: a Lambda function only
@@ -14,7 +14,7 @@ import type { Track } from './kit/types';
  * From `apps/docs/content/managing-costs/optimization-tips.mdx`, `sleeping-stages.mdx` and the compute resource pages.
  */
 const requests = [8.9, 9.6, 10.3, 11.1, 12.4, 13.2, 14.6, 15.1, 16.4, 17.7, 20.3];
-const day = (spans: Track['spans']): Track[] => [{ label: 'Mon', spans }];
+const day = (spans: TimelineRow['spans']): TimelineRow[] => [{ label: 'Mon', spans }];
 const lambda = day(requests.map((at) => ({ from: at, to: at + 0.12 })));
 const marks = [
   { at: 0, label: '0:00' },
@@ -28,16 +28,16 @@ const marks = [
 >
   <Grid>
     <Sheet title="Lambda function" meta="while requests run">
-      <Tracks tracks={lambda} scale={24} marks={marks} />
+      <Timeline rows={lambda} scale={24} ticks={marks} />
     </Sheet>
     <Sheet title="Web service" meta="every hour">
-      <Tracks tracks={day([{ from: 0, to: 24 }])} scale={24} marks={marks} />
+      <Timeline rows={day([{ from: 0, to: 24 }])} scale={24} ticks={marks} />
     </Sheet>
     <Sheet title="Web service with sleep" meta="awake hours only" tone="on">
-      <Tracks tracks={day([{ from: 7.8, to: 19.1 }])} scale={24} marks={marks} />
+      <Timeline rows={day([{ from: 7.8, to: 19.1 }])} scale={24} ticks={marks} />
     </Sheet>
     <Sheet title="Batch job" meta="while the job runs">
-      <Tracks tracks={day([{ from: 2, to: 3.5 }])} scale={24} marks={marks} />
+      <Timeline rows={day([{ from: 2, to: 3.5 }])} scale={24} ticks={marks} />
     </Sheet>
   </Grid>
 </Figure>

@@ -39,6 +39,8 @@ type Cell =
       strong?: boolean;
       mono?: boolean;
       tone?: 'warn' | 'error' | 'on';
+      /** Its part of the whole, 0 to 1: a thin bar with the percentage. */
+      share?: number;
       /** Underlined, as a link in a table. */
       link?: boolean;
     };
@@ -59,6 +61,17 @@ type Props = {
 
 const names = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ') || undefined;
 
+const Share = ({ part }: { part: number }) => {
+  const percent = `${Math.round(part * 100)}%`;
+  const style: CSSProperties & Record<`--${string}`, string> = { '--cs-part': percent };
+  return (
+    <p className="cs-share" style={style}>
+      <i />
+      {percent}
+    </p>
+  );
+};
+
 const CellContent = ({ cell }: { cell: Cell }) => {
   const {
     text,
@@ -72,7 +85,8 @@ const CellContent = ({ cell }: { cell: Cell }) => {
     tone,
     link,
     wrap,
-    unit
+    unit,
+    share
   } = typeof cell === 'string' ? { text: cell } : cell;
   const afterText = after && <span className="cs-after">{after}</span>;
   return (
@@ -90,6 +104,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
             {afterText}
           </p>
         )}
+        {share !== undefined && <Share part={share} />}
         {text && (
           <p
             className={names(

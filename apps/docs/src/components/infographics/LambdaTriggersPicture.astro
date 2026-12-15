@@ -1,55 +1,31 @@
 ---
-import Arrow from './kit/Arrow.astro';
-import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import Architecture from './kit/Architecture.astro';
 
 /*
- * What invokes a Lambda function and where its results go (`content/resources/compute/lambda-function.mdx`): the 14
- * trigger types of `events` in three groups, the function's limits ("Memory, timeout and storage": 128–10,240 MB,
- * timeout up to 1,800 seconds, default 20), `connectTo` (permissions and `STP_*` variables, "Connecting to other
- * resources") and `destinations` (`onSuccess`, `onFailure`), which only asynchronous invocations use ("Destinations").
+ * What invokes a Lambda function, what it reaches and where failures go (`content/resources/compute/lambda-function.mdx`):
+ * four of the 14 trigger types of `events`, `connectTo` (permissions and `STP_*` variables, "Connecting to resources")
+ * and `destinations.onFailure`, which only asynchronous invocations use ("Destinations").
  */
 ---
 
-<Figure
-  label="Triggers in events invoke the function: HTTP (HTTP API, WebSocket API, load balancer, AppSync), schedules and events (schedule, S3, SNS, EventBridge, CloudWatch logs and alarms), and queues and streams (SQS, DynamoDB and Kinesis streams, Kafka). The function has 128 to 10,240 MB and runs up to 30 minutes. connectTo gives it access to other resources; destinations route results of asynchronous invocations."
->
-  <Flow align="stretch">
-    <Sheet title="events" mono meta="14 trigger types">
-      <Rows
-        rows={[
-          { name: 'HTTP', detail: 'HTTP API, WebSocket, ALB, AppSync' },
-          { name: 'Schedules and events', detail: 'Schedule, S3, SNS, EventBridge…' },
-          { name: 'Queues and streams', detail: 'SQS, DynamoDB, Kinesis, Kafka' }
-        ]}
-      />
-    </Sheet>
-    <Arrow label="invoke" />
-    <Sheet title="processor" mono meta="Lambda function" tone="on" class="lambda__fn">
-      <Rows
-        rows={[
-          { name: '128–10,240 MB', detail: 'CPU grows with memory' },
-          { name: 'Up to 30 minutes', detail: '20 seconds by default' },
-          { name: 'Scales from zero', detail: 'One instance per request in flight' }
-        ]}
-      />
-    </Sheet>
-    <Arrow tone="quiet" />
-    <Sheet title="Results and access">
-      <Rows
-        rows={[
-          { name: 'connectTo', mono: true, detail: 'Permissions and STP_* variables' },
-          { name: 'destinations', mono: true, detail: 'onSuccess, onFailure of async calls' }
-        ]}
-      />
-    </Sheet>
-  </Flow>
-</Figure>
-
-<style>
-:global(.lambda__fn) {
-  flex: 0.9 1 0;
-}
-</style>
+<Architecture
+  label="Triggers in events invoke the function processor: requests to an HTTP API, a schedule, new files in an S3 bucket and messages in an SQS queue, and ten more types. connectTo gives the function access to the database mainDb, and destinations sends failed asynchronous calls to another queue."
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'http', in: 'aws', type: 'http-api-gateway', name: 'HTTP API', detail: 'A request' },
+    { id: 'cron', in: 'aws', type: 'schedule', name: 'Schedule', detail: 'A time or an interval' },
+    { id: 'files', in: 'aws', type: 'bucket', name: 'S3 bucket', detail: 'A new file' },
+    { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'SQS queue', detail: 'A batch of messages' },
+    { id: 'fn', in: 'aws', type: 'function', name: 'processor', mono: true, detail: 'One instance per\nrequest in flight', on: true },
+    { id: 'db', in: 'aws', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Permissions, port\nand STP_* variables' },
+    { id: 'failed', in: 'aws', type: 'sqs-queue', name: 'failedEvents', mono: true, detail: 'Async calls that failed' }
+  ]}
+  links={[
+    { from: 'http', to: 'fn' },
+    { from: 'cron', to: 'fn' },
+    { from: 'files', to: 'fn' },
+    { from: 'queue', to: 'fn' },
+    { from: 'fn', to: 'db', label: 'connectTo' },
+    { from: 'fn', to: 'failed', label: 'onFailure', tone: 'bad', dashed: true }
+  ]}
+/>

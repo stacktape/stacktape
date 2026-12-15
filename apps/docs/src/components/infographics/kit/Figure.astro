@@ -2,7 +2,7 @@
 /*
  * The frame of every infographic: a quiet stage one step above the page, with the picture's parts (sheets, places,
  * arrows) on it. It names the container `ig` that every part of the kit measures itself against, so a picture lays
- * itself out by the room it has (a reading column, a wide page, a phone), not by the viewport. Below 34rem (the
+ * itself out by the room it has (a reading column, a phone), not by the viewport. Below 34rem (the
  * `narrow` breakpoint every part uses) parts stack instead of shrinking their text.
  *
  * `label` is what a screen reader hears instead of the parts: one or two sentences that say what the picture shows.
@@ -13,16 +13,28 @@ type Props = {
   label: string;
   /** An optional line under the picture. Most pictures need none: the paragraph before them says it. */
   caption?: string;
-  /** On a page without a table of contents, take that column too. */
-  wide?: boolean;
+  /** A heading inside the frame, for a chart or a drawing that stands on its own. Say what it shows. */
+  title?: string;
+  /** A quieter word at the title's end: the unit, the region, what was measured. */
+  meta?: string;
+  /** Where the numbers come from. Every chart with measured or priced numbers names it. */
+  source?: string;
+  /** The picture holds links, so it is read part by part instead of as one image. */
+  readable?: boolean;
 };
 
-const { label, caption, wide = false } = Astro.props;
+const { label, caption, title, meta, source, readable = false } = Astro.props;
+const role = readable ? 'group' : 'img';
 ---
 
-<figure class:list={['ig', wide && 'stp-wide']}>
-  <div class="ig__stage" role="img" aria-label={label}>
+<figure class="ig">
+  <div class="ig__stage" role={role} aria-label={label}>
+    <p class="ig__title" hidden={!title}>
+      <b>{title}</b>
+      <span>{meta}</span>
+    </p>
     <slot />
+    <p class="ig__source" hidden={!source}>{source}</p>
   </div>
   {caption ? <figcaption class="ig__caption">{caption}</figcaption> : null}
 </figure>
@@ -33,24 +45,28 @@ const { label, caption, wide = false } = Astro.props;
  * picture is about; the status colours mean what they mean in the Console.
  */
 .ig {
-  --ig-stage: #0f1414;
-  --ig-stage-line: rgb(255 255 255 / 8%);
-  --ig-sheet: #161c1c;
-  --ig-sheet-line: rgb(255 255 255 / 9%);
-  --ig-bar: rgb(0 0 0 / 18%);
-  --ig-inset: #0a0e0e;
+  --ig-stage: #0d1212;
+  --ig-stage-line: rgb(255 255 255 / 7%);
+  /* Panels are the Console's: a soft gradient, a light top edge, a short shadow. */
+  --ig-sheet: #1d2323;
+  --ig-panel: linear-gradient(180deg, #212727, #1b2121);
+  --ig-sheet-line: rgb(255 255 255 / 6%);
+  --ig-bar: rgb(0 0 0 / 14%);
+  /* A well pressed into a panel: chart plots, tracks, code. */
+  --ig-inset: #0d1212;
+  --ig-well-shadow: inset 0 1px 3px rgb(0 0 0 / 45%), 0 1px 0 rgb(255 255 255 / 5%);
   --ig-hair: rgb(255 255 255 / 7%);
   --ig-text: var(--brand-text);
-  --ig-soft: color-mix(in srgb, var(--brand-text), transparent 24%);
-  --ig-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-  --ig-faint: color-mix(in srgb, var(--brand-text), transparent 66%);
+  --ig-soft: color-mix(in srgb, var(--brand-text), transparent 22%);
+  --ig-quiet: color-mix(in srgb, var(--brand-text), transparent 40%);
+  --ig-faint: color-mix(in srgb, var(--brand-text), transparent 54%);
   --ig-teal: var(--brand-teal);
   --ig-teal-ground: color-mix(in srgb, var(--brand-teal), transparent 88%);
   --ig-teal-line: color-mix(in srgb, var(--brand-teal), transparent 55%);
   --ig-red: #eb6161;
   --ig-red-ground: color-mix(in srgb, #eb6161, transparent 88%);
   --ig-amber: #eda03c;
-  --ig-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 16px 28px -18px rgb(0 0 0 / 70%);
+  --ig-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 2px 6px rgb(0 0 0 / 35%), 0 18px 28px -18px rgb(0 0 0 / 75%);
   --ig-gap: 1rem;
 
   container: ig / inline-size;
@@ -63,12 +79,51 @@ const { label, caption, wide = false } = Astro.props;
   line-height: 1.45;
 }
 
+/*
+ * The stage is a well pressed into the page: dark under its upper edge, a lit lip along its lower one. The faint lines
+ * are the floor the isometric diagram stands on.
+ */
 .ig__stage {
+  --ig-floor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40'%3E%3Cpath d='M0 20L40 0l40 20-40 20z' fill='none' stroke='%23fff' stroke-opacity='.018'/%3E%3C/svg%3E");
+
+  position: relative;
   display: grid;
   gap: var(--ig-gap);
   padding: 1.25rem;
-  border: 1px solid var(--ig-stage-line);
-  background: var(--ig-stage);
+  background: var(--ig-floor) 50% 0 / 80px 40px, linear-gradient(180deg, #0a0e0e, #0f1414 45%);
+  box-shadow:
+    inset 0 1px 0 rgb(0 0 0 / 60%),
+    inset 0 14px 22px -18px rgb(0 0 0),
+    inset 0 0 0 1px rgb(255 255 255 / 4%),
+    0 1px 0 rgb(255 255 255 / 7%);
+}
+
+.ig__title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.125rem 1rem;
+  margin: 0 0 0.125rem;
+  line-height: 1.35;
+}
+
+.ig__title b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+}
+
+.ig__title span,
+.ig__source {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.ig__source {
+  margin: 0;
 }
 
 .ig__caption {
@@ -77,13 +132,24 @@ const { label, caption, wide = false } = Astro.props;
   font-size: var(--brand-type-sm);
 }
 
+/* Parts leave out what they have no content for with `hidden`; nothing of theirs may show it again. */
+.ig :global([hidden]) {
+  display: none !important;
+}
+
+/* The isometric scene's moving lights are SVG animations, which no media query stops by itself. */
+.ig :global(.stp-diagram__motion) {
+  fill: #c9fbf8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ig :global(.stp-diagram__motion) {
+    display: none;
+  }
+}
+
 /* A phone: the stage keeps a little room at its edges; every part keeps its type size and stacks instead. */
 @container ig (max-width: 34rem) {
-  /* Parts leave out what they have no content for with `hidden`; nothing of theirs may show it again. */
-  .ig :global([hidden]) {
-    display: none !important;
-  }
-
   .ig__stage {
     --ig-gap: 0.75rem;
     padding: 0.75rem;
