@@ -674,9 +674,9 @@ export function DeployStep({
       {areSavedByUser && plan.entries.length > 0 && "Secrets weren't checked. A missing one fails the deploy. "}
       {!isUpdate && (
         <>
-          One command deletes the{' '}
+          You can delete the stack with one{' '}
           <span className="w-keep">
-            stack.
+            command.
             <InfoTip about="deleting the stack" size="small">
               <span className="w-code">{stackCommand('delete', commandTarget)}</span>
               {isProtected ? ' Turn off database deletion protection first.' : ''}
@@ -1048,7 +1048,13 @@ export function DeployStep({
             <span>{note}</span>
           )
         }
-        price={<MonthlyPrice missing={NO_PRICE_HELP} more="One command deletes the stack." state={state} />}
+        price={
+          <MonthlyPrice
+            missing={NO_PRICE_HELP}
+            more="AWS bills only after you deploy; one command deletes the stack."
+            state={state}
+          />
+        }
       >
         {deployButton('w-big')}
       </ActionBar>

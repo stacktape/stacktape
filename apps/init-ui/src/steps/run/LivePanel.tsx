@@ -282,14 +282,14 @@ export function LivePanel({
           <LeftOutRow
             description={canWait.map(({ name, variable, reason }) => (
               <span className="r-later-secret" key={name}>
-                <span className="w-code">{variable}</span> {reason}
+                <span className="w-code">{variable}</span> {`isn't needed yet. ${reason}`}
               </span>
             ))}
             id="later-secret-steps"
             isLater
             secrets={canWait}
             target={target}
-            title="Add when you need it"
+            title={canWait.length === 1 ? 'Optional secret' : 'Optional secrets'}
           />
         )}
       </ul>

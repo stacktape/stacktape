@@ -226,7 +226,9 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(secretField(page, 'STRIPE_SECRET_KEY')).toBeFocused();
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   // Under the button, only how to undo the deploy: the button itself says when it saves the secrets.
-  await expect(page.locator('.w-summary-foot').filter({ visible: true })).toHaveText('One command deletes the stack.');
+  await expect(page.locator('.w-summary-foot').filter({ visible: true })).toHaveText(
+    'You can delete the stack with one command.'
+  );
   // The migration has its answer already: a Next.js site runs it as a release command, and the file says so.
   await expect(page.locator('#deploy-migrations')).toContainText(
     'Each deploy runs npx drizzle-kit migrate before going live'

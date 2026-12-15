@@ -95,8 +95,8 @@ test('Live: opening the steps, the delete command or a secret moves nothing abov
   await expect(skipped).toContainText("STRIPE_SECRET_KEY isn't saved in AWS.");
   await expect(skipped.locator('.stp-ui-button', { hasText: 'How to add it' })).toBeVisible();
   const later = liveRows(page).last();
-  await expect(later).toContainText('Add when you need it');
-  await expect(later).toContainText('STRIPE_WEBHOOK_SECRET Only webhooks need this.');
+  await expect(later).toContainText('Optional secret');
+  await expect(later).toContainText("STRIPE_WEBHOOK_SECRET isn't needed yet. Only webhooks need this.");
   await expect(later).not.toContainText('Skipped');
   await expect(later.locator('.stp-ui-button')).toHaveCount(0);
   await expect(liveRows(page).filter({ hasText: 'STRIPE_WEBHOOK_SECRET' })).toHaveCount(1);
