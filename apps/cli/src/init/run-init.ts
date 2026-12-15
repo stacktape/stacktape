@@ -60,7 +60,7 @@ import { startWizardSession, toTimelineEntry } from './server/wizard-session';
 import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
-import { reportInitTelemetry } from './telemetry';
+import { reportInitTelemetry, reportPageCrash } from './telemetry';
 import {
   agentStepLine,
   deployedLine,
@@ -560,6 +560,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     cliCommand: cliCommand(),
     hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
     agents: agentOptions(available, agent),
+    onPageCrash: reportPageCrash,
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     timeline: [],
@@ -975,6 +976,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     await openedFolder?.close?.();
     await reportInitTelemetry(session.server.current(), {
       presentation: 'browser',
+      problems: session.server.problems(),
       ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
       ...(deployMs === undefined ? {} : { deployDurationMs: deployMs }),
       ...(agentWasSkipped ? { agentSkipped: true } : {})

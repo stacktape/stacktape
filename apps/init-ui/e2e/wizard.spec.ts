@@ -1163,3 +1163,22 @@ test('an app whose only server is a function is not offered sleep', async ({ pag
   await expect(monthlyTotal(page)).toContainText(/\$\d+/);
   await expect(page.getByText('Sleep when unused')).toHaveCount(0);
 });
+
+test('a step that cannot be drawn says so, and the CLI is told where our code broke', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  // A state no step can draw stands in for a bug in one.
+  await page.route('**/api/handshake*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { state: Record<string, unknown> };
+    await route.fulfill({ response, json: { ...body, state: { ...body.state, agents: 5 } } });
+  });
+  const reported = page.waitForRequest('**/api/page-crash');
+  await page.goto(wizard.url);
+  await expect(page.getByRole('heading', { name: "Couldn't load this step" })).toBeVisible();
+  const request = await reported;
+  expect((await request.response())?.status()).toBe(200);
+  const crash = request.postDataJSON() as Record<string, unknown>;
+  expect(crash).toMatchObject({ name: 'TypeError', screen: 'start', stopped: true });
+  // Names survive the bundling, so the report says which component broke.
+  expect(crash.stack).toMatch(/\bStartStep \(http:\/\/127\.0\.0\.1:\d+\/assets\/index\.js:\d+:\d+\)/);
+});
