@@ -102,7 +102,8 @@ export type InitAccountScreen = 'deploy' | 'deploy_failed';
  */
 type InitAccountProperties = {
   screen: InitAccountScreen;
-  method: 'email' | 'browser_tab';
+  /** `google`, `github` and `console_window` are the wizard's small sign-in window; `browser_tab` is the device flow. */
+  method: 'email' | 'google' | 'github' | 'console_window' | 'browser_tab';
   /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
   internal?: boolean;
 };

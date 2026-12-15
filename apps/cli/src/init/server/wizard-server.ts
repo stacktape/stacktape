@@ -31,6 +31,7 @@ import {
 import { isSettingChange, type SettingChange } from '@stacktape/config-inference/compose/resource-settings';
 import {
   createSessionSecrets,
+  isOwnHost,
   isSameOrigin,
   readCookie,
   secretsMatch,
@@ -38,6 +39,12 @@ import {
   sessionCookie,
   type SessionSecrets
 } from './security';
+import {
+  SIGN_IN_RETURN_PAGE_POLICY,
+  SIGN_IN_RETURN_PATH,
+  signInReturnAddress,
+  signInReturnPage
+} from './sign-in-return';
 import { parseSignInAction, type WizardSignIn, type WizardSignInAction } from './wizard-sign-in';
 import type { DeployResource } from './deploy-resources';
 
@@ -507,15 +514,21 @@ export type WizardServerHooks = {
    * Publishes for itself, like `onDeploy`: the approval arrives minutes after the request that started it.
    */
   onSignIn: (action: WizardSignInAction) => Promise<void> | void;
+  /**
+   * A browser window came back from signing in, with its one-time code or the reason there is none. False when nothing
+   * here waits for it.
+   */
+  onSignInReturn?: (returned: URLSearchParams) => boolean;
   /** Called when the page shows its sign-up box. Only counted. */
   onAccountBoxShown?: (screen: InitAccountScreen) => void;
   /** Called when the user asks to connect their coding agent to Stacktape. Publishes for itself, like `onDeploy`. */
   onCodingAgentSetup: () => Promise<void> | void;
   /**
    * Called when the user accepts or sets aside the Console offer after a deploy. Publishes for itself, like
-   * `onSignIn`: signing in and connecting finish minutes after the click.
+   * `onSignIn`: signing in and connecting finish minutes after the click. `returnAddress` is where a sign-in window can
+   * come back to, when there is such a place.
    */
-  onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
+  onConsoleConnection: (action: 'connect' | 'dismiss', returnAddress: string | undefined) => Promise<void> | void;
   /**
    * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
    * the edited file in the other format.
@@ -790,6 +803,23 @@ export const startWizardServer = async ({
 
     void (async () => {
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
+      // Arrives from the Console, so it is a cross-site navigation without the session cookie. The random `state` in it
+      // is what proves that it belongs to a sign-in started here.
+      if (url.pathname === SIGN_IN_RETURN_PATH && request.method === 'GET') {
+        if (!isOwnHost(request.headers.host ?? null, port)) {
+          json(response, 403, { error: 'This request did not come from the wizard.' });
+          return;
+        }
+        const isExpected = hooks.onSignInReturn?.(url.searchParams) ?? false;
+        response.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Security-Policy': SIGN_IN_RETURN_PAGE_POLICY,
+          'Content-Type': CONTENT_TYPES['.html']!
+        });
+        response.end(signInReturnPage({ isExpected }));
+        return;
+      }
+
       const isNavigation = request.method === 'GET' && request.headers.accept?.includes('text/html') === true;
 
       if (
@@ -1172,7 +1202,11 @@ export const startWizardServer = async ({
             });
             return;
           }
-          await hooks.onSignIn(action);
+          await hooks.onSignIn(
+            action.kind === 'start' && action.window !== undefined
+              ? { ...action, window: { ...action.window, returnAddress: signInReturnAddress(request, port) } }
+              : action
+          );
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {
@@ -1364,7 +1398,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          await hooks.onConsoleConnection(action);
+          await hooks.onConsoleConnection(action, signInReturnAddress(request, port));
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {

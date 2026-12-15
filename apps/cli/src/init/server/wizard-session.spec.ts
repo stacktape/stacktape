@@ -16,8 +16,11 @@ import {
   LOOPBACK_SESSION_TOKEN,
   LOOPBACK_USER_CODE,
   LOOPBACK_VERIFICATION_URI,
+  LOOPBACK_WINDOW_ADDRESS,
+  LOOPBACK_WINDOW_CODE,
   scriptDeviceAuthorization,
   scriptEmailAccounts,
+  scriptWindowSignIn,
   startLoopbackConsole,
   type DevicePollAnswer,
   type LoopbackConsole
@@ -1446,17 +1449,21 @@ describe('signing in to Stacktape from the page', () => {
     answers = ['authorization_pending', 'approve'],
     organizations = [{ id: 'org_1', name: 'Acme' }],
     exchange,
-    email
+    email,
+    signInWindow
   }: {
     answers?: DevicePollAnswer[];
     organizations?: Organization[];
     exchange?: (input: Record<string, unknown>) => unknown;
     email?: Parameters<typeof scriptEmailAccounts>[1];
+    /** Without it, the API is older than the sign-in window and answers 404. */
+    signInWindow?: Parameters<typeof scriptWindowSignIn>[1];
   } = {}) => {
     const api: LoopbackConsole = await startLoopbackConsole({ identity: developerIdentity({ projectName: 'demo' }) });
     stopApi.push(() => api.close());
     const device = scriptDeviceAuthorization(api, { answers });
     const emailAccounts = scriptEmailAccounts(api, email);
+    const window = signInWindow === undefined ? undefined : scriptWindowSignIn(api, signInWindow);
     const apiKeyFor = (organizationId: string) => `api-key-secret:${organizationId}`;
     api.on(
       'exchangeTokenForApiKey',
@@ -1490,6 +1497,7 @@ describe('signing in to Stacktape from the page', () => {
       api,
       device,
       emailAccounts,
+      window: window!,
       savedKeys,
       apiKeyFor,
       failSavingWith: (error: Error) => {
@@ -1586,8 +1594,16 @@ describe('signing in to Stacktape from the page', () => {
       }
       throw new Error('The wizard never reached the expected state.');
     };
-    const post = async (path: string, body: unknown = {}): Promise<{ status: number; state: WizardState }> => {
-      const response = await fetch(`${origin}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const post = async (
+      path: string,
+      body: unknown = {},
+      extraHeaders: Record<string, string> = {}
+    ): Promise<{ status: number; state: WizardState }> => {
+      const response = await fetch(`${origin}${path}`, {
+        method: 'POST',
+        headers: { ...headers, ...extraHeaders },
+        body: JSON.stringify(body)
+      });
       const text = await response.text();
       sentToPage.push(text);
       return { status: response.status, state: JSON.parse(text) as WizardState };
@@ -1600,7 +1616,17 @@ describe('signing in to Stacktape from the page', () => {
       state,
       until,
       post,
-      signIn: (route: string, body: unknown = {}) => post(`/api/sign-in/${route}`, body),
+      signIn: (route: string, body: unknown = {}, extraHeaders: Record<string, string> = {}) =>
+        post(`/api/sign-in/${route}`, body, extraHeaders),
+      /** The sign-in window arriving from the Console: another site, and no session cookie. */
+      windowReturns: async (address: string) => {
+        const response = await fetch(address, {
+          headers: { Accept: 'text/html', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' }
+        });
+        const text = await response.text();
+        sentToPage.push(text);
+        return { status: response.status, text, headers: response.headers };
+      },
       deployCalls: () => deployCalls,
       sentToPage: async () => {
         await read('/api/session');
@@ -2098,6 +2124,176 @@ describe('signing in to Stacktape from the page', () => {
     // The search above means something only if the page really was sent these states.
     expect(sent).toContain('"step":"waiting"');
     expect(sent).toContain('"step":"needs-organization"');
+  });
+
+  describe('through a window that returns on its own', () => {
+    const organizations = [
+      { id: 'org_a', name: 'Acme' },
+      { id: 'org_b', name: 'Globex' }
+    ];
+
+    for (const provider of ['google', 'github', 'console'] as const) {
+      it(`signs in through ${provider} with no second click, and counts it`, async () => {
+        const fake = await fakeStacktape({ signInWindow: {} });
+        const events: unknown[] = [];
+        const page = await open(fake, { onAccountEvent: (event) => events.push(event) });
+
+        const opened = await page.signIn('start', { provider });
+        expect(opened.state.signIn).toEqual({
+          step: 'window',
+          provider,
+          address: `${LOOPBACK_WINDOW_ADDRESS}?through=${provider}`,
+          expiresAt: expect.any(Number)
+        });
+        const returned = await page.windowReturns(fake.window.returnAddress());
+        expect(returned.status).toBe(200);
+        expect(returned.text).toContain('window.close()');
+        expect(returned.headers.get('cache-control')).toBe('no-store');
+        expect(returned.headers.get('content-security-policy')).toContain("default-src 'none'");
+
+        await page.until((candidate) => candidate.stacktapeAccount?.signedIn === true);
+        expect(fake.savedKeys).toEqual([fake.apiKeyFor('org_1')]);
+        expect(fake.device.polls).toEqual([]);
+        expect(events).toEqual([
+          {
+            name: 'init_account_signed_in',
+            properties: { screen: 'deploy', method: provider === 'console' ? 'console_window' : provider }
+          }
+        ]);
+      });
+    }
+
+    it('keeps the code, the state, the verifier, the session token and the API key out of everything sent', async () => {
+      const fake = await fakeStacktape({ signInWindow: {}, organizations });
+      const page = await open(fake);
+      await page.signIn('start', { provider: 'google' });
+      await page.windowReturns(fake.window.returnAddress());
+      await page.until((candidate) => candidate.signIn?.step === 'needs-organization');
+      await page.signIn('organization', { organizationId: 'org_b' });
+      expect(fake.savedKeys).toEqual([fake.apiKeyFor('org_b')]);
+
+      const redeemed = fake.api.authCalls.find(({ path }) => path === '/cli/token')!.body as Record<string, string>;
+      const sent = await page.sentToPage();
+      expect(sent).toContain('"step":"window"');
+      for (const secret of [
+        LOOPBACK_WINDOW_CODE,
+        LOOPBACK_SESSION_TOKEN,
+        'api-key-secret',
+        redeemed.code_verifier,
+        fake.window.asked()!.state
+      ]) {
+        expect(sent).not.toContain(secret);
+      }
+    });
+
+    it('ignores a window with another state, a second arrival and one after a cancel', async () => {
+      const fake = await fakeStacktape({ signInWindow: {}, organizations });
+      const page = await open(fake);
+      const redeemed = () => fake.api.authCalls.filter(({ path }) => path === '/cli/token').length;
+
+      await page.signIn('start', { provider: 'google' });
+      for (const state of ['', 'x'.repeat(43)]) {
+        const stranger = await page.windowReturns(fake.window.returnAddress({ state }));
+        expect(stranger.text).toContain('This sign-in is over.');
+        expect(stranger.text).not.toContain('window.close()');
+      }
+      // Nor can another page end the attempt with an error it made up.
+      await page.windowReturns(fake.window.returnAddress({ error: 'access_denied', state: 'x'.repeat(43) }));
+      expect((await page.state()).signIn?.step).toBe('window');
+      expect(redeemed()).toBe(0);
+
+      const address = fake.window.returnAddress();
+      await page.windowReturns(address);
+      expect((await page.windowReturns(address)).text).toContain('This sign-in is over.');
+      await page.until((candidate) => candidate.signIn?.step === 'needs-organization');
+      expect(redeemed()).toBe(1);
+
+      await page.signIn('start', { provider: 'github' });
+      await page.signIn('cancel');
+      expect((await page.windowReturns(fake.window.returnAddress())).text).toContain('This sign-in is over.');
+      expect((await page.state()).signIn).toEqual({ step: 'signed-out' });
+      expect(redeemed()).toBe(1);
+      expect(fake.savedKeys).toEqual([]);
+    });
+
+    for (const { error, code, says } of [
+      { error: 'access_denied', code: 'window-denied', says: "you're not signed in" },
+      { error: 'email_not_verified', code: 'email-unverified', says: "isn't confirmed yet" },
+      { error: 'server_error', code: 'failed', says: "Couldn't finish sign-in" }
+    ]) {
+      it(`says why a window came back with ${error}, and can start again`, async () => {
+        const fake = await fakeStacktape({ signInWindow: {} });
+        const page = await open(fake);
+        await page.signIn('start', { provider: 'google' });
+        await page.windowReturns(fake.window.returnAddress({ error }));
+        const failed = await page.until((candidate) => candidate.signIn?.step === 'signed-out');
+        expect(errorOf(failed)?.code).toBe(code);
+        expect(errorOf(failed)?.message).toContain(says);
+        expect((await page.signIn('start', { provider: 'google' })).state.signIn?.step).toBe('window');
+      });
+    }
+
+    it('says so when the window was open too long', async () => {
+      const page = await open(await fakeStacktape({ signInWindow: { expiresIn: 0.05 } }));
+      await page.signIn('start', { provider: 'google' });
+      const expired = await page.until((candidate) => candidate.signIn?.step === 'signed-out');
+      expect(errorOf(expired)?.code).toBe('window-expired');
+    });
+
+    it('says so when Stacktape goes away before the code is exchanged, without naming the code', async () => {
+      const fake = await fakeStacktape({ signInWindow: {} });
+      const page = await open(fake);
+      await page.signIn('start', { provider: 'google' });
+      const address = fake.window.returnAddress();
+      await fake.api.close();
+      await page.windowReturns(address);
+      const failed = await page.until((candidate) => candidate.signIn?.step === 'signed-out');
+      expect(errorOf(failed)?.code).toBe('network');
+      expect(await page.sentToPage()).not.toContain(LOOPBACK_WINDOW_CODE);
+    });
+
+    it('opens the Console page when a provider is not set up there', async () => {
+      const page = await open(await fakeStacktape({ signInWindow: { providers: ['google'] } }));
+      expect((await page.signIn('start', { provider: 'github' })).state.signIn).toMatchObject({
+        step: 'window',
+        address: `${LOOPBACK_WINDOW_ADDRESS}?through=console`
+      });
+    });
+
+    it('uses the code sign-in with a Console older than the window', async () => {
+      const fake = await fakeStacktape({ answers: ['approve'] });
+      const events: unknown[] = [];
+      const page = await open(fake, { onAccountEvent: (event) => events.push(event) });
+      expect((await page.signIn('start', { provider: 'google' })).state.signIn).toMatchObject({
+        step: 'waiting',
+        userCode: LOOPBACK_USER_CODE
+      });
+      await page.until((candidate) => candidate.stacktapeAccount?.signedIn === true);
+      expect(events).toEqual([
+        { name: 'init_account_signed_in', properties: { screen: 'deploy', method: 'browser_tab' } }
+      ]);
+    });
+
+    it('uses the code sign-in when the page came through a tunnel, where the window could not return', async () => {
+      const fake = await fakeStacktape({ signInWindow: {} });
+      const page = await open(fake);
+      const tunnelled = { Origin: 'https://wizard.tunnel.example', 'Sec-Fetch-Site': 'same-origin' };
+      const started = await page.signIn('start', { provider: 'google' }, tunnelled);
+      expect(started.state.signIn?.step).toBe('waiting');
+      expect(fake.window.asked()).toBeUndefined();
+    });
+
+    it('signs in from the Console offer through the window, and then connects', async () => {
+      const fake = await fakeStacktape({ signInWindow: {} });
+      const page = await open(fake, { connectConsole: async () => ({ ok: true, detail: 'Connected.' }) });
+      await page.post('/api/write', { format: 'yaml' });
+      await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+      await page.until((candidate) => candidate.deployment?.status === 'succeeded');
+      const accepted = await page.post('/api/console-connection/connect');
+      expect(accepted.state.signIn).toMatchObject({ step: 'window', provider: 'console' });
+      await page.windowReturns(fake.window.returnAddress());
+      await page.until((candidate) => candidate.consoleConnection?.status === 'connected');
+    });
   });
 
   describe('with an email and a password', () => {

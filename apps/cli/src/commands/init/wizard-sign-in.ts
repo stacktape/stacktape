@@ -2,8 +2,8 @@
  * What the init wizard's sign-in panel talks to when it is not a test.
  *
  * The wizard's own flow (`src/init/server/wizard-sign-in.ts`) decides the steps; this file carries each one to the
- * Stacktape API through the same device-code sign-in and key exchange `stacktape login` uses, and stores the resulting
- * key in the same place.
+ * Stacktape API. Every way to sign in ends with the key exchange `stacktape login` uses, and the key is stored in the
+ * same place.
  */
 
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -12,6 +12,7 @@ import { startApiKeyExchange } from '../_utils/auth/api-key-exchange';
 import { createEmailSignIn, type EmailSignInFailure } from '../_utils/auth/email-sign-in';
 import { isNetworkFailure } from '../_utils/auth/auth-request';
 import { startDeviceSignIn, type DeviceSignInFailure } from '../_utils/auth/device-authorization';
+import { startWindowSignIn, type WindowSignInFailure } from '../_utils/auth/window-sign-in';
 
 const withDetail = (code: SignInFailure['code'], detail: string | undefined): SignInFailure => ({
   ok: false,
@@ -21,6 +22,13 @@ const withDetail = (code: SignInFailure['code'], detail: string | undefined): Si
 
 const failureFrom = ({ reason, detail }: DeviceSignInFailure | EmailSignInFailure): SignInFailure =>
   withDetail(reason, detail);
+
+const windowFailureFrom = ({ reason, detail }: WindowSignInFailure): SignInFailure =>
+  withDetail(
+    reason === 'expired' ? 'window-expired' : reason === 'denied' ? 'window-denied' : reason,
+    // The person's own choice, or a sentence that already says everything.
+    reason === 'failed' ? detail : undefined
+  );
 
 const emailSignIn = (endpoint: string | undefined): NonNullable<WizardSignInDependencies['email']> => {
   const { signUp, signIn, confirm, sendCode } = createEmailSignIn(endpoint === undefined ? {} : { endpoint });
@@ -68,6 +76,19 @@ export const createWizardSignInDependencies = ({
       completed: started.completed.then((outcome) =>
         outcome.ok === false ? failureFrom(outcome) : { ok: true, sessionToken: outcome.sessionToken }
       )
+    };
+  },
+
+  startWindow: async ({ provider, returnAddress }) => {
+    const started = await startWindowSignIn({
+      ...(endpoint === undefined ? {} : { endpoint }),
+      returnAddress,
+      ...(provider === 'console' ? {} : { provider })
+    });
+    if (started.ok === false) return windowFailureFrom(started);
+    return {
+      ...started,
+      completed: started.completed.then((outcome) => (outcome.ok === false ? windowFailureFrom(outcome) : outcome))
     };
   },
 

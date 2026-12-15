@@ -1843,8 +1843,8 @@ export const startWizardSession = async ({
       dependencies: signIn,
       onChange: () => publish(buildState()),
       onSignedIn: ({ method, isNewAccount }) => {
-        // After a deploy that worked, a sign-in in a tab belongs to the Console offer. One with an email began in the box.
-        if (deployment?.status === 'succeeded' && method === 'browser_tab') return;
+        // After a deploy that worked, only the Console offer opens a tab or a window. One with an email began in the box.
+        if (deployment?.status === 'succeeded' && method !== 'email') return;
         onAccountEvent?.({
           name: isNewAccount ? ANALYTICS_EVENTS.initAccountSignedUp : ANALYTICS_EVENTS.initAccountSignedIn,
           properties: { screen: accountBoxScreen, method }
@@ -2486,7 +2486,7 @@ export const startWizardSession = async ({
             publish(buildState());
           });
       },
-      onConsoleConnection: async (action) => {
+      onConsoleConnection: async (action, returnAddress) => {
         // Offered only after an account-free deploy succeeded; anything else has nothing to accept or set aside.
         const offer = consoleConnectionState().consoleConnection;
         if (offer === undefined || offer.status === 'linked') return;
@@ -2504,9 +2504,9 @@ export const startWizardSession = async ({
         }
         connection = 'signing-in';
         publish(buildState());
-        // One click both accepts and opens the Console tab, so the device sign-in starts with it.
+        // One click both accepts and opens the sign-in window, so the sign-in starts with it.
         if (signInFlow !== undefined && signInFlow.state().step === 'signed-out') {
-          await signInFlow.handle({ kind: 'start' });
+          await signInFlow.handle({ kind: 'start', window: { provider: 'console', returnAddress } });
           publish(buildState());
         }
       },
@@ -2666,6 +2666,7 @@ export const startWizardSession = async ({
         await signInFlow.handle(action);
         publish(buildState());
       },
+      onSignInReturn: (returned) => signInFlow?.receiveWindow(returned) ?? false,
       ...(repositoryRoot === undefined
         ? {}
         : {

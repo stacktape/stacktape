@@ -628,6 +628,7 @@ describe('signing in from the page', () => {
     const { post } = await opened();
 
     expect((await post('start', {})).status).toBe(200);
+    expect((await post('start', { provider: 'google' })).status).toBe(200);
     expect((await post('organization', { organizationId: 'org_1' })).status).toBe(200);
     expect((await post('cancel', {})).status).toBe(200);
     expect((await post('sign-up', { email: 'dev@example.com', password: 'correct horse' })).status).toBe(200);
@@ -637,6 +638,10 @@ describe('signing in from the page', () => {
 
     expect(signInActions).toEqual([
       { kind: 'start' },
+      {
+        kind: 'start',
+        window: { provider: 'google', returnAddress: `http://127.0.0.1:${server!.port}/sign-in/return` }
+      },
       { kind: 'organization', organizationId: 'org_1' },
       { kind: 'cancel' },
       { kind: 'sign-up', email: 'dev@example.com', password: 'correct horse' },
@@ -656,6 +661,8 @@ describe('signing in from the page', () => {
       ['code', { code: '12345' }],
       ['code', { code: 123456 }],
       ['google', {}],
+      ['start', { provider: 'gitlab' }],
+      ['start', { provider: ['google'] }],
       ['organization', { organizationId: '' }],
       ['organization', { organizationId: ['org_1'] }],
       ['organization', { organizationId: 'x'.repeat(201) }],
@@ -666,6 +673,58 @@ describe('signing in from the page', () => {
 
     expect(statuses).toEqual(rejected.map(() => 400));
     expect(signInActions).toEqual([]);
+  });
+});
+
+describe('a sign-in window coming back', () => {
+  const arrive = (port: number, host: string, path = '/sign-in/return?code=the-code&state=the-state') =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      request(
+        {
+          host: '127.0.0.1',
+          port,
+          path,
+          headers: { Host: host, Accept: 'text/html', 'Sec-Fetch-Site': 'cross-site' }
+        },
+        (response) => {
+          let body = '';
+          response.on('data', (chunk) => (body += chunk));
+          response.on('end', () => resolve({ status: response.statusCode ?? 0, body }));
+        }
+      )
+        .on('error', reject)
+        .end();
+    });
+
+  it('is taken from another site at one path, for this server only, and never repeats what it carried', async () => {
+    const returned: string[] = [];
+    const { port } = (
+      await start({
+        hooks: {
+          ...({} as WizardServerHooks),
+          onSignInReturn: (parameters) => {
+            returned.push(parameters.toString());
+            return parameters.get('state') === 'the-state';
+          }
+        }
+      })
+    ).server;
+    const own = await arrive(port, `127.0.0.1:${port}`);
+    expect(own.status).toBe(200);
+    expect(own.body).toContain('You can close this window.');
+    expect(own.body).not.toContain('the-code');
+    expect((await arrive(port, `localhost:${port}`)).status).toBe(200);
+    const unknown = await arrive(port, `127.0.0.1:${port}`, '/sign-in/return?code=x&state=%3Cscript%3E');
+    expect(unknown.body).toContain('This sign-in is over.');
+    expect(unknown.body).not.toContain('<script>x');
+
+    // A name that was pointed at this machine, another port, and every other path stay closed to other sites.
+    for (const host of [`attacker.example:${port}`, `127.0.0.1:${port + 1}`, '127.0.0.1']) {
+      expect((await arrive(port, host)).status).toBe(403);
+    }
+    expect((await arrive(port, `127.0.0.1:${port}`, '/sign-in/return/more?code=x')).status).toBe(403);
+    expect((await arrive(port, `127.0.0.1:${port}`, '/api/state')).status).toBe(403);
+    expect(returned).toHaveLength(3);
   });
 });
 

@@ -51,7 +51,7 @@ export type DeviceSignIn = {
  * A web address the CLI may open or print: https, or http on loopback for a local Console, and without control
  * characters.
  */
-const readAddress = (value: unknown): string | undefined => {
+export const readAddress = (value: unknown): string | undefined => {
   if (typeof value !== 'string' || /[^\x21-\x7E]/.test(value)) return undefined;
   try {
     const url = new URL(value);

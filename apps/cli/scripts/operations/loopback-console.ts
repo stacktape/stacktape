@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
@@ -354,4 +355,60 @@ export const scriptEmailAccounts = (
     withSession(() => ({ success: true }))
   );
   return { accounts, approvals: () => approvals };
+};
+
+export const LOOPBACK_WINDOW_CODE = 'window-code-loopback-secret';
+export const LOOPBACK_WINDOW_ADDRESS = 'https://console.stacktape.test/auth/cli/start';
+
+/**
+ * Registers the sign-in window's routes on a loopback Console: `/cli/authorize` keeps what the CLI asked for, and
+ * `/cli/token` gives the session token once, for the code `returnAddress` hands out and the verifier of its challenge.
+ * `returnAddress` is the address the Console would send the window to after the person signed in, or said no.
+ */
+export const scriptWindowSignIn = (
+  api: LoopbackConsole,
+  { providers = ['google', 'github'], expiresIn = 600 }: { providers?: string[]; expiresIn?: number } = {}
+) => {
+  let asked: Record<string, string> | undefined;
+  let isCodeValid = false;
+  const refuse = (error: string) => ({ status: 400, body: { error, error_description: `Loopback answer: ${error}` } });
+
+  api.onAuth('/cli/authorize', (body) => {
+    const request = body as Record<string, string>;
+    if (
+      request.client_id !== 'stacktape-cli' ||
+      request.code_challenge_method !== 'S256' ||
+      !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/sign-in\/return$/.test(request.redirect_uri ?? '')
+    ) {
+      return refuse('invalid_request');
+    }
+    if (request.provider !== undefined && !providers.includes(request.provider)) return refuse('provider_unavailable');
+    asked = request;
+    return {
+      status: 200,
+      body: { url: `${LOOPBACK_WINDOW_ADDRESS}?through=${request.provider ?? 'console'}`, expires_in: expiresIn }
+    };
+  });
+  api.onAuth('/cli/token', (body) => {
+    const { code, code_verifier: verifier, redirect_uri: redirectUri, grant_type: grantType } = body as typeof asked;
+    const isRight =
+      isCodeValid &&
+      code === LOOPBACK_WINDOW_CODE &&
+      grantType === 'authorization_code' &&
+      redirectUri === asked?.redirect_uri &&
+      createHash('sha256').update(verifier).digest('base64url') === asked.code_challenge;
+    isCodeValid = false;
+    return isRight
+      ? { status: 200, body: { access_token: LOOPBACK_SESSION_TOKEN, token_type: 'Bearer', expires_in: 600 } }
+      : refuse('invalid_grant');
+  });
+  return {
+    asked: () => asked,
+    /** The address the window arrives at. `error` is the reason the Console gives instead of a code. */
+    returnAddress: ({ error, state = asked?.state }: { error?: string; state?: string } = {}) => {
+      isCodeValid = error === undefined;
+      const result = error === undefined ? { code: LOOPBACK_WINDOW_CODE } : { error };
+      return `${asked?.redirect_uri}?${new URLSearchParams({ ...result, state: state ?? '' })}`;
+    }
+  };
 };
