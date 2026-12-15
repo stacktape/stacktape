@@ -60,27 +60,15 @@ export const readyToDeploy = async (page: Page) => {
 /** The choice between deploying with a Stacktape account or without one, which the Deploy button opens signed out. */
 export const accountModal = (page: Page) => page.locator('.w-account-modal');
 
-/**
- * Picks one of the two ways to deploy where the modal offers them as cards (version C). The versions that ask for the
- * account have the form open already and no cards: nothing to pick.
- */
-export const chooseWay = async (page: Page, way: 'With a Stacktape account' | 'Without a Stacktape account') => {
-  const card = accountModal(page).locator('label.stp-ui-radio', { hasText: way });
-  if ((await card.count()) > 0) await card.click();
-};
-
-/** The modal's button that deploys without an account, in every version. */
+/** The modal's quiet button that deploys without an account. */
 export const withoutAccount = (page: Page) =>
-  accountModal(page).getByRole('button', { name: /^Deploy (to \S+ )?without an account$/ });
+  accountModal(page).getByRole('button', { name: 'Deploy without an account', exact: true });
 
 /** Presses Deploy, and deploys without an account when the click asks how. */
 export const pressDeploy = async (page: Page) => {
   await deployButton(page).click();
   // The modal opens in the click's own render, so it is there by now or not at all.
-  if (await accountModal(page).isVisible()) {
-    await chooseWay(page, 'Without a Stacktape account');
-    await withoutAccount(page).click();
-  }
+  if (await accountModal(page).isVisible()) await withoutAccount(page).click();
 };
 
 /** From the first screen to a click on Deploy. */

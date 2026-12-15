@@ -1637,73 +1637,10 @@ test('closing the offer starts nothing and gives the focus back to the Deploy bu
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });
 
-// FOR THE OWNER'S REVIEW ONLY: removed with the layouts and features versions of the account modal he does not pick,
-// and its switch.
-const MODAL_LAYOUTS = [
-  ['a', 'Create an optional Stacktape account'],
-  ['b', 'Create an optional Stacktape account'],
-  ['c', 'How do you want to deploy?']
-] as const;
-const MODAL_FEATURES = [1, 2, 3, 4, 5, 6] as const;
-
-for (const [layout, title] of MODAL_LAYOUTS) {
-  for (const features of MODAL_FEATURES) {
-    test(`account modal ${layout.toUpperCase()} with features ${features} opens at the sign-up and deploys without an account in one click`, async ({
-      page,
-      startWizard
-    }) => {
-      const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
-      const url = new URL(wizard.url);
-      url.searchParams.set('modal', layout);
-      url.searchParams.set('features', String(features));
-      await page.goto(url.toString());
-      await analyzeAndReview(page);
-      await continueToDeploy(page);
-      await waitForTarget(page);
-      await fillSecrets(page);
-      await deployButton(page).click();
-      const box = accountModal(page);
-      await expect(box.getByRole('heading', { name: title })).toBeVisible();
-      await expect(box.getByLabel('Email', { exact: true })).toBeFocused();
-      await expect(box.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
-      if (layout === 'c') {
-        await box.locator('label.stp-ui-radio', { hasText: 'Without a Stacktape account' }).click();
-        await box.getByRole('button', { name: 'Deploy to dev without an account' }).click();
-      } else {
-        await deployWithoutAccount(page);
-      }
-      await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
-    });
-  }
-}
-
-test('the switch between the account modal layouts and features changes it at once and remembers the choice', async ({
+test('in a large window the account modal fits, takes a click and explains a row from the keyboard', async ({
   page,
   startWizard
 }) => {
-  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
-  await page.goto(wizard.url);
-  await analyzeAndReview(page);
-  await continueToDeploy(page);
-  await waitForTarget(page);
-  await fillSecrets(page);
-  await deployButton(page).click();
-  const layouts = page.getByRole('group', { name: 'Layout' });
-  const features = page.getByRole('group', { name: 'Features' });
-  await expect(layouts.getByRole('button', { name: 'B' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(features.getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true');
-  await layouts.getByRole('button', { name: 'C' }).click();
-  await expect(accountModal(page).getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
-  await features.getByRole('button', { name: '5' }).click();
-  await expect(accountModal(page).getByRole('table')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(layouts).toHaveCount(0);
-  await deployButton(page).click();
-  await expect(accountModal(page).getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
-  await expect(accountModal(page).getByRole('table')).toBeVisible();
-});
-
-test('in a large window the account modal takes a click', async ({ page, startWizard }) => {
   await page.setViewportSize({ width: 2560, height: 1305 });
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
@@ -1715,6 +1652,46 @@ test('in a large window the account modal takes a click', async ({ page, startWi
   const box = accountModal(page);
   await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
   await expect(box.getByLabel('Email', { exact: true })).toHaveAccessibleDescription('Enter your email address.');
+  const overflow = await box
+    .locator('.w-account-modal-body')
+    .evaluate((body) => [body.scrollHeight - body.clientHeight, body.scrollWidth - body.clientWidth]);
+  expect(overflow).toEqual([0, 0]);
+
+  const table = box.getByRole('table', {
+    name: 'Features, AWS access, and price with and without a Stacktape account.'
+  });
+  await expect(
+    table.getByRole('row', { name: /^Deploy and ship Same deploy to your AWS Included Included$/ })
+  ).toBeVisible();
+  await expect(table.getByRole('row', { name: /Live diagram of your stack Included Not included$/ })).toBeVisible();
+  // The mark after the first one that explains a row, reached as a person without a mouse reaches it.
+  await table.getByRole('button', { name: 'About GitHub push deploys' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(table.getByRole('button', { name: 'About PR previews with cost receipt' })).toBeFocused();
+  await expect(page.locator('.stp-ui-tooltip')).toContainText('previews sleep when idle');
+});
+
+test('on a phone the account modal shows five rows over the form until the table is opened', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await deployButton(page).filter({ visible: true }).first().click();
+  const box = accountModal(page);
+  const rows = box.getByRole('table').getByRole('rowheader');
+  await expect(rows).toHaveCount(5);
+  await expect(box.getByLabel('Email', { exact: true })).toBeInViewport({ ratio: 1 });
+  await box.getByRole('button', { name: 'Show 9 more features' }).click();
+  // Every row and the head of each of the four groups.
+  await expect(rows).toHaveCount(18);
+  await box.getByRole('button', { name: 'Show fewer features' }).click();
+  await expect(rows).toHaveCount(5);
 });
 
 test('signed in, the Deploy button deploys at once', async ({ page, startWizard }) => {

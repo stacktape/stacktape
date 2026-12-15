@@ -1,146 +1,130 @@
 /*
- * FOR THE OWNER'S REVIEW ONLY: the account modal's three layouts (`?modal=a` to `c`) with its six ways of showing what
- * an account gives (`?features=1` to `6`), removed with the ones he does not pick.
- *
- * Unlike the other journeys, the pictures are named for the pair, not numbered: `<layout>-<features>-<width>.png`
- * (`b-4-2560.png`) in `$SWEEP_OUT/modal/`, with `fit.json` saying for each pair and window whether the dialog's body
- * had to scroll as it opened.
+ * The account modal, state by state, at the owner's window (2560 × 1305), two laptops (1440 × 900, 1280 × 800), a
+ * narrow window (1100 × 800) and a phone (390 × 844). Unlike the other journeys, the pictures are named for the state and the width
+ * (`open-2560.png`) in `$SWEEP_OUT/modal/`, with `fit-<size>.json` saying for each how far the dialog's body had to
+ * scroll: 0 means everything fits.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
-import { accountModal, deployButton, readyToDeploy, toDeploy } from './deploy-walk';
+import { accountModal, deployButton, readyToDeploy, targetChecked, toDeploy } from './deploy-walk';
 import { outRoot } from './output';
-import { journey, settle, type FlowContext } from './shoot';
+import { journey, settle } from './shoot';
 
 const { flow } = journey('w8-modal');
 
 /** A Next.js app, Claude Code on the machine, no Stacktape account. */
 const SIGNED_OUT: WizardScenario = { project: 'saas-starter', account: 'signed-out', agents: ['claude-code'] };
 
-const LAYOUTS = ['a', 'b', 'c'] as const;
-const FEATURES = [1, 2, 3, 4, 5, 6] as const;
-/** The owner's window (2560 × 1305 CSS pixels), a common laptop, and a small one only measured. */
 const DESKTOPS = [
-  { width: 2560, height: 1305, shoot: true },
-  { width: 1440, height: 900, shoot: true },
-  { width: 1280, height: 800, shoot: false }
+  { width: 2560, height: 1305 },
+  { width: 1440, height: 900 },
+  { width: 1280, height: 800 }
 ] as const;
 
 const folder = join(outRoot, 'modal');
 const box = (page: Page) => accountModal(page);
 const button = (page: Page, name: string) => box(page).getByRole('button', { name, exact: true });
-const switchButton = (page: Page, row: string, name: string) =>
-  page.getByRole('group', { name: row }).getByRole('button', { name, exact: true });
 
-const picture = async (page: Page, name: string) => {
-  await page.mouse.move(1, 1);
-  await settle(page);
-  mkdirSync(folder, { recursive: true });
-  await page.screenshot({ path: join(folder, `${name}.png`), animations: 'allow', caret: 'hide' });
-};
-
-/** Whether the dialog's body scrolls, and by how much. */
+/** How far the dialog's body scrolls. */
 const overflowOf = (page: Page) =>
   box(page)
     .locator('.w-account-modal-body')
     .evaluate((body) => body.scrollHeight - body.clientHeight);
 
-const openModal = async ({ page, start }: FlowContext, layout: string, features: number) => {
-  const wizard = await start({ open: false });
-  const url = new URL(wizard.url);
-  url.searchParams.set('modal', layout);
-  url.searchParams.set('features', String(features));
-  await page.goto(url.toString());
-  await page.locator('.w-main > *').first().waitFor();
-  await toDeploy(page);
-  await readyToDeploy(page);
-  await deployButton(page).click();
-  await box(page).waitFor();
-};
-
-const pick = async (page: Page, layout: string, features: number) => {
-  await switchButton(page, 'Layout', layout.toUpperCase()).click();
-  await switchButton(page, 'Features', String(features)).click();
-  await box(page).getByLabel('Email', { exact: true }).waitFor();
-};
-
-flow('every pair as it opens', SIGNED_OUT, async (context) => {
-  const { page, isPhone, size } = context;
-  if (size === 'narrow') return;
-  await openModal(context, 'a', 1);
-  const fit: Record<string, number> = {};
-  const windows = isPhone ? [{ width: 390, height: 844, shoot: true }] : DESKTOPS;
-  /* oxlint-disable no-await-in-loop -- one pair after another, in the same open modal */
-  for (const view of windows) {
-    if (!isPhone) await page.setViewportSize({ width: view.width, height: view.height });
-    for (const layout of LAYOUTS) {
-      for (const features of FEATURES) {
-        await pick(page, layout, features);
-        await settle(page);
-        fit[`${layout}-${features}-${view.width}`] = await overflowOf(page);
-        if (view.shoot) await picture(page, `${layout}-${features}-${view.width}`);
-      }
-    }
-  }
-  /* oxlint-enable no-await-in-loop */
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, `fit-${size}.json`), JSON.stringify(fit, null, 2));
-  if (!isPhone) await contactSheets(page, 2560);
-});
-
-/** One image per layout: its six pairs at the given width, two rows of three, each named. */
-const contactSheets = async (page: Page, width: number) => {
-  await page.setViewportSize({ width: 3840, height: 1400 });
-  /* oxlint-disable no-await-in-loop -- one sheet after another */
-  for (const layout of LAYOUTS) {
-    const cells = FEATURES.map((features) => {
-      const name = `${layout}-${features}-${width}`;
-      const data = readFileSync(join(folder, `${name}.png`)).toString('base64');
-      return `<figure><figcaption>${layout.toUpperCase()} + ${features}</figcaption><img src="data:image/png;base64,${data}"></figure>`;
-    }).join('');
-    await page.setContent(
-      `<style>body{margin:0;padding:16px;background:#0b0e0e;color:#ddd;font:600 16px system-ui;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}figure{margin:0}figcaption{margin:0 0 6px}img{width:100%;display:block;border:1px solid #333}</style>${cells}`
+const dropMovesToTheCorner = () => {
+  for (const type of ['mouseout', 'mouseleave']) {
+    window.addEventListener(
+      type,
+      (event) => {
+        if ((event as MouseEvent).clientX === 0 && (event as MouseEvent).clientY === 0)
+          event.stopImmediatePropagation();
+      },
+      true
     );
-    await page.screenshot({ path: join(folder, `sheet-${layout}.png`), fullPage: true });
   }
-  /* oxlint-enable no-await-in-loop */
 };
 
-for (const layout of LAYOUTS) {
-  flow(`layout ${layout.toUpperCase()} through the form`, SIGNED_OUT, async (context) => {
-    const { page, isPhone, size } = context;
-    if (size === 'narrow') return;
-    if (!isPhone) await page.setViewportSize({ width: 2560, height: 1305 });
-    const width = isPhone ? 390 : 2560;
-    await openModal(context, layout, 2);
-    await button(page, 'Create account and deploy to dev').click();
-    await box(page).getByText('Enter your email address.').waitFor();
-    await picture(page, `${layout}-2-error-${width}`);
-    await box(page).getByRole('button', { name: 'I already have an account' }).click();
-    await picture(page, `${layout}-2-sign-in-${width}`);
-    await box(page).getByRole('button', { name: 'Create an account' }).click();
-    await box(page).getByLabel('Email', { exact: true }).fill('ada@example.com');
-    await box(page).getByLabel('Password').fill('a long enough password');
-    await button(page, 'Create account and deploy to dev').click();
-    await button(page, 'Confirm and deploy to dev').waitFor();
-    await picture(page, `${layout}-2-code-${width}`);
-  });
-}
-
-flow('the Console window, tab by tab', SIGNED_OUT, async (context) => {
-  const { page, size } = context;
-  if (size !== 'desktop') return;
-  await page.setViewportSize({ width: 2560, height: 1305 });
-  await openModal(context, 'b', 3);
-  const tabs = box(page).getByRole('tab');
-  const count = await tabs.count();
-  /* oxlint-disable no-await-in-loop -- one tab after another */
-  for (let index = 0; index < count; index += 1) {
-    await tabs.nth(index).click();
-    await picture(page, `b-3-tab-${index + 1}-2560`);
+flow('the modal, state by state', SIGNED_OUT, async ({ page: first, isPhone, size, start }) => {
+  const windows = { desktop: DESKTOPS, narrow: [{ width: 1100, height: 800 }], phone: [{ width: 390, height: 844 }] }[
+    size
+  ];
+  const fit: Record<string, number> = {};
+  await start();
+  await toDeploy(first);
+  // A phone has no mouse, but headless Chromium's goes back to where it was after every tap, which hides what the tap
+  // opened. So a page no mouse ever moved over goes on from here, without its moves back to the corner.
+  const page = isPhone ? await first.context().newPage() : first;
+  if (isPhone) await page.addInitScript(dropMovesToTheCorner);
+  if (isPhone) {
+    await page.goto(first.url());
+    await targetChecked(page);
+    await page
+      .getByRole('textbox', { name: /^Value for / })
+      .first()
+      .waitFor();
   }
-  /* oxlint-enable no-await-in-loop */
+  mkdirSync(folder, { recursive: true });
+  /** The state at every window; `before` runs again after each resize (a tooltip follows its mark). */
+  const pictures = async (state: string, before?: () => Promise<void>) => {
+    /* oxlint-disable no-await-in-loop -- one window after another, in the same open modal */
+    for (const view of windows) {
+      if (!isPhone) await page.setViewportSize(view);
+      if (before !== undefined) await before();
+      else if (!isPhone) await page.mouse.move(1, 1);
+      await settle(page);
+      fit[`${state}-${view.width}`] = await overflowOf(page);
+      if (state === 'detail') await page.locator('.stp-ui-tooltip').waitFor();
+      await page.screenshot({ path: join(folder, `${state}-${view.width}.png`), animations: 'allow', caret: 'hide' });
+    }
+    /* oxlint-enable no-await-in-loop */
+  };
+
+  const press = (target: Locator) => (isPhone ? target.tap() : target.click());
+  await readyToDeploy(page);
+  await press(deployButton(page));
+  await box(page).getByLabel('Email', { exact: true }).waitFor();
+  await pictures('open');
+
+  if (size !== 'desktop') {
+    await press(box(page).getByRole('button', { name: /^Show / }));
+    await pictures('table-opened');
+    await press(box(page).getByRole('button', { name: 'Show fewer features' }));
+  }
+  const help = box(page)
+    .getByRole('button', { name: /^About / })
+    .first();
+  const email = box(page).getByLabel('Email', { exact: true });
+  await pictures('detail', async () => {
+    // Away and back, so the tooltip opens again beside its mark after the window changed.
+    await email.focus();
+    await page.locator('.stp-ui-tooltip').waitFor({ state: 'hidden' });
+    if (isPhone) await help.tap();
+    else {
+      // From the keyboard: focus put there by a script opens no tooltip.
+      await help.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+    }
+    await page.locator('.stp-ui-tooltip').waitFor();
+  });
+  await email.focus();
+
+  await press(button(page, 'Create account and deploy to dev'));
+  await box(page).getByText('Enter your email address.').waitFor();
+  await pictures('error');
+
+  await press(button(page, 'I already have an account'));
+  await pictures('sign-in');
+
+  await press(button(page, 'Create an account'));
+  await box(page).getByLabel('Email', { exact: true }).fill('ada@example.com');
+  await box(page).getByLabel('Password').fill('a long enough password');
+  await press(button(page, 'Create account and deploy to dev'));
+  await button(page, 'Confirm and deploy to dev').waitFor();
+  await pictures('code');
+
+  writeFileSync(join(folder, `fit-${size}.json`), JSON.stringify(fit, null, 2));
 });

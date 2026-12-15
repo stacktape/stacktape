@@ -1066,7 +1066,6 @@ export function DeployStep({
         isOpen={isChoosing}
         onClose={() => setChoosing(false)}
         onDeploy={deployFromChoice}
-        region={region}
         stage={stage}
         state={state}
       />

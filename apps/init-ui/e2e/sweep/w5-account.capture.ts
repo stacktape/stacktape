@@ -1,14 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
-import {
-  accountModal,
-  chooseWay,
-  deployButton,
-  withoutAccount,
-  deployFromStart,
-  readyToDeploy,
-  toDeploy
-} from './deploy-walk';
+import { accountModal, deployButton, withoutAccount, deployFromStart, readyToDeploy, toDeploy } from './deploy-walk';
 import { journey } from './shoot';
 
 const { flow } = journey('w5-account');
@@ -26,11 +18,10 @@ const EXISTING_PERSON = { email: 'dev@acme.io', password: 'correct horse battery
 
 const box = (page: Page) => accountModal(page);
 const button = (page: Page, name: string) => box(page).getByRole('button', { name, exact: true });
-/** Opens the choice from the Deploy button and picks the account's way. */
+/** Opens the offer from the Deploy button. */
 const offer = async (page: Page) => {
   await deployButton(page).click();
   await box(page).waitFor();
-  await chooseWay(page, 'With a Stacktape account');
 };
 
 const type = async (page: Page, { email, password }: { email: string; password: string }) => {
@@ -320,7 +311,6 @@ flow('deploying without an account', NEW_CUSTOMER, async ({ page, start, shoot }
       await toDeploy(page);
       await readyToDeploy(page);
       await deployButton(page).click();
-      await chooseWay(page, 'Without a Stacktape account');
       await withoutAccount(page).click();
       await page.getByRole('region', { name: 'Stacktape Console' }).waitFor({ timeout: 30_000 });
     }
