@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { GlobalStateManager } from '@application-services/global-state-manager';
+import { resolveInfoStackTarget } from '../info-stack';
 import { argumentOrPrompt } from './argument-or-prompt';
 
 describe('an argument a command can also ask for', () => {
@@ -55,4 +56,23 @@ describe('the AWS account of an organization with several', () => {
     expect(manager({}, 'staging').targetAwsAccount.name).toBe('staging');
     expect(manager({ awsAccount: 'production' }, 'staging').targetAwsAccount.name).toBe('production');
   });
+});
+
+// `info stack` accepted a saved region and then sent none. A default that was never set is stored as `null`.
+test('`info stack` uses the saved defaults, and leaves out the ones never set', () => {
+  const state = { region: 'eu-west-1', stage: 'prod' } as const;
+  expect(
+    resolveInfoStackTarget({
+      ...state,
+      args: {},
+      persistedState: { cliArgsDefaults: { projectName: 'shop', awsAccount: 'staging' } } as never
+    })
+  ).toEqual({ stackName: 'shop-prod', region: 'eu-west-1', awsAccountName: 'staging' });
+  expect(
+    resolveInfoStackTarget({
+      ...state,
+      args: { projectName: 'shop' },
+      persistedState: { cliArgsDefaults: { projectName: null, awsAccount: null } } as never
+    })
+  ).toEqual({ stackName: 'shop-prod', region: 'eu-west-1', awsAccountName: undefined });
 });

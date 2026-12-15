@@ -1,4 +1,5 @@
 import { globalStateManager } from '@application-services/global-state-manager';
+import type { StacktapeCliArgs } from 'src/config/cli/types';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -26,6 +27,23 @@ export const resolveInfoStackName = ({
     message: 'A stack target is required.',
     hints: 'Provide `--stack-name`, or provide both `--project` and `--stage`.'
   });
+};
+
+/** The region, the stage and the saved defaults count as well as the flags, as in every command about a stack. */
+export const resolveInfoStackTarget = ({
+  args,
+  persistedState,
+  region,
+  stage
+}: Pick<typeof globalStateManager, 'args' | 'persistedState' | 'region' | 'stage'>) => {
+  const { stackName, projectName, awsAccount } = args as StacktapeCliArgs;
+  // A default that was never set is stored as `null`.
+  const defaults = persistedState?.cliArgsDefaults;
+  return {
+    stackName: resolveInfoStackName({ stackName, projectName: projectName || defaults?.projectName, stage }),
+    region,
+    awsAccountName: awsAccount || defaults?.awsAccount || undefined
+  };
 };
 
 const printStackDetails = ({
@@ -92,19 +110,12 @@ const printStackDetails = ({
 
 export const commandInfoStack = async () => {
   const { apiClient, args } = await initializeControlPlaneOperation();
-  const defaults = globalStateManager.persistedState?.cliArgsDefaults;
-  // The region and the saved defaults count as well as the flags, as in every command that works with a stack.
-  const { region, stage } = globalStateManager;
-  const resolvedStackName = resolveInfoStackName({
-    stackName: args.stackName,
-    projectName: args.projectName || defaults?.projectName,
-    stage
-  });
+  const { stackName: resolvedStackName, region, awsAccountName } = resolveInfoStackTarget(globalStateManager);
 
   const details = await apiClient.stackDetails({
     stackName: resolvedStackName,
     region: region,
-    awsAccountName: args.awsAccount || defaults?.awsAccount
+    awsAccountName
   });
   const result = buildInfoStackAgentResult({
     stackName: resolvedStackName,
