@@ -112,7 +112,8 @@ const FLIGHTCONTROL_CONFIG = `{
       "storage": 20, "private": true, "encryptionAtRest": true
     }, {
       "id": "cache", "name": "Cache", "type": "elasticache", "engine": "valkey",
-      "engineVersion": "8.0", "instanceSize": "cache.t4g.micro", "numberOfReplicas": 0
+      "engineVersion": "8.0", "instanceSize": "cache.t4g.micro",
+      "numberOfReplicas": 0
     }]
   }]
 }`;
