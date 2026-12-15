@@ -110,6 +110,7 @@
 /deployment-and-lifecycle/rollbacks
 /deployment-and-lifecycle/upgrading-from-v3
 /getting-started/ci-cd
+/getting-started/coding-agent
 /getting-started/configure-your-stack
 /getting-started/develop-and-redeploy
 /getting-started/going-to-production

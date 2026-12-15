@@ -16445,6 +16445,26 @@
       ]
     },
     {
+      "id": "page:/getting-started/coding-agent",
+      "title": "Use your coding agent",
+      "route": "/getting-started/coding-agent",
+      "sourcePath": "apps/docs/content/getting-started/coding-agent.mdx",
+      "outputPath": "pages/getting-started/coding-agent.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "getting-started",
+        "coding-agent"
+      ],
+      "chunks": [
+        "page:/getting-started/coding-agent#use-your-coding-agent",
+        "page:/getting-started/coding-agent#let-it-set-up-your-app",
+        "page:/getting-started/coding-agent#connect-it-to-stacktape",
+        "page:/getting-started/coding-agent#what-to-ask-it",
+        "page:/getting-started/coding-agent#what-it-can-do-without-you"
+      ]
+    },
+    {
       "id": "page:/getting-started/configure-your-stack",
       "title": "Configure your stack",
       "route": "/getting-started/configure-your-stack",

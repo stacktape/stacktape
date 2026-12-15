@@ -17,6 +17,7 @@ import CostControlsPicture from '@/components/infographics/CostControlsPicture.a
 import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
 import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import AgentSetupPicture from '@/components/infographics/AgentSetupPicture.astro';
 import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
 import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
 import DomainsConsolePicture from '@/components/infographics/DomainsConsolePicture.astro';
@@ -231,6 +232,7 @@ const sections = [
   ['local-databases', 'Local databases'],
   ['mcp-tools', 'MCP tools'],
   ['mcp-confirm', 'MCP confirmation'],
+  ['agent-setup', 'Setup by a coding agent'],
   ['dev-agent', 'Dev agent mode'],
   ['config-expand', 'Config to CloudFormation'],
   ['connect-account', 'Connect an AWS account (Quickstart)'],
@@ -664,6 +666,10 @@ const stackConfig = {
   <h2 id="mcp-confirm">MCP confirmation</h2>
   <p>{before}</p>
   <McpConfirmPicture />
+  <p>{after}</p>
+  <h2 id="agent-setup">Setup by a coding agent</h2>
+  <p>{before}</p>
+  <AgentSetupPicture />
   <p>{after}</p>
   <h2 id="dev-agent">Dev agent mode</h2>
   <p>{before}</p>

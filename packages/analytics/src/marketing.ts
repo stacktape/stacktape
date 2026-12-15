@@ -52,6 +52,7 @@ export const getMarketingCta = (link: LinkAddress, siteHostname: string): CtaCli
   if (!isOwnPage && link.hostname !== 'docs.stacktape.com') return null;
   if (
     path === '/getting-started/quickstart' ||
+    path === '/getting-started/coding-agent' ||
     path === '/getting-started/configure-your-stack' ||
     path === '/without-an-account/overview' ||
     path === '/cli/open-source-cli'
