@@ -17,6 +17,14 @@ import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-
 import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
 import { resolveSelfCommand } from './run-deploy';
 
+/** An AWS account connected to the signed-in organization, as a deploy can use it. */
+export type ConnectedAwsAccount = {
+  name: string;
+  awsAccountId: string;
+  /** Stacktape hands out its credentials. Otherwise a deploy there needs AWS credentials on this machine. */
+  isManaged: boolean;
+};
+
 export type StacktapeAccount =
   | {
       signedIn: true;
@@ -24,6 +32,7 @@ export type StacktapeAccount =
       /** Who `info:whoami` said this machine is, so the wizard can name the account it will deploy as. */
       email?: string;
       organization?: string;
+      connectedAwsAccounts?: ConnectedAwsAccount[];
     }
   | { signedIn: false; detail: string };
 
@@ -38,16 +47,25 @@ const readString = (container: unknown, key: string): string | undefined => {
  *
  * A command's return value arrives under `result` in the event's data, not at its top level.
  */
-export const identityFrom = (data: unknown): { email?: string; organization?: string } => {
+export const identityFrom = (
+  data: unknown
+): { email?: string; organization?: string; connectedAwsAccounts?: ConnectedAwsAccount[] } => {
   if (typeof data !== 'object' || data === null) return {};
   const { result } = data as { result?: unknown };
   if (typeof result !== 'object' || result === null) return {};
-  const { user, organization } = result as { user?: unknown; organization?: unknown };
+  const { user, organization, connectedAwsAccounts } = result as Record<string, unknown>;
   const email = readString(user, 'email');
   const organizationName = readString(organization, 'name');
+  const accounts = (Array.isArray(connectedAwsAccounts) ? connectedAwsAccounts : []).flatMap((account: unknown) => {
+    const name = readString(account, 'name');
+    const awsAccountId = readString(account, 'awsAccountId');
+    if (name === undefined || awsAccountId === undefined || readString(account, 'state') !== 'ACTIVE') return [];
+    return [{ name, awsAccountId, isManaged: readString(account, 'connectionMode') === 'PRIVILEGED' }];
+  });
   return {
     ...(email === undefined ? {} : { email }),
-    ...(organizationName === undefined ? {} : { organization: organizationName })
+    ...(organizationName === undefined ? {} : { organization: organizationName }),
+    ...(accounts.length === 0 ? {} : { connectedAwsAccounts: accounts })
   };
 };
 

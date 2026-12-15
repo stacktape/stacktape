@@ -19,6 +19,7 @@ import { basename, join, resolve } from 'node:path';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
 import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
 import { getStackName } from '@stacktape/naming/stacks';
+import stripAnsi from 'strip-ansi';
 import { terminateChild } from '../terminate-child';
 import {
   INIT_TARGET_CHECK_ENV,
@@ -253,6 +254,8 @@ const isDeployTargetObservation = (value: unknown): value is DeployTargetObserva
  * This deliberately does not use the init process's ambient AWS SDK. The deploy command may select
  * Console-issued credentials, an organization account, or persisted profile defaults; only the
  * child can authoritatively say which account it will mutate.
+ *
+ * Throws what the child reported when it could not look, such as an AWS account that is not connected.
  */
 export const inspectDeployTarget = async ({
   request,
@@ -308,12 +311,11 @@ export const inspectDeployTarget = async ({
     if (signal?.aborted === true) abort();
     else signal?.addEventListener('abort', abort, { once: true });
   });
-  if (exitCode !== 0) return undefined;
 
-  const terminalResults: Array<{ ok?: unknown; data?: { result?: unknown } }> = [];
+  const terminalResults: Array<{ ok?: unknown; message?: unknown; data?: { result?: unknown } }> = [];
   for (const line of output.split(/\r?\n/)) {
     try {
-      const event = JSON.parse(line) as { type?: unknown; ok?: unknown; data?: { result?: unknown } };
+      const event = JSON.parse(line) as (typeof terminalResults)[number] & { type?: unknown };
       if (event.type === 'result') terminalResults.push(event);
     } catch {
       // Only a singular typed terminal result is authoritative.
@@ -321,6 +323,10 @@ export const inspectDeployTarget = async ({
   }
   if (terminalResults.length !== 1) return undefined;
   const terminal = terminalResults[0]!;
+  if (terminal.ok === false && typeof terminal.message === 'string' && terminal.message !== '') {
+    throw new Error(stripAnsi(terminal.message).slice(0, 400));
+  }
+  if (exitCode !== 0) return undefined;
   if (terminal.ok !== true || !isDeployTargetObservation(terminal.data?.result)) return undefined;
   const observed = terminal.data.result;
   return observed.projectName === request.projectName &&

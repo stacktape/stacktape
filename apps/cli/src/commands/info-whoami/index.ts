@@ -116,7 +116,8 @@ export const commandInfoWhoami = async () => {
       id: acc.id,
       name: acc.name,
       awsAccountId: acc.awsAccountId,
-      state: acc.state
+      state: acc.state,
+      connectionMode: acc.connectionMode
     })),
     projects: data.projects.map((p) => ({ id: p.id, name: p.name })),
     permissions: extData.permissions

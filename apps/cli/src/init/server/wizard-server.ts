@@ -70,14 +70,23 @@ export type WizardAwsIdentity =
   | {
       available: true;
       accountId: string;
-      arn: string;
+      /** Who the credentials sign in as. Absent for a connected account, which Stacktape signs in to. */
+      arn?: string;
       region?: string;
+      /** The account's name in the Stacktape organization, when the deploy goes through its connection there. */
+      connectedAccount?: string;
       /** The AWS profile these credentials came from, when one was selected rather than environment variables. */
       profile?: string;
       /** The account's alias (IAM account alias), the name people know it by, when the credentials may read it. */
       accountAlias?: string;
     }
-  | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+  | {
+      available: false;
+      /** `choose-account`: several accounts are connected to the Stacktape organization, and none is picked yet. */
+      reason: 'no-credentials' | 'rejected' | 'choose-account';
+      detail: string;
+      profile?: string;
+    };
 
 /**
  * An AWS profile on this machine, by name, as `~/.aws/config` and `~/.aws/credentials` declare it. Never its keys: `kind`
@@ -194,8 +203,10 @@ export type WizardState = {
    * — being told afterwards that the file is not the one you expected is a bad way to find out.
    */
   existingConfig?: string;
-  /** The `--awsAccount` this run was started with; copyable commands name it. */
+  /** The connected AWS account the deploy goes to (the one in use, or `--awsAccount`); copyable commands name it. */
   awsAccount?: string;
+  /** The AWS accounts connected to the Stacktape organization that the page can deploy to, and the one picked. */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /** The Console the CLI talks to, without a trailing slash. Links on the page go there, not always to production. */
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
@@ -464,6 +475,8 @@ export type WizardServerHooks = {
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
   onAwsProfile?: (profile: string) => Promise<WizardState> | WizardState;
+  /** The user picked an AWS account connected to their Stacktape organization, by its name there. */
+  onConnectedAccount?: (name: string) => Promise<WizardState> | WizardState;
   /**
    * Removes a secret the app does not need from the configuration (its variables and their `$Secret` references), or
    * puts it back. Refused while the file is edited by hand.
@@ -1454,6 +1467,31 @@ export const startWizardServer = async ({
             return;
           }
           json(response, 200, await hooks.onAwsProfile(body.profile));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
+        return;
+      }
+
+      if (
+        url.pathname === '/api/connected-account' &&
+        request.method === 'POST' &&
+        hooks.onConnectedAccount !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { name?: unknown };
+          // The session uses it only when it is a name it listed.
+          if (typeof body.name !== 'string' || body.name === '') {
+            json(response, 400, { error: "Couldn't use that AWS account. Pick another one from the list." });
+            return;
+          }
+          json(response, 200, await hooks.onConnectedAccount(body.name));
         } catch {
           json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }

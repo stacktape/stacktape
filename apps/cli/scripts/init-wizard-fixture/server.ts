@@ -92,6 +92,8 @@ export type WizardFixtureScenario = {
   connect?: 'succeed' | 'fail' | 'held';
   /** How signing in to Stacktape goes wrong, or that the account has several organizations. */
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
+  /** Names of the AWS accounts connected to the signed-in organization. Defaults to none. */
+  connectedAccounts?: string[];
   /** A project name other than the recorded scan's, e.g. a long one for heavy-data captures. */
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
@@ -121,6 +123,13 @@ export type WizardFixtureScenario = {
   /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
   cliCommand?: string;
 };
+
+const connectedAccountsOf = ({ connectedAccounts = [] }: WizardFixtureScenario) =>
+  connectedAccounts.map((name, index) => ({
+    name,
+    awsAccountId: ['604218837745', '938172650413', '115790264388'][index] ?? `00000000000${index}`,
+    isManaged: true
+  }));
 
 /** A fix that changes neither the price nor a database: one more environment variable on the first workload with any. */
 const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
@@ -611,7 +620,13 @@ const main = async (
       await sleep(150);
       return scenario.account === 'signed-out' || scenario.account === 'no-page-sign-in'
         ? { signedIn: false, detail: 'This machine is not signed in to Stacktape.' }
-        : { signedIn: true, detail: 'Signed in.', email: 'dev@acme.io', organization: 'Acme' };
+        : {
+            signedIn: true,
+            detail: 'Signed in.',
+            email: 'dev@acme.io',
+            organization: 'Acme',
+            connectedAwsAccounts: connectedAccountsOf(scenario)
+          };
     },
     connectConsole: async () => {
       // Long enough to see "Connecting…"; the real one waits for a CloudFormation stack.
@@ -673,14 +688,16 @@ const main = async (
           : { ok: true, detail: 'Restart Claude Code so it loads the Stacktape tools.' };
       }
     },
-    inspectDeployTarget: async ({ stage, region, profile }) => {
+    inspectDeployTarget: async ({ stage, region, profile, awsAccount }) => {
       await sleep(250);
       targetChecks += 1;
       if (scenario.target === 'held') await waitFor('target');
       if (scenario.target === 'unverified') return undefined;
       const identity = {
         schemaVersion: INIT_TARGET_SCHEMA_VERSION,
-        accountId: profileNamed(profile).accountId,
+        accountId:
+          connectedAccountsOf(scenario).find(({ name }) => name === awsAccount)?.awsAccountId ??
+          profileNamed(profile).accountId,
         stackName: getStackName(projectName, stage),
         projectName,
         stage,
@@ -710,7 +727,7 @@ const main = async (
       }
       return { ...identity, status: 'absent' };
     },
-    deploy: async ({ configFile, stage, region, profile, onEvent, onCommand }) => {
+    deploy: async ({ configFile, stage, region, profile, awsAccount, onEvent, onCommand }) => {
       // Signed out, the deploy runs on AWS credentials alone and gets AWS addresses, not Stacktape default domains.
       const accountFree = scenario.account === 'signed-out' || scenario.account === 'no-page-sign-in';
       onCommand(
@@ -720,7 +737,8 @@ const main = async (
           stage,
           region,
           projectName,
-          ...(profile === undefined ? {} : { profile })
+          ...(profile === undefined ? {} : { profile }),
+          ...(awsAccount === undefined ? {} : { awsAccount })
         })
       );
       const resources = Object.entries(

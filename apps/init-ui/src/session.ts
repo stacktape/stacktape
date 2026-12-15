@@ -147,8 +147,26 @@ export type WizardState = {
   region?: string;
   /** Who this machine is to AWS. Absent until the check has answered. */
   awsIdentity?:
-    | { available: true; accountId: string; arn: string; region?: string; profile?: string; accountAlias?: string }
-    | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+    | {
+        available: true;
+        accountId: string;
+        /** The IAM principal; absent for a connected account, which the deploy reaches through Stacktape. */
+        arn?: string;
+        region?: string;
+        profile?: string;
+        accountAlias?: string;
+        /** Set: the deploy goes to this account connected to Stacktape, without AWS credentials of this machine. */
+        connectedAccount?: string;
+      }
+    | {
+        available: false;
+        /** `choose-account`: several connected accounts, none picked yet. */
+        reason: 'no-credentials' | 'rejected' | 'choose-account';
+        detail: string;
+        profile?: string;
+      };
+  /** The AWS accounts connected to the Stacktape organization that the deploy can go to, and the one picked here. */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /**
    * The AWS profiles on this machine (names and how they sign in, never keys) and the one picked on this page. Absent
    * `selected`: the profile the CLI picks by itself, which `awsIdentity.profile` names.
@@ -512,6 +530,8 @@ export type Session = {
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
   setAwsProfile: (profile: string) => Promise<WizardState>;
+  /** Deploys to an AWS account connected to Stacktape instead of with a profile on this machine. */
+  setAwsConnectedAccount: (name: string) => Promise<WizardState>;
   /** Removes a secret from the configuration (the variables that read it), or puts it back. */
   dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
   /** The text of a file the analysis read or cited, for the evidence it shows. Read-only. */
@@ -797,6 +817,15 @@ export const connect = async (): Promise<Session> => {
       if (!switched.ok) {
         const problem = (await switched.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(problem.error ?? "Couldn't switch to that AWS profile. Try another one.");
+      }
+      publish((await switched.json()) as WizardState);
+      return current;
+    },
+    setAwsConnectedAccount: async (name) => {
+      const switched = await post('/api/connected-account', { name });
+      if (!switched.ok) {
+        const problem = (await switched.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't switch to that AWS account. Try another one.");
       }
       publish((await switched.json()) as WizardState);
       return current;
