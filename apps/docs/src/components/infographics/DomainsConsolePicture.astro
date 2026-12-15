@@ -8,17 +8,16 @@ import Rows from './kit/Rows.astro';
  * the page headline "Domains", the Domain and Status columns, the status "Ready" (`domain-readiness.ts`), the row's
  * summary "Serves …" (`useDomainSummary`), and in the open row "Names in use" with its count, the line on where the
  * certificates are issued (the account's region and us-east-1, `requiredCertificateRegions`) and the collapsed
- * "Setup" with "Nameservers changed · HTTPS certificates issued" (`DomainSetup.tsx`). The navigation is the
- * Configuration section in the Console's order. The names and targets are an example.
+ * "Setup" with "Nameservers changed · HTTPS certificates issued" (`DomainSetup.tsx`).
+ * The names and targets are an example.
  */
-const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets', 'Parameters', 'Third-party providers'];
 const summary = 'Serves api.example.com, app.example.com';
 ---
 
 <Figure
   label="The Console's Domains page shows example.com with the status Ready. Opened, it lists the names in use, api.example.com and app.example.com with the AWS hostnames they point to, and says the certificates for example.com are issued in eu-west-1 and us-east-1."
 >
-  <ConsoleWindow crumbs={['Domains']} nav={nav} active="Domains" title="Domains">
+  <ConsoleWindow crumbs={['Domains']} active="Domains" title="Domains">
     <Rows
       rows={[{ name: 'example.com', detail: summary, status: { tone: 'ok', text: 'Ready' }, on: true }]}
       head={['Domain', 'Status']}

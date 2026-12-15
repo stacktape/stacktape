@@ -35,7 +35,6 @@ const rows =
     ? [connected(atlas), notConnected(upstash, 'an Upstash database')]
     : [notConnected(atlas, 'an Atlas cluster'), connected(upstash)];
 const name = provider === 'mongodb-atlas' ? atlas : upstash;
-const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets', 'Parameters', 'Third-party providers', 'AI settings'];
 ---
 
 <Figure
@@ -43,7 +42,6 @@ const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets',
 >
   <ConsoleWindow
     crumbs={['Third-party providers']}
-    nav={nav}
     active="Third-party providers"
     title="Third-party providers"
   >

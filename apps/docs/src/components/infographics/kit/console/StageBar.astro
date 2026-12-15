@@ -1,0 +1,42 @@
+---
+import { BiPlus, BiStar } from 'react-icons/bi';
+import { FaGithub } from 'react-icons/fa';
+import { LuSettings } from 'react-icons/lu';
+import type { StatusTone } from '../types';
+import Button from './Button.astro';
+import { Segments } from './Segments';
+import './console.css';
+
+/*
+ * The top of a project's page: its name, the repository it deploys from, the row of stages with New stage, and the
+ * open stage's AWS account and region. Put `SectionTabs` under it for the stage's own tabs.
+ */
+type Props = {
+  project: string;
+  /** `acme/shop`. */
+  repo?: string;
+  /** What Git does: `Deploys on push to main · previews for pull requests`. */
+  gitNote?: string;
+  stages: ReadonlyArray<{ text: string; dot?: StatusTone }>;
+  active: string;
+  /** `acme-production · eu-west-1`. */
+  where?: string;
+};
+
+const { project, repo, gitNote, stages, active, where } = Astro.props;
+---
+
+<div class="cs-stagebar">
+  <div class="cs-stagebar__top">
+    <b>{project}</b>
+    <BiStar size={17} />
+    {repo ? <p class="cs-stagebar__repo"><FaGithub size={15} /><u>{repo}</u></p> : null}
+    {gitNote ? <p class="cs-stagebar__git"><u>{gitNote}</u></p> : null}
+    <LuSettings size={17} />
+  </div>
+  <div class="cs-stagebar__stages">
+    <Segments items={stages} active={active} />
+    <Button text="New stage" icon={BiPlus} />
+    {where ? <p class="cs-stagebar__where">{where}</p> : null}
+  </div>
+</div>

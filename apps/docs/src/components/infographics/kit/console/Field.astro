@@ -1,0 +1,36 @@
+---
+import { BiSearch } from 'react-icons/bi';
+import './console.css';
+
+/*
+ * A Console form field: its label, the pressed-in box, and what is in it. `value` is typed or chosen text,
+ * `placeholder` the grey text of an empty field. `select` ends in an arrow, `search` starts with the magnifier.
+ */
+type Props = {
+  label?: string;
+  /** Beside the label: `optional`. */
+  hint?: string;
+  value?: string;
+  /** A second line under the value, as the Logs page's resource picker has. */
+  detail?: string;
+  placeholder?: string;
+  kind?: 'text' | 'select' | 'search';
+  mono?: boolean;
+  /** The field the picture is about: it has the focus ring. */
+  on?: boolean;
+  class?: string;
+};
+
+const { label, hint, value, detail, placeholder, kind = 'text', mono = false, on = false, class: className } = Astro.props;
+---
+
+<div class:list={['cs-field', className]}>
+  {label ? <p class="cs-field__label"><b>{label}</b>{hint ? <span>{hint}</span> : null}</p> : null}
+  <p class:list={['cs-field__box', on && 'cs-field__box--on', mono && 'cs-mono']}>
+    {kind === 'search' ? <BiSearch size={16} /> : null}
+    <span class:list={['cs-field__text', !value && 'cs-field__text--empty']}>
+      {detail ? <b>{value}</b> : (value ?? placeholder ?? '')}{detail ? <small>{detail}</small> : null}
+    </span>
+    {kind === 'select' ? <i class="cs-caret"></i> : null}
+  </p>
+</div>

@@ -1,0 +1,71 @@
+---
+import { FaSlack } from 'react-icons/fa';
+import Button from './kit/console/Button.astro';
+import Checkbox from './kit/console/Checkbox.astro';
+import Dialog from './kit/console/Dialog.astro';
+import Field from './kit/console/Field.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import { Status } from './kit/console/Status';
+
+/*
+ * The Console's New channel dialog on its Slack tab, with a channel's default alerts
+ * (`AlertChannels/AlertChannelFormModal.tsx`). The labels, the lines under them and the stages are the dialog's own.
+ */
+const alerts = [
+  { label: 'Incidents', detail: 'Opened, escalated or resolved', select: 'All stages', checked: true },
+  { label: 'Failed deploys', detail: 'CLI, Console, Git pushes, rollbacks and deletes', select: 'All stages', checked: true },
+  { label: 'Successful deploys', detail: 'CLI, Console, Git pushes and rollbacks', select: 'Production', checked: true },
+  { label: 'Security findings', detail: 'New findings rated critical or high', select: 'All stages', checked: true },
+  { label: 'Pull request previews', detail: 'When a preview deploy succeeds or fails', select: 'Preview stages', checked: false },
+  { label: 'Weekly savings report', detail: 'New suggestions every Monday (UTC)', select: 'All stages', checked: false }
+];
+---
+
+<Figure
+  label="The Console's New channel dialog. Its tabs are Slack, Email, Teams, Discord and Webhook. On the Slack tab the workspace Acme is connected and the channel #alerts is chosen. Under Alerts to send, incidents, failed deploys and security findings are on for all stages, successful deploys for production; pull request previews and the weekly savings report are off. The button says Add channel and send a test."
+>
+  <ConsoleWindow crumbs={['Channels']} open>
+    <PageHead title="Channels" />
+    <Panel note="4 channels" />
+    <Dialog slot="dialog" title="New channel">
+      <Segments items={['Slack', 'Email', 'Teams', 'Discord', 'Webhook']} active="Slack" />
+      <div class="new-channel__workspace">
+        <b>Workspace</b>
+        <p><FaSlack size={15} /><b>Acme</b><Status tone="ok" text="Connected" /></p>
+      </div>
+      <Field label="Channel" value="#alerts" kind="select" />
+      <div>
+        <p class="new-channel__label"><b>Alerts to send</b></p>
+        <div class="cs-panel">
+          {alerts.map((alert) => <Checkbox {...alert} />)}
+        </div>
+      </div>
+      <Fragment slot="footer">
+        <Button text="Cancel" />
+        <Button text="Add channel and send a test" kind="primary" />
+      </Fragment>
+    </Dialog>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.new-channel__workspace {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.new-channel__workspace p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--cs-text);
+}
+
+.new-channel__label {
+  padding-block-end: 0.5rem;
+}
+</style>

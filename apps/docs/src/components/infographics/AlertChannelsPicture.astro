@@ -1,33 +1,57 @@
 ---
+import { BiLink, BiMailSend, BiPlus } from 'react-icons/bi';
+import { FaSlack } from 'react-icons/fa';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Rows from './kit/Rows.astro';
 
 /*
  * The Console's Alerting → Channels page: each channel with where it delivers, what it receives and its last alert.
  * A channel whose last delivery failed sorts to the top (`AlertChannels/AlertChannelsPage.tsx`). The words are the
- * page's: the destination as `channelDestination` writes it ("#alerts", "oncall@… and 1 more"), what it receives as
- * `receivesSummary` does ("Incidents · Failed deploys · Security findings", "Incidents from all projects, production
- * stages"), and the last alert as `LastAlertStatus` does ("Sent", "Failed") (`channel-parts.tsx`, `rule-events.ts`).
+ * page's: the destination ("Slack", "Email · oncall@…"), what it receives as `receivesSummary` says it
+ * ("Incidents · Failed deploys", "Incidents from all projects, production stages"), and the last
+ * alert as `LastAlertStatus` does ("Sent", "Failed" with the reason) (`channel-parts.tsx`, `rule-events.ts`).
  */
+const columns = [
+  { label: 'Channel', width: 'minmax(0, 1.1fr)' },
+  { label: 'Receives', width: 'minmax(0, 1.45fr)', wide: true },
+  { label: 'Last alert', width: '8.25rem' }
+];
+const rows = [
+  [
+    { glyph: BiLink, text: 'Status page', strong: true, detail: 'Webhook · hooks.acme.dev' },
+    { text: 'Incidents', detail: 'From acme-shop, production stages' },
+    { status: { tone: 'error', text: 'Failed' }, after: '4m ago', detail: 'hooks.acme.dev answered HTTP 404.', wrap: true }
+  ],
+  [
+    { glyph: FaSlack, text: '#alerts', strong: true, detail: 'Slack' },
+    { text: 'Incidents · Failed deploys', detail: 'Incidents from all projects' },
+    { status: { tone: 'ok', text: 'Sent' }, after: '8m ago' }
+  ],
+  [
+    { glyph: FaSlack, text: '#costs', strong: true, detail: 'Slack' },
+    { text: 'Alerts for 2 budgets' },
+    { status: { tone: 'ok', text: 'Sent' }, after: '4d ago' }
+  ],
+  [
+    { glyph: BiMailSend, text: 'On-call email', strong: true, detail: 'Email · oncall@acme.dev' },
+    { text: 'Incidents', detail: 'Incidents from production stages' },
+    { status: { tone: 'ok', text: 'Sent' }, after: '20m ago' }
+  ]
+] as const;
 ---
 
 <Figure
-  label="The Console's Channels page. The ops Slack channel's last alert failed, so it is listed first. The alerts Slack channel receives incidents, failed deploys and security findings from all projects, and its last alert was sent. The on-call email receives incidents from production stages."
+  label="The Console's Channels page with four channels. The Status page webhook is listed first because its last alert failed four minutes ago: hooks.acme.dev answered HTTP 404. The Slack channel alerts receives incidents and failed deploys from all projects, and its last alert was sent. The Slack channel costs receives alerts for two budgets. The on-call email receives incidents from production stages."
 >
-  <ConsoleWindow
-    crumbs={['Channels']}
-    nav={['Alarms', 'Channels', 'Sent alerts']}
-    active="Channels"
-    title="Channels"
-    meta="Last alert"
-  >
-    <Rows
-      rows={[
-        { name: 'Ops', detail: '#ops · Deploys · From all projects, all stages', status: { tone: 'error', text: 'Failed' } },
-        { name: 'Engineering alerts', detail: '#alerts · Incidents · Failed deploys · Security findings', status: { tone: 'ok', text: 'Sent' }, on: true },
-        { name: 'On-call email', detail: 'oncall@acme.dev and 1 more · Incidents from all projects, production stages', status: { tone: 'ok', text: 'Sent' } }
-      ]}
-    />
+  <ConsoleWindow crumbs={['Channels']} open>
+    <PageHead title="Channels" />
+    <Panel note="4 channels">
+      <Button slot="actions" text="New channel" kind="primary" icon={BiPlus} />
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
   </ConsoleWindow>
 </Figure>

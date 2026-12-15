@@ -1,167 +1,115 @@
 ---
+import { LuClock } from 'react-icons/lu';
+import Field from './kit/console/Field.astro';
+import { LogLines } from './kit/console/LogLines';
+import { LogTimeline } from './kit/console/LogTimeline';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
 /*
- * The Console's Observability → Logs page on one resource: the resource picker, History or Live tail
- * (`components/Logs/LogModes.tsx`), the search box with its short placeholder (`LogsView.tsx`), the default window
- * "Last 30 minutes" (`components/Observability/time-range.ts`), the timeline of lines over that window
- * (`LogTimeline.tsx`), the level tabs All, Errors and Warnings with their counts (`log-viewer-parts.tsx`) and the
- * lines themselves. The lines are the api function's own output, the same TypeError as the incident pictures.
- *
- * The toolbar, the timeline and the lines are drawn here: the kit has no log viewer.
+ * The Console's Observability → Logs page on one function: the resource picker, History or Live tail
+ * (`components/Logs/LogModes.tsx`), the search box (`LogsView.tsx`), the default window "Last 30 minutes", the level
+ * tabs with their counts (`log-viewer-parts.tsx`), the timeline (`LogTimeline.tsx`) and the lines (`LogRowView.tsx`).
+ * The lines are one failing request between two good ones; the TypeError is the one in the incident pictures.
  */
-const bars = [3, 4, 3, 5, 4, 6, 5, 4, 5, 7, 6, 5, 4, 6, 9, 12, 10, 8, 6, 5];
-const peak = Math.max(...bars);
-const columns = bars.map((value) => ({ style: `block-size: ${Math.round((value / peak) * 100)}%` }));
+const calm = [3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 2, 3, 2];
+const failing = { lines: 4, errors: 1, warnings: 1 };
+const bars = [...calm, 2, failing, 2, 2, failing, 2, 3, failing, 2, 2];
+const lines = [
+  { time: '13:46:41.012', level: 'info', request: 'fe91ab93', text: 'POST /orders cart=crt_2254c3 items=2' },
+  { time: '13:46:41.093', text: 'Finished in 92.44 ms · billed 93 ms · memory 131 of 1024 MB', platform: true },
+  { time: '13:47:02.012', level: 'info', request: 'ca5e4e5b', text: 'POST /orders cart=crt_64b485 items=2' },
+  { time: '13:47:02.107', level: 'warn', request: 'ca5e4e5b', text: 'customer lookup returned nothing' },
+  { time: '13:47:02.118', level: 'error', request: 'ca5e4e5b', text: "TypeError: Cannot read properties of undefined (reading 'id')" },
+  { time: '13:47:02.121', text: 'Finished in 110.80 ms · billed 111 ms · memory 131 of 1024 MB', platform: true },
+  { time: '13:47:20.012', level: 'info', request: '954a64db', text: 'POST /orders cart=crt_e928a7 items=1' },
+  { time: '13:47:20.108', text: 'Finished in 96.68 ms · billed 97 ms · memory 131 of 1024 MB', platform: true }
+] as const;
 ---
 
 <Figure
-  label="The Console's Logs page on the api function of acme-shop production. History is selected, the window is the last 30 minutes, and a timeline shows how many lines came in over it. The level tabs count 214 lines, 3 errors and 12 warnings. Among the lines is the error TypeError: Cannot read properties of undefined (reading 'id')."
+  label="The Console's Logs page on the function api of acme-shop production. History is selected and the window is the last 30 minutes. The level tabs count 104 lines, 3 errors and 3 warnings, and the timeline shows the errors in the last minutes. In the lines, one request ends in TypeError: Cannot read properties of undefined (reading 'id'), tinted red, with the warning before it tinted amber."
 >
-  <ConsoleWindow crumbs={['Logs', 'api · acme-shop / production']}>
-    <div class="logs__bar-row">
-      <span class="logs__modes"><b>History</b><span>Live tail</span></span>
-      <span class="logs__search">Search logs</span>
-      <span class="logs__range">Last 30 minutes</span>
+  <ConsoleWindow crumbs={['Logs']} open cut>
+    <div class="logs__head">
+      <b>Logs</b>
+      <Field value="api" detail="acme-shop / production · eu-west-1" kind="select" class="logs__picker" />
     </div>
-    <div class="logs__timeline" aria-hidden="true">
-      {columns.map((column) => <i class="logs__bar" style={column.style}></i>)}
-    </div>
-    <p class="logs__levels">
-      <b>All 214</b>
-      <span class="logs__errors">Errors 3</span>
-      <span class="logs__warnings">Warnings 12</span>
-    </p>
-    <ol class="logs__lines">
-      <li><time>13:47:01.204</time><span>POST /orders 201 in 38 ms</span></li>
-      <li class="logs__error">
-        <time>13:47:02.118</time><span>TypeError: Cannot read properties of undefined (reading 'id')</span>
-      </li>
-      <li><time>13:47:02.341</time><span>POST /orders 500 in 12 ms</span></li>
-    </ol>
+    <Panel>
+      <div class="logs__tools">
+        <Segments items={['History', 'Live tail']} active="History" />
+        <Field kind="search" placeholder="Search logs" class="logs__search" />
+        <p class="logs__range"><LuClock size={15} />Last 30 minutes<i class="cs-caret"></i></p>
+      </div>
+      <div class="logs__levels">
+        <Segments
+          items={[{ text: 'All', count: 104 }, { text: 'Errors', count: 3, countTone: 'error' }, { text: 'Warnings', count: 3, countTone: 'warn' }]}
+          active="All"
+        />
+        <LogTimeline bars={bars} labels={['13:18', '13:33', '13:48']} />
+      </div>
+      <LogLines lines={lines} />
+    </Panel>
   </ConsoleWindow>
 </Figure>
 
 <style>
-.logs__bar-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.75rem 0.75rem 0.5rem;
-  font-size: 0.75rem;
-}
-
-.logs__bar-row > span {
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-inset);
-  color: var(--ig-quiet);
-}
-
-.logs__modes {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.logs__bar-row .logs__modes {
-  padding: 0.125rem;
-}
-
-.logs__modes > * {
-  padding: 0.125rem 0.5rem;
-}
-
-.logs__modes b {
-  background: rgb(255 255 255 / 8%);
-  color: var(--ig-text);
-  font-weight: 500;
-}
-
-.logs__search {
-  flex: 1 1 10rem;
-  min-inline-size: 0;
-}
-
-.logs__timeline {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  block-size: 2.5rem;
-  margin: 0 0.75rem;
-  border-block-end: 1px solid var(--ig-hair);
-}
-
-.logs__bar {
-  flex: 1 1 0;
-  background: rgb(255 255 255 / 18%);
-}
-
+.logs__head,
+.logs__tools,
 .logs__levels {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem 0.375rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
 }
 
-.logs__levels b {
-  color: var(--ig-text);
-  font-weight: 500;
+.logs__head > b {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
 }
 
-.logs__errors {
-  color: color-mix(in srgb, var(--ig-red), white 15%);
+.logs__head :global(.logs__picker) {
+  flex: 0 1 19rem;
 }
 
-.logs__warnings {
-  color: var(--ig-amber);
+.logs__head {
+  gap: 0.5rem 1rem;
 }
 
-.logs__lines {
+.logs__tools {
+  padding: 0.5rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.logs__tools :global(.logs__search) {
+  flex: 1 1 9rem;
+}
+
+.logs__range {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--cs-text);
+  min-block-size: 2.1875rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--cs-field-line);
+}
+
+.logs__levels {
   display: grid;
-  margin: 0 0.75rem 0.75rem;
-  padding: 0;
-  border: 1px solid var(--ig-hair);
-  background: var(--ig-inset);
-  font-family: var(--brand-font-mono);
-  font-size: 0.75rem;
-  list-style: none;
-}
-
-.logs__lines li {
-  display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
-  column-gap: 0.75rem;
-  margin: 0;
-  padding: 0.3125rem 0.625rem;
-  color: var(--ig-soft);
-  overflow-wrap: anywhere;
-}
-
-.logs__lines li::before,
-.logs__lines li::marker {
-  content: none;
-}
-
-.logs__lines li + li {
-  border-block-start: 1px solid var(--ig-hair);
-}
-
-.logs__lines time {
-  color: var(--ig-faint);
-}
-
-.logs__lines .logs__error {
-  background: var(--ig-red-ground);
-  color: color-mix(in srgb, var(--ig-red), white 25%);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.625rem 1rem 0.5rem 0.5rem;
+  border-block-end: 1px solid var(--cs-rule);
 }
 
 @container ig (max-width: 34rem) {
-  .logs__lines li {
+  .logs__levels {
     grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+    padding-inline: 0.5rem;
   }
 }
 </style>

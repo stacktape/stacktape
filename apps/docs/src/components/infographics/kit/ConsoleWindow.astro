@@ -1,157 +1,61 @@
 ---
+import { BiSearch } from 'react-icons/bi';
+import { LuChevronDown } from 'react-icons/lu';
+import PageHead from './console/PageHead.astro';
+import Panel from './console/Panel.astro';
+import { Rail } from './console/Rail';
+
 /*
- * A small Stacktape Console window: the header with the logo mark and where you are (`crumbs`), the navigation on the
- * left with the page you are on, and the page itself (the slot: usually rows or a chart in a sheet-less body).
- * The header and the navigation share one shade and the page another, as in the Console.
+ * A Stacktape Console window: the header with the logo and where you are, the navigation with the page you are on, and
+ * the page itself. Sizes, colours, icons and words are the Console's own (`console/console.css`, `console/navigation.ts`).
  *
- * `nav` uses the Console's own labels (`ui/src/components/Navigation/Navigation.tsx` in the Console repository), never
- * invented ones. On a phone the navigation goes and the page keeps the width.
+ * The window looks at its own width, not the screen's: with room it has the navigation and the search field, in a
+ * narrow column only the logo mark and the breadcrumbs, and on a phone the page keeps the whole width.
+ *
+ * The slot goes into one panel under the title. A page with several panels, or tabs above them, sets `open` and places
+ * its own `Panel`s. A `Dialog` in the `dialog` slot lies over the dimmed page. `cut` tears the window off at the bottom, for a page that goes on below the part you show.
  */
 type Props = {
+  /** Where you are, as the header says it: `['acme-shop', 'production']`, or `['Savings']`. */
   crumbs: string[];
-  nav?: string[];
-  /** The navigation item that is open. */
+  /** The navigation's open page, when the breadcrumbs do not say it. */
   active?: string;
   /** The page's title, over its content. */
   title?: string;
-  /** A quiet note on the right of the title, such as a time or a count. */
+  /** A quiet note beside the title, such as a time or a count. */
   meta?: string;
+  open?: boolean;
+  cut?: boolean;
+  /** Leave the navigation out even where there is room: two windows side by side, or a close-up. */
+  bare?: boolean;
   class?: string;
 };
 
-const { crumbs, nav = [], active, title, meta, class: className } = Astro.props;
+const { crumbs, active, title, meta, open = false, cut = false, bare = false, class: className } = Astro.props;
+const names = [...(active ? [active] : []), ...crumbs.toReversed().slice(0, crumbs.length === 1 ? 1 : 2), crumbs[0]];
 const here = crumbs.length - 1;
-const crumbItems = crumbs.map((text, index) => ({ text, css: index === here ? 'ig-console__here' : undefined }));
-const navItems = nav.map((text) => ({ text, css: text === active ? 'ig-console__active' : undefined }));
+const crumbItems = crumbs.map((text, index) => ({ text, css: index === here ? 'cs-top__here' : undefined }));
 ---
 
-<div class:list={['ig-console', !nav.length && 'ig-console--bare', className]}>
-  <p class="ig-console__head">
-    <img src="/favicon.svg" alt="Stacktape" width="16" height="16" />
-    {crumbItems.map((crumb) => <span class={crumb.css}>{crumb.text}</span>)}
-  </p>
-  <ul class="ig-console__nav" hidden={!nav.length}>
-    {navItems.map((item) => <li class={item.css}>{item.text}</li>)}
-  </ul>
-  <div class="ig-console__page">
-    <p class="ig-console__title" hidden={!title}>
-      <b>{title}</b>
-      {meta ? <span>{meta}</span> : null}
-    </p>
-    <slot />
+<div class:list={['cs-frame', cut && 'cs-frame--cut', className]}>
+  <div class:list={['cs-window', bare && 'cs-window--bare']}>
+    <div class="cs-top">
+      <span class="cs-top__logo">
+        <img class="cs-top__wordmark" src="/brand/logo-wordmark.svg" alt="Stacktape" width="103" height="25" />
+        <img class="cs-top__mark" src="/favicon.svg" alt="" width="20" height="20" />
+      </span>
+      <p class="cs-top__crumbs">
+        <span class="cs-top__org">Acme <LuChevronDown size={13} /></span>
+        {crumbItems.map((crumb) => <span class={crumb.css}>{crumb.text}</span>)}
+      </p>
+      <p class="cs-top__find"><BiSearch size={15} />Find<kbd>Ctrl K</kbd></p>
+      <span class="cs-top__me brand-round">DO</span>
+    </div>
+    {bare ? null : <Rail names={names} />}
+    <div class="cs-page">
+      {title ? <PageHead title={title} note={meta} help={false} /> : null}
+      {open ? <slot /> : <Panel><slot /></Panel>}
+    </div>
+    {Astro.slots.has('dialog') ? <div class="cs-over"><slot name="dialog" /></div> : null}
   </div>
 </div>
-
-<style>
-.ig-console {
-  --ig-console-chrome: #121717;
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  min-inline-size: 0;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-sheet);
-  box-shadow: var(--ig-shadow);
-}
-
-.ig-console--bare {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.ig-console__head {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 0.125rem 0.5rem;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-block-end: 1px solid var(--ig-hair);
-  background: var(--ig-console-chrome);
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.ig-console__head img {
-  inline-size: 1rem;
-  block-size: 1rem;
-  margin-inline-end: 0.125rem;
-}
-
-.ig-console__head span + span::before {
-  margin-inline-end: 0.5rem;
-  content: '/';
-  color: var(--ig-faint);
-}
-
-.ig-console__head .ig-console__here {
-  color: var(--ig-text);
-  font-weight: 500;
-}
-
-.ig-console__nav {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-  margin: 0;
-  padding: 0.5rem;
-  border-inline-end: 1px solid var(--ig-hair);
-  background: var(--ig-console-chrome);
-  list-style: none;
-}
-
-.ig-console__nav li {
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-
-.ig-console__nav li::before,
-.ig-console__nav li::marker {
-  content: none;
-}
-
-.ig-console__nav .ig-console__active {
-  background: rgb(255 255 255 / 6%);
-  box-shadow: inset 2px 0 0 var(--ig-teal);
-  color: var(--ig-text);
-  font-weight: 500;
-}
-
-.ig-console__page {
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 0;
-}
-
-.ig-console__title {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.125rem 0.75rem;
-  margin: 0;
-  padding: 0.75rem 0.75rem 0.5rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.ig-console__title b {
-  color: var(--ig-text);
-  font-family: var(--brand-font-heading);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-@container ig (max-width: 34rem) {
-  .ig-console {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ig-console__nav {
-    display: none;
-  }
-}
-</style>

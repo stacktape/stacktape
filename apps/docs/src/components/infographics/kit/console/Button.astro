@@ -1,0 +1,21 @@
+---
+import type { IconType } from 'react-icons';
+import './console.css';
+
+/* A Console button. `primary` is the teal one: one per picture, the thing to press. `plain` has no surface. */
+type Props = {
+  text: string;
+  kind?: 'primary' | 'secondary' | 'plain';
+  icon?: IconType;
+  /** The small size of buttons inside a row. */
+  small?: boolean;
+  /** Ends in the arrow of a button that opens a menu. */
+  menu?: boolean;
+};
+
+const { text, kind = 'secondary', icon: Icon, small = false, menu = false } = Astro.props;
+---
+
+<span class:list={['cs-button', `cs-button--${kind}`, small && 'cs-button--small']}>
+  {Icon ? <Icon size={16} /> : null}{text}{menu ? <i class="cs-caret"></i> : null}
+</span>

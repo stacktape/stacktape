@@ -1,0 +1,29 @@
+---
+import Figure from './kit/Figure.astro';
+import Message from './kit/Message.astro';
+
+/*
+ * The incident card in Slack, as `api/src/services/slack-app/render.ts` builds it in the Console: the state and the
+ * title, where it happened, the failing signal with its evidence, the release that was live, and the buttons. The card
+ * stays in place and changes with the incident; later events go into its thread. The incident is the one of the other
+ * incident pictures.
+ */
+---
+
+<Figure
+  label={`An incident card in the Slack channel alerts. Its first line says Error, Open, and the title Alarm "api-5xx" triggered. Under it are acme-shop / production in eu-west-1, the firing signal, the release that was live when it opened, v000042 with its commit and a link to what changed, and the buttons Acknowledge, Investigate with AI and Fix with AI.`}
+>
+  <Message
+    where="alerts"
+    time="13:49"
+    buttons={[{ text: 'Acknowledge', primary: true }, '✨ Investigate with AI', '🛠️ Fix with AI', '•••']}
+  >
+    <p>🚨 <b>Error · Open</b> <u>Alarm "api-5xx" triggered</u></p>
+    <p class="msg-context"><b>acme-shop / production</b> · eu-west-1 · opened Dec 15 at 13:49</p>
+    <p>❌ HTTP 5xx errors on api <em>alarm, firing</em></p>
+    <p class="msg-context">
+      <b>Release live when it opened:</b> v000042, commit <code>7f98c4d1</code>, deployed 12 min before it opened ·
+      <u>what changed since v000041</u>
+    </p>
+  </Message>
+</Figure>
