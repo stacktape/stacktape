@@ -490,8 +490,6 @@ export function DeployStep({
   const [queued, setQueued] = useState<{ status: string; stackId: string | undefined } | undefined>();
   const [stackChanged, setStackChanged] = useState(false);
   const [pressedFor, setPressedFor] = useState<string | undefined>();
-  /** How many secrets the click is saving, so the line about them stays the same while they go one by one. */
-  const [saving, setSaving] = useState(0);
   const [wasLetGo, setLetGo] = useState(() => kept.isLetGo === true);
   const isWaitingToDeploy = useRef(false);
   useEffect(() => {
@@ -543,7 +541,6 @@ export function DeployStep({
     if (!isReady || shownTarget === undefined) return;
     setStackChanged(false);
     setLetGo(false);
-    setSaving(toSave.length);
     if (toSave.length > 0) {
       setPhase('saving');
       const failed = await saveSecrets(toSave);
@@ -624,7 +621,6 @@ export function DeployStep({
     ...(profile === undefined ? {} : { profile })
   };
   const { count, next } = todoText(todos);
-  const savingCount = isWorking ? saving : toSave.length;
   const isActionFailure =
     failure !== undefined && (failure.label === 'deploy' || (!isWorking && !IN_PLACE.test(failure.label)));
   /** Under the button, at every width: what is missing, what the click waits for, or what it starts. */
@@ -660,7 +656,8 @@ export function DeployStep({
         See why
       </button>
     </>
-  ) : (
+  ) : isUpdate && !(areSavedByUser && plan.entries.length > 0) ? undefined : (
+    // How to undo a first deploy; what costs what is in the summary above. An update says nothing but its warnings.
     <>
       {migrationNote !== undefined && !isUpdate && (
         <>
@@ -675,12 +672,9 @@ export function DeployStep({
         </>
       )}
       {areSavedByUser && plan.entries.length > 0 && "Secrets weren't checked. A missing one fails the deploy. "}
-      {savingCount > 0 && `This saves your ${savingCount === 1 ? 'secret' : `${savingCount} secrets`} first. `}
-      {isUpdate ? (
-        'AWS bills you for changes once you update.'
-      ) : (
+      {!isUpdate && (
         <>
-          AWS bills you once you deploy. One command deletes the{' '}
+          One command deletes the{' '}
           <span className="w-keep">
             stack.
             <InfoTip about="deleting the stack" size="small">
@@ -1043,24 +1037,18 @@ export function DeployStep({
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
         note={
-          <span>
-            {/* On a narrow screen the summary that says so is at the end of the page. */}
-            {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+          // On a narrow screen the summary that says so is at the end of the page.
+          stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+            <span>
               <span className="w-error-text" role="alert">
                 {stackChangedNote}
               </span>
-            ) : (
-              note
-            )}
-          </span>
+            </span>
+          ) : note === undefined ? undefined : (
+            <span>{note}</span>
+          )
         }
-        price={
-          <MonthlyPrice
-            missing={NO_PRICE_HELP}
-            more="AWS bills you once you deploy. One command deletes the stack."
-            state={state}
-          />
-        }
+        price={<MonthlyPrice missing={NO_PRICE_HELP} more="One command deletes the stack." state={state} />}
       >
         {deployButton('w-big')}
       </ActionBar>
