@@ -190,6 +190,7 @@ export interface CdnRouteRewrite {
 }
 
 
+/** #### Serve the matching requests from an Application Load Balancer. */
 export interface CdnLoadBalancerRoute {
   type: 'application-load-balancer';
   properties: CdnLoadBalancerOrigin;
@@ -212,6 +213,7 @@ export interface CdnLoadBalancerOrigin {
 }
 
 
+/** #### Serve the matching requests from an HTTP API Gateway. */
 export interface CdnHttpApiGatewayRoute {
   type: 'http-api-gateway';
   properties: CdnHttpApiGatewayOrigin;
@@ -226,6 +228,7 @@ export interface CdnHttpApiGatewayOrigin {
 }
 
 
+/** #### Serve the matching requests from a Lambda function with an enabled function URL. */
 export interface CdnLambdaFunctionRoute {
   type: 'function';
   properties: CdnLambdaFunctionOrigin;
@@ -240,6 +243,7 @@ export interface CdnLambdaFunctionOrigin {
 }
 
 
+/** #### Serve the matching requests from any other domain. */
 export interface CdnCustomDomainRoute {
   type: 'custom-origin';
   properties: CdnCustomOrigin;
@@ -264,6 +268,7 @@ export interface CdnCustomOrigin {
 }
 
 
+/** #### Serve the matching requests from an S3 bucket. */
 export interface CdnBucketRoute {
   type: 'bucket';
   properties: CdnBucketOrigin;

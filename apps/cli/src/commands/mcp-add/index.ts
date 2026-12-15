@@ -15,6 +15,7 @@ import {
 } from '@domain-services/coding-agent-setup/setup';
 import { CliError } from '@utils/errors';
 import { homedir } from 'node:os';
+import { cliCommand } from 'src/init/cli-command';
 import { isAgentMode } from '../_utils/agent-mode';
 
 const tildify = (path: string) => {
@@ -136,7 +137,7 @@ export const commandMcpAdd = async () => {
       code: 'MCP_NO_CODING_AGENTS',
       message: 'No coding agent was found on this machine, so nothing was set up.',
       hints: [
-        `Name the agents to set up, for example: stacktape mcp add --coding-agents ${CODING_AGENTS.map((agent) => agent.id).join(',')}`,
+        `Name the agents to set up, for example: ${cliCommand()} mcp add --coding-agents ${CODING_AGENTS.map((agent) => agent.id).join(',')}`,
         `Or add the server by hand, for example in Claude Code: ${getCodingAgent('claude-code')
           .manualSetup(server)
           .replace(/^Run: /, '')}`
@@ -144,11 +145,17 @@ export const commandMcpAdd = async () => {
     });
   }
 
-  const result = await setUpCodingAgents({ agents: targets });
+  const serverCommand = resolveServerCommand();
+  const commandLine = [serverCommand.command, ...serverCommand.args].join(' ');
+  if (serverCommand.mayDownload) {
+    tuiManager.info(
+      `Stacktape isn't installed permanently, so agents will start it with \`${commandLine}\`. Checking that this works can take a minute, because it may download Stacktape.`
+    );
+  }
+  const result = await setUpCodingAgents({ agents: targets, serverCommand });
   result.agents.forEach(printOutcome);
 
-  const { connectionCheck, serverCommand } = result;
-  const commandLine = [serverCommand.command, ...serverCommand.args].join(' ');
+  const { connectionCheck } = result;
   if (connectionCheck?.ok) {
     tuiManager.success(`\`${commandLine}\` starts and offers ${connectionCheck.toolCount} Stacktape tools.`);
   } else if (connectionCheck) {
@@ -183,7 +190,9 @@ export const commandMcpAdd = async () => {
         failed > 0
           ? `Stacktape could not be set up for ${failed} of ${result.agents.length} agents.`
           : 'The agents are configured, but the Stacktape MCP server did not start with the configured command.',
-      hints: ['The details are printed above. Fix the cause and run `stacktape mcp add` again; it is safe to repeat.']
+      hints: [
+        `The details are printed above. Fix the cause and run \`${cliCommand()} mcp add\` again; it is safe to repeat.`
+      ]
     });
   }
 

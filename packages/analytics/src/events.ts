@@ -118,6 +118,12 @@ export type ProductAnalyticsEventMap = {
     error_code?: string;
     /** The CLI's error category, e.g. `CONFIG` or `UNEXPECTED`. */
     error_category?: string;
+    /** The deployment phase that failed, such as `BUILD_AND_PACKAGE`. */
+    failed_phase?: string;
+    /** The code AWS refused a request with, such as `AccessDenied`. */
+    aws_error_code?: string;
+    /** The CloudFormation types of the resources that failed, such as `AWS::ECS::Service`; `other` for custom types. */
+    failed_resource_types?: string[];
     /** The message the user saw, masked like a crash report. Signed-in users only. */
     error_message?: string;
     arch: string;
@@ -232,8 +238,14 @@ export type ProductAnalyticsEventMap = {
     availability: 'single' | 'redundant' | null;
     data_protection: 'lean' | 'protected' | null;
     database_access: 'public' | 'private' | null;
-    /** How far the session got before it ended. */
-    reached: 'analysed' | 'reviewed' | 'written' | 'deploy_failed' | 'deployed';
+    /** How far the session got before it ended. `opened`: the wizard was opened and no analysis finished. */
+    reached: 'opened' | 'analysis_failed' | 'analysed' | 'reviewed' | 'written' | 'deploy_failed' | 'deployed';
+    /** `analysis_failed` only: why, as far as a fixed label can say. */
+    analysis_failure?: 'agent_limit' | 'agent_exited' | 'other';
+    /** Which of the wizard's actions failed at least once, such as `write` or `deploy`; `analysis` for the scan. */
+    failed_actions?: string[];
+    /** How many times the wizard's page crashed. Each crash is also an `$exception` of its own. */
+    page_crashes?: number;
     /** Category labels only, e.g. frameworks and dependency kinds the pipeline already names. */
     frameworks: string[];
     dependency_kinds: string[];

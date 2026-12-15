@@ -159,7 +159,7 @@ export type FeeWhatIf = {
   kind: 'what-if';
   /** What the numbers assume, in plain words. */
   label: string;
-  /** Why the organization's plan was not used, when someone is signed in. */
+  /** Why the organization's plan was not used. */
   note?: string;
   /** Why the fee rises although AWS costs less, in one plain sentence; absent when it does not rise. */
   feeRise?: string;

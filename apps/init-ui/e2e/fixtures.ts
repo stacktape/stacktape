@@ -38,6 +38,7 @@ export type WizardScenario = {
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
   signInWindow?: 'test-page' | 'cut-off' | 'unknown';
+  connectedAccounts?: string[];
   projectName?: string;
   secrets?: 'succeed' | 'fail';
   awsKeys?: 'succeed' | 'fail' | 'not-accepted';
@@ -51,7 +52,6 @@ export type WizardScenario = {
   awsSignIn?: 'succeed' | 'fail' | 'held';
   awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
   awsBrowser?: 'succeed' | 'held' | 'denied' | 'timeout' | 'permission' | 'cross-device';
-  managedAccounts?: 1 | 2;
   existingSecrets?: string[] | 'denied';
   deployed?: Array<{ name: string; type: string }>;
 };

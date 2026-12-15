@@ -7,6 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
+import { allowCrashReports } from './crash-report';
 import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
@@ -206,25 +207,28 @@ export type WizardState = {
     | {
         available: true;
         accountId: string;
-        /** The IAM principal; absent for a connected account reached through Stacktape. */
+        /** The IAM principal; absent for a connected account, which the deploy reaches through Stacktape. */
         arn?: string;
         region?: string;
         profile?: string;
         accountAlias?: string;
-        /** Set: the deploy reaches this connected account through Stacktape, with no AWS credentials of this machine. */
+        /** Set: the deploy goes to this account connected to Stacktape, without AWS credentials of this machine. */
         connectedAccount?: string;
       }
-    | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+    | {
+        available: false;
+        /** `choose-account`: several connected accounts, none picked yet. */
+        reason: 'no-credentials' | 'rejected' | 'choose-account';
+        detail: string;
+        profile?: string;
+      };
+  /** The AWS accounts connected to the Stacktape organization that the deploy can go to, and the one picked here. */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /**
    * The AWS profiles on this machine (names and how they sign in, never keys) and the one picked on this page. Absent
    * `selected`: the profile the CLI picks by itself, which `awsIdentity.profile` names.
    */
   awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
-  /**
-   * Signed in, the connected AWS accounts Stacktape hands short-lived credentials out for, offered while this machine's
-   * own AWS credentials do not work, by their name in Stacktape. `selected`: the one the deploy goes to.
-   */
-  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /** Whether Docker answers on this machine, which a release command on an SSR site needs. Absent until checked. */
   docker?: { available: boolean };
   /**
@@ -618,7 +622,7 @@ export type Session = {
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
   setAwsProfile: (profile: string) => Promise<WizardState>;
-  /** Deploys to a connected AWS account through Stacktape instead of with a profile on this machine. */
+  /** Deploys to an AWS account connected to Stacktape instead of with a profile on this machine. */
   setAwsConnectedAccount: (name: string) => Promise<WizardState>;
   /** Removes a secret from the configuration (the variables that read it), or puts it back. */
   dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
@@ -658,6 +662,7 @@ export const connect = async (): Promise<Session> => {
   if (!response.ok) throw new LinkUsedError();
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
+  allowCrashReports(csrfToken);
   setCliCommand(state.cliCommand ?? 'stacktape');
   let current = state;
   const listeners = new Set<(next: WizardState) => void>();
@@ -927,10 +932,10 @@ export const connect = async (): Promise<Session> => {
       return current;
     },
     setAwsConnectedAccount: async (name) => {
-      const switched = await post('/api/aws-connected-account', { name });
+      const switched = await post('/api/connected-account', { name });
       if (!switched.ok) {
         const problem = (await switched.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? "Couldn't switch to that AWS profile. Try another one.");
+        throw new SessionError(problem.error ?? "Couldn't switch to that AWS account. Try another one.");
       }
       publish((await switched.json()) as WizardState);
       return current;

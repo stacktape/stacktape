@@ -10,7 +10,7 @@ resources:
 `);
 
   assert.match(typescript ?? '', /const uploads = new Bucket/);
-  assert.match(typescript ?? '', /resources: \{ uploads \}/);
+  assert.match(typescript ?? '', /resources: \{\s+uploads\s+\}/);
 });
 
 test('documentation fragments fail closed instead of breaking the page', () => {

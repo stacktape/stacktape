@@ -360,6 +360,62 @@ describe('resuming after a reload', () => {
   });
 });
 
+describe('problems for the session summary', () => {
+  it('takes a page crash with the CSRF token only, and passes on a few of many', async () => {
+    const crashes: string[] = [];
+    const {
+      server: running,
+      origin,
+      token
+    } = await start({
+      hooks: { onPageCrash: (crash: { type: string }) => crashes.push(crash.type) } as never
+    });
+    const { cookie, body } = await handshake(origin, token);
+    const report = (csrfToken: string) =>
+      fetch(`${origin}/api/page-crash`, {
+        method: 'POST',
+        headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({
+          name: 'TypeError',
+          stack: `TypeError: x\n    at Review (${origin}/assets/index.js:1:2)`
+        })
+      });
+    expect((await report('wrong')).status).toBe(403);
+    expect(crashes).toEqual([]);
+    for (let crash = 0; crash < 7; crash += 1) expect((await report(body.csrfToken ?? '')).status).toBe(200);
+    expect(crashes).toHaveLength(5);
+    expect(running.problems()).toEqual({ failedActions: [], pageCrashes: 7 });
+  });
+
+  it('names the actions that failed, and not the ones refused at the door', async () => {
+    const {
+      server: running,
+      origin,
+      token
+    } = await start({
+      hooks: {
+        onWrite: () => {
+          throw new Error('/home/jane/orders is read-only');
+        }
+      } as never
+    });
+    const { cookie, body } = await handshake(origin, token);
+    const post = (path: string, csrfToken: string) =>
+      fetch(`${origin}${path}`, {
+        method: 'POST',
+        headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({ format: 'yaml' })
+      });
+    await (await post('/api/deploy', 'wrong')).text();
+    await (await post('/api/orders-api', body.csrfToken ?? '')).text();
+    expect(running.problems().failedActions).toEqual([]);
+    await (await post('/api/write', body.csrfToken ?? '')).text();
+    await (await post('/api/write', body.csrfToken ?? '')).text();
+    running.publish({ ...baseState, phase: 'failed' });
+    expect(running.problems().failedActions).toEqual(['analysis', 'write']);
+  });
+});
+
 describe('answering a question', () => {
   it('requires the CSRF token, not just the cookie', async () => {
     const { origin, token } = await start();

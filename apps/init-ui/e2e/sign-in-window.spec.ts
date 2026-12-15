@@ -172,3 +172,29 @@ test('with a Console that has no such window, the code is approved there', async
   await approval.getByRole('button', { name: 'Approve' }).click();
   await expect(live(page)).toBeVisible({ timeout: 15_000 });
 });
+
+test('signing in that moves the deploy to a connected AWS account starts nothing until Deploy is pressed again', async ({
+  page,
+  startWizard
+}) => {
+  await openModal(page, await startWizard({ ...SIGNED_OUT, connectedAccounts: ['acme-production'] }));
+  await finish(await openWindow(page, 'Continue with Google'), 'Signed in, one organization');
+  await expect(page.locator('#deploy-aws')).toContainText('Connected to Acme in Stacktape', { timeout: 15_000 });
+  const said = page.getByText('Signing in changed the AWS account to acme-production. Nothing is deployed yet.');
+  await expect(said.filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(modal(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Deploy to dev' }).click();
+  await expect(live(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('main')).toContainText('6042 1883 7745');
+});
+
+test('signing in to an organization with several connected AWS accounts asks which one, and deploys nothing', async ({
+  page,
+  startWizard
+}) => {
+  await openModal(page, await startWizard({ ...SIGNED_OUT, connectedAccounts: ['acme-production', 'acme-staging'] }));
+  await finish(await openWindow(page, 'Continue with Google'), 'Signed in, one organization');
+  await expect(page.getByRole('button', { name: 'choose an AWS account' }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(modal(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
+});

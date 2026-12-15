@@ -58,6 +58,7 @@ import { createProjectOrUseConcurrent } from './project-creation';
 import { loadPersistedState, savePersistedState } from './utils';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
+import { isInternalRun } from '@utils/telemetry-context';
 import { selectAwsCredentialProfile } from './credential-source';
 import { awsSignInTerminal, createAwsSignInGuard, ensureAwsSignIn, profileToSignIn } from './aws-sign-in';
 import { loadApiKey, storeApiKey } from './credential-store';
@@ -257,6 +258,10 @@ export class GlobalStateManager {
     if (!persistedSystemId) {
       await this.saveSystemId();
     }
+    if (!this.persistedState.internalMachine && isInternalRun()) {
+      this.persistedState.internalMachine = true;
+      await savePersistedState(this.persistedState).catch(() => undefined);
+    }
     rememberEnvironmentApiKey(runnerCredentials.apiKey);
     this.apiKey = accountFreeRun ? undefined : runnerCredentials.apiKey || (await this.loadStoredApiKey());
     // Without an API key, every command except the Console features runs account-free, on local AWS credentials.
@@ -370,6 +375,20 @@ export class GlobalStateManager {
     );
   }
 
+  /** The connected account the flag, the local AWS credentials or the saved default name, in that order. */
+  get #chosenAwsAccount(): string | undefined {
+    return (
+      this.args.awsAccount ||
+      this.awsAccountFromLocalCredentials?.name ||
+      this.persistedState?.cliArgsDefaults.awsAccount
+    );
+  }
+
+  /** With several connected accounts and none of them chosen, the person is asked. */
+  get hasChosenAwsAccount(): boolean {
+    return Boolean(this.#chosenAwsAccount);
+  }
+
   get targetAwsAccount(): GlobalStateConnectedAwsAccount {
     if (this.localTargetAwsAccount) {
       return this.localTargetAwsAccount;
@@ -377,10 +396,7 @@ export class GlobalStateManager {
     if (this.localCredentialsProvider) {
       throw new Error('The AWS account of the local credentials was read before resolveLocalAwsAccount looked it up.');
     }
-    const awsAccount =
-      this.args.awsAccount ||
-      this.awsAccountFromLocalCredentials?.name ||
-      this.persistedState?.cliArgsDefaults.awsAccount;
+    const awsAccount = this.#chosenAwsAccount;
     if (awsAccount) {
       const account = this.connectedAwsAccounts?.find(({ name }) => name === awsAccount);
       if (!account) {

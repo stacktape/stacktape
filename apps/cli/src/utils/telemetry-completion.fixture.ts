@@ -1,5 +1,6 @@
 import type { StacktapeArgs } from 'src/config/cli/types';
 import { reportErrorToPostHog, reportTelemetryEvent } from './telemetry';
+import { recordFailedStackResources } from './telemetry-context';
 
 // Each invocation has fresh import-time opt-out and SDK state.
 const run = async () => {
@@ -21,6 +22,14 @@ const run = async () => {
     await showConsoleHintsAfterDeploy({ projectName: 'synthetic-private-project-value' });
     await showConsoleHintsAfterDeploy({ projectName: 'synthetic-private-project-value' });
   } else {
+    if (process.argv[2] === 'failure') {
+      recordFailedStackResources([
+        'AWS::ECS::Service',
+        'AWS::ECS::Service',
+        'PrivateCompany::Billing::Queue',
+        undefined
+      ]);
+    }
     await reportTelemetryEvent({
       outcome:
         process.argv[2] === 'failure'
@@ -41,7 +50,15 @@ const run = async () => {
             error: {
               category: 'STACK',
               message:
-                '\u001B[31mStack synthetic-stack failed\u001B[39m for user@example.com\n  in account 123456789012 with token=secret-value'
+                '\u001B[31mStack synthetic-stack failed\u001B[39m for user@example.com\n  in account 123456789012 with token=secret-value',
+              phase: 'DEPLOY',
+              // An AWS SDK error as `createAwsErrorHandler` wraps it.
+              thrown: new Error('wrapped private message', {
+                cause: Object.assign(new Error('private role is not authorized'), {
+                  name: 'AccessDenied',
+                  $metadata: { requestId: 'private-request' }
+                })
+              })
             }
           }
         : {}),

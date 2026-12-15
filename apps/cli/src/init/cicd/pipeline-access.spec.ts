@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { githubTrustPolicy, pipelineAccessPlan, setUpPipelineAccess } from './pipeline-access';
+import {
+  githubTrustPolicy,
+  INIT_PIPELINE_ACCESS_ENV,
+  pipelineAccessPlan,
+  setUpPipelineAccess,
+  setUpPipelineAccessWithCli
+} from './pipeline-access';
 import { fakeIam } from './pipeline-access.fixture';
 
 const target = { projectName: 'saas-starter', stage: 'dev', accountId: '481516234200' };
@@ -137,5 +143,41 @@ describe('GitLab and Bitbucket', () => {
     expect(outcome).toMatchObject({ ok: false, reason: 'denied' });
     expect(outcome.ok === false && outcome.detail).toContain('These AWS credentials may not change IAM');
     expect(outcome.ok === false && outcome.detail).toContain('iam:CreateAccessKey');
+  });
+});
+
+describe('an account connected to Stacktape', () => {
+  const place = { stage: 'dev', region: 'eu-west-1', awsAccount: 'production' };
+
+  test('a child command creates the access with the credentials a deploy there gets', async () => {
+    const iam = fakeIam();
+    const outcome = await setUpPipelineAccessWithCli({
+      ...place,
+      plan: userPlan,
+      newKey: false,
+      run: async ({ args, environment }) => {
+        expect(args).toEqual(['deploy', '--stage', 'dev', '--region', 'eu-west-1', '--awsAccount', 'production']);
+        const request = JSON.parse(environment![INIT_PIPELINE_ACCESS_ENV]!);
+        expect(request).toEqual({ plan: userPlan, newKey: false });
+        const result = await setUpPipelineAccess({ ...request, client: iam.client, awsAccount: 'production' });
+        return { ok: true, message: '', data: { result } };
+      }
+    });
+    expect(outcome).toMatchObject({ ok: true, kind: 'user', accessKey: { accessKeyId: 'AKIAFAKE1' } });
+  });
+
+  test('a refusal names the connection, and a command that fails says why', async () => {
+    const iam = fakeIam({ deny: 'CreateUserCommand' });
+    const refused = await setUpPipelineAccess({ plan: userPlan, client: iam.client, awsAccount: 'production' });
+    expect(refused.ok === false && refused.detail).toContain("Stacktape's connection to production may not change IAM");
+
+    expect(
+      await setUpPipelineAccessWithCli({
+        ...place,
+        plan: rolePlan,
+        newKey: false,
+        run: async () => ({ ok: false, message: 'The connection was removed.' })
+      })
+    ).toEqual({ ok: false, reason: 'failed', detail: "Couldn't set up AWS access: The connection was removed." });
   });
 });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { composeConfig } from '@stacktape/config-inference/compose';
 import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema, type ProjectFacts } from '@stacktape/config-inference/facts';
 import type { GreenfieldResult } from '../missions/greenfield';
-import type { StacktapeAccount } from '../deploy/stacktape-account';
+import type { ConnectedAwsAccount, StacktapeAccount } from '../deploy/stacktape-account';
 import { INIT_TARGET_SCHEMA_VERSION } from '../deploy/stack-expectation';
 import type { WizardState } from './wizard-server';
 import { startWizardSession, toTimelineEntry, type WizardSession } from './wizard-session';
@@ -1532,7 +1532,7 @@ describe('signing in to Stacktape from the page', () => {
       connectConsole?: (input: { profile?: string }) => Promise<{ ok: boolean; detail: string }>;
     } & Pick<
       Partial<Parameters<typeof startWizardSession>[0]>,
-      'awsAccount' | 'awsIdentity' | 'deploy' | 'findSecrets' | 'onAccountEvent'
+      'awsAccount' | 'awsIdentity' | 'awsProfiles' | 'deploy' | 'findSecrets' | 'onAccountEvent'
     > = {}
   ) => {
     let deployCalls = 0;
@@ -1749,7 +1749,7 @@ describe('signing in to Stacktape from the page', () => {
       const { runs, deployed, sent } = await deployAs({
         userId: 'user-secret-id',
         organizationId: 'org-secret-id',
-        connectedAwsAccountIds: ['222222222222']
+        connectedAwsAccounts: [{ name: 'other', awsAccountId: '222222222222', isManaged: false }]
       });
       expect(runs).toEqual([{ userId: 'user-secret-id', organizationId: 'org-secret-id' }]);
       expect(deployed.consoleConnection).toEqual({ status: 'offered' });
@@ -1762,18 +1762,22 @@ describe('signing in to Stacktape from the page', () => {
       for (const hidden of ['user-secret-id', 'org-secret-id', '222222222222']) expect(sent).not.toContain(hidden);
     });
 
-    for (const { title, connectedAwsAccountIds, overrides = {} } of [
-      { title: 'the AWS account is connected', connectedAwsAccountIds: ['111111111111'] },
+    for (const { title, connectedAccountId, overrides = {} } of [
+      { title: 'the AWS account is connected', connectedAccountId: '111111111111' },
       { title: 'the connected accounts are not known' },
       {
         title: 'the run names a connected account',
-        connectedAwsAccountIds: ['222222222222'],
+        connectedAccountId: '222222222222',
         overrides: { awsAccount: 'production' }
       }
     ]) {
       it(`deploys as before when ${title}`, async () => {
         const { runs, deployed } = await deployAs(
-          connectedAwsAccountIds === undefined ? {} : { connectedAwsAccountIds },
+          connectedAccountId === undefined
+            ? {}
+            : {
+                connectedAwsAccounts: [{ name: 'production', awsAccountId: connectedAccountId, isManaged: false }]
+              },
           overrides
         );
         expect(runs).toEqual([undefined]);
@@ -1791,7 +1795,7 @@ describe('signing in to Stacktape from the page', () => {
             signedIn: true,
             detail: 'Signed in.',
             organization: 'Acme',
-            managedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333' }]
+            connectedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333', isManaged: true }]
           })
         },
         {
@@ -1810,13 +1814,12 @@ describe('signing in to Stacktape from the page', () => {
       expect(ready.awsIdentity).toEqual({ available: true, accountId: '333333333333', connectedAccount: 'production' });
       expect(ready.awsAccount).toBe('production');
       expect(ready.awsConnectedAccounts).toEqual({
-        available: [{ name: 'production', accountId: '333333333333' }],
-        selected: 'production'
+        available: [{ name: 'production', accountId: '333333333333' }]
       });
       await page.post('/api/write', { format: 'yaml' });
       await page.post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
       await page.until((candidate) => candidate.deployment?.status === 'succeeded');
-      // No profile of this machine, and the secrets lookup, which needs local credentials, steps aside.
+      // No profile of this machine.
       expect(calls).toEqual([{ profile: undefined, awsAccount: 'production', accountFreeRun: undefined }]);
     });
 
@@ -1828,32 +1831,32 @@ describe('signing in to Stacktape from the page', () => {
           stacktapeAccount: async () => ({
             signedIn: true,
             detail: 'Signed in.',
-            managedAwsAccounts: [
-              { name: 'production', awsAccountId: '333333333333' },
-              { name: 'staging', awsAccountId: '444444444444' }
+            connectedAwsAccounts: [
+              { name: 'production', awsAccountId: '333333333333', isManaged: true },
+              { name: 'staging', awsAccountId: '444444444444', isManaged: true }
             ]
           })
         },
         { awsIdentity: async () => ({ available: false, reason: 'no-credentials', detail: 'No AWS credentials.' }) }
       );
-      const offered = await page.until((candidate) => candidate.awsConnectedAccounts !== undefined);
+      const offered = await page.until(
+        (candidate) => candidate.awsConnectedAccounts !== undefined && candidate.awsIdentity !== undefined
+      );
       expect(offered.awsConnectedAccounts).toEqual({
         available: [
           { name: 'production', accountId: '333333333333' },
           { name: 'staging', accountId: '444444444444' }
         ]
       });
-      expect(offered.awsIdentity?.available).toBe(false);
+      expect(offered.awsIdentity).toMatchObject({ available: false, reason: 'choose-account' });
       // Only a name it offered.
-      expect((await page.post('/api/aws-connected-account', { name: 'other' })).state.awsIdentity?.available).toBe(
-        false
-      );
-      const { state: picked } = await page.post('/api/aws-connected-account', { name: 'staging' });
+      expect((await page.post('/api/connected-account', { name: 'other' })).state.awsIdentity?.available).toBe(false);
+      const { state: picked } = await page.post('/api/connected-account', { name: 'staging' });
       expect(picked.awsIdentity).toEqual({ available: true, accountId: '444444444444', connectedAccount: 'staging' });
       expect(picked.awsAccount).toBe('staging');
     });
 
-    it('keeps working AWS credentials of this machine, with connected accounts or without', async () => {
+    it("goes to the connected account before this machine's own credentials, until a profile is picked", async () => {
       const fake = await fakeStacktape();
       const page = await open(
         {
@@ -1861,17 +1864,19 @@ describe('signing in to Stacktape from the page', () => {
           stacktapeAccount: async () => ({
             signedIn: true,
             detail: 'Signed in.',
-            managedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333' }]
+            connectedAwsAccounts: [{ name: 'production', awsAccountId: '333333333333', isManaged: true }]
           })
         },
-        { awsIdentity }
+        { awsIdentity, awsProfiles: async () => [{ name: 'default', kind: 'keys' }] }
       );
       const ready = await page.until(
         (candidate) => candidate.awsIdentity !== undefined && candidate.stacktapeAccount !== undefined
       );
-      expect(ready.awsIdentity).toMatchObject({ available: true, accountId: '111111111111' });
-      expect(ready.awsConnectedAccounts).toBeUndefined();
-      expect(ready.awsAccount).toBeUndefined();
+      expect(ready.awsIdentity).toMatchObject({ available: true, accountId: '333333333333' });
+      expect(ready.awsAccount).toBe('production');
+      const { state: local } = await page.post('/api/aws-profile', { profile: 'default' });
+      expect(local.awsIdentity).toMatchObject({ available: true, accountId: '111111111111' });
+      expect(local.awsAccount).toBeUndefined();
     });
 
     it('keeps a deploy that started signed out as it was when a sign-in finishes meanwhile', async () => {
@@ -1903,7 +1908,7 @@ describe('signing in to Stacktape from the page', () => {
 
     it('deploys through the Console once the account is connected', async () => {
       const fake = await fakeStacktape();
-      const connectedAwsAccountIds: string[] = [];
+      const connectedAwsAccounts: ConnectedAwsAccount[] = [];
       const runs: unknown[] = [];
       const page = await open(
         {
@@ -1911,13 +1916,13 @@ describe('signing in to Stacktape from the page', () => {
           stacktapeAccount: async () => ({
             signedIn: true,
             detail: 'Signed in.',
-            connectedAwsAccountIds: [...connectedAwsAccountIds]
+            connectedAwsAccounts: [...connectedAwsAccounts]
           })
         },
         {
           awsIdentity,
           connectConsole: async () => {
-            connectedAwsAccountIds.push('111111111111');
+            connectedAwsAccounts.push({ name: 'acme', awsAccountId: '111111111111', isManaged: false });
             return { ok: true, detail: 'Connected.' };
           },
           deploy: async ({ accountFreeRun }) => {
@@ -1951,7 +1956,7 @@ describe('signing in to Stacktape from the page', () => {
     /** Signed in to an organization the AWS account is not connected to, until `connectConsole` connects it. */
     const openUnconnected = async (connect: () => Promise<{ ok: boolean; detail: string }>) => {
       const fake = await fakeStacktape();
-      const connectedAwsAccountIds: string[] = [];
+      const connectedAwsAccounts: ConnectedAwsAccount[] = [];
       const runs: unknown[] = [];
       const calls = { connect: 0 };
       const page = await open(
@@ -1963,7 +1968,7 @@ describe('signing in to Stacktape from the page', () => {
             organization: 'Acme',
             userId: 'user-1',
             organizationId: 'org-1',
-            connectedAwsAccountIds: [...connectedAwsAccountIds]
+            connectedAwsAccounts: [...connectedAwsAccounts]
           })
         },
         {
@@ -1971,7 +1976,7 @@ describe('signing in to Stacktape from the page', () => {
           connectConsole: async () => {
             calls.connect += 1;
             const outcome = await connect();
-            if (outcome.ok) connectedAwsAccountIds.push('111111111111');
+            if (outcome.ok) connectedAwsAccounts.push({ name: 'acme', awsAccountId: '111111111111', isManaged: false });
             return outcome;
           },
           deploy: async ({ accountFreeRun }) => {
@@ -3090,6 +3095,147 @@ describe('what the page sets besides choices', () => {
     expect(switched.state.secrets?.set).toEqual([]);
     await post('/api/secret', { name: 'auth_secret', value: 'x' });
     expect(secretProfiles).toEqual([undefined, 'acme-prod']);
+  });
+
+  describe('signed in to Stacktape', () => {
+    const production = { name: 'production', awsAccountId: '111111111111', isManaged: true };
+    const staging = { name: 'staging', awsAccountId: '222222222222', isManaged: true };
+    const legacy = { name: 'legacy', awsAccountId: '333333333333', isManaged: false };
+    type Options = Parameters<typeof startWizardSession>[0];
+    /** A session whose every AWS call records the credentials it was told to use. */
+    const start = async (options: Partial<Options>, accounts: Array<typeof production>) => {
+      const used: Array<{ call: string; profile?: string; awsAccount?: string }> = [];
+      const record = (call: string, { profile, awsAccount }: { profile?: string; awsAccount?: string }) =>
+        used.push({
+          call,
+          ...(profile === undefined ? {} : { profile }),
+          ...(awsAccount === undefined ? {} : { awsAccount })
+        });
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: factsFor(),
+        stacktapeAccount: async () => ({ signedIn: true, detail: 'Signed in.', connectedAwsAccounts: accounts }),
+        awsProfiles: async () => [{ name: 'default', kind: 'keys' }],
+        awsIdentity: async ({ profile }) => ({
+          available: true,
+          accountId: '999999999999',
+          arn: 'arn:aws:iam::999999999999:user/dev',
+          profile: profile ?? 'default'
+        }),
+        write: async () => ({ path: '/repo/stacktape.yml', filename: 'stacktape.yml', format: 'yaml' }),
+        setSecret: async (input) => {
+          record('secret', input);
+          return { ok: true, detail: 'Saved.' };
+        },
+        findSecrets: async (input) => {
+          record('lookup', input);
+          return [];
+        },
+        inspectDeployTarget: async (input) => {
+          record('check', input);
+          throw new Error('Your role cannot deploy there.');
+        },
+        deploy: async (input) => {
+          record('deploy', input);
+          return { ok: true, code: 'OK', message: 'Deployed.' };
+        },
+        ...options
+      });
+      const { post } = await connect();
+      // Answers once the account and the identity are known.
+      const { state } = await post('/api/recheck', {});
+      return { post, state, used };
+    };
+
+    it('uses the one connected account for every AWS call, without credentials on this machine', async () => {
+      const { post, state, used } = await start(
+        {
+          awsProfiles: async () => [],
+          awsIdentity: async () => ({ available: false, reason: 'no-credentials', detail: 'None found.' })
+        },
+        [production]
+      );
+      expect(state.awsIdentity).toEqual({
+        available: true,
+        accountId: '111111111111',
+        connectedAccount: 'production'
+      });
+      // The commands the page hands out name it too.
+      expect(state.awsAccount).toBe('production');
+
+      await post('/api/secret', { name: 'auth_secret', value: 'x' });
+      await post('/api/write', { format: 'yaml' });
+      const checked = await post('/api/deploy', { stage: 'dev', region: state.region, expected: { kind: 'check' } });
+      expect(checked.state.deployTarget).toMatchObject({
+        status: 'unverified',
+        detail: 'Your role cannot deploy there.'
+      });
+      expect(used.map(({ call }) => call)).toEqual(expect.arrayContaining(['secret', 'check']));
+      expect(used.every(({ awsAccount, profile }) => awsAccount === 'production' && profile === undefined)).toBe(true);
+    });
+
+    it('asks which of several connected accounts to use, and deploys nowhere until then', async () => {
+      const { post, state, used } = await start({}, [production, staging]);
+      expect(state.awsIdentity).toMatchObject({ available: false, reason: 'choose-account' });
+      expect(state.awsAccount).toBeUndefined();
+      expect(state.awsConnectedAccounts).toEqual({
+        available: [
+          { name: 'production', accountId: '111111111111' },
+          { name: 'staging', accountId: '222222222222' }
+        ]
+      });
+      await post('/api/write', { format: 'yaml' });
+      await post('/api/deploy', { stage: 'dev', region: state.region, expected: { kind: 'check' } });
+      expect(used).toEqual([]);
+
+      // Only an account that is offered.
+      expect((await post('/api/connected-account', { name: 'nobody' })).state.awsIdentity?.available).toBe(false);
+      const picked = await post('/api/connected-account', { name: 'staging' });
+      expect(picked.state.awsIdentity).toMatchObject({ accountId: '222222222222', connectedAccount: 'staging' });
+      expect(picked.state.awsConnectedAccounts?.selected).toBe('staging');
+
+      // A profile on this machine is still a choice, and takes over completely.
+      const local = await post('/api/aws-profile', { profile: 'default' });
+      expect(local.state.awsIdentity).toMatchObject({ accountId: '999999999999', profile: 'default' });
+      expect(local.state.awsAccount).toBeUndefined();
+      await post('/api/secret', { name: 'auth_secret', value: 'x' });
+      expect(used.at(-1)).toEqual({ call: 'secret', profile: 'default' });
+    });
+
+    it.each<[string, Partial<Options>, Array<typeof production>, string]>([
+      ['access keys in the environment win', { environmentAws: 'keys' }, [production], '999999999999'],
+      ['AWS_PROFILE wins', { environmentAws: 'profile' }, [production], '999999999999'],
+      [
+        '--aws-account wins over the environment',
+        { environmentAws: 'profile', awsAccount: 'staging' },
+        [production, staging],
+        '222222222222'
+      ],
+      [
+        'the saved default decides between several',
+        { defaultAwsAccount: 'staging' },
+        [production, staging],
+        '222222222222'
+      ],
+      ['an account without managed access needs local credentials', {}, [legacy], '999999999999'],
+      ['no connected account leaves the local credentials', {}, [], '999999999999']
+    ])('follows `stacktape deploy`: %s', async (_, options, accounts, expected) => {
+      const { state } = await start(options, accounts);
+      expect(state.awsIdentity).toMatchObject({ available: true, accountId: expected });
+    });
+
+    it("names this machine's profile to the commands when the API key would let them pick another account", async () => {
+      const own = { name: 'own', awsAccountId: '999999999999', isManaged: false };
+      const { post, used } = await start({}, [own, legacy]);
+      await post('/api/secret', { name: 'auth_secret', value: 'x' });
+      expect(used.at(-1)).toEqual({ call: 'secret', profile: 'default' });
+      await session?.close();
+
+      // The environment already names one, and the commands read it too.
+      const named = await start({ environmentAws: 'profile' }, [own, legacy]);
+      await named.post('/api/secret', { name: 'auth_secret', value: 'x' });
+      expect(named.used.at(-1)).toEqual({ call: 'secret' });
+    });
   });
 
   it('removes a secret the app does not need from the configuration, and puts it back', async () => {

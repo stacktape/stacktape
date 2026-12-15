@@ -1,5 +1,7 @@
 # SqsQueueReceivedMessagesCountTrigger API Reference
 
+Triggers an alarm when the number of messages received from the queue crosses the threshold.
+
 ## TypeScript definition
 
 ```typescript

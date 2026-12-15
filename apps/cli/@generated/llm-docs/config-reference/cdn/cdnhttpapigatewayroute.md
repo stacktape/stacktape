@@ -1,5 +1,7 @@
 # CdnHttpApiGatewayRoute API Reference
 
+Serve the matching requests from an HTTP API Gateway.
+
 Resource type: `cdn`
 
 ## TypeScript definition

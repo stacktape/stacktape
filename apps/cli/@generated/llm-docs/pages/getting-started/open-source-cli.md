@@ -7,7 +7,7 @@ The [Stacktape Console](/stacktape-console/console-overview) adds what a team sh
 ## How the CLI chooses its mode
 
 - **Signed in.** When the CLI has a Stacktape API key, from [`stacktape login`](/cli/login) or the `STACKTAPE_API_KEY` environment variable, it works with the Console.
-- **Without an account.** Otherwise, stack commands run on your local AWS credentials and the CLI does not call the Stacktape API. No command asks you to sign in first.
+- **Without an account.** Otherwise, stack commands run on your local AWS credentials and the CLI does not call the Stacktape API. Only commands that need the Console ask you to sign in.
 
 A stack is the same in both modes. The same configuration gives the same stack name, the same deployment bucket and the same resources. The only differences are additions that Console features need, such as organization-wide alarms.
 
@@ -30,6 +30,7 @@ The stack goes to the AWS account those credentials belong to. Resources get AWS
 | Dev mode, scripts, bastion tunnels and container sessions | Works | Runs on your machine and in your AWS account |
 | Logs, metrics, secrets and parameters | Works | Read from your AWS account |
 | Alarms in your configuration, with `slack`, `ms-teams`, `discord`, `email` or `webhook` channels | Works | CloudWatch alarms live in your AWS account, and the stack delivers these notifications itself |
+| [Ways to lower the cost of deployed stages](/cli/cost) (`stacktape cost`) | Needs a free account, but no connected AWS account | The rules that find the savings run on Stacktape's servers |
 | Deploy history, costs and team access | Needs the Console | Stored by Stacktape and shared by your team |
 | Alarm channels of type `console-channel` and `slack-app`, and deploy notifications | Needs the Console | The Console delivers these alerts |
 | Synthetic tests | Works | CloudWatch Synthetics runs them in your AWS account |
@@ -40,7 +41,7 @@ The stack goes to the AWS account those credentials belong to. Resources get AWS
 | Console Git deployments and Stacktape-managed runners | Needs the Console | The Console receives the Git events and runs the jobs |
 | Organization-wide guardrails, security reports and the audit log | Needs the Console | They apply to, and are shared by, the whole organization |
 
-Commands that are Console features by nature, such as `stacktape org list`, `stacktape project create`, `stacktape error list`, `stacktape incident list`, `stacktape whoami` and `stacktape deploy --runner ec2`, ask you to sign in and say why.
+Commands that are Console features by nature, such as `stacktape org list`, `stacktape project create`, `stacktape error list`, `stacktape incident list`, `stacktape cost`, `stacktape whoami` and `stacktape deploy --runner ec2`, ask you to sign in and say why.
 
 ### When the configuration uses a Console feature
 
@@ -119,6 +120,7 @@ After every command, it sends only these fields:
 - the command name
 - how long the command took
 - whether the command succeeded, and the error code and category if it failed
+- for a failed deploy, the phase that failed, the error code from AWS, such as `AccessDenied`, and the types of the failed AWS resources, such as `AWS::ECS::Service`
 - for `deploy` and `dev`, the types of resources in your config, such as `web-service` or `function`, and how many resources there are
 - the CLI version, the kind of build it is, operating system and CPU architecture
 - your time zone, such as `Europe/Prague`
@@ -129,11 +131,13 @@ After every command, it sends only these fields:
 
 When `stacktape init` ends, it also sends how the session went:
 
-- how far it got, such as whether the config was written or the deploy worked, and the error code of a failed deploy
+- how far it got, such as whether the config was written or the deploy worked, which of the wizard's actions failed, and the error code of a failed deploy
 - the types of frameworks, dependencies, existing deployment tools and resources it found or suggested, such as `express` or `postgres`
 - how many services, decisions, open questions and changed answers there were
 - the options you chose: coding agent, capacity, availability, data protection and database access
 - how long the analysis and the deploy took, and whether repairs and the local try-out worked
+
+If the `stacktape init` page in your browser crashes, the CLI sends the type of the error, the places in Stacktape's own page code where it happened, and which screen was open.
 
 When the CLI prints a hint about the Console, it sends which hint it was. When `stacktape init` shows its sign-up box, it sends whether that was before a deploy or after a failed one, and whether you deployed without an account.
 
@@ -155,7 +159,7 @@ The CLI is open source under the [MIT license](https://github.com/stacktape/stac
 
 ### Do I need a Stacktape account to deploy?
 
-No. The CLI deploys with your own AWS credentials. You need an account only for Console features such as deploy history, alerts, error tracking and Git deployments.
+No. The CLI deploys with your own AWS credentials. You need an account only for `stacktape cost` and for Console features such as deploy history, alerts, error tracking and Git deployments.
 
 ### Will connecting the Console change my stacks?
 

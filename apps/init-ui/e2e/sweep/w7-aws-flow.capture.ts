@@ -185,7 +185,7 @@ flow('working AWS credentials', NEW_CUSTOMER, async (context) => {
 
 flow(
   'one connected account',
-  { ...NEW_CUSTOMER, account: 'signed-in', aws: 'no-credentials', managedAccounts: 1 },
+  { ...NEW_CUSTOMER, account: 'signed-in', aws: 'no-credentials', connectedAccounts: ['acme-production'] },
   async (context) => {
     const { page, start, shoot } = context;
     await start();
@@ -194,7 +194,7 @@ flow(
       title: 'Connected account, no AWS sign-in here',
       note: 'They are signed in to Stacktape; their organization connected AWS account acme-production with Stacktape-managed access. There is no AWS login on this machine.',
       reach: async () => {
-        await page.getByText('acme-production, through Stacktape').first().waitFor();
+        await page.getByText('acme-production').first().waitFor();
         await targetChecked(page);
       }
     });
@@ -215,7 +215,12 @@ flow(
 
 flow(
   'several connected accounts',
-  { ...NEW_CUSTOMER, account: 'signed-in', aws: 'no-credentials', managedAccounts: 2 },
+  {
+    ...NEW_CUSTOMER,
+    account: 'signed-in',
+    aws: 'no-credentials',
+    connectedAccounts: ['acme-production', 'acme-staging']
+  },
   async (context) => {
     const { page, start, shoot } = context;
     await start();
@@ -239,7 +244,7 @@ flow(
       note: 'They chose acme-staging.',
       reach: async () => {
         await page.getByRole('option', { name: /acme-staging/ }).click();
-        await page.getByText('acme-staging, through Stacktape').first().waitFor();
+        await page.getByText('acme-staging').first().waitFor();
         await targetChecked(page);
       }
     });

@@ -1460,7 +1460,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices the CPU resize, prices the NAT gateways as NAT instances only when their peaks were read for every hour, offers sleep only with an edit the schema accepts, and reprices overlapping changes together.'
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, says which checks wait for a week of history, never prints or sends an environment value, and sends the Console API an input its strict schema accepts.'
   },
   {
     id: 'v3-upgrade-live',
@@ -2345,6 +2345,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-uptime']
   },
   {
+    id: 'console-database-team-alerts',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--team-alerts'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/team-alerts-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'One Slack message for each stuck customer, from 3.7.1 and 4.x operation reports, dead runners and failed AWS connections, through HTTP/PostgreSQL and the real Slack SDK.',
+    selections: ['console-database-team-alerts']
+  },
+  {
     id: 'console-database-incident-journey',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--incident-journey'],
     level: 'api-db',
@@ -2488,7 +2500,7 @@ export const lanes: readonly Lane[] = [
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
-      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member.',
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member; and the savings check of stacktape cost, for any role, storing nothing.',
     selections: ['console-database-costs']
   },
   {
@@ -3105,6 +3117,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/analyze-bundle.spec.ts',
       'apps/cli/scripts/build-npm-declarations.spec.ts',
       'apps/cli/scripts/cloudformation-diff-artifact.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',
@@ -3211,6 +3224,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/commands/dev/cleanup-utils.spec.ts',
       'apps/cli/src/commands/dev/dev-stack-config-fingerprint.spec.ts',
       'apps/cli/src/commands/dev/dev-stack-references.spec.ts',
+      'apps/cli/src/commands/_utils/argument-or-prompt.spec.ts',
       'apps/cli/src/commands/_utils/assume-role.spec.ts',
       'apps/cli/src/commands/dev/log-grouping.spec.ts',
       'apps/cli/src/utils/formatting.spec.ts',
@@ -3286,6 +3300,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/init/cicd/cicd.spec.ts',
       'apps/cli/src/init/composed-config-semantics.spec.ts',
       'apps/cli/src/init/deploy/failure.spec.ts',
+      'apps/cli/src/init/deploy/find-secrets.spec.ts',
       'apps/cli/src/init/deploy/generated-secrets.spec.ts',
       'apps/cli/src/init/deploy/run-deploy.spec.ts',
       'apps/cli/src/init/deploy/stack-expectation.spec.ts',
@@ -3970,7 +3985,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+      'Finding keys never collide across accounts, regions or recreated stacks; what the savings rules are sent is an exact list of fields; a proposed edit the caller does not support is replaced or dropped; overlapping findings are repriced together instead of summed.'
   },
   {
     id: 'cost-command',
@@ -4014,7 +4029,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads, calls no Console procedure except the read of stage types and the savings check, and prints what the check answers. Signed out, or with the Console unreachable, it stops before any AWS request; when the Console cannot run the check, it fails instead of reporting nothing to save.'
   },
   {
     id: 'cli-setup-token',
@@ -4193,6 +4208,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/generate-starter-projects-metadata.spec.ts',
       'apps/cli/scripts/generate-llm-docs.spec.ts',
       'apps/cli/scripts/generation/generated-files.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',
@@ -4569,6 +4585,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/rules.test.ts',
       'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/stage-totals.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
@@ -4705,6 +4722,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/cli/scripts/build-npm-declarations.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',
@@ -4920,6 +4938,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/cicd/cicd.spec.ts',
       'apps/cli/src/init/cicd/pipeline-access.spec.ts',
       'apps/cli/src/init/deploy/failure.spec.ts',
+      'apps/cli/src/init/deploy/find-secrets.spec.ts',
       'apps/cli/src/init/deploy/generated-secrets.spec.ts',
       'apps/cli/src/init/deploy/run-deploy.spec.ts',
       'apps/cli/src/init/deploy/stack-expectation.spec.ts',
@@ -4956,6 +4975,8 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/cli/src/init/server/repair-loop.spec.ts',
       'apps/cli/src/init/server/security.spec.ts',
+      'apps/cli/src/init/telemetry.spec.ts',
+      'apps/cli/src/init/server/page-crash.spec.ts',
       'apps/cli/src/init/server/wizard-server.spec.ts',
       'apps/cli/src/init/server/wizard-session.spec.ts',
       'apps/init-ui/src/decisions.spec.ts',
@@ -5422,6 +5443,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/dev/deployed-batch-job.spec.ts',
       'apps/cli/src/commands/dev/stack-listings.spec.ts',
       'apps/cli/src/domain/dev-network/placement.spec.ts',
+      'apps/cli/src/commands/_utils/argument-or-prompt.spec.ts',
       'apps/cli/src/commands/_utils/assume-role.spec.ts',
       'apps/cli/src/commands/dev/log-grouping.spec.ts',
       'apps/cli/src/utils/formatting.spec.ts',
@@ -6384,6 +6406,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/stacktape-app-names-database.test.ts',
+      'apps/console/api/scripts/team-alerts-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
@@ -6765,6 +6788,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
       'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/src/previews/pull-request-event-proxy.test.ts',
       'apps/console/api/src/previews/asleep-rate.test.ts',
       'apps/console/api/src/previews/sleep-metric.test.ts',
       'apps/console/api/scripts/preview-lifecycle-database.test.ts',
@@ -6919,6 +6943,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/billing-database.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/flexible-months.test.ts',
       'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -7222,6 +7247,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/slack-app/actions.test.ts',
       'apps/console/api/src/services/slack-app/budget-card.test.ts',
       'apps/console/api/src/services/slack-app/client.test.ts',
+      'apps/console/api/src/services/team-alerts.test.ts',
       'apps/console/api/src/services/slack-app/evidence.test.ts',
       'apps/console/api/src/services/slack-app/ignore-modal.test.ts',
       'apps/console/api/src/services/slack-app/render-actions.test.ts',
@@ -8034,6 +8060,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/rules.test.ts',
       'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/stage-totals.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
@@ -8059,11 +8086,12 @@ export const slices: readonly Slice[] = [
   {
     id: 'cost-findings',
     promise:
-      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
+      'stacktape cost reads a deployed stage without changing it, sends the Console API only what the savings rules read, never reports nothing to save when they did not run, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
     status: 'active',
     journeys: ['J10'],
     paths: [
       'packages/cost/**',
+      'packages/console-api/src/cost-findings.ts',
       'apps/cli/src/domain/cost/**',
       'apps/cli/src/commands/cost/**',
       'apps/cli/tests/cli-process/cost-read-only.spec.ts',
@@ -8073,7 +8101,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'packages/cost/src/cost-lines.test.ts',
       'packages/cost/src/findings.test.ts',
-      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/rules-contract.test.ts',
       'packages/cost/src/scenario.test.ts',
       'packages/cost/src/stage-reads.test.ts',
       'packages/cost/src/stage-scan.test.ts',

@@ -24,7 +24,7 @@ const {
 } = require('node:fs');
 const { get: httpsGet } = require('node:https');
 const { platform, arch, homedir } = require('node:os');
-const { join } = require('node:path');
+const { dirname, join } = require('node:path');
 
 const PACKAGE_VERSION = require('../package.json').version;
 
@@ -356,6 +356,8 @@ async function ensureBinary() {
 
   const acquireInstallLock = async () => {
     const start = Date.now();
+    // ~/.stacktape/bin doesn't exist yet when a read-only package (installed with sudo, or run by `yarn dlx`) first runs.
+    mkdirSync(dirname(lockDirPath), { recursive: true });
     while (true) {
       try {
         mkdirSync(lockDirPath);

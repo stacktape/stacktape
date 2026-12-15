@@ -19,7 +19,7 @@ import { modelFlagFor, modelsFor } from './agent/models';
 import { CliError } from '@utils/errors';
 import { getStacktapeVersion } from '@utils/versioning';
 import { detectRepository } from './cicd/detect-host';
-import { setUpPipelineAccess } from './cicd/pipeline-access';
+import { setUpPipelineAccess, setUpPipelineAccessWithCli } from './cicd/pipeline-access';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
@@ -32,7 +32,7 @@ import {
   startWizardBrowserSignIn
 } from './deploy/aws-sso';
 import { resolveAwsIdentity } from './deploy/credentials';
-import { findExistingSecrets } from './deploy/find-secrets';
+import { findExistingSecrets, findExistingSecretsWithCli } from './deploy/find-secrets';
 import { cliCommand } from './cli-command';
 import { setSecretWithCli } from './deploy/set-secret';
 import { findNearbyApps } from './nearby-apps';
@@ -68,7 +68,7 @@ import { startWizardSession, toTimelineEntry } from './server/wizard-session';
 import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
-import { reportInitAccountEvent, reportInitTelemetry, reportTelemetryAs } from './telemetry';
+import { reportInitAccountEvent, reportInitTelemetry, reportPageCrash, reportTelemetryAs } from './telemetry';
 import {
   agentStepLine,
   deployedLine,
@@ -109,6 +109,13 @@ export type InitOptions = {
    * `stacktape defaults`. The wizard names the account it belongs to before deploying.
    */
   awsProfile?: string;
+  /**
+   * What this machine's environment selects AWS credentials with: access keys, or `AWS_PROFILE`. A signed-in deploy
+   * uses it ahead of the connected accounts.
+   */
+  environmentAws?: 'keys' | 'profile';
+  /** The connected AWS account saved with `stacktape defaults set`. */
+  defaultAwsAccount?: string;
   /**
    * The region the CLI would deploy to on this machine: `AWS_DEFAULT_REGION`, `AWS_REGION`, the machine-wide default
    * (`stacktape defaults`), then the AWS profile's region. The new config declares it unless the user picks another.
@@ -566,10 +573,13 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     repositoryRoot,
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
+    ...(options.environmentAws === undefined ? {} : { environmentAws: options.environmentAws }),
+    ...(options.defaultAwsAccount === undefined ? {} : { defaultAwsAccount: options.defaultAwsAccount }),
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
     cliCommand: cliCommand(),
     hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
     agents: agentOptions(available, agent),
+    onPageCrash: reportPageCrash,
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     timeline: [],
@@ -721,16 +731,18 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             };
           }
         }),
-    // A connected account (`--aws-account`) is reached through Stacktape's own credentials: the page names what to create.
-    ...(repository === undefined || options.awsAccount !== undefined
+    ...(repository === undefined
       ? {}
       : {
-          setUpPipelineAccess: async ({ plan, profile, newKey }) => {
-            const outcome = await setUpPipelineAccess({
-              plan,
-              newKey,
-              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
-            });
+          setUpPipelineAccess: async ({ plan, stage, region, profile, awsAccount, newKey }) => {
+            const outcome =
+              awsAccount === undefined
+                ? await setUpPipelineAccess({
+                    plan,
+                    newKey,
+                    ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+                  })
+                : await setUpPipelineAccessWithCli({ plan, newKey, stage, region, awsAccount });
             // The access key's secret is on the page only, once.
             if (outcome.ok) say(`\n${outcome.detail} Your pipeline deploys to AWS account ${plan.accountId} with it.`);
             return outcome;
@@ -782,7 +794,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           region,
           ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
           ...(profile === undefined ? {} : { profile }),
-          ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount })
+          ...(awsAccount === undefined ? {} : { awsAccount })
         },
         signal: controller.signal
       });
@@ -817,7 +829,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         projectName,
         ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
         ...(profile === undefined ? {} : { profile }),
-        ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount }),
+        ...(awsAccount === undefined ? {} : { awsAccount }),
         ...(targetExpectation === undefined ? {} : { targetExpectation }),
         ...(keepPartialProgress === true ? { keepPartialProgress: true } : {})
       };
@@ -885,9 +897,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 resourceName,
                 ...(accountFreeRun === undefined ? {} : { accountFreeRun: accountFreeRun() }),
                 ...(profile === undefined ? {} : { profile }),
-                ...((awsAccount ?? options.awsAccount) === undefined
-                  ? {}
-                  : { awsAccount: awsAccount ?? options.awsAccount })
+                ...(awsAccount === undefined ? {} : { awsAccount })
               }
             });
             return url === undefined ? undefined : { resourceName, url };
@@ -912,26 +922,25 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         region,
         replace,
         ...(accountFreeRun === undefined ? {} : { accountFreeRun }),
-        // A connected account is reached through Stacktape: this machine's profile is not used for it.
-        ...(awsAccount !== undefined || (profile ?? options.awsProfile) === undefined
-          ? {}
-          : { profile: profile ?? options.awsProfile }),
-        ...((awsAccount ?? options.awsAccount) === undefined ? {} : { awsAccount: awsAccount ?? options.awsAccount })
+        ...(profile === undefined ? {} : { profile }),
+        // For a connected account the command finds the credentials by itself, as a deploy does.
+        ...(awsAccount !== undefined
+          ? { awsAccount }
+          : profile === undefined && options.awsProfile !== undefined
+            ? { profile: options.awsProfile }
+            : {})
       });
       if (stored.ok) savedSecrets.add(name);
       return stored;
     },
-    // A connected account (`--aws-account`) is reached through Stacktape's own credentials, which this does not have.
-    ...(options.awsAccount === undefined
-      ? {
-          findSecrets: ({ names, region, profile }) =>
-            findExistingSecrets({
-              names,
-              region,
-              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
-            })
-        }
-      : {}),
+    findSecrets: ({ names, region, profile, awsAccount }) =>
+      awsAccount === undefined
+        ? findExistingSecrets({
+            names,
+            region,
+            ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+          })
+        : findExistingSecretsWithCli({ names, region, awsAccount }),
     // The CLI opens the sign-in page itself, as the page's own link would be blocked after waiting for AWS. Over SSH the
     // browser is on another computer: the page shows the link instead.
     signInToAws: ({ profile, onPrompt }) => signInToAwsProfile({ profile, onPrompt, ...signInBrowser }),
@@ -1046,6 +1055,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     await openedFolder?.close?.();
     await reportInitTelemetry(session.server.current(), {
       presentation: 'browser',
+      problems: session.server.problems(),
       ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
       ...(deployMs === undefined ? {} : { deployDurationMs: deployMs }),
       ...(agentWasSkipped ? { agentSkipped: true } : {})

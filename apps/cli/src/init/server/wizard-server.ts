@@ -19,6 +19,7 @@ import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
 import type { FileView } from './file-view';
+import { parsePageCrash, type PageCrash } from './page-crash';
 import type { ChangedLines } from './merge-text';
 import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
@@ -77,9 +78,9 @@ export type WizardAwsIdentity =
   | {
       available: true;
       accountId: string;
-      region?: string;
-      /** The IAM principal; absent for a connected account reached through Stacktape. */
+      /** Who the credentials sign in as. Absent for a connected account, which Stacktape signs in to. */
       arn?: string;
+      region?: string;
       /** The AWS profile these credentials came from, when one was selected rather than environment variables. */
       profile?: string;
       /**
@@ -90,15 +91,21 @@ export type WizardAwsIdentity =
       /** The account's alias (IAM account alias), the name people know it by, when the credentials may read it. */
       accountAlias?: string;
     }
-  | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+  | {
+      available: false;
+      /** `choose-account`: several accounts are connected to the Stacktape organization, and none is picked yet. */
+      reason: 'no-credentials' | 'rejected' | 'choose-account';
+      detail: string;
+      profile?: string;
+    };
+
+/** Why a browser sign-in failed, for the page's sentence: what AWS said, or anything else (then `detail`). */
+export type WizardAwsSignInFailure = 'denied' | 'timeout' | 'permission' | 'other';
 
 /**
  * An AWS profile on this machine, by name, as `~/.aws/config` and `~/.aws/credentials` declare it. Never its keys: `kind`
  * says only how it signs in, so the page can say "SSO" or "access key" beside the name.
  */
-/** Why a browser sign-in failed, for the page's sentence: what AWS said, or anything else (then `detail`). */
-export type WizardAwsSignInFailure = 'denied' | 'timeout' | 'permission' | 'other';
-
 export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 'role' | 'other'; region?: string };
 
 /**
@@ -232,8 +239,10 @@ export type WizardState = {
    * — being told afterwards that the file is not the one you expected is a bad way to find out.
    */
   existingConfig?: string;
-  /** The `--awsAccount` this run was started with; copyable commands name it. */
+  /** The connected AWS account the deploy goes to (the one in use, or `--awsAccount`); copyable commands name it. */
   awsAccount?: string;
+  /** The AWS accounts connected to the Stacktape organization that the page can deploy to, and the one picked. */
+  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /** The Console the CLI talks to, without a trailing slash. Links on the page go there, not always to production. */
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
@@ -285,12 +294,6 @@ export type WizardState = {
    * names. Absent when profiles cannot be listed or switched here.
    */
   awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
-  /**
-   * Signed in, the connected AWS accounts Stacktape hands short-lived credentials out for, offered while this machine's
-   * own AWS credentials do not work. `selected` is the one the deploy goes to; with only one and no AWS credentials here
-   * at all, it is picked by itself.
-   */
-  awsConnectedAccounts?: { available: Array<{ name: string; accountId: string }>; selected?: string };
   /**
    * Whether Docker answers on this machine. A release command on an SSR site builds an image, so the page offers it as
    * the migration runner only when it does. Absent until checked.
@@ -453,7 +456,34 @@ export type WizardState = {
   error?: string;
 };
 
+/** What went wrong in front of the user during the session, for its summary (`../telemetry.ts`). */
+export type WizardProblems = {
+  /** The actions that failed at least once, by the name of their route; `analysis` for the scan itself. */
+  failedActions: string[];
+  pageCrashes: number;
+};
+
+/**
+ * The actions whose request was answered and that failed later: the page learns it from the state. Signing in, to AWS
+ * or to Stacktape, and connecting the AWS account end this way.
+ */
+const failedInState = (state: WizardState): string[] => [
+  ...(state.phase === 'failed' ? ['analysis'] : []),
+  ...(state.signIn !== undefined && 'error' in state.signIn && state.signIn.error !== undefined ? ['sign-in'] : []),
+  ...(state.awsSignIn?.status === 'failed' ? ['aws-sign-in'] : []),
+  ...(state.awsSso?.problem !== undefined ? ['aws-sso'] : []),
+  ...(state.awsKeys?.status === 'failed' ? ['aws-keys'] : []),
+  ...(state.consoleConnection?.status === 'failed' || state.deployment?.connection?.status === 'failed'
+    ? ['console-connection']
+    : [])
+];
+
+/** A page that crashes in a loop says it all in the first few. */
+const MAX_REPORTED_CRASHES = 5;
+
 export type WizardServerHooks = {
+  /** Called when the page reports that it crashed. */
+  onPageCrash?: (crash: PageCrash) => void;
   /** Called when the user answers a question. Returns the state to broadcast afterwards. */
   onAnswer: (uncertaintyId: string, value: string) => Promise<WizardState> | WizardState;
   /**
@@ -572,8 +602,8 @@ export type WizardServerHooks = {
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
   onAwsProfile?: (profile: string) => Promise<WizardState> | WizardState;
-  /** Deploys to a connected AWS account through Stacktape, by its name there, instead of with a profile here. */
-  onAwsConnectedAccount?: (name: string) => Promise<WizardState> | WizardState;
+  /** The user picked an AWS account connected to their Stacktape organization, by its name there. */
+  onConnectedAccount?: (name: string) => Promise<WizardState> | WizardState;
   /**
    * Removes a secret the app does not need from the configuration (its variables and their `$Secret` references), or
    * puts it back. Refused while the file is edited by hand.
@@ -639,6 +669,8 @@ export type WizardServer = {
   publish: (state: WizardState) => void;
   /** The state as last published, for anyone summarising the session after the fact. */
   current: () => WizardState;
+  /** What failed in front of the user so far. */
+  problems: () => WizardProblems;
   /** Tell every connected page to reload itself. Used when the bundle on disk changes. */
   publishReload: () => void;
   close: () => Promise<void>;
@@ -693,6 +725,8 @@ export const startWizardServer = async ({
   let revision = 0;
   let state: WizardState = { ...initialState, revision: (revision += 1) };
   const streams = new Set<ServerResponse>();
+  const failedActions = new Set<string>();
+  let pageCrashes = 0;
 
   /**
    * The wizard of the app folder the page went on to. It answers everything from then on, under its own secrets, so
@@ -763,6 +797,7 @@ export const startWizardServer = async ({
   // Every state the page can see leaves through here, and every one of them is numbered. Serving an
   // unnumbered state anywhere would give the page something it cannot order against the rest.
   const publish = (next: WizardState) => {
+    for (const action of failedInState(next)) failedActions.add(action);
     state = { ...next, revision: (revision += 1) };
     const payload = `data: ${JSON.stringify(state)}\n\n`;
     for (const stream of streams) stream.write(payload);
@@ -833,6 +868,15 @@ export const startWizardServer = async ({
       ) {
         json(response, 403, { error: 'This request did not come from the wizard.' });
         return;
+      }
+
+      // Every action is a POST and answers a failure with a status, so this one place sees them all. 403 and 404 are
+      // requests the wizard did not take.
+      const action = request.method === 'POST' ? /^\/api\/([a-z-]+)/.exec(url.pathname)?.[1] : undefined;
+      if (action !== undefined && action !== 'handshake' && action !== 'page-crash') {
+        response.once('finish', () => {
+          if (response.statusCode >= 400 && ![401, 403, 404].includes(response.statusCode)) failedActions.add(action);
+        });
       }
 
       // The handshake: the page arrives with the one-time token, spends it, and receives a cookie
@@ -975,6 +1019,22 @@ export const startWizardServer = async ({
         response.write(`data: ${JSON.stringify(state)}\n\n`);
         streams.add(response);
         request.on('close', () => streams.delete(response));
+        return;
+      }
+
+      // The page reports its own crash. It is answered whatever becomes of the report: a page that just broke has
+      // nothing to do about that.
+      if (url.pathname === '/api/page-crash' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'This request did not come from the wizard.' });
+          return;
+        }
+        const crash = parsePageCrash(await readBody(request).then(JSON.parse, () => undefined));
+        if (crash !== undefined) {
+          pageCrashes += 1;
+          if (pageCrashes <= MAX_REPORTED_CRASHES) hooks.onPageCrash?.(crash);
+        }
+        json(response, 200, {});
         return;
       }
 
@@ -1653,9 +1713,9 @@ export const startWizardServer = async ({
       }
 
       if (
-        url.pathname === '/api/aws-connected-account' &&
+        url.pathname === '/api/connected-account' &&
         request.method === 'POST' &&
-        hooks.onAwsConnectedAccount !== undefined
+        hooks.onConnectedAccount !== undefined
       ) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
@@ -1665,12 +1725,12 @@ export const startWizardServer = async ({
         }
         try {
           const body = JSON.parse(await readBody(request)) as { name?: unknown };
-          // Only a name the session offered is used; the shape check keeps anything else out of an argument list.
-          if (typeof body.name !== 'string' || !/^[A-Za-z0-9_.+=@ -]{1,128}$/.test(body.name)) {
-            json(response, 400, { error: "Couldn't use that AWS profile. Pick another AWS profile from the list." });
+          // The session uses it only when it is a name it listed.
+          if (typeof body.name !== 'string' || body.name === '') {
+            json(response, 400, { error: "Couldn't use that AWS account. Pick another one from the list." });
             return;
           }
-          json(response, 200, await hooks.onAwsConnectedAccount(body.name));
+          json(response, 200, await hooks.onConnectedAccount(body.name));
         } catch {
           json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
@@ -1758,6 +1818,7 @@ export const startWizardServer = async ({
     url: `http://127.0.0.1:${port}/#token=${secrets.handshakeToken}`,
     publish,
     current: () => state,
+    problems: () => ({ failedActions: [...failedActions].sort(), pageCrashes }),
     close,
     whenClosed,
     handle

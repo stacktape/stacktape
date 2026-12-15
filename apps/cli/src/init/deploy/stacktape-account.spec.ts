@@ -11,9 +11,12 @@ describe('the identity the wizard shows after signing in', () => {
         role: 'Owner',
         isAwsAccountScoped: false,
         connectedAwsAccounts: [
-          { id: 'connection-1', name: 'production', awsAccountId: '111111111111', state: 'ACTIVE' },
-          // A connection that was started and never finished.
-          { id: 'connection-2', name: 'dev', awsAccountId: '222222222222', state: 'PENDING' }
+          { id: 'a', name: 'production', awsAccountId: '111111111111', state: 'ACTIVE', connectionMode: 'PRIVILEGED' },
+          // Connected for costs and alerts only: deploys there need this machine's own AWS credentials.
+          { id: 'b', name: 'legacy', awsAccountId: '222222222222', state: 'ACTIVE', connectionMode: 'BASIC' },
+          // Connections that were started and never finished, before and after AWS said which account it is.
+          { id: 'c', name: 'half-done', state: 'PENDING', connectionMode: 'PRIVILEGED' },
+          { id: 'd', name: 'dev', awsAccountId: '333333333333', state: 'PENDING', connectionMode: 'PRIVILEGED' }
         ]
       }
     };
@@ -23,32 +26,19 @@ describe('the identity the wizard shows after signing in', () => {
       organization: 'Acme',
       userId: 'user-1',
       organizationId: 'org-1',
-      connectedAwsAccountIds: ['111111111111']
+      connectedAwsAccounts: [
+        { name: 'production', awsAccountId: '111111111111', isManaged: true },
+        { name: 'legacy', awsAccountId: '222222222222', isManaged: false }
+      ]
     });
-    // A user who sees only some of the organization's accounts: one that is missing may still be connected.
-    expect(identityFrom({ result: { ...data.result, isAwsAccountScoped: true } })).not.toHaveProperty(
-      'connectedAwsAccountIds'
-    );
   });
 
-  test('names the accounts Stacktape hands credentials out for, also to a user who sees only some', () => {
-    const data = {
-      result: {
-        user: { id: 'user-1' },
-        organization: { id: 'org-1', name: 'Acme' },
-        isAwsAccountScoped: true,
-        connectedAwsAccounts: [
-          { name: 'production', awsAccountId: '111111111111', state: 'ACTIVE', connectionMode: 'PRIVILEGED' },
-          // Connected for costs and alerts only: deploys there need this machine's own AWS credentials.
-          { name: 'shared', awsAccountId: '333333333333', state: 'ACTIVE', connectionMode: 'BASIC' },
-          { name: 'dev', awsAccountId: '222222222222', state: 'PENDING', connectionMode: 'PRIVILEGED' }
-        ]
-      }
-    };
-    expect(identityFrom(data).managedAwsAccounts).toEqual([{ name: 'production', awsAccountId: '111111111111' }]);
-    expect(identityFrom({ result: { ...data.result, connectedAwsAccounts: [] } })).not.toHaveProperty(
-      'managedAwsAccounts'
-    );
+  test('says when no AWS account is connected, and when the user sees only some of them', () => {
+    const result = { user: { id: 'user-1' }, organization: { id: 'org-1', name: 'Acme' }, connectedAwsAccounts: [] };
+    expect(identityFrom({ result }).connectedAwsAccounts).toEqual([]);
+    expect(identityFrom({ result })).not.toHaveProperty('isAwsAccountScoped');
+    // One that is missing may still be connected.
+    expect(identityFrom({ result: { ...result, isAwsAccountScoped: true } }).isAwsAccountScoped).toBe(true);
   });
 
   test.each([

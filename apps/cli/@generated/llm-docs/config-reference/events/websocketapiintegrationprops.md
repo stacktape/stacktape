@@ -3,6 +3,8 @@
 ## TypeScript definition
 
 ```typescript
+import type { WebSocketIamAuthorizer, WebSocketLambdaAuthorizer } from 'stacktape';
+
 type WebSocketApiIntegrationProps = {
   /** Route key handled by this function, for example `sendMessage`, `$connect`, or `$default`. */
   routeKey: string;
@@ -16,8 +18,8 @@ type WebSocketApiIntegrationProps = {
 
 /** Union choices used by the properties above. */
 type WebSocketApiIntegrationAuthorizer =
-  | "aws-iam"
-  | "lambda";
+  | WebSocketIamAuthorizer
+  | WebSocketLambdaAuthorizer;
 ```
 
 ## Property: `routeKey`
@@ -45,8 +47,8 @@ Authorizers are supported only on the `$connect` route. Existing connections are
 messages. Use `aws-iam` for SigV4 clients or a Lambda function for application-specific authentication.
 
 Choices:
-- `aws-iam`
-- `lambda`. Properties: `functionName: string`, `identitySources?: Array<string>`.
+- `aws-iam` (`WebSocketIamAuthorizer`)
+- `lambda` (`WebSocketLambdaAuthorizer`). Properties: `functionName: string`, `identitySources?: Array<string>`.
 
 ## Property: `returnResponse`
 

@@ -1,18 +1,19 @@
+import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { notificationManager } from '@domain-services/notification-manager';
 import { consoleLinks } from '@stacktape/naming/console-links';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { loadRawFileContent } from '@utils/file-loaders';
-import { isAgentMode } from '../_utils/agent-mode';
+import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { loadUserCredentials } from '../_utils/initialization';
-import { requireSecretName, requireSecretValueInput } from '../_utils/secret-input';
+import { requireSecretValueInput, resolveSecretName } from '../_utils/secret-input';
 
 const provideOptions = ['Interactively using CLI', 'From file'];
 
 export const commandSecretSet = async () => {
   const { args, region, workingDir } = await loadUserCredentials();
-  await notificationManager.init();
+  await notificationManager.init({ consoleApiAccess: !globalStateManager.isAccountFree });
 
   const agentMode = isAgentMode(args);
 
@@ -24,13 +25,18 @@ export const commandSecretSet = async () => {
       code: 'CLI_SECRET_INPUT_CONFLICT',
       message: 'Use only one of --value or --file.'
     });
-  if (!process.stdin.isTTY) requireSecretName(args.secretName);
+  const isTyped = !agentMode && !hasValue && !hasFile && Boolean(process.stdin.isTTY);
+  if (isTyped) tuiManager.intro('Create Secret');
+  // Before stdin is read, so that a run without a terminal and without a name fails at once.
+  const secretName = await resolveSecretName({
+    secretName: args.secretName,
+    description: '(unique name for the AWS Secrets Manager secret)'
+  });
   // `echo value | stacktape secret set name` ends the value with a newline that is not part of the secret.
   const stdinValue =
     !hasValue && !hasFile && !process.stdin.isTTY ? (await Bun.stdin.text()).replace(/\r?\n$/, '') : undefined;
   // Explicit input and piped stdin work in ordinary CLI mode as well as agent mode.
-  if (agentMode || hasValue || hasFile || stdinValue !== undefined) {
-    const secretName = requireSecretName(args.secretName);
+  if (!isTyped) {
     requireSecretValueInput({ secretValue: args.secretValue ?? stdinValue, secretFile: args.secretFile });
 
     let secretString: string;
@@ -53,16 +59,6 @@ export const commandSecretSet = async () => {
     return null;
   }
 
-  // Interactive mode with guided UI
-  tuiManager.intro('Create Secret');
-
-  // A name given on the command line (the init wizard prints commands with one) is not asked for again.
-  const secretName =
-    args.secretName ??
-    (await tuiManager.promptText({
-      message: 'Secret name:',
-      description: '(unique name for the AWS Secrets Manager secret)'
-    }));
   const provideOption = await tuiManager.promptSelect({
     message: 'How do you want to provide the secret value?',
     options: provideOptions.map((option) => ({ label: option, value: option }))
@@ -84,7 +80,13 @@ export const commandSecretSet = async () => {
       workingDir
     });
   }
-  await createNamedSecret({ agentMode, forceUpdate: false, region, secretName, secretValue: secretString });
+  await createNamedSecret({
+    agentMode,
+    forceUpdate: args.forceUpdate,
+    region,
+    secretName,
+    secretValue: secretString
+  });
 
   return null;
 };
@@ -109,14 +111,14 @@ const createNamedSecret = async ({
   if (matchingSecret) {
     spinner.success({ text: 'Checked existing secrets' });
 
-    if (agentMode || forceUpdate) {
-      if (forceUpdate) {
-        const updateSpinner = tuiManager.createSpinner({ text: 'Updating secret' });
-        await awsSdkManager.secrets.update({ secretId: matchingSecret.ARN, value: secretValue });
-        updateSpinner.success({ text: `Secret "${secretName}" updated` });
-        await notificationManager.reportEvent({ type: 'SECRET_UPDATED', title: `Secret "${secretName}" updated` });
-        return;
-      }
+    if (forceUpdate) {
+      const updateSpinner = tuiManager.createSpinner({ text: 'Updating secret' });
+      await awsSdkManager.secrets.update({ secretId: matchingSecret.ARN, value: secretValue });
+      updateSpinner.success({ text: `Secret "${secretName}" updated` });
+      await notificationManager.reportEvent({ type: 'SECRET_UPDATED', title: `Secret "${secretName}" updated` });
+      return;
+    }
+    if (!canAskForConfirmation()) {
       throw new CliError({
         category: 'CLI',
         code: 'SECRET_ALREADY_EXISTS',

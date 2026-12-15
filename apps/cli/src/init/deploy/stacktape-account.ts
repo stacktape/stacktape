@@ -17,6 +17,14 @@ import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-
 import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
 import { resolveSelfCommand } from './run-deploy';
 
+/** An AWS account connected to the signed-in organization, as a deploy can use it. */
+export type ConnectedAwsAccount = {
+  name: string;
+  awsAccountId: string;
+  /** Stacktape hands out its credentials. Otherwise a deploy there needs AWS credentials on this machine. */
+  isManaged: boolean;
+};
+
 export type StacktapeAccount = {
   signedIn: boolean;
   detail: string;
@@ -25,17 +33,10 @@ export type StacktapeAccount = {
   organization?: string;
   userId?: string;
   organizationId?: string;
-  /**
-   * The AWS account IDs with an active connection to the organization. Absent when that is not known, or when the user
-   * sees only some of the organization's accounts, so an account missing here may be connected all the same.
-   */
-  connectedAwsAccountIds?: string[];
-  /**
-   * The connected AWS accounts Stacktape hands short-lived credentials out for (an active, privileged connection), by
-   * their name in Stacktape: a deploy with `--aws-account <name>` reaches them without AWS credentials on this machine.
-   * From the same list as `connectedAwsAccountIds`, and kept for a user who sees only some accounts.
-   */
-  managedAwsAccounts?: Array<{ name: string; awsAccountId: string }>;
+  /** The AWS accounts with an active connection to the organization. Absent when that is not known. */
+  connectedAwsAccounts?: ConnectedAwsAccount[];
+  /** The user sees only some of the organization's AWS accounts, so one missing above may be connected all the same. */
+  isAwsAccountScoped?: true;
 };
 
 const readString = (container: unknown, key: string): string | undefined => {
@@ -58,29 +59,19 @@ export const identityFrom = (data: unknown): Omit<StacktapeAccount, 'signedIn' |
   const organizationName = readString(organization, 'name');
   const userId = readString(user, 'id');
   const organizationId = readString(organization, 'id');
-  const active = Array.isArray(connectedAwsAccounts)
-    ? connectedAwsAccounts.filter((connection) => readString(connection, 'state') === 'ACTIVE')
-    : undefined;
-  const managedAwsAccounts = active?.flatMap((connection) => {
-    const name = readString(connection, 'name');
-    const awsAccountId = readString(connection, 'awsAccountId');
-    return name !== undefined && awsAccountId !== undefined && readString(connection, 'connectionMode') === 'PRIVILEGED'
-      ? [{ name, awsAccountId }]
-      : [];
+  const accounts = (Array.isArray(connectedAwsAccounts) ? connectedAwsAccounts : []).flatMap((account: unknown) => {
+    const name = readString(account, 'name');
+    const awsAccountId = readString(account, 'awsAccountId');
+    if (name === undefined || awsAccountId === undefined || readString(account, 'state') !== 'ACTIVE') return [];
+    return [{ name, awsAccountId, isManaged: readString(account, 'connectionMode') === 'PRIVILEGED' }];
   });
   return {
     ...(email === undefined ? {} : { email }),
     ...(organizationName === undefined ? {} : { organization: organizationName }),
     ...(userId === undefined ? {} : { userId }),
     ...(organizationId === undefined ? {} : { organizationId }),
-    ...(active !== undefined && isAwsAccountScoped !== true
-      ? {
-          connectedAwsAccountIds: active
-            .map((connection) => readString(connection, 'awsAccountId'))
-            .filter((id) => id !== undefined)
-        }
-      : {}),
-    ...(managedAwsAccounts === undefined || managedAwsAccounts.length === 0 ? {} : { managedAwsAccounts })
+    ...(Array.isArray(connectedAwsAccounts) ? { connectedAwsAccounts: accounts } : {}),
+    ...(isAwsAccountScoped === true ? { isAwsAccountScoped } : {})
   };
 };
 
@@ -96,10 +87,12 @@ type ChildResult = { ok: true; message: string; data: unknown } | { ok: false; m
  */
 export const runCliForResult = ({
   args,
+  environment = {},
   timeoutMs,
   timeoutMessage
 }: {
   args: string[];
+  environment?: Record<string, string>;
   timeoutMs: number;
   timeoutMessage: string;
 }): Promise<ChildResult> => {
@@ -108,7 +101,7 @@ export const runCliForResult = ({
   return new Promise((resolvePromise) => {
     const child = spawn(self.command, [...self.args, ...args, '--agent'], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, ...childCliCredentialEnvironment(), FORCE_COLOR: '0' },
+      env: { ...process.env, ...childCliCredentialEnvironment(), ...environment, FORCE_COLOR: '0' },
       ...(process.platform === 'win32' && !self.command.includes('\\') ? { shell: true } : {})
     });
     // A background check must never be the thing keeping the CLI alive.

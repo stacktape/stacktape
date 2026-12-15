@@ -99,6 +99,7 @@ export interface SyntheticTestProps {
 
 export type SyntheticTestDefinition = SyntheticBrowserTest | SyntheticApiTest;
 
+/** #### Run a Playwright script in a real browser. */
 export interface SyntheticBrowserTest {
   type: 'browser';
   properties: SyntheticBrowserTestProps;
@@ -140,6 +141,7 @@ export interface SyntheticBrowserTestProps {
   scriptPath: string;
 }
 
+/** #### Run a script that makes HTTP calls, without a browser. */
 export interface SyntheticApiTest {
   type: 'api';
   properties: SyntheticApiTestProps;

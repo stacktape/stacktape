@@ -78,8 +78,8 @@ Where to send matching requests. Can be a bucket, API Gateway, load balancer, La
 If not set, requests go to the default origin (the resource this CDN is attached to).
 
 Choices:
-- `application-load-balancer` (`CdnLoadBalancerRoute`). Properties: `loadBalancerName: string`, `listenerPort?: number`, `originDomainName?: string`.
-- `http-api-gateway` (`CdnHttpApiGatewayRoute`). Properties: `httpApiGatewayName: string`.
-- `function` (`CdnLambdaFunctionRoute`). Properties: `functionName: string`.
-- `custom-origin` (`CdnCustomDomainRoute`). Properties: `domainName: string`, `protocol?: string: "HTTP" | "HTTPS"`, `port?: number`.
-- `bucket` (`CdnBucketRoute`). Properties: `bucketName: string`, `disableUrlNormalization?: boolean`.
+- `application-load-balancer` (`CdnLoadBalancerRoute`) — Serve the matching requests from an Application Load Balancer.. Properties: `loadBalancerName: string`, `listenerPort?: number`, `originDomainName?: string`.
+- `http-api-gateway` (`CdnHttpApiGatewayRoute`) — Serve the matching requests from an HTTP API Gateway.. Properties: `httpApiGatewayName: string`.
+- `function` (`CdnLambdaFunctionRoute`) — Serve the matching requests from a Lambda function with an enabled function URL.. Properties: `functionName: string`.
+- `custom-origin` (`CdnCustomDomainRoute`) — Serve the matching requests from any other domain.. Properties: `domainName: string`, `protocol?: string: "HTTP" | "HTTPS"`, `port?: number`.
+- `bucket` (`CdnBucketRoute`) — Serve the matching requests from an S3 bucket.. Properties: `bucketName: string`, `disableUrlNormalization?: boolean`.

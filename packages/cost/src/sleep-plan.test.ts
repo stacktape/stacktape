@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  awakeHoursShare,
   estimateWithSleep,
   NAT_KEPT_AWAKE_REASON,
   notBilledWhileAsleepUsd,
@@ -400,5 +401,32 @@ describe('how early a wake by the awake hours starts', () => {
     expect(scheduledWakeLeadMinutes({ stopsDatabase: true, lastWakeSeconds: 24 })).toBe(12);
     // A wake that waited an hour for Fargate Spot capacity counts as 20 minutes.
     expect(scheduledWakeLeadMinutes({ stopsDatabase: false, lastWakeSeconds: 3600 })).toBe(26);
+  });
+});
+
+describe('awake hours', () => {
+  test('awake hours become a share of the month, with the early wake and going to sleep', () => {
+    // Containers only: the wake starts 8 minutes before `from`, and going to sleep takes 2 minutes after `to`.
+    const containers = { stopsDatabase: false };
+    expect(awakeHoursShare({ timezone: 'UTC', from: '08:00', to: '19:00' }, containers)).toBeCloseTo(
+      (5 * (11 + 10 / 60)) / 168,
+      6
+    );
+    expect(
+      awakeHoursShare(
+        {
+          timezone: 'UTC',
+          days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
+          from: '22:00',
+          to: '06:00'
+        },
+        containers
+      )
+    ).toBeCloseTo((7 * (8 + 10 / 60)) / 168, 6);
+    // With a stopped database: 12 minutes before and 7 after.
+    expect(
+      awakeHoursShare({ timezone: 'UTC', days: ['monday'], from: '00:00', to: '24:00' }, { stopsDatabase: true })
+    ).toBeCloseTo((24 + 19 / 60) / 168, 6);
+    expect(awakeHoursShare({ timezone: 'UTC', from: '8am', to: '19:00' }, containers)).toBeNull();
   });
 });

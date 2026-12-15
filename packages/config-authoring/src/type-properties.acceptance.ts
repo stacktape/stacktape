@@ -1,5 +1,24 @@
 import {
+  $CfFormat,
   Alarm,
+  ApplicationLoadBalancer,
+  ApplicationLoadBalancerRedirect,
+  ApplicationLoadBalancerUnhealthyTargetsTrigger,
+  AppSyncApi,
+  AppSyncUserAuthPoolAuthentication,
+  ClassTransitionLifecycleRule,
+  ExpirationLifecycleRule,
+  IamAuthorizer,
+  PrebuiltImagePackaging,
+  Redis,
+  SlackAppIntegration,
+  StatusCodeAssertion,
+  UptimeCheck,
+  UserAuthPool,
+  ValkeyServerlessEngine,
+  WebService,
+  WebServiceAlbLoadBalancing,
+  WebSocketLambdaAuthorizer,
   Bucket,
   DsqlDatabase,
   DeploymentScript,
@@ -149,11 +168,95 @@ const invalidMount = new LambdaS3FilesMount({
   properties: { accessPointArn: 'arn', mountPath: '/mnt/data' }
 });
 
+const users = new UserAuthPool({});
+const graphApi = new AppSyncApi({
+  authentication: new AppSyncUserAuthPoolAuthentication({ userAuthPoolName: users }),
+  schemaFilePath: './schema.graphql'
+});
+const cache = new Redis({ engine: new ValkeyServerlessEngine(), defaultUserPassword: 'secret' });
+const boundedCache = new Redis({ engine: new ValkeyServerlessEngine({ maxDataGb: 5 }), defaultUserPassword: 'secret' });
+const bucketWithRules = new Bucket({
+  lifecycleRules: [
+    new ClassTransitionLifecycleRule({ daysAfterUpload: 30, storageClass: 'GLACIER' }),
+    new ExpirationLifecycleRule({ daysAfterUpload: 365 })
+  ]
+});
+const site = new WebService({
+  packaging: new PrebuiltImagePackaging({ image: 'nginx' }),
+  resources: { cpu: 1, memory: 1024 },
+  loadBalancing: new WebServiceAlbLoadBalancing({ healthcheckPath: '/health' }),
+  alarms: [
+    new Alarm({
+      trigger: new ApplicationLoadBalancerUnhealthyTargetsTrigger({ thresholdPercent: 50 }),
+      notificationChannels: [
+        new SlackAppIntegration({ channel: '#alerts' }),
+        { type: 'email', properties: { sender: 'a@example.com', recipient: 'b@example.com' } }
+      ]
+    })
+  ]
+});
+const loadBalancer = new ApplicationLoadBalancer({
+  listeners: [
+    { port: 80, protocol: 'HTTP', defaultAction: new ApplicationLoadBalancerRedirect({ statusCode: 'HTTP_301' }) }
+  ]
+});
+const connectRoute = new WebSocketApiIntegration({
+  websocketApiGatewayName: realtime,
+  routeKey: '$connect',
+  authorizer: new WebSocketLambdaAuthorizer({ functionName: worker })
+});
+const signedRoute = new HttpApiIntegration({
+  httpApiGatewayName: api,
+  method: 'GET',
+  path: '/signed',
+  authorizer: new IamAuthorizer()
+});
+const check = new UptimeCheck({ url: api.url, assertions: [new StatusCodeAssertion({ accepted: [200] })] });
+
+const wrongFunctionTarget = new WebSocketLambdaAuthorizer({
+  // @ts-expect-error references inside new option classes are checked too
+  functionName: uploads
+});
+const wrongEngine = new Redis({
+  // @ts-expect-error a relational engine does not fit a Redis resource
+  engine: new RdsEnginePostgres({ version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } }),
+  defaultUserPassword: 'secret'
+});
+const wrongTransition = new ClassTransitionLifecycleRule({
+  daysAfterUpload: 30,
+  // @ts-expect-error option properties keep their authored values
+  storageClass: 'FROZEN'
+});
+// @ts-expect-error options without properties take no argument
+void new IamAuthorizer({});
+const databaseUrl: string = $CfFormat('postgres://{}:{}', database.host, database.port);
+
 const config = defineConfig(() => ({
   resources: { api, database, dsqlDatabase, filesystem, uploads, worker },
-  scripts: { seed }
+  scripts: { seed },
+  hooks: { afterDeploy: [{ scriptName: seed }, { scriptName: 'seed' }] },
+  stackConfig: { sleep: { keepAwake: [worker, 'database'] } }
+}));
+const invalidHooks = defineConfig(() => ({
+  resources: { uploads },
+  // @ts-expect-error a hook runs a script, not a resource
+  hooks: { afterDeploy: [{ scriptName: uploads }] }
 }));
 void [
+  boundedCache,
+  bucketWithRules,
+  cache,
+  check,
+  connectRoute,
+  databaseUrl,
+  graphApi,
+  invalidHooks,
+  loadBalancer,
+  signedRoute,
+  site,
+  wrongEngine,
+  wrongFunctionTarget,
+  wrongTransition,
   alarmThreshold,
   config,
   integrationType,

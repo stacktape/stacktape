@@ -92,11 +92,11 @@ Use to control storage costs: expire old files, archive infrequently accessed da
 or clean up incomplete uploads.
 
 Choices:
-- `expiration` (`Expiration`). Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-expiration` (`NonCurrentVersionExpiration`). Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `class-transition` (`ClassTransition`). Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`). Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`). Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `expiration` (`Expiration`) — Delete objects a number of days after upload.. Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-expiration` (`NonCurrentVersionExpiration`) — Delete old object versions a number of days after they become non-current.. Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `class-transition` (`ClassTransition`) — Move objects to a cheaper storage class a number of days after upload.. Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`) — Move old object versions to a cheaper storage class after they become non-current.. Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`) — Clean up multipart uploads that were never finished.. Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
 
 ## Property: `versioning`
 

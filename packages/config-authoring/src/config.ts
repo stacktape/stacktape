@@ -1,4 +1,6 @@
+import { isDeferredCfFormat, resolveDeferredCfFormat } from './deferred-cf-format.js';
 import { getEmbeddedDirectives } from './directive-expressions.js';
+import { REFERENCE_TARGETS } from './reference-targets.js';
 import { CHILD_RESOURCES } from './child-resources.js';
 import { getStpNameForResource } from '@stacktape/naming/stacktape-resource-names';
 import { RESOURCES_CONVERTIBLE_TO_CLASSES } from './class-config.js';
@@ -55,7 +57,7 @@ export class ResourceParamReference {
 
   toString(): never {
     throw new TypeError(
-      'A Stacktape resource parameter reference cannot be converted to a string while the config is being authored. Pass it directly as a configuration value instead of interpolating it.'
+      "A Stacktape resource parameter reference cannot be converted to a string while the config is being authored. Pass it directly as a configuration value, or put it into a longer string with `$CfFormat('https://{}', api.domain)`."
     );
   }
 
@@ -94,6 +96,9 @@ export class BaseTypeOnly<Type extends string = string> {
   }
 }
 
+/** A trigger may hold resource objects in place of their names, as the ones its class takes. */
+type AuthoringAlarmTrigger = AlarmTrigger | WithAuthoringNamedResourceReferences<AlarmTrigger>;
+
 /**
  * Defines a CloudWatch alarm that monitors a metric and triggers notifications when thresholds are breached.
  *
@@ -115,11 +120,11 @@ export class BaseTypeOnly<Type extends string = string> {
  * })
  * ```
  */
-export type AuthoringAlarmProps<Trigger extends AlarmTrigger = AlarmTrigger> = AlarmDefinitionBase & {
+export type AuthoringAlarmProps<Trigger extends AuthoringAlarmTrigger = AlarmTrigger> = AlarmDefinitionBase & {
   trigger: WithAuthoringNamedResourceReferences<Trigger>;
 };
 
-export class Alarm<Trigger extends AlarmTrigger = AlarmTrigger> {
+export class Alarm<Trigger extends AuthoringAlarmTrigger = AlarmTrigger> {
   readonly [alarmSymbol] = true;
   public readonly trigger: AuthoringAlarmProps<Trigger>['trigger'];
   public readonly evaluation?: NonNullable<AuthoringAlarmProps<Trigger>['evaluation']>;
@@ -307,61 +312,21 @@ type ResourcePropertiesOf<Type extends StacktapeResourceType> =
 type AuthoringEnvironment = Record<string, string | number | boolean>;
 type AuthoringSecrets = Record<string, string>;
 
-/**
- * Property names whose string values identify another resource in the same Stacktape config.
- * `'*'` means that any resource can be referenced; otherwise the tuple is the accepted resource type.
- */
-const RESOURCE_REFERENCE_TARGETS = {
-  afterTrafficShiftFunction: ['function'],
-  assumeRoleOfResource: '*',
-  bastionResource: ['bastion'],
-  beforeAllowTrafficFunction: ['function'],
-  bucketName: ['bucket'],
-  definitionName: ['custom-resource-definition'],
-  efsFilesystemName: ['efs-filesystem'],
-  eventBusName: ['event-bus'],
-  function: ['function'],
-  functionName: ['function'],
-  httpApiGatewayName: ['http-api-gateway'],
-  appsyncApiName: ['appsync-api'],
-  websocketApiGatewayName: ['websocket-api-gateway'],
-  kinesisStreamName: ['kinesis-stream'],
-  kafkaClusterName: ['kafka-cluster'],
-  loadBalancerName: ['application-load-balancer', 'network-load-balancer'],
-  onOriginRequest: ['edge-lambda-function'],
-  onOriginResponse: ['edge-lambda-function'],
-  onRequest: ['edge-lambda-function'],
-  onResponse: ['edge-lambda-function'],
-  snsTopicName: ['sns-topic'],
-  sqsQueueName: ['sqs-queue'],
-  targetSqsQueueName: ['sqs-queue'],
-  useBrowser: ['agentcore-browser'],
-  useCodeInterpreter: ['agentcore-code-interpreter'],
-  useFirewall: ['web-app-firewall'],
-  useGateway: ['agentcore-gateway'],
-  useMemory: ['agentcore-memory'],
-  userAuthPoolName: ['user-auth-pool'],
-  userPool: ['user-auth-pool'],
-  userPoolName: ['user-auth-pool']
-} as const satisfies Record<string, readonly StacktapeResourceType[] | '*'>;
+type ReferencePropertyKey = keyof typeof REFERENCE_TARGETS;
 
-export type ResourceReferencePropertyKey = keyof typeof RESOURCE_REFERENCE_TARGETS;
+type ScriptType = NonNullable<StacktapeConfig['scripts']>[string]['type'];
 
-type ReferencedResourceType<Key extends ResourceReferencePropertyKey> =
-  (typeof RESOURCE_REFERENCE_TARGETS)[Key] extends readonly StacktapeResourceType[]
-    ? (typeof RESOURCE_REFERENCE_TARGETS)[Key][number]
-    : StacktapeResourceType;
-
-export const isResourceReferencePropertyKey = (
-  key: string,
-  resourceType?: string
-): key is ResourceReferencePropertyKey =>
-  Object.hasOwn(RESOURCE_REFERENCE_TARGETS, key) && !(key === 'bucketName' && resourceType === 'agentcore-browser');
+type ReferencedObject<Key extends ReferencePropertyKey> =
+  (typeof REFERENCE_TARGETS)[Key] extends readonly StacktapeResourceType[]
+    ? BaseResource<(typeof REFERENCE_TARGETS)[Key][number]>
+    : (typeof REFERENCE_TARGETS)[Key] extends 'script'
+      ? BaseTypeOnly<ScriptType>
+      : BaseResource;
 
 type IsDirectResourceReference<
   Key,
   ResourceType extends StacktapeResourceType | undefined
-> = Key extends ResourceReferencePropertyKey
+> = Key extends ReferencePropertyKey
   ? Key extends 'bucketName'
     ? ResourceType extends 'agentcore-browser'
       ? false
@@ -372,7 +337,7 @@ type IsDirectResourceReference<
 export type WithAuthoringNamedResourceReferences<
   Value,
   ResourceType extends StacktapeResourceType | undefined = undefined
-> = Value extends (...args: any[]) => unknown
+> = Value extends ((...args: any[]) => unknown) | BaseTypeOnly
   ? Value
   : Value extends readonly (infer Item)[]
     ? Array<WithAuthoringNamedResourceReferences<Item, ResourceType>>
@@ -380,8 +345,10 @@ export type WithAuthoringNamedResourceReferences<
       ? {
           [Key in keyof Value]: IsDirectResourceReference<Key, ResourceType> extends true
             ? Value[Key] extends string | undefined
-              ? Value[Key] | BaseResource<ReferencedResourceType<Key & ResourceReferencePropertyKey>>
-              : WithAuthoringNamedResourceReferences<Value[Key], ResourceType>
+              ? Value[Key] | ReferencedObject<Key & ReferencePropertyKey>
+              : Value[Key] extends string[] | undefined
+                ? Array<string | ReferencedObject<Key & ReferencePropertyKey>> | Extract<Value[Key], undefined>
+                : WithAuthoringNamedResourceReferences<Value[Key], ResourceType>
             : WithAuthoringNamedResourceReferences<Value[Key], ResourceType>;
         }
       : Value;
@@ -485,11 +452,15 @@ export type AuthoringResourceProps<Type extends StacktapeResourceType> = WithAut
  * The object a `defineConfig` callback returns. The project name and region are not part of it: they are declared in
  * the settings object, the first argument of `defineConfig`, so the CLI can read them before it runs the callback.
  */
-export type AuthoringStacktapeConfig = Omit<StacktapeConfig, 'resources' | 'scripts' | 'projectName' | 'region'> & {
-  resources: Record<string, BaseResource | StacktapeResourceDefinition>;
-  scripts?: Record<string, BaseTypeProperties | NonNullable<StacktapeConfig['scripts']>[string]>;
-  finalTransform?: FinalTransform;
-};
+export type AuthoringStacktapeConfig = Omit<
+  StacktapeConfig,
+  'resources' | 'scripts' | 'projectName' | 'region' | 'hooks' | 'stackConfig'
+> &
+  WithAuthoringNamedResourceReferences<Pick<StacktapeConfig, 'hooks' | 'stackConfig'>> & {
+    resources: Record<string, BaseResource | StacktapeResourceDefinition>;
+    scripts?: Record<string, BaseTypeProperties | NonNullable<StacktapeConfig['scripts']>[string]>;
+    finalTransform?: FinalTransform;
+  };
 
 export type CompiledStacktapeConfig = {
   readonly format: 'stacktape-compiled-config';
@@ -652,10 +623,15 @@ export const isCompiledStacktapeConfig = (value: unknown): value is CompiledStac
   (value as Partial<CompiledStacktapeConfig>).format === 'stacktape-compiled-config' &&
   (value as Partial<CompiledStacktapeConfig>).version === 1;
 
-type ResourceNames = ReadonlyMap<BaseResource, string>;
+/** The key of each resource in `resources` and of each script in `scripts`. */
+type ReferenceNames = ReadonlyMap<unknown, string>;
 
-const collectResourceNames = (resources: AuthoringStacktapeConfig['resources']): ResourceNames => {
-  const names = new Map<BaseResource, string>();
+const collectReferenceNames = ({ resources, scripts }: AuthoringStacktapeConfig): ReferenceNames => {
+  const names = new Map<unknown, string>();
+  for (const [name, script] of Object.entries(scripts ?? {})) {
+    // One script may be registered under two names. Both run the same thing, so a reference uses the first.
+    if (script !== null && typeof script === 'object' && !names.has(script)) names.set(script, name);
+  }
   for (const [name, resource] of Object.entries(resources ?? {})) {
     if (!isBaseResource(resource)) {
       continue;
@@ -671,11 +647,21 @@ const collectResourceNames = (resources: AuthoringStacktapeConfig['resources']):
   return names;
 };
 
-const getRegisteredResourceName = (resource: BaseResource, resourceNames: ResourceNames): string => {
-  const name = resourceNames.get(resource);
+const getRegisteredResourceName = (resource: BaseResource, names: ReferenceNames): string => {
+  const name = names.get(resource);
   if (name === undefined) {
     throw new Error(
       'A Stacktape resource is referenced but is not registered in the returned `resources` object. Add the resource there and use its object key as its name.'
+    );
+  }
+  return name;
+};
+
+const getRegisteredScriptName = (script: object, names: ReferenceNames): string => {
+  const name = names.get(script);
+  if (name === undefined) {
+    throw new Error(
+      'A Stacktape script is referenced as `scriptName` but is not registered in the returned `scripts` object. Add the script there and use its object key as its name.'
     );
   }
   return name;
@@ -690,7 +676,7 @@ export const compileAuthoringConfig = (config: AuthoringStacktapeConfig): Compil
     throw new TypeError('A Stacktape configuration factory must return an object.');
   }
 
-  const resourceNames = collectResourceNames(config.resources);
+  const names = collectReferenceNames(config);
 
   // Second pass: transform the config
   const result: Record<string, unknown> = {};
@@ -698,19 +684,19 @@ export const compileAuthoringConfig = (config: AuthoringStacktapeConfig): Compil
   let finalTransform: FinalTransform | null = null;
   for (const key in config) {
     if (key === 'resources') {
-      const compiledResources = transformResourceDefinitions(config[key], resourceNames);
+      const compiledResources = transformResourceDefinitions(config[key], names);
       result[key] = compiledResources.resources;
       Object.assign(transforms, compiledResources.transforms);
     } else if (key === 'scripts') {
       // Scripts are also transformed as definitions
-      result[key] = transformScriptDefinitions(config[key], resourceNames);
+      result[key] = transformScriptDefinitions(config[key], names);
     } else if (key === 'finalTransform') {
       if (config.finalTransform !== undefined && typeof config.finalTransform !== 'function') {
         throw new TypeError('Stacktape config finalTransform must be a function.');
       }
       finalTransform = config.finalTransform ?? null;
     } else {
-      result[key] = transformValue((config as unknown as Record<string, unknown>)[key], resourceNames);
+      result[key] = transformValue((config as unknown as Record<string, unknown>)[key], names);
     }
   }
   return {
@@ -729,7 +715,7 @@ export const transformConfigWithResources = (config: AuthoringStacktapeConfig): 
 /**
  * Transforms environment object to array format
  */
-const transformEnvironment = (env: any, resourceNames: ResourceNames): any => {
+const transformEnvironment = (env: any, names: ReferenceNames): any => {
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
     return env;
   }
@@ -737,19 +723,19 @@ const transformEnvironment = (env: any, resourceNames: ResourceNames): any => {
   // Convert { KEY: value } to [{ name: 'KEY', value }]
   return Object.entries(env).map(([name, value]) => ({
     name,
-    value: transformValue(value, resourceNames)
+    value: transformValue(value, names)
   }));
 };
 
 /** Transforms a concise secret map to the runtime container shape. */
-const transformSecrets = (secrets: any, resourceNames: ResourceNames): any => {
+const transformSecrets = (secrets: any, names: ReferenceNames): any => {
   if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) {
     return secrets;
   }
 
   return Object.entries(secrets).map(([name, valueFrom]) => ({
     name,
-    valueFrom: transformValue(valueFrom, resourceNames)
+    valueFrom: transformValue(valueFrom, names)
   }));
 };
 
@@ -758,7 +744,7 @@ const transformSecrets = (secrets: any, resourceNames: ResourceNames): any => {
  */
 const transformResourceDefinitions = (
   resources: AuthoringStacktapeConfig['resources'],
-  resourceNames: ResourceNames
+  names: ReferenceNames
 ): { resources: StacktapeConfig['resources']; transforms: Record<string, ResourceTransform> } => {
   if (!resources || typeof resources !== 'object') {
     return { resources: resources as unknown as StacktapeConfig['resources'], transforms: {} };
@@ -796,12 +782,12 @@ const transformResourceDefinitions = (
           : transforms;
       result[key] = {
         type,
-        properties: transformValue(properties, resourceNames),
-        ...(compiledOverrides !== undefined && { overrides: transformValue(compiledOverrides, resourceNames) })
+        properties: transformValue(properties, names),
+        ...(compiledOverrides !== undefined && { overrides: transformValue(compiledOverrides, names) })
       };
       collectResourceTransforms(compiledTransforms, collectedTransforms, key);
     } else {
-      const transformedResource = transformValue(resource, resourceNames);
+      const transformedResource = transformValue(resource, names);
       if (transformedResource?.transforms !== undefined) {
         collectResourceTransforms(transformedResource.transforms, collectedTransforms, key);
         delete transformedResource.transforms;
@@ -834,7 +820,7 @@ const collectResourceTransforms = (
 /**
  * Transforms script definitions (values in the scripts object)
  */
-const transformScriptDefinitions = (scripts: any, resourceNames: ResourceNames): any => {
+const transformScriptDefinitions = (scripts: any, names: ReferenceNames): any => {
   if (!scripts || typeof scripts !== 'object') {
     return scripts;
   }
@@ -845,16 +831,16 @@ const transformScriptDefinitions = (scripts: any, resourceNames: ResourceNames):
     if (isBaseTypeProperties(script)) {
       result[key] = {
         type: script.type,
-        properties: transformValue(script.properties, resourceNames)
+        properties: transformValue(script.properties, names)
       };
     } else {
-      result[key] = transformValue(script, resourceNames);
+      result[key] = transformValue(script, names);
     }
   }
   return result;
 };
 
-const transformValue = (value: any, resourceNames: ResourceNames = new Map()): any => {
+const transformValue = (value: any, names: ReferenceNames = new Map()): any => {
   if (value === null || value === undefined) {
     return value;
   }
@@ -870,13 +856,17 @@ const transformValue = (value: any, resourceNames: ResourceNames = new Map()): a
   if (isResourceParamReference(value)) {
     const resource = value[getReferencedResourceSymbol]();
     const param = value[getReferencedParamSymbol]();
-    return `$ResourceParam('${getRegisteredResourceName(resource, resourceNames)}','${param}')`;
+    return `$ResourceParam('${getRegisteredResourceName(resource, names)}','${param}')`;
+  }
+
+  if (isDeferredCfFormat(value)) {
+    return resolveDeferredCfFormat(value, (reference) => transformValue(reference, names));
   }
 
   // Transform BaseResource references (not definitions) to resourceName
   // This handles cases like connectTo: [database]
   if (isBaseResource(value)) {
-    return getRegisteredResourceName(value, resourceNames);
+    return getRegisteredResourceName(value, names);
   }
 
   // Transform BaseTypeProperties (engines, packaging, events) to plain object
@@ -887,20 +877,20 @@ const transformValue = (value: any, resourceNames: ResourceNames = new Map()): a
     }
     return {
       type: value.type,
-      properties: transformValue(value.properties, resourceNames)
+      properties: transformValue(value.properties, names)
     };
   }
 
   // Transform Alarm class to plain object
   if (isAlarm(value)) {
     const result: any = {
-      trigger: transformValue(value.trigger, resourceNames)
+      trigger: transformValue(value.trigger, names)
     };
     if (value.evaluation !== undefined) {
-      result.evaluation = transformValue(value.evaluation, resourceNames);
+      result.evaluation = transformValue(value.evaluation, names);
     }
     if (value.notificationChannels !== undefined) {
-      result.notificationChannels = transformValue(value.notificationChannels, resourceNames);
+      result.notificationChannels = transformValue(value.notificationChannels, names);
     }
     if (value.includeInHistory !== undefined) {
       result.includeInHistory = value.includeInHistory;
@@ -913,7 +903,7 @@ const transformValue = (value: any, resourceNames: ResourceNames = new Map()): a
 
   // Transform arrays
   if (Array.isArray(value)) {
-    return value.map((item) => transformValue(item, resourceNames));
+    return value.map((item) => transformValue(item, names));
   }
 
   // Transform objects
@@ -922,11 +912,13 @@ const transformValue = (value: any, resourceNames: ResourceNames = new Map()): a
     for (const key in value) {
       // Special handling for authoring-friendly environment and secret maps.
       if (key === 'environment' || key === 'injectEnvironment') {
-        result[key] = transformEnvironment(value[key], resourceNames);
+        result[key] = transformEnvironment(value[key], names);
       } else if (key === 'secrets') {
-        result[key] = transformSecrets(value[key], resourceNames);
+        result[key] = transformSecrets(value[key], names);
+      } else if (key === 'scriptName' && (isBaseTypeProperties(value[key]) || names.has(value[key]))) {
+        result[key] = getRegisteredScriptName(value[key], names);
       } else {
-        result[key] = transformValue(value[key], resourceNames);
+        result[key] = transformValue(value[key], names);
       }
     }
     return result;

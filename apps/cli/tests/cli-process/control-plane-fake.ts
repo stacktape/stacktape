@@ -4,6 +4,7 @@
  * tRPC `NOT_FOUND` error so an unexpected dependency on the Console shows up in the test instead of hanging.
  */
 import type { FindExistingStacksFromCliResponse } from '@stacktape/console-api/api-key';
+import type { StageSavingsResponse } from '@stacktape/console-api/cost-findings';
 import type { SecurityScanningLevel } from '@stacktape/console-api/security';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
@@ -57,7 +58,8 @@ export const startControlPlaneFake = async ({
   connectedAwsAccounts,
   awsAccountCredentials,
   freePlanLimit,
-  existingStacks
+  existingStacks,
+  stageSavings
 }: {
   projectName: string;
   permissions?: string[];
@@ -73,6 +75,8 @@ export const startControlPlaneFake = async ({
   freePlanLimit?: { monthToDateCostsUsd: number; limitUsd: number; month: string; upgradeUrl: string };
   /** What `findExistingStacksFromCli` answers: the Stacktape stacks the Console finds in a connected account. */
   existingStacks?: FindExistingStacksFromCliResponse;
+  /** What the savings rules answer about a stage. Without it the fake is a Console that does not know the check. */
+  stageSavings?: (input: unknown) => StageSavingsResponse;
 }): Promise<ControlPlaneFake> => {
   const calls: ControlPlaneCall[] = [];
   const unexpectedProcedures: string[] = [];
@@ -154,6 +158,7 @@ export const startControlPlaneFake = async ({
         }
       };
     },
+    ...(stageSavings ? { stageSavings } : {}),
     ...(existingStacks ? { findExistingStacksFromCli: () => existingStacks } : {}),
     deleteUndeployedStageFromCli: () => ({ deleted: true }),
     // The AWS-identity procedures a stack's default-domain custom resource calls from inside the deployment.

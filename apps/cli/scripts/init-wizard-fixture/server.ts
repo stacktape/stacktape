@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { ConnectedAwsAccount } from '../../src/init/deploy/stacktape-account';
 import type { WizardServer } from '../../src/init/server/wizard-server';
 import { createInterface } from 'node:readline';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
@@ -56,11 +57,6 @@ export type WizardFixtureScenario = {
    * refused as leaked, and the third wrong code asks for a new one.
    */
   account?: 'signed-in' | 'signed-in-connected' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
-  /**
-   * Signed in: how many connected AWS accounts Stacktape hands short-lived credentials out for (`acme-production`, then
-   * `acme-staging`), so a deploy reaches them with `--aws-account` and no AWS credentials on this machine.
-   */
-  managedAccounts?: 1 | 2;
   /** `false`: the configuration cannot be priced, so the page shows no price. */
   price?: boolean;
   /**
@@ -121,6 +117,11 @@ export type WizardFixtureScenario = {
    * the window, so the sign-in is a code to approve.
    */
   signInWindow?: 'test-page' | 'cut-off' | 'unknown';
+  /**
+   * Names of the AWS accounts connected to the organization that Stacktape hands short-lived credentials out for, so a
+   * deploy reaches them with `--aws-account` and no AWS credentials on this machine. Defaults to none.
+   */
+  connectedAccounts?: string[];
   /** A project name other than the recorded scan's, e.g. a long one for heavy-data captures. */
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
@@ -162,6 +163,13 @@ export type WizardFixtureScenario = {
   /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
   cliCommand?: string;
 };
+
+const connectedAccountsOf = ({ connectedAccounts = [] }: WizardFixtureScenario): ConnectedAwsAccount[] =>
+  connectedAccounts.map((name, index) => ({
+    name,
+    awsAccountId: ['604218837745', '938172650413', '115790264388'][index] ?? `00000000000${index}`,
+    isManaged: true
+  }));
 
 /** A fix that changes neither the price nor a database: one more environment variable on the first workload with any. */
 const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
@@ -494,11 +502,17 @@ const main = async (
       arn: 'arn:aws:iam::112233445566:user/sam'
     }
   ] as const;
-  /** Connected accounts Stacktape hands short-lived credentials out for, by their name in Stacktape. */
-  const MANAGED_ACCOUNTS = [
-    { name: 'acme-production', awsAccountId: '270988120451' },
-    { name: 'acme-staging', awsAccountId: '998877665544' }
-  ];
+  /** Plain `signed-in` without connected accounts leaves open which accounts are connected. */
+  const connectedAccountsInput = (): { connectedAwsAccounts?: ConnectedAwsAccount[] } => {
+    const managed = connectedAccountsOf(scenario);
+    if (scenario.account === 'signed-in-connected') {
+      // The default profile's account, connected without access for Stacktape: a deploy there uses that profile.
+      return { connectedAwsAccounts: [{ name: 'acme', awsAccountId: ACCOUNT_ID, isManaged: false }, ...managed] };
+    }
+    return managed.length === 0 && scenario.account !== 'signed-in-unconnected'
+      ? {}
+      : { connectedAwsAccounts: managed };
+  };
   const profileNamed = (name: string | undefined) =>
     PROFILES.find((entry) => entry.name === name) ??
     // A browser sign-in saved from the page signs in as the IAM user who signed in.
@@ -844,11 +858,7 @@ const main = async (
             signedIn: true,
             detail: 'Signed in.',
             ...person,
-            ...(scenario.account === 'signed-in-unconnected' ? { connectedAwsAccountIds: [] } : {}),
-            ...(scenario.account === 'signed-in-connected' ? { connectedAwsAccountIds: [ACCOUNT_ID] } : {}),
-            ...(scenario.managedAccounts === undefined
-              ? {}
-              : { managedAwsAccounts: MANAGED_ACCOUNTS.slice(0, scenario.managedAccounts) })
+            ...connectedAccountsInput()
           };
     },
     connectConsole: async () => {
@@ -891,13 +901,14 @@ const main = async (
               requiredSecrets: written.requiredSecrets
             };
           },
-          setUpPipelineAccess: async ({ plan, profile, newKey }) => {
+          setUpPipelineAccess: async ({ plan, profile, awsAccount, newKey }) => {
             await sleep(400);
             if (scenario.pipelineAccess === 'held') await waitFor('pipeline-access');
             return setUpPipelineAccess({
               plan,
               newKey,
               client: iam.client,
+              ...(awsAccount === undefined ? {} : { awsAccount }),
               ...(profile === undefined ? {} : { profile })
             });
           }
@@ -930,7 +941,8 @@ const main = async (
       const identity = {
         schemaVersion: INIT_TARGET_SCHEMA_VERSION,
         accountId:
-          MANAGED_ACCOUNTS.find((entry) => entry.name === awsAccount)?.awsAccountId ?? profileNamed(profile).accountId,
+          connectedAccountsOf(scenario).find(({ name }) => name === awsAccount)?.awsAccountId ??
+          profileNamed(profile).accountId,
         stackName: getStackName(projectName, stage),
         projectName,
         stage,

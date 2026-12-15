@@ -355,6 +355,16 @@ describe('checking the deploy target with deploy credentials', () => {
     expect(environment?.[INIT_TARGET_EXPECTATION_ENV]).toBe('');
   });
 
+  it('says why the target could not be checked when the deploy command did', async () => {
+    const message = 'There is more than one AWS account connected to your organization Acme.';
+    const check = inspectDeployTarget({
+      request,
+      spawnChild: (() =>
+        fakeChild([`${JSON.stringify({ type: 'result', ok: false, code: 'E67', message })}\n`], [], 1)) as never
+    });
+    expect(await check.catch((error: Error) => error.message)).toBe(message);
+  });
+
   it('fails closed when the target child fails or never returns a typed result', async () => {
     expect(
       await inspectDeployTarget({

@@ -1,5 +1,7 @@
 # RelationalDatabaseCPUUtilizationTrigger API Reference
 
+Triggers an alarm when database CPU utilization exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

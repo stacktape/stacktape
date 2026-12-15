@@ -71,7 +71,10 @@ export function DeploySummary({
   );
   const stories = storiesOf(state, resources);
   const context = { engineVersions: state.engineVersions ?? {} };
-  const account = identity === undefined ? undefined : (identity.accountAlias ?? groupedAccount(identity.accountId));
+  const account =
+    identity === undefined
+      ? undefined
+      : (identity.connectedAccount ?? identity.accountAlias ?? groupedAccount(identity.accountId));
   const isProduction = isProductionStageName(stage);
   const isProtected = isProduction && deletionProtectedResources(resources, stage).length > 0;
   const sleep = fileSleepOf(state);
@@ -100,7 +103,9 @@ export function DeploySummary({
             ? account
             : state.awsIdentity === undefined
               ? 'Checking AWS account…'
-              : 'No valid AWS profile'}
+              : state.awsIdentity.available === false && state.awsIdentity.reason === 'choose-account'
+                ? 'No AWS account chosen'
+                : 'No valid AWS profile'}
           <span aria-hidden> · </span>
           {region}
         </p>

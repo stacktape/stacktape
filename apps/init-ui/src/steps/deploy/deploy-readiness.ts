@@ -18,6 +18,7 @@ export type Todo = { section: SectionId | 'summary'; text: string; field: string
 /** The ids of the controls a todo points at. */
 export const FIELD = {
   aws: 'deploy-aws-path',
+  account: 'deploy-aws-account',
   stage: 'deploy-stage',
   stack: 'deploy-stack',
   migration: 'deploy-migration-choice',
@@ -49,7 +50,7 @@ export const deployTodos = ({
   needsRemovalConsent
 }: {
   /** `checking` while the credentials or the account are being looked up. */
-  aws: 'checking' | 'connected' | 'missing' | 'expired' | 'refused';
+  aws: 'checking' | 'connected' | 'undecided' | 'missing' | 'expired' | 'refused';
   stage: string;
   target: WizardState['deployTarget'];
   /** The secrets that have no value yet. */
@@ -60,6 +61,7 @@ export const deployTodos = ({
   needsRemovalConsent: boolean;
 }): Todo[] => {
   const todos: Todo[] = [];
+  if (aws === 'undecided') todos.push({ section: 'aws', field: FIELD.account, text: 'choose an AWS account' });
   if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS' });
   if (aws === 'expired') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS again' });
   if (aws === 'refused') todos.push({ section: 'aws', field: FIELD.aws, text: 'pick a working AWS profile' });

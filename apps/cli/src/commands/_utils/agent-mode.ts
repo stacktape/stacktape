@@ -4,7 +4,8 @@ import { tuiManager } from '@application-services/tui-manager';
 
 /**
  * Agent mode is enabled via --agent or --agentPort. It selects machine-readable output and no interaction; it never
- * confirms an operation. Operations that need confirmation still need --yes.
+ * confirms an operation. Operations that need confirmation still need --yes. Read arguments the same way with and
+ * without it: `argumentOrPrompt` uses the given value and asks only for a missing one.
  */
 export const isAgentMode = (capturedArgs?: Readonly<StacktapeCliArgs>): boolean => {
   const args = capturedArgs || (globalStateManager.args as StacktapeCliArgs);

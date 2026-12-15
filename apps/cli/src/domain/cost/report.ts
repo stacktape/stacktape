@@ -5,7 +5,7 @@ import {
   type ConfigValueState,
   type Finding
 } from '@stacktape/cost/findings';
-import type { HistorySkip } from '@stacktape/cost/rules';
+import type { HistorySkip } from '@stacktape/cost/rules-contract';
 import { stageConditionLine } from '@stacktape/cost/stage-condition';
 import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
 import type { StageSnapshot } from '@stacktape/cost/snapshot';
@@ -61,7 +61,7 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
     'Not an amount: `none` when no stage sleeps, `all` when every stage with an estimate does, `some` when the totals mix stages that sleep with stages that do not.',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
-  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total or it leaves out charges in `totals.notMeasured`. See `fee.label`, and `fee.note` for why your plan was not used.',
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total or it leaves out charges in `totals.notMeasured`. See `fee.label`, and `fee.note` for why your plan was not used.',
   'fee.awsBeforeUsd': 'What-if: `totals.nowUsd`, the AWS amount the fee is computed on now.',
   'fee.awsAfterUsd': 'What-if: `totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
   'fee.feeBeforeUsd':
@@ -567,7 +567,7 @@ export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
       : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd });
 
 /**
- * The fee with the organization's plan applied: only when `costFee` gives one (signed in or not), and only as the
+ * The fee with the organization's plan applied: only when `costFee` gives one, and only as the
  * plan's answer allows.
  */
 const withPlan = (fee: CostFee, plan: PlanFeeOutcome | null): CostFee => {
@@ -589,7 +589,7 @@ export const buildCostResult = ({
   'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee' | 'stages'
 > & {
   stages: CostStageResult[];
-  /** What the organization's plan says about the fee, when signed in; without it the fee is a what-if or withheld. */
+  /** What the organization's plan says about the fee; without it the fee is a what-if or withheld. */
   planFee?: PlanFeeOutcome | null;
 }): CostAgentResultV1 => {
   const totals = buildTotals(stages);

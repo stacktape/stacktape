@@ -1,5 +1,7 @@
 # RelationalDatabaseFreeMemoryTrigger API Reference
 
+Triggers an alarm when free database memory falls below the threshold (in MB).
+
 ## TypeScript definition
 
 ```typescript

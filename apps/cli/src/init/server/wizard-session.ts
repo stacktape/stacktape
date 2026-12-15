@@ -55,7 +55,7 @@ import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-
 import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import type { AccountFreeRun } from '@application-services/global-state-manager/runner-credentials';
-import type { StacktapeAccount } from '../deploy/stacktape-account';
+import type { ConnectedAwsAccount, StacktapeAccount } from '../deploy/stacktape-account';
 import type { InitAccountEvent } from '../telemetry';
 import { ANALYTICS_EVENTS, type InitAccountScreen } from '@stacktape/analytics/events';
 import type { AwsSsoPrompt, SsoSetupAccount, SsoSetupSignInOutcome } from '../deploy/aws-sso';
@@ -66,6 +66,7 @@ import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type S
 import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
 import { createWizardSignIn, type WizardSignInDependencies, type WizardSignInFlow } from './wizard-sign-in';
 import { readSeenFile, seenFilePaths } from './file-view';
+import type { PageCrash } from './page-crash';
 import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
@@ -224,6 +225,8 @@ export const startWizardSession = async ({
   repositoryRoot = repositoryPath,
   existingConfig,
   awsAccount,
+  environmentAws,
+  defaultAwsAccount,
   consoleUrl,
   cliCommand,
   hasPackageJson,
@@ -264,8 +267,11 @@ export const startWizardSession = async ({
   nearbyApps,
   nearbyAppKinds,
   openFolder,
+  onPageCrash,
   estimateCost = estimateMonthlyCost
 }: {
+  /** Called when the page reports that it crashed. */
+  onPageCrash?: (crash: PageCrash) => void;
   projectName: string;
   /** Shown on the first screen so the user can see exactly which directory will be read. */
   repositoryPath?: string;
@@ -276,8 +282,15 @@ export const startWizardSession = async ({
   repositoryRoot?: string;
   /** A configuration already in the repository. Never modified; the page names it before writing. */
   existingConfig?: string;
-  /** The `--awsAccount` this run was started with, so commands the page hands out target the same account. */
+  /** The `--awsAccount` this run was started with: every command targets it, and the page offers no other. */
   awsAccount?: string;
+  /**
+   * The AWS credentials this machine's environment selects: access keys, or a profile in `AWS_PROFILE`. They come
+   * before the accounts connected to Stacktape, as in `stacktape deploy`.
+   */
+  environmentAws?: 'keys' | 'profile';
+  /** The connected account `stacktape defaults set` names. */
+  defaultAwsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash, for the page's Console links. */
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine, for the ones the page hands out. `stacktape` when absent. */
@@ -331,7 +344,7 @@ export const startWizardSession = async ({
     region: string;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
-    /** The connected AWS account the deploy reaches through Stacktape, by its name there, instead of a profile. */
+    /** The connected account this goes to, by its name in the Stacktape organization. */
     awsAccount?: string;
     /**
      * Keep whatever was created when this attempt fails.
@@ -362,7 +375,6 @@ export const startWizardSession = async ({
     region: string;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
-    /** The connected AWS account the deploy reaches through Stacktape, by its name there, instead of a profile. */
     awsAccount?: string;
     /** Set: look as without a Stacktape account, as the deploy will run. */
     accountFreeRun?: AccountFreeRun;
@@ -432,12 +444,15 @@ export const startWizardSession = async ({
     region: string;
   }) => Promise<NonNullable<WizardState['pipeline']>>;
   /**
-   * Creates the AWS identity the written pipeline deploys as, with the credentials of the profile the deploy uses.
-   * Absent (a connected account, reached through Stacktape's credentials), the page names what to create instead.
+   * Creates the AWS identity the written pipeline deploys as, with the credentials the deploy uses: those of a profile,
+   * or of the connected account `awsAccount`. Absent, the page names what to create instead.
    */
   setUpPipelineAccess?: (input: {
     plan: PipelineAccessPlan;
+    stage: string;
+    region: string;
     profile?: string;
+    awsAccount?: string;
     newKey: boolean;
   }) => Promise<PipelineAccessOutcome>;
   /**
@@ -468,7 +483,6 @@ export const startWizardSession = async ({
     replace: boolean;
     /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
     profile?: string;
-    /** The connected AWS account the deploy reaches through Stacktape, by its name there, instead of a profile. */
     awsAccount?: string;
     /** Set: run as without a Stacktape account, as the deploy will. */
     accountFreeRun?: AccountFreeRun;
@@ -477,7 +491,12 @@ export const startWizardSession = async ({
    * Which of these secrets exist in the AWS account and region the deploy goes to. Undefined when that cannot be
    * said: credentials that may not list secrets. Absent, the page asks for every secret.
    */
-  findSecrets?: (input: { names: string[]; region: string; profile?: string }) => Promise<string[] | undefined>;
+  findSecrets?: (input: {
+    names: string[];
+    region: string;
+    profile?: string;
+    awsAccount?: string;
+  }) => Promise<string[] | undefined>;
   /**
    * Signs in to AWS again with a profile that uses IAM Identity Center (SSO), through the browser. Absent, the page
    * offers only the check again.
@@ -977,14 +996,10 @@ export const startWizardSession = async ({
   let analysisStartedAt: string | undefined;
   let configFile: WizardState['configFile'];
   /**
-   * Who the deploy goes to AWS as: this machine's own credentials (`localIdentity`), or a connected account that
-   * Stacktape hands short-lived credentials out for, standing in for local credentials that do not work.
+   * Who the deploy goes to AWS as: this machine's own credentials, or a connected account that Stacktape hands
+   * short-lived credentials out for (`awsSource` decides which).
    */
   let identity: WizardAwsIdentity | undefined;
-  /** What AWS said about this machine's own credentials, the last time it was asked. */
-  let localIdentity: WizardAwsIdentity | undefined;
-  /** The connected account picked on the page, by its name in Stacktape. */
-  let chosenConnected: string | undefined;
   /** The region the previewed configuration declares; the written file declares the same one. */
   let configTextRegion: string | undefined;
   /** The region the user picked before the file was written, kept once a file declares it. */
@@ -1048,47 +1063,52 @@ export const startWizardSession = async ({
   let docker: boolean | undefined;
   /** The profile flag every AWS call from here passes, so the page, the target check and the deploy agree. */
   const profileInput = (): { profile?: string } => (selectedProfile === undefined ? {} : { profile: selectedProfile });
+  /** The connected account picked on the page, or the one a deploy already went to. */
+  let selectedAccount: string | undefined;
+  /** A deploy already went out on this machine's own AWS credentials, so signing in later does not move the next one. */
+  let staysOnLocalAws = false;
 
-  /** The connected accounts a signed-in person may deploy to through Stacktape, without AWS credentials here. */
-  const managedAccounts = (): Array<{ name: string; awsAccountId: string }> =>
-    account?.signedIn === true ? (account.managedAwsAccounts ?? []) : [];
+  /** The connected accounts Stacktape has credentials for. Access keys in the environment replace those credentials. */
+  const managedAccounts = (): ConnectedAwsAccount[] =>
+    account?.signedIn === true && environmentAws !== 'keys'
+      ? (account.connectedAwsAccounts ?? []).filter((connected) => connected.isManaged)
+      : [];
+
   /**
-   * The connected account the deploy goes to through Stacktape: the one picked on the page, or, on a machine with no AWS
-   * credentials at all and nothing picked, the only one there is. Never under `--awsAccount`, which names its own.
+   * Whose AWS credentials everything on this page uses, by the rules of `stacktape deploy`: what the user picked, what
+   * the environment selects, the saved default, the only connected account. With several, the user chooses.
    */
-  const connectedInUse = (): { name: string; awsAccountId: string } | undefined => {
-    if (awsAccount !== undefined) return undefined;
+  const awsSource = (): { kind: 'local' | 'undecided' } | { kind: 'connected'; account: ConnectedAwsAccount } => {
     const managed = managedAccounts();
-    if (chosenConnected !== undefined) return managed.find((entry) => entry.name === chosenConnected);
-    if (selectedProfile !== undefined || localIdentity?.available !== false) return undefined;
-    return localIdentity.reason === 'no-credentials' && managed.length === 1 ? managed[0] : undefined;
+    const named = (name: string | undefined) => {
+      const connected = managed.find((candidate) => candidate.name === name);
+      return connected === undefined ? { kind: 'local' as const } : { kind: 'connected' as const, account: connected };
+    };
+    const picked = awsAccount ?? selectedAccount;
+    if (picked !== undefined) return named(picked);
+    if (selectedProfile !== undefined || staysOnLocalAws || environmentAws !== undefined) return { kind: 'local' };
+    if (defaultAwsAccount !== undefined) return named(defaultAwsAccount);
+    const connectedAwsAccounts = account?.connectedAwsAccounts ?? [];
+    if (connectedAwsAccounts.length === 1) return named(connectedAwsAccounts[0]!.name);
+    return { kind: managed.length === 0 ? 'local' : 'undecided' };
   };
-  /** The connected accounts the page offers: while this machine's own AWS credentials do not work, or one is in use. */
-  const offeredConnected = (): Array<{ name: string; awsAccountId: string }> =>
-    localIdentity?.available === false || connectedInUse() !== undefined ? managedAccounts() : [];
-  /** Where every AWS call of the deploy goes: a profile on this machine, or a connected account through Stacktape. */
+  /** What tells one source from another. */
+  const awsSourceKey = (): string => {
+    const source = awsSource();
+    return source.kind === 'connected' ? `connected ${source.account.awsAccountId}` : source.kind;
+  };
+  /** The source `identity` was resolved from. */
+  let identitySource: string | undefined;
+
+  /** How the commands this page runs select that account. */
   const targetInput = (): { profile?: string; awsAccount?: string } => {
-    const through = connectedInUse();
-    return through === undefined ? profileInput() : { awsAccount: through.name };
-  };
-  /**
-   * The identity the page and the deploy use, from the local answer and the connected account in use. Returns whether
-   * the account the deploy goes to changed, so what was learned about the old one can be dropped.
-   */
-  const settleIdentity = (): boolean => {
-    const through = connectedInUse();
-    const before = identity;
-    if (through === undefined) identity = localIdentity;
-    else if (before?.available !== true || before.connectedAccount !== through.name) {
-      identity = { available: true, accountId: through.awsAccountId, connectedAccount: through.name };
-    }
-    return identity !== before;
-  };
-  /** Another way to AWS was picked on the page: the connected account no longer stands in, and the local one is asked. */
-  const forgetIdentity = () => {
-    chosenConnected = undefined;
-    identity = undefined;
-    localIdentity = undefined;
+    const source = awsSource();
+    if (source.kind === 'connected') return { awsAccount: source.account.name };
+    if (awsAccount !== undefined) return { ...profileInput(), awsAccount };
+    // With an API key, a command prefers a connected account to a default profile nobody named. So it is named here.
+    const namesProfile = environmentAws === undefined && identity?.available === true && deploysThroughConsole();
+    const profile = selectedProfile ?? (namesProfile ? identity.profile : undefined);
+    return profile === undefined ? {} : { profile };
   };
 
   /** A sign-in on this page saved an API key, or may any moment. */
@@ -1103,13 +1123,15 @@ export const startWizardSession = async ({
    * Undefined: nothing to leave aside, or nothing is known, and the CLI decides by itself as `stacktape deploy` does.
    */
   const accountFreeRun = (): AccountFreeRun | undefined => {
-    // `--awsAccount` names a connected account, and so does one picked on the page.
-    if (awsAccount !== undefined || connectedInUse() !== undefined) return undefined;
+    // Only this machine's own credentials can belong to an account that is not connected.
+    if (awsAccount !== undefined || awsSource().kind !== 'local') return undefined;
     // Signed out, as far as the last check knows; a key that appears meanwhile must not change a running deploy.
     if (account?.signedIn !== true) return apiKeyMayAppear() ? {} : undefined;
-    const { connectedAwsAccountIds, userId, organizationId } = account;
-    if (connectedAwsAccountIds === undefined || identity?.available !== true) return undefined;
-    if (connectedAwsAccountIds.includes(identity.accountId) || connectedHere.has(identity.accountId)) return undefined;
+    const { connectedAwsAccounts, isAwsAccountScoped, userId, organizationId } = account;
+    if (connectedAwsAccounts === undefined || isAwsAccountScoped || identity?.available !== true) return undefined;
+    const { accountId } = identity;
+    const isConnected = connectedAwsAccounts.some((connected) => connected.awsAccountId === accountId);
+    if (isConnected || connectedHere.has(accountId)) return undefined;
     return {
       ...(userId === undefined ? {} : { userId }),
       ...(organizationId === undefined ? {} : { organizationId })
@@ -1169,9 +1191,7 @@ export const startWizardSession = async ({
         name: plan.name,
         accountId: plan.accountId,
         ...(plan.kind === 'role' ? { roleArn: plan.roleArn } : {}),
-        // A connected account's credentials stay with Stacktape: the page names what to create instead.
-        status:
-          setUpPipelineAccess === undefined || connectedInUse() !== undefined ? 'manual' : (run?.status ?? 'offered'),
+        status: setUpPipelineAccess === undefined ? 'manual' : (run?.status ?? 'offered'),
         ...(run?.detail === undefined ? {} : { detail: run.detail }),
         ...(run?.accessKeyId === undefined ? {} : { accessKeyId: run.accessKeyId }),
         ...(run?.keyExists === undefined ? {} : { keyExists: run.keyExists })
@@ -1250,15 +1270,13 @@ export const startWizardSession = async ({
     projectName,
     ...(repositoryPath === undefined ? {} : { repositoryPath }),
     ...(existingConfig === undefined ? {} : { existingConfig }),
-    ...((awsAccount ?? connectedInUse()?.name) === undefined
-      ? {}
-      : { awsAccount: awsAccount ?? connectedInUse()?.name }),
-    ...(offeredConnected().length === 0
+    ...(targetInput().awsAccount === undefined ? {} : { awsAccount: targetInput().awsAccount }),
+    ...(awsAccount !== undefined || managedAccounts().length === 0
       ? {}
       : {
           awsConnectedAccounts: {
-            available: offeredConnected().map(({ name, awsAccountId }) => ({ name, accountId: awsAccountId })),
-            ...(connectedInUse() === undefined ? {} : { selected: connectedInUse()!.name })
+            available: managedAccounts().map(({ name, awsAccountId }) => ({ name, accountId: awsAccountId })),
+            ...(selectedAccount === undefined ? {} : { selected: selectedAccount })
           }
         }),
     ...(consoleUrl === undefined ? {} : { consoleUrl }),
@@ -1656,27 +1674,50 @@ export const startWizardSession = async ({
     return true;
   };
 
+  /** Counts the identity checks, so only the latest one publishes. */
+  let identityCheck = 0;
+  /** Forgets what was learned in one AWS account, before another one is used. */
+  const leaveAwsAccount = (): void => {
+    identity = undefined;
+    deployTarget = undefined;
+    forgetSecrets();
+  };
+  /** Deploys with a profile of this machine from here on, also when a connected account was in use. */
+  const switchToProfile = (profile: string): void => {
+    selectedProfile = profile;
+    selectedAccount = undefined;
+    leaveAwsAccount();
+  };
+
   /** Ask AWS who this machine is, again if asked: a failure to ask is a failure to answer. */
   const resolveIdentity = async (): Promise<void> => {
     if (awsIdentity === undefined) return;
-    const asked = selectedProfile;
-    let answer: WizardAwsIdentity;
-    try {
-      answer = await awsIdentity(profileInput());
-    } catch {
-      answer = {
-        available: false,
-        reason: 'rejected',
-        detail: "Couldn't check your AWS credentials. Click Check again."
-      };
-    }
-    // Another profile was picked while this one was asked about: its own check publishes.
-    if (asked !== selectedProfile) return;
-    localIdentity = answer;
-    settleIdentity();
+    identityCheck += 1;
+    const check = identityCheck;
+    const local = awsIdentity(profileInput()).catch((): WizardAwsIdentity => ({
+      available: false,
+      reason: 'rejected',
+      detail: "Couldn't check your AWS credentials. Click Check again."
+    }));
+    // Signed in, the deploy can go through a connected account instead.
+    if (stacktapeAccount !== undefined && account === undefined) await accountCheck;
+    const source = awsSource();
+    const sourceKey = awsSourceKey();
+    const answer: WizardAwsIdentity =
+      source.kind === 'connected'
+        ? { available: true, accountId: source.account.awsAccountId, connectedAccount: source.account.name }
+        : source.kind === 'undecided'
+          ? { available: false, reason: 'choose-account', detail: 'Choose an AWS account.' }
+          : await local;
+    // Another profile or account was picked while this one was asked about: its own check publishes.
+    if (check !== identityCheck) return;
+    // A sign-in finished meanwhile, and the deploy goes through a connected account now.
+    if (sourceKey !== awsSourceKey()) return resolveIdentity();
+    identity = answer;
+    identitySource = sourceKey;
     followDeclaredRegion();
     publish(buildState());
-    if (identity?.available === true) void lookUpSecrets();
+    if (answer.available) void lookUpSecrets();
   };
 
   /**
@@ -1685,9 +1726,6 @@ export const startWizardSession = async ({
    */
   const lookUpSecrets = async ({ again = false }: { again?: boolean } = {}): Promise<void> => {
     if (findSecrets === undefined || composition === undefined || identity?.available !== true) return;
-    // A connected account is reached through Stacktape's credentials, which this lookup does not have: the page asks for
-    // every secret, and one that exists is kept when it is saved.
-    if (connectedInUse() !== undefined) return;
     const region = declaredRegion();
     const edited = configEdit === undefined ? undefined : workingText();
     const names = requiredSecrets(
@@ -1699,7 +1737,7 @@ export const startWizardSession = async ({
     secretLookupKey = key;
     secretLookup = 'checking';
     publish(buildState());
-    const found = await findSecrets({ names, region, ...profileInput() }).catch(() => undefined);
+    const found = await findSecrets({ names, region, ...targetInput() }).catch(() => undefined);
     // Another account or region was picked meanwhile: its own lookup answers.
     if (identity?.available !== true || place !== `${identity.accountId}|${declaredRegion()}`) return;
     for (const name of found ?? []) {
@@ -1811,20 +1849,18 @@ export const startWizardSession = async ({
   const checkAccount = async (): Promise<void> => {
     if (stacktapeAccount === undefined) return;
     const wentThroughConsole = deploysThroughConsole();
-    try {
-      account = await stacktapeAccount();
-    } catch {
-      account = { signedIn: false, detail: "Couldn't check your Stacktape account. Try again in a moment." };
+    account = await stacktapeAccount().catch((): StacktapeAccount => ({
+      signedIn: false,
+      detail: "Couldn't check your Stacktape account. Try again in a moment."
+    }));
+    // Signing in can move the deploy to a connected account. First, so the page never sees the old one with the sign-in.
+    if (identity !== undefined && identitySource !== awsSourceKey() && !deploymentInFlight()) {
+      leaveAwsAccount();
+      void resolveIdentity();
     }
     // Signed in — from this page, or in a terminal while it was open. Either way an attempt still
     // in progress here has nothing left to do, and what it was holding is dropped.
     if (account.signedIn) signInFlow?.reset();
-    // Signed in, a connected account may stand in for AWS credentials this machine does not have, or stop doing so.
-    if (!deploymentInFlight() && settleIdentity()) {
-      deployTarget = undefined;
-      forgetSecrets();
-      if (identity?.available === true) void lookUpSecrets();
-    }
     // A deploy through the Console can go to another AWS account than one on this machine's credentials.
     if (deploysThroughConsole() !== wentThroughConsole && !deploymentInFlight()) deployTarget = undefined;
     // Signing in was the first half of connecting from the Console offer; the second follows by itself.
@@ -1868,14 +1904,14 @@ export const startWizardSession = async ({
     ...(watchStatic === undefined ? {} : { watchStatic }),
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     hooks: {
+      ...(onPageCrash === undefined ? {} : { onPageCrash }),
       onRecheck: async () => {
         // Cleared first, so the page shows "checking…" rather than yesterday's answer while it waits.
         identity = undefined;
-        localIdentity = undefined;
         account = undefined;
         deployTarget = undefined;
         publish(buildState());
-        await Promise.all([resolveIdentity(), resolveAccount(), resolveProfiles(), resolveDocker()]);
+        await Promise.all([resolveAccount(), resolveIdentity(), resolveProfiles(), resolveDocker()]);
         void lookUpSecrets({ again: true });
         return publishNow();
       },
@@ -2019,7 +2055,8 @@ export const startWizardSession = async ({
           composition?.deployable !== true ||
           // The real wizard's target probe resolves the same connected account/profile as deploy.
           // Embedders without it retain the older ambient identity gate.
-          (inspectDeployTarget === undefined && awsIdentity !== undefined && identity?.available !== true)
+          (inspectDeployTarget === undefined && awsIdentity !== undefined && identity?.available !== true) ||
+          awsSource().kind === 'undecided'
         ) {
           return;
         }
@@ -2029,19 +2066,28 @@ export const startWizardSession = async ({
         let targetExpectation: DeployTargetExpectation | undefined;
         if (inspectDeployTarget !== undefined) {
           checkingDeployTarget = true;
+          const checkedSource = awsSourceKey();
+          let problem: string | undefined;
           const check = inspectDeployTarget({
             configFile: reviewedConfigFile,
             stage,
             region,
             ...targetInput(),
             ...accountFreeRunInput()
-          }).catch(() => undefined);
+          }).catch((error: unknown) => {
+            problem = error instanceof Error && error.message !== '' ? error.message : undefined;
+            return undefined;
+          });
           if (expected.kind === 'check') targetLook = check;
           const observed = await check;
           checkingDeployTarget = false;
           // A target approval is for the configuration on screen when the check began. A concurrent
           // mode/decision/write request invalidates it even if account and stack name stayed equal.
-          if (configFile !== reviewedConfigFile || composition !== reviewedComposition) {
+          if (
+            configFile !== reviewedConfigFile ||
+            composition !== reviewedComposition ||
+            checkedSource !== awsSourceKey()
+          ) {
             deployTarget = undefined;
             publish(buildState());
             return;
@@ -2053,7 +2099,8 @@ export const startWizardSession = async ({
               stage,
               region,
               detail:
-                "Couldn't check if this stack already exists in AWS. Click Check again or pick another AWS profile."
+                problem ??
+                `Couldn't check if this stack already exists in AWS. Click Check again${targetInput().awsAccount === undefined ? ' or pick another AWS profile' : ''}.`
             };
             publish(buildState());
             return;
@@ -2119,6 +2166,11 @@ export const startWizardSession = async ({
         };
         const runOfThisDeploy = (): AccountFreeRun | undefined =>
           decidedRun ?? (!startedThroughConsole && apiKeyMayAppear() ? {} : undefined);
+        // This deploy and the next ones from this page go to the same place, whatever is connected (by this deploy
+        // itself, too) or signed in to meanwhile.
+        const source = awsSource();
+        if (source.kind === 'connected') selectedAccount = source.account.name;
+        else staysOnLocalAws = true;
         const startedAt = new Date().toISOString();
         deployment = {
           status: 'running',
@@ -2512,23 +2564,21 @@ export const startWizardSession = async ({
       },
       onPipelineAccess: async ({ newKey }) => {
         const plan = currentAccessPlan();
-        if (
-          setUpPipelineAccess === undefined ||
-          connectedInUse() !== undefined ||
-          plan === undefined ||
-          accessRun?.status === 'working'
-        ) {
+        if (setUpPipelineAccess === undefined || plan === undefined || accessRun?.status === 'working') {
           return { state: buildState() };
         }
         const planKey = planKeyOf(plan);
         accessRun = { planKey, status: 'working' };
         publish(buildState());
         // The profile the page shows: the one picked there, else the one the identity check found.
+        const through = targetInput().awsAccount;
         const profile = selectedProfile ?? (identity?.available === true ? identity.profile : undefined);
         const outcome = await setUpPipelineAccess({
           plan,
           newKey,
-          ...(profile === undefined ? {} : { profile })
+          stage: pipelineStage!,
+          region: declaredRegion(),
+          ...(through !== undefined ? { awsAccount: through } : profile === undefined ? {} : { profile })
         }).catch((error: unknown): PipelineAccessOutcome => ({
           ok: false,
           reason: 'failed',
@@ -2836,10 +2886,7 @@ export const startWizardSession = async ({
             }
             // The new profile is the one to deploy with: everything learned with another belongs to another account.
             awsSignIn = undefined;
-            selectedProfile = outcome.profile;
-            forgetIdentity();
-            deployTarget = undefined;
-            forgetSecrets();
+            switchToProfile(outcome.profile);
             awsKeys = undefined;
             publish(buildState());
             await Promise.all([resolveIdentity(), resolveProfiles()]);
@@ -2958,10 +3005,7 @@ export const startWizardSession = async ({
         }
         // The new profile is the one to deploy with: everything learned with another belongs to another account.
         awsSso = undefined;
-        selectedProfile = profile;
-        forgetIdentity();
-        deployTarget = undefined;
-        forgetSecrets();
+        switchToProfile(profile);
         awsKeys = undefined;
         stopAwsSignIn();
         awsSignIn = undefined;
@@ -2986,11 +3030,10 @@ export const startWizardSession = async ({
         if (outcome.ok) {
           // Saved as a profile of their own, beside the ones already there: that profile is the one to deploy with.
           const current = selectedProfile ?? identity?.profile ?? 'default';
-          if (outcome.profile !== undefined && outcome.profile !== current) {
-            selectedProfile = outcome.profile;
-            forgetSecrets();
+          if (outcome.profile !== undefined && (outcome.profile !== current || awsSource().kind !== 'local')) {
+            switchToProfile(outcome.profile);
           }
-          forgetIdentity();
+          identity = undefined;
           deployTarget = undefined;
           publish(buildState());
           await Promise.all([resolveIdentity(), resolveProfiles()]);
@@ -3000,17 +3043,9 @@ export const startWizardSession = async ({
       onAwsProfile: async (profile) => {
         // Only a profile this machine has, and never under a running deploy: it reads the profile it started with.
         if (profiles?.some((entry) => entry.name === profile) !== true || deploymentInFlight()) return buildState();
-        const current =
-          connectedInUse() === undefined
-            ? (selectedProfile ?? (identity === undefined ? undefined : identity.profile))
-            : undefined;
+        const current = selectedProfile ?? (identity === undefined ? undefined : identity.profile);
         if (profile === current) return buildState();
-        selectedProfile = profile;
-        // Everything learned with the old credentials belongs to the old account: who it is, the stack there, and which
-        // secrets exist in it.
-        forgetIdentity();
-        deployTarget = undefined;
-        forgetSecrets();
+        switchToProfile(profile);
         awsKeys = undefined;
         stopAwsSignIn();
         awsSignIn = undefined;
@@ -3018,20 +3053,22 @@ export const startWizardSession = async ({
         await resolveIdentity();
         return publishNow();
       },
-      onAwsConnectedAccount: (name) => {
-        // Only an account the page offers, and never under a running deploy.
-        if (!offeredConnected().some((entry) => entry.name === name) || deploymentInFlight()) return buildState();
-        if (connectedInUse()?.name === name) return buildState();
-        chosenConnected = name;
+      onConnectedAccount: async (name) => {
+        const isOffered = awsAccount === undefined && managedAccounts().some((connected) => connected.name === name);
+        if (!isOffered || deploymentInFlight()) return buildState();
+        const current = awsSource();
+        if (current.kind === 'connected' && current.account.name === name) return buildState();
+        selectedAccount = name;
         selectedProfile = undefined;
-        stopAwsSignIn();
-        awsSignIn = undefined;
+        staysOnLocalAws = false;
+        leaveAwsAccount();
         stopAwsSso();
         awsSso = undefined;
         awsKeys = undefined;
-        settleIdentity();
-        deployTarget = undefined;
-        forgetSecrets();
+        stopAwsSignIn();
+        awsSignIn = undefined;
+        publish(buildState());
+        await resolveIdentity();
         return publishNow();
       },
       onDismissSecret: ({ name, dismissed }) => {
@@ -3101,8 +3138,8 @@ export const startWizardSession = async ({
 
   // Resolved in the background: asking AWS who we are takes a round trip, and the first screen has
   // nothing to do with AWS. By the time anyone reaches the deploy step the answer is already here.
-  void resolveIdentity();
   void resolveAccount();
+  void resolveIdentity();
   void resolveProfiles();
   const dockerCheck = resolveDocker();
 

@@ -1,5 +1,7 @@
 # DiscordIntegration API Reference
 
+Notify a Discord channel through a webhook.
+
 ## TypeScript definition
 
 ```typescript

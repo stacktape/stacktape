@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { normalizeCliError } from '@application-services/application-manager';
 import { getReturnableError } from '@utils/errors';
+import { argumentOrPrompt } from '../../src/commands/_utils/argument-or-prompt';
 import { assertAwsProfileDoesNotExist, assertAwsProfilesConfigured } from '../../src/commands/_utils/aws-profile-input';
-import { requireSecretName, requireSecretValueInput } from '../../src/commands/_utils/secret-input';
+import { requireSecretValueInput } from '../../src/commands/_utils/secret-input';
 
 const expectCliError = (
   action: () => unknown,
@@ -42,17 +43,26 @@ describe('modernized command error contracts', () => {
     );
   });
 
-  test('validates non-interactive secret input before any secret operation', () => {
-    const nameError = expectCliError(() => requireSecretName(undefined), {
+  test('validates non-interactive secret input before any secret operation', async () => {
+    const secretName = (value: string | undefined) =>
+      argumentOrPrompt({
+        argName: 'secretName',
+        value,
+        code: 'CLI_SECRET_NAME_REQUIRED',
+        ask: async () => 'typed',
+        canAsk: () => false
+      });
+    const nameError = await secretName(undefined).catch((error: unknown) => error);
+    expect(nameError).toMatchObject({
       category: 'CLI',
       code: 'CLI_SECRET_NAME_REQUIRED',
-      hints: ['Provide `--secret-name <name>`.']
+      hints: ['Provide `--secret-name <value>`.']
     });
     expectCliError(() => requireSecretValueInput({ secretFile: undefined, secretValue: undefined }), {
       category: 'CLI',
       code: 'CLI_SECRET_VALUE_REQUIRED'
     });
-    expect(requireSecretName('database-password')).toBe('database-password');
+    expect(await secretName('database-password')).toBe('database-password');
     expect(() => requireSecretValueInput({ secretFile: undefined, secretValue: 'value' })).not.toThrow();
 
     const returned = getReturnableError(normalizeCliError(nameError)) as Error & {
@@ -61,7 +71,7 @@ describe('modernized command error contracts', () => {
     expect(returned.details).toMatchObject({
       errorType: 'CLI',
       code: 'CLI_SECRET_NAME_REQUIRED',
-      hints: ['Provide `--secret-name <name>`.']
+      hints: ['Provide `--secret-name <value>`.']
     });
   });
 });

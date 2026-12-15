@@ -58,9 +58,14 @@ export const detectHostKind = (environment: Environment = process.env) =>
 
 /**
  * Stacktape's own machines set `STP_TELEMETRY_INTERNAL=1`, so the runs of maintainers and their agents can be told
- * apart from customers' even before anyone has signed in.
+ * apart from customers' even before anyone has signed in. A shell can be started without the variable, so the CLI also
+ * remembers it on the machine (`rememberedOnMachine`); `STP_TELEMETRY_INTERNAL=0` takes it back for a run.
  */
-export const isInternalRun = (environment: Environment = process.env) => isSet(environment.STP_TELEMETRY_INTERNAL);
+export const isInternalRun = ({
+  environment = process.env,
+  rememberedOnMachine = false
+}: { environment?: Environment; rememberedOnMachine?: boolean } = {}) =>
+  environment.STP_TELEMETRY_INTERNAL ? isSet(environment.STP_TELEMETRY_INTERNAL) : rememberedOnMachine;
 
 /** The context properties of a signed-in event. Absent keys mean "not detected". */
 export const getRunContextProperties = (environment: Environment = process.env) => {
@@ -89,6 +94,38 @@ export const getConfigResourceProperties = (command: string) =>
   configResourceTypes && ['deploy', 'dev'].includes(command)
     ? { resource_types: [...new Set(configResourceTypes)].toSorted(), resource_count: configResourceTypes.length }
     : {};
+
+const PUBLIC_CLOUDFORMATION_TYPE = /^(?:AWS|Stacktape)(?:::[A-Za-z0-9]{1,64}){2,3}$/;
+let failedStackResourceTypes: string[] = [];
+
+/** Called with the CloudFormation types of the resources that made a stack operation fail. */
+export const recordFailedStackResources = (types: (string | undefined)[]) => {
+  // A type from the user's own registry can be named after them.
+  failedStackResourceTypes = [
+    ...new Set(types.map((type) => (type && PUBLIC_CLOUDFORMATION_TYPE.test(type) ? type : 'other')))
+  ].toSorted();
+};
+
+/** The code AWS refused a request with, such as `AccessDenied`, from the AWS SDK error inside `error`. */
+const getAwsErrorCode = (error: unknown) => {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    // Only the AWS SDK's service errors have `$metadata`, and their name is a code AWS defines.
+    if ('$metadata' in current && /^[A-Za-z][A-Za-z0-9.]{2,79}$/.test(current.name)) return current.name;
+    current = current.cause;
+  }
+  return undefined;
+};
+
+/** Where and why a command failed, as labels AWS and Stacktape define: never a message, a name or an ID. */
+export const getFailureProperties = ({ error, phase }: { error: unknown; phase: string | undefined }) => {
+  const awsErrorCode = getAwsErrorCode(error);
+  return {
+    ...(phase ? { failed_phase: phase } : {}),
+    ...(awsErrorCode ? { aws_error_code: awsErrorCode } : {}),
+    ...(failedStackResourceTypes.length ? { failed_resource_types: failedStackResourceTypes } : {})
+  };
+};
 
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
 const ERROR_MESSAGE_LIMIT = 1000;

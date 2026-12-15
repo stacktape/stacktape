@@ -47,7 +47,7 @@ const wrappableName = (name: string): string[] => name.split(/(?<=[-_./])/);
 
 /** What the machine lacks for the last step, said here so it is not news there. Analyzing works without it. */
 const awsNote = (state: WizardState): string | undefined =>
-  state.awsIdentity === undefined || state.awsIdentity.available
+  state.awsIdentity === undefined || state.awsIdentity.available || state.awsIdentity.reason === 'choose-account'
     ? undefined
     : state.awsIdentity.reason === 'rejected'
       ? 'AWS rejected the credentials on this machine. You can fix them on the Deploy step.'

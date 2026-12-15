@@ -526,6 +526,38 @@ test('a run told to leave the API key aside works as without an account and repo
   expect(properties).not.toHaveProperty('$process_person_profile');
 });
 
+test('a machine marked as internal once stays marked in shells without the variable', async () => {
+  const aws = await startAwsFake();
+  const api = await startApiListener();
+  const posthog = await startPostHogFake();
+  const telemetry = {
+    STP_DISABLE_TELEMETRY: '0',
+    POSTHOG_PROJECT_TOKEN: 'account-free-spec',
+    POSTHOG_HOST: posthog.host,
+    CI: ''
+  };
+  const internalOf = async (home: string, cwd: string, mark: string) => {
+    await runCli({
+      home,
+      cwd,
+      args: ['version'],
+      apiEndpoint: api.endpoint,
+      awsEndpoint: aws.endpoint,
+      environment: { ...telemetry, STP_TELEMETRY_INTERNAL: mark },
+      output: ['--outputFormat', 'plain']
+    });
+    const [event] = await posthog.takeEvents(1);
+    return event!.properties.internal;
+  };
+  const ours = await createProject();
+  expect(await internalOf(ours.home, ours.project, '')).toBeUndefined();
+  expect(await internalOf(ours.home, ours.project, '1')).toBe(true);
+  expect(await internalOf(ours.home, ours.project, '')).toBe(true);
+  expect(await internalOf(ours.home, ours.project, '0')).toBeUndefined();
+  const customer = await createProject();
+  expect(await internalOf(customer.home, customer.project, '')).toBeUndefined();
+});
+
 test('signing in links the install ID to the user once, and never in CI', async () => {
   const aws = await startAwsFake();
   const posthog = await startPostHogFake();

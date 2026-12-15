@@ -160,7 +160,11 @@ describe('the config format chosen for a starter', () => {
           : resource
       ])
     );
-    expect(withoutEmptyProperties).toEqual(yaml.resources);
+    // `database.host` compiles to the same directive the YAML spells with a space between its arguments.
+    const directivesWithoutSpaces = JSON.parse(
+      JSON.stringify(yaml.resources).replace(/(\$ResourceParam\('[^']+'), /g, '$1,')
+    );
+    expect(withoutEmptyProperties).toEqual(directivesWithoutSpaces);
   });
 
   test('YAML keeps the YAML-only starter as it is', async () => {

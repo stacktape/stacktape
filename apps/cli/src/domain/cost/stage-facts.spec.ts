@@ -8,13 +8,13 @@ import {
   type ConsoleStageTypes,
   type CostScanClients
 } from './stage-facts';
+import { stageSavingsInputSchema } from '@stacktape/console-api/cost-findings';
 import { STAGE_STATE_KEY, type ScannedStack } from '@stacktape/cost/stage-reads';
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { deployedConfigOf } from '@stacktape/cost/stage-scan';
 import { parseYamlQuietly } from '@utils/yaml';
 import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { scanStage } from '../../commands/cost';
-import { createConfigEditSupport } from '@domain-services/cost/config-options';
 
 /** Stand-ins for a secret and an environment value: neither may appear in what the scan returns. */
 const SECRET = 'placeholder-secret-value-0123';
@@ -270,10 +270,10 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
     ...overrides
   }) as unknown as CostScanClients;
 
-const NOT_SIGNED_IN: ConsoleStageTypes = { state: 'not-signed-in' };
+const NOT_CONNECTED: ConsoleStageTypes = { state: 'not-connected' };
 
 describe('readStageFacts', () => {
-  const readAll = (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_SIGNED_IN) =>
+  const readAll = (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_CONNECTED) =>
     readStageFacts({
       clients: scanClients,
       stack,
@@ -283,7 +283,7 @@ describe('readStageFacts', () => {
       windowDays: 14,
       consoleStageTypes
     });
-  const read = async (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_SIGNED_IN) =>
+  const read = async (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_CONNECTED) =>
     (await readAll(scanClients, consoleStageTypes)).facts;
 
   test('copies sizes, counts and dates, never environment values, secrets or tags', async () => {
@@ -422,17 +422,9 @@ describe('readStageFacts', () => {
     });
   });
 
-  test('without an account and without stageType, the name decides', async () => {
+  test('in an account that is not connected and without stageType, the name decides', async () => {
     const facts = await read(clients({ s3: s3With(deployedConfig(null)) }));
     expect(facts.stageType).toEqual({ type: 'non-production', source: 'name' });
-  });
-
-  test('signed in, a Console that cannot be read makes the stage production; no account is not the same', async () => {
-    const facts = await read(clients({ s3: s3With(deployedConfig(null)) }), {
-      state: 'unreadable',
-      reason: 'could not be read (TRPCClientError)'
-    });
-    expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
   });
 
   test('the type chosen in the Console wins over the name', async () => {
@@ -585,7 +577,7 @@ describe('decideStageType (review P1-2)', () => {
 
   test('a declared stage type that is not one (an unresolved directive) makes `dev` production', () => {
     expect(
-      decideStageType({ stage: 'dev', projectName: 'shop', deployed: read("$CfOutput('x')"), console: NOT_SIGNED_IN })
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: read("$CfOutput('x')"), console: NOT_CONNECTED })
     ).toMatchObject({ type: 'production', source: 'unreadable' });
   });
 
@@ -611,7 +603,7 @@ describe('decideStageType (review P1-2)', () => {
       })
     ).toEqual({ type: 'non-production', source: 'explicit' });
     expect(
-      decideStageType({ stage: 'dev', projectName: 'shop', deployed: absent, console: NOT_SIGNED_IN })
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: absent, console: NOT_CONNECTED })
     ).toMatchObject({
       type: 'non-production',
       source: 'name'
@@ -696,6 +688,11 @@ describe('decideStageType (review P1-2)', () => {
 });
 
 describe('the stage estimate of stacktape cost', () => {
+  /** The rules run in the Console API and are tested there; here only what the scan sends them matters. */
+  const withoutRules = {
+    runRules: async () => ({ proposed: [], tooLittleHistory: [] }),
+    supportsEdit: () => true
+  };
   /** As authored: the stored config keeps its directives, so the scan sees `$Secret()` and `$ResourceParam()`. */
   const REALISTIC_CONFIG = `serviceName: shop
 stackConfig:
@@ -753,17 +750,18 @@ resources:
       awsAccountId: '111111111111',
       region: 'eu-west-1',
       takenAt: new Date('2026-12-01T12:00:00Z'),
-      consoleStageTypes: NOT_SIGNED_IN,
-      rules: {}
+      consoleStageTypes: NOT_CONNECTED,
+      ...withoutRules
     });
     expect(stage.estimate.basis).not.toBe('unavailable');
     expect(JSON.stringify(stage)).not.toContain('db-password');
   });
 
-  test('a failed promotion: no standby removal is offered for a stage the runtime counts as production', async () => {
+  test('a failed promotion: the rules are told a stage the runtime counts as production is production', async () => {
     const prices = await loadPriceSnapshot();
-    const scan = (stateRecord?: string) =>
-      scanStage({
+    const stageTypeSent = async (stateRecord?: string) => {
+      let sent: unknown;
+      const { stage } = await scanStage({
         clients: clients({
           s3: s3With(REALISTIC_CONFIG, stateRecord),
           cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
@@ -773,20 +771,49 @@ resources:
         awsAccountId: '111111111111',
         region: 'eu-west-1',
         takenAt: new Date('2026-12-01T12:00:00Z'),
-        consoleStageTypes: NOT_SIGNED_IN,
-        rules: { supportsEdit: createConfigEditSupport() }
+        consoleStageTypes: NOT_CONNECTED,
+        runRules: async (input) => {
+          sent = input.stageType;
+          return { proposed: [], tooLittleHistory: [] };
+        },
+        supportsEdit: () => true
       });
-    const standby = (findings: { ruleId: string }[]) =>
-      findings.filter(({ ruleId }) => ruleId === 'non-production-multi-az-database');
-    // The restored config says non-production: without a mark the standby removal is offered.
-    const plain = await scan();
-    expect(standby(plain.findings)).toHaveLength(1);
-    const marked = await scan(MARKED_STATE);
-    expect(marked.stage.stageType).toMatchObject({ type: 'production', source: 'marked' });
-    expect(standby(marked.findings)).toEqual([]);
+      expect(stage.stageType).toMatchObject(sent as object);
+      return sent;
+    };
+    // The restored config says non-production: without a mark, changes allowed only there may be offered.
+    expect(await stageTypeSent()).toEqual({ type: 'non-production', source: 'explicit' });
+    expect(await stageTypeSent(MARKED_STATE)).toEqual({ type: 'production', source: 'marked' });
   });
 
-  test("on a stage that already sleeps, a standby removal saves the instance only for the sleep's awake hours", async () => {
+  test('what is sent to the rules passes the API schema and holds no environment value, secret or config text', async () => {
+    const prices = await loadPriceSnapshot();
+    let sent: unknown;
+    await scanStage({
+      clients: clients({
+        s3: s3With(REALISTIC_CONFIG),
+        cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+      }),
+      prices,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date('2026-12-01T12:00:00Z'),
+      consoleStageTypes: NOT_CONNECTED,
+      runRules: async (input) => {
+        sent = JSON.parse(JSON.stringify(input));
+        return { proposed: [], tooLittleHistory: [] };
+      },
+      supportsEdit: () => true
+    });
+    // The schema is strict: a field it does not list would be refused here.
+    expect(stageSavingsInputSchema.parse(sent)).toEqual(sent as never);
+    const text = JSON.stringify(sent);
+    for (const secret of [SECRET, ENV_VALUE, 'STRIPE_KEY', 'stripe-key', 'db-password', 'src/index.ts'])
+      expect(text).not.toContain(secret);
+  });
+
+  test("on a stage that already sleeps, the rules and the cost lines get the sleep's awake hours", async () => {
     const prices = await loadPriceSnapshot();
     // The deployed sleep workflow, and the config's awake hours: weekdays 08:00 to 19:00.
     const sleepingStack: ScannedStack = {
@@ -809,7 +836,7 @@ resources:
       'stackConfig:\n  stageType: non-production\n',
       "stackConfig:\n  stageType: non-production\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n"
     );
-    const { snapshot, findings } = await scanStage({
+    const { snapshot, scenario } = await scanStage({
       clients: clients({
         s3: s3With(config),
         cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
@@ -819,21 +846,17 @@ resources:
       awsAccountId: '111111111111',
       region: 'eu-west-1',
       takenAt: new Date('2026-12-01T12:00:00Z'),
-      consoleStageTypes: NOT_SIGNED_IN,
-      rules: { supportsEdit: createConfigEditSupport() }
+      consoleStageTypes: NOT_CONNECTED,
+      ...withoutRules
     });
     // 11 hours on weekdays, with the wake that starts 12 minutes before 08:00 (a database has to start) and 7 minutes of
     // going to sleep.
     const awakeShare = (5 * (11 + 19 / 60)) / 168;
     expect(snapshot.existingSleep).toEqual({ awakeShare, whenIdle: false });
-    const standby = findings.find(({ ruleId }) => ruleId === 'non-production-multi-az-database');
-    const rate = (name: string) => snapshot.prices[name]!.unitPriceUsd;
-    const expected =
-      (rate('RDS-instance-multi-az-db.t4g.micro-postgres') - rate('RDS-instance-db.t4g.micro-postgres')) *
-        720 *
-        awakeShare +
-      20 * (rate('RDS-gp3-storage-multi-az-postgres') - rate('RDS-gp3-storage-postgres'));
-    expect(standby?.monthlySavingUsd).toBeCloseTo(expected, 2);
+    const lines = new Map(scenario.before.lines.map((line) => [line.productName, line.quantityPerMonth]));
+    expect(lines.get('RDS-instance-multi-az-db.t4g.micro-postgres')).toBeCloseTo(720 * awakeShare, 6);
+    // Storage bills all month.
+    expect(lines.get('RDS-gp3-storage-multi-az-postgres')).toBe(20);
   });
 
   test("a sleeping stage's service is priced for its awake hours, also when the scan finds it asleep", async () => {
@@ -888,8 +911,8 @@ resources:
         awsAccountId: '111111111111',
         region: 'eu-west-1',
         takenAt: new Date('2026-12-01T12:00:00Z'),
-        consoleStageTypes: NOT_SIGNED_IN,
-        rules: {}
+        consoleStageTypes: NOT_CONNECTED,
+        ...withoutRules
       });
     // 11 hours on weekdays, with the wake that starts 12 minutes before 08:00 (a database has to start) and 7 minutes of
     // going to sleep.
@@ -920,8 +943,8 @@ resources:
       awsAccountId: '111111111111',
       region: 'eu-west-1',
       takenAt: new Date('2026-12-01T12:00:00Z'),
-      consoleStageTypes: NOT_SIGNED_IN,
-      rules: {}
+      consoleStageTypes: NOT_CONNECTED,
+      ...withoutRules
     });
     expect(snapshot.connections).toEqual({
       connectTo: { api: ['db'], worker: [], db: [], files: [] },

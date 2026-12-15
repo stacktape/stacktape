@@ -83,7 +83,7 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
   const initializeDeployedStack =
     dependencies.initializeDeployedStack ?? initializeStackServicesForWorkingWithDeployedStack;
   const args = Object.freeze({ ...globalStateManager.args }) as Readonly<StacktapeCliArgs>;
-  validateBucketSyncInput(args);
+  validateBucketSyncInput(args, globalStateManager.stage);
   const target = resolveBucketSyncTarget(args);
 
   let input: BucketSyncInput;
@@ -172,8 +172,10 @@ const bucketSyncInputHints = [
   'To sync directly to a bucket, provide both `--bucket-id` and `--source-path`. `--bucket-id` accepts an AWS physical ID or bucket name. For a Stacktape-managed bucket, find its ID with `stacktape status`.'
 ];
 
-export const validateBucketSyncInput = (args: Readonly<StacktapeCliArgs>) => {
-  const { stage, resourceName, bucketId, sourcePath } = args;
+export const validateBucketSyncInput = (args: Readonly<StacktapeCliArgs>, savedStage?: string) => {
+  const { resourceName, bucketId, sourcePath } = args;
+  // A saved default stage completes `--resource-name`; it never conflicts with `--bucket-id`.
+  const stage = args.stage || (resourceName ? savedStage : undefined);
   const combinesWrongOptions = (stage || resourceName) && bucketId;
   const missesAllOptions = !stage && !resourceName && !bucketId;
   const missesOptionsForSyncFromConfig = (stage && !resourceName) || (resourceName && !stage);

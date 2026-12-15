@@ -66,7 +66,7 @@ requests with AWS credentials allowed to call `execute-api:Invoke`, and API Gate
 Choices:
 - `cognito` (`CognitoAuthorizer`). Properties: `userPoolName: string`, `identitySources?: Array<string>`.
 - `lambda` (`LambdaAuthorizer`). Properties: `functionName: string`, `iamResponse?: boolean`, `identitySources?: Array<string>`, `cacheResultSeconds?: number`.
-- `aws-iam` (`IamAuthorizer`)
+- `aws-iam` (`IamAuthorizer`) — Allow only requests signed with AWS credentials that may call the route.
 
 ## Property: `payloadFormat`
 
