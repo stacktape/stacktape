@@ -1402,11 +1402,11 @@ test('signed out, it deploys without an account, then offers the Console and con
   await page.getByRole('textbox', { name: 'Stage' }).fill('dev');
   await waitForTarget(page);
   await fillSecrets(page);
-  // The click that would deploy asks for a free account, with the form open and the cursor in it; deploying without
+  // The click that would deploy offers an optional account, with the form open and the cursor in it; deploying without
   // one is a quiet link under the main button, explained behind its help mark.
   await deployButton(page).click();
   const choice = accountModal(page);
-  await expect(choice.getByRole('heading', { name: 'Create a free Stacktape account' })).toBeVisible();
+  await expect(choice.getByRole('heading', { name: 'Create an optional Stacktape account' })).toBeVisible();
   await expect(choice.getByLabel('Email', { exact: true })).toBeFocused();
   await expect(choice.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
   await choice.getByRole('button', { name: 'About deploying without an account' }).hover();
@@ -1629,49 +1629,53 @@ test('closing the offer starts nothing and gives the focus back to the Deploy bu
   await expect(accountModal(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/#run$/);
   await button.click();
-  await expect(accountModal(page).getByRole('heading', { name: 'Create a free Stacktape account' })).toBeVisible();
+  await expect(accountModal(page).getByRole('heading', { name: 'Create an optional Stacktape account' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(accountModal(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });
 
-// FOR THE OWNER'S REVIEW ONLY: removed with the versions of the account modal he does not pick, and its switch.
-const MODAL_VERSIONS = [
-  ['a', 'Create a free Stacktape account'],
-  ['b', 'Create a free Stacktape account'],
-  ['c', 'How do you want to deploy?'],
-  ['d', 'How do you want to deploy?']
+// FOR THE OWNER'S REVIEW ONLY: removed with the layouts and features versions of the account modal he does not pick,
+// and its switch.
+const MODAL_LAYOUTS = [
+  ['a', 'Create an optional Stacktape account'],
+  ['b', 'Create an optional Stacktape account'],
+  ['c', 'How do you want to deploy?']
 ] as const;
+const MODAL_FEATURES = [1, 2, 3, 4, 5, 6] as const;
 
-for (const [version, title] of MODAL_VERSIONS) {
-  test(`account modal ${version.toUpperCase()} opens at the sign-up and deploys without an account in one click`, async ({
-    page,
-    startWizard
-  }) => {
-    const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
-    const url = new URL(wizard.url);
-    url.searchParams.set('modal', version);
-    await page.goto(url.toString());
-    await analyzeAndReview(page);
-    await continueToDeploy(page);
-    await waitForTarget(page);
-    await fillSecrets(page);
-    await deployButton(page).click();
-    const box = accountModal(page);
-    await expect(box.getByRole('heading', { name: title })).toBeVisible();
-    await expect(box.getByLabel('Email', { exact: true })).toBeFocused();
-    await expect(box.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
-    if (version === 'c') {
-      await box.locator('label.stp-ui-radio', { hasText: 'Without a Stacktape account' }).click();
-      await box.getByRole('button', { name: 'Deploy to dev without an account' }).click();
-    } else {
-      await deployWithoutAccount(page);
-    }
-    await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
-  });
+for (const [layout, title] of MODAL_LAYOUTS) {
+  for (const features of MODAL_FEATURES) {
+    test(`account modal ${layout.toUpperCase()} with features ${features} opens at the sign-up and deploys without an account in one click`, async ({
+      page,
+      startWizard
+    }) => {
+      const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+      const url = new URL(wizard.url);
+      url.searchParams.set('modal', layout);
+      url.searchParams.set('features', String(features));
+      await page.goto(url.toString());
+      await analyzeAndReview(page);
+      await continueToDeploy(page);
+      await waitForTarget(page);
+      await fillSecrets(page);
+      await deployButton(page).click();
+      const box = accountModal(page);
+      await expect(box.getByRole('heading', { name: title })).toBeVisible();
+      await expect(box.getByLabel('Email', { exact: true })).toBeFocused();
+      await expect(box.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
+      if (layout === 'c') {
+        await box.locator('label.stp-ui-radio', { hasText: 'Without a Stacktape account' }).click();
+        await box.getByRole('button', { name: 'Deploy to dev without an account' }).click();
+      } else {
+        await deployWithoutAccount(page);
+      }
+      await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+    });
+  }
 }
 
-test('the switch between the account modal versions changes it at once and remembers the choice', async ({
+test('the switch between the account modal layouts and features changes it at once and remembers the choice', async ({
   page,
   startWizard
 }) => {
@@ -1682,14 +1686,18 @@ test('the switch between the account modal versions changes it at once and remem
   await waitForTarget(page);
   await fillSecrets(page);
   await deployButton(page).click();
-  const versions = page.getByRole('group', { name: 'Account modal version' });
-  await expect(versions.getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true');
-  await versions.getByRole('button', { name: 'D' }).click();
+  const layouts = page.getByRole('group', { name: 'Layout' });
+  const features = page.getByRole('group', { name: 'Features' });
+  await expect(layouts.getByRole('button', { name: 'B' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(features.getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true');
+  await layouts.getByRole('button', { name: 'C' }).click();
   await expect(accountModal(page).getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
+  await features.getByRole('button', { name: '5' }).click();
   await expect(accountModal(page).getByRole('table')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(versions).toHaveCount(0);
+  await expect(layouts).toHaveCount(0);
   await deployButton(page).click();
+  await expect(accountModal(page).getByRole('heading', { name: 'How do you want to deploy?' })).toBeVisible();
   await expect(accountModal(page).getByRole('table')).toBeVisible();
 });
 

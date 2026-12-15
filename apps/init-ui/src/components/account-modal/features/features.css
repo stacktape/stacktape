@@ -344,6 +344,18 @@
     display: none;
   }
 
+  /* The diagram sets its pill and badges at a fixed size the fit then shrinks under 11 px; the red ring stays, and the
+     failing callout says what the pill would. */
+  .w-feat-stack-canvas
+    :is(
+      [data-iso-kind='node-status'],
+      [data-iso-kind='public-badge'],
+      [data-iso-kind='replica-badge'],
+      [data-iso-kind='group-count']
+    ) {
+    display: none;
+  }
+
   .w-feat-stack-leaders {
     position: absolute;
     inset: 0;

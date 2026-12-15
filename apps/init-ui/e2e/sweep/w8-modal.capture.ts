@@ -3,7 +3,7 @@
  * an account gives (`?features=1` to `6`), removed with the ones he does not pick.
  *
  * Unlike the other journeys, the pictures are named for the pair, not numbered: `<layout>-<features>-<width>.png`
- * (`b-4-1707.png`) in `$SWEEP_OUT/modal/`, with `fit.json` saying for each pair and window whether the dialog's body
+ * (`b-4-2560.png`) in `$SWEEP_OUT/modal/`, with `fit.json` saying for each pair and window whether the dialog's body
  * had to scroll as it opened.
  */
 
@@ -22,9 +22,9 @@ const SIGNED_OUT: WizardScenario = { project: 'saas-starter', account: 'signed-o
 
 const LAYOUTS = ['a', 'b', 'c'] as const;
 const FEATURES = [1, 2, 3, 4, 5, 6] as const;
-/** The owner's window (2560 × 1305 at 150 %), a common laptop, and a small one only measured. */
+/** The owner's window (2560 × 1305 CSS pixels), a common laptop, and a small one only measured. */
 const DESKTOPS = [
-  { width: 1707, height: 870, shoot: true },
+  { width: 2560, height: 1305, shoot: true },
   { width: 1440, height: 900, shoot: true },
   { width: 1280, height: 800, shoot: false }
 ] as const;
@@ -88,12 +88,12 @@ flow('every pair as it opens', SIGNED_OUT, async (context) => {
   /* oxlint-enable no-await-in-loop */
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `fit-${size}.json`), JSON.stringify(fit, null, 2));
-  if (!isPhone) await contactSheets(page, 1707);
+  if (!isPhone) await contactSheets(page, 2560);
 });
 
 /** One image per layout: its six pairs at the given width, two rows of three, each named. */
 const contactSheets = async (page: Page, width: number) => {
-  await page.setViewportSize({ width: 2620, height: 960 });
+  await page.setViewportSize({ width: 3840, height: 1400 });
   /* oxlint-disable no-await-in-loop -- one sheet after another */
   for (const layout of LAYOUTS) {
     const cells = FEATURES.map((features) => {
@@ -113,8 +113,8 @@ for (const layout of LAYOUTS) {
   flow(`layout ${layout.toUpperCase()} through the form`, SIGNED_OUT, async (context) => {
     const { page, isPhone, size } = context;
     if (size === 'narrow') return;
-    if (!isPhone) await page.setViewportSize({ width: 1707, height: 870 });
-    const width = isPhone ? 390 : 1707;
+    if (!isPhone) await page.setViewportSize({ width: 2560, height: 1305 });
+    const width = isPhone ? 390 : 2560;
     await openModal(context, layout, 2);
     await button(page, 'Create account and deploy to dev').click();
     await box(page).getByText('Enter your email address.').waitFor();
@@ -133,14 +133,14 @@ for (const layout of LAYOUTS) {
 flow('the Console window, tab by tab', SIGNED_OUT, async (context) => {
   const { page, size } = context;
   if (size !== 'desktop') return;
-  await page.setViewportSize({ width: 1707, height: 870 });
+  await page.setViewportSize({ width: 2560, height: 1305 });
   await openModal(context, 'b', 3);
   const tabs = box(page).getByRole('tab');
   const count = await tabs.count();
   /* oxlint-disable no-await-in-loop -- one tab after another */
   for (let index = 0; index < count; index += 1) {
     await tabs.nth(index).click();
-    await picture(page, `b-3-tab-${index + 1}-1707`);
+    await picture(page, `b-3-tab-${index + 1}-2560`);
   }
   /* oxlint-enable no-await-in-loop */
 });

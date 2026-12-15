@@ -125,11 +125,14 @@
   }
 
   .w-pic-status > span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .w-pic-status {
+  /* The dot stays beside its words; only the words wrap. */
+  .w-pic p.w-pic-status {
+    flex-wrap: nowrap;
     align-items: baseline;
   }
 
