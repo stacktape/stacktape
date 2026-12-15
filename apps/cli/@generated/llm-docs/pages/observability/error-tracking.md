@@ -69,12 +69,31 @@ stacktape error resolve <issue-id>
 
 Error tracking is on by default for every stage. Override it per stack in `deploymentConfig.errorTracking` (takes effect on the next deploy):
 
-```yaml
-deploymentConfig:
-  errorTracking:
-    enabled: true                    # default; false turns error tracking off for this stack
-    stages: [production, staging]    # omitted or empty means every stage
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: {
+      errorTracking: {
+        enabled: true, // Set to false to turn off error tracking for this stack.
+        stages: ['production', 'staging'] // Omit or leave empty for every stage.
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 For an organization-wide toggle, click **Settings** on **Observability → Error tracking** (owners and admins). While off, no stack records new errors. **Error tracking settings** also shows each deployed stack's coverage (**Reporting**, **Needs a deploy** for pre-v4 stacks, or **Off in config**).
 

@@ -108,11 +108,17 @@ Add Stacktape resources to `connectTo` to grant IAM permissions, open security g
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, TanStackWeb, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import {
+  defineConfig,
+  TanStackWeb,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  $Secret
+} from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -140,17 +146,17 @@ export default defineConfig(() => {
 
 ## Environment variables
 
-Use `environment` for explicit SSR runtime values, `$ResourceParam()`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
+Use `environment` for explicit SSR runtime values, [resource parameters](/configuration/referenceable-parameters) such as `mainDatabase.host`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, TanStackWeb } from 'stacktape';
+import { defineConfig, TanStackWeb, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const web = new TanStackWeb({
     appDirectory: './apps/web',
-    environment: { APP_ENV: 'production', API_KEY: "$Secret('api', 'key')" }
+    environment: { APP_ENV: 'production', API_KEY: $Secret('api', 'key') }
   });
 
   return {
@@ -241,7 +247,7 @@ export default defineConfig(() => {
 
 Prerender with Nitro's `prerender` option; TanStack Start's own `prerender` option fails under the AWS Lambda preset (`Failed to fetch /`).
 
-```ts title="vite.config.ts"
+```ts title="vite.config.ts" configExample="fragment"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";

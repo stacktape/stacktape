@@ -60,7 +60,7 @@ export default defineConfig(() => {
 ```
 
 
-Pass `$ResourceParam('imagesBucket', 'arn')` for a bucket in the same stack (see [Directives](/configuration/directives)), or a bucket ARN string for an external bucket. `connectTo: [imagesBucket]` grants read/write IAM access and injects the bucket name as an environment variable (see [Connecting resources](/configuration/connecting-resources)).
+Pass `imagesBucket.arn` for a bucket in the same stack (see [referenceable parameters](/configuration/referenceable-parameters)), or a bucket ARN string for an external bucket. `connectTo: [imagesBucket]` grants read/write IAM access and injects the bucket name as an environment variable (see [Connecting resources](/configuration/connecting-resources)).
 
 ## Event types
 

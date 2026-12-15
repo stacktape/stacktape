@@ -45,7 +45,8 @@ import {
   defineConfig,
   UpstashRedis,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const cache = new UpstashRedis({});
@@ -61,7 +62,7 @@ export default defineConfig(() => {
     providerConfig: {
       upstash: {
         accountEmail: 'you@company.com',
-        apiKey: '$Secret(upstash-api-key)'
+        apiKey: $Secret('upstash-api-key')
       }
     },
     resources: {
@@ -86,7 +87,7 @@ By default (`enableEviction: false`), Upstash rejects writes once the database h
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, UpstashRedis } from 'stacktape';
+import { defineConfig, UpstashRedis, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new UpstashRedis({
     enableEviction: true
@@ -96,7 +97,7 @@ export default defineConfig(() => {
     providerConfig: {
       upstash: {
         accountEmail: 'you@company.com',
-        apiKey: '$Secret(upstash-api-key)'
+        apiKey: $Secret('upstash-api-key')
       }
     },
     resources: {
@@ -149,7 +150,7 @@ export const handler = async () => {
 
 With `@upstash/redis`:
 
-```typescript
+```typescript configExample="fragment"
 import { Redis } from '@upstash/redis';
 
 const redis = new Redis({
@@ -168,7 +169,7 @@ export const handler = async () => {
 
 For long-lived containers or existing Redis clients like `ioredis`, connect with `STP_CACHE_REDIS_URL`:
 
-```typescript
+```typescript configExample="fragment"
 import { Redis } from 'ioredis';
 
 const redis = new Redis(process.env.STP_CACHE_REDIS_URL!);
@@ -182,7 +183,7 @@ export const handler = async () => {
 
 ## Referenceable parameters
 
-Use [`$ResourceParam()`](/configuration/referenceable-parameters) to reference Upstash Redis values elsewhere in `stacktape.ts`.
+Use [resource parameters](/configuration/referenceable-parameters) such as `cache.restUrl` and `cache.redisUrl` elsewhere in `stacktape.ts`.
 
 
 ## Referenceable Parameters: `upstash-redis`
@@ -223,4 +224,4 @@ Use the REST API (`@upstash/redis` or `fetch()`) in Lambda functions to avoid ho
 
 ### Why does my deploy fail without providerConfig.upstash?
 
-Connect Upstash once in the Console under **Configuration → Third-party providers** (which stores encrypted credentials in SSM Parameter Store in `eu-west-1`), or set `providerConfig.upstash` with `accountEmail` and `apiKey: '$Secret(...)'` in `stacktape.ts`.
+Connect Upstash once in the Console under **Configuration → Third-party providers** (which stores encrypted credentials in SSM Parameter Store in `eu-west-1`), or set `providerConfig.upstash` with `accountEmail` and `apiKey: $Secret('upstash-api-key')` in `stacktape.ts`.

@@ -27309,9 +27309,10 @@ Internally this maps to `AdminCreateUserConfig.UnusedAccountValidityDays`.
 
 Associate a WAF
 
-Use a regional firewall and override the association’s `ResourceArn` with the pool ARN.
-Stacktape supplies the pool ID, which AWS WAF rejects. See the
-[user pool example](https://docs.stacktape.com/resources/security/user-auth-pool/#firewall).
+Links the user pool to a `web-app-firewall` resource, so requests to the Hosted UI and token endpoints are inspected
+by AWS WAF rules you configure in Stacktape.
+
+Stacktape does this by creating a `WebACLAssociation` between the user pool and the referenced firewall.
 
 ## Property: `userVerificationMessageConfig`
 

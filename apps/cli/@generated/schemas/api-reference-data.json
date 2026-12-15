@@ -44608,7 +44608,7 @@
         "name": "useFirewall",
         "required": false,
         "shortDescription": "<p> Associate a WAF</p>",
-        "longDescription": "<p>Use a regional firewall and override the association’s <code>ResourceArn</code> with the pool ARN.\nStacktape supplies the pool ID, which AWS WAF rejects. See the\n<a href=\"https://docs.stacktape.com/resources/security/user-auth-pool/#firewall\">user pool example</a>.</p>",
+        "longDescription": "<p>Links the user pool to a <code>web-app-firewall</code> resource, so requests to the Hosted UI and token endpoints are inspected\nby AWS WAF rules you configure in Stacktape.</p>\n<p>Stacktape does this by creating a <code>WebACLAssociation</code> between the user pool and the referenced firewall.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [

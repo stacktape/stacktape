@@ -70,7 +70,7 @@ export default defineConfig(() => {
 ```
 
 
-Reference the URL through the parent resource with `$ResourceParam('staticAssets', 'cdnUrl')`, or check it on the stage overview in the Console or via [`stacktape param get`](/cli/param-get).
+Reference the URL through the parent resource with `staticAssets.cdnUrl`, or check it on the stage overview in the Console or via [`stacktape param get`](/cli/param-get).
 
 ## Examples
 
@@ -95,7 +95,7 @@ export default defineConfig(() => {
       frontend
     },
     stackConfig: {
-      outputs: [{ name: 'siteUrl', value: "$ResourceParam('frontend', 'cdnCanonicalUrl')" }]
+      outputs: [{ name: 'siteUrl', value: frontend.cdnCanonicalUrl }]
     }
   };
 });
@@ -110,7 +110,14 @@ Routes `/assets/*` to a bucket (24-hour default TTL) and all other paths to the 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, HttpApiGateway, Bucket, WebAppFirewall } from 'stacktape';
+import {
+  defineConfig,
+  HttpApiGateway,
+  Bucket,
+  WebAppFirewall,
+  CdnBucketRoute
+} from 'stacktape';
+
 export default defineConfig(() => {
   const assets = new Bucket({});
 
@@ -125,10 +132,7 @@ export default defineConfig(() => {
       routeRewrites: [
         {
           path: '/assets/*',
-          routeTo: {
-            type: 'bucket',
-            properties: { bucketName: assets }
-          },
+          routeTo: new CdnBucketRoute({ bucketName: assets }),
           cachingOptions: { defaultTTL: 86400 }
         }
       ]
@@ -232,7 +236,8 @@ Route different path patterns (such as `/assets/*` or `/api/*`) to different ori
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, HttpApiGateway, Bucket } from 'stacktape';
+import { defineConfig, HttpApiGateway, Bucket, CdnBucketRoute } from 'stacktape';
+
 export default defineConfig(() => {
   const assetsBucket = new Bucket({});
 
@@ -242,10 +247,7 @@ export default defineConfig(() => {
       routeRewrites: [
         {
           path: '/assets/*',
-          routeTo: {
-            type: 'bucket',
-            properties: { bucketName: assetsBucket }
-          },
+          routeTo: new CdnBucketRoute({ bucketName: assetsBucket }),
           cachingOptions: {
             defaultTTL: 86400
           }
@@ -264,9 +266,9 @@ export default defineConfig(() => {
 ```
 
 
-Use Stacktape resource names (keys in `resources`) for `bucketName`, `httpApiGatewayName`, `loadBalancerName`, and `functionName`.
+For `bucketName`, `httpApiGatewayName`, `loadBalancerName`, and `functionName`, pass the resource variable in TypeScript or its key in `resources` in YAML.
 
-| Origin type | `type` value | Notes |
+| Origin type | YAML `type` | Notes |
 |---|---|---|
 | S3 bucket | `bucket` | Optional `disableUrlNormalization` (default `false`) |
 | HTTP API Gateway | `http-api-gateway` | Stacktape resource name |
@@ -501,7 +503,7 @@ On bucket origins, `/` serves `index.html`, and 404 responses serve `/404.html` 
 
 ## Referenceable parameters
 
-Access through the parent resource with `$ResourceParam('myApi', '<param>')`:
+Read these parameters from the parent resource. For example, use `myApi.cdnUrl` in TypeScript or `$ResourceParam('myApi', 'cdnUrl')` in YAML.
 
 | Parameter | Description |
 |---|---|

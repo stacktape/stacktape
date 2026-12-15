@@ -11,31 +11,46 @@ Open **Observability -> Synthetics** in the Console to see pass/fail verdicts, f
 
 ## Configuration
 
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      scheduleRate: rate(15 minutes) # default rate(5 minutes)
-      timeoutSeconds: 60 # default 60
-      memory: 1024 # default 1024
-      environment:
-        - name: BASE_URL
-          value: https://app.example.com
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: on-call-slack
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  ConsoleChannelIntegration,
+  SyntheticBrowserTest,
+  SyntheticTest
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const checkoutFlow = new SyntheticTest({
+    test: new SyntheticBrowserTest({
+      scriptPath: './e2e/checkout.canary.ts'
+    }),
+    scheduleRate: 'rate(15 minutes)', // Defaults to rate(5 minutes)
+    timeoutSeconds: 60, // Default
+    memory: 1024, // Default
+    environment: [{ name: 'BASE_URL', value: 'https://app.example.com' }],
+    notificationChannels: [
+      new ConsoleChannelIntegration({
+        channelName: 'on-call-slack'
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      checkoutFlow
+    }
+  };
+});
 ```
 
-Choose `test.type`:
 
-- `browser`: drives real Chromium with [Playwright](https://playwright.dev).
-- `api`: runs HTTP calls with per-step timing and no browser overhead (faster and cheaper).
+Choose the test class in TypeScript or set `test.type` in YAML.
+
+- `SyntheticBrowserTest` (`browser`) drives real Chromium with [Playwright](https://playwright.dev).
+- `SyntheticApiTest` (`api`) runs HTTP calls with per-step timing and no browser overhead (faster and cheaper).
 
 ## Writing the script
 

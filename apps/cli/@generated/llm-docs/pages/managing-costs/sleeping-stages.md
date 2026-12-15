@@ -67,12 +67,31 @@ Sleep: off for stage `production`, which counts as production because of its nam
 
 Use `whenIdle` for preview or test stages that sit unused after short bursts of testing:
 
-```yaml
-stackConfig:
-  sleep:
-    whenIdle:
-      afterMinutes: 20
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+
+  return {
+    stackConfig: {
+      sleep: {
+        whenIdle: { afterMinutes: 20 }
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 `whenIdle: true` uses the 30-minute default (minimum `10`). Preview deploys enable `whenIdle` automatically unless your config overrides it: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
 
@@ -96,15 +115,32 @@ If CloudWatch or SQS can't be read, the stage stays awake rather than sleeping o
 
 You can use both: the stage stays awake during `awakeHours`, then sleeps outside them once idle for `afterMinutes` and wakes on demand.
 
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-    whenIdle: true
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+
+  return {
+    stackConfig: {
+      sleep: {
+        awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' },
+        whenIdle: true
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 Rule priority (first match wins):
 
@@ -198,16 +234,49 @@ Lambda functions, schedules, and queue triggers aren't stopped (they already bil
 - With **`whenIdle`**, Lambda functions, batch jobs, and Lambda web apps keep answering without waking the stage, so their `connectTo` databases and VPC NAT instances stay awake automatically.
 - With **`awakeHours` alone**, a function running at night will fail if its database is asleep. Add it to `keepAwake` to keep the function's dependencies (connected databases and NAT instances) running:
 
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-    keepAwake:
-      - nightlyReport
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  $Secret,
+  LambdaFunction,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const database = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t4g.micro' }
+    })
+  });
+
+  const nightlyReport = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/report.ts' }),
+    joinDefaultVpc: true,
+    connectTo: [database]
+  });
+
+  return {
+    stackConfig: {
+      sleep: {
+        awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' },
+        keepAwake: [nightlyReport]
+      }
+    },
+    resources: {
+      database,
+      nightlyReport
+    }
+  };
+});
 ```
+
 
 ### Queues
 

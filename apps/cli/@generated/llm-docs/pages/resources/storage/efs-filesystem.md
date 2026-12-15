@@ -131,8 +131,8 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 | Parameter | Description | Usage |
 |---|---|---|
-| `arn` | ARN of the EFS filesystem | `$ResourceParam('myEfs', 'arn')` |
-| `id` | AWS EFS filesystem ID | `$ResourceParam('myEfs', 'id')` |
+| `arn` | ARN of the EFS filesystem | `sharedStorage.arn` |
+| `id` | AWS EFS filesystem ID | `sharedStorage.id` |
 
 ## FAQ
 

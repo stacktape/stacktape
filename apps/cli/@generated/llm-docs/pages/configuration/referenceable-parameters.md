@@ -7,34 +7,29 @@ To inspect live values for a deployed resource in the Stacktape Console, open th
 
 ## Syntax
 
-Pass the resource name (its key in `resources`) and the parameter name. An unknown parameter fails validation with the list of accepted names for that resource.
+In TypeScript, read the parameter from the resource variable, for example `gateway.url`. In YAML, pass the resource name (its key in `resources`) and the parameter name to `$ResourceParam`. An unknown parameter fails validation with the list of accepted names for that resource.
 
 
 Example (TypeScript):
 
 ```typescript
-import {
-  defineConfig,
-  LambdaFunction,
-  HttpApiGateway,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+import { defineConfig, LambdaFunction, HttpApiGateway, JsBundleLambdaPackaging } from 'stacktape';
 export default defineConfig(() => {
+  const gateway = new HttpApiGateway({});
+
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
     environment: {
-      GATEWAY_URL: "$ResourceParam('gateway', 'url')"
+      GATEWAY_URL: gateway.url
     }
   });
 
-  const gateway = new HttpApiGateway({});
-
   return {
     resources: {
-      api,
-      gateway
+      gateway,
+      api
     }
   };
 });
@@ -469,7 +464,7 @@ These values can be referenced with `$ResourceParam("<<resource-name>>", "<<para
 
 ### Environment variables
 
-Use `$ResourceParam` in `environment` when you want your own variable name instead of `connectTo`'s `STP_*` prefix, or when you need a parameter `connectTo` doesn't inject. Here, `connectTo` grants `processor` IAM permissions on `uploads`, while `$ResourceParam` maps the bucket ARN to `UPLOAD_BUCKET_ARN`:
+Use a resource parameter in `environment` when you want your own variable name instead of `connectTo`'s `STP_*` prefix, or when you need a parameter `connectTo` doesn't inject. Here, `connectTo` grants `processor` IAM permissions on `uploads`, while `uploads.arn` maps the bucket ARN to `UPLOAD_BUCKET_ARN`:
 
 
 Example (TypeScript):
@@ -484,7 +479,7 @@ export default defineConfig(() => {
       entryfilePath: './src/process.ts'
     }),
     environment: {
-      UPLOAD_BUCKET_ARN: "$ResourceParam('uploads', 'arn')"
+      UPLOAD_BUCKET_ARN: uploads.arn
     },
     connectTo: [uploads]
   });
@@ -501,7 +496,7 @@ export default defineConfig(() => {
 
 ### Stack outputs
 
-Use `$ResourceParam` in `stackConfig.outputs` to expose values in the terminal, stack info file, or to other stacks (add `export: true` to read them from other stacks with `$CfStackOutput()` or `$StackOutput()`):
+Use a resource parameter such as `gateway.url` in `stackConfig.outputs` to expose values in the terminal, stack info file, or to other stacks (add `export: true` to read them from other stacks with `$CfStackOutput()` or `$StackOutput()`):
 
 
 Example (TypeScript):
@@ -519,7 +514,7 @@ export default defineConfig(() => {
       outputs: [
         {
           name: 'apiUrl',
-          value: "$ResourceParam('gateway', 'url')"
+          value: gateway.url
         }
       ]
     }

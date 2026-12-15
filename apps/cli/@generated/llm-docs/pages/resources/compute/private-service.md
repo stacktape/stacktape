@@ -169,7 +169,12 @@ Choose between `service-connect` (default) and `application-load-balancer`.
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, PrivateService, JsBundleImagePackaging } from 'stacktape';
+import {
+  defineConfig,
+  PrivateService,
+  JsBundleImagePackaging,
+  PrivateServiceServiceConnectLoadBalancing
+} from 'stacktape';
 
 export default defineConfig(() => {
   const internalApi = new PrivateService({
@@ -177,9 +182,7 @@ export default defineConfig(() => {
       entryfilePath: './src/internal-api.ts'
     }),
     resources: { cpu: 0.25, memory: 512 },
-    loadBalancing: {
-      type: 'service-connect'
-    }
+    loadBalancing: new PrivateServiceServiceConnectLoadBalancing()
   });
 
   return {
@@ -191,7 +194,7 @@ export default defineConfig(() => {
 ```
 
 
-Pass `$ResourceParam('internalApi', 'address')` as an environment variable on the calling container. The CLI rejects a private service inside another workload's `connectTo`.
+Pass `internalApi.address` as an environment variable on the calling container. The CLI rejects a private service inside another workload's `connectTo`.
 
 ### Using an Application Load Balancer
 
@@ -199,7 +202,12 @@ Pass `$ResourceParam('internalApi', 'address')` as an environment variable on th
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, PrivateService, JsBundleImagePackaging } from 'stacktape';
+import {
+  defineConfig,
+  PrivateService,
+  JsBundleImagePackaging,
+  PrivateServiceAlbLoadBalancing
+} from 'stacktape';
 
 export default defineConfig(() => {
   const internalApi = new PrivateService({
@@ -207,9 +215,7 @@ export default defineConfig(() => {
       entryfilePath: './src/internal-api.ts'
     }),
     resources: { cpu: 0.5, memory: 1024 },
-    loadBalancing: {
-      type: 'application-load-balancer'
-    }
+    loadBalancing: new PrivateServiceAlbLoadBalancing()
   });
 
   return {
@@ -307,7 +313,7 @@ export default defineConfig(() => {
 ```
 
 
-`address` is `host:port` without a scheme, so HTTP clients call `http://${INTERNAL_API_ADDRESS}` (or build it with `$CfFormat('http://{}', $ResourceParam('internalApi', 'address'))`) and gRPC clients use it directly. Add `iamRoleStatements` for AWS services outside `connectTo`. See [connecting resources](/configuration/connecting-resources).
+`address` is `host:port` without a scheme, so HTTP clients call `http://${INTERNAL_API_ADDRESS}` (or build it with `$CfFormat('http://{}', internalApi.address)`) and gRPC clients use it directly. Add `iamRoleStatements` for AWS services outside `connectTo`. See [connecting resources](/configuration/connecting-resources).
 
 ## Health checks
 
@@ -464,7 +470,7 @@ No. `minInstances` must be at least `1`, so at least one task runs and bills con
 
 ### Can I run a gRPC server as a private service?
 
-Yes. Set `port` (for example, `50051`) and top-level `protocol: 'grpc'` (in `service-connect` mode) for protocol metrics, then pass `$ResourceParam('internalApi', 'address')` to callers as `host:port`.
+Yes. Set `port` (for example, `50051`) and top-level `protocol: 'grpc'` (in `service-connect` mode) for protocol metrics, then pass `internalApi.address` to callers as `host:port`.
 
 ### Private service vs worker service: which should I use?
 

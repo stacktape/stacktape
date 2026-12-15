@@ -140,18 +140,30 @@ Both read the same CloudWatch Logs data, one resource (log group) at a time:
 
 For high-volume, rarely read log groups, set `logClass: infrequent-access` on a new resource's logging block to reduce CloudWatch ingestion cost (storage and Logs Insights query pricing stay the same):
 
-```yaml
-resources:
-  archiveWorker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/archive.ts
-      logging:
-        logClass: infrequent-access
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const archiveWorker = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/archive.ts'
+    }),
+    logging: {
+      logClass: 'infrequent-access'
+    }
+  });
+
+  return {
+    resources: {
+      archiveWorker
+    }
+  };
+});
 ```
+
 
 Tradeoffs to know before enabling it:
 

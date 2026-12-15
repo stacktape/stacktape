@@ -45,7 +45,7 @@ Archiving stores events published to the bus so you can replay them later for re
 - Off by default (`archivation.enabled: false`).
 - Archived events stay indefinitely unless you set `retentionDays`.
 - Turning `archivation.enabled` back to `false` deletes the archive.
-- Exposes the archive ARN as `$ResourceParam('orderBus', 'archiveArn')`.
+- Exposes the archive ARN as `orderBus.archiveArn`.
 
 
 Example (TypeScript):
@@ -111,7 +111,8 @@ import {
   defineConfig,
   EventBus,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  EventBusIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const orderBus = new EventBus({});
@@ -123,16 +124,13 @@ export default defineConfig(() => {
     memory: 512,
     timeout: 30,
     events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: orderBus,
-          eventPattern: {
-            source: ['order-service'],
-            'detail-type': ['OrderPlaced']
-          }
+      new EventBusIntegration({
+        eventBusName: orderBus,
+        eventPattern: {
+          source: ['order-service'],
+          'detail-type': ['OrderPlaced']
         }
-      }
+      })
     ]
   });
 

@@ -36,7 +36,8 @@ import {
   defineConfig,
   LambdaFunction,
   HttpApiGateway,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  HttpApiIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const apiGateway = new HttpApiGateway({});
@@ -46,14 +47,11 @@ export default defineConfig(() => {
       entryfilePath: './src/get-user.ts'
     }),
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: {
-          httpApiGatewayName: apiGateway,
-          method: 'GET',
-          path: '/users/{id}'
-        }
-      }
+      new HttpApiIntegration({
+        httpApiGatewayName: apiGateway,
+        method: 'GET',
+        path: '/users/{id}'
+      })
     ],
     memory: 1024,
     timeout: 30
@@ -97,7 +95,8 @@ import {
   LambdaFunction,
   HttpApiGateway,
   DynamoDbTable,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  HttpApiIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const apiGateway = new HttpApiGateway({});
@@ -111,14 +110,11 @@ export default defineConfig(() => {
       entryfilePath: './src/api.ts'
     }),
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: {
-          httpApiGatewayName: apiGateway,
-          method: '*',
-          path: '/{proxy+}'
-        }
-      }
+      new HttpApiIntegration({
+        httpApiGatewayName: apiGateway,
+        method: '*',
+        path: '/{proxy+}'
+      })
     ],
     connectTo: [usersTable],
     memory: 512,
@@ -181,7 +177,8 @@ import {
   defineConfig,
   LambdaFunction,
   DynamoDbTable,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  ScheduleIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const sessionsTable = new DynamoDbTable({
@@ -193,10 +190,7 @@ export default defineConfig(() => {
       entryfilePath: './src/cleanup.ts'
     }),
     events: [
-      {
-        type: 'schedule',
-        properties: { scheduleRate: 'rate(1 hour)' }
-      }
+      new ScheduleIntegration({ scheduleRate: 'rate(1 hour)' })
     ],
     connectTo: [sessionsTable],
     timeout: 120
@@ -362,7 +356,8 @@ import {
   defineConfig,
   LambdaFunction,
   SqsQueue,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  SqsIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const jobs = new SqsQueue({});
@@ -370,14 +365,11 @@ export default defineConfig(() => {
   const worker = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/worker.ts' }),
     events: [
-      {
-        type: 'sqs',
-        properties: {
-          sqsQueueName: jobs,
-          batchSize: 10,
-          maxBatchWindowSeconds: 30
-        }
-      }
+      new SqsIntegration({
+        sqsQueueName: jobs,
+        batchSize: 10,
+        maxBatchWindowSeconds: 30
+      })
     ]
   });
 
@@ -607,7 +599,8 @@ import {
   defineConfig,
   LambdaFunction,
   EfsFilesystem,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  LambdaEfsMount
 } from 'stacktape';
 export default defineConfig(() => {
   const sharedFiles = new EfsFilesystem({});
@@ -617,14 +610,11 @@ export default defineConfig(() => {
     joinDefaultVpc: true,
     storage: 2048,
     volumeMounts: [
-      {
-        type: 'efs',
-        properties: {
-          efsFilesystemName: sharedFiles,
-          rootDirectory: '/renders',
-          mountPath: '/mnt/renders'
-        }
-      }
+      new LambdaEfsMount({
+        efsFilesystemName: sharedFiles,
+        rootDirectory: '/renders',
+        mountPath: '/mnt/renders'
+      })
     ]
   });
 
@@ -723,7 +713,7 @@ export default defineConfig(() => {
   const processor = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/processor.ts' }),
     destinations: {
-      onFailure: "$ResourceParam('deadLetterQueue', 'arn')"
+      onFailure: deadLetterQueue.arn
     }
   });
 
@@ -758,7 +748,14 @@ Lambda supports `lambda-error-rate` and `lambda-duration` alarms. Define them in
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  Alarm,
+  LambdaErrorRateTrigger,
+  LambdaDurationTrigger
+} from 'stacktape';
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
@@ -766,18 +763,8 @@ export default defineConfig(() => {
       retentionDays: 30
     },
     alarms: [
-      {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: { thresholdPercent: 5 }
-        }
-      },
-      {
-        trigger: {
-          type: 'lambda-duration',
-          properties: { thresholdMilliseconds: 5000 }
-        }
-      }
+      new Alarm({ trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }) }),
+      new Alarm({ trigger: new LambdaDurationTrigger({ thresholdMilliseconds: 5000 }) })
     ]
   });
 

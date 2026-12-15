@@ -49,11 +49,11 @@ Runs a `postgres` container tagged with your configured engine version, using yo
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -82,11 +82,11 @@ Runs `mysql` or `mariadb` tagged with your configured engine version. Without `d
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEngineMysql } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEngineMysql, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const appDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEngineMysql({
       version: '8.4',
@@ -134,11 +134,11 @@ Dev mode runs `valkey/valkey` for `valkey` and `valkey-serverless`, and `redis` 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
 
   return {
@@ -208,11 +208,11 @@ For a persistent setting, add `dev.remote: true` in your config:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',

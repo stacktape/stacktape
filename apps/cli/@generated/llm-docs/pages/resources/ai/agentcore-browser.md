@@ -9,7 +9,7 @@ AgentCore Browser provisions a managed, sandboxed browser (`AWS::BedrockAgentCor
 
 ## Basic example
 
-All `AgentCoreBrowser` properties are optional. Attach it by setting `useBrowser` to the browser's key in `resources`:
+All `AgentCoreBrowser` properties are optional. Pass the browser to the runtime with `useBrowser: browser`.
 
 
 Example (TypeScript):
@@ -58,6 +58,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, AgentCoreBrowser, Bucket } from 'stacktape';
+
 export default defineConfig(() => {
   const recordingsBucket = new Bucket({});
 
@@ -65,7 +66,7 @@ export default defineConfig(() => {
     description: 'Browser with session recording enabled.',
     recording: {
       enabled: true,
-      bucketName: '$ResourceParam("recordingsBucket", "name")',
+      bucketName: recordingsBucket.name,
       prefix: 'sessions/'
     }
   });
@@ -80,7 +81,7 @@ export default defineConfig(() => {
 ```
 
 
-`recording.bucketName` takes a [`$ResourceParam()`](/configuration/directives) reference or a literal bucket name. Cross-account buckets must also allow the browser execution role in their bucket policy.
+`recording.bucketName` accepts `recordingsBucket.name` or a literal bucket name. Cross-account buckets must also allow the browser execution role in their bucket policy.
 
 ### Full agent with memory and browser
 
@@ -142,7 +143,7 @@ export default defineConfig(() => {
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives):
+Use `browser.id` in TypeScript or [`$ResourceParam('browser', 'id')`](/configuration/directives) in YAML.
 
 | Parameter | Description |
 |---|---|
@@ -167,7 +168,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How do I connect the browser to my agent runtime?
 
-Set `useBrowser` on your [AgentCore Runtime](/resources/ai/agentcore-runtime) to the browser's resource key. Stacktape injects `STP_AGENTCORE_BROWSER_ID` into the runtime container automatically.
+Set `useBrowser` on your [AgentCore Runtime](/resources/ai/agentcore-runtime) to the `browser` variable. Stacktape injects `STP_AGENTCORE_BROWSER_ID` into the runtime container automatically.
 
 ### AgentCore Browser vs AgentCore Code Interpreter — which do I need?
 

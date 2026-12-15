@@ -125,7 +125,13 @@ Fires when more than 5% of invocations fail:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -133,12 +139,9 @@ export default defineConfig(() => {
     }),
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: {
-            thresholdPercent: 5
-          }
-        }
+        trigger: new LambdaErrorRateTrigger({
+          thresholdPercent: 5
+        })
       }
     ]
   });
@@ -160,11 +163,19 @@ Combines a sustained CPU alarm (2 of 3 five-minute periods above 80%) with an im
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  RelationalDatabaseCPUUtilizationTrigger,
+  RelationalDatabaseFreeStorageTrigger,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: '$Secret(db-password)'
+      masterUserPassword: $Secret('db-password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -172,10 +183,7 @@ export default defineConfig(() => {
     }),
     alarms: [
       {
-        trigger: {
-          type: 'database-cpu-utilization',
-          properties: { thresholdPercent: 80 }
-        },
+        trigger: new RelationalDatabaseCPUUtilizationTrigger({ thresholdPercent: 80 }),
         evaluation: {
           period: 300,
           evaluationPeriods: 3,
@@ -183,10 +191,7 @@ export default defineConfig(() => {
         }
       },
       {
-        trigger: {
-          type: 'database-free-storage',
-          properties: { thresholdMB: 1000 }
-        }
+        trigger: new RelationalDatabaseFreeStorageTrigger({ thresholdMB: 1000 })
       }
     ]
   });
@@ -208,7 +213,16 @@ Adds an error-rate alarm with an inline Slack target and a P95 duration alarm:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  LambdaDurationTrigger,
+  SlackIntegration,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -216,10 +230,7 @@ export default defineConfig(() => {
     }),
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: { thresholdPercent: 5 }
-        },
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
         description: 'API error rate exceeds 5%',
         evaluation: {
           period: 60,
@@ -227,23 +238,17 @@ export default defineConfig(() => {
           breachedPeriods: 2
         },
         notificationChannels: [
-          {
-            type: 'slack',
-            properties: {
-              conversationId: 'C01234ABCDE',
-              accessToken: '$Secret(slack-bot-token)'
-            }
-          }
+          new SlackIntegration({
+            conversationId: 'C01234ABCDE',
+            accessToken: $Secret('slack-bot-token')
+          })
         ]
       },
       {
-        trigger: {
-          type: 'lambda-duration',
-          properties: {
-            thresholdMilliseconds: 5000,
-            statistic: 'p95'
-          }
-        },
+        trigger: new LambdaDurationTrigger({
+          thresholdMilliseconds: 5000,
+          statistic: 'p95'
+        }),
         description: 'P95 duration exceeds 5s'
       }
     ]
@@ -279,13 +284,36 @@ You can route alarm notifications through the Console or send them directly from
 - **Console channels (`console-channel`, `slack-app`):** reuse named Console [alert channels](/observability/alert-channels) without duplicating secrets (requires `includeInHistory: true`). Because reported alarms also open or join an [incident](/observability/incidents), avoid listing a destination in both `notificationChannels` and incident [notification rules](/observability/notifications) to prevent duplicate alerts.
 
 
-Example (YAML):
+Example (TypeScript):
 
-```yaml
-notificationChannels:
-  - type: console-channel
-    properties:
-      channelName: production-alerts
+```typescript
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  ConsoleChannelIntegration
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    alarms: [
+      {
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
+        notificationChannels: [
+          new ConsoleChannelIntegration({ channelName: 'production-alerts' })
+        ]
+      }
+    ]
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
 
 

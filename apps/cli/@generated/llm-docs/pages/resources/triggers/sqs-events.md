@@ -109,9 +109,40 @@ export default defineConfig(() => {
 
 Set `maximumConcurrency` (2 to 1000) to cap parallel executions pulled from this queue while extra messages wait in SQS. For batch jobs, this caps the Lambda that starts jobs, not running jobs themselves.
 
+
+Example (TypeScript):
+
 ```typescript
-new SqsIntegration({ sqsQueueName: 'orderQueue', maximumConcurrency: 5 })
+import {
+  defineConfig,
+  LambdaFunction,
+  SqsQueue,
+  SqsIntegration,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const orderQueue = new SqsQueue({});
+
+  const orderProcessor = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/process-orders.ts' }),
+    events: [
+      new SqsIntegration({
+        sqsQueueName: orderQueue,
+        maximumConcurrency: 5
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      orderQueue,
+      orderProcessor
+    }
+  };
+});
 ```
+
 
 ## Using an external queue
 

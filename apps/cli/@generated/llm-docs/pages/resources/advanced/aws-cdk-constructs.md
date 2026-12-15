@@ -9,7 +9,7 @@ Use `AwsCdkConstruct` for AWS services without a native Stacktape type (Cognito 
 
 | Need | Best option |
 |------|-------------|
-| AWS service with a native Stacktape type | Native resource (gives you [`connectTo`](/configuration/connecting-resources), [`$ResourceParam()`](/configuration/referenceable-parameters), [alarms](/observability/alarms), [overrides](/configuration/overrides-and-escape-hatches)) |
+| AWS service with a native Stacktape type | Native resource (gives you [`connectTo`](/configuration/connecting-resources), [referenceable parameters](/configuration/referenceable-parameters), [alarms](/observability/alarms), [overrides](/configuration/overrides-and-escape-hatches)) |
 | One or two standalone CloudFormation resources | [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources) (no extra dependencies or files) |
 | Change a property on a Stacktape-managed resource | [Overrides](/configuration/overrides-and-escape-hatches) |
 | Multi-resource AWS pattern or CDK L2/L3 construct | `AwsCdkConstruct` |
@@ -121,21 +121,21 @@ export class SearchConstruct extends Construct {
 
 ## Passing props to constructs
 
-Pass values to your construct's constructor (`props`, the third argument) via `constructProperties`. You can inject values from other Stacktape resources with [`$ResourceParam()`](/configuration/directives) and [`$Secret()`](/configuration/directives).
+Stacktape passes `constructProperties` to your construct's constructor as its third argument, `props`. You can include [resource parameters](/configuration/referenceable-parameters) such as `dataBucket.arn` directly. Use [`$Secret()`](/configuration/directives) for secrets.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Bucket, AwsCdkConstruct } from 'stacktape';
+import { defineConfig, Bucket, AwsCdkConstruct, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const dataBucket = new Bucket({});
 
   const pipeline = new AwsCdkConstruct({
     entryfilePath: './cdk/data-pipeline.ts',
     constructProperties: {
-      sourceBucketArn: "$ResourceParam('dataBucket', 'arn')",
-      processingApiKey: "$Secret('processing-api-key')"
+      sourceBucketArn: dataBucket.arn,
+      processingApiKey: $Secret('processing-api-key')
     }
   });
 
@@ -213,7 +213,7 @@ Yes. Install the package (such as `@aws-solutions-constructs/*` or an internal l
 
 ### How do I share values between Stacktape resources and a CDK construct?
 
-Pass Stacktape resource ARNs or names into the construct with `constructProperties` and `$ResourceParam()`, then import them with `fromXxxArn()` or `fromXxxName()`. Going the other way isn't supported by `$ResourceParam()` or `connectTo`, so keep consuming resources in the same construct or configure `iamRoleStatements` manually.
+Pass Stacktape resource ARNs or names into the construct through `constructProperties` (for example, `sourceBucketArn: dataBucket.arn`), then import them with `fromXxxArn()` or `fromXxxName()`. Going the other way isn't supported by `$ResourceParam()` or `connectTo`, so keep consuming resources in the same construct or configure `iamRoleStatements` manually.
 
 ### What is the difference between CDK constructs and custom resources?
 

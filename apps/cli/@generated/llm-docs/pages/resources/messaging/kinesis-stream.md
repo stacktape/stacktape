@@ -54,7 +54,8 @@ import {
   defineConfig,
   KinesisStream,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  KinesisIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const clickStream = new KinesisStream({
@@ -70,18 +71,15 @@ export default defineConfig(() => {
     memory: 1024,
     timeout: 60,
     events: [
-      {
-        type: 'kinesis-stream',
-        properties: {
-          kinesisStreamName: clickStream,
-          batchSize: 500,
-          startingPosition: 'LATEST',
-          maxBatchWindowSeconds: 15,
-          bisectBatchOnFunctionError: true,
-          maximumRetryAttempts: 3,
-          parallelizationFactor: 2
-        }
-      }
+      new KinesisIntegration({
+        kinesisStreamName: clickStream,
+        batchSize: 500,
+        startingPosition: 'LATEST',
+        maxBatchWindowSeconds: 15,
+        bisectBatchOnFunctionError: true,
+        maximumRetryAttempts: 3,
+        parallelizationFactor: 2
+      })
     ]
   });
 
@@ -108,7 +106,8 @@ import {
   KinesisStream,
   LambdaFunction,
   HttpApiGateway,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  HttpApiIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const eventStream = new KinesisStream({
@@ -124,19 +123,16 @@ export default defineConfig(() => {
     }),
     connectTo: [eventStream],
     environment: {
-      STREAM_NAME: "$ResourceParam('eventStream', 'name')"
+      STREAM_NAME: eventStream.name
     },
     memory: 256,
     timeout: 10,
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: {
-          httpApiGatewayName: gateway,
-          method: 'POST',
-          path: '/events'
-        }
-      }
+      new HttpApiIntegration({
+        httpApiGatewayName: gateway,
+        method: 'POST',
+        path: '/events'
+      })
     ]
   });
 
@@ -222,7 +218,8 @@ import {
   defineConfig,
   KinesisStream,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  KinesisIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const eventStream = new KinesisStream({});
@@ -234,15 +231,12 @@ export default defineConfig(() => {
     memory: 512,
     timeout: 60,
     events: [
-      {
-        type: 'kinesis-stream',
-        properties: {
-          kinesisStreamName: eventStream,
-          autoCreateConsumer: true,
-          batchSize: 100,
-          startingPosition: 'LATEST'
-        }
-      }
+      new KinesisIntegration({
+        kinesisStreamName: eventStream,
+        autoCreateConsumer: true,
+        batchSize: 100,
+        startingPosition: 'LATEST'
+      })
     ]
   });
 
@@ -305,7 +299,8 @@ import {
   defineConfig,
   KinesisStream,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  KinesisIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const eventStream = new KinesisStream({});
@@ -317,17 +312,14 @@ export default defineConfig(() => {
     memory: 512,
     timeout: 60,
     events: [
-      {
-        type: 'kinesis-stream',
-        properties: {
-          kinesisStreamName: eventStream,
-          batchSize: 100,
-          startingPosition: 'LATEST',
-          maxBatchWindowSeconds: 10,
-          bisectBatchOnFunctionError: true,
-          maximumRetryAttempts: 3
-        }
-      }
+      new KinesisIntegration({
+        kinesisStreamName: eventStream,
+        batchSize: 100,
+        startingPosition: 'LATEST',
+        maxBatchWindowSeconds: 10,
+        bisectBatchOnFunctionError: true,
+        maximumRetryAttempts: 3
+      })
     ]
   });
 
@@ -364,7 +356,7 @@ Adding a Kinesis stream to `connectTo` grants read/write IAM permissions (`PutRe
 | `STP_EVENT_STREAM_ARN` | Stream ARN |
 | `STP_EVENT_STREAM_NAME` | Physical AWS stream name |
 
-Use `$ResourceParam('eventStream', 'name')` in `environment` if you prefer a custom variable name. See [Connecting resources](/configuration/connecting-resources).
+Use `eventStream.name` in `environment` if you prefer a custom variable name. See [Connecting resources](/configuration/connecting-resources).
 
 
 Example (TypeScript):
@@ -385,7 +377,7 @@ export default defineConfig(() => {
     }),
     connectTo: [eventStream],
     environment: {
-      STREAM_NAME: "$ResourceParam('eventStream', 'name')"
+      STREAM_NAME: eventStream.name
     },
     memory: 256,
     timeout: 30
@@ -421,12 +413,12 @@ export const handler = async (event: any) => {
 
 ## Referenceable parameters
 
-Reference via [`$ResourceParam`](/configuration/referenceable-parameters):
+For a stream named `eventStream`, use these [resource parameters](/configuration/referenceable-parameters) in TypeScript.
 
 | Parameter | Description | Usage |
 |---|---|---|
-| `arn` | Stream ARN | `$ResourceParam('<<resource-name>>', 'arn')` |
-| `name` | Physical AWS stream name | `$ResourceParam('<<resource-name>>', 'name')` |
+| `arn` | Stream ARN | `eventStream.arn` |
+| `name` | Physical AWS stream name | `eventStream.name` |
 
 ## API Reference
 

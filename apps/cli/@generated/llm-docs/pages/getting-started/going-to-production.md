@@ -22,18 +22,33 @@ Check security posture in the Console under **Security → Overview** and **Secu
 
 Enable stack `terminationProtection`, database `deletionProtection: 'production'`, and `automatedBackupRetentionDays` (defaults to 1 day; up to 35):
 
-```ts configExample="fragment"
-const database = new RelationalDatabase({
-  // ...credentials, accessibility, and engine
-  deletionProtection: 'production',
-  automatedBackupRetentionDays: 7
-});
 
-return {
-  deploymentConfig: { terminationProtection: stage === 'production' },
-  resources: { database }
-};
+Example (TypeScript):
+
+```typescript
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
+
+export default defineConfig(({ stage, isProd }) => {
+  const database = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password-' + stage) },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t4g.micro' }
+    }),
+    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
+    deletionProtection: 'production',
+    automatedBackupRetentionDays: 7
+  });
+
+  return {
+    deploymentConfig: { terminationProtection: isProd },
+    resources: {
+      database
+    }
+  };
+});
 ```
+
 
 See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-protection) for how the two locks work.
 
@@ -77,14 +92,34 @@ In the Console, open **Costs → Budgets**, click **New budget**, and create a m
 
 [Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear rollouts. For a web service, switch from the default HTTP API Gateway (which cannot shift traffic) to an Application Load Balancer (roughly $18/month plus usage, depending on region):
 
-```ts configExample="fragment"
-const api = new WebService({
-  // ...packaging and resources
-  loadBalancing: { type: 'application-load-balancer' },
-  deployment: { strategy: 'Canary10Percent5Minutes' },
-  customDomains: [{ domainName: 'api.example.com' }]
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 },
+    loadBalancing: new WebServiceAlbLoadBalancing({}),
+    deployment: { strategy: 'Canary10Percent5Minutes' },
+    customDomains: [{ domainName: 'api.example.com' }]
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
+
 
 With `Canary10Percent5Minutes`, 10% of traffic shifts to the new version for 5 minutes before the rest moves over.
 

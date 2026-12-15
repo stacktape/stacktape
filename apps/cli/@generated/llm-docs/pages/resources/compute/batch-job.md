@@ -16,7 +16,7 @@ A nightly scheduled TypeScript container requesting 2 vCPU, 4096 MB RAM, and a 1
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, BatchJob, JsBundleImagePackaging } from 'stacktape';
+import { defineConfig, BatchJob, JsBundleImagePackaging, ScheduleIntegration } from 'stacktape';
 export default defineConfig(() => {
   const nightlyReport = new BatchJob({
     container: {
@@ -31,12 +31,9 @@ export default defineConfig(() => {
     },
     timeout: 3600,
     events: [
-      {
-        type: 'schedule',
-        properties: {
-          scheduleRate: 'cron(0 2 * * ? *)'
-        }
-      }
+      new ScheduleIntegration({
+        scheduleRate: 'cron(0 2 * * ? *)'
+      })
     ]
   });
 
@@ -107,7 +104,7 @@ Start with `js-bundle` for JS/TS or `buildpack` for other languages, and switch 
 | [`dockerfile`](/packaging/containers/dockerfile) | Custom Dockerfile, build args, or system packages |
 | [`prebuilt-image`](/packaging/containers/prebuilt-image) | Existing registry image, optionally overriding its command |
 
-Pass runtime settings in `container.environment`, using [`$Secret()` or `$ResourceParam()`](/configuration/directives) instead of hardcoding secrets.
+Pass runtime settings in `container.environment`, using [`$Secret()`](/configuration/directives) for secrets and [resource parameters](/configuration/referenceable-parameters) for values from other resources.
 
 ## Dev mode
 

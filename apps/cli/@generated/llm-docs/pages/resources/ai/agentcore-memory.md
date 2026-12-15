@@ -32,7 +32,7 @@ A [Lambda function](/resources/compute/lambda-function) can also access this sto
 
 ## Connecting to an AgentCore Runtime
 
-Set `useMemory` on an [AgentCore Runtime](/resources/ai/agentcore-runtime) to inject `STP_AGENTCORE_MEMORY_ID` automatically, or pass a custom variable name via [`$ResourceParam()`](/configuration/directives). AgentCore Runtime supports all four [container packaging types](/packaging/overview).
+Set `useMemory` on an [AgentCore Runtime](/resources/ai/agentcore-runtime) to inject `STP_AGENTCORE_MEMORY_ID` automatically. To set a custom environment variable, use `MEMORY_ID: supportMemory.id`. AgentCore Runtime supports all four [container packaging types](/packaging/overview).
 
 
 Example (TypeScript):
@@ -44,6 +44,7 @@ import {
   AgentCoreRuntime,
   DockerfilePackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const supportMemory = new AgentCoreMemory({
     description: 'Stores customer interaction history and preferences.',
@@ -57,7 +58,7 @@ export default defineConfig(() => {
     useMemory: supportMemory,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
-      MEMORY_ID: "$ResourceParam('supportMemory', 'id')"
+      MEMORY_ID: supportMemory.id
     }
   });
 
@@ -170,6 +171,7 @@ import {
   AgentCoreRuntime,
   JsBundleImagePackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const chatMemory = new AgentCoreMemory({
     description: 'Conversation history for the chat agent.',
@@ -181,7 +183,7 @@ export default defineConfig(() => {
       entryfilePath: './src/agent.ts'
     }),
     useMemory: chatMemory,
-    environment: { MEMORY_ID: "$ResourceParam('chatMemory', 'id')" }
+    environment: { MEMORY_ID: chatMemory.id }
   });
 
   return {
@@ -196,12 +198,12 @@ export default defineConfig(() => {
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives):
+In YAML, use [`$ResourceParam()`](/configuration/directives) to read these parameters.
 
-| Parameter | Usage |
+| Parameter | TypeScript |
 |---|---|
-| `id` | `$ResourceParam('myMemory', 'id')` |
-| `arn` | `$ResourceParam('myMemory', 'arn')` |
+| `id` | `agentMemory.id` |
+| `arn` | `agentMemory.arn` |
 
 ## API Reference
 
@@ -231,4 +233,4 @@ Removing the resource from config and redeploying (or deleting the stage) delete
 
 ### Can multiple AgentCore Runtimes share one memory resource?
 
-Yes. Multiple runtimes can set `useMemory` to the same resource key and receive the same `STP_AGENTCORE_MEMORY_ID`. Isolate conversations with distinct session or actor IDs in your SDK calls and enforce access to those IDs in your code.
+Yes. Multiple runtimes can set `useMemory` to the same memory resource and receive the same `STP_AGENTCORE_MEMORY_ID`. Isolate conversations with distinct session or actor IDs in your SDK calls and enforce access to those IDs in your code.

@@ -239,7 +239,7 @@ export default defineConfig(() => {
 
 ## Environment variables
 
-Use `environment` for runtime config, `$ResourceParam()`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
+Use `environment` for runtime config, [resource parameters](/configuration/referenceable-parameters) such as `uploads.name`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
 
 
 Example (TypeScript):

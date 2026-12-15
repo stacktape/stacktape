@@ -16,6 +16,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, BuildpackLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const processor = new LambdaFunction({
     packaging: new BuildpackLambdaPackaging({
@@ -32,25 +33,6 @@ export default defineConfig(() => {
     }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-resources:
-  processor:
-    type: function
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: ./src/process.py
-      runtime: python3.13
-      # stp-end-focus
-      memory: 512
-      timeout: 60
 ```
 
 
@@ -230,6 +212,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, BuildpackLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const resizer = new LambdaFunction({
     packaging: new BuildpackLambdaPackaging({
@@ -246,25 +229,6 @@ export default defineConfig(() => {
     }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-resources:
-  resizer:
-    type: function
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: ./src/main.rs
-      runtime: provided.al2023
-      # stp-end-focus
-      architecture: arm64
-      memory: 256
 ```
 
 

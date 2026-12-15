@@ -59,10 +59,26 @@ Wide IAM statements keep their severity on non-production stages because dev sta
 
 A stage counts as production when [`stackConfig.stageType`](/configuration/stages-and-environments#production-and-non-production-stages) is `production`. Otherwise Stacktape uses the stage type set in the Console (when `validate` connects to the Console, such as via `--aws-account`), and falls back to the stage name: `prod`, `production`, `prd`, and `live` (alone, as a segment like `prod-eu`, or with a number like `prod2`) count as production, while rehearsal names (`pre-prod`, `prod-test`) do not. Set `stageType` explicitly when your production stage uses another name so `validate` and `deploy` always agree:
 
-```yaml
-stackConfig:
-  stageType: production
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    stackConfig: { stageType: 'production' },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 Example output for a non-production stage:
 

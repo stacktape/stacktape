@@ -21,6 +21,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({
@@ -38,25 +39,6 @@ export default defineConfig(() => {
     }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      # stp-focus
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/server.ts
-      # stp-end-focus
-      resources:
-        cpu: 0.25
-        memory: 512
 ```
 
 

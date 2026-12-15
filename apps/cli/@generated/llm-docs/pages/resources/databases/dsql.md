@@ -24,15 +24,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  database:
-    type: dsql-database
-```
-
-
 ## When not to use
 
 DSQL supports a PostgreSQL-compatible subset rather than full PostgreSQL. Check the [Aurora DSQL PostgreSQL compatibility guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html) before migrating an existing app.
@@ -81,27 +72,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  database:
-    type: dsql-database
-    properties:
-      deletionProtection: true
-
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/handler.ts
-      connectTo:
-        - database
-```
-
-
 `connectTo` injects these environment variables:
 
 | Variable | Value |
@@ -135,7 +105,7 @@ Keep TLS enabled with any other PostgreSQL client. DSQL caps sessions at 60 minu
 `connectTo` uses the built-in `admin` role (full database access). To narrow a production workload's permissions:
 
 1. Connect as `admin`, create an application database role, and map it to an IAM principal with DSQL's `AWS IAM GRANT` SQL command.
-2. Pass `endpoint`, `region`, and other values via `$ResourceParam()` instead of `connectTo` (leaving `connectTo` attached keeps `dsql:DbConnectAdmin`).
+2. Pass `database.endpoint`, `database.region`, and other values through `environment` instead of `connectTo` (leaving `connectTo` attached keeps `dsql:DbConnectAdmin`).
 3. Grant only `dsql:DbConnect` on the cluster ARN in the workload's `iamRoleStatements`.
 
 ## Data protection
@@ -148,14 +118,26 @@ Deletion protection is not a backup. `dsql-database` does not configure AWS Back
 
 DSQL uses an AWS-owned key by default. Set `kmsKeyArn` only when you need custom key policies or lifecycle control:
 
-```yaml
-resources:
-  database:
-    type: dsql-database
-    properties:
-      deletionProtection: true
-      kmsKeyArn: arn:aws:kms:eu-west-1:123456789012:key/example
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, DsqlDatabase } from 'stacktape';
+
+export default defineConfig(() => {
+  const database = new DsqlDatabase({
+    deletionProtection: true,
+    kmsKeyArn: 'arn:aws:kms:eu-west-1:123456789012:key/example'
+  });
+
+  return {
+    resources: {
+      database
+    }
+  };
+});
 ```
+
 
 ## Current boundaries
 

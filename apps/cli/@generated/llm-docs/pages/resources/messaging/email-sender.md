@@ -2,23 +2,31 @@
 
 An `email-sender` provisions or reuses a verified Amazon SES identity with scoped IAM sending permissions, DKIM records, bounce/complaint suppression, and feedback events. Give Stacktape a domain or exact email address, connect a workload with `connectTo`, and call SES with the AWS SDK.
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: example.com
 
-  sendWelcomeEmail:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/send-welcome-email.ts
-      connectTo:
-        - mail
+Example (TypeScript):
+
+```typescript
+import { defineConfig, EmailSender, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const mail = new EmailSender({ identity: 'example.com' });
+
+  const sendWelcomeEmail = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/send-welcome-email.ts'
+    }),
+    connectTo: [mail]
+  });
+
+  return {
+    resources: {
+      mail,
+      sendWelcomeEmail
+    }
+  };
+});
 ```
+
 
 ```ts
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
@@ -65,25 +73,37 @@ Managed SES identities belong to the AWS account and region, not to a single Sta
 
 Attach the shared `feedbackTopicArn` to a Lambda function as an SNS event source:
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: example.com
 
-  processEmailFeedback:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/process-email-feedback.ts
-      events:
-        - type: sns
-          properties:
-            snsTopicArn: $ResourceParam('mail', 'feedbackTopicArn')
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  EmailSender,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  SnsIntegration
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const mail = new EmailSender({ identity: 'example.com' });
+
+  const processEmailFeedback = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/process-email-feedback.ts'
+    }),
+    events: [new SnsIntegration({ snsTopicArn: mail.feedbackTopicArn })]
+  });
+
+  return {
+    resources: {
+      mail,
+      processEmailFeedback
+    }
+  };
+});
 ```
+
 
 ## Verification and DNS
 
@@ -96,15 +116,27 @@ resources:
 
 Set `manageIdentity: false` to reference an SES identity already created outside Stacktape. Stacktape verifies that the exact identity exists in the target region and never modifies or broadens it. If an identity already exists outside Stacktape, deploying with the default `manageIdentity: true` stops and tells you to set `manageIdentity: false`.
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: billing@example.com
-      manageIdentity: false
-      configurationSetName: centrally-managed-mail
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, EmailSender } from 'stacktape';
+
+export default defineConfig(() => {
+  const mail = new EmailSender({
+    identity: 'billing@example.com',
+    manageIdentity: false,
+    configurationSetName: 'centrally-managed-mail'
+  });
+
+  return {
+    resources: {
+      mail
+    }
+  };
+});
 ```
+
 
 `configurationSetName` is optional and valid only with `manageIdentity: false` (setting it on a managed identity fails validation). When set, Stacktape checks that it exists and scopes sending permissions to it. External identities do not get Stacktape's shared feedback topic.
 

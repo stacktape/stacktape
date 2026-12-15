@@ -39,6 +39,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, WebService, DockerfilePackaging } from 'stacktape';
+
 export default defineConfig(({ region }) => {
   const api = new WebService({
     packaging: new DockerfilePackaging({

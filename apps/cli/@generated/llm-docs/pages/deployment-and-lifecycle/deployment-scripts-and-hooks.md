@@ -44,6 +44,7 @@ import {
   LocalScript,
   JsBundleLambdaPackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
@@ -61,7 +62,6 @@ export default defineConfig(() => {
     }),
     connectTo: [database]
   });
-
   const build = new LocalScript({
     executeCommand: 'npm run build'
   });
@@ -73,8 +73,8 @@ export default defineConfig(() => {
 
   return {
     hooks: {
-      beforeDeploy: [{ scriptName: 'build' }],
-      afterDeploy: [{ scriptName: 'migrate' }]
+      beforeDeploy: [{ scriptName: build }],
+      afterDeploy: [{ scriptName: migrate }]
     },
     scripts: { build, migrate },
     resources: {
@@ -96,19 +96,14 @@ Set `skipOnCI: true` or `skipOnLocal: true` on a hook entry when a step only mak
 Example (TypeScript):
 
 ```typescript
-import {
-  defineConfig,
-  LambdaFunction,
-  LocalScript,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+import { defineConfig, LambdaFunction, LocalScript, JsBundleLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     })
   });
-
   const openBrowser = new LocalScript({
     executeCommand: 'open https://my-app.example.com'
   });
@@ -120,8 +115,8 @@ export default defineConfig(() => {
   return {
     hooks: {
       afterDeploy: [
-        { scriptName: 'openBrowser', skipOnCI: true },
-        { scriptName: 'notifySlack', skipOnLocal: true }
+        { scriptName: openBrowser, skipOnCI: true },
+        { scriptName: notifySlack, skipOnLocal: true }
       ]
     },
     scripts: { openBrowser, notifySlack },
@@ -499,26 +494,21 @@ Deployment scripts support the same Lambda packaging types as functions: `js-bun
 Example (TypeScript):
 
 ```typescript
-import {
-  defineConfig,
-  LambdaFunction,
-  LocalScript,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+import { defineConfig, LambdaFunction, LocalScript, JsBundleLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './dist/handler.js'
     })
   });
-
   const build = new LocalScript({
     executeCommands: ['npm run typecheck', 'npm run build']
   });
 
   return {
     hooks: {
-      beforeDeploy: [{ scriptName: 'build' }]
+      beforeDeploy: [{ scriptName: build }]
     },
     scripts: { build },
     resources: {
@@ -544,6 +534,7 @@ import {
   LocalScript,
   JsBundleLambdaPackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const table = new DynamoDbTable({
     primaryKey: { partitionKey: { name: 'pk', type: 'string' } }
@@ -555,7 +546,6 @@ export default defineConfig(() => {
     }),
     connectTo: [table]
   });
-
   const seedData = new LocalScript({
     executeScript: './scripts/seed.ts',
     assumeRoleOfResource: api
@@ -563,7 +553,7 @@ export default defineConfig(() => {
 
   return {
     hooks: {
-      afterDeploy: [{ scriptName: 'seedData' }]
+      afterDeploy: [{ scriptName: seedData }]
     },
     scripts: { seedData },
     resources: {

@@ -72,7 +72,7 @@ export default defineConfig(() => {
 ```
 
 
-Reference the deployed URL with `$ResourceParam('myApi', 'url')` or view it on the stage overview in the Console.
+Reference the deployed URL with `myApi.url` or view it on the stage overview in the Console.
 
 ## Routing
 
@@ -286,25 +286,26 @@ Define alarms in config, deploy, and monitor them under **Alerting → Alarms** 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, HttpApiGateway } from 'stacktape';
+import {
+  defineConfig,
+  HttpApiGateway,
+  Alarm,
+  HttpApiGatewayErrorRateTrigger,
+  HttpApiGatewayLatencyTrigger
+} from 'stacktape';
+
 export default defineConfig(() => {
   const myApi = new HttpApiGateway({
     alarms: [
-      {
-        trigger: {
-          type: 'http-api-gateway-error-rate',
-          properties: { thresholdPercent: 5 }
-        }
-      },
-      {
-        trigger: {
-          type: 'http-api-gateway-latency',
-          properties: {
-            thresholdMilliseconds: 3000,
-            statistic: 'p95'
-          }
-        }
-      }
+      new Alarm({
+        trigger: new HttpApiGatewayErrorRateTrigger({ thresholdPercent: 5 })
+      }),
+      new Alarm({
+        trigger: new HttpApiGatewayLatencyTrigger({
+          thresholdMilliseconds: 3000,
+          statistic: 'p95'
+        })
+      })
     ]
   });
 
@@ -321,7 +322,7 @@ Both triggers support `comparisonOperator` (default `GreaterThanThreshold`) and 
 
 ## Referenceable parameters
 
-Reference with `$ResourceParam('myApi', 'paramName')`:
+Use `myApi.url` in TypeScript or `$ResourceParam('myApi', 'url')` in YAML.
 
 
 ## Referenceable Parameters: `http-api-gateway`

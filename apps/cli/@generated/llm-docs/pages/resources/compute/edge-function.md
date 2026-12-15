@@ -237,7 +237,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-Edge functions expose `arn`, the published Lambda@Edge version ARN. Reference it with `$ResourceParam('edgeAuth', 'arn')`.
+Edge functions expose `arn`, the published Lambda@Edge version ARN. Reference it with `edgeAuth.arn`.
 
 
 ## Referenceable Parameters: `edge-lambda-function`

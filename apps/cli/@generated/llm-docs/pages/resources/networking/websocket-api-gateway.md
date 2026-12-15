@@ -77,49 +77,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  realtime:
-    type: websocket-api-gateway
-
-  connections:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/connections.ts
-      events:
-        - type: websocket-api-gateway
-          properties:
-            websocketApiGatewayName: realtime
-            routeKey: $connect
-        - type: websocket-api-gateway
-          properties:
-            websocketApiGatewayName: realtime
-            routeKey: $disconnect
-
-  messages:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/messages.ts
-      events:
-        - type: websocket-api-gateway
-          properties:
-            websocketApiGatewayName: realtime
-            routeKey: sendMessage
-        - type: websocket-api-gateway
-          properties:
-            websocketApiGatewayName: realtime
-            routeKey: $default
-```
-
-
 Stacktape manages one internal API Gateway stage and deploys route changes automatically.
 
 ## Route behavior
@@ -181,40 +138,96 @@ Stacktape doesn't create a connection table automatically because broadcasts, ro
 
 API Gateway authorizes WebSocket connections only during `$connect`, so configure optional `authorizer` on the `$connect` integration:
 
-```ts
-const connect = new LambdaFunction({
-  packaging: new JsBundleLambdaPackaging({
-    entryfilePath: './src/connect.ts'
-  }),
-  events: [
-    new WebSocketApiIntegration({
-      websocketApiGatewayName: realtime,
-      routeKey: '$connect',
-      authorizer: {
-        type: 'lambda',
-        properties: {
-          functionName: authorizeConnection
-        }
-      }
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  LambdaFunction,
+  WebSocketApiGateway,
+  WebSocketApiIntegration,
+  JsBundleLambdaPackaging,
+  WebSocketLambdaAuthorizer
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const realtime = new WebSocketApiGateway({});
+  const authorizeConnection = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/authorize-connection.ts'
     })
-  ]
+  });
+  const connect = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/connect.ts'
+    }),
+    events: [
+      new WebSocketApiIntegration({
+        websocketApiGatewayName: realtime,
+        routeKey: '$connect',
+        authorizer: new WebSocketLambdaAuthorizer({
+          functionName: authorizeConnection
+        })
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      realtime,
+      authorizeConnection,
+      connect
+    }
+  };
 });
 ```
 
+
 - **Lambda authorizer**: defaults to identity source `route.request.header.Authorization` (you can also use headers or query strings like `route.request.querystring.token`). Must return an IAM policy response (HTTP API simple responses and JWT/Cognito authorizers don't apply to WebSockets).
-- **IAM (`{ type: 'aws-iam' }`)**: for clients that sign the opening request with AWS SigV4 (not ordinary browser clients).
+- **IAM (`new WebSocketIamAuthorizer()`)**: for clients that sign the opening request with AWS SigV4 (not ordinary browser clients).
 
 ## Return a response to the calling client
 
-For a simple request-response on `$default` or a custom route, set `returnResponse: true` and return a `body`:
+For a simple request-response on `$default` or a custom route, set `returnResponse: true` and return a `body` from the handler in `./src/get-status.ts`.
 
-```ts
-new WebSocketApiIntegration({
-  websocketApiGatewayName: realtime,
-  routeKey: 'getStatus',
-  returnResponse: true
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  LambdaFunction,
+  WebSocketApiGateway,
+  WebSocketApiIntegration,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const realtime = new WebSocketApiGateway({});
+
+  const statusHandler = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/get-status.ts'
+    }),
+    events: [
+      new WebSocketApiIntegration({
+        websocketApiGatewayName: realtime,
+        routeKey: 'getStatus',
+        returnResponse: true
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      realtime,
+      statusHandler
+    }
+  };
 });
 ```
+
 
 ```ts
 export default async () => ({
@@ -229,11 +242,25 @@ Only the calling client receives the body. `$connect` and `$disconnect` can't us
 
 Add your root domain under **Configuration → Domains** in the Console (or run [`stacktape domain add`](/cli/domain-add) in the CLI), wait until status shows **Ready**, and list the hostname in `customDomains`:
 
-```ts
-const realtime = new WebSocketApiGateway({
-  customDomains: [{ domainName: 'realtime.example.com' }]
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, WebSocketApiGateway } from 'stacktape';
+
+export default defineConfig(() => {
+  const realtime = new WebSocketApiGateway({
+    customDomains: [{ domainName: 'realtime.example.com' }]
+  });
+
+  return {
+    resources: {
+      realtime
+    }
+  };
 });
 ```
+
 
 Stacktape creates the regional domain mapping, attaches the regional ACM certificate, and adds the Route 53 alias record. For external DNS, set both `disableDnsRecordCreation: true` and a regional `customCertificateArn` (see [Custom domains](/resources/networking/custom-domains#external-dns)).
 
@@ -263,7 +290,7 @@ Split large payloads and make clients reconnect automatically.
 
 ## Referenceable parameters
 
-Reference with `$ResourceParam('realtime', 'paramName')` (or let `connectTo` inject them automatically):
+Use `realtime.url` in TypeScript or `$ResourceParam('realtime', 'url')` in YAML. You can also let `connectTo` inject these parameters automatically.
 
 
 ## Referenceable Parameters: `websocket-api-gateway`

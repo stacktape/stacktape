@@ -45,14 +45,41 @@ Each alert type arrives as a single live-updating card:
 
 #### Reference in stack config
 
-Target any channel in your connected Slack workspace from `stacktape.ts` or YAML with `type: slack-app`. Stacktape resolves the channel name to its ID at deploy time, so renaming the channel later won't break delivery:
+Target any channel in your connected Slack workspace with `SlackAppIntegration` in TypeScript or `type: slack-app` in YAML. Stacktape resolves the channel name to its ID at deploy time, so renaming the channel later won't break delivery:
 
-```yaml
-notificationChannels:
-  - type: slack-app
-    properties:
-      channel: '#alerts'
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  SlackAppIntegration
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    alarms: [
+      {
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
+        notificationChannels: [
+          new SlackAppIntegration({ channel: '#alerts' })
+        ]
+      }
+    ]
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 #### What Stacktape sends to Slack
 

@@ -2,7 +2,7 @@
 
 AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore::Gateway`) on AWS Bedrock AgentCore. Each tool maps JSON input/output schemas to a [Lambda function](/resources/compute/lambda-function) (`function` or `lambdaArn`), and Stacktape grants the gateway `lambda:InvokeFunction` automatically. Attach it to an [AgentCore runtime](/resources/ai/agentcore-runtime) with `useGateway` to inject `STP_AGENTCORE_GATEWAY_URL`.
 
-`authorizer` is required on every gateway: either JWT (`{ type: 'jwt', properties: ... }`) or unauthenticated (`{ type: 'none' }`).
+Every gateway requires an `authorizer`. Choose `AgentCoreGatewayJwtAuthorizer` for JWT authentication or `AgentCoreGatewayNoAuthorizer` for unauthenticated access.
 
 
 ## When to use
@@ -12,7 +12,7 @@ AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore:
 
 ## Basic example
 
-This example uses `authorizer: { type: 'none' }`, which lets anyone who reaches the URL invoke `orderLookupFn`. Use test data or add [JWT authorization](#jwt-authorization) before connecting real data:
+This example uses `new AgentCoreGatewayNoAuthorizer()`, which lets anyone who reaches the URL invoke `orderLookupFn`. Use test data or add [JWT authorization](#jwt-authorization) before connecting real data:
 
 
 Example (TypeScript):
@@ -22,8 +22,10 @@ import {
   defineConfig,
   AgentCoreGateway,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const orderLookupFn = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -34,7 +36,7 @@ export default defineConfig(() => {
   });
 
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Tool gateway for customer support agent',
     tools: [
       {
@@ -68,7 +70,7 @@ export default defineConfig(() => {
 ```
 
 
-`function` references the Lambda key in `resources` and grants `lambda:InvokeFunction` automatically.
+Pass the Lambda function as `function`. Stacktape grants the gateway `lambda:InvokeFunction` automatically.
 
 ## Examples
 
@@ -84,8 +86,10 @@ import {
   defineConfig,
   AgentCoreGateway,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  AgentCoreGatewayJwtAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const orderFn = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/orders.ts' }),
@@ -101,14 +105,11 @@ export default defineConfig(() => {
 
   const toolGateway = new AgentCoreGateway({
     description: 'E-commerce agent tools',
-    authorizer: {
-      type: 'jwt',
-      properties: {
-        discoveryUrl:
-          'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
-        allowedAudience: ['my-app-client-id']
-      }
-    },
+    authorizer: new AgentCoreGatewayJwtAuthorizer({
+      discoveryUrl:
+        'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
+      allowedAudience: ['my-app-client-id']
+    }),
     tools: [
       {
         name: 'orders',
@@ -127,9 +128,13 @@ export default defineConfig(() => {
             },
             outputSchema: {
               type: 'object',
+              description: 'Order details for the requested ID',
               properties: {
-                status: { type: 'string' },
-                items: { type: 'array', items: { type: 'object' } }
+                status: { type: 'string', description: 'Current order status' },
+                items: {
+                  type: 'array',
+                  items: { type: 'object', description: 'A line item in the order' }
+                }
               }
             }
           },
@@ -139,8 +144,8 @@ export default defineConfig(() => {
             inputSchema: {
               type: 'object',
               properties: {
-                orderId: { type: 'string' },
-                reason: { type: 'string' }
+                orderId: { type: 'string', description: 'ID of the order to cancel' },
+                reason: { type: 'string', description: 'Reason for cancellation' }
               },
               required: ['orderId']
             }
@@ -157,7 +162,7 @@ export default defineConfig(() => {
             inputSchema: {
               type: 'object',
               properties: {
-                productId: { type: 'string' }
+                productId: { type: 'string', description: 'ID of the product to check' }
               },
               required: ['productId']
             }
@@ -180,7 +185,7 @@ export default defineConfig(() => {
 
 ### Full stack: gateway with AgentCore runtime
 
-Two tool Lambdas, a gateway, and an [AgentCore runtime](/resources/ai/agentcore-runtime) attached via `useGateway` (which injects `STP_AGENTCORE_GATEWAY_URL`, alongside an optional custom `GATEWAY_URL` via `$ResourceParam`):
+Two tool Lambdas, a gateway, and an [AgentCore runtime](/resources/ai/agentcore-runtime) attached via `useGateway` (which injects `STP_AGENTCORE_GATEWAY_URL`, alongside an optional custom `GATEWAY_URL` via `supportGateway.url`):
 
 
 Example (TypeScript):
@@ -192,8 +197,10 @@ import {
   AgentCoreRuntime,
   LambdaFunction,
   JsBundleLambdaPackaging,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const getCustomerProfile = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -212,7 +219,7 @@ export default defineConfig(() => {
   });
 
   const supportGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Governed tool gateway for customer support operations',
     instructions: 'Use these tools only for customer support lookup and ticket workflows.',
     tools: [
@@ -245,9 +252,9 @@ export default defineConfig(() => {
             inputSchema: {
               type: 'object',
               properties: {
-                customerId: { type: 'string' },
-                priority: { type: 'string' },
-                summary: { type: 'string' }
+                customerId: { type: 'string', description: 'Customer account identifier' },
+                priority: { type: 'string', description: 'Urgency of the support request' },
+                summary: { type: 'string', description: 'Brief description of the issue' }
               },
               required: ['customerId', 'priority', 'summary']
             }
@@ -264,7 +271,7 @@ export default defineConfig(() => {
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       AGENT_NAME: 'customer-support',
-      GATEWAY_URL: "$ResourceParam('supportGateway', 'url')"
+      GATEWAY_URL: supportGateway.url
     }
   });
 
@@ -284,7 +291,7 @@ export default defineConfig(() => {
 
 Each entry in `tools` creates an `AWS::BedrockAgentCore::GatewayTarget` targeting a Lambda function:
 
-- **`function`:** resource key of a [Lambda function](/resources/compute/lambda-function) in the same stack.
+- **`function`:** a [Lambda function](/resources/compute/lambda-function) in the same stack.
 - **`lambdaArn`:** full ARN of a Lambda in another stack or account (cross-account Lambdas also need a resource-based policy allowing this gateway's role).
 
 ### Tool schema
@@ -300,26 +307,24 @@ Only five JSON Schema keys pass through to CloudFormation: `type`, `properties`,
 
 ## JWT authorization
 
-`authorizer` is required because a gateway exposes every configured tool to callers. Use `type: 'jwt'` for authenticated access; use `type: 'none'` only when every tool is safe unauthenticated.
+`authorizer` is required because a gateway exposes every configured tool to callers. Use `AgentCoreGatewayJwtAuthorizer` for authenticated access. Only use `AgentCoreGatewayNoAuthorizer` when every tool is safe to expose publicly.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreGateway } from 'stacktape';
+import { defineConfig, AgentCoreGateway, AgentCoreGatewayJwtAuthorizer } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
     description: 'Secured tool gateway',
-    authorizer: {
-      type: 'jwt',
-      properties: {
-        discoveryUrl:
-          'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
-        allowedAudience: ['my-app-client-id'],
-        allowedClients: ['agent-client-id'],
-        allowedScopes: ['tools:read', 'tools:execute']
-      }
-    },
+    authorizer: new AgentCoreGatewayJwtAuthorizer({
+      discoveryUrl:
+        'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
+      allowedAudience: ['my-app-client-id'],
+      allowedClients: ['agent-client-id'],
+      allowedScopes: ['tools:read', 'tools:execute']
+    }),
     tools: []
   });
 
@@ -346,11 +351,13 @@ import {
   defineConfig,
   AgentCoreGateway,
   AgentCoreRuntime,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Agent tools',
     tools: []
   });
@@ -361,7 +368,7 @@ export default defineConfig(() => {
     }),
     protocol: 'MCP',
     useGateway: toolGateway,
-    environment: { GATEWAY_URL: "$ResourceParam('toolGateway', 'url')" }
+    environment: { GATEWAY_URL: toolGateway.url }
   });
 
   return {
@@ -390,10 +397,11 @@ Set `exceptionLevel: 'DEBUG'` in development to return detailed gateway errors. 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreGateway } from 'stacktape';
+import { defineConfig, AgentCoreGateway, AgentCoreGatewayNoAuthorizer } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Dev gateway with debug logging',
     exceptionLevel: 'DEBUG',
     tools: []
@@ -433,13 +441,13 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives):
+In YAML, use [`$ResourceParam()`](/configuration/directives) to read these parameters.
 
-| Parameter | Usage |
+| Parameter | TypeScript |
 |---|---|
-| `id` | `$ResourceParam('toolGateway', 'id')` |
-| `arn` | `$ResourceParam('toolGateway', 'arn')` |
-| `url` | `$ResourceParam('toolGateway', 'url')` |
+| `id` | `toolGateway.id` |
+| `arn` | `toolGateway.arn` |
+| `url` | `toolGateway.url` |
 
 ## FAQ
 

@@ -1,6 +1,6 @@
 # Redis
 
-A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store on AWS ElastiCache inside your stack's VPC (no public endpoint, TLS always on). Choose Valkey or Redis OSS with `engine.type`; both speak the Redis protocol.
+A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store on AWS ElastiCache inside your stack's VPC (no public endpoint, TLS always on). Choose Valkey or Redis OSS with `engine`. Both speak the Redis protocol.
 
 ## When to use
 
@@ -16,7 +16,7 @@ A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store
 
 ## Choose an engine
 
-`engine.type` has no default because it changes billing, scaling, and multi-key command behavior.
+`engine` has no default because it changes billing, scaling, and multi-key command behavior.
 
 | | `valkey-serverless` | `valkey` | `redis` |
 |---|---|---|---|
@@ -36,11 +36,11 @@ Store `defaultUserPassword` on the **Secrets** page in the Console (**New secret
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
+    engine: new ValkeyServerlessEngine()
   });
 
   return {
@@ -62,17 +62,14 @@ No instances to size. Stores up to 5,000 GB, billed by stored data (100 MB minim
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey-serverless',
-      properties: {
-        maxDataGb: 2,
-        maxEcpuPerSecond: 5000
-      }
-    }
+    engine: new ValkeyServerlessEngine({
+      maxDataGb: 2,
+      maxEcpuPerSecond: 5000
+    })
   });
 
   return {
@@ -90,14 +87,11 @@ export default defineConfig(() => {
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: { instanceSize: 'cache.t4g.micro' }
-    }
+    engine: new ValkeyEngine({ instanceSize: 'cache.t4g.micro' })
   });
 
   return {
@@ -113,20 +107,17 @@ Creates a single node on the latest Valkey version with CloudWatch slow-query lo
 
 ### Redis OSS (existing caches)
 
-AWS publishes no Redis OSS versions after 7.1, so use Valkey for new caches. `engine.type: redis` keeps existing caches running on their current version:
+AWS publishes no Redis OSS versions after 7.1, so use Valkey for new caches. Use `RedisOssEngine` with the current version of an existing cache.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, RedisOssEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'redis',
-      properties: { instanceSize: 'cache.t4g.micro', version: '6.2' }
-    }
+    engine: new RedisOssEngine({ instanceSize: 'cache.t4g.micro', version: '6.2' })
   });
 
   return {
@@ -138,7 +129,7 @@ export default defineConfig(() => {
 ```
 
 
-Change `engine.type` from `redis` to `valkey` to migrate in place (~20 minutes on a single `cache.t4g.micro`; endpoint and data stay, writes pause briefly, cannot be reversed).
+To migrate in place, replace `RedisOssEngine` with `ValkeyEngine` and omit the Redis OSS version. The switch takes about 20 minutes on a single `cache.t4g.micro` and cannot be reversed. The endpoint and data stay the same, but writes pause briefly.
 
 ### Changing engines later
 
@@ -151,7 +142,7 @@ Change `engine.type` from `redis` to `valkey` to migrate in place (~20 minutes o
 
 ## Versions
 
-Without `engine.properties.version`, new caches get the latest version and existing caches stay on theirs (Stacktape never auto-upgrades).
+Without an explicit `version` on the engine, new caches get the latest version and existing caches stay on theirs (Stacktape never auto-upgrades).
 
 - `valkey-serverless`: `9`, `8`, `7`
 - `valkey`: `9.1`, `9.0`, `8.2`, `8.1`, `8.0`, `7.2`
@@ -159,7 +150,7 @@ Without `engine.properties.version`, new caches get the latest version and exist
 
 ## Instance sizing
 
-For `valkey` and `redis`, `engine.properties.instanceSize` sets memory, CPU, and cost for every node (primary and replicas) and can be resized without data loss. Prefer Graviton (`g`) instances for better price-performance.
+For `valkey` and `redis`, the engine's `instanceSize` sets memory, CPU, and cost for every node (primary and replicas) and can be resized without data loss. Prefer Graviton (`g`) instances for better price-performance.
 
 | Instance | Family | Memory | Approx. Valkey cost | Best for |
 |---|---|---|---|---|
@@ -183,18 +174,15 @@ Set `numReplicaNodes` for read replicas and `enableAutomaticFailover: true` to p
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.m7g.large',
-        numReplicaNodes: 2,
-        enableAutomaticFailover: true
-      }
-    }
+    engine: new ValkeyEngine({
+      instanceSize: 'cache.m7g.large',
+      numReplicaNodes: 2,
+      enableAutomaticFailover: true
+    })
   });
 
   return {
@@ -214,19 +202,16 @@ export default defineConfig(() => {
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.r7g.large',
-        enableSharding: true,
-        numShards: 3,
-        numReplicaNodes: 1
-      }
-    }
+    engine: new ValkeyEngine({
+      instanceSize: 'cache.r7g.large',
+      enableSharding: true,
+      numShards: 3,
+      numReplicaNodes: 1
+    })
   });
 
   return {
@@ -249,11 +234,11 @@ Caches run inside your VPC with no public IPs:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyServerlessEngine(),
     accessibility: {
       accessibilityMode: 'scoping-workloads-in-vpc'
     }
@@ -273,7 +258,7 @@ To connect from your laptop, open the cache in the Console and click **Connect**
 
 ## Connecting from workloads
 
-Add the cache to [`connectTo`](/configuration/connecting-resources) to open security groups (in `scoping-workloads-in-vpc` mode) and inject `STP_CACHE_HOST`, `STP_CACHE_PORT`, and `STP_CACHE_CONNECTION_STRING` (or map a custom variable like `REDIS_URL` with `$ResourceParam`). Lambda functions must also set `joinDefaultVpc: true`; containers and batch jobs are already in the VPC.
+Add the cache to [`connectTo`](/configuration/connecting-resources) to open security groups (in `scoping-workloads-in-vpc` mode) and inject `STP_CACHE_HOST`, `STP_CACHE_PORT`, and `STP_CACHE_CONNECTION_STRING` (or set a custom variable like `REDIS_URL: cache.connectionString`). Lambda functions must also set `joinDefaultVpc: true`; containers and batch jobs are already in the VPC.
 
 
 Example (TypeScript):
@@ -282,14 +267,15 @@ Example (TypeScript):
 import {
   defineConfig,
   Redis,
+  ValkeyServerlessEngine,
   LambdaFunction,
-  $Secret,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
+    engine: new ValkeyServerlessEngine()
   });
 
   const api = new LambdaFunction({
@@ -336,11 +322,11 @@ Set `automatedBackupRetentionDays` (default `0`, disabled; max `35` for serverle
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyServerlessEngine(),
     automatedBackupRetentionDays: 7
   });
 
@@ -357,7 +343,7 @@ export default defineConfig(() => {
 
 Track cache health, memory, and evictions on the resource's **Metrics** tab in the Console (or with [`stacktape metrics`](/cli/metrics)).
 
-Node-based caches also send slow-query logs to CloudWatch (30-day default retention); view them with [`stacktape logs`](/cli/logs) and customize via `engine.properties.logging` (`format`, `retentionDays`, `disabled`, [log forwarding](/observability/log-forwarding)). Serverless caches have no slow-query log.
+Node-based caches also send slow-query logs to CloudWatch (30-day default retention); view them with [`stacktape logs`](/cli/logs) and customize via `logging` on the engine (`format`, `retentionDays`, `disabled`, [log forwarding](/observability/log-forwarding)). Serverless caches have no slow-query log.
 
 ## Dev mode
 
@@ -367,11 +353,11 @@ During [`stacktape dev`](/local-development/dev-mode-overview), the cache runs l
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, $Secret } from 'stacktape';
+import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyServerlessEngine(),
     dev: {
       remote: true
     }
@@ -388,27 +374,33 @@ export default defineConfig(() => {
 
 ## Migrating from `redis-cluster`
 
-Stacktape v4 renamed `redis-cluster` to `redis` and moved node settings under `engine.properties`. To keep a deployed cache unchanged (same endpoint and data), set `engine.type: redis` with its running version (`6.2` if `engineVersion` was unset), then switch to `valkey` in a separate deploy if desired:
+Stacktape v4 renamed `redis-cluster` to `redis`. To keep the same endpoint and data, keep the resource name and password, move `instanceSize` to `RedisOssEngine`, and set `version` to the running Redis OSS version. If you omitted `engineVersion` in v3, use `6.2`. You can switch to `ValkeyEngine` in a separate deploy.
 
-```yaml
-# Stacktape v3
-cache:
-  type: redis-cluster
-  properties:
-    defaultUserPassword: $Secret('redis', 'password')
-    instanceSize: cache.t4g.micro
+For example, a v3 cache named `cache` with `instanceSize: cache.t4g.micro` and no `engineVersion` becomes the following v4 config.
 
-# Stacktape v4
-cache:
-  type: redis
-  properties:
-    defaultUserPassword: $Secret('redis', 'password')
-    engine:
-      type: redis
-      properties:
-        instanceSize: cache.t4g.micro
-        version: '6.2'
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, Redis, RedisOssEngine, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const cache = new Redis({
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new RedisOssEngine({
+      instanceSize: 'cache.t4g.micro',
+      version: '6.2'
+    })
+  });
+
+  return {
+    resources: {
+      cache
+    }
+  };
+});
 ```
+
 
 ## Referenceable parameters
 

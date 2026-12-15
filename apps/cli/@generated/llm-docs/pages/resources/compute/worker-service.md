@@ -197,13 +197,14 @@ import {
   SqsQueue,
   RelationalDatabase,
   RdsEnginePostgres,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  $Secret
 } from 'stacktape';
 
 export default defineConfig(() => {
   const jobsQueue = new SqsQueue({});
   const mainDatabase = new RelationalDatabase({
-    credentials: { masterUserPassword: "$Secret('my-db-password')" },
+    credentials: { masterUserPassword: $Secret('my-db-password') },
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: { instanceSize: 'db.t4g.micro' }
@@ -353,7 +354,8 @@ import {
   defineConfig,
   WorkerService,
   EfsFilesystem,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  ContainerEfsMount
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -364,14 +366,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 },
     connectTo: [sharedData],
     volumeMounts: [
-      {
-        type: 'efs',
-        properties: {
-          efsFilesystemName: sharedData,
-          mountPath: '/mnt/shared',
-          rootDirectory: '/workers'
-        }
-      }
+      new ContainerEfsMount({
+        efsFilesystemName: sharedData,
+        mountPath: '/mnt/shared',
+        rootDirectory: '/workers'
+      })
     ]
   });
 

@@ -26,19 +26,23 @@ Store your Datadog API key as a [secret](/configuration/secrets) and reference i
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  DatadogLogForwarding,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
     logging: {
-      logForwarding: {
-        type: 'datadog',
-        properties: {
-          apiKey: '$Secret(datadog-api-key)'
-        }
-      }
+      logForwarding: new DatadogLogForwarding({
+        apiKey: $Secret('datadog-api-key')
+      })
     }
   });
 
@@ -57,7 +61,14 @@ Override `endpointUrl` for other Datadog regions (such as EU):
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  DatadogLogForwarding,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const app = new WebService({
     packaging: new JsBundleImagePackaging({
@@ -65,13 +76,10 @@ export default defineConfig(() => {
     }),
     resources: { cpu: 0.25, memory: 512 },
     logging: {
-      logForwarding: {
-        type: 'datadog',
-        properties: {
-          apiKey: '$Secret(datadog-api-key)',
-          endpointUrl: 'https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input'
-        }
-      }
+      logForwarding: new DatadogLogForwarding({
+        apiKey: $Secret('datadog-api-key'),
+        endpointUrl: 'https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input'
+      })
     }
   });
 
@@ -92,19 +100,22 @@ Pass your Highlight `projectId` (sent in the `x-highlight-project` Firehose attr
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  HighlightLogForwarding
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
     logging: {
-      logForwarding: {
-        type: 'highlight',
-        properties: {
-          projectId: '4d7k2qg0'
-        }
-      }
+      logForwarding: new HighlightLogForwarding({
+        projectId: '4d7k2qg0'
+      })
     }
   });
 
@@ -123,7 +134,13 @@ Override `endpointUrl` for a self-hosted Highlight instance or regional intake:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WorkerService, JsBundleImagePackaging } from 'stacktape';
+import {
+  defineConfig,
+  WorkerService,
+  JsBundleImagePackaging,
+  HighlightLogForwarding
+} from 'stacktape';
+
 export default defineConfig(() => {
   const processor = new WorkerService({
     packaging: new JsBundleImagePackaging({
@@ -131,13 +148,10 @@ export default defineConfig(() => {
     }),
     resources: { cpu: 0.5, memory: 1024 },
     logging: {
-      logForwarding: {
-        type: 'highlight',
-        properties: {
-          projectId: '4d7k2qg0',
-          endpointUrl: 'https://highlight.internal.example.com/v1/logs/firehose'
-        }
-      }
+      logForwarding: new HighlightLogForwarding({
+        projectId: '4d7k2qg0',
+        endpointUrl: 'https://highlight.internal.example.com/v1/logs/firehose'
+      })
     }
   });
 
@@ -158,26 +172,30 @@ Use `http-endpoint` for any HTTPS endpoint that accepts AWS Firehose delivery re
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  HttpEndpointLogForwarding,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
     logging: {
-      logForwarding: {
-        type: 'http-endpoint',
-        properties: {
-          endpointUrl: 'https://logs.example.com/v1/ingest',
-          accessKey: '$Secret(log-ingest-api-key)',
-          gzipEncodingEnabled: true,
-          retryDuration: 120,
-          parameters: {
-            'x-source': 'stacktape',
-            'x-environment': 'production'
-          }
+      logForwarding: new HttpEndpointLogForwarding({
+        endpointUrl: 'https://logs.example.com/v1/ingest',
+        accessKey: $Secret('log-ingest-api-key'),
+        gzipEncodingEnabled: true,
+        retryDuration: 120,
+        parameters: {
+          'x-source': 'stacktape',
+          'x-environment': 'production'
         }
-      }
+      })
     }
   });
 

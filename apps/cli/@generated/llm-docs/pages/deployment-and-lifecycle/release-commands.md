@@ -2,36 +2,57 @@
 
 Set `releaseCommand` on a service, a function, or a server-rendered site to run a command once per deploy before any workload receives the new code. Use it for database migrations.
 
-```yaml configExample="complete"
-resources:
-  database:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('database-password')
-      engine:
-        type: postgres
-        properties:
-          version: '17'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-      accessibility:
-        accessibilityMode: vpc
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: .
-          startCommand: npm start
-      resources:
-        cpu: 0.25
-        memory: 512
-      connectTo:
-        - database
-      releaseCommand: npx prisma migrate deploy
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  BuildpackImagePackaging,
+  RdsEnginePostgres,
+  RelationalDatabase,
+  WebService,
+  $Secret
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const database = new RelationalDatabase({
+    credentials: {
+      masterUserPassword: $Secret('database-password')
+    },
+    engine: new RdsEnginePostgres({
+      version: '17',
+      primaryInstance: {
+        instanceSize: 'db.t4g.micro'
+      }
+    }),
+    accessibility: {
+      accessibilityMode: 'vpc'
+    }
+  });
+
+  const api = new WebService({
+    packaging: new BuildpackImagePackaging({
+      sourceDirectoryPath: '.',
+      startCommand: 'npm start'
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 512
+    },
+    connectTo: [database],
+    releaseCommand: 'npx prisma migrate deploy'
+  });
+
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
+});
 ```
+
 
 Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
 
@@ -46,12 +67,60 @@ Stacktape runs the command in a one-off ECS task using the image you are about t
 
 By default, the command runs on every deploy that changes the image. Set `runWhenChanged` to run it only when specific files or directories change:
 
-```yaml
-releaseCommand:
-  command: npx prisma migrate deploy
-  runWhenChanged:
-    - prisma/migrations
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  BuildpackImagePackaging,
+  RdsEnginePostgres,
+  RelationalDatabase,
+  WebService,
+  $Secret
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const database = new RelationalDatabase({
+    credentials: {
+      masterUserPassword: $Secret('database-password')
+    },
+    engine: new RdsEnginePostgres({
+      version: '17',
+      primaryInstance: {
+        instanceSize: 'db.t4g.micro'
+      }
+    }),
+    accessibility: {
+      accessibilityMode: 'vpc'
+    }
+  });
+
+  const api = new WebService({
+    packaging: new BuildpackImagePackaging({
+      sourceDirectoryPath: '.',
+      startCommand: 'npm start'
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 512
+    },
+    connectTo: [database],
+    releaseCommand: {
+      command: 'npx prisma migrate deploy',
+      runWhenChanged: ['prisma/migrations']
+    }
+  });
+
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
+});
 ```
+
 
 When none of those paths change, the deploy skips the command and adds no extra time. Paths are relative to the project root and must exist; use this only when the command depends solely on files in those paths.
 
@@ -87,33 +156,52 @@ Each workload can define its own release command. They run one at a time in the 
 
 [Lambda functions](/resources/compute/lambda-function) and server-rendered sites (such as [`nextjs-web`](/resources/frontend/nextjs)) support `releaseCommand` too. Because their bundles don't include migration tools, Stacktape builds a container image of the whole project and runs the command from the project root in a one-off ECS task inside the stack's VPC, with the resource's environment variables and `connectTo` permissions.
 
-```yaml
-resources:
-  database:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('database-password')
-      engine:
-        type: postgres
-        properties:
-          version: '17'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      connectTo:
-        - database
-      releaseCommand:
-        command: npx prisma migrate deploy
-        runWhenChanged:
-          - prisma/migrations
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  JsBundleLambdaPackaging,
+  LambdaFunction,
+  RdsEnginePostgres,
+  RelationalDatabase,
+  $Secret
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const database = new RelationalDatabase({
+    credentials: {
+      masterUserPassword: $Secret('database-password')
+    },
+    engine: new RdsEnginePostgres({
+      version: '17',
+      primaryInstance: {
+        instanceSize: 'db.t4g.micro'
+      }
+    })
+  });
+
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    }),
+    connectTo: [database],
+    releaseCommand: {
+      command: 'npx prisma migrate deploy',
+      runWhenChanged: ['prisma/migrations']
+    }
+  });
+
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
+});
 ```
+
 
 Three differences from container services:
 

@@ -43,14 +43,26 @@ Stacktape treats production stages differently:
 
 A stage counts as production when `stackConfig.stageType` is `production`. Without it, the stage type recorded in the Console decides; otherwise the stage name decides (`prod`, `production`, `prd`, and `live`, alone, as a segment like `prod-eu`, or with a number like `prod2`, count as production, while rehearsal names like `pre-prod`, `prod-test`, and `staging-live` do not). `deploy` reads the Console's stage type; plain `validate` uses only the config and stage name. Set `stageType` explicitly if your production stage uses another name like `main`:
 
+
+Example (TypeScript):
+
 ```typescript
-export default defineConfig(({ stage }) => ({
-  stackConfig: { stageType: stage === 'main' ? 'production' : 'non-production' },
-  resources: {
-    // ...
-  }
-}));
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    stackConfig: { stageType: stage === 'main' ? 'production' : 'non-production' },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 ## Stage-aware configuration
 
@@ -122,7 +134,7 @@ import {
   $Secret,
   JsBundleImagePackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(({ stage, isProd }) => {
   const tiers: Record<
     string,
     { instanceSize: string; minInstances: number; maxInstances: number; multiAz: boolean }
@@ -131,7 +143,7 @@ export default defineConfig(({ stage }) => {
     staging: { instanceSize: 'db.t4g.small', minInstances: 1, maxInstances: 3, multiAz: false },
     production: { instanceSize: 'db.t4g.medium', minInstances: 2, maxInstances: 10, multiAz: true }
   };
-  const tier = tiers[stage] || tiers.dev;
+  const tier = isProd ? tiers.production : tiers[stage] || tiers.dev;
 
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({

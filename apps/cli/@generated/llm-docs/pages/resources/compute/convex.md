@@ -101,7 +101,7 @@ export default defineConfig(() => {
 
 ### Passing the Convex URL to other workloads
 
-Pass the cloud origin URL to any Lambda, [Next.js](/resources/frontend/nextjs), or [Astro](/resources/frontend/astro) resource via `$ResourceParam('myConvex', 'url')`:
+Pass the cloud origin URL to any Lambda, [Next.js](/resources/frontend/nextjs), or [Astro](/resources/frontend/astro) resource via `myConvex.url`:
 
 
 Example (TypeScript):
@@ -130,7 +130,7 @@ export default defineConfig(() => {
       entryfilePath: './src/handler.ts'
     }),
     environment: {
-      CONVEX_URL: "$ResourceParam('myConvex', 'url')"
+      CONVEX_URL: myConvex.url
     }
   });
 
@@ -461,7 +461,7 @@ export default defineConfig(() => {
 
 ## Referencing parameters
 
-Use [`$ResourceParam()`](/configuration/directives) to read the Convex URLs (`url` is the cloud origin for `ConvexProvider`). `adminKey` and `instanceSecret` are stored in encrypted SSM parameters; keep both out of client-side code.
+The Convex URLs are [referenceable parameters](/configuration/referenceable-parameters). Use `myConvex.url` for the cloud origin in `ConvexProvider`. `adminKey` and `instanceSecret` are stored in encrypted SSM parameters; keep both out of client-side code.
 
 
 ## Referenceable Parameters: `convex`

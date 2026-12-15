@@ -43,7 +43,7 @@ import {
   HttpApiIntegration,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new HttpApiGateway({
     cors: { enabled: true }
   });
@@ -79,6 +79,7 @@ export default defineConfig(({ stage }) => {
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
 | `stage`       | `string`   | Current stage name (e.g. `dev`, `production`)                |
+| `isProd`      | `boolean`  | Whether the stage name counts as production |
 | `region`      | `string`   | AWS region for this deployment (e.g. `eu-west-1`)            |
 | `projectName` | `string`   | Project name from `--project`, the settings object, or machine defaults |
 | `command`     | `string`   | CLI command being run (`deploy`, `delete`, `dev`, etc.)  |
@@ -143,22 +144,15 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, Bucket } from 'stacktape';
-export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => ({
-  resources: {
-    uploads: new Bucket({})
-  }
-}));
-```
+export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, () => {
+  const uploads = new Bucket({});
 
-
-Example (YAML):
-
-```yaml
-projectName: my-app
-region: eu-west-1
-resources:
-  uploads:
-    type: bucket
+  return {
+    resources: {
+      uploads
+    }
+  };
+});
 ```
 
 
@@ -168,7 +162,7 @@ Stacktape reads `projectName` and `region` before running your callback, so both
 
 ### Conditional logic and loops
 
-Inside `defineConfig`, you have full TypeScript: branch on `stage` to size production differently from development, or build similar resources in a loop.
+Inside `defineConfig`, you have full TypeScript: branch on `isProd` to size production differently from development, or build similar resources in a loop.
 
 
 Example (TypeScript):
@@ -182,7 +176,7 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
@@ -363,7 +357,7 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
@@ -467,7 +461,7 @@ Yes. Keep the same resource names and properties, remove or rename `stacktape.ym
 
 ### How do I pass per-stage values without duplicating config?
 
-In TypeScript, branch on `stage` inside `defineConfig(({ stage }) => ...)` (for example, `stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, combine `variables` with `$Stage()` and `$Format()`.
+In TypeScript, use `isProd` from the `defineConfig` callback, for example `isProd ? 'db.t4g.medium' : 'db.t4g.micro'`. In YAML, use `$IfProd('db.t4g.medium', 'db.t4g.micro')`. Use `stage` or `$Stage()` for the stage name.
 
 ### How do I keep secrets out of my config file?
 

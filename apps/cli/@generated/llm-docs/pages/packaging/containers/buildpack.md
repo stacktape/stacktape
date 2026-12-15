@@ -21,6 +21,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, WebService, BuildpackImagePackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new BuildpackImagePackaging({
@@ -38,25 +39,6 @@ export default defineConfig(() => {
     }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: ./api
-      # stp-end-focus
-      resources:
-        cpu: 0.5
-        memory: 1024
 ```
 
 

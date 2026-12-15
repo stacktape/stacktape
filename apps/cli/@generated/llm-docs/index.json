@@ -18858,8 +18858,6 @@
         "page:/resources/databases/redis#logging-node-based",
         "page:/resources/databases/redis#dev-mode",
         "page:/resources/databases/redis#migrating-from-redis-cluster",
-        "page:/resources/databases/redis#stacktape-v3",
-        "page:/resources/databases/redis#stacktape-v4",
         "page:/resources/databases/redis#referenceable-parameters",
         "page:/resources/databases/redis#referenceable-parameters-redis",
         "page:/resources/databases/redis#api-reference",

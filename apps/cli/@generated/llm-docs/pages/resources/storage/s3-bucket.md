@@ -208,31 +208,28 @@ export default defineConfig(() => {
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Bucket } from 'stacktape';
+import {
+  defineConfig,
+  Bucket,
+  ClassTransitionLifecycleRule,
+  ExpirationLifecycleRule,
+  AbortIncompleteMultipartUploadLifecycleRule
+} from 'stacktape';
 export default defineConfig(() => {
   const dataLake = new Bucket({
     lifecycleRules: [
-      {
-        type: 'class-transition',
-        properties: {
-          daysAfterUpload: 30,
-          storageClass: 'STANDARD_IA',
-          prefix: 'logs/'
-        }
-      },
-      {
-        type: 'expiration',
-        properties: {
-          daysAfterUpload: 365,
-          prefix: 'logs/'
-        }
-      },
-      {
-        type: 'abort-incomplete-multipart-upload',
-        properties: {
-          daysAfterInitiation: 7
-        }
-      }
+      new ClassTransitionLifecycleRule({
+        daysAfterUpload: 30,
+        storageClass: 'STANDARD_IA',
+        prefix: 'logs/'
+      }),
+      new ExpirationLifecycleRule({
+        daysAfterUpload: 365,
+        prefix: 'logs/'
+      }),
+      new AbortIncompleteMultipartUploadLifecycleRule({
+        daysAfterInitiation: 7
+      })
     ]
   });
 
@@ -266,18 +263,15 @@ Add an `abort-incomplete-multipart-upload` rule (for example, 7 days) to buckets
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Bucket } from 'stacktape';
+import { defineConfig, Bucket, NonCurrentVersionExpirationLifecycleRule } from 'stacktape';
 export default defineConfig(() => {
   const secureBucket = new Bucket({
     versioning: true,
     encryption: true,
     lifecycleRules: [
-      {
-        type: 'non-current-version-expiration',
-        properties: {
-          daysAfterVersioned: 30
-        }
-      }
+      new NonCurrentVersionExpirationLifecycleRule({
+        daysAfterVersioned: 30
+      })
     ]
   });
 

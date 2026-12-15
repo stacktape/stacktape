@@ -8,7 +8,7 @@ Use `connectTo` whenever one resource needs to call or read another at runtime: 
 
 ## When NOT to use
 
-Skip `connectTo` when you need narrower permissions than its defaults. For example, `connectTo` grants read, write, list, and delete access to a [bucket](/resources/storage/s3-bucket). If a workload only needs `s3:GetObject`, leave the bucket out of `connectTo`, grant `s3:GetObject` with `iamRoleStatements`, and pass the bucket name via [`$ResourceParam()`](/configuration/directives). `connectTo` permissions are all-or-nothing per target.
+Skip `connectTo` when you need narrower permissions than its defaults. For example, `connectTo` grants read, write, list, and delete access to a [bucket](/resources/storage/s3-bucket). If a workload only needs `s3:GetObject`, leave the bucket out of `connectTo`, grant `s3:GetObject` with `iamRoleStatements`, and pass the bucket name with [`uploads.name`](/configuration/referenceable-parameters). `connectTo` permissions are all-or-nothing per target.
 
 ## Basic example
 
@@ -22,12 +22,13 @@ import {
   RelationalDatabase,
   RdsEnginePostgres,
   Bucket,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const myDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -70,7 +71,8 @@ import {
   DynamoDbTable,
   HttpApiGateway,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  HttpApiIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const usersTable = new DynamoDbTable({
@@ -87,22 +89,16 @@ export default defineConfig(() => {
     }),
     connectTo: [usersTable],
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: {
-          httpApiGatewayName: apiGateway,
-          method: '*',
-          path: '/{proxy+}'
-        }
-      },
-      {
-        type: 'http-api-gateway',
-        properties: {
-          httpApiGatewayName: apiGateway,
-          method: '*',
-          path: '/'
-        }
-      }
+      new HttpApiIntegration({
+        httpApiGatewayName: apiGateway,
+        method: '*',
+        path: '/{proxy+}'
+      }),
+      new HttpApiIntegration({
+        httpApiGatewayName: apiGateway,
+        method: '*',
+        path: '/'
+      })
     ]
   });
 
@@ -185,12 +181,13 @@ import {
   LambdaFunction,
   RelationalDatabase,
   RdsEnginePostgres,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -362,7 +359,7 @@ Assuming a resource named `redis`:
 
 ### Private service
 
-A script that lists `backend` in `connectTo` receives the variable below. For a deployed workload, use `$ResourceParam('backend', 'address')` in `environment` instead. The CLI rejects `private-service` as a workload `connectTo` target. The address is `host:port` and the caller still needs network access.
+A script that lists `backend` in `connectTo` receives the variable below. In a deployed workload's `environment`, use `backend.address` in TypeScript or `$ResourceParam('backend', 'address')` in YAML. The CLI rejects `private-service` as a workload `connectTo` target. The address is `host:port` and the caller still needs network access.
 
 | Parameter | Example env var | Description |
 |---|---|---|
@@ -511,7 +508,7 @@ When you need access to an AWS service not covered by `connectTo`, or narrower p
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging } from 'stacktape';
+import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging, $CfFormat } from 'stacktape';
 export default defineConfig(() => {
   const uploads = new Bucket({});
 
@@ -519,10 +516,10 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/reader.ts'
     }),
-    environment: { BUCKET_NAME: "$ResourceParam('uploads', 'name')" },
+    environment: { BUCKET_NAME: uploads.name },
     iamRoleStatements: [
       {
-        Resource: ["$CfFormat('{}/*', $ResourceParam('uploads', 'arn'))"],
+        Resource: [$CfFormat('{}/*', uploads.arn)],
         Action: ['s3:GetObject']
       }
     ]
@@ -538,7 +535,7 @@ export default defineConfig(() => {
 ```
 
 
-Here `reader` gets read-only `s3:GetObject` access instead of the full read/write/delete access `connectTo` grants. `$CfFormat('{}/*', $ResourceParam('uploads', 'arn'))` appends `/*` at CloudFormation deploy time because `s3:GetObject` applies to objects inside the bucket (`arn:aws:s3:::bucket-name/*`), not the bucket ARN itself. Check [referenceable parameters](/configuration/referenceable-parameters) for exact parameter keys before using `$ResourceParam`.
+Here `reader` gets read-only `s3:GetObject` access instead of the full read/write/delete access `connectTo` grants. `$CfFormat('{}/*', uploads.arn)` appends `/*` at CloudFormation deploy time because `s3:GetObject` applies to objects inside the bucket (`arn:aws:s3:::bucket-name/*`), not the bucket ARN itself. Check [referenceable parameters](/configuration/referenceable-parameters) for the available keys.
 
 `iamRoleStatements` adds a separate IAM policy alongside any `connectTo` policies. Using both on the same target combines their permissions; `iamRoleStatements` does not narrow `connectTo`.
 
@@ -550,11 +547,19 @@ Here `reader` gets read-only `s3:GetObject` access instead of the full read/writ
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres, Bastion } from 'stacktape';
+import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  Bastion,
+  LocalScriptWithBastionTunneling,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const myDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -563,6 +568,11 @@ export default defineConfig(() => {
   });
 
   const bastion = new Bastion({});
+  const migrate = new LocalScriptWithBastionTunneling({
+    bastionResource: bastion,
+    executeCommand: 'npx prisma migrate deploy',
+    connectTo: [myDatabase]
+  });
 
   return {
     resources: {
@@ -570,14 +580,7 @@ export default defineConfig(() => {
       bastion
     },
     scripts: {
-      migrate: {
-        type: 'local-script-with-bastion-tunneling',
-        properties: {
-          bastionResource: bastion,
-          executeCommand: 'npx prisma migrate deploy',
-          connectTo: [myDatabase]
-        }
-      }
+      migrate
     }
   };
 });
@@ -630,10 +633,27 @@ Workloads in private subnets reach the internet through the stack's NAT, leaving
 
 `stackConfig.nat` chooses the NAT mode:
 
-```yaml
-stackConfig:
-  nat: ha-ec2 # or ec2, or gateway
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    joinDefaultVpc: true
+  });
+
+  return {
+    stackConfig: { nat: 'ha-ec2' },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 | | `ec2` | `ha-ec2` | `gateway` |
 | --- | --- | --- | --- |
@@ -649,13 +669,33 @@ stackConfig:
 
 Use the object form to customize `instanceSize` (`ec2`, `ha-ec2`) or `availabilityZones` (`ha-ec2`, `gateway`):
 
-```yaml
-stackConfig:
-  nat:
-    type: ha-ec2
-    instanceSize: t4g.small
-    availabilityZones: 3
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    joinDefaultVpc: true
+  });
+
+  return {
+    stackConfig: {
+      nat: {
+        type: 'ha-ec2',
+        instanceSize: 't4g.small',
+        availabilityZones: 3
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 ### Shared network for non-production stages
 

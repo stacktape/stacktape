@@ -97,8 +97,10 @@ import {
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
   DynamoDbTable,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const agentMemory = new AgentCoreMemory({
     eventRetentionDays: 60
@@ -106,7 +108,7 @@ export default defineConfig(() => {
 
   const toolGateway = new AgentCoreGateway({
     description: 'Gateway for support operations',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -181,7 +183,7 @@ export default defineConfig(() => {
 
 Each item in `endpoints` creates an `AWS::BedrockAgentCore::RuntimeEndpoint` (pass a string name or an object with `name`, optional `description`, and optional `runtimeVersion` to pin a version). Omitting `endpoints` creates one `default` endpoint; when set, include at least one unique name.
 
-`$ResourceParam()` parameters `endpointName` and `endpointArn` resolve to the `default` endpoint if present, otherwise to the first entry in `endpoints`.
+`myAgent.endpointName` and `myAgent.endpointArn` resolve to the `default` endpoint if present, otherwise to the first entry in `endpoints`.
 
 
 Example (TypeScript):
@@ -214,7 +216,7 @@ export default defineConfig(() => {
 
 ## Tool integrations
 
-Reference managed AgentCore tools in the same stack by their resource key; Stacktape injects each variable automatically:
+Pass each managed tool to the runtime using its resource variable. Stacktape injects the corresponding environment variable automatically.
 
 | Property | Resource | Injected variable |
 |----------|----------|-------------------|
@@ -233,12 +235,14 @@ import {
   AgentCoreGateway,
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
     description: 'MCP tool gateway for support tools',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -273,7 +277,7 @@ export default defineConfig(() => {
 ```
 
 
-`toolGateway` uses `authorizer: { type: 'none' }` here only for brevity; use JWT auth and define `tools` in production (see [AgentCore Gateway](/resources/ai/agentcore-gateway)).
+`toolGateway` uses `new AgentCoreGatewayNoAuthorizer()` here only for brevity. Use JWT auth and define `tools` in production (see [AgentCore Gateway](/resources/ai/agentcore-gateway)).
 
 ## Lifecycle
 
@@ -438,7 +442,8 @@ Pass runtime variables in `environment` (merged with `STP_*` variables from `con
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreRuntime, DockerfilePackaging } from 'stacktape';
+import { defineConfig, AgentCoreRuntime, DockerfilePackaging, $Secret } from 'stacktape';
+
 export default defineConfig(() => {
   const myAgent = new AgentCoreRuntime({
     packaging: new DockerfilePackaging({
@@ -449,7 +454,7 @@ export default defineConfig(() => {
     environment: {
       AI_MODEL: 'anthropic.claude-sonnet-4-20250514',
       MAX_TOKENS: '4096',
-      API_KEY: "$Secret('my-api-key')"
+      API_KEY: $Secret('my-api-key')
     }
   });
 
@@ -536,7 +541,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives):
+Use `myAgent.id` in TypeScript or [`$ResourceParam('myAgent', 'id')`](/configuration/directives) in YAML.
 
 | Parameter | Description |
 |-----------|-------------|

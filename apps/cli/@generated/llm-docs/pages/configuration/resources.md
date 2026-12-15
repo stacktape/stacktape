@@ -44,7 +44,7 @@ export default defineConfig(() => {
 Resource names must be alphanumeric (`/^[a-z0-9]+$/i`: letters and numbers only, no hyphens or underscores; use short camelCase). The key matters because it:
 
 - Sets the prefix for injected `connectTo` variables (`uploads` becomes `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN`).
-- Identifies the resource in `$ResourceParam('uploads', 'arn')`.
+- Identifies the resource in YAML directives such as `$ResourceParam('uploads', 'arn')`. In TypeScript, use `uploads.arn`.
 - Maps to the CloudFormation logical ID. **Renaming a stateful resource replaces it on the next deploy**, which can destroy data in databases and buckets.
 
 ## Resource categories
@@ -116,18 +116,13 @@ See [Connecting resources](/configuration/connecting-resources) for the full per
 
 ## Resource references with directives
 
-Use `$ResourceParam` when you need a resource's output under your own environment variable name or inside another property where `connectTo` doesn't apply.
+Use `orderQueue.url` in TypeScript or `$ResourceParam('orderQueue', 'url')` in YAML when you need a resource's output under your own environment variable name or inside another property where `connectTo` doesn't apply.
 
 
 Example (TypeScript):
 
 ```typescript
-import {
-  defineConfig,
-  LambdaFunction,
-  SqsQueue,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+import { defineConfig, LambdaFunction, SqsQueue, JsBundleLambdaPackaging } from 'stacktape';
 export default defineConfig(() => {
   const orderQueue = new SqsQueue({});
 
@@ -135,7 +130,7 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/worker.ts'
     }),
-    environment: { QUEUE_URL: "$ResourceParam('orderQueue', 'url')" }
+    environment: { QUEUE_URL: orderQueue.url }
   });
 
   return {

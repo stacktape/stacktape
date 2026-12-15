@@ -60,7 +60,7 @@ export default defineConfig(() => {
 ```
 
 
-`eventPattern` is required on every `EventBusIntegration`. For [SQS queues](/resources/messaging/sqs-queue), add `type: 'event-bus'` in the queue's `events` array. For [batch jobs](/resources/compute/batch-job), Stacktape routes the event through a trigger Lambda that starts the job.
+`eventPattern` is required on every `EventBusIntegration`. For [SQS queues](/resources/messaging/sqs-queue), add a `SqsQueueEventBusIntegration` to the queue's `events` array. For [batch jobs](/resources/compute/batch-job), Stacktape routes the event through a trigger Lambda that starts the job.
 
 ## Testing rules in the Console
 

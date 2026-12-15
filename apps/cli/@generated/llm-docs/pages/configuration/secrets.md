@@ -206,33 +206,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      environment:
-        - name: LOG_LEVEL
-          value: info
-      # stp-focus
-      secrets:
-        - name: API_TOKEN
-          valueFrom: $SsmParam('/my-app/production/api-token')
-        - name: ROTATING_KEY
-          valueFrom: $Secret('rotating-key', 'value')
-      # stp-end-focus
-```
-
-
 Every `valueFrom` must be one exact `$SsmParam(...)` or `$Secret(...)` directive. SSM parameters used here must be
 `SecureString`. Stacktape grants the container execution role read access only to the referenced parameters and
 secrets. If a SecureString or secret uses a customer-managed KMS key, the key policy must allow the execution role to

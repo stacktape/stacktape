@@ -24,7 +24,12 @@ Triggers whenever new records arrive in the specified Standard CloudWatch log gr
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  CloudwatchLogIntegration
+} from 'stacktape';
 export default defineConfig(() => {
   const logProcessor = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -33,12 +38,9 @@ export default defineConfig(() => {
     memory: 256,
     timeout: 60,
     events: [
-      {
-        type: 'cloudwatch-log',
-        properties: {
-          logGroupArn: 'arn:aws:logs:eu-west-1:123456789012:log-group:/aws/lambda/my-app:*'
-        }
-      }
+      new CloudwatchLogIntegration({
+        logGroupArn: 'arn:aws:logs:eu-west-1:123456789012:log-group:/aws/lambda/my-app:*'
+      })
     ]
   });
 
@@ -59,7 +61,12 @@ Set `filter` using [CloudWatch filter and pattern syntax](https://docs.aws.amazo
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  CloudwatchLogIntegration
+} from 'stacktape';
 export default defineConfig(() => {
   const errorMonitor = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -68,13 +75,10 @@ export default defineConfig(() => {
     memory: 256,
     timeout: 60,
     events: [
-      {
-        type: 'cloudwatch-log',
-        properties: {
-          logGroupArn: 'arn:aws:logs:eu-west-1:123456789012:log-group:/aws/lambda/my-app:*',
-          filter: '{ $.level = "error" }'
-        }
-      }
+      new CloudwatchLogIntegration({
+        logGroupArn: 'arn:aws:logs:eu-west-1:123456789012:log-group:/aws/lambda/my-app:*',
+        filter: '{ $.level = "error" }'
+      })
     ]
   });
 
@@ -97,13 +101,18 @@ export default defineConfig(() => {
 
 ## Referencing log groups within a stack
 
-For a resource in the same stack that exposes `logGroupArn` (check [referenceable parameters](/configuration/referenceable-parameters)), resolve it with [`$ResourceParam()`](/configuration/directives):
+If a resource in the same stack exposes [`logGroupArn`](/configuration/referenceable-parameters), pass it directly to `CloudwatchLogIntegration` as shown here.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  CloudwatchLogIntegration
+} from 'stacktape';
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -120,12 +129,9 @@ export default defineConfig(() => {
     memory: 256,
     timeout: 60,
     events: [
-      {
-        type: 'cloudwatch-log',
-        properties: {
-          logGroupArn: "$ResourceParam('api', 'logGroupArn')"
-        }
-      }
+      new CloudwatchLogIntegration({
+        logGroupArn: api.logGroupArn
+      })
     ]
   });
 

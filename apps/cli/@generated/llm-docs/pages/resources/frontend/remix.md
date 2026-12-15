@@ -183,12 +183,12 @@ Here, the SSR function receives `STP_MAIN_DATABASE_CONNECTION_STRING` and the ot
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RemixWeb } from 'stacktape';
+import { defineConfig, RemixWeb, $Secret } from 'stacktape';
 
 export default defineConfig(() => {
   const web = new RemixWeb({
     appDirectory: './apps/web',
-    environment: { APP_ENV: 'production', API_KEY: "$Secret('my-api-key')" }
+    environment: { APP_ENV: 'production', API_KEY: $Secret('my-api-key') }
   });
 
   return {

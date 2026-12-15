@@ -98,7 +98,7 @@ export default defineConfig(() => {
 [Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies.
 
 
-> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing.type: 'application-load-balancer'` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
+> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
 
 
 | Strategy | Behavior |
@@ -117,7 +117,13 @@ Note AWS's spelling difference: containers use `Linear10PercentEvery1Minutes` (p
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
+} from 'stacktape';
+
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({
@@ -127,9 +133,7 @@ export default defineConfig(() => {
       PORT: '3000'
     },
     resources: { cpu: 0.25, memory: 512 },
-    loadBalancing: {
-      type: 'application-load-balancer'
-    },
+    loadBalancing: new WebServiceAlbLoadBalancing({}),
     deployment: {
       strategy: 'Canary10Percent5Minutes'
     }
@@ -157,8 +161,10 @@ import {
   WebService,
   LambdaFunction,
   JsBundleLambdaPackaging,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
 } from 'stacktape';
+
 export default defineConfig(() => {
   const validateDeploy = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -175,9 +181,7 @@ export default defineConfig(() => {
       PORT: '3000'
     },
     resources: { cpu: 0.5, memory: 1024 },
-    loadBalancing: {
-      type: 'application-load-balancer'
-    },
+    loadBalancing: new WebServiceAlbLoadBalancing({}),
     deployment: {
       strategy: 'Linear10PercentEvery3Minutes',
       beforeAllowTrafficFunction: validateDeploy

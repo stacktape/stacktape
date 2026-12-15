@@ -44,7 +44,7 @@ See the [durable workflows guide](/resources/orchestration/durable-workflows-gui
 
 ## Basic example
 
-This example wires two [Lambda functions](/resources/compute/lambda-function) into an order workflow. `$ResourceParam` resolves each function's ARN at deploy time.
+This example wires two [Lambda functions](/resources/compute/lambda-function) into an order workflow. Stacktape resolves `validateOrder.arn` and `processOrder.arn` at deploy time.
 
 
 Example (TypeScript):
@@ -140,28 +140,46 @@ Other ASL fields such as `QueryLanguage`, `Arguments`, or `Assign` pass through 
 
 ### Referencing Lambda functions
 
-Reference a same-stack function with [`$ResourceParam`](/configuration/directives) using its `arn` parameter:
+For a Lambda function in the same stack, set the task's `Resource` to the function's [`arn` parameter](/configuration/referenceable-parameters).
 
-```yaml
-resources:
-  scoreReceipt:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/score-receipt.ts
-  approvalWorkflow:
-    type: state-machine
-    properties:
-      definition:
-        StartAt: ScoreReceipt
-        States:
-          ScoreReceipt:
-            Type: Task
-            Resource: $ResourceParam('scoreReceipt', 'arn')
-            End: true
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  LambdaFunction,
+  StateMachine,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const scoreReceipt = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/score-receipt.ts' })
+  });
+
+  const approvalWorkflow = new StateMachine({
+    definition: {
+      StartAt: 'ScoreReceipt',
+      States: {
+        ScoreReceipt: {
+          Type: 'Task',
+          Resource: scoreReceipt.arn,
+          End: true
+        }
+      }
+    }
+  });
+
+  return {
+    resources: {
+      scoreReceipt,
+      approvalWorkflow
+    }
+  };
+});
 ```
+
 
 For an external function or an [ASL service integration](https://states-language.net/spec.html) URI, pass a plain string (or a CloudFormation intrinsic such as `Fn::GetAtt`). Task states also accept `TimeoutSeconds`, `HeartbeatSeconds`, and `Parameters` to bound runtime or reshape input.
 
@@ -271,8 +289,7 @@ import {
   defineConfig,
   LambdaFunction,
   StateMachine,
-  JsBundleLambdaPackaging,
-  $ResourceParam
+  JsBundleLambdaPackaging
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -295,7 +312,7 @@ export default defineConfig(() => {
   const startOrder = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/start-order.ts' }),
     connectTo: [orderWorkflow],
-    environment: { ORDER_WORKFLOW_ARN: "$ResourceParam('orderWorkflow', 'arn')" }
+    environment: { ORDER_WORKFLOW_ARN: orderWorkflow.arn }
   });
 
   return {

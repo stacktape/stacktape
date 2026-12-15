@@ -4,22 +4,22 @@ Deploy-time parameters let one config deploy across stages, regions, and CI runs
 
 ## TypeScript programmatic config
 
-In `stacktape.ts`, the `defineConfig` callback receives `stage`, `region`, `projectName`, `command`, `awsProfile`, `cliArgs`, and `user`. You can also use directive strings whenever a value must resolve inside AWS during stack creation, such as [secrets](/configuration/secrets) or [resource references](/configuration/referenceable-parameters).
+In `stacktape.ts`, the `defineConfig` callback receives `stage`, `isProd`, `region`, `projectName`, `command`, `awsProfile`, `cliArgs`, and `user`. You can also use directive strings whenever a value must resolve inside AWS during stack creation, such as [secrets](/configuration/secrets) or [resource references](/configuration/referenceable-parameters).
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
+export default defineConfig(({ stage, region }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
     memory: 2048,
     environment: {
-      STAGE: '$Stage()',
-      REGION: '$Region()',
+      STAGE: stage,
+      REGION: region,
       LOG_LEVEL: "$CliArgs('logLevel', 'debug')"
     }
   });
@@ -59,14 +59,14 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
+export default defineConfig(({ stage, region }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
     environment: {
-      STAGE: '$Stage()',
-      REGION: '$Region()',
+      STAGE: stage,
+      REGION: region,
       ACCOUNT_ID: '$AwsAccountId()'
     }
   });
@@ -147,15 +147,15 @@ export default defineConfig(() => {
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, $GitInfo } from 'stacktape';
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
     environment: {
-      GIT_COMMIT: "$GitInfo('commit')",
-      GIT_BRANCH: "$GitInfo('branch')"
+      GIT_COMMIT: $GitInfo('commit'),
+      GIT_BRANCH: $GitInfo('branch')
     }
   });
 
@@ -180,14 +180,14 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
+export default defineConfig(({ stage }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
     environment: {
-      APP_DOMAIN: "$Format('https://api-{}.example.com', '$Stage()')",
-      DB_NAME: "$Format('myapp_{}', '$Stage()')"
+      APP_DOMAIN: 'https://api-' + stage + '.example.com',
+      DB_NAME: 'myapp_' + stage
     }
   });
 
@@ -244,16 +244,16 @@ Use runtime directives for sensitive values so plaintext never lands in the Clou
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, $Secret, $SsmParam } from 'stacktape';
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
     environment: {
-      DB_PASSWORD: "$Secret('dbPassword')",
-      STRIPE_KEY: "$Secret('stripeConfig', 'apiKey')",
-      FEATURE_CONFIG: "$SsmParam('/myapp/feature-config')"
+      DB_PASSWORD: $Secret('dbPassword'),
+      STRIPE_KEY: $Secret('stripeConfig', 'apiKey'),
+      FEATURE_CONFIG: $SsmParam('/myapp/feature-config')
     }
   });
 
@@ -268,7 +268,7 @@ export default defineConfig(() => {
 
 ## Resource references
 
-- **`$ResourceParam(resourceName, paramName)`**: reads a Stacktape resource's [referenceable parameter](/configuration/referenceable-parameters) when you want a custom variable name or need a value inside `$CfFormat()` or another property `connectTo` doesn't cover. Unknown names fail validation with the list of valid parameters.
+- **`$ResourceParam(resourceName, paramName)`**: reads a Stacktape resource's [referenceable parameter](/configuration/referenceable-parameters) when you want a custom variable name or need a value inside `$CfFormat()` or another property `connectTo` doesn't cover. In TypeScript, reference the parameter directly, for example `uploads.arn`. Unknown names fail validation with the list of valid parameters.
 - **`$CfResourceParam(logicalName, attribute)`**: reads an attribute from a CloudFormation resource by its CloudFormation logical ID (emitting `Fn::GetAtt` or `Ref`). For the `Ref` value, pass the attribute name (such as `FunctionName` or `BucketName`) rather than `Ref`. Invalid names fail with the accepted list (except on `AWS::CloudFormation::CustomResource`, which accepts any name).
 
 
@@ -285,7 +285,7 @@ export default defineConfig(() => {
     }),
     connectTo: [uploads],
     environment: {
-      BUCKET_ARN: "$ResourceParam('uploads', 'arn')"
+      BUCKET_ARN: uploads.arn
     }
   });
 
@@ -312,7 +312,7 @@ export default defineConfig(() => {
 
 ### How do I manage different configurations for development and production?
 
-In TypeScript, destructure `stage` in `defineConfig(({ stage }) => ...)` and branch directly. In YAML, combine `$Stage()`, `$Format()`, per-stage `$File()` lookups, and stage-specific `$Secret()` names. See [Stages and environments](/configuration/stages-and-environments).
+In TypeScript, use `isProd` for production settings and `stage` for the stage name. In YAML, use `$IfProd()` for production settings or combine `$Stage()`, `$Format()`, per-stage `$File()` lookups, and stage-specific `$Secret()` names. See [Stages and environments](/configuration/stages-and-environments).
 
 ### How do CloudFormation-time directives behave during local development?
 

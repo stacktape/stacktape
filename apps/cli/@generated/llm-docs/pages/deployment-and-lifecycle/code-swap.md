@@ -2,23 +2,36 @@
 
 Set `codeSwap: true` on a web service so `stacktape deploy` updates eligible code inside its running containers instead of waiting for a full ECS task replacement. It is off by default and works in any stage (including production) within the 10-task cap. Stacktape still builds and pushes a container image for every code change, so image fallback and rollback always stay available.
 
-```yaml configExample="complete"
-resources:
-  api:
-    type: web-service
-    properties:
-      codeSwap: true
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 1024
-      scaling:
-        minInstances: 1
-        maxInstances: 2
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    codeSwap: true,
+    packaging: new JsBundleImagePackaging({
+      entryfilePath: 'src/server.ts'
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 1024
+    },
+    scaling: {
+      minInstances: 1,
+      maxInstances: 2
+    }
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 Deploy as usual (`stacktape deploy --stage production --region eu-west-1`). The first deploy installs the task supervisor using a normal image rollout; later code-only changes can swap inside the same tasks. The CLI prints whether it swapped code or fell back to an image deploy and why.
 

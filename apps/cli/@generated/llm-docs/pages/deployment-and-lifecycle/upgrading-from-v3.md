@@ -125,7 +125,7 @@ v4 rejects the old names: `stacktape validate` and `stacktape deploy` stop and n
 
 The root `serviceName` property is now `projectName`. Keep the same value, because the project name is part of the stack name: a different name deploys a new stack next to the old one.
 
-Before:
+**v3**
 
 ```yaml
 serviceName: shop
@@ -133,7 +133,7 @@ resources:
   # ...
 ```
 
-After, in YAML, put `projectName` (and optionally `region`) at the top of the file. In TypeScript, pass them as the first argument of `defineConfig`, as string literals; returning them from the config function is rejected:
+In v4, put `projectName` (and optionally `region`) at the top of the YAML file. In TypeScript, pass them as the first argument of `defineConfig`, as string literals; returning them from the config function is rejected:
 
 
 Example (TypeScript):
@@ -153,24 +153,13 @@ export default defineConfig({ projectName: 'shop', region: 'eu-west-1' }, () => 
 ```
 
 
-Example (YAML):
-
-```yaml
-projectName: shop
-region: eu-west-1
-resources:
-  uploads:
-    type: bucket
-```
-
-
 Stacktape reads these values without running the configuration, so they must be plain strings, not computed values. To deploy the same configuration as another project, pass `--project <name>` to the command. A project that declares `projectName` in `stacktape.ts` needs the v4 `stacktape` package: with an older package, the CLI stops with `CONFIG_PROJECT_SETTINGS_UNSUPPORTED_RUNTIME`.
 
 ### Alarm notifications
 
 On the `alarms` of functions, databases, load balancers, HTTP APIs and SQS queues, `notificationTargets` is now `notificationChannels`. The channel objects inside are unchanged.
 
-Before:
+**v3**
 
 ```yaml
 alarms:
@@ -185,25 +174,29 @@ alarms:
           accessToken: $Secret('slack-bot-token')
 ```
 
-After:
+**v4**
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, $Secret } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  $Secret,
+  LambdaErrorRateTrigger,
+  SlackIntegration
+} from 'stacktape';
 
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
     alarms: [
       {
-        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } },
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
         notificationChannels: [
-          {
-            type: 'slack',
-            properties: { conversationId: 'C0123456789', accessToken: $Secret('slack-bot-token') }
-          }
+          new SlackIntegration({ conversationId: 'C0123456789', accessToken: $Secret('slack-bot-token') })
         ]
       }
     ]
@@ -218,31 +211,7 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/api.ts
-      alarms:
-        - trigger:
-            type: lambda-error-rate
-            properties:
-              thresholdPercent: 5
-          notificationChannels:
-            - type: slack
-              properties:
-                conversationId: C0123456789
-                accessToken: $Secret('slack-bot-token')
-```
-
-
-v4 also accepts `{ type: console-channel, properties: { channelName: <name> } }`, which sends to an [alert channel](/observability/alert-channels) set up in the Console, so the token stays out of the configuration.
+v4 also accepts `new ConsoleChannelIntegration({ channelName: 'production-alerts' })`, which sends to an [alert channel](/observability/alert-channels) set up in the Console, so the token stays out of the configuration.
 
 In v4, inline channels such as `slack` are delivered by the stack's own service Lambda from your AWS account, when the alarm fires and when it recovers. Their tokens and webhook URLs are no longer sent to the Stacktape Console. A stack still deployed with v3 keeps sending them with each alarm event until you redeploy it with v4; the Console delivers those notifications but does not store the channel settings.
 
@@ -252,7 +221,7 @@ In v4, inline channels such as `slack` are delivered by the stack's own service 
 
 To keep the NAT Gateways you have, and with them the Elastic IPs your partners may allowlist, set `gateway` with the number of availability zones you had (2 if you did not set it):
 
-Before:
+**v3**
 
 ```yaml
 stackConfig:
@@ -261,10 +230,7 @@ stackConfig:
       availabilityZones: 3
 ```
 
-After:
-
-
-Example (YAML):
+**v4**
 
 ```yaml
 stackConfig:
@@ -272,7 +238,6 @@ stackConfig:
     type: gateway
     availabilityZones: 3
 ```
-
 
 `stackConfig.nat: gateway` alone means two zones. v4 has no single-gateway option: if you had `availabilityZones: 1`, `type: gateway` with two zones keeps the existing gateway and its IP, and adds a second gateway (about $32 per month) with a new IP that you need to allowlist too.
 
@@ -316,11 +281,23 @@ With zero or one custom domain, nothing changes. If you need every custom domain
 - to keep v3's behaviour, set `autoRollback: true`.
 
 
-Example (YAML):
+Example (TypeScript):
 
-```yaml
-deploymentConfig:
-  autoRollback: true
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: { autoRollback: true },
+    resources: {
+      api
+    }
+  };
+});
 ```
 
 
@@ -351,7 +328,7 @@ import {
 export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } }),
-    credentials: { masterUserPassword: $Secret('database.password') }
+    credentials: { masterUserPassword: $Secret('database', 'password') }
   });
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
@@ -407,16 +384,32 @@ v3 sent `accessTokenValiditySeconds` and `idTokenValiditySeconds` to Cognito wit
 
 The CLI does not warn about `overrides`. If you set `AccessTokenValidity` or `IdTokenValidity` on the user pool client through `overrides`, the value is now read in seconds, so a value that meant hours fails to deploy. Set the matching unit in the same override, or replace the override with `accessTokenValiditySeconds` or `idTokenValiditySeconds`. For a pool named `auth`:
 
-```yaml
-resources:
-  auth:
-    type: user-auth-pool
-    overrides:
-      AuthUserPoolClient:
-        AccessTokenValidity: 2
-        TokenValidityUnits:
-          AccessToken: hours
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, UserAuthPool } from 'stacktape';
+
+export default defineConfig(() => {
+  const auth = new UserAuthPool({
+    overrides: {
+      AuthUserPoolClient: {
+        AccessTokenValidity: 2,
+        TokenValidityUnits: {
+          AccessToken: 'hours'
+        }
+      }
+    }
+  });
+
+  return {
+    resources: {
+      auth
+    }
+  };
+});
 ```
+
 
 ### Packaging
 
@@ -436,7 +429,7 @@ v4 replaces the v3 packaging types with a smaller set:
 
 In TypeScript configurations, rename the classes in both the `new ...Packaging(...)` calls and the `import` list. The v3 classes were `StacktapeLambdaBuildpackPackaging`, `StacktapeImageBuildpackPackaging`, `CustomDockerfilePackaging`, `NixpacksPackaging` and `ExternalBuildpackPackaging`.
 
-Before:
+**v3**
 
 
 Example (TypeScript (v3)):
@@ -460,7 +453,7 @@ export default defineConfig(() => {
 ```
 
 
-After:
+**v4**
 
 
 Example (TypeScript):
@@ -488,7 +481,7 @@ export default defineConfig(() => {
 
 Rename the type to `js-bundle` and move the options from `languageSpecificConfig` up one level.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -504,20 +497,31 @@ resources:
             outputModuleFormat: esm
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/api.ts
-          nodeVersion: 22
-          outputModuleFormat: esm
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/api.ts',
+      nodeVersion: 22,
+      outputModuleFormat: 'esm'
+    })
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 See [JS Bundle for Lambda](/packaging/function/js-bundle).
 
@@ -525,7 +529,7 @@ See [JS Bundle for Lambda](/packaging/function/js-bundle).
 
 Rename the type to `buildpack`. Rename `languageSpecificConfig` to `python`, `java` or `dotnet`, depending on the language. Delete the version fields and set the function's `runtime` instead. Go and Ruby have no options, so delete their `languageSpecificConfig`.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -542,21 +546,33 @@ resources:
             minify: false
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  processor:
-    type: function
-    properties:
-      runtime: python3.12
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: ./src/process.py
-          python:
-            packageManagerFile: ./pyproject.toml
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, BuildpackLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const processor = new LambdaFunction({
+    runtime: 'python3.12',
+    packaging: new BuildpackLambdaPackaging({
+      entryfilePath: './src/process.py',
+      python: {
+        packageManagerFile: './pyproject.toml'
+      }
+    })
+  });
+
+  return {
+    resources: {
+      processor
+    }
+  };
+});
 ```
+
 
 v3 ignored the runtime when it built a function: without a version field, it built for Python 3.12, Java 11, Ruby 3.3 or .NET 8. v4 builds for the function's runtime. Set `runtime` explicitly; see [Lambda runtimes](#lambda-runtimes) for the defaults that changed.
 
@@ -566,7 +582,7 @@ See [Buildpack for Lambda](/packaging/function/buildpack).
 
 v3 had no Rust support, so Rust functions used `custom-artifact` with a hook that ran cargo-lambda. In v4, you can delete the hook and use `buildpack`.
 
-Before:
+**v3**
 
 ```yaml
 hooks:
@@ -588,25 +604,36 @@ resources:
           packagePath: ./target/lambda/resizer/bootstrap.zip
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  resizer:
-    type: function
-    properties:
-      runtime: provided.al2023
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: src/main.rs
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, BuildpackLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const resizer = new LambdaFunction({
+    runtime: 'provided.al2023',
+    packaging: new BuildpackLambdaPackaging({
+      entryfilePath: 'src/main.rs'
+    })
+  });
+
+  return {
+    resources: {
+      resizer
+    }
+  };
+});
 ```
+
 
 #### JavaScript and TypeScript container services
 
 Rename the type to `js-bundle` and move the options from `languageSpecificConfig` up one level. `requiresGlibcBinaries` and `customDockerBuildCommands` stay where they are.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -625,23 +652,35 @@ resources:
         memory: 512
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/server.ts
-          requiresGlibcBinaries: true
-          emitTsDecoratorMetadata: true
-      resources:
-        cpu: 0.25
-        memory: 512
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({
+      entryfilePath: './src/server.ts',
+      requiresGlibcBinaries: true,
+      emitTsDecoratorMetadata: true
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 512
+    }
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 The v4 image installs nothing beside the runtime by default. v3 images ran `tini` and shipped `curl` and `openssl`:
 
@@ -655,7 +694,7 @@ See [JS Bundle for Containers](/packaging/containers/js-bundle).
 
 Rename the type to `buildpack`. The container `buildpack` builds the whole project directory, so replace `entryfilePath` with `sourceDirectoryPath`. Replace `runAppAs` with a `startCommand` that starts the server on `$PORT`, and add the server (for example `uvicorn` or `gunicorn`) to the project's dependencies.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -674,22 +713,34 @@ resources:
         memory: 1024
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: .
-          startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
-      resources:
-        cpu: 0.5
-        memory: 1024
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, BuildpackImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new BuildpackImagePackaging({
+      sourceDirectoryPath: '.',
+      startCommand: 'uvicorn app.main:app --host 0.0.0.0 --port $PORT'
+    }),
+    resources: {
+      cpu: 0.5,
+      memory: 1024
+    }
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 For a WSGI app, use gunicorn, for example `gunicorn --bind 0.0.0.0:$PORT app.main:app`. When a FastAPI, Flask or Django project uses the conventional module layout, the start command is detected and `startCommand` can be omitted.
 
@@ -699,7 +750,7 @@ The v4 images are Debian-based and larger than the v3 Alpine images, and they de
 
 Rename the type to `buildpack` and `startCmd` to `startCommand`. Nixpacks phases have no direct equivalent: move install and build commands to `installCommand` and `buildCommand`, and use `railpackConfig` for anything else.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -720,23 +771,35 @@ resources:
         memory: 512
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  web:
-    type: web-service
-    properties:
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: ./web
-          startCommand: node dist/server.js
-          buildCommand: npm run build
-      resources:
-        cpu: 0.25
-        memory: 512
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, BuildpackImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(() => {
+  const web = new WebService({
+    packaging: new BuildpackImagePackaging({
+      sourceDirectoryPath: './web',
+      startCommand: 'node dist/server.js',
+      buildCommand: 'npm run build'
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 512
+    }
+  });
+
+  return {
+    resources: {
+      web
+    }
+  };
+});
 ```
+
 
 A PHP application that used Nixpacks builds with `buildpack` too; check that the detected PHP version and extensions match what it needs, or switch it to a Dockerfile.
 
@@ -744,7 +807,7 @@ A PHP application that used Nixpacks builds with `buildpack` too; check that the
 
 Cloud Native Buildpacks and the pack CLI are no longer supported. Try `buildpack`, which detects most projects without configuration. If you depended on a specific builder or buildpack, write a Dockerfile and use `dockerfile`.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -761,27 +824,39 @@ resources:
         memory: 512
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  web:
-    type: web-service
-    properties:
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: ./web
-      resources:
-        cpu: 0.25
-        memory: 512
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, BuildpackImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(() => {
+  const web = new WebService({
+    packaging: new BuildpackImagePackaging({
+      sourceDirectoryPath: './web'
+    }),
+    resources: {
+      cpu: 0.25,
+      memory: 512
+    }
+  });
+
+  return {
+    resources: {
+      web
+    }
+  };
+});
 ```
+
 
 #### Custom Dockerfiles
 
 Rename the type to `dockerfile`. The properties are unchanged.
 
-Before:
+**v3**
 
 ```yaml
 resources:
@@ -798,22 +873,34 @@ resources:
         memory: 1024
 ```
 
-After:
+**v4**
 
-```yaml
-resources:
-  worker:
-    type: worker-service
-    properties:
-      packaging:
-        type: dockerfile
-        properties:
-          buildContextPath: ./worker
-          dockerfilePath: Dockerfile.prod
-      resources:
-        cpu: 0.5
-        memory: 1024
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, DockerfilePackaging, WorkerService } from 'stacktape';
+
+export default defineConfig(() => {
+  const worker = new WorkerService({
+    packaging: new DockerfilePackaging({
+      buildContextPath: './worker',
+      dockerfilePath: 'Dockerfile.prod'
+    }),
+    resources: {
+      cpu: 0.5,
+      memory: 1024
+    }
+  });
+
+  return {
+    resources: {
+      worker
+    }
+  };
+});
 ```
+
 
 See [Dockerfile](/packaging/containers/dockerfile).
 
@@ -971,15 +1058,26 @@ v4 turns on two features that send operational data to the Stacktape Console:
 Each subscription filter is a CloudFormation resource: one per function and per container, plus one shared permission. A stack close to CloudFormation's limit of 500 resources per stack can exceed it; the CLI then stops before deploying and says how many resources error tracking added. If your v3 stack has more than about 480 resources, decide before the first v4 deploy. Turn error tracking off, or limit it to some stages, in `deploymentConfig`:
 
 
-Example (YAML):
+Example (TypeScript):
 
-```yaml
-deploymentConfig:
-  errorTracking:
-    stages:
-      - production
-  securityScanning:
-    enabled: false
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: {
+      errorTracking: { stages: ['production'] },
+      securityScanning: { enabled: false }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
 
 
@@ -1007,14 +1105,32 @@ In v3, `deploy` reported success when an `afterDeploy` hook failed. In v4, the f
 Keep this for hooks that must succeed, such as database migrations. For a hook that may fail without consequences, such as a notification, set `onFailure: continue`:
 
 
-Example (YAML):
+Example (TypeScript):
 
-```yaml
-hooks:
-  afterDeploy:
-    - scriptName: migrate
-    - scriptName: notifyTeam
-      onFailure: continue
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, LocalScript } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  const migrate = new LocalScript({ executeCommand: 'npm run migrate' });
+  const notifyTeam = new LocalScript({ executeCommand: 'npm run notify' });
+
+  return {
+    resources: {
+      api
+    },
+    scripts: { migrate, notifyTeam },
+    hooks: {
+      afterDeploy: [
+        { scriptName: migrate },
+        { scriptName: notifyTeam, onFailure: 'continue' }
+      ]
+    }
+  };
+});
 ```
 
 

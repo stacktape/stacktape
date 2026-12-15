@@ -152,8 +152,10 @@ import {
   LambdaFunction,
   HttpApiGateway,
   HttpApiIntegration,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  CognitoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const auth = new UserAuthPool({
     userVerificationType: 'email-code'
@@ -171,12 +173,9 @@ export default defineConfig(() => {
         httpApiGatewayName: gateway,
         method: 'GET',
         path: '/me',
-        authorizer: {
-          type: 'cognito',
-          properties: {
-            userPoolName: auth
-          }
-        }
+        authorizer: new CognitoAuthorizer({
+          userPoolName: auth
+        })
       })
     ]
   });
@@ -226,7 +225,8 @@ Every `identityProviders` entry requires `clientId` and `clientSecret`. Store cr
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, UserAuthPool } from 'stacktape';
+import { defineConfig, UserAuthPool, $Secret } from 'stacktape';
+
 export default defineConfig(() => {
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
@@ -235,8 +235,8 @@ export default defineConfig(() => {
     identityProviders: [
       {
         type: 'Google',
-        clientId: "$Secret('google-credentials', 'clientId')",
-        clientSecret: "$Secret('google-credentials', 'clientSecret')"
+        clientId: $Secret('google-credentials', 'clientId'),
+        clientSecret: $Secret('google-credentials', 'clientSecret')
       }
     ],
     callbackURLs: ['https://myapp.com/auth/callback'],
@@ -258,7 +258,7 @@ export default defineConfig(() => {
 
 ## Lambda hooks
 
-`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers and adds invoke permissions automatically. Use [`$ResourceParam`](/configuration/referenceable-parameters) for functions in the same stack:
+`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers and adds invoke permissions automatically. For a function in the same stack, pass its [`arn`](/configuration/referenceable-parameters), as in `postConfirmation: createProfile.arn`.
 
 | Hook | When it runs | Common use case |
 |---|---|---|
@@ -277,12 +277,8 @@ export default defineConfig(() => {
 Example (TypeScript):
 
 ```typescript
-import {
-  defineConfig,
-  UserAuthPool,
-  LambdaFunction,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+import { defineConfig, UserAuthPool, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const createProfile = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -293,7 +289,7 @@ export default defineConfig(() => {
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
     hooks: {
-      postConfirmation: "$ResourceParam('createProfile', 'arn')"
+      postConfirmation: createProfile.arn
     }
   });
 
@@ -452,13 +448,27 @@ By default, Stacktape enables admin password, custom, user password, SRP, and re
 | `readAttributes` | Attributes returned in tokens and `GetUser` |
 | `writeAttributes` | Attributes users can modify themselves (keep `custom:role` admin-only) |
 
+
+Example (TypeScript):
+
 ```typescript
-new UserAuthPool({
-  allowedAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
-  readAttributes: ['email', 'name'],
-  writeAttributes: ['name']
+import { defineConfig, UserAuthPool } from 'stacktape';
+
+export default defineConfig(() => {
+  const auth = new UserAuthPool({
+    allowedAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+    readAttributes: ['email', 'name'],
+    writeAttributes: ['name']
+  });
+
+  return {
+    resources: {
+      auth
+    }
+  };
 });
 ```
+
 
 ## Token lifetimes
 
@@ -492,18 +502,33 @@ export default defineConfig(() => {
 
 Before v4, Cognito read `accessTokenValiditySeconds` and `idTokenValiditySeconds` in hours (1–24). Values from 1 to 24 still deploy as hours with a CLI warning; switch them to seconds (`1` becomes `3600`). Because v4 sets `TokenValidityUnits` to seconds for access/ID tokens and days for refresh tokens, any `overrides` entry that sets `AccessTokenValidity` or `IdTokenValidity` in hours must also specify its unit:
 
-```yaml
-resources:
-  auth:
-    type: user-auth-pool
-    properties:
-      userVerificationType: email-code
-    overrides:
-      AuthUserPoolClient:
-        AccessTokenValidity: 2
-        TokenValidityUnits:
-          AccessToken: hours
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, UserAuthPool } from 'stacktape';
+
+export default defineConfig(() => {
+  const auth = new UserAuthPool({
+    userVerificationType: 'email-code',
+    overrides: {
+      AuthUserPoolClient: {
+        AccessTokenValidity: 2,
+        TokenValidityUnits: {
+          AccessToken: 'hours'
+        }
+      }
+    }
+  });
+
+  return {
+    resources: {
+      auth
+    }
+  };
+});
 ```
+
 
 ## Custom attributes
 
@@ -555,13 +580,14 @@ export default defineConfig(() => {
 
 ## Firewall
 
-Attach a regional [web application firewall](/resources/security/web-application-firewall) (`scope: 'regional'`) via `useFirewall` to rate-limit or filter Hosted UI and token requests. The current CLI writes the pool ID into `ResourceArn`, so include the `AuthWebAclAssociation` override below (verify the logical ID with [`stacktape synth`](/cli/synth) if you rename `auth`):
+Attach a regional [web application firewall](/resources/security/web-application-firewall) with `useFirewall` to rate-limit or filter requests to the Hosted UI and the token endpoints. The firewall needs `scope: 'regional'`.
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, UserAuthPool, WebAppFirewall } from 'stacktape';
+
 export default defineConfig(() => {
   const firewall = new WebAppFirewall({
     scope: 'regional'
@@ -569,10 +595,7 @@ export default defineConfig(() => {
 
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
-    useFirewall: firewall,
-    overrides: {
-      AuthWebAclAssociation: { ResourceArn: "$ResourceParam('auth', 'arn')" }
-    }
+    useFirewall: firewall
   });
 
   return {

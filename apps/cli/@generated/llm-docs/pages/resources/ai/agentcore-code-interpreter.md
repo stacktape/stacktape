@@ -34,7 +34,7 @@ export default defineConfig(() => {
 
 ### Runtime with code interpreter
 
-Set `useCodeInterpreter` to the interpreter's key in `resources` to inject `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically. Use [`$ResourceParam`](/configuration/directives) in `environment` if your code expects a custom variable name (like `CODE_INTERPRETER_ID`). AgentCore Runtime supports all four [container packaging types](/packaging/overview).
+Set `useCodeInterpreter: analysisCodeInterpreter` to inject `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically. Use `analysisCodeInterpreter.id` in `environment` if your code expects a custom variable name (like `CODE_INTERPRETER_ID`). AgentCore Runtime supports all four [container packaging types](/packaging/overview).
 
 
 Example (TypeScript):
@@ -46,6 +46,7 @@ import {
   AgentCoreRuntime,
   DockerfilePackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const analysisCodeInterpreter = new AgentCoreCodeInterpreter({
     description: 'Sandboxed code execution for data analysis'
@@ -60,7 +61,7 @@ export default defineConfig(() => {
     endpoints: [{ name: 'production', description: 'Main analyst endpoint.' }],
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
-      CODE_INTERPRETER_ID: "$ResourceParam('analysisCodeInterpreter', 'id')"
+      CODE_INTERPRETER_ID: analysisCodeInterpreter.id
     }
   });
 
@@ -154,7 +155,7 @@ Modify the generated `AWS::BedrockAgentCore::CodeInterpreterCustom` resource or 
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives) (for example `$ResourceParam('myCodeInterpreter', 'id')`):
+Use `codeInterpreter.id` in TypeScript or [`$ResourceParam('codeInterpreter', 'id')`](/configuration/directives) in YAML.
 
 | Parameter | Description |
 |---|---|
@@ -182,7 +183,7 @@ A [Lambda function](/resources/compute/lambda-function) runs your own deployed a
 
 ### Can I use the code interpreter without an AgentCore Runtime?
 
-Yes. Provision it standalone and pass its `id` or `arn` to any resource via `$ResourceParam()`. With an [AgentCore Runtime](/resources/ai/agentcore-runtime), `useCodeInterpreter` injects `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically.
+Yes. Provision it standalone and pass `codeInterpreter.id` or `codeInterpreter.arn` to another resource. With an [AgentCore Runtime](/resources/ai/agentcore-runtime), `useCodeInterpreter` injects `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically.
 
 ### How much does AgentCore Code Interpreter cost?
 

@@ -13,42 +13,75 @@ Open **Observability -> Uptime** in the Console to see every check's live status
 
 The only required property is `url`:
 
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, UptimeCheck } from 'stacktape';
+
+export default defineConfig(() => {
+  const apiHealth = new UptimeCheck({
+    url: 'https://api.example.com/health'
+  });
+
+  return {
+    resources: {
+      apiHealth
+    }
+  };
+});
 ```
+
 
 A full example with assertions, evaluation thresholds, regions, and notifications:
 
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      method: GET # GET or HEAD, default GET
-      intervalSeconds: 60 # 30 or 60, default 60
-      timeoutSeconds: 10 # default 10
-      followRedirects: true # default true
-      assertions:
-        - type: status-code
-          properties:
-            accepted: [200, 204]
-        - type: body-contains
-          properties:
-            value: '"status":"ok"'
-      evaluation:
-        consecutiveFailures: 3 # default 2
-        consecutiveSuccesses: 2 # default 2
-      regions: [eu-west-1, us-east-1, ap-southeast-1]
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: on-call-slack
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  BodyContainsAssertion,
+  ConsoleChannelIntegration,
+  StatusCodeAssertion,
+  UptimeCheck
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const apiHealth = new UptimeCheck({
+    url: 'https://api.example.com/health',
+    method: 'GET', // GET or HEAD, defaults to GET
+    intervalSeconds: 60, // 30 or 60, defaults to 60
+    timeoutSeconds: 10, // Default
+    followRedirects: true, // Default
+    assertions: [
+      new StatusCodeAssertion({
+        accepted: [200, 204]
+      }),
+      new BodyContainsAssertion({
+        value: '"status":"ok"'
+      })
+    ],
+    evaluation: {
+      consecutiveFailures: 3, // Defaults to 2
+      consecutiveSuccesses: 2 // Default
+    },
+    regions: ['eu-west-1', 'us-east-1', 'ap-southeast-1'],
+    notificationChannels: [
+      new ConsoleChannelIntegration({
+        channelName: 'on-call-slack'
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      apiHealth
+    }
+  };
+});
 ```
+
 
 - **Defaults:** Without `assertions`, any 2xx or 3xx status passes. Without `regions`, Stacktape probes from three regions (the stack's region plus two distant regions).
 - **Pause without losing history:** Set `enabled: false`.
@@ -63,20 +96,33 @@ Uptime checks accept three credential-free channel types so bot tokens and webho
 
 Inline `slack`, `ms-teams`, `discord`, and `webhook` blocks (which [alarms](/observability/alarms) accept) are rejected here; create the channel in the Console once and reference it by name instead:
 
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: on-call-slack
-        - type: slack-app
-          properties:
-            channel: '#alerts'
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, ConsoleChannelIntegration, SlackAppIntegration, UptimeCheck } from 'stacktape';
+
+export default defineConfig(() => {
+  const apiHealth = new UptimeCheck({
+    url: 'https://api.example.com/health',
+    notificationChannels: [
+      new ConsoleChannelIntegration({
+        channelName: 'on-call-slack'
+      }),
+      new SlackAppIntegration({
+        channel: '#alerts'
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      apiHealth
+    }
+  };
+});
 ```
+
 
 Without `notificationChannels`, failures still open [incidents](/observability/incidents) in the Console.
 

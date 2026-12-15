@@ -92,12 +92,26 @@ export default defineConfig(() => {
 
 **Protect stacks from deletion** (`require-stack-termination-protection`) requires `deploymentConfig.terminationProtection: true`. CloudFormation rejects deletion of a protected stack from Stacktape, the AWS Console, and the AWS API until you disable the guardrail, redeploy with `terminationProtection: false`, and then delete it.
 
+
+Example (TypeScript):
+
 ```typescript
-{
-  deploymentConfig: { terminationProtection: true },
-  resources: { /* ... */ }
-}
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: { terminationProtection: true },
+    resources: {
+      api
+    }
+  };
+});
 ```
+
 
 ## Require recoverable data stores
 

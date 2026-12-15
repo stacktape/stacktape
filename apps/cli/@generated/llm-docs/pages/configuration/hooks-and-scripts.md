@@ -22,7 +22,8 @@ A local script runs wherever you run the Stacktape CLI, such as your laptop or a
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging } from 'stacktape';
+import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging, LocalScript } from 'stacktape';
+
 export default defineConfig(() => {
   const uploads = new Bucket({});
 
@@ -32,6 +33,15 @@ export default defineConfig(() => {
     }),
     connectTo: [uploads]
   });
+  const seedBucket = new LocalScript({
+    executeCommand: 'node scripts/seed-data.js',
+    connectTo: [uploads]
+  });
+
+  const buildFrontend = new LocalScript({
+    executeCommand: 'npm run build',
+    cwd: './frontend'
+  });
 
   return {
     resources: {
@@ -39,20 +49,8 @@ export default defineConfig(() => {
       uploads
     },
     scripts: {
-      seedBucket: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'node scripts/seed-data.js',
-          connectTo: [uploads]
-        }
-      },
-      buildFrontend: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'npm run build',
-          cwd: './frontend'
-        }
-      }
+      seedBucket,
+      buildFrontend
     }
   };
 });
@@ -71,13 +69,26 @@ When a database or Redis cache is VPC-only, `local-script-with-bastion-tunneling
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, Bastion } from 'stacktape';
+import {
+  defineConfig,
+  Redis,
+  Bastion,
+  LocalScriptWithBastionTunneling,
+  ValkeyServerlessEngine,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
   const bastion = new Bastion({});
+  const warmCache = new LocalScriptWithBastionTunneling({
+    bastionResource: bastion,
+    executeCommand: 'node scripts/warm-cache.js',
+    connectTo: [cache]
+  });
 
   return {
     resources: {
@@ -85,14 +96,7 @@ export default defineConfig(() => {
       bastion
     },
     scripts: {
-      warmCache: {
-        type: 'local-script-with-bastion-tunneling',
-        properties: {
-          bastionResource: bastion,
-          executeCommand: 'node scripts/warm-cache.js',
-          connectTo: [cache]
-        }
-      }
+      warmCache
     }
   };
 });
@@ -107,13 +111,29 @@ AWS Systems Manager runs the commands on the bastion EC2 instance inside your VP
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, Bastion } from 'stacktape';
+import {
+  defineConfig,
+  Redis,
+  Bastion,
+  BastionScript,
+  ValkeyServerlessEngine,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
   const bastion = new Bastion({});
+  const checkRedis = new BastionScript({
+    bastionResource: bastion,
+    executeCommands: [
+      'yum install -y redis6 2>/dev/null || yum install -y redis',
+      'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
+    ],
+    connectTo: [cache]
+  });
 
   return {
     resources: {
@@ -121,17 +141,7 @@ export default defineConfig(() => {
       bastion
     },
     scripts: {
-      checkRedis: {
-        type: 'bastion-script',
-        properties: {
-          bastionResource: bastion,
-          executeCommands: [
-            'yum install -y redis6 2>/dev/null || yum install -y redis',
-            'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
-          ],
-          connectTo: [cache]
-        }
-      }
+      checkRedis
     }
   };
 });
@@ -160,8 +170,10 @@ import {
   defineConfig,
   LambdaFunction,
   HostingBucket,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  LocalScript
 } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -172,6 +184,14 @@ export default defineConfig(() => {
   const website = new HostingBucket({
     uploadDirectoryPath: './frontend/dist'
   });
+  const buildFrontend = new LocalScript({
+    executeCommand: 'npm run build',
+    cwd: './frontend'
+  });
+
+  const openDocs = new LocalScript({
+    executeCommand: 'open https://my-app.example.com'
+  });
 
   return {
     resources: {
@@ -179,23 +199,12 @@ export default defineConfig(() => {
       website
     },
     scripts: {
-      buildFrontend: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'npm run build',
-          cwd: './frontend'
-        }
-      },
-      openDocs: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'open https://my-app.example.com'
-        }
-      }
+      buildFrontend,
+      openDocs
     },
     hooks: {
-      beforeDeploy: [{ scriptName: 'buildFrontend' }],
-      afterDeploy: [{ scriptName: 'openDocs', skipOnCI: true }]
+      beforeDeploy: [{ scriptName: buildFrontend }],
+      afterDeploy: [{ scriptName: openDocs, skipOnCI: true }]
     }
   };
 });
@@ -231,13 +240,35 @@ A failed hook stops the command with an error and skips any remaining hooks in t
 
 Set `onFailure: continue` on non-blocking hooks (such as notifications) to print a warning instead of failing the command:
 
-```yaml
-hooks:
-  afterDeploy:
-    - scriptName: migrate
-    - scriptName: notifyTeam
-      onFailure: continue
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, LocalScript } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  const migrate = new LocalScript({ executeCommand: 'npm run migrate' });
+  const notifyTeam = new LocalScript({ executeCommand: 'npm run notify' });
+
+  return {
+    resources: {
+      api
+    },
+    scripts: { migrate, notifyTeam },
+    hooks: {
+      afterDeploy: [
+        { scriptName: migrate },
+        { scriptName: notifyTeam, onFailure: 'continue' }
+      ]
+    }
+  };
+});
 ```
+
 
 Hooks cannot roll a deployment back. To block or reverse a rollout on failure, use a [release command](/deployment-and-lifecycle/release-commands) (runs before workloads get the new code) or a [deployment script](/resources/advanced/deployment-scripts) with `deploymentConfig.autoRollback: true`.
 
@@ -250,7 +281,7 @@ Control whether a hook runs locally or in CI with `skipOnCI` and `skipOnLocal`:
 
 ## Environment variables in scripts
 
-Configure script environment variables inside `properties`:
+Pass these options to the script constructor in TypeScript or put them under `properties` in YAML.
 
 - **`connectTo`:** Injects `STP_*` connection variables for each listed resource (see [connecting resources](/configuration/connecting-resources)).
 - **`environment`:** Sets explicit variables. Values support [directives](/configuration/directives) such as `$Secret()`, `$SsmParam()`, `$ResourceParam()`, and `$Var()`.

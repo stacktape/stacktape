@@ -38,7 +38,7 @@ import {
   $Region,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       primaryInstance: { instanceSize: 'db.t4g.micro' },
@@ -434,7 +434,7 @@ export default defineConfig(() => {
 ```
 
 
-Pass the resource name (its key in `resources`) and the parameter name. If the resource exists but the parameter doesn't, the error lists the available parameters, if any.
+Use `api.url` in TypeScript. In YAML, pass the resource name (its key in `resources`) and the parameter name to `$ResourceParam`. If the resource exists but the parameter doesn't, the error lists the available parameters, if any.
 
 For ordinary resource-to-resource access, prefer [`connectTo`](/configuration/connecting-resources), which injects `STP_*` environment variables and grants IAM or security group access automatically. Use `$ResourceParam()` when you need a parameter in a custom variable name or another property.
 
@@ -576,7 +576,7 @@ Two rules apply:
 - **Local directives cannot depend on runtime directives.** Passing a runtime directive like `$ResourceParam()` or `$Secret()` into a local directive like `$Format()` fails with `DIRECTIVE_RUNTIME_DEPENDENCY_INVALID`. Use `$CfFormat()` to combine runtime values.
 - **No cycles.** Directives that depend on each other in a cycle fail with `DIRECTIVE_DEPENDENCIES_UNRESOLVED`.
 
-Example of `$ResourceParam()` nested inside `$CfFormat()`:
+Pass `api.url` directly to `$CfFormat()` in TypeScript. The YAML tab shows the nested `$ResourceParam()` directive.
 
 
 Example (TypeScript):
@@ -586,19 +586,22 @@ import {
   defineConfig,
   LambdaFunction,
   $CfFormat,
-  $ResourceParam,
+  HttpApiGateway,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const api = new HttpApiGateway({});
+
   const handler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
     environment: {
-      API_ENDPOINT: $CfFormat('{}/v1', $ResourceParam('api', 'url'))
+      API_ENDPOINT: $CfFormat('{}/v1', api.url)
     }
   });
 
   return {
     resources: {
+      api,
       handler
     }
   };

@@ -7,22 +7,37 @@ Creates an IAM-authenticated Amazon MSK Serverless cluster in Stacktape's defaul
 
 ## Basic example
 
-```yaml
-resources:
-  events:
-    type: kafka-cluster
 
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      joinDefaultVpc: true
-      connectTo:
-        - events
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  KafkaCluster,
+  LambdaFunction,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const events = new KafkaCluster({});
+
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    }),
+    joinDefaultVpc: true,
+    connectTo: [events]
+  });
+
+  return {
+    resources: {
+      events,
+      api
+    }
+  };
+});
 ```
+
 
 Adding a cluster to `connectTo` injects three environment variables (`STP_<NAME>_ARN`, `STP_<NAME>_NAME`, and comma-separated `STP_<NAME>_BOOTSTRAP_SERVERS`) and grants IAM Kafka connect, topic, group, and `CreateTopic` permissions (not `AlterTopic` or `DeleteTopic`).
 
@@ -65,13 +80,25 @@ Keep topic creation idempotent and size partition counts carefully, since MSK Se
 
 `stacktape dev` skips `kafka-cluster` by default and doesn't emulate Kafka locally. Opt in only when a dev session needs a real AWS cluster (normal AWS charges apply):
 
-```yaml
-events:
-  type: kafka-cluster
-  properties:
-    dev:
-      remote: true
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, KafkaCluster } from 'stacktape';
+
+export default defineConfig(() => {
+  const events = new KafkaCluster({
+    dev: { remote: true }
+  });
+
+  return {
+    resources: {
+      events
+    }
+  };
+});
 ```
+
 
 Or enable it for one session with `--remote-resources events`. Locally running containers don't automatically reach the private cluster; use a deployed workload or connect privately to the VPC.
 

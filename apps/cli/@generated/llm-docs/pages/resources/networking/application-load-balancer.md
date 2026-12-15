@@ -56,7 +56,7 @@ export default defineConfig(() => {
 ```
 
 
-Omitting `listeners` creates HTTPS on port 443 and HTTP on port 80 redirecting to HTTPS. Reference the deployed domain with `$ResourceParam('myAlb', 'domain')`, or inspect it on the stage overview in the Console or via [`stacktape param get`](/cli/param-get).
+Omitting `listeners` creates HTTPS on port 443 and HTTP on port 80 redirecting to HTTPS. Reference the deployed domain with `myAlb.domain`, or inspect it on the stage overview in the Console or via [`stacktape param get`](/cli/param-get).
 
 ## Routing
 
@@ -290,22 +290,23 @@ Define ALB alarms in config, deploy, and monitor them under **Alerting → Alarm
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, ApplicationLoadBalancer } from 'stacktape';
+import {
+  defineConfig,
+  ApplicationLoadBalancer,
+  Alarm,
+  ApplicationLoadBalancerErrorRateTrigger,
+  ApplicationLoadBalancerUnhealthyTargetsTrigger
+} from 'stacktape';
+
 export default defineConfig(() => {
   const myAlb = new ApplicationLoadBalancer({
     alarms: [
-      {
-        trigger: {
-          type: 'application-load-balancer-error-rate',
-          properties: { thresholdPercent: 5 }
-        }
-      },
-      {
-        trigger: {
-          type: 'application-load-balancer-unhealthy-targets',
-          properties: { thresholdPercent: 50 }
-        }
-      }
+      new Alarm({
+        trigger: new ApplicationLoadBalancerErrorRateTrigger({ thresholdPercent: 5 })
+      }),
+      new Alarm({
+        trigger: new ApplicationLoadBalancerUnhealthyTargetsTrigger({ thresholdPercent: 50 })
+      })
     ]
   });
 
@@ -322,7 +323,7 @@ All three support `comparisonOperator` (default `GreaterThanThreshold`) and `eva
 
 ## Referenceable parameters
 
-Reference with `$ResourceParam('myAlb', 'paramName')`:
+Use `myAlb.domain` in TypeScript or `$ResourceParam('myAlb', 'domain')` in YAML.
 
 
 ## Referenceable Parameters: `application-load-balancer`

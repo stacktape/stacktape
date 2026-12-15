@@ -35,7 +35,8 @@ import {
   defineConfig,
   CustomResourceDefinition,
   CustomResourceInstance,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const webhookProvider = new CustomResourceDefinition({
@@ -44,7 +45,7 @@ export default defineConfig(() => {
       handlerFunction: 'handler'
     }),
     timeout: 30,
-    environment: { EXTERNAL_API_KEY: '$Secret(external-api-key)' }
+    environment: { EXTERNAL_API_KEY: $Secret('external-api-key') }
   });
 
   const apiWebhook = new CustomResourceInstance({

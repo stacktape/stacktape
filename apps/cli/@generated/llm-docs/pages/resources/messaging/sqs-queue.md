@@ -173,11 +173,14 @@ import {
   defineConfig,
   SqsQueue,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  SqsIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const taskQueue = new SqsQueue({
-    longPollingSeconds: 20
+    longPollingSeconds: 20,
+    // AWS recommends 6 × the function timeout, plus the batch window
+    visibilityTimeoutSeconds: 365
   });
 
   const worker = new LambdaFunction({
@@ -187,14 +190,11 @@ export default defineConfig(() => {
     memory: 512,
     timeout: 60,
     events: [
-      {
-        type: 'sqs',
-        properties: {
-          sqsQueueName: taskQueue,
-          batchSize: 10,
-          maxBatchWindowSeconds: 5
-        }
-      }
+      new SqsIntegration({
+        sqsQueueName: taskQueue,
+        batchSize: 10,
+        maxBatchWindowSeconds: 5
+      })
     ]
   });
 
@@ -287,28 +287,25 @@ Use `connectTo` for workloads in the same stack. Use `policyStatements` for cros
 
 ## EventBridge integration
 
-Add an `event-bus` entry to the queue's `events` list to deliver matching EventBridge events straight into the queue without a producer Lambda. Pass one of `eventBusName` (same stack), `eventBusArn` (external), or `useDefaultBus: true` (default AWS bus). Also supports `onDeliveryFailure` and `input` / `inputPath` / `inputTransformer`.
+Add a `SqsQueueEventBusIntegration` to the queue's `events` list to deliver matching EventBridge events straight into the queue without a producer Lambda. Pass one of `eventBusName` (same stack), `eventBusArn` (external), or `useDefaultBus: true` (default AWS bus). Also supports `onDeliveryFailure` and `input` / `inputPath` / `inputTransformer`.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, SqsQueue, EventBus } from 'stacktape';
+import { defineConfig, SqsQueue, EventBus, SqsQueueEventBusIntegration } from 'stacktape';
 export default defineConfig(() => {
   const orderBus = new EventBus({});
 
   const orderQueue = new SqsQueue({
     events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: orderBus,
-          eventPattern: {
-            source: ['order-service'],
-            'detail-type': ['OrderPlaced']
-          }
+      new SqsQueueEventBusIntegration({
+        eventBusName: orderBus,
+        eventPattern: {
+          source: ['order-service'],
+          'detail-type': ['OrderPlaced']
         }
-      }
+      })
     ]
   });
 
@@ -324,13 +321,13 @@ export default defineConfig(() => {
 
 ### FIFO queues with EventBridge
 
-Enable `contentBasedDeduplication` on the FIFO queue and set `messageGroupId` on the `event-bus` event. Messages in the same group stay strictly ordered while different groups run in parallel.
+Enable `contentBasedDeduplication` on the FIFO queue and set `messageGroupId` on the `SqsQueueEventBusIntegration`. Messages in the same group stay strictly ordered while different groups run in parallel.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, SqsQueue, EventBus } from 'stacktape';
+import { defineConfig, SqsQueue, EventBus, SqsQueueEventBusIntegration } from 'stacktape';
 export default defineConfig(() => {
   const orderBus = new EventBus({});
 
@@ -338,17 +335,14 @@ export default defineConfig(() => {
     fifoEnabled: true,
     contentBasedDeduplication: true,
     events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: orderBus,
-          eventPattern: {
-            source: ['order-service'],
-            'detail-type': ['OrderPlaced']
-          },
-          messageGroupId: 'orders'
-        }
-      }
+      new SqsQueueEventBusIntegration({
+        eventBusName: orderBus,
+        eventPattern: {
+          source: ['order-service'],
+          'detail-type': ['OrderPlaced']
+        },
+        messageGroupId: 'orders'
+      })
     ]
   });
 
@@ -375,22 +369,22 @@ See [Alarms](/observability/alarms) and [Alert channels](/observability/alert-ch
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, SqsQueue } from 'stacktape';
+import {
+  defineConfig,
+  SqsQueue,
+  SqsQueueNotEmptyTrigger,
+  SqsQueueReceivedMessagesCountTrigger
+} from 'stacktape';
 export default defineConfig(() => {
   const taskQueue = new SqsQueue({
     alarms: [
       {
-        trigger: {
-          type: 'sqs-queue-not-empty'
-        }
+        trigger: new SqsQueueNotEmptyTrigger()
       },
       {
-        trigger: {
-          type: 'sqs-queue-received-messages-count',
-          properties: {
-            thresholdCount: 1000
-          }
-        }
+        trigger: new SqsQueueReceivedMessagesCountTrigger({
+          thresholdCount: 1000
+        })
       }
     ]
   });

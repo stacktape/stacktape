@@ -65,6 +65,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -86,23 +87,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/handler.ts
-    overrides:
-      ApiFunction:
-        ReservedConcurrentExecutions: 100
-```
-
-
 ### Override with nested properties
 
 Use dot notation or nested objects for nested CloudFormation properties. This enables DynamoDB TTL on `MainTableGlobalTable`:
@@ -112,6 +96,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, DynamoDbTable } from 'stacktape';
+
 export default defineConfig(() => {
   const mainTable = new DynamoDbTable({
     primaryKey: { partitionKey: { name: 'id', type: 'string' } },
@@ -132,24 +117,6 @@ export default defineConfig(() => {
 ```
 
 
-Example (YAML):
-
-```yaml
-resources:
-  mainTable:
-    type: dynamo-db-table
-    properties:
-      primaryKey:
-        partitionKey:
-          name: id
-          type: string
-    overrides:
-      MainTableGlobalTable:
-        TimeToLiveSpecification.Enabled: true
-        TimeToLiveSpecification.AttributeName: expiresAt
-```
-
-
 Nested objects work the same way. This configures PostgreSQL engine parameters on `DbDbParameterGroup` (see the [AWS RDS parameter group docs](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithDBInstanceParamGroups.html) for valid names):
 
 
@@ -157,6 +124,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
+
 export default defineConfig(() => {
   const db = new RelationalDatabase({
     credentials: { masterUserPassword: $Secret('db-password') },
@@ -192,6 +160,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, Bucket } from 'stacktape';
+
 export default defineConfig(() => {
   const uploads = new Bucket({
     overrides: {
@@ -217,11 +186,7 @@ export default defineConfig(() => {
 
 ## Transforms
 
-`transforms` is available in TypeScript configs. Each entry is a function that receives the child resource's generated `Properties` object and returns the replacement `Properties` object:
-
-```typescript
-type CfResourceTransform = (props: Record<string, any>) => Partial<Record<string, any>>;
-```
+`transforms` is available in TypeScript configs. Each entry is a `ResourceTransform` function that receives the child resource's generated `Properties` object and returns the replacement `Properties` object. Its input is a `Record<string, unknown>`, so check the shape of a property before using it.
 
 Use a transform when you need to append to an existing array (layers, environment variables, mount points), remove a generated key, or compute a value from existing properties.
 
@@ -234,16 +199,17 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
     transforms: {
-      ApiFunction: (props: any) => ({
+      ApiFunction: (props) => ({
         ...props,
         Layers: [
-          ...(props.Layers || []),
+          ...(Array.isArray(props.Layers) ? props.Layers : []),
           'arn:aws:lambda:eu-west-1:123456789012:layer:my-shared-utils:3'
         ]
       })
@@ -268,6 +234,7 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({
@@ -275,13 +242,17 @@ export default defineConfig(() => {
     }),
     resources: { cpu: 0.5, memory: 1024 },
     transforms: {
-      ApiTaskDefinition: (props: any) => ({
-        ...props,
-        ContainerDefinitions: props.ContainerDefinitions.map((container: any) => ({
-          ...container,
-          Ulimits: [{ Name: 'nofile', SoftLimit: 65536, HardLimit: 65536 }]
-        }))
-      })
+      ApiTaskDefinition: (props) => {
+        if (!Array.isArray(props.ContainerDefinitions)) return props;
+
+        return {
+          ...props,
+          ContainerDefinitions: props.ContainerDefinitions.map((container: Record<string, unknown>) => ({
+            ...container,
+            Ulimits: [{ Name: 'nofile', SoftLimit: 65536, HardLimit: 65536 }]
+          }))
+        };
+      }
     }
   });
 
@@ -347,7 +318,7 @@ export default defineConfig(() => {
 ### Referencing resources in both directions
 
 - **From Stacktape to raw CloudFormation**: use [`$CfResourceParam`](/configuration/directives) with the logical ID and attribute name, such as `$CfResourceParam('AlertTopic', 'TopicArn')`. For the value CloudFormation's `Ref` returns, pass the attribute name (like `FunctionName` or `BucketName`) rather than `Ref`. Passing an unknown attribute fails validation and prints the accepted names.
-- **From raw CloudFormation to Stacktape**: use [`$ResourceParam`](/configuration/referenceable-parameters) (for example, `$ResourceParam('processor', 'arn')`) and `$CfResourceParam` inside `cloudformationResources`.
+- **From raw CloudFormation to Stacktape**: inside `cloudformationResources`, use [resource parameters](/configuration/referenceable-parameters) such as `processor.arn` in TypeScript or `$ResourceParam('processor', 'arn')` in YAML.
 - **Ordering**: add CloudFormation's `DependsOn` (for example, `DependsOn: ['AlertTopic']`) when one raw resource must be created after another.
 
 ### Limitations
@@ -368,15 +339,17 @@ Write a construct class extending `Construct` from `constructs`:
 
 ```typescript
 // cdk/monitoring.ts
+import { Fn } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 
 export class MonitoringDashboard extends Construct {
-  constructor(scope: Construct, id: string, props: { functionName: string }) {
+  constructor(scope: Construct, id: string, props: { functionLogicalId: string }) {
     super(scope, id);
+    const functionName = Fn.ref(props.functionLogicalId);
 
     new cloudwatch.Dashboard(this, 'Dashboard', {
-      dashboardName: `${props.functionName}-metrics`,
+      dashboardName: `${functionName}-metrics`,
       widgets: [
         [
           new cloudwatch.GraphWidget({
@@ -385,7 +358,7 @@ export class MonitoringDashboard extends Construct {
               new cloudwatch.Metric({
                 namespace: 'AWS/Lambda',
                 metricName: 'Invocations',
-                dimensionsMap: { FunctionName: props.functionName }
+                dimensionsMap: { FunctionName: functionName }
               })
             ]
           })
@@ -396,7 +369,7 @@ export class MonitoringDashboard extends Construct {
 }
 ```
 
-Then wire it into your Stacktape config:
+Pass the logical ID of the Lambda function (`ApiFunction` for `api`) to the construct. CDK's `Fn.ref` lets CloudFormation supply the deployed function name in both the dashboard name and the metric dimension.
 
 
 Example (TypeScript):
@@ -408,18 +381,18 @@ import {
   AwsCdkConstruct,
   JsBundleLambdaPackaging
 } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     })
   });
-
   const monitoring = new AwsCdkConstruct({
     entryfilePath: './cdk/monitoring.ts',
     exportName: 'MonitoringDashboard',
     constructProperties: {
-      functionName: api.name
+      functionLogicalId: 'ApiFunction'
     }
   });
 
@@ -461,4 +434,4 @@ No. Define your own `AWS::IAM::Role` or `AWS::IAM::Policy` in `cloudformationRes
 
 ### Can I override resources conditionally based on the stage?
 
-Yes. Destructure `stage` in `defineConfig(({ stage }) => ...)` and include overrides only for matching stages (for example, adding RDS `MonitoringInterval` only when `stage === 'production'`).
+Yes. Use `isProd` from `defineConfig(({ isProd }) => ...)` to include an override such as RDS `MonitoringInterval` only in production.

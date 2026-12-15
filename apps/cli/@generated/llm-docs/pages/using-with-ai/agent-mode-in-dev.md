@@ -431,18 +431,34 @@ Seed scripts run like a [`beforeDev` hook](/configuration/hooks-and-scripts) aga
 > **Warning:** A seed script is not a sandbox. It runs on your machine with your AWS credentials and could still reach deployed data via `$Secret`, literal URLs, `.env` files, or AWS SDK calls. Point seed scripts only at the connection variables dev mode injects.
 
 
+Example (TypeScript):
+
 ```typescript
-scripts: {
-  seed: {
-    type: 'local-script',
-    properties: {
-      executeCommand: 'npx prisma db seed',
-      // STP_MAIN_DATABASE_CONNECTION_STRING points at the local database
-      connectTo: ['mainDatabase']
-    }
-  }
-}
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret, LocalScript } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDatabase = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t4g.micro' }
+    })
+  });
+  const seed = new LocalScript({
+    executeCommand: 'npx prisma db seed',
+    // STP_MAIN_DATABASE_CONNECTION_STRING points at the local database.
+    connectTo: [mainDatabase]
+  });
+
+  return {
+    resources: {
+      mainDatabase
+    },
+    scripts: { seed }
+  };
+});
 ```
+
 
 ## Invoke a function with a test event
 

@@ -68,19 +68,31 @@ Open **Security** → **Settings** (`/security/settings`). Under **What is check
 
 Limit scanning in `stacktape.ts` or YAML with `deploymentConfig.securityScanning`:
 
-```yaml
-deploymentConfig:
-  securityScanning:
-    enabled: true        # default; false turns scanning off for this stack
-    stages: [production] # omitted or empty means every stage; names must match exactly
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: {
+      securityScanning: {
+        enabled: true, // Set to false to turn off scanning for this stack.
+        stages: ['production'] // Omit or leave empty for every stage. Names must match exactly.
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
 
-```ts
-export default defineConfig(() => ({
-  deploymentConfig: { securityScanning: { stages: ['production'] } },
-  resources: { /* ... */ }
-}));
-```
 
 **Precedence**: the AWS account's **Configuration** switch in the Console wins first (if off, nothing scans). Next `enabled: false`, then `stages`, then both checks run unless **Packages** is off for the account. The deploy output prints the reason whenever scanning is skipped.
 

@@ -26,11 +26,11 @@ Create a secret for the database password first in the Console under **Configura
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -78,11 +78,11 @@ Standard RDS runs a fixed-size instance billed hourly. Supported engines: `postg
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -119,11 +119,11 @@ Provisioned Aurora runs clustered PostgreSQL (`aurora-postgresql` / `AuroraEngin
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, AuroraEnginePostgresql } from 'stacktape';
+import { defineConfig, RelationalDatabase, AuroraEnginePostgresql, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new AuroraEnginePostgresql({
       version: '16',
@@ -150,11 +150,16 @@ Aurora Serverless v2 (`aurora-postgresql-serverless-v2` / `AuroraServerlessV2Eng
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, AuroraServerlessV2EnginePostgresql } from 'stacktape';
+import {
+  defineConfig,
+  RelationalDatabase,
+  AuroraServerlessV2EnginePostgresql,
+  $Secret
+} from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new AuroraServerlessV2EnginePostgresql({
       version: '16',
@@ -230,11 +235,11 @@ All engines default to `internet`. When the **Keep SQL and OpenSearch private** 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -279,11 +284,11 @@ Avoid `[]{}(),;?*=!@` in usernames and passwords because many drivers and ORMs m
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -378,12 +383,13 @@ import {
   RelationalDatabase,
   RdsEnginePostgres,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -421,7 +427,7 @@ const client = new Client({
 await client.connect();
 ```
 
-Use [`$ResourceParam()`](/configuration/directives) if you need individual fields under custom variable names.
+Use [resource parameters](/configuration/referenceable-parameters) such as `mainDatabase.host` and `mainDatabase.port` if you need individual fields under custom variable names.
 
 ## Storage
 
@@ -435,11 +441,11 @@ Raise `initialSize` on write-heavy workloads to avoid frequent auto-scaling I/O 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -486,11 +492,11 @@ Engine-specific options under `logging.engineSpecificOptions`:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -537,11 +543,18 @@ Always configure `database-free-storage` in production: a full disk puts the dat
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  RelationalDatabaseCPUUtilizationTrigger,
+  RelationalDatabaseFreeStorageTrigger,
+  $Secret
+} from 'stacktape';
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -551,16 +564,10 @@ export default defineConfig(() => {
     }),
     alarms: [
       {
-        trigger: {
-          type: 'database-cpu-utilization',
-          properties: { thresholdPercent: 80 }
-        }
+        trigger: new RelationalDatabaseCPUUtilizationTrigger({ thresholdPercent: 80 })
       },
       {
-        trigger: {
-          type: 'database-free-storage',
-          properties: { thresholdMB: 1000 }
-        }
+        trigger: new RelationalDatabaseFreeStorageTrigger({ thresholdMB: 1000 })
       }
     ]
   });

@@ -318,7 +318,7 @@ Setting `joinDefaultVpc: true` keeps the SSR Lambda able to reach `mainDatabase`
 
 ## Environment variables
 
-Use `environment` for app settings, feature flags, external URLs, [`$Secret()`](/configuration/secrets), and [`$ResourceParam()`](/configuration/directives). Create secrets in **Configuration → Secrets → New secret** (or [`stacktape secret set`](/cli/secret-set)). Prefer `connectTo` for Stacktape resources so permissions stay in sync.
+Use `environment` for app settings, feature flags, external URLs, [`$Secret()`](/configuration/secrets), and [resource parameters](/configuration/referenceable-parameters) such as `mainDatabase.host`. Create secrets in **Configuration → Secrets → New secret** (or [`stacktape secret set`](/cli/secret-set)). Prefer `connectTo` for Stacktape resources so permissions stay in sync.
 
 ## Logging
 

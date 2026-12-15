@@ -22,27 +22,45 @@ type User {
 
 Configure the API and attach a Lambda resolver to `Query.user`:
 
-```yaml
-resources:
-  graphql:
-    type: appsync-api
-    properties:
-      authentication:
-        type: aws-iam
 
-  getUser:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/get-user.ts
-      events:
-        - type: appsync-api
-          properties:
-            appsyncApiName: graphql
-            field: Query.user
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  AppSyncApi,
+  AppSyncIamAuthentication,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  AppSyncApiIntegration
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const graphql = new AppSyncApi({
+    authentication: new AppSyncIamAuthentication()
+  });
+
+  const getUser = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/get-user.ts'
+    }),
+    events: [
+      new AppSyncApiIntegration({
+        appsyncApiName: graphql,
+        field: 'Query.user'
+      })
+    ]
+  });
+
+  return {
+    resources: {
+      graphql,
+      getUser
+    }
+  };
+});
 ```
+
 
 `schemaFilePath` defaults to `schema.graphql`. Stacktape validates syntax and verifies every `Type.field` exists before deployment while still allowing AWS directives and custom scalars.
 

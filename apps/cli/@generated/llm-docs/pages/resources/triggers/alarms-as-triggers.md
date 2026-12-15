@@ -22,12 +22,19 @@ Here `api.alarms.0` references the first alarm on `api`. When the error rate exc
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  Alarm,
+  LambdaErrorRateTrigger,
+  AlarmIntegration
+} from 'stacktape';
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
     alarms: [
-      { trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } } }
+      new Alarm({ trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }) })
     ]
   });
 
@@ -36,12 +43,9 @@ export default defineConfig(() => {
       entryfilePath: './src/alarm-handler.ts'
     }),
     events: [
-      {
-        type: 'cloudwatch-alarm',
-        properties: {
-          alarmName: 'api.alarms.0'
-        }
-      }
+      new AlarmIntegration({
+        alarmName: 'api.alarms.0'
+      })
     ]
   });
 

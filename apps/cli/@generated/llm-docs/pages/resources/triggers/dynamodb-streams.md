@@ -17,7 +17,7 @@ A `dynamo-db-stream` trigger invokes a [Lambda function](/resources/compute/lamb
 
 ## Enabling streams on the table
 
-Set `streamType` on the [DynamoDB table](/resources/databases/dynamodb) before attaching a trigger (`NEW_AND_OLD_IMAGES` for diffs, `NEW_IMAGE` for current state, or `KEYS_ONLY` for minimal records). Pass the stream ARN to `DynamoDbIntegration.streamArn`, using `$ResourceParam('tableName', 'streamArn')` for a table in the same stack.
+Set `streamType` on the [DynamoDB table](/resources/databases/dynamodb) before attaching a trigger (`NEW_AND_OLD_IMAGES` for diffs, `NEW_IMAGE` for current state, or `KEYS_ONLY` for minimal records). Pass the stream ARN to `DynamoDbIntegration.streamArn`, using `ordersTable.streamArn` for a table in the same stack.
 
 ## Same-stack table stream to Lambda example
 

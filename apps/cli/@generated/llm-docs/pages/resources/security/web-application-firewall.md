@@ -65,35 +65,27 @@ Pre-built rule sets maintained by AWS (`vendorName: 'AWS'`) or AWS Marketplace v
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WebAppFirewall } from 'stacktape';
+import { defineConfig, WebAppFirewall, ManagedRuleGroup } from 'stacktape';
+
 export default defineConfig(() => {
   const firewall = new WebAppFirewall({
     scope: 'regional',
     rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 1
-        }
-      },
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesKnownBadInputsRuleSet',
-          vendorName: 'AWS',
-          priority: 2
-        }
-      },
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesSQLiRuleSet',
-          vendorName: 'AWS',
-          priority: 3
-        }
-      }
+      new ManagedRuleGroup({
+        name: 'AWSManagedRulesCommonRuleSet',
+        vendorName: 'AWS',
+        priority: 1
+      }),
+      new ManagedRuleGroup({
+        name: 'AWSManagedRulesKnownBadInputsRuleSet',
+        vendorName: 'AWS',
+        priority: 2
+      }),
+      new ManagedRuleGroup({
+        name: 'AWSManagedRulesSQLiRuleSet',
+        vendorName: 'AWS',
+        priority: 3
+      })
     ]
   });
 
@@ -127,29 +119,24 @@ Enforce an approximate per-IP `limit` (10 to 2,000,000,000) over a rolling five-
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WebAppFirewall } from 'stacktape';
+import { defineConfig, WebAppFirewall, ManagedRuleGroup, RateBasedRule } from 'stacktape';
+
 export default defineConfig(() => {
   const firewall = new WebAppFirewall({
     scope: 'regional',
     rules: [
-      {
-        type: 'managed-rule-group',
-        properties: {
-          name: 'AWSManagedRulesCommonRuleSet',
-          vendorName: 'AWS',
-          priority: 1
-        }
-      },
-      {
-        type: 'rate-based-rule',
-        properties: {
-          name: 'rateLimiter',
-          priority: 10,
-          limit: 2000,
-          aggregateBasedOn: 'IP',
-          action: 'Block'
-        }
-      }
+      new ManagedRuleGroup({
+        name: 'AWSManagedRulesCommonRuleSet',
+        vendorName: 'AWS',
+        priority: 1
+      }),
+      new RateBasedRule({
+        name: 'rateLimiter',
+        priority: 10,
+        limit: 2000,
+        aggregateBasedOn: 'IP',
+        action: 'Block'
+      })
     ]
   });
 
@@ -173,20 +160,18 @@ Reference an existing AWS WAF rule group by `arn` and set `overrideAction` to `'
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, WebAppFirewall } from 'stacktape';
+import { defineConfig, WebAppFirewall, CustomRuleGroup } from 'stacktape';
+
 export default defineConfig(() => {
   const firewall = new WebAppFirewall({
     scope: 'regional',
     rules: [
-      {
-        type: 'custom-rule-group',
-        properties: {
-          name: 'teamSharedRules',
-          priority: 5,
-          overrideAction: 'None',
-          arn: 'arn:aws:wafv2:eu-west-1:123456789012:regional/rulegroup/my-shared-rules/abc123'
-        }
-      }
+      new CustomRuleGroup({
+        name: 'teamSharedRules',
+        priority: 5,
+        overrideAction: 'None',
+        arn: 'arn:aws:wafv2:eu-west-1:123456789012:regional/rulegroup/my-shared-rules/abc123'
+      })
     ]
   });
 
@@ -208,13 +193,13 @@ export default defineConfig(() => {
 
 ### Regional attachment
 
-Set `useFirewall: '<firewallName>'` with a `scope: 'regional'` firewall:
+Create a firewall with `scope: 'regional'`. How you attach it depends on the target.
 
 | Target | Property | Notes |
 |---|---|---|
 | [Application Load Balancer](/resources/networking/application-load-balancer) | `useFirewall` | Protects all ALB traffic |
 | [Web service](/resources/compute/web-service) | `useFirewall` | Protects an ALB-backed web service |
-| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `useFirewall` | Requires the linked `ResourceArn` override so WAF receives the pool ARN |
+| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `useFirewall` | Protects the Hosted UI and the token endpoints |
 
 ### CDN attachment
 
@@ -314,7 +299,7 @@ Set `overrideAction: 'Count'` (rule groups) or `action: 'Count'` (rate-based rul
 
 ### Can I use third-party managed rule groups from AWS Marketplace?
 
-Yes. Subscribe to the rule group in AWS Marketplace, then reference it with `type: 'managed-rule-group'`, `vendorName`, and `name`. Marketplace groups carry separate vendor fees.
+Yes. Subscribe to the rule group in AWS Marketplace, then pass its `vendorName` and `name` to `ManagedRuleGroup`. Marketplace groups carry separate vendor fees.
 
 ### Why is my CloudFront-attached firewall failing to deploy?
 

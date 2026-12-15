@@ -22,7 +22,7 @@ Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic
 
 No properties are required. Omitting `fifoEnabled` creates a standard topic (`fifoEnabled: false`).
 
-[Lambda functions](/resources/compute/lambda-function), [batch jobs](/resources/compute/batch-job), and [durable workflows](/resources/compute/durable-workflow) subscribe through an [SNS trigger](/resources/triggers/sns-events) (`type: 'sns'`). For SQS, email, SMS, or HTTP subscriptions, add an `AWS::SNS::Subscription` under [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources).
+[Lambda functions](/resources/compute/lambda-function), [batch jobs](/resources/compute/batch-job), and [durable workflows](/resources/compute/durable-workflow) subscribe through an [SNS trigger](/resources/triggers/sns-events) (`SnsIntegration`). For SQS, email, SMS, or HTTP subscriptions, add an `AWS::SNS::Subscription` under [`cloudformationResources`](/resources/advanced/raw-cloudformation-resources).
 
 
 Example (TypeScript):
@@ -114,7 +114,8 @@ import {
   defineConfig,
   SnsTopic,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  SnsIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const orderEvents = new SnsTopic({});
@@ -125,14 +126,7 @@ export default defineConfig(() => {
     }),
     memory: 256,
     timeout: 30,
-    events: [
-      {
-        type: 'sns',
-        properties: {
-          snsTopicName: orderEvents
-        }
-      }
-    ]
+    events: [new SnsIntegration({ snsTopicName: orderEvents })]
   });
 
   const analyticsProcessor = new LambdaFunction({
@@ -141,14 +135,7 @@ export default defineConfig(() => {
     }),
     memory: 512,
     timeout: 60,
-    events: [
-      {
-        type: 'sns',
-        properties: {
-          snsTopicName: orderEvents
-        }
-      }
-    ]
+    events: [new SnsIntegration({ snsTopicName: orderEvents })]
   });
 
   return {
@@ -180,7 +167,8 @@ import {
   defineConfig,
   SnsTopic,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  SnsIntegration
 } from 'stacktape';
 export default defineConfig(() => {
   const notifications = new SnsTopic({});
@@ -191,14 +179,7 @@ export default defineConfig(() => {
     }),
     memory: 512,
     timeout: 30,
-    events: [
-      {
-        type: 'sns',
-        properties: {
-          snsTopicName: notifications
-        }
-      }
-    ]
+    events: [new SnsIntegration({ snsTopicName: notifications })]
   });
 
   return {
@@ -285,12 +266,12 @@ export const handler = async (event: any) => {
 
 ## Referenceable parameters
 
-Reference via [`$ResourceParam`](/configuration/referenceable-parameters) (for a topic named `notifications`):
+For a topic named `notifications`, use these [resource parameters](/configuration/referenceable-parameters) in TypeScript.
 
 | Parameter | Example usage | Description |
 |---|---|---|
-| `arn` | `$ResourceParam('notifications', 'arn')` | Topic ARN |
-| `name` | `$ResourceParam('notifications', 'name')` | Physical topic name |
+| `arn` | `notifications.arn` | Topic ARN |
+| `name` | `notifications.name` | Physical topic name |
 
 ## API Reference
 
