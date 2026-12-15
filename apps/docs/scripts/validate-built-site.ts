@@ -144,7 +144,7 @@ for (const [filePath, html] of htmlByFile) {
     }
     const renderedOptions = captureAll(
       section[2],
-      /<code\b(?=[^>]*\bclass="[^"]*font-semibold)[^>]*>((?:-[a-z], )?--[^<]*)<\/code>/g
+      /<code\b(?=[^>]*\bclass="[^"]*api-ref__key)[^>]*>((?:-[a-z], )?--[^<]*)<\/code>/g
     );
     const expectedOptions = reference.args.map(
       (arg) =>

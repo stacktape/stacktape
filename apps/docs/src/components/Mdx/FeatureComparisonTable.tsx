@@ -1,3 +1,5 @@
+import { Check, X } from 'react-feather';
+
 type FeatureRow = {
   name: string;
   values: Record<string, string | boolean>;
@@ -5,11 +7,11 @@ type FeatureRow = {
 
 export function FeatureComparisonTable({ columns, features }: { columns: string[]; features: FeatureRow[] }) {
   return (
-    <div className="stp-table">
+    <div className="stp-table stp-table--compare">
       <table>
         <thead>
           <tr>
-            <th>Feature</th>
+            <th aria-label="Feature" />
             {columns.map((col) => (
               <th key={col}>{col}</th>
             ))}
@@ -36,22 +38,12 @@ export function FeatureComparisonTable({ columns, features }: { columns: string[
 }
 
 const CellValue = ({ value }: { value: string | boolean | undefined }) => {
-  if (value === true) {
-    return (
-      <span className="text-[var(--brand-teal)]" aria-label="Yes">
-        &#10003;
-      </span>
-    );
-  }
-  if (value === false) {
-    return (
-      <span className="text-[var(--docs-faint)]" aria-label="No">
-        &#10005;
-      </span>
-    );
-  }
-  if (value === undefined || value === null) {
-    return <span className="text-[var(--docs-faint)]">—</span>;
-  }
-  return <span>{value}</span>;
+  if (typeof value === 'string') return value;
+  if (value === undefined) return <span className="text-[var(--docs-faint)]">—</span>;
+  const Mark = value ? Check : X;
+  return (
+    <span className={value ? 'text-[var(--brand-teal)]' : 'text-[var(--docs-faint)]'}>
+      <Mark size={17} strokeWidth={2.25} aria-label={value ? 'Yes' : 'No'} />
+    </span>
+  );
 };

@@ -1,20 +1,13 @@
 /**
- * Shared helpers for the API reference.
- *
- * The reference is dual-pane:  a tree nav on the left where
- * discriminated-union branches AND nested type-properties references are first-class navigation
- * children. They share the data helpers, the visual tokens (aligned with console-app: glassy
- * surfaces, stacktape green accent, badge-style pills), and the small atoms. Layout and the
- * right-pane behavior are owned per-variant.
+ * What the config reference and the CLI reference share: the data helpers, and the small parts both draw. The look is in
+ * `styles/api-reference.css`.
  *
  * Type names are kept verbatim (PascalCase). No humanization.
  */
-import { kebabCase } from 'change-case';
-import clsx from 'clsx';
 import { Fragment, type ReactNode } from 'react';
 import { codeColors } from '@/build/code-colors';
 import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
-import { colors, fontFamilyMono } from '@/styles/variables';
+import { colors } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
 
@@ -32,105 +25,50 @@ const getTypeSummary = (typeInfo: ApiTypeInfo): string => {
   return 'unknown';
 };
 
-type PropertyFilter = 'all' | 'required' | 'optional';
-
-export const filterProperties = (
-  properties: ApiProperty[],
-  searchQuery: string,
-  filter: PropertyFilter
-): ApiProperty[] => {
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filtered = properties.filter((property) => {
-    if (filter === 'required' && !property.required) return false;
-    if (filter === 'optional' && property.required) return false;
-    if (!normalizedQuery) return true;
-    return [
-      property.name,
-      stripHtml(property.shortDescription),
-      stripHtml(property.longDescription),
-      getTypeSummary(property.typeInfo),
-      property.inheritedFrom || ''
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(normalizedQuery);
-  });
-  // Required properties always first; otherwise preserve source order (which is the schema's own
-  // intentional ordering — putting `username` before `password` etc.). Use a stable sort.
-  return filtered
-    .map((property, index) => ({ property, index }))
-    .toSorted((a, b) => {
-      if (a.property.required !== b.property.required) return a.property.required ? -1 : 1;
-      return a.index - b.index;
-    })
-    .map(({ property }) => property);
+/** The properties a search finds (by name, text or type), the required ones first. */
+export const findProperties = (properties: ApiProperty[], searchQuery: string): ApiProperty[] => {
+  const query = searchQuery.trim().toLowerCase();
+  if (!query) return sortRequiredFirst(properties);
+  return sortRequiredFirst(
+    properties.filter((property) =>
+      [
+        property.name,
+        stripHtml(property.shortDescription),
+        stripHtml(property.longDescription),
+        getTypeSummary(property.typeInfo),
+        property.inheritedFrom || ''
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    )
+  );
 };
 
-/** Stable sort: required first, original order preserved within each bucket. */
+/** Required first; otherwise the schema's own order, which is intentional (`username` before `password`). */
 export const sortRequiredFirst = (properties: ApiProperty[]): ApiProperty[] =>
-  properties
-    .map((property, index) => ({ property, index }))
-    .toSorted((a, b) => {
-      if (a.property.required !== b.property.required) return a.property.required ? -1 : 1;
-      return a.index - b.index;
-    })
-    .map(({ property }) => property);
+  properties.toSorted((a, b) => Number(b.required) - Number(a.required));
 
-const sectionAnchorId = (definitionName: string) => `api-ref_${kebabCase(definitionName)}`;
-
-/**
- * The reference's surfaces and accents: the docs' sheet under one hairline, the brand's teal and grey control tape,
- * square badges. Values are the brand's CSS custom properties, so the panels match code blocks and tables.
- */
+/** The v3 archive's tables still draw themselves with these. */
 export const tokens = {
   surface: colors.sheet,
-  surfaceRaised: 'var(--docs-popup)',
   surfaceSunken: 'var(--brand-inset)',
-  surfaceHover: 'var(--docs-hover)',
-  surfaceSelected: 'rgba(54, 190, 190, 0.10)',
   subtleBorder: 'var(--docs-hair)',
-  border: 'var(--docs-sheet-border)',
-  strongerBorder: 'rgba(255, 255, 255, 0.14)',
   text: colors.text,
   mutedText: 'rgba(255, 255, 255, 0.62)',
   dimText: 'rgba(255, 255, 255, 0.42)',
-  fadedText: 'rgba(255, 255, 255, 0.30)',
-  brand: colors.brand,
-  brandSoft: 'rgba(54, 190, 190, 0.26)',
   brandBg: 'rgba(54, 190, 190, 0.08)',
-  brandBgStrong: 'rgba(54, 190, 190, 0.16)',
   brandBorder: 'rgba(54, 190, 190, 0.36)',
-  brandBorderStrong: 'rgba(54, 190, 190, 0.9)',
-  required: colors.required,
-  monoFamily: fontFamilyMono,
   /** The colours of the code blocks (`build/code-theme.ts`), so a type reads the same here and in an example. */
-  syntax: {
-    property: codeColors.text,
-    type: codeColors.call,
-    primitive: codeColors.keyword,
-    string: codeColors.string,
-    number: codeColors.value,
-    punct: codeColors.punctuation
-  },
+  syntax: { type: codeColors.call, primitive: codeColors.keyword, string: codeColors.string },
   /** A panel: the sheet's hairline, drawn as a shadow so it does not change the panel's size. */
-  panelShadow: 'inset 0 0 0 1px var(--docs-sheet-border)',
-  /** An inset well (a field). */
-  insetShadow: 'inset 0 0 0 1px var(--brand-border)',
-  /** The selected item: grey control tape, as in the brand's tabs. */
-  activeGradient: 'var(--brand-control)',
-  activeShadow: 'var(--brand-edge)'
+  panelShadow: 'inset 0 0 0 1px var(--docs-sheet-border)'
 };
 
-/**
- * Narrow custom scrollbar — apply to any scrollable api-ref pane so it doesn't compete with
- * the content. Webkit + Firefox. Track stays transparent; thumb is a thin muted bar.
- * Class defined in `global.css` (`@layer components`).
- */
-export const narrowScrollbar = 'stp-api-narrow-scrollbar';
-
-export type SharedRenderProps = {
-  definitionName: string;
-};
+/** The required marker of the v3 references (`.stp-required` in global.css). */
+export function RequiredPill({ label = 'required' }: { label?: string }) {
+  return <span className="stp-required">{label}</span>;
+}
 
 /* --------------------------------------------------------------------------------------------
  * Type-info helpers.
@@ -144,28 +82,6 @@ const sortEnumValuesForDisplay = (values: (string | number)[]): (string | number
   const allNumeric = values.length > 0 && values.every((v) => typeof v === 'number');
   if (!allNumeric) return values;
   return [...values].toSorted((a, b) => (a as number) - (b as number));
-};
-
-const getReadableTypeSummary = (typeInfo: ApiTypeInfo): string => {
-  if (typeInfo.kind === 'array') return `${getReadableTypeSummary(typeInfo.itemType)}[]`;
-  if (typeInfo.kind === 'reference') return typeInfo.typeName;
-  if (typeInfo.kind === 'union') {
-    return typeInfo.branches
-      .map((branch) => branch.typeName ?? (typeInfo.discriminator ? `"${branch.label}"` : branch.label))
-      .join(' | ');
-  }
-  if (typeInfo.kind === 'primitive') {
-    if (typeInfo.constValue !== undefined) {
-      return typeof typeInfo.constValue === 'string' ? `"${typeInfo.constValue}"` : String(typeInfo.constValue);
-    }
-    if (typeInfo.enumValues?.length) {
-      return sortEnumValuesForDisplay(typeInfo.enumValues)
-        .map((v) => (typeof v === 'string' ? `"${v}"` : String(v)))
-        .join(' | ');
-    }
-    return typeInfo.types.map((t) => (t === 'integer' ? 'number' : t)).join(' | ');
-  }
-  return 'unknown';
 };
 
 /** True if this property's typeInfo is (or wraps an array of) a discriminated union. */
@@ -216,308 +132,189 @@ export const getPropertyChildren = (typeInfo: ApiTypeInfo): PropertyChildren | n
 };
 
 /* --------------------------------------------------------------------------------------------
- * TypeView — render a `ApiTypeInfo` as JSX with the code blocks' colours.
- *
- * Two modes:
- *   - `inline`  → single line, truncates with ellipsis. The wrapper carries `title=fullText`
- *                 so the browser's default tooltip surfaces the whole thing on hover.
- *   - `pretty`  → wraps; long literal/branch unions break one-per-line so they read like a
- *                 prettier-formatted TS source.
- *
+ * Types.
  * -------------------------------------------------------------------------------------------- */
 
-type TypeViewMode = 'inline' | 'pretty';
+const Literal = ({ value }: { value: string | number | boolean }) => (
+  <span style={{ color: typeof value === 'string' ? codeColors.string : codeColors.value }}>
+    {typeof value === 'string' ? `'${value}'` : String(value)}
+  </span>
+);
 
-const PRETTY_BREAK_THRESHOLD = 2;
+const joined = (parts: { key: string; node: ReactNode }[]) =>
+  parts.map(({ key, node }, index) => (
+    <Fragment key={key}>
+      {index > 0 && ' | '}
+      {node}
+    </Fragment>
+  ));
 
-const Punct = ({ children }: { children: ReactNode }) => <span style={{ color: tokens.syntax.punct }}>{children}</span>;
+const TypeName = ({ name }: { name: string }) => <span className="is-type">{name}</span>;
 
-const renderLiteral = (value: string | number | boolean): ReactNode => {
-  if (typeof value === 'string') {
-    return <span style={{ color: tokens.syntax.string }}>{`"${value}"`}</span>;
-  }
-  return <span style={{ color: tokens.syntax.number }}>{String(value)}</span>;
-};
+const primitiveName = (type: string) => (type === 'integer' ? 'number' : type);
 
-const renderPrimitiveType = (name: string): ReactNode => {
-  return <span style={{ color: tokens.syntax.primitive }}>{name}</span>;
-};
-
-const isLiteralUnion = (typeInfo: ApiTypeInfo): boolean => {
-  if (typeInfo.kind === 'primitive' && typeInfo.enumValues?.length) return true;
-  if (typeInfo.kind === 'union') {
-    return typeInfo.branches.every((b) => !b.typeName);
-  }
-  return false;
-};
-
-const renderTypeNode = (typeInfo: ApiTypeInfo, mode: TypeViewMode): ReactNode => {
-  if (typeInfo.kind === 'array') {
-    const itemNeedsParens =
-      typeInfo.itemType.kind === 'union' ||
-      (typeInfo.itemType.kind === 'primitive' && (typeInfo.itemType.enumValues?.length ?? 0) > 0);
-    const item = renderTypeNode(typeInfo.itemType, mode);
-    return (
-      <>
-        {itemNeedsParens && <Punct>(</Punct>}
-        {item}
-        {itemNeedsParens && <Punct>)</Punct>}
-        <Punct>[]</Punct>
-      </>
-    );
-  }
-  if (typeInfo.kind === 'reference') {
-    return <span style={{ color: tokens.syntax.type }}>{typeInfo.typeName}</span>;
-  }
-  if (typeInfo.kind === 'union') {
-    return joinUnion(
-      typeInfo.branches.map((branch) =>
-        branch.typeName
-          ? {
-              key: branch.typeName,
-              node: <span style={{ color: tokens.syntax.type }}>{branch.typeName}</span>
-            }
-          : // A branch without a type name: its discriminator value, or the type itself (`boolean`).
-            {
-              key: branch.label,
-              node: typeInfo.discriminator ? renderLiteral(branch.label) : renderPrimitiveType(branch.label)
-            }
-      ),
-      mode
-    );
-  }
-  if (typeInfo.kind === 'primitive') {
-    if (typeInfo.constValue !== undefined) return renderLiteral(typeInfo.constValue);
-    if (typeInfo.enumValues?.length) {
-      return joinUnion(
-        sortEnumValuesForDisplay(typeInfo.enumValues).map((value) => ({
-          key: String(value),
-          node: renderLiteral(value)
-        })),
-        mode
+/** A type as TypeScript writes it. */
+function TypeText({ typeInfo }: { typeInfo: ApiTypeInfo }): ReactNode {
+  switch (typeInfo.kind) {
+    case 'array': {
+      const { itemType } = typeInfo;
+      const several =
+        itemType.kind === 'union' || (itemType.kind === 'primitive' && (itemType.enumValues?.length ?? 0) > 1);
+      return (
+        <>
+          {several && '('}
+          <TypeText typeInfo={itemType} />
+          {several && ')'}
+          []
+        </>
       );
     }
-    return joinUnion(
-      typeInfo.types.map((type) => ({
-        key: type,
-        node: renderPrimitiveType(type === 'integer' ? 'number' : type)
-      })),
-      'inline'
-    );
+    case 'reference':
+      return <TypeName name={typeInfo.typeName} />;
+    case 'union':
+      return joined(
+        typeInfo.branches.map(({ label, typeName }) => ({
+          key: typeName ?? label,
+          node: typeName ? <TypeName name={typeName} /> : typeInfo.discriminator ? <Literal value={label} /> : label
+        }))
+      );
+    case 'primitive':
+      if (typeInfo.constValue !== undefined) return <Literal value={typeInfo.constValue} />;
+      if (typeInfo.enumValues?.length) {
+        return joined(
+          sortEnumValuesForDisplay(typeInfo.enumValues).map((value) => ({
+            key: String(value),
+            node: <Literal value={value} />
+          }))
+        );
+      }
+      return typeInfo.types.map(primitiveName).join(' | ');
+    default:
+      return 'unknown';
   }
-  return <span style={{ color: tokens.syntax.type }}>unknown</span>;
-};
-
-/** A union member and the value it was derived from, which is what makes its React key stable. */
-type UnionItem = { key: string; node: ReactNode };
-
-const joinUnion = (items: UnionItem[], mode: TypeViewMode): ReactNode => {
-  if (items.length === 0) return null;
-  const breakOneByOne = mode === 'pretty' && items.length > PRETTY_BREAK_THRESHOLD;
-  if (breakOneByOne) {
-    // Prettier-style: every item on its own line, every line prefixed by `| ` — including the
-    // first one. Reads as a vertical list rather than "first item is special".
-    return (
-      <>
-        {items.map((item) => (
-          <span key={item.key} className="block">
-            <Punct>{'| '}</Punct>
-            {item.node}
-          </span>
-        ))}
-      </>
-    );
-  }
-  return (
-    <>
-      {items.map((item, index) => (
-        <Fragment key={item.key}>
-          {index > 0 && <Punct>{' | '}</Punct>}
-          {item.node}
-        </Fragment>
-      ))}
-    </>
-  );
-};
-
-export function TypeView({ typeInfo, mode = 'inline' }: { typeInfo: ApiTypeInfo; mode?: TypeViewMode }) {
-  const fullText = getReadableTypeSummary(typeInfo);
-  const usePretty = mode === 'pretty' && isLiteralUnion(typeInfo);
-  return (
-    <span
-      title={fullText}
-      className={clsx(
-        'font-mono',
-        mode === 'inline'
-          ? 'inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom'
-          : 'whitespace-normal break-words'
-      )}
-    >
-      {renderTypeNode(typeInfo, usePretty ? 'pretty' : 'inline')}
-    </span>
-  );
 }
 
-/* --------------------------------------------------------------------------------------------
- * Visual atoms shared by every variant. These mirror `Badge` from console-app.
- * -------------------------------------------------------------------------------------------- */
+/** The listed values of a type (`'arm64'`, `'x86_64'`), also of a list of them. */
+const getValues = (typeInfo: ApiTypeInfo) => {
+  const item = typeInfo.kind === 'array' ? typeInfo.itemType : typeInfo;
+  return item.kind === 'primitive' && item.enumValues?.length ? sortEnumValuesForDisplay(item.enumValues) : undefined;
+};
 
-/** The one required marker of the API, CLI and v3 references (`.stp-required` in global.css). */
-export function RequiredPill({ label = 'required' }: { label?: string }) {
-  return <span className="stp-required">{label}</span>;
-}
+const baseType = (typeInfo: ApiTypeInfo) => {
+  const item = typeInfo.kind === 'array' ? typeInfo.itemType : typeInfo;
+  if (item.kind !== 'primitive') return '';
+  return `${item.types.map(primitiveName).join(' | ')}${typeInfo.kind === 'array' ? '[]' : ''}`;
+};
 
-// Past this many allowed values (AWS regions, runtimes), the badge names the base type and the values go in a list.
-const MAX_INLINE_ENUM_VALUES = 6;
-const getLongEnumValues = (typeInfo: ApiTypeInfo) =>
-  typeInfo.kind === 'primitive' && (typeInfo.enumValues?.length ?? 0) > MAX_INLINE_ENUM_VALUES
-    ? sortEnumValuesForDisplay(typeInfo.enumValues!)
-    : undefined;
-
-function TypeBadge({ typeInfo, compact = false }: { typeInfo: ApiTypeInfo; compact?: boolean }) {
-  const text =
-    getLongEnumValues(typeInfo) && typeInfo.kind === 'primitive'
-      ? typeInfo.types.join(' | ')
-      : getReadableTypeSummary(typeInfo);
-  const isRef = unwrapToReferenceName(typeInfo) !== null;
-  const isUnion = unwrapToUnion(typeInfo) !== null;
-  const accent = isRef || isUnion;
+/** The type in a few words, for a row that has room for one line: a long choice is counted, not cut off. */
+export function TypeInRow({ typeInfo }: { typeInfo: ApiTypeInfo }) {
+  const isList = typeInfo.kind === 'array';
+  const union = unwrapToUnion(typeInfo);
+  if (union && (union.discriminator || union.branches.length > 2)) {
+    const kinds = `${union.branches.length} ${union.branches.length === 1 ? 'type' : 'types'}`;
+    return <>{isList ? `list of ${kinds}` : union.branches.length === 1 ? kinds : `one of ${kinds}`}</>;
+  }
+  const values = getValues(typeInfo);
+  if (values && values.join('').length > 18) {
+    return <>{isList ? `list of ${values.length} values` : `one of ${values.length} values`}</>;
+  }
   return (
-    <code
-      className={clsx(
-        'inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap border font-mono font-medium leading-[1.5]',
-        compact ? 'px-[7px] py-px text-[11px]' : 'px-2 py-[2px] text-[11.5px]'
-      )}
-      style={{
-        color: accent ? tokens.brand : tokens.mutedText,
-        background: accent ? tokens.brandBg : 'rgba(255, 255, 255, 0.04)',
-        borderColor: accent ? tokens.brandBorder : tokens.subtleBorder
-      }}
-      title={text}
-    >
-      {text}
+    <code className="api-ref__type font-mono">
+      <TypeText typeInfo={typeInfo} />
     </code>
   );
 }
 
-export function PropertyHeading({
-  property,
-  level = 1,
-  requiredLabel
-}: {
-  property: ApiProperty;
-  level?: number;
-  requiredLabel?: string;
-}) {
-  const fontSize = level === 1 ? '18px' : level === 2 ? '15px' : '13.5px';
-  const enumValues = getLongEnumValues(property.typeInfo);
+/** The type in full. Listed values have a line of their own (`TypeValues`), so here only their type is named. */
+export function TypeInFull({ typeInfo }: { typeInfo: ApiTypeInfo }) {
+  // A long choice is listed below with what each type is for; its names alone would only fill the line.
+  if ((unwrapToUnion(typeInfo)?.branches.length ?? 0) > 4) return <TypeInRow typeInfo={typeInfo} />;
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-[10px]">
-        <code className="font-mono font-semibold leading-[1.3]" style={{ color: tokens.text, fontSize }}>
-          {property.name}
+    <code className="api-ref__type font-mono">
+      {getValues(typeInfo) ? baseType(typeInfo) : <TypeText typeInfo={typeInfo} />}
+    </code>
+  );
+}
+
+export const hasValues = (property: ApiProperty) => getValues(property.typeInfo) !== undefined;
+
+export function TypeValues({ property }: { property: ApiProperty }) {
+  return (
+    <div className="api-ref__values">
+      {getValues(property.typeInfo)?.map((value) => (
+        <code key={value} className={`font-mono${String(value) === property.defaultValue ? ' is-default' : ''}`}>
+          {value}
         </code>
-        {property.required && <RequiredPill label={requiredLabel} />}
-        <TypeBadge typeInfo={property.typeInfo} />
-        {property.defaultValue !== undefined && (
-          <span className="font-sans text-[11.5px]" style={{ color: tokens.dimText }}>
-            default{' '}
-            <code className="font-mono text-[11.5px]" style={{ color: tokens.mutedText }}>
-              {property.defaultValue}
-            </code>
-          </span>
-        )}
-      </div>
-      {enumValues && (
-        <details className="stp-enum-values">
-          <summary>{enumValues.length} allowed values</summary>
-          <code>
-            {enumValues.map((value) => (typeof value === 'string' ? `"${value}"` : String(value))).join(' | ')}
-          </code>
-        </details>
-      )}
-    </>
-  );
-}
-
-export function PropertyDescription({ property, compact = false }: { property: ApiProperty; compact?: boolean }) {
-  const description = stripHtml(property.shortDescription);
-  return (
-    <Fragment>
-      {description && (
-        <p
-          className={clsx('font-sans mt-2 mx-0 mb-0 leading-[1.65]', compact ? 'text-[13px]' : 'text-[13.5px]')}
-          style={{ color: tokens.text }}
-        >
-          {description}
-        </p>
-      )}
-      {property.longDescription && !compact && (
-        <div
-          className="font-sans mt-2 text-[13px] leading-[1.7] [&_p]:my-[6px] [&_p]:mx-0 [&_ul]:my-[6px] [&_ul]:mx-0 [&_ul]:pl-5 [&_li]:my-[3px] [&_li]:mx-0 [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[12.5px] [&_code]:font-mono [&_a]:text-[rgb(54_190_190)]"
-          style={{ color: tokens.mutedText }}
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
-        />
-      )}
-    </Fragment>
-  );
-}
-
-export function VariantShellHeader({
-  definitionName,
-  searchQuery,
-  onSearchChange,
-  rightSlot
-}: {
-  definitionName: string;
-  searchQuery: string;
-  onSearchChange: (value: string) => void;
-  rightSlot?: ReactNode;
-}) {
-  return (
-    <div
-      className="flex flex-wrap items-center gap-[10px] border-b px-4 py-3"
-      style={{ borderBottomColor: tokens.subtleBorder, background: tokens.surfaceSunken }}
-    >
-      <code className="font-mono text-[14px] font-semibold" style={{ color: tokens.syntax.type }}>
-        {definitionName}
-      </code>
-      {/* Search lives at the far right of the header. `marginLeft: auto` pushes it past
-          everything else without a dedicated spacer. On a phone it takes its own full-width row under the name. */}
-      <div className="relative ml-auto flex-[0_1_280px] max-[640px]:ml-0 max-[640px]:flex-[1_1_100%]">
-        <input
-          value={searchQuery}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search properties…"
-          aria-label="Search properties"
-          className="stp-input-box w-full px-3 py-[7px] text-[14px] font-sans outline-none placeholder:text-[14px] placeholder:text-fc-light focus-visible:[outline:2px_solid_var(--brand-focus)] focus-visible:[outline-offset:1px]"
-          style={{ color: tokens.text }}
-        />
-      </div>
-      {rightSlot}
+      ))}
     </div>
   );
 }
 
-export function VariantShell({ definitionName, children }: { definitionName: string; children: ReactNode }) {
+/* --------------------------------------------------------------------------------------------
+ * Parts of both references.
+ * -------------------------------------------------------------------------------------------- */
+
+export function Required({ label = 'required' }: { label?: string }) {
+  return <span className="api-ref__required">{label}</span>;
+}
+
+export function PropertyDescription({ property }: { property: ApiProperty }) {
+  if (!stripHtml(property.shortDescription) && !property.longDescription) return null;
   return (
-    <section
-      id={sectionAnchorId(definitionName)}
-      className="mt-6 mb-7 overflow-hidden"
-      style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
-    >
+    <div
+      className="api-ref__text"
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.shortDescription + property.longDescription) }}
+    />
+  );
+}
+
+/** A property with everything about it written out, for references with nothing to open. */
+export function PropertyEntry({ property, requiredLabel }: { property: ApiProperty; requiredLabel?: string }) {
+  return (
+    <div className="api-ref__entry">
+      <div>
+        <code className="api-ref__key font-mono">{property.name}</code>
+        <div className="api-ref__entry-type">
+          <TypeInFull typeInfo={property.typeInfo} />
+          {property.defaultValue !== undefined && (
+            <span>
+              default <code className="font-mono">{property.defaultValue}</code>
+            </span>
+          )}
+          {property.required && <Required label={requiredLabel} />}
+        </div>
+      </div>
+      <div>
+        <PropertyDescription property={property} />
+        {hasValues(property) && <TypeValues property={property} />}
+      </div>
+    </div>
+  );
+}
+
+export function ReferencePanel({
+  id,
+  name,
+  count,
+  action,
+  children
+}: {
+  id: string;
+  name: string;
+  count?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className="api-ref">
+      <div className="api-ref__bar">
+        <code className="api-ref__name font-mono">{name}</code>
+        {count && <span className="api-ref__count">{count}</span>}
+        {action}
+      </div>
       {children}
     </section>
   );
 }
 
-export function UnknownDefinition({ name }: { name: string }) {
-  return (
-    <div
-      className="mt-6 p-[14px]"
-      style={{ color: tokens.text, background: tokens.surface, boxShadow: tokens.panelShadow }}
-    >
-      Unknown definition <code>{name}</code>.
-    </div>
-  );
-}
+export const counted = (count: number, one: string) => `${count} ${count === 1 ? one : `${one.replace(/y$/, 'ie')}s`}`;

@@ -18,6 +18,7 @@
 @import '@stacktape/design-tokens/brand/tape.css';
 /* Code examples and their hover popup (build-time Shiki output). */
 @import './code-block.css';
+@import './api-reference.css';
 
 /* The brand's typefaces, loaded `optional` rather than the website's `swap` (design-tokens `brand/fonts.css`): a face
  * that misses the first paint is used from the next page on instead of reflowing the article under the reader.
@@ -1339,7 +1340,7 @@ button.stp-nav-row {
 }
 
 /* ───────────────────────────── References (API, CLI, v3) ───────────────────────────── */
-/* The one required marker. */
+/* The v3 archive's required marker. */
 .stp-required {
   display: inline-block;
   flex: none;
@@ -1349,31 +1350,6 @@ button.stp-nav-row {
   color: #f5a640;
   font: 500 0.6875rem / 1.35 var(--font-mono);
   white-space: nowrap;
-}
-/* A type with many allowed values (regions, runtimes) lists them on request, below the property's heading. */
-.stp-enum-values {
-  margin-top: 0.5rem;
-  font-size: 0.75rem;
-}
-.stp-enum-values summary {
-  width: fit-content;
-  color: var(--docs-quiet);
-  cursor: pointer;
-}
-.stp-enum-values summary:hover {
-  color: var(--brand-text);
-}
-.stp-enum-values code {
-  display: block;
-  margin-top: 0.375rem;
-  color: var(--docs-soft);
-  font: 0.75rem / 1.6 var(--font-mono);
-  overflow-wrap: anywhere;
-}
-/* The property tree scrolls inside the panel; its last row fades out rather than being sliced by the border. */
-.stp-api-tree {
-  padding-bottom: 2.5rem;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
 }
 
 /* ───────────────────────────── Starter gallery ───────────────────────────── */
@@ -1686,6 +1662,21 @@ button.stp-nav-row {
   .stp-table td:first-child {
     color: var(--brand-text);
   }
+  /* Options side by side: each has the same room under its name. */
+  .stp-table--compare table {
+    table-layout: fixed;
+    min-width: 34rem;
+  }
+  .stp-table--compare th {
+    padding-block: 0.8125rem;
+    color: var(--brand-text);
+    font: 600 0.875rem / 1.4 var(--font-heading);
+    white-space: normal;
+  }
+  .stp-table--compare svg {
+    display: block;
+    margin-block: 0.1875rem;
+  }
   @media (max-width: 40rem) {
     .stp-table :is(th, td) {
       padding-inline: 0.75rem;
@@ -1813,9 +1804,8 @@ button.stp-nav-row {
     outline-offset: 1px;
   }
 
-  /* Thin scrollbars for individual scroll containers (code-block shell, API reference panes). */
-  .stp-pretty-scrollbar,
-  .stp-api-narrow-scrollbar {
+  /* Thin scrollbars for individual scroll containers (code-block shell). */
+  .stp-pretty-scrollbar {
     scrollbar-width: thin;
     scrollbar-color: rgb(255 255 255 / 16%) transparent;
   }
