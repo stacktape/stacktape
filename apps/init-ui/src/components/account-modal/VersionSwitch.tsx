@@ -1,69 +1,126 @@
 /*
- * FOR THE OWNER'S REVIEW ONLY. Removed, with the three versions not picked, once he has picked one of the four.
+ * FOR THE OWNER'S REVIEW ONLY. Removed, with the layouts and features versions not picked, once he has picked a pair.
  *
- * A row of four buttons in a corner of the modal's overlay, outside the dialog, that switches between the versions of
- * the account modal at once. The choice is kept in `localStorage`; `?modal=a` (b, c, d) in the address sets it, for
- * pictures of each.
+ * A small panel in the top-left corner of the modal's overlay, outside the dialog, with two rows of buttons: the
+ * layout (A to C) and the way the modal shows what an account gives (1 to 6). The choice is kept in `localStorage`;
+ * `?modal=a` (b, c) and `?features=1` (to 6) in the address set it, for pictures of each.
  */
 
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FEATURE_NAMES, type FeaturesVersion } from './features/versions';
 
-export type ModalVersion = 'a' | 'b' | 'c' | 'd';
+export type ModalLayout = 'a' | 'b' | 'c';
 
-const ALL: readonly ModalVersion[] = ['a', 'b', 'c', 'd'];
-const KEY = 'stacktape-init:account-modal-version';
+const LAYOUTS: Readonly<Record<ModalLayout, string>> = { a: 'One column', b: 'Two columns', c: 'Two cards' };
+const LAYOUT_KEYS = Object.keys(LAYOUTS) as ModalLayout[];
+const FEATURE_KEYS = Object.keys(FEATURE_NAMES).map(Number) as FeaturesVersion[];
 
-const isVersion = (value: string | null | undefined): value is ModalVersion => ALL.includes(value as ModalVersion);
+const LAYOUT_KEY = 'stacktape-init:account-modal-layout';
+const FEATURES_KEY = 'stacktape-init:account-modal-features';
 
-const firstVersion = (): ModalVersion => {
-  const fromAddress = new URLSearchParams(window.location.search).get('modal')?.toLowerCase();
-  if (isVersion(fromAddress)) return fromAddress;
+const fromAddressOrKept = <Value extends string | number>(
+  parameter: string,
+  key: string,
+  all: readonly Value[],
+  read: (raw: string) => Value,
+  fallback: Value
+): Value => {
+  const isOne = (raw: string | null | undefined): raw is string => raw != null && all.includes(read(raw));
+  const fromAddress = new URLSearchParams(window.location.search).get(parameter)?.toLowerCase();
+  if (isOne(fromAddress)) return read(fromAddress);
   try {
-    const kept = window.localStorage.getItem(KEY);
-    if (isVersion(kept)) return kept;
+    const kept = window.localStorage.getItem(key);
+    if (isOne(kept)) return read(kept);
   } catch {
     // Storage refused: the default.
   }
-  return 'a';
+  return fallback;
 };
 
-export function useModalVersion() {
-  const [version, setVersion] = useState(firstVersion);
-  const change = (next: ModalVersion) => {
-    setVersion(next);
-    try {
-      window.localStorage.setItem(KEY, next);
-    } catch {
-      // Kept for this page only.
+const keep = (key: string, value: string | number) => {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Kept for this page only.
+  }
+};
+
+/** The layout and the features version the modal shows: by default B with the three pictures. */
+export function useModalChoice() {
+  const [layout, setLayout] = useState(() =>
+    fromAddressOrKept<ModalLayout>('modal', LAYOUT_KEY, LAYOUT_KEYS, (raw) => raw as ModalLayout, 'b')
+  );
+  const [features, setFeatures] = useState(() =>
+    fromAddressOrKept<FeaturesVersion>(
+      'features',
+      FEATURES_KEY,
+      FEATURE_KEYS,
+      (raw) => Number(raw) as FeaturesVersion,
+      2
+    )
+  );
+  return {
+    layout,
+    features,
+    setLayout: (next: ModalLayout) => {
+      setLayout(next);
+      keep(LAYOUT_KEY, next);
+    },
+    setFeatures: (next: FeaturesVersion) => {
+      setFeatures(next);
+      keep(FEATURES_KEY, next);
     }
   };
-  return [version, change] as const;
 }
 
-export function VersionSwitch({
-  version,
+export function VersionSwitch({ choice }: { choice: ReturnType<typeof useModalChoice> }) {
+  return createPortal(
+    <div className="w-modal-versions">
+      <SwitchRow
+        label="Layout"
+        onChange={choice.setLayout}
+        options={LAYOUT_KEYS.map((key) => ({ key, text: key.toUpperCase(), title: LAYOUTS[key] }))}
+        value={choice.layout}
+      />
+      <SwitchRow
+        label="Features"
+        onChange={choice.setFeatures}
+        options={FEATURE_KEYS.map((key) => ({ key, text: String(key), title: FEATURE_NAMES[key] }))}
+        value={choice.features}
+      />
+    </div>,
+    document.body
+  );
+}
+
+function SwitchRow<Key extends string | number>({
+  label,
+  options,
+  value,
   onChange
 }: {
-  version: ModalVersion;
-  onChange: (next: ModalVersion) => void;
+  label: string;
+  options: Array<{ key: Key; text: string; title: string }>;
+  value: Key;
+  onChange: (next: Key) => void;
 }) {
-  return createPortal(
-    <fieldset className="w-modal-versions">
-      <legend className="sr-only">Account modal version</legend>
-      {ALL.map((each) => (
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      {options.map(({ key, text, title }) => (
         <button
-          aria-pressed={each === version}
-          key={each}
-          onClick={() => onChange(each)}
+          aria-pressed={key === value}
+          key={key}
+          onClick={() => onChange(key)}
           // The focus stays in the dialog: the switch is not part of what is reviewed.
           onMouseDown={(event) => event.preventDefault()}
+          title={title}
           type="button"
         >
-          {each.toUpperCase()}
+          {text}
         </button>
       ))}
-    </fieldset>,
-    document.body
+    </fieldset>
   );
 }

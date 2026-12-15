@@ -105,7 +105,9 @@ export function Dialog({
     };
     const hold = () => {
       if (top !== null) return;
-      top = dialog.getBoundingClientRect().top - overlay.getBoundingClientRect().top;
+      // Its place in the layout, not as drawn: a host may scale the dialog up with a transform, and pinning the drawn
+      // top would move it out from under the pointer between the press and the release.
+      top = dialog.offsetTop;
       dialog.style.alignSelf = 'flex-start';
       place();
     };

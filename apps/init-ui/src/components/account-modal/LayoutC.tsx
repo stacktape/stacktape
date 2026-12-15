@@ -1,10 +1,11 @@
 import { Button } from '@stacktape/ui-react/button';
 import { useState } from 'react';
 import { BiCheck } from 'react-icons/bi';
-import { TbLayoutDashboard, TbTerminal2 } from 'react-icons/tb';
+import { TbTerminal2 } from 'react-icons/tb';
 import { ChoiceCard } from '../ChoiceCard';
-import { ActionSlot, FINE_PRINT, ModalFrame, StepButtons, useModalParts, type AccountModalProps } from './shared';
-import './version-c.css';
+import { FINE_PRINT } from './features/words';
+import { ActionSlot, ModalFrame, StepButtons, useModalParts, type LayoutProps } from './shared';
+import './layout-c.css';
 
 const TITLE = 'How do you want to deploy?';
 
@@ -12,10 +13,11 @@ const TITLE = 'How do you want to deploy?';
 type DeployWay = 'account' | 'no-account';
 
 /**
- * C. The two ways as cards, the account's chosen when it opens. The account card holds the sign-up (or sign-in) form;
- * the other one is quieter and holds nothing more. One button at the bottom deploys the way chosen.
+ * C. The two ways as cards, the account's chosen when it opens and marked "Recommended". The account card holds what
+ * the account gives and, under a hairline, the sign-up (or sign-in) form; the other one is quieter and holds its two
+ * points. One button at the bottom deploys the way chosen.
  */
-export function VersionC(props: AccountModalProps) {
+export function LayoutC(props: LayoutProps) {
   const { stage, isOpen, isLocked, onDeploy } = props;
   const parts = useModalParts(props);
   const [way, setWay] = useState<DeployWay>('account');
@@ -37,30 +39,13 @@ export function VersionC(props: AccountModalProps) {
     </>
   );
   return (
-    <ModalFrame actions={actions} props={props} title={isAtCode ? 'Confirm your email' : TITLE} version="c">
+    <ModalFrame actions={actions} props={props} title={isAtCode ? 'Confirm your email' : TITLE} variant={props.variant}>
       {isAtCode ? (
         parts.steps(parts.actionSlot)
       ) : (
         <fieldset className="w-choice-cards w-modal-c-ways">
           <legend className="sr-only">{TITLE}</legend>
           <ChoiceCard
-            aside={
-              <span aria-hidden className="w-modal-c-icon is-brand">
-                <TbLayoutDashboard />
-              </span>
-            }
-            description={
-              <span className="w-modal-c-detail">
-                <Points
-                  items={[
-                    'Console: logs, metrics, costs, deploy history',
-                    'Deploy from Git pushes',
-                    'Email help if a deploy fails'
-                  ]}
-                />
-                <span className="w-modal-fine">{FINE_PRINT}</span>
-              </span>
-            }
             isChecked={chosen === 'account'}
             isDisabled={isLocked}
             label={
@@ -73,6 +58,10 @@ export function VersionC(props: AccountModalProps) {
             onSelect={() => setWay('account')}
             value="account"
           >
+            <div className="w-modal-c-gives">
+              {props.features('compact')}
+              {props.hasFinePrint && <p className="w-modal-fine">{FINE_PRINT}</p>}
+            </div>
             {parts.steps(chosen === 'account' ? parts.actionSlot : null)}
           </ChoiceCard>
           <ChoiceCard
@@ -82,10 +71,15 @@ export function VersionC(props: AccountModalProps) {
               </span>
             }
             description={
-              <span className="w-modal-c-detail">
-                <Points
-                  items={['Same AWS resources; Stacktape gets no access', 'Add an account later without redeploying']}
-                />
+              <span className="w-modal-c-points">
+                {['Same AWS resources; Stacktape gets no access', 'Add an account later without redeploying'].map(
+                  (item) => (
+                    <span key={item}>
+                      <BiCheck aria-hidden size={16} />
+                      {item}
+                    </span>
+                  )
+                )}
               </span>
             }
             isChecked={chosen === 'no-account'}
@@ -98,19 +92,5 @@ export function VersionC(props: AccountModalProps) {
         </fieldset>
       )}
     </ModalFrame>
-  );
-}
-
-/** Short points, each with a check; inside the radio's label, so spans, not a list. */
-function Points({ items }: { items: string[] }) {
-  return (
-    <span className="w-modal-c-points">
-      {items.map((item) => (
-        <span key={item}>
-          <BiCheck aria-hidden size={16} />
-          {item}
-        </span>
-      ))}
-    </span>
   );
 }

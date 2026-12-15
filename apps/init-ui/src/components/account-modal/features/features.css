@@ -1,0 +1,649 @@
+/*
+ * The six ways of showing what an account gives. Each comes `roomy` (a panel of its own, layout B) and `compact` (a
+ * band over the form, layouts A and C). Text stays 11px or larger.
+ */
+
+@layer components {
+  /* ── Shared: a label over its line ──────────────────────────────────────────────────────── */
+
+  :is(.w-feat-list, .w-feat-tiles, .w-feat-after) li {
+    min-width: 0;
+  }
+
+  :is(.w-feat-list, .w-feat-tiles, .w-feat-after) li > strong {
+    display: block;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  :is(.w-feat-list, .w-feat-tiles, .w-feat-after) li > span:last-child {
+    display: block;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  :is(.w-feat-list, .w-feat-tiles, .w-feat-after) > li,
+  .w-feat-after > ol > li {
+    list-style: none;
+  }
+
+  :is(.w-feat-list, .w-feat-tiles),
+  .w-feat-after > ol {
+    margin: 0;
+    padding: 0;
+  }
+
+  /* ── 1. The plain list ───────────────────────────────────────────────────────────────────── */
+
+  .w-feat-list.is-roomy > li {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    padding: 20px 0;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-feat-list.is-roomy > li:first-child {
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .w-feat-list.is-roomy > li:last-child {
+    padding-bottom: 0;
+  }
+
+  .w-feat-list.is-roomy > li > :not(.w-feat-list-mark) {
+    grid-column: 2;
+  }
+
+  .w-feat-list.is-roomy > li > strong {
+    margin-bottom: 4px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .w-feat-list.is-roomy > li > span:last-child {
+    font-size: 14px;
+    line-height: 21px;
+  }
+
+  .w-feat-list-mark {
+    grid-row: 1 / span 2;
+    color: var(--w-faint);
+    font: 600 12px/22px var(--w-mono);
+  }
+
+  .w-feat-list.is-compact {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .w-feat-list.is-compact > li {
+    padding-top: 10px;
+    border-top: 1px solid var(--w-line-strong);
+  }
+
+  .w-feat-list.is-compact .w-feat-list-mark {
+    display: block;
+    margin-bottom: 2px;
+    line-height: 18px;
+  }
+
+  /* ── 2. Three small pictures ─────────────────────────────────────────────────────────────── */
+
+  /* A drawing in its frame, cropped where the frame ends: inset at the top and sides, it runs past the bottom edge. */
+  .w-feat-frame {
+    position: relative;
+    height: var(--w-feat-frame-h, 150px);
+    overflow: hidden;
+    padding: 14px 14px 0;
+    border: 1px solid var(--w-line);
+    background: var(--w-page);
+  }
+
+  .w-feat-frame > .w-pic {
+    min-height: calc(100% + 8px);
+  }
+
+  .w-feat-tiles.is-compact {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .w-feat-tiles.is-compact > li > strong {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .w-feat-tiles.is-compact > li > span:last-child {
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .w-feat-tiles.is-roomy {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .w-feat-tiles.is-roomy > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .w-feat-tiles.is-roomy > li > strong {
+    margin-top: 10px;
+  }
+
+  .w-feat-tiles.is-roomy .w-feat-frame {
+    --w-feat-frame-h: 138px;
+  }
+
+  /* ── 3. One Console window with tabs ─────────────────────────────────────────────────────── */
+
+  .w-feat-window {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+  }
+
+  .w-feat-window-frame {
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-page);
+    box-shadow: var(--w-shadow-float);
+  }
+
+  .w-feat-window-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-chrome);
+    color: var(--w-faint);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .w-feat-window-bar > img {
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
+  }
+
+  .w-feat-window-bar > b {
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-feat-window-region {
+    margin-left: auto;
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 11px;
+  }
+
+  .w-feat-window-tabs {
+    display: flex;
+    gap: 18px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--w-line);
+  }
+
+  .w-feat-window-tabs > button {
+    margin: 0 0 -1px;
+    padding: 9px 0 8px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--w-subtle);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    cursor: pointer;
+  }
+
+  .w-feat-window-tabs > button:hover {
+    color: var(--w-text);
+  }
+
+  .w-feat-window-tabs > button[aria-selected='true'] {
+    border-bottom-color: var(--w-text-strong);
+    color: var(--w-text-strong);
+  }
+
+  .w-feat-window-tabs > button:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: -2px;
+  }
+
+  .w-feat-window-body {
+    height: var(--w-feat-window-h, 250px);
+    overflow: hidden;
+    padding: 18px 18px 0;
+  }
+
+  .w-feat-window.is-compact {
+    --w-feat-window-h: 150px;
+  }
+
+  .w-feat-window-picture > .w-pic {
+    min-height: calc(var(--w-feat-window-h, 250px) - 10px);
+  }
+
+  .w-feat-window > figcaption,
+  .w-feat-stack > figcaption {
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 19px;
+    text-align: center;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .w-feat-window-picture {
+      animation: w-feat-fade 150ms var(--w-ease) both;
+    }
+  }
+
+  @keyframes w-feat-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* ── 4. Your stack as a diagram ─────────────────────────────────────────────────────────── */
+
+  .w-feat-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+  }
+
+  .w-feat-stack-frame {
+    position: relative;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-page);
+    box-shadow: var(--w-shadow-float);
+  }
+
+  .w-feat-stack-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-chrome);
+    white-space: nowrap;
+  }
+
+  .w-feat-stack-stage {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 10px;
+    color: var(--w-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .w-feat-stack-stage.is-open {
+    background: var(--w-panel-raised);
+    color: var(--w-text-strong);
+  }
+
+  .w-feat-stack-region {
+    margin-left: auto;
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 11px;
+  }
+
+  /* The diagram with the labels around it: under it in a panel of its own, beside it over the form. */
+  .w-feat-stack-body {
+    display: grid;
+    grid-template:
+      'preview preview' auto
+      'canvas canvas' var(--w-feat-stack-h, 280px)
+      'failing operated' auto
+      / minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 14px;
+    padding: 12px 14px 14px;
+  }
+
+  /* Over the form: the labels in the margins beside the diagram, each on the side of what it points at. */
+  .w-feat-stack.is-compact .w-feat-stack-body {
+    grid-template:
+      'preview canvas operated' auto
+      'failing canvas operated' 1fr
+      / 210px minmax(0, 1fr) 210px;
+    gap: 10px 16px;
+    min-height: var(--w-feat-stack-band, 200px);
+    padding: 12px 14px;
+  }
+
+  .w-feat-stack-canvas {
+    grid-area: canvas;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .w-feat-stack-canvas :is(.stp-diagram__controls, .stp-diagram__attention) {
+    display: none;
+  }
+
+  /* The diagram sets its pill and badges at a fixed size the fit then shrinks under 11 px; the red ring stays, and the
+     failing callout says what the pill would. */
+  .w-feat-stack-canvas
+    :is(
+      [data-iso-kind='node-status'],
+      [data-iso-kind='public-badge'],
+      [data-iso-kind='replica-badge'],
+      [data-iso-kind='group-count']
+    ) {
+    display: none;
+  }
+
+  .w-feat-stack-leaders {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .w-feat-stack-leaders line {
+    stroke: var(--w-pin-tone);
+    stroke-width: 1;
+  }
+
+  .w-feat-stack-leaders circle {
+    fill: var(--w-pin-tone);
+  }
+
+  .is-failing {
+    --w-pin-tone: var(--w-error);
+  }
+
+  .is-preview {
+    --w-pin-tone: var(--w-ok);
+  }
+
+  .is-operated {
+    --w-pin-tone: var(--w-muted);
+  }
+
+  /* A label in the frame's margin, its tone down its side. */
+  .w-feat-pin {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-self: end;
+    min-width: 0;
+    padding: 6px 10px 7px;
+    border: 1px solid var(--w-line-strong);
+    border-left: 2px solid var(--w-pin-tone);
+    background: var(--w-panel);
+  }
+
+  .w-feat-pin.is-preview {
+    grid-area: preview;
+    justify-self: start;
+    align-self: start;
+  }
+
+  .w-feat-pin.is-failing {
+    grid-area: failing;
+  }
+
+  .w-feat-pin.is-operated {
+    grid-area: operated;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin {
+    align-self: end;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin.is-operated {
+    align-self: center;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin > .w-pic-example {
+    display: none;
+  }
+
+  .w-feat-pin > b {
+    color: var(--w-text-strong);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 17px;
+  }
+
+  .w-feat-pin > span {
+    color: var(--w-muted);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .w-feat-pin > .w-pic-example {
+    position: static;
+    align-self: flex-start;
+    order: 3;
+    margin-top: 5px;
+    font-style: normal;
+  }
+
+  /* ── 5. With and without an account ─────────────────────────────────────────────────────── */
+
+  .w-compare {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 18px;
+    table-layout: fixed;
+  }
+
+  .w-compare th,
+  .w-compare td {
+    padding: 9px 8px;
+    border-bottom: 1px solid var(--w-line);
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .w-compare.is-compact :is(th, td) {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .w-compare tbody th {
+    padding-left: 0;
+    color: var(--w-text);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .w-compare thead th {
+    padding-top: 12px;
+    padding-bottom: 10px;
+    border-bottom-color: var(--w-line-strong);
+    color: var(--w-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  /* A fixed table takes its column widths from the first row. */
+  .w-compare thead td {
+    width: 44%;
+    border-bottom-color: var(--w-line-strong);
+  }
+
+  .w-compare td {
+    color: var(--w-muted);
+  }
+
+  /* The account's column: a band of the brand's teal, topped by a strip of it. */
+  .w-compare .is-picked {
+    background: var(--w-brand-soft);
+    color: var(--w-text-strong);
+  }
+
+  .w-compare thead th.is-picked {
+    box-shadow: inset 0 3px 0 var(--w-brand);
+    color: var(--w-text-strong);
+  }
+
+  .w-compare tbody tr:last-child > * {
+    border-bottom: none;
+  }
+
+  .w-compare-yes {
+    display: inline-flex;
+    color: var(--w-brand-text);
+    vertical-align: middle;
+  }
+
+  .w-compare-no {
+    color: var(--w-faint);
+  }
+
+  /* ── 6. After this deploy ───────────────────────────────────────────────────────────────── */
+
+  .w-feat-after-lead {
+    margin: 0 0 16px;
+    color: var(--w-subtle);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 16px;
+    text-transform: uppercase;
+  }
+
+  .w-feat-after-glyph {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel-raised);
+    color: var(--w-text);
+  }
+
+  .w-feat-after-glyph > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .w-feat-after li.is-bad .w-feat-after-glyph {
+    border-color: var(--w-error-line);
+    background: var(--w-error-soft);
+    color: var(--w-error);
+  }
+
+  /* Down the panel: the glyphs on a line, each moment beside its glyph. */
+  .w-feat-after.is-roomy > ol > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    column-gap: 16px;
+    padding-bottom: 26px;
+  }
+
+  .w-feat-after.is-roomy > ol > li:last-child {
+    padding-bottom: 0;
+  }
+
+  .w-feat-after.is-roomy > ol > li:not(:last-child)::before {
+    position: absolute;
+    top: 36px;
+    bottom: 0;
+    left: 18px;
+    border-left: 1px solid var(--w-line-strong);
+    content: '';
+  }
+
+  .w-feat-after.is-roomy .w-feat-after-glyph {
+    grid-row: 1 / span 2;
+  }
+
+  .w-feat-after.is-roomy li > strong {
+    padding-top: 7px;
+  }
+
+  /* Across, over the form: the glyphs on a line, each moment under its glyph. */
+  .w-feat-after.is-compact > ol {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .w-feat-after.is-compact > ol > li {
+    position: relative;
+  }
+
+  .w-feat-after.is-compact > ol > li:not(:last-child)::before {
+    position: absolute;
+    top: 18px;
+    right: -20px;
+    left: 36px;
+    border-top: 1px solid var(--w-line-strong);
+    content: '';
+  }
+
+  .w-feat-after.is-compact li > strong {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .w-feat-after.is-compact li > span:last-child {
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .w-feat-after.is-compact .w-feat-after-lead {
+    margin-bottom: 12px;
+  }
+
+  /* A phone: the band's three columns become rows. */
+  @media (max-width: 560px) {
+    .w-feat-list.is-compact,
+    .w-feat-after.is-compact > ol {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    .w-feat-after.is-compact > ol > li {
+      display: grid;
+      grid-template-columns: 36px minmax(0, 1fr);
+      column-gap: 12px;
+    }
+
+    .w-feat-after.is-compact .w-feat-after-glyph {
+      grid-row: 1 / span 2;
+    }
+
+    .w-feat-after.is-compact li > strong {
+      margin-top: 0;
+    }
+
+    .w-feat-after.is-compact > ol > li:not(:last-child)::before {
+      display: none;
+    }
+  }
+}

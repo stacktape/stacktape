@@ -1,0 +1,370 @@
+/*
+ * The drawings of the Console: one card of a page each, in the Console's surfaces, type and status colours. Text never
+ * goes under 11px. A drawing may run past the edge of what holds it, as a crop of a larger page.
+ */
+
+@layer components {
+  .w-pic {
+    position: relative;
+    --pic-text: 12px;
+    --pic-small: 11px;
+    --pic-title: 13px;
+    --pic-pad: 12px;
+    --pic-gap: 7px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--pic-gap);
+    min-width: 0;
+    padding: var(--pic-pad) var(--pic-pad) calc(var(--pic-pad) + 2px);
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel);
+    box-shadow: var(--w-shadow-rest);
+    color: var(--w-muted);
+    font-size: var(--pic-text);
+    line-height: 1.4;
+    text-align: left;
+    user-select: none;
+  }
+
+  /* A small drawing's lines wrap rather than end in an ellipsis: the frame crops it at the bottom. */
+  .w-pic.is-small p,
+  .w-pic.is-small .w-pic-comment-body,
+  .w-pic.is-small .w-pic-code {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    white-space: normal;
+  }
+
+  .w-pic.is-small .w-pic-code {
+    overflow-wrap: anywhere;
+  }
+
+  .w-pic-nowrap {
+    white-space: nowrap;
+  }
+
+  /* In the comment's header the tag ends the row. */
+  .w-pic-comment-head > .w-pic-example {
+    position: static;
+    margin-left: auto;
+  }
+
+  .w-pic.is-small .w-pic-head {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .w-pic.is-small:has(> .w-pic-example) > p:first-of-type {
+    padding-right: 58px;
+  }
+
+  .w-pic.is-large {
+    --pic-text: 13px;
+    --pic-small: 12px;
+    --pic-title: 15px;
+    --pic-pad: 18px;
+    --pic-gap: 10px;
+  }
+
+  .w-pic p {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .w-pic-title {
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-size: var(--pic-title);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .w-pic-where {
+    color: var(--w-subtle);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-mono,
+  .w-pic-code,
+  .w-pic-link {
+    font-family: var(--w-mono);
+  }
+
+  .w-pic-bad {
+    color: var(--w-error);
+    font-weight: 600;
+  }
+
+  .w-pic-good {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    color: var(--w-muted);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .w-pic-dot.is-bad {
+    background: var(--w-error);
+  }
+
+  .w-pic-dot.is-good {
+    background: var(--w-ok);
+  }
+
+  .w-pic-status > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The dot stays beside its words; only the words wrap. */
+  .w-pic p.w-pic-status {
+    flex-wrap: nowrap;
+    align-items: baseline;
+  }
+
+  .w-pic-status > .w-pic-dot {
+    transform: translateY(-1px);
+  }
+
+  /* The error as the Console prints a trace: mono, in a well. */
+  .w-pic-code {
+    display: block;
+    overflow: hidden;
+    padding: 6px 8px;
+    border: 1px solid var(--w-line);
+    background: var(--w-well);
+    color: var(--w-text);
+    font-size: var(--pic-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .w-pic .w-pic-buttons {
+    margin-top: 3px;
+  }
+
+  .w-pic-buttons > span {
+    flex: none;
+    padding: 4px 10px;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel-raised);
+    color: var(--w-text);
+    font-size: var(--pic-small);
+    font-weight: 500;
+  }
+
+  /* The Console's teal button, quieter than the modal's own main button. */
+  .w-pic-buttons > .is-primary {
+    border-color: var(--w-brand-line);
+    background: var(--w-brand-soft);
+    color: var(--w-brand-text);
+  }
+
+  /* ── A comment on a pull request ─────────────────────────────────────────────────────────── */
+
+  .w-pic.is-comment {
+    gap: 0;
+    padding: 0;
+  }
+
+  .w-pic-comment-head {
+    padding: calc(var(--pic-pad) * 0.6) var(--pic-pad);
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-panel-raised);
+    color: var(--w-subtle);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-comment-head > b {
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .w-pic-avatar {
+    width: 18px;
+    height: 18px;
+  }
+
+  .w-pic-bot {
+    padding: 0 5px;
+    border: 1px solid var(--w-line-strong);
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .w-pic-comment-body {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--pic-gap) - 2px);
+    padding: var(--pic-pad);
+    white-space: nowrap;
+  }
+
+  .w-pic-comment-body > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .w-pic-link {
+    color: var(--w-brand-text);
+    font-size: var(--pic-small);
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.25);
+    text-underline-offset: 3px;
+  }
+
+  .w-pic-cost {
+    color: var(--w-text);
+  }
+
+  /* Made-up numbers: said in the corner, quietly. */
+  .w-pic-example {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 0 6px;
+    border: 1px solid var(--w-line-strong);
+    color: var(--w-subtle);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 17px;
+  }
+
+  .w-pic.is-large .w-pic-example {
+    top: 12px;
+    right: 12px;
+  }
+
+  /* The first line keeps clear of the tag. */
+  .w-pic:has(> .w-pic-example) > p:first-of-type {
+    padding-right: 64px;
+  }
+
+  .w-pic-path {
+    overflow: hidden;
+    color: var(--w-subtle);
+    text-overflow: ellipsis;
+  }
+
+  .w-pic-path > b {
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .w-pic-pr {
+    width: 16px;
+    height: 16px;
+    color: var(--w-ok);
+  }
+
+  .w-pic-from > b {
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  /* ── A resource's page beside the stage's other resources ──────────────────────────────────── */
+
+  .w-pic.is-split {
+    display: grid;
+    grid-template-columns: 172px minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+  }
+
+  .w-pic-nav {
+    margin: 0;
+    padding: 10px 0;
+    border-right: 1px solid var(--w-line);
+    background: var(--w-chrome);
+    list-style: none;
+  }
+
+  .w-pic-nav > li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+    padding: 7px 14px;
+    border-left: 2px solid transparent;
+    color: var(--w-muted);
+    white-space: nowrap;
+  }
+
+  .w-pic-nav > li.is-open {
+    border-left-color: var(--w-text-strong);
+    background: var(--w-hover);
+    color: var(--w-text-strong);
+    font-weight: 500;
+  }
+
+  .w-pic-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pic-gap);
+    min-width: 0;
+    padding: var(--pic-pad);
+  }
+
+  /* ── Costs ─────────────────────────────────────────────────────────────────────────────── */
+
+  .w-pic-total > b {
+    color: var(--w-text-strong);
+    font-size: var(--pic-title);
+    font-weight: 600;
+  }
+
+  .w-pic-meter {
+    display: block;
+    height: 6px;
+    background: var(--w-code-fill);
+  }
+
+  .w-pic-meter > i {
+    display: block;
+    height: 100%;
+    background: var(--w-brand-line);
+  }
+
+  .w-pic-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .w-pic-rows > li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--w-line);
+    color: var(--w-text);
+  }
+
+  .w-pic-rows > li > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .w-pic-rows > li > b {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}

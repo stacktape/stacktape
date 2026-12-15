@@ -1,6 +1,6 @@
 /*
- * What the versions of the account modal share: the small print, the quiet way without an account, and (for the
- * owner's review only, removed once he has picked) the switch between the versions.
+ * What the layouts of the account modal share: the small print, the quiet way without an account, the form beside a
+ * band of features, and (for the owner's review only, removed once he has picked) the switch between the versions.
  */
 
 @layer components {
@@ -44,7 +44,45 @@
     gap: 12px;
   }
 
-  /* ── For the owner's review only: removed with the versions he does not pick ────────────────────── */
+  /* Over a band of what the account gives, the email and the password share a row, so the form starts higher. */
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal:has(> .stp-ui-text-field + .stp-ui-text-field) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 16px;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > :not(.stp-ui-text-field) {
+    grid-column: 1 / -1;
+  }
+
+  /* "I already have an account" at the end of the row of other ways in, not on a row of its own. */
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-error-text {
+    grid-row: 2;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > :is(.w-account-ways, .w-link) {
+    grid-row: 3;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-link {
+    grid-column: 2;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-account-terms {
+    grid-row: 4;
+  }
+
+  /* Without a problem to say, the row kept for it takes no room. */
+  .w-account-modal:is(.is-a, .is-c)
+    .w-account-step.is-modal:not(:has(> .w-error-text))
+    > :is(.w-account-ways, .w-link) {
+    margin-top: -14px;
+  }
+
+  /* ── For the owner's review only: removed with the layouts and versions he does not pick ──────── */
 
   .w-modal-versions {
     position: fixed;
@@ -53,49 +91,123 @@
     left: 12px;
     z-index: 1001;
     display: flex;
-    min-width: 0;
-    margin: 0;
+    flex-direction: column;
     gap: 2px;
-    padding: 3px;
+    padding: 4px;
     border: 1px solid var(--w-line-strong);
     background: var(--w-chrome);
     box-shadow: var(--w-shadow-rest);
   }
 
-  .w-modal-versions > button {
-    width: 36px;
-    height: 30px;
+  .w-modal-versions > fieldset {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    gap: 2px;
+    border: none;
+  }
+
+  .w-modal-versions legend {
+    float: left;
+    width: 64px;
+    padding: 0 6px;
+    color: var(--w-subtle);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .w-modal-versions button {
+    width: 28px;
+    height: 26px;
     padding: 0;
     border: none;
     background: none;
     color: var(--w-muted);
-    font: 600 13px/30px var(--w-mono);
+    font: 600 12px/26px var(--w-mono);
     cursor: pointer;
   }
 
-  .w-modal-versions > button:hover {
+  .w-modal-versions button:hover {
     color: var(--w-text);
     background: var(--w-hover);
   }
 
-  .w-modal-versions > button[aria-pressed='true'] {
+  .w-modal-versions button[aria-pressed='true'] {
     background: var(--w-brand);
     color: var(--w-on-brand);
   }
 
   @media (max-width: 760px) {
+    .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal:has(> .stp-ui-text-field + .stp-ui-text-field) {
+      display: flex;
+      align-items: stretch;
+    }
+
+    .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > :is(.w-account-ways, .w-link) {
+      margin-top: 0;
+    }
+
+    .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-link {
+      align-self: flex-start;
+    }
+
     .w-modal-versions {
       top: 0;
-      bottom: auto;
       left: 0;
+      flex-direction: row;
       padding: 1px;
     }
 
-    .w-modal-versions > button {
-      width: 24px;
-      height: 14px;
-      font-size: 10px;
-      line-height: 14px;
+    .w-modal-versions legend {
+      display: none;
+    }
+
+    .w-modal-versions button {
+      width: 18px;
+      height: 16px;
+      font-size: 11px;
+      line-height: 16px;
+    }
+  }
+
+  /* A large window, like the owner's 2560 × 1305: the dialog grows as a whole, type and drawings with it, so it stands
+     out from the page behind instead of sitting small in the middle. A transform, not `zoom`: under `zoom` Chrome
+     painted the dialog 50 px below where it took clicks. The height limit is divided back by the scale. */
+  @media (min-width: 2000px) and (min-height: 1150px) {
+    .w-account-modal {
+      transform: scale(1.25);
+      --stp-dialog-max-height: calc((100vh - 32px) / 1.25);
+    }
+
+    /* The heights each layout gave up to fit a laptop come back. The selectors outweigh the layouts' own. */
+    .w-account-modal .w-feat-tiles li > .w-feat-frame {
+      --w-feat-frame-h: 196px;
+    }
+
+    .w-account-modal.is-b .w-feat-tiles li > .w-feat-frame {
+      --w-feat-frame-h: 158px;
+    }
+
+    .w-account-modal.is-a .w-feat-window-body {
+      --w-feat-window-h: 220px;
+    }
+
+    .w-account-modal.is-b .w-feat-window-body {
+      --w-feat-window-h: 320px;
+    }
+
+    .w-account-modal.is-c .w-feat-window-body {
+      --w-feat-window-h: 200px;
+    }
+
+    .w-account-modal.is-a div.w-feat-stack-body {
+      --w-feat-stack-band: 300px;
+    }
+
+    .w-account-modal.is-c div.w-feat-stack-body {
+      --w-feat-stack-band: 240px;
     }
   }
 }
