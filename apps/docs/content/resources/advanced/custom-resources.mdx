@@ -27,7 +27,25 @@ Skip custom resources when a simpler option fits:
 - **`CustomResourceDefinition`** configures the backing Lambda (packaging, timeout, memory, environment, permissions). On its own, it never runs.
 - **`CustomResourceInstance`** points to a definition by name and passes `resourceProperties` to it. Each instance creates an `AWS::CloudFormation::CustomResource` that invokes the Lambda with `RequestType` set to `Create`, `Update`, or `Delete`. Multiple instances can share one definition.
 
-<CustomResourcePicture />
+<Sequence
+  label="During a deploy CloudFormation invokes the Lambda function webhookProvider with RequestType Create, your resourceProperties and a ResponseURL. The function creates the webhook with the external API, then sends SUCCESS, the webhook's ID and its Data to the ResponseURL. CloudFormation waits for that answer. When resourceProperties change it sends Update, and when the instance is removed, Delete."
+  actors={[
+    { id: 'cf', name: 'CloudFormation', type: 'cloudformation', detail: 'Deploys your stack' },
+    { id: 'fn', name: 'webhookProvider', type: 'custom-resource-definition', mono: true, detail: 'Your Lambda function' },
+    { id: 'api', name: 'External API', type: 'internet' }
+  ]}
+  messages={[
+    { from: 'cf', to: 'fn', text: "RequestType: 'Create'", mono: true, detail: 'With a ResponseURL' },
+    { from: 'fn', to: 'api', text: 'POST /webhooks', mono: true },
+    { from: 'api', to: 'fn', text: 'The webhook ID', tone: 'reply' },
+    { from: 'fn', to: 'cf', text: 'PUT ResponseURL', mono: true, detail: 'The deploy waits for this', tone: 'on' },
+    { pause: 'When resourceProperties change' },
+    { from: 'cf', to: 'fn', text: "RequestType: 'Update'", mono: true },
+    { pause: 'When you remove the instance or the stack' },
+    { from: 'cf', to: 'fn', text: "RequestType: 'Delete'", mono: true }
+  ]}
+  note="Every request needs its own answer on ResponseURL."
+/>
 
 ## Basic example
 

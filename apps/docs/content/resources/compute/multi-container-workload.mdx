@@ -96,7 +96,24 @@ export default defineConfig(() => {
 
 `apiGateway` exposes a public URL forwarding to `server:3000`. `workload-internal` opens port `9090` on `metrics` for other containers in the same task without exposing it externally.
 
-<TaskContainersPicture />
+<Architecture
+  label="The HTTP API apiGateway sends every request to the container server on port 3000. server and metrics run in one ECS task and share its 0.5 vCPU and 1024 MB. server reaches metrics on localhost:9090, and nothing outside the task can."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'task', in: 'aws', kind: 'place', name: 'One ECS task', note: '0.5 vCPU, 1024 MB' }
+  ]}
+  nodes={[
+    { id: 'visitors', type: 'user', name: 'Visitors' },
+    { id: 'gateway', in: 'aws', type: 'http-api-gateway', name: 'apiGateway', mono: true, detail: 'Public URL' },
+    { id: 'server', in: 'task', type: 'multi-container-workload', name: 'server', mono: true, detail: 'Your API', on: true },
+    { id: 'metrics', in: 'task', type: 'multi-container-workload', name: 'metrics', mono: true, detail: 'Only for this task' }
+  ]}
+  links={[
+    { from: 'visitors', to: 'gateway' },
+    { from: 'gateway', to: 'server', label: ':3000' },
+    { from: 'server', to: 'metrics', label: 'localhost:9090', tone: 'quiet' }
+  ]}
+/>
 
 ## Containers
 

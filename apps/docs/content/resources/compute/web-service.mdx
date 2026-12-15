@@ -67,6 +67,32 @@ export default defineConfig(() => {
   ]}
 />
 
+The HTTP API gives the service its HTTPS address and spreads requests over the running containers. A CDN in front of it is optional:
+
+<Architecture
+  label="Visitors reach the web service api through an HTTP API, with CloudFront in front of it when cdn is enabled. The containers of api run in the stack's VPC, as many as scaling sets, and reach the database mainDb and the bucket uploads through connectTo."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'vpc', in: 'aws', kind: 'vpc', name: 'VPC' }
+  ]}
+  nodes={[
+    { id: 'visitors', type: 'user', name: 'Visitors' },
+    { id: 'cdn', in: 'aws', type: 'cloudfront', name: 'CloudFront', detail: 'With cdn enabled' },
+    { id: 'gateway', in: 'aws', type: 'http-api-gateway', name: 'HTTP API', detail: 'Your domain' },
+    { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, detail: 'One or more\ncontainers', copies: 2, upTo: 4, on: true },
+    { id: 'db', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'uploads', in: 'aws', type: 'bucket', name: 'uploads', mono: true }
+  ]}
+  links={[
+    { from: 'visitors', to: 'gateway' },
+    { from: 'visitors', to: 'cdn', tone: 'quiet', dashed: true },
+    { from: 'cdn', to: 'gateway', tone: 'quiet', dashed: true },
+    { from: 'gateway', to: 'api' },
+    { from: 'api', to: 'db', label: 'connectTo' },
+    { from: 'api', to: 'uploads' }
+  ]}
+/>
+
 `entryfilePath` points to the entry file that `js-bundle` compiles into a container image. `resources.cpu` and `resources.memory` must be set explicitly for Fargate (there is no default task size). Fargate is used unless you set `resources.instanceTypes` for EC2. See the [API reference](#api-reference) for all compute options. With HTTP API Gateway or an ALB, listen on the [port](#port) in the `PORT` environment variable (`3000` by default).
 
 ## Traffic
@@ -78,6 +104,10 @@ A web service supports three load balancing modes via `loadBalancing`: `http-api
 | `http-api-gateway` (default) | Most HTTP APIs and web apps | Pay-per-request (about $1/million requests); supports `cors`, but has no load-balancer health check |
 | `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $23/month plus usage. It can cost less than HTTP API Gateway at high request volume |
 | `network-load-balancer` | Raw TCP or TLS protocols such as MQTT, game servers, or custom protocols | Requires explicit `ports`; does not support `cdn`, top-level `useFirewall`, `cors`, or gradual deployments |
+
+An HTTP API bills each request, a load balancer mostly its hours. In `eu-west-1` they cost the same at about 25 million requests a month:
+
+<WebServiceGatewayCostPicture />
 
 Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds. Override them in `WebServiceAlbLoadBalancing`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
 
@@ -212,6 +242,10 @@ Firewall attachment depends on which layer you protect: top-level `useFirewall` 
 ## Compute resources
 
 Web services run on AWS Fargate by default: you set `cpu` and `memory`, pay while tasks run, and manage no servers. Set `architecture: 'arm64'` under `resources` (default `x86_64`) to run on AWS Graviton, which is about 20% cheaper in `us-east-1` when your dependencies support ARM.
+
+Most of the price is vCPU, so a service that needs memory but little CPU costs less with a smaller `cpu` and more `memory`:
+
+<WebServiceSizePicture />
 
 <CodeBlock
   intellisense
@@ -372,6 +406,10 @@ export default defineConfig(() => {
   ]}
 />
 
+You pay for the tasks that run, so a service that scales costs less than one sized for its busiest hour:
+
+<WebServiceScalingPicture />
+
 `minInstances` sets the baseline task count while the stage is awake and must be at least `1`. `maxInstances` caps scale-out. [Sleeping stages](/managing-costs/sleeping-stages#what-stops) can stop idle Fargate services in non-production. Services on EC2 or with gradual deployments keep running.
 
 ## Packaging
@@ -498,6 +536,47 @@ containers stop receiving new requests, get 30 seconds to finish the requests th
 sends `SIGTERM` and, if the process is still running after `stopTimeout` (default 30 seconds), `SIGKILL`. Handle
 `SIGTERM` in your app so an old container exits once its requests are done. An app that ignores the signal keeps a full
 deploy waiting for the whole `stopTimeout`.
+
+With the default `http-api-gateway` and an `internalHealthCheck`, one container is replaced in this order:
+
+<Timeline
+  label="The new container starts and passes its health check, then takes requests. A fast deployment finishes 4 seconds after that. The old container leaves the routing about 15 seconds after the new one is healthy, answers late requests for 35 more seconds, and then gets SIGTERM and up to 30 seconds to exit. A full deployment finishes only when it has stopped."
+  title="One container is replaced"
+  meta="Seconds after the new one is healthy"
+  scale={116}
+  rows={[
+    {
+      label: 'New container',
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 30, text: 'Starts', tone: 'wait' },
+        { from: 30, to: 116, text: 'Takes requests' }
+      ]
+    },
+    {
+      label: 'Old container',
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 45, text: 'Takes requests', tone: 'off' },
+        { from: 45, to: 80, text: 'Late ones', tone: 'wait' },
+        { from: 80, to: 110, text: 'SIGTERM', tone: 'off' }
+      ]
+    },
+    { label: 'Fast deployment', detail: 'Done at 4 s', spans: [{ from: 0, to: 34, tone: 'off' }] },
+    {
+      label: 'Full deployment',
+      detail: 'Done at 80 s',
+      spans: [{ from: 0, to: 110, text: 'Waits until the old container has stopped', tone: 'off' }]
+    }
+  ]}
+  ticks={[
+    { at: 30, label: 'Healthy' },
+    { at: 45, label: '15 s' },
+    { at: 80, label: '50 s' },
+    { at: 110, label: '80 s' }
+  ]}
+  note="The old container leaves the routing 8 to 22 seconds after the new one is healthy; the picture uses 15. Its last 30 seconds are the default stopTimeout, and an app that handles SIGTERM exits sooner."
+/>
 
 A full deployment finishes after the old containers have stopped, because CloudFormation waits for that. A
 [fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments), which Stacktape uses when only your code

@@ -190,7 +190,28 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 
 Choose between `service-connect` (default) and `application-load-balancer`.
 
-<PrivateServiceRoutingPicture />
+<Compare
+  label="Service Connect, the default, costs about $0.50 a month; only containers of the same stack can call the service, and it has no health check of its own. An application load balancer costs about $18 a month plus usage; everything in the VPC can call it, including Lambda functions and bastion hosts, and it checks each task over HTTP."
+  facts={['A month', 'Containers of the stack', 'Lambda, bastion, EC2', 'HTTP health check']}
+  options={[
+    {
+      name: 'service-connect',
+      type: 'private-service',
+      mono: true,
+      text: 'Only containers of this stack call it.',
+      facts: ['About $0.50', true, false, false],
+      on: true
+    },
+    {
+      name: 'application-load-balancer',
+      type: 'application-load-balancer',
+      mono: true,
+      text: 'Anything else in the VPC calls it too.',
+      facts: ['About $18, plus usage', true, true, true]
+    }
+  ]}
+  pick="Default"
+/>
 
 - **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
 - **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.

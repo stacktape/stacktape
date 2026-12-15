@@ -530,15 +530,6 @@ export default defineConfig(() => {
   ]}
 />
 
-<Limits
-  label="Limits of a Lambda function. Timeout: up to 30 minutes, 20 seconds by default. Memory: up to 10,240 MB, 1,024 MB by default, with one vCPU for every 1,769 MB. Files in /tmp: up to 10,240 MB, 512 MB by default."
-  limits={[
-    { name: 'timeout', value: '30', unit: 'min', set: 20 / 1800, detail: '20 seconds by default' },
-    { name: 'memory', value: '10,240', unit: 'MB', set: 0.1, detail: '1,024 MB by default, 1 vCPU per 1,769 MB' },
-    { name: 'storage', value: '10,240', unit: 'MB', set: 0.05, detail: '512 MB of /tmp by default' }
-  ]}
-/>
-
 - **`memory`:** `128` to `10,240` MB (default `1024` MB). CPU scales proportionally (`1,769` MB = 1 vCPU), so raising memory on CPU-bound code often lowers total cost.
 - **`architecture`:** `'x86_64'` (default) or `'arm64'` (AWS Graviton, ~20% cheaper per GB-second). `js-bundle` and `buildpack` build for the chosen architecture automatically.
 - **`storage`:** ephemeral `/tmp` size from `512` MB (default) to `10,240` MB. Files persist across warm invocations in the same environment, but Lambda can discard that environment at any time.
@@ -574,10 +565,6 @@ export default defineConfig(() => {
     }
   ]}
 />
-
-Three instances stay warm, and never more than 25 run:
-
-<LambdaConcurrencyPicture />
 
 ## Networking
 
@@ -852,8 +839,6 @@ Open the function in the Console to inspect and test it:
 - **Logs** tab: search CloudWatch **History** or stream **Live tail** (also reachable from **Logs** in the sidebar).
 - **Metrics** tab: check invocations, errors, and duration (also on **Metrics**).
 - **Invoke** tab: send a test HTTP request or event directly and inspect the response, duration, billed time, memory used, and cold start time.
-
-<LambdaInvokePicture />
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
