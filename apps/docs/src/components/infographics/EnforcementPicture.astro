@@ -1,0 +1,28 @@
+---
+import Lanes from './kit/Lanes.astro';
+
+/*
+ * Which checks a production change meets on each way to AWS. The Console checks the role before it hands out AWS
+ * credentials (`awsAccountCredentials` in its API); a Git deployment has no approval step and starts without a person
+ * (`ci-cd-and-gitops/overview.mdx`); guardrails run in a CLI that is signed in or has an API key
+ * (`apps/cli/src/commands/deploy/index.ts`); service control policies apply to every identity in a member account.
+ */
+---
+
+<Lanes
+  label="Which checks a production change meets. Through your CI pipeline: code review on a protected branch, approval, the Console's role check, guardrails and service control policies. Through a Git deployment in the Console: code review, guardrails and service control policies. From a laptop with a signed-in CLI: the role check, guardrails and service control policies. With AWS credentials of your own: only the service control policies in AWS."
+  to={{ name: 'Production', account: true, type: 'web-service' }}
+  gates={[
+    { name: 'Code review', detail: 'Git provider' },
+    { name: 'Approval', detail: 'Your CI' },
+    { name: 'Role', detail: 'Console' },
+    { name: 'Guardrails', detail: 'Stacktape CLI' },
+    { name: 'SCPs', detail: 'AWS' }
+  ]}
+  lanes={[
+    { name: 'CI pipeline', detail: 'Uses an API key', type: 'workflow', checks: [true, true, true, true, true] },
+    { name: 'Git deployment', detail: 'Started by a push', type: 'code', checks: [true, false, false, true, true] },
+    { name: 'Laptop', detail: 'CLI signed in', type: 'computer', checks: [false, false, true, true, true] },
+    { name: 'Own AWS credentials', detail: 'CLI or AWS Console', type: 'user', checks: [false, false, false, false, true], on: true }
+  ]}
+/>

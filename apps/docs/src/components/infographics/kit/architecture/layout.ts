@@ -245,6 +245,8 @@ const run = async (
     ...spacing,
     'elk.padding': '[top=0,left=0,bottom=0,right=0]'
   };
+  const nameRoom = ({ name, note = '' }: Zone) =>
+    Math.ceil(textWidth(`${name}  ${note}`, 12.5, 'bold')) + pad.side * 2 + 26;
   const childrenOf = (parent?: string): ElkNode[] => [
     ...nodes
       .filter((node) => node.in === parent)
@@ -267,7 +269,8 @@ const run = async (
           ...spacing,
           'elk.padding': `[top=${pad.top},left=${pad.side},bottom=${pad.bottom},right=${pad.side}]`,
           'elk.nodeSize.constraints': 'MINIMUM_SIZE',
-          'elk.nodeSize.minimum': `(${Math.ceil(textWidth(`${zone.name}  ${zone.note ?? ''}`, 12.5, 'bold')) + pad.side * 2 + 26},0)`
+          // ELK turns a drawing that runs down on its side, and this size with it.
+          'elk.nodeSize.minimum': direction === 'right' ? `(${nameRoom(zone)},0)` : `(0,${nameRoom(zone)})`
         }
       }))
   ];

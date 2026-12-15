@@ -3,6 +3,7 @@ import Architecture from '@/components/infographics/kit/Architecture.astro';
 import Bars from '@/components/infographics/kit/Bars.astro';
 import Compare from '@/components/infographics/kit/Compare.astro';
 import Decision from '@/components/infographics/kit/Decision.astro';
+import Lanes from '@/components/infographics/kit/Lanes.astro';
 import Limits from '@/components/infographics/kit/Limits.astro';
 import LineChart from '@/components/infographics/kit/LineChart.astro';
 import Scale from '@/components/infographics/kit/Scale.astro';
@@ -81,6 +82,17 @@ const example = 'Example data.';
     { name: 'Function', type: 'function', text: 'Short requests with quiet hours.', facts: ['Per request', true, '30 minutes'], on: true },
     { name: 'Web service', type: 'web-service', text: 'Steady traffic.', facts: ['Per hour', true, 'No limit'] },
     { name: 'Batch job', type: 'batch-job', text: 'Long work with an end.', facts: ['Per run', false, 'No limit'] }
+  ]}
+/>
+
+<h3>Lanes</h3>
+<Lanes
+  label="A deploy from CI is approved and checked by guardrails. A deploy from a laptop is only checked by guardrails."
+  to={{ name: 'Production', account: true, type: 'web-service' }}
+  gates={[{ name: 'Approval', detail: 'Your CI' }, { name: 'Guardrails', detail: 'Stacktape CLI' }]}
+  lanes={[
+    { name: 'CI pipeline', type: 'code', checks: [true, true] },
+    { name: 'Laptop', type: 'computer', checks: [false, true] }
   ]}
 />
 

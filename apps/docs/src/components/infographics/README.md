@@ -44,10 +44,10 @@ with its frame; without one it is a part inside a `<Figure>`:
 />
 ```
 
-`Architecture`, `Bars`, `Compare`, `Decision`, `Limits`, `LineChart`, `Scale`, `Sequence`, `Share` and `Timeline` work
-this way, with `title`, `meta`, `source` and `caption` for the frame. Register the part in `src/pages/[...slug].astro`
-the first time a page uses it. The LLM corpus keeps the `label` in the picture's place, so write it as a plain string
-that states the facts.
+`Architecture`, `Bars`, `Compare`, `Decision`, `Lanes`, `Limits`, `LineChart`, `Scale`, `Sequence`, `Share` and
+`Timeline` work this way, with `title`, `meta`, `source` and `caption` for the frame. Register the part in
+`src/pages/[...slug].astro` the first time a page uses it. The LLM corpus keeps the `label` in the picture's place, so
+write it as a plain string that states the facts.
 
 Make a picture file instead when the picture combines parts, is used on several pages, or computes its numbers.
 
@@ -65,6 +65,8 @@ Start from the question the reader has, not from the part.
 - **How many run?** `Scale`. Instances at night, in the day and at a peak.
 - **When does it run, and how long?** `Timeline`. A week of awake hours, retries with the waits between them.
 - **What are the limits?** `Limits`. Longest run, largest memory, with where the default stands.
+- **What gets through, and what is stopped?** `Lanes`. The data that leaves an account, the checks on each way to
+  production.
 - **What will I see?** `ConsoleWindow`, `Terminal`. A dialog of the Console, the output of a command.
 
 A fact that reads well in a sentence needs no picture, and a list of equal facts stays a table.
@@ -167,6 +169,26 @@ from. Each part's file starts with a comment on how to use it.
 
   `on` marks the one to take when nothing else decides, and `pick` is the text on its label. A fact is text, or `true`
   and `false` for a tick and a dash. With more than three options, or facts that are sentences, write a table.
+
+- **`Lanes`** shows several ways from one place to another and what stands across them:
+
+  ```mdx
+  <Lanes
+    label="A deploy from CI is approved and checked by guardrails. A deploy from a laptop is only checked by guardrails."
+    to={{ name: 'Production', account: true, type: 'web-service' }}
+    gates={[
+      { name: 'Approval', detail: 'Your CI' },
+      { name: 'Guardrails', detail: 'Stacktape CLI' }
+    ]}
+    lanes={[
+      { name: 'CI pipeline', type: 'code', checks: [true, true] },
+      { name: 'Laptop', type: 'computer', checks: [false, true] }
+    ]}
+  />
+  ```
+
+  Give a lane one of `checks` per gate, or `to` and `toDetail` for what arrives at its end; a lane with neither stops at
+  the edge of `from`. `DataFlowPicture` shows the second form. When the links branch or meet, use `Architecture`.
 
 - **`Isometric`** is the isometric scene of a config. It needs the stage's whole width and is tall, so keep it for the
   pictures that open a subject (`StackPicture` on the Introduction); everything else uses `Architecture`. It takes the
@@ -324,7 +346,7 @@ traffic) in `source`. A shape that only explains something, such as an example w
 | `Flow`, `Arrow` | Parts in order with arrows between them; under 34rem the flow becomes a column and arrows point down. `label`, `note`, `dashed`, `back`.     |
 | `Grid`          | Parts side by side that do not lead to each other, in two columns (or `columns={3}`), one on a phone.                                        |
 | `Split`         | Before and after, side by side, each under a tape label; the recommended side in teal.                                                       |
-| `LayerStack`    | A container image's layers as a stack, the base at the bottom; teal for the ones that are built again.                                       |
+| `LayerStack`    | Layers as a stack of slabs, the base at the bottom; teal for the ones the picture is about. `compact` when three stand side by side.         |
 | `Rows`          | The list inside a sheet: AWS icon in colour, name, detail, value, status.                                                                    |
 | `Code`          | A few lines of a file, or a diff (`add`, `del`) with the line to look at marked `on`. Strings, comments and keywords are coloured.           |
 | `Terminal`      | A terminal window with a command and its output. See [Terminals](#terminals).                                                                |

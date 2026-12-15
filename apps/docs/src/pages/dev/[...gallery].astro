@@ -102,6 +102,11 @@ import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro
 import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
 import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
 import TracingPicture from '@/components/infographics/TracingPicture.astro';
+import AuditScopePicture from '@/components/infographics/AuditScopePicture.astro';
+import DataFlowPicture from '@/components/infographics/DataFlowPicture.astro';
+import EnforcementPicture from '@/components/infographics/EnforcementPicture.astro';
+import SingleTenantPicture from '@/components/infographics/SingleTenantPicture.astro';
+import ThreeWaysPicture from '@/components/infographics/ThreeWaysPicture.astro';
 import DocsLayout from '@/layouts/DocsLayout.astro';
 import type { ComponentProps } from 'astro/types';
 import type { StacktapeConfig } from '@stacktape/config';
@@ -221,7 +226,12 @@ const sections = [
   ['workflow-approval', 'Workflow run waiting for approval'],
   ['workflow-versions', 'Workflow runs keep their version'],
   ['bucket-objects', 'Bucket Objects tab'],
-  ['kit', 'Kit parts']
+  ['kit', 'Kit parts'],
+  ['cto-three-ways', 'Three ways to run it'],
+  ['cto-data-flow', 'What leaves the AWS account'],
+  ['cto-audit-scope', 'Whose controls an auditor looks at'],
+  ['cto-single-tenant', 'Single-tenant Console'],
+  ['cto-enforcement', 'Checks on the way to production']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
 const after = 'The text goes on after the picture.';
@@ -669,6 +679,26 @@ const stackOnPhone = {
   <AuthPoolUsersPicture />
   <p>{after}</p>
   <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="cto-three-ways">Three ways to run it</h2>
+  <p>{before}</p>
+  <ThreeWaysPicture />
+  <p>{after}</p>
+  <h2 id="cto-data-flow">What leaves the AWS account</h2>
+  <p>{before}</p>
+  <DataFlowPicture />
+  <p>{after}</p>
+  <h2 id="cto-audit-scope">Whose controls an auditor looks at</h2>
+  <p>{before}</p>
+  <AuditScopePicture />
+  <p>{after}</p>
+  <h2 id="cto-single-tenant">Single-tenant Console</h2>
+  <p>{before}</p>
+  <SingleTenantPicture />
+  <p>{after}</p>
+  <h2 id="cto-enforcement">Checks on the way to production</h2>
+  <p>{before}</p>
+  <EnforcementPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

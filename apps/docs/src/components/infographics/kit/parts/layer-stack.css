@@ -53,6 +53,10 @@
   --slab: #4a5656;
 }
 
+.layers__slab--quiet {
+  --slab: #2f3838;
+}
+
 .layers__top {
   fill: var(--slab);
 }
@@ -68,6 +72,27 @@
 .layers__edge {
   fill: none;
   stroke: rgb(255 255 255 / 22%);
+}
+
+.layers--compact {
+  gap: 0.625rem;
+}
+
+.layers--compact svg {
+  inline-size: 6.5rem;
+  margin-block-end: -1rem;
+}
+
+.layers--compact li code {
+  color: var(--ig-text);
+  font-family: var(--brand-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: normal;
+}
+
+.layers--compact li {
+  line-height: 1.3;
 }
 
 /* A phone: narrower slabs, so a whole instruction fits beside them. */

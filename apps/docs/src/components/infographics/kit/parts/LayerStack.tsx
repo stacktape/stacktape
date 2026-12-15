@@ -7,6 +7,8 @@ export type Layer = {
   detail?: string;
   /** Built again. A layer without it comes from the cache. */
   again?: boolean;
+  /** A darker slab: there, but not what the picture compares. */
+  quiet?: boolean;
 };
 
 /** How far one layer stands above the one under it, in pixels; the labels beside it keep the same step. */
@@ -14,9 +16,9 @@ const STEP = 54;
 const [HALF, DEPTH, BODY] = [78, 30, 15];
 
 /** One slab, its top face in the middle of its own row. */
-const Slab = ({ again, y }: { again: boolean; y: number }) => {
+const Slab = ({ again, quiet, y }: { again: boolean; quiet: boolean; y: number }) => {
   const x = HALF + 4;
-  const tone = again ? 'layers__slab--again' : 'layers__slab--kept';
+  const tone = again ? 'layers__slab--again' : quiet ? 'layers__slab--quiet' : 'layers__slab--kept';
   return (
     <g className={clsx('layers__slab', tone)} transform={`translate(${x} ${y})`}>
       <path className="layers__left" d={`M${-HALF} 0L0 ${DEPTH}v${BODY}L${-HALF} ${BODY}z`} />
@@ -30,13 +32,15 @@ const Slab = ({ again, y }: { again: boolean; y: number }) => {
 /**
  * The layers of a container image as a stack of slabs, the base at the bottom. `layers` are in the Dockerfile's order,
  * so the first one is at the bottom: what is built again reaches from the changed layer to the top.
+ *
+ * `compact` is for three stacks side by side whose layers are named in words: smaller slabs and text that wraps.
  */
-export function LayerStack({ layers }: { layers: Layer[] }) {
+export function LayerStack({ layers, compact = false }: { layers: Layer[]; compact?: boolean }) {
   const shown = layers.toReversed();
   const height = shown.length * STEP + DEPTH + BODY;
   const middle = (index: number) => index * STEP + DEPTH + 4;
   return (
-    <div className="layers">
+    <div className={clsx('layers', compact && 'layers--compact')}>
       <svg
         aria-hidden="true"
         height={height}
@@ -45,12 +49,19 @@ export function LayerStack({ layers }: { layers: Layer[] }) {
         width={2 * HALF + 8}
       >
         {shown
-          .map((layer, index) => <Slab again={Boolean(layer.again)} key={layer.text} y={middle(index)} />)
+          .map((layer, index) => (
+            <Slab
+              again={Boolean(layer.again)}
+              key={`${layer.text} ${layer.detail}`}
+              quiet={Boolean(layer.quiet)}
+              y={middle(index)}
+            />
+          ))
           .toReversed()}
       </svg>
       <ol style={{ gridAutoRows: STEP }}>
         {shown.map((layer) => (
-          <li className={clsx(layer.again && 'layers__again')} key={layer.text}>
+          <li className={clsx(layer.again && 'layers__again')} key={`${layer.text} ${layer.detail}`}>
             <code>{layer.text}</code>
             <small>{layer.detail ?? (layer.again ? 'Runs again' : 'From the cache')}</small>
           </li>
