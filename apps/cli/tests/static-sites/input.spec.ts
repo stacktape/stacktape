@@ -53,3 +53,9 @@ test('direct sync disables transfer acceleration in excluded regions and keeps i
     ).toBe(disabled);
   }
 });
+
+test('a saved default stage completes the resource name, and never conflicts with a bucket ID', () => {
+  expect(() => validateBucketSyncInput({ resourceName: 'website' }, 'dev')).not.toThrow();
+  expect(() => validateBucketSyncInput({ bucketId: 'customer-assets', sourcePath: 'dist' }, 'dev')).not.toThrow();
+  expect(() => validateBucketSyncInput({}, 'dev')).toThrow('Invalid bucket sync options.');
+});
