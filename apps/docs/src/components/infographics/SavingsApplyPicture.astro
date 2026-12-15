@@ -2,6 +2,7 @@
 import Code from './kit/Code.astro';
 import Button from './kit/console/Button.astro';
 import Dialog from './kit/console/Dialog.astro';
+import { Facts } from './kit/console/Facts';
 import PageHead from './kit/console/PageHead.astro';
 import Panel from './kit/console/Panel.astro';
 import { Segments } from './kit/console/Segments';
@@ -13,6 +14,7 @@ import Figure from './kit/Figure.astro';
  * the config for that one stage, and the deploy that applies it. Words and steps are the dialog's own
  * (`SavingsPage/HowToApplyDialog`); the code stops after the changed value.
  */
+const facts = [{ label: 'Estimated saving', value: '$186/month' }, { label: 'Stage', value: 'Production' }];
 const config = [
   'return {',
   '  resources: {',
@@ -35,7 +37,7 @@ const config = [
     <PageHead title="Savings" />
     <Panel />
     <Dialog slot="dialog" title="Set instanceSize to db.r6g.large on mainDb" note="acme-shop / production · mainDb">
-      <p>Estimated saving <b class="apply__saving">$186</b>/month</p>
+      <Facts facts={facts} />
       <div class="apply__step">
         <i class="brand-round">1</i>
         <p><b>Change the config</b></p>
@@ -58,10 +60,6 @@ const config = [
 </Figure>
 
 <style>
-.apply__saving {
-  margin-inline-start: 1rem;
-}
-
 /* The two steps hang on one line, their numbers in round wells. */
 .apply__step {
   position: relative;
