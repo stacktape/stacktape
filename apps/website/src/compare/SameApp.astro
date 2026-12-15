@@ -5,8 +5,8 @@ import Text from './Text.astro';
 
 /*
  * The same app on both platforms. The files a developer writes stand side by side, whole and equally tall, each with a
- * line about it at its foot. A competitor that is set up from priced parts has them as a list in place of its file, as
- * short as it is.
+ * line about it at its foot. A competitor that is set up from priced parts has them as a list in place of its file:
+ * the parts of each environment and what they add up to, as tall as the file beside it.
  *
  * Where two files do not fit beside each other, one shows at a time and their names are the two tabs. The tabs are
  * radio buttons, so they need no script.
@@ -17,6 +17,7 @@ type Props = { app: NonNullable<ComparePage['app']> };
 
 const { app } = Astro.props;
 const { own, rival, parts } = app;
+const dollars = (price: number) => `${price < 0 ? '−' : ''}$${Math.abs(price)}`;
 /** A line of code as parts, with its quoted values told apart. A quoted key of a JSON file is no value. */
 const tones = (line: string) =>
   line
@@ -67,14 +68,29 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
               <span>{parts.name}</span>
               <span>{parts.unit}</span>
             </p>
-            <ul class="pr-mono">
-              {parts.items.map(({ name, price }) => (
-                <li>
-                  <span>{name}</span>
-                  <b>{price}</b>
-                </li>
+            <div class="ca__list">
+              {parts.environments.map(({ title, items }) => (
+                <>
+                  <h3>{title}</h3>
+                  <ul class="pr-mono">
+                    {items.map(({ name, price }) => (
+                      <li>
+                        <span>{name}</span>
+                        <b>{dollars(price)}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ))}
-            </ul>
+              <ul class="ca__sums">
+                {parts.sums.map(({ name, price }) => (
+                  <li>
+                    <span>{name}</span>
+                    <b class="pr-mono">{dollars(price)}</b>
+                  </li>
+                ))}
+              </ul>
+            </div>
             <figcaption><Text text={parts.caption} /></figcaption>
           </figure>
         )
@@ -158,39 +174,71 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
     font-style: normal;
   }
 
-  /* The parts: a line each, its name and its price. */
-  .ca__parts ul {
-    padding: 0.5rem 1.125rem;
+  /* The parts: a line each, its name and its price, under their environment. The lines share the file's height. */
+  .ca__parts,
+  .ca__list,
+  .ca__list ul {
+    display: flex;
+    flex-direction: column;
   }
 
-  .ca__parts li {
+  .ca__list {
+    flex: 1;
+    padding: 0.875rem 1.125rem 0.375rem;
+  }
+
+  .ca__list h3 {
+    padding-block-end: 0.375rem;
+    color: var(--home-soft);
+    font: 600 0.9375rem / 1.4 var(--brand-font-heading);
+    letter-spacing: -0.015em;
+  }
+
+  .ca__list ul {
+    flex: 6 1 auto;
+    margin-block-end: 0.875rem;
+  }
+
+  .ca__list li {
     display: flex;
+    flex: 1;
+    align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding-block: 0.625rem;
+    padding-block: 0.3125rem;
+    border-block-start: 1px solid var(--pr-hair);
     color: var(--brand-text);
     font-size: 0.8125rem;
     line-height: 1.5;
   }
 
-  .ca__parts li + li {
-    border-block-start: 1px solid var(--pr-hair);
-  }
-
-  .ca__parts b {
+  .ca__list b {
     color: var(--home-soft);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
 
-  /* The list of parts is as tall as its lines, at the top beside the file. */
+  .ca__list .ca__sums {
+    flex: 2 1 auto;
+    margin-block-end: 0;
+  }
+
+  .ca__sums li {
+    font-size: 0.9375rem;
+  }
+
+  .ca__sums li:last-child,
+  .ca__sums li:last-child b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
   .ca__files--parts {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    align-items: start;
   }
 
   .ca__files--parts .ca__file {
-    grid-template-rows: auto;
+    grid-template-rows: auto 1fr auto;
     grid-row: auto;
   }
 

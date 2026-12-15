@@ -40,6 +40,9 @@ export type Size = { name: string; own: Bill; rival: Bill };
 /** A config file shown whole, with a line on what it holds. */
 export type ConfigFile = { file: string; code: string; caption: string };
 
+/** A line of a competitor's price list, in dollars a month. */
+export type PricedPart = { name: string; price: number };
+
 /** One step from a config to what runs on AWS, on both platforms. `inAws` says which of the two boxes is in the account. */
 export type EngineStep = { label: string; own: Point; rival: Point; inAws: Record<Side, boolean> };
 
@@ -103,7 +106,14 @@ export type ComparePage = {
     own: ConfigFile;
     rival?: ConfigFile;
     /** A competitor that is set up from priced parts instead of a file. */
-    parts?: { name: string; unit: string; items: { name: string; price: string }[]; caption: string };
+    parts?: {
+      name: string;
+      unit: string;
+      environments: { title: string; items: PricedPart[] }[];
+      /** What the parts add up to, after any credit. */
+      sums: PricedPart[];
+      caption: string;
+    };
   };
 
   cost: {

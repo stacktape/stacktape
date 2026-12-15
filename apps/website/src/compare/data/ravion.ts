@@ -101,13 +101,14 @@ export const ravion = comparePage(copy, {
   app: {
     own: STACKTAPE_CONFIG,
     parts: [
-      { name: 'rvn-aws-network', price: '$5' },
-      { name: 'rvn-ecs-cluster', price: '$5' },
-      { name: 'rvn-ecs-web', price: '$30' },
-      { name: 'rvn-ecs-worker', price: '$30' },
-      { name: 'rvn-rds', price: '$5' },
-      { name: 'rvn-elasticache', price: '$5' }
-    ]
+      { name: 'rvn-aws-network', price: 5 },
+      { name: 'rvn-ecs-cluster', price: 5 },
+      { name: 'rvn-ecs-web', price: 30 },
+      { name: 'rvn-ecs-worker', price: 30 },
+      { name: 'rvn-rds', price: 5 },
+      { name: 'rvn-elasticache', price: 5 }
+    ],
+    credit: 25
   },
   // Team with twelve modules. The AWS bill is the same as Stacktape's.
   cost: { fee: 135, extraAws: 0, notes: ['cli', 'solo', 'annual'] },

@@ -1,6 +1,6 @@
 import { billFor } from '../pricing/fee.ts';
 import { cell, slots, type Copy } from './copy.ts';
-import type { Cell, ComparePage, FactRow, PathStep, Side } from './types.ts';
+import type { Cell, ComparePage, FactRow, PathStep, PricedPart, Side } from './types.ts';
 
 /**
  * What a page says beyond its copy: which slots it has, in which order, who is better in a row, and the numbers the
@@ -22,7 +22,8 @@ type PageSpec = {
   /** The feature table: a group's rows in order, each with who is better, or `null` where neither is. */
   facts: Record<string, Record<string, Side | null>>;
   also: string[];
-  app: { own: string } & ({ rival: { file: string; code: string } } | { parts: { name: string; price: string }[] });
+  /** A competitor without a file has the parts of one environment, and the monthly credit against their price. */
+  app: { own: string } & ({ rival: { file: string; code: string } } | { parts: PricedPart[]; credit: number });
   /** The competitor's flat platform fee for the modeled app, and what it adds to the AWS bill, in dollars a month. */
   cost: { fee: number; extraAws: number; notes: string[] };
   rivalWins: string[];
@@ -41,7 +42,7 @@ const AWS_BILLS = { small: 145.38, medium: 375.16, large: 1679.01 };
 const SIZES = ['small', 'medium', 'large'] as const;
 
 /** A rolling ECS deploy: what a competitor without code swap does on a code change. */
-const ROLLING: PathStep['task'][] = [undefined, 'new', 'new', 'old'];
+const ROLLING: PathStep['task'][] = ['new', 'new', 'old'];
 
 export const comparePage = (copy: Copy, spec: PageSpec): ComparePage => {
   const t = slots(copy);
@@ -135,7 +136,17 @@ export const comparePage = (copy: Copy, spec: PageSpec): ComparePage => {
             parts: {
               name: t('app.config.rival.name'),
               unit: t('app.config.rival.unit'),
-              items: spec.app.parts,
+              environments: [
+                { title: t('app.config.rival.production'), items: spec.app.parts },
+                { title: t('app.config.rival.staging'), items: spec.app.parts }
+              ],
+              sums: [
+                { name: t('app.config.rival.credit'), price: -spec.app.credit },
+                {
+                  name: t('app.config.rival.total'),
+                  price: 2 * spec.app.parts.reduce((sum, { price }) => sum + price, 0) - spec.app.credit
+                }
+              ],
               caption: t('app.config.rival.caption')
             }
           })
