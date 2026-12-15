@@ -1730,6 +1730,9 @@ button.stp-nav-row {
     min-width: 0;
     line-height: 1.6;
   }
+  .mdx-content .docs-terms--short {
+    grid-template-columns: fit-content(24rem) minmax(0, 1fr);
+  }
   .mdx-content .docs-terms--above {
     grid-template-columns: minmax(0, 1fr);
   }

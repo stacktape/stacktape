@@ -349,7 +349,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | --- | --- | --- | --- |
 | `alarms` | no | `Array<ApplicationLoadBalancerAlarm>` | - |
 | `cdn` | no | `ApplicationLoadBalancerCdnConfiguration` | - |
-| `customDomains` | no | `option-1 \| option-2` | - |
+| `customDomains` | no | `string[] \| DomainConfiguration[]` | - |
 | `disabledGlobalAlarms` | no | `Array<string>` | - |
 | `interface` | no | `string: "internal" \| "internet"` | `internet` |
 | `listeners` | no | `Array<ApplicationLoadBalancerListener>` | - |

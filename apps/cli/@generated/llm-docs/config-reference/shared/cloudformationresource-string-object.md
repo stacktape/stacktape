@@ -17,8 +17,8 @@ type CloudFormationResource<string,object> = {
 
 /** Union choices used by the properties above. */
 type CloudFormationResource<string,object>DependsOn =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | string;
 ```
 
 ## Property: `Properties`
@@ -49,11 +49,11 @@ type CloudFormationResource<string,object>DependsOn =
 ## Property: `DependsOn`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | string`
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `string`
 
 ## Property: `Metadata`
 

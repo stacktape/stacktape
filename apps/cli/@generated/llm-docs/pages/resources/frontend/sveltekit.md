@@ -239,6 +239,6 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `fileOptions` | no | `Array<DirectoryUploadFilter>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
-| `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
+| `releaseCommand` | no | `ReleaseCommand \| string` | - |
 | `serverLambda` | no | `SsrWebServerLambdaConfig` | - |
 | `useFirewall` | no | `string` | - |

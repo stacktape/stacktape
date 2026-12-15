@@ -43,7 +43,7 @@ type NextjsWebProps = {
 /** Union choices used by the properties above. */
 type NextjsWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -157,7 +157,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -175,7 +175,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 

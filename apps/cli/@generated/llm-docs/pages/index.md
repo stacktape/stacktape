@@ -63,7 +63,7 @@ No sign-up or AWS keys required.
 
 ## What Stacktape does
 
-<div className="stp-points stp-wide">
+<div className="stp-points">
 
 - **[Optimal AWS infrastructure](/configuration/resources)**
 

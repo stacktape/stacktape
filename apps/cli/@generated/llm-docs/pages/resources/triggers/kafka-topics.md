@@ -117,7 +117,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
-| `properties` | yes | `option-1 \| option-2 \| option-3` | - |
+| `properties` | yes | `{ kafkaClusterName, … } \| { mskClusterArn, … } \| { customKafkaConfiguration, … }` | - |
 
 
 See [AWS Lambda with Kafka](https://docs.aws.amazon.com/lambda/latest/dg/with-kafka.html) for the runtime event shape and service limits.

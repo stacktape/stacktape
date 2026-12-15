@@ -216,7 +216,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
 | `listeners` | yes | `Array<NetworkLoadBalancerListener>` | - |
-| `customDomains` | no | `option-1 \| option-2` | - |
+| `customDomains` | no | `string[] \| DomainConfiguration[]` | - |
 | `interface` | no | `string: "internal" \| "internet"` | `internet` |
 
 

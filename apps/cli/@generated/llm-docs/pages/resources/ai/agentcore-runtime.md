@@ -521,7 +521,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `authorizer` | no | `AgentCoreJwtAuthorizerConfig` | - |
 | `connectTo` | no | `Array<string>` | - |
 | `description` | no | `string` | - |
-| `endpoints` | no | `Array<AgentCoreRuntimeEndpoint \| option-2>` | - |
+| `endpoints` | no | `Array<AgentCoreRuntimeEndpoint \| string>` | - |
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `lifecycle` | no | `AgentCoreRuntimeLifecycleConfig` | - |

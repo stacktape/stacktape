@@ -328,4 +328,4 @@ Requires `joinDefaultVpc: true`.
 
 Choices:
 - `efs` (`LambdaEfsMount`). Properties: `efsFilesystemName: string`, `rootDirectory?: string`, `mountPath: string`.
-- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: option-1 | option-2`, `mountPath: string`.
+- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: string | { Ref, … }`, `mountPath: string`.

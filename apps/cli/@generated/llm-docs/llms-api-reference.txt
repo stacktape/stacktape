@@ -611,7 +611,7 @@ type AgentCoreRuntimePackaging =
 
 type AgentCoreRuntimeEndpoints =
   | AgentCoreRuntimeEndpointConfig
-  | "option-2";
+  | string;
 ```
 
 ## Property: `packaging`
@@ -685,7 +685,7 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 ## Property: `endpoints`
 
 - Required: no
-- Type: `Array<AgentCoreRuntimeEndpoint | option-2>`
+- Type: `Array<AgentCoreRuntimeEndpoint | string>`
 
 Runtime endpoints. Omit this property to create one endpoint named `default`.
 
@@ -695,7 +695,7 @@ in this list.
 
 Choices:
 - `AgentCoreRuntimeEndpoint` (`AgentCoreRuntimeEndpointConfig`). Properties: `name: string`, `description?: string`, `runtimeVersion?: string`.
-- `option-2`
+- `string`
 
 ## Property: `environment`
 
@@ -2888,8 +2888,8 @@ type ApplicationLoadBalancerProps = {
 
 /** Union choices used by the properties above. */
 type ApplicationLoadBalancerCustomDomains =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | DomainConfiguration[];
 ```
 
 ## Property: `alarms`
@@ -2909,7 +2909,7 @@ Put a CDN (CloudFront) in front of this load balancer for caching and lower late
 ## Property: `customDomains`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | DomainConfiguration[]`
 
 Custom domains.
 
@@ -2919,8 +2919,8 @@ If you manage DNS yourself, set `disableDnsRecordCreation` and provide `customCe
 Backward compatible format `string[]` is still supported.
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `DomainConfiguration[]`
 
 ## Property: `disabledGlobalAlarms`
 
@@ -3469,7 +3469,7 @@ type AstroWebProps = {
 /** Union choices used by the properties above. */
 type AstroWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -3584,7 +3584,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -3602,7 +3602,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -10079,7 +10079,7 @@ Requires `joinDefaultVpc: true`.
 
 Choices:
 - `efs` (`LambdaEfsMount`). Properties: `efsFilesystemName: string`, `rootDirectory?: string`, `mountPath: string`.
-- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: option-1 | option-2`, `mountPath: string`.
+- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: string | { Ref, … }`, `mountPath: string`.
 
 ---
 
@@ -12476,20 +12476,18 @@ type KafkaTopicIntegration = {
 
 /** Union choices used by the properties above. */
 type KafkaTopicIntegrationProperties =
-  | "option-1"
-  | "option-2"
-  | "option-3";
+  | object;
 ```
 
 ## Property: `properties`
 
 - Required: yes
-- Type: `option-1 | option-2 | option-3`
+- Type: `{ kafkaClusterName, … } | { mskClusterArn, … } | { customKafkaConfiguration, … }`
 
 Choices:
-- `option-1`. Properties: `kafkaClusterName: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
-- `option-2`. Properties: `mskClusterArn: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
-- `option-3`. Properties: `customKafkaConfiguration: CustomKafkaEventSource`, `vpc?: KafkaEventSourceVpcConfig`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ kafkaClusterName, … }`. Properties: `kafkaClusterName: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ mskClusterArn, … }`. Properties: `mskClusterArn: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ customKafkaConfiguration, … }`. Properties: `customKafkaConfiguration: CustomKafkaEventSource`, `vpc?: KafkaEventSourceVpcConfig`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
 
 ---
 
@@ -13675,11 +13673,11 @@ type LambdaFunctionEvents =
 
 type LambdaFunctionReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type LambdaFunctionTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 
 type LambdaFunctionVolumeMounts =
   | LambdaEfsMount
@@ -13915,7 +13913,7 @@ Skip this for background jobs, cron tasks, or data pipelines.
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -13933,7 +13931,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `reservedConcurrency`
 
@@ -13991,7 +13989,7 @@ Maximum: 1,800 seconds (30 minutes). For longer tasks, use a `durable-workflow`,
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this function.
 
@@ -14002,7 +14000,7 @@ no code changes required.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `url`
 
@@ -14027,7 +14025,7 @@ Requires `joinDefaultVpc: true` (Stacktape will remind you if you forget).
 
 Choices:
 - `efs` (`LambdaEfsMount`). Properties: `efsFilesystemName: string`, `rootDirectory?: string`, `mountPath: string`.
-- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: option-1 | option-2`, `mountPath: string`.
+- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: string | { Ref, … }`, `mountPath: string`.
 
 ---
 
@@ -14077,20 +14075,20 @@ type LambdaS3FilesMountProps = {
 
 /** Union choices used by the properties above. */
 type LambdaS3FilesMountAccessPointArn =
-  | "option-1"
-  | "option-2";
+  | string
+  | object;
 ```
 
 ## Property: `accessPointArn`
 
 - Required: yes
-- Type: `option-1 | option-2`
+- Type: `string | { Ref, … }`
 
 ARN of an existing S3 Files access point.
 
 Choices:
-- `option-1`
-- `option-2`. Properties: `Ref?: unknown`, `Condition?: unknown`, `Fn::And?: unknown`, `Fn::Base64?: unknown`, `Fn::Equals?: unknown`, `Fn::FindInMap?: unknown`, `Fn::GetAtt?: unknown`, `Fn::GetAZs?: unknown`, `Fn::If?: unknown`, `Fn::ImportValue?: unknown`, `Fn::Join?: unknown`, `Fn::Not?: unknown`, `Fn::Or?: unknown`, `Fn::Select?: unknown`, `Fn::Split?: unknown`, `Fn::Sub?: unknown`.
+- `string`
+- `{ Ref, … }`. Properties: `Ref?: unknown`, `Condition?: unknown`, `Fn::And?: unknown`, `Fn::Base64?: unknown`, `Fn::Equals?: unknown`, `Fn::FindInMap?: unknown`, `Fn::GetAtt?: unknown`, `Fn::GetAZs?: unknown`, `Fn::If?: unknown`, `Fn::ImportValue?: unknown`, `Fn::Join?: unknown`, `Fn::Not?: unknown`, `Fn::Or?: unknown`, `Fn::Select?: unknown`, `Fn::Split?: unknown`, `Fn::Sub?: unknown`.
 
 ## Property: `mountPath`
 
@@ -15783,13 +15781,13 @@ stop ends by itself after at most 24 hours, earlier for a queue whose messages w
 /** Union choices used by the properties above. */
 type SpendProtectionAlarmChoices =
   | SpendProtectionAlarm
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `alarm`
 
 - Required: no
-- Type: `SpendProtectionAlarm | option-2`
+- Type: `SpendProtectionAlarm | boolean`
 - Default: `true`
 
 When to alert.
@@ -15802,7 +15800,7 @@ resource spends more than `minimumUsdPerHour`. After that, it alerts when the re
 
 Choices:
 - `SpendProtectionAlarm` (`SpendProtectionAlarm`). Properties: `timesNormal?: number`, `minimumUsdPerHour?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `stop`
 
@@ -15937,11 +15935,11 @@ to return different values for different stages. */
 /** Union choices used by the properties above. */
 type StackConfigNat =
   | NatSettings
-  | "option-2";
+  | "ec2" | "gateway" | "ha-ec2";
 
 type StackConfigSleep =
   | StageSleep
-  | "option-2";
+  | false;
 ```
 
 ## Property: `disableStackInfoSaving`
@@ -15958,7 +15956,7 @@ By default, Stacktape saves resource details and custom outputs to
 ## Property: `nat`
 
 - Required: no
-- Type: `NatSettings | option-2`
+- Type: `NatSettings | "ec2" | "gateway" | "ha-ec2"`
 
 NAT: outbound internet for workloads in the private subnets.
 
@@ -15978,7 +15976,7 @@ place this stack's VPC functions in the reused VPC's private subnets.
 
 Choices:
 - `NatSettings` (`NatSettings`). Properties: `type: string: "ec2" | "gateway" | "ha-ec2"`, `instanceSize?: string`, `availabilityZones?: number: 2 | 3`.
-- `option-2`
+- `"ec2" | "gateway" | "ha-ec2"`
 
 ## Property: `outputs`
 
@@ -15997,7 +15995,7 @@ Optionally exported for cross-stack references (via `export: true`)
 ## Property: `sleep`
 
 - Required: no
-- Type: `StageSleep | option-2`
+- Type: `StageSleep | false`
 
 Stops this stage when nobody needs it, and starts it again.
 
@@ -16039,8 +16037,8 @@ Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep:
 previews.
 
 Choices:
-- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
-- `option-2`
+- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | boolean`, `keepAwake?: Array<string>`.
+- `false`
 
 ## Property: `spendProtection`
 
@@ -16205,7 +16203,7 @@ type StageSleep = {
 /** Union choices used by the properties above. */
 type StageSleepWhenIdleChoices =
   | StageSleepWhenIdle
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `awakeHours`
@@ -16232,7 +16230,7 @@ stays up.
 ## Property: `whenIdle`
 
 - Required: no
-- Type: `StageSleepWhenIdle | option-2`
+- Type: `StageSleepWhenIdle | boolean`
 
 Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
 
@@ -16264,7 +16262,7 @@ each HTTP API, load balancer, function URL and CDN of the stage, and twice that 
 
 Choices:
 - `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.
-- `option-2`
+- `boolean`
 
 ---
 
@@ -18462,11 +18460,11 @@ type ContainerWorkloadProps = {
 /** Union choices used by the properties above. */
 type ContainerWorkloadReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type ContainerWorkloadTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `containers`
@@ -18560,7 +18558,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -18574,7 +18572,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -18586,7 +18584,7 @@ Auto-scaling: how many instances and when to add/remove them.
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this workload.
 
@@ -18603,7 +18601,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `usePrivateSubnetsWithNAT`
 
@@ -18651,7 +18649,7 @@ type ContainerWorkloadResourcesConfig = {
 /** Union choices used by the properties above. */
 type ContainerWorkloadResourcesConfigUseSpotInstances =
   | ContainerWorkloadSpotInstances
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `architecture`
@@ -18700,7 +18698,7 @@ For EC2: auto-detected from instance type if omitted.
 ## Property: `useSpotInstances`
 
 - Required: no
-- Type: `ContainerWorkloadSpotInstances | option-2`
+- Type: `ContainerWorkloadSpotInstances | boolean`
 - Default: `false`
 
 Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
@@ -18727,7 +18725,7 @@ A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of
 
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
-- `option-2`
+- `boolean`
 
 ---
 
@@ -19024,8 +19022,8 @@ type NetworkLoadBalancerProps = {
 
 /** Union choices used by the properties above. */
 type NetworkLoadBalancerCustomDomains =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | DomainConfiguration[];
 ```
 
 ## Property: `listeners`
@@ -19038,7 +19036,7 @@ Listeners define which ports and protocols (TCP/TLS) this load balancer accepts 
 ## Property: `customDomains`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | DomainConfiguration[]`
 
 Custom domains.
 
@@ -19048,8 +19046,8 @@ If you manage DNS yourself, set `disableDnsRecordCreation` and provide `customCe
 Backward compatible format `string[]` is still supported.
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `DomainConfiguration[]`
 
 ## Property: `interface`
 
@@ -19232,7 +19230,7 @@ type NextjsWebProps = {
 /** Union choices used by the properties above. */
 type NextjsWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -19346,7 +19344,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -19364,7 +19362,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -19549,7 +19547,7 @@ type NuxtWebProps = {
 /** Union choices used by the properties above. */
 type NuxtWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -19664,7 +19662,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -19682,7 +19680,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -20236,11 +20234,11 @@ type PrivateServicePackaging =
 
 type PrivateServiceReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type PrivateServiceTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `packaging`
@@ -20395,7 +20393,7 @@ Protocol for metrics collection. Set to enable protocol-specific metrics (e.g., 
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -20409,7 +20407,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -20459,7 +20457,7 @@ background. Services with a gradual `deployment` (blue/green) default to 2 secon
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this service.
 
@@ -20476,7 +20474,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `usePrivateSubnetsWithNAT`
 
@@ -22323,7 +22321,7 @@ type RemixWebProps = {
 /** Union choices used by the properties above. */
 type RemixWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -22438,7 +22436,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -22456,7 +22454,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -22488,24 +22486,21 @@ type AndIntrinsic = {
 
 /** Union choices used by the properties above. */
 type AndIntrinsicFnAnd =
-  | "option-1"
-  | AndIntrinsic
-  | "option-3"
-  | "option-4"
-  | "option-5";
+  | object
+  | AndIntrinsic;
 ```
 
 ## Property: `Fn::And`
 
 - Required: yes
-- Type: `Array<option-1 | AndIntrinsic | option-3 | option-4 | option-5>`
+- Type: `Array<{ Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or }>`
 
 Choices:
-- `option-1`. Properties: `Condition: string`.
+- `{ Condition }`. Properties: `Condition: string`.
 - `AndIntrinsic` (`AndIntrinsic`). Properties: `Fn::And: Array<ConditionExpression>`.
-- `option-3`. Properties: `Fn::Equals: Array<unknown>`.
-- `option-4`. Properties: `Fn::Not: Array<unknown>`.
-- `option-5`. Properties: `Fn::Or: Array<ConditionExpression>`.
+- `{ Fn::Equals }`. Properties: `Fn::Equals: Array<unknown>`.
+- `{ Fn::Not }`. Properties: `Fn::Not: Array<unknown>`.
+- `{ Fn::Or }`. Properties: `Fn::Or: Array<ConditionExpression>`.
 
 ---
 
@@ -22617,8 +22612,8 @@ type CloudFormationResource<string,object> = {
 
 /** Union choices used by the properties above. */
 type CloudFormationResource<string,object>DependsOn =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | string;
 ```
 
 ## Property: `Properties`
@@ -22649,11 +22644,11 @@ type CloudFormationResource<string,object>DependsOn =
 ## Property: `DependsOn`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | string`
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `string`
 
 ## Property: `Metadata`
 
@@ -22713,8 +22708,8 @@ type PropertylessCloudFormationResource<string> = {
 
 /** Union choices used by the properties above. */
 type PropertylessCloudFormationResource<string>DependsOn =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | string;
 ```
 
 ## Property: `Type`
@@ -22740,11 +22735,11 @@ type PropertylessCloudFormationResource<string>DependsOn =
 ## Property: `DependsOn`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | string`
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `string`
 
 ## Property: `Metadata`
 
@@ -22799,50 +22794,39 @@ type SubIntrinsic = {
 
 /** Union choices used by the properties above. */
 type SubIntrinsicFnSub =
-  | "option-1"
-  | "option-2"
+  | object
   | AndIntrinsic
-  | "option-4"
-  | "option-5"
-  | "option-6"
   | Base64Intrinsic
-  | "option-8"
-  | "option-9"
-  | "option-10"
-  | "option-11"
   | JoinIntrinsic
   | SelectIntrinsic
-  | "option-14"
   | SubIntrinsic
-  | "option-16"
-  | "option-17"
-  | "option-18";
+  | string;
 ```
 
 ## Property: `Fn::Sub`
 
 - Required: yes
-- Type: `option-1 | option-2 | AndIntrinsic | option-4 | option-5 | option-6 | Base64Intrinsic | option-8 | option-9 | option-10 | option-11 | JoinIntrinsic | SelectIntrinsic | option-14 | SubIntrinsic | option-16 | option-17 | option-18`
+- Type: `{ Ref } | { Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or } | Base64Intrinsic | { Fn::FindInMap } | { Fn::GetAtt } | { Fn::GetAZs } | { Fn::ImportValue } | JoinIntrinsic | SelectIntrinsic | { Fn::Split } | SubIntrinsic | { Fn::If } | object[] | string`
 
 Choices:
-- `option-1`. Properties: `Ref: string`.
-- `option-2`. Properties: `Condition: string`.
-- `AndIntrinsic` (`AndIntrinsic`). Properties: `Fn::And: Array<option-1 | AndIntrinsic | option-3 | option-4 | option-5>`.
-- `option-4`. Properties: `Fn::Equals: Array<unknown>`.
-- `option-5`. Properties: `Fn::Not: Array<unknown>`.
-- `option-6`. Properties: `Fn::Or: Array<option-1 | AndIntrinsic | option-3 | option-4 | option-5>`.
+- `{ Ref }`. Properties: `Ref: string`.
+- `{ Condition }`. Properties: `Condition: string`.
+- `AndIntrinsic` (`AndIntrinsic`). Properties: `Fn::And: Array<{ Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or }>`.
+- `{ Fn::Equals }`. Properties: `Fn::Equals: Array<unknown>`.
+- `{ Fn::Not }`. Properties: `Fn::Not: Array<unknown>`.
+- `{ Fn::Or }`. Properties: `Fn::Or: Array<{ Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or }>`.
 - `Base64Intrinsic` (`Base64Intrinsic`). Properties: `Fn::Base64: unknown`.
-- `option-8`. Properties: `Fn::FindInMap: Array<unknown>`.
-- `option-9`. Properties: `Fn::GetAtt: Array<unknown>`.
-- `option-10`. Properties: `Fn::GetAZs: unknown`.
-- `option-11`. Properties: `Fn::ImportValue: unknown`.
+- `{ Fn::FindInMap }`. Properties: `Fn::FindInMap: Array<unknown>`.
+- `{ Fn::GetAtt }`. Properties: `Fn::GetAtt: Array<unknown>`.
+- `{ Fn::GetAZs }`. Properties: `Fn::GetAZs: unknown`.
+- `{ Fn::ImportValue }`. Properties: `Fn::ImportValue: unknown`.
 - `JoinIntrinsic` (`JoinIntrinsic`). Properties: `Fn::Join: Array<unknown>`.
 - `SelectIntrinsic` (`SelectIntrinsic`). Properties: `Fn::Select: Array<unknown>`.
-- `option-14`. Properties: `Fn::Split: Array<unknown>`.
-- `SubIntrinsic` (`SubIntrinsic`). Properties: `Fn::Sub: option-1 | option-2 | AndIntrinsic | option-4 | option-5 | option-6 | Base64Intrinsic | option-8 | option-9 | option-10 | option-11 | JoinIntrinsic | SelectIntrinsic | option-14 | SubIntrinsic | option-16 | option-17 | option-18`.
-- `option-16`. Properties: `Fn::If: Array<unknown>`.
-- `option-17`
-- `option-18`
+- `{ Fn::Split }`. Properties: `Fn::Split: Array<unknown>`.
+- `SubIntrinsic` (`SubIntrinsic`). Properties: `Fn::Sub: { Ref } | { Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or } | Base64Intrinsic | { Fn::FindInMap } | { Fn::GetAtt } | { Fn::GetAZs } | { Fn::ImportValue } | JoinIntrinsic | SelectIntrinsic | { Fn::Split } | SubIntrinsic | { Fn::If } | object[] | string`.
+- `{ Fn::If }`. Properties: `Fn::If: Array<unknown>`.
+- `object[]`
+- `string`
 
 ---
 
@@ -23022,7 +23006,7 @@ type SolidStartWebProps = {
 /** Union choices used by the properties above. */
 type SolidStartWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -23137,7 +23121,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -23155,7 +23139,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -24657,18 +24641,18 @@ type Task = {
 
 /** Union choices used by the properties above. */
 type TaskResource =
-  | "option-1"
-  | "option-2";
+  | object
+  | string;
 ```
 
 ## Property: `Resource`
 
 - Required: yes
-- Type: `option-1 | option-2`
+- Type: `object | string`
 
 Choices:
-- `option-1`
-- `option-2`
+- `object`
+- `string`
 
 ## Property: `Type`
 
@@ -24892,7 +24876,7 @@ type SvelteKitWebProps = {
 /** Union choices used by the properties above. */
 type SvelteKitWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -25007,7 +24991,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -25025,7 +25009,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -25451,7 +25435,7 @@ type TanStackWebProps = {
 /** Union choices used by the properties above. */
 type TanStackWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -25566,7 +25550,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -25584,7 +25568,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -28706,11 +28690,11 @@ type WebServiceLoadBalancing =
 
 type WebServiceReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type WebServiceTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `packaging`
@@ -28946,7 +28930,7 @@ which briefly interrupts traffic during the update.
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -28960,7 +28944,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -29010,7 +28994,7 @@ background. Services with a gradual `deployment` (blue/green) default to 2 secon
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this service.
 
@@ -29027,7 +29011,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `useFirewall`
 
@@ -29338,11 +29322,11 @@ type WorkerServicePackaging =
 
 type WorkerServiceReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type WorkerServiceTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `packaging`
@@ -29470,7 +29454,7 @@ View logs with `stacktape logs` or in the Stacktape Console.
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -29484,7 +29468,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -29534,7 +29518,7 @@ background. Services with a gradual `deployment` (blue/green) default to 2 secon
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this service.
 
@@ -29551,7 +29535,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `usePrivateSubnetsWithNAT`
 

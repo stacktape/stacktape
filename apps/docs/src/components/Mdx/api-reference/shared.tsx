@@ -12,6 +12,7 @@
 import { kebabCase } from 'change-case';
 import clsx from 'clsx';
 import { Fragment, type ReactNode } from 'react';
+import { codeColors } from '@/build/code-colors';
 import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
 import { colors, fontFamilyMono } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
@@ -102,23 +103,14 @@ export const tokens = {
   brandBorderStrong: 'rgba(54, 190, 190, 0.9)',
   required: colors.required,
   monoFamily: fontFamilyMono,
-  /**
-   * Catppuccin Mocha syntax colors — same theme as `DocsCodeBlock`'s Shiki output. Use these for
-   * any inline "code-like" display (type names, discriminator values, property names) so the tree
-   * nav and the right-pane code blocks visually agree.
-   */
+  /** The colours of the code blocks (`build/code-theme.ts`), so a type reads the same here and in an example. */
   syntax: {
-    text: '#cdd6f4',
-    comment: '#6c7086',
-    keyword: '#cba6f7', // mauve — language keywords (`type`, `case`)
-    type: '#f9e2af', // yellow — user-defined types / interfaces (`AuroraEngine`)
-    primitive: '#89b4fa', // blue — built-in primitives (`string`, `number`, `boolean`)
-    string: '#a6e3a1', // green — string literals
-    number: '#fab387', // peach — number literals
-    property: '#cdd6f4',
-    variable: '#cdd6f4',
-    operator: '#94e2d5', // teal
-    punct: 'rgba(205, 214, 244, 0.6)'
+    property: codeColors.text,
+    type: codeColors.call,
+    primitive: codeColors.keyword,
+    string: codeColors.string,
+    number: codeColors.value,
+    punct: codeColors.punctuation
   },
   /** A panel: the sheet's hairline, drawn as a shadow so it does not change the panel's size. */
   panelShadow: 'inset 0 0 0 1px var(--docs-sheet-border)',
@@ -159,7 +151,7 @@ const getReadableTypeSummary = (typeInfo: ApiTypeInfo): string => {
   if (typeInfo.kind === 'reference') return typeInfo.typeName;
   if (typeInfo.kind === 'union') {
     return typeInfo.branches
-      .map((branch) => (branch.label.includes('-') ? `"${branch.label}"` : (branch.typeName ?? branch.label)))
+      .map((branch) => branch.typeName ?? (typeInfo.discriminator ? `"${branch.label}"` : branch.label))
       .join(' | ');
   }
   if (typeInfo.kind === 'primitive') {
@@ -224,7 +216,7 @@ export const getPropertyChildren = (typeInfo: ApiTypeInfo): PropertyChildren | n
 };
 
 /* --------------------------------------------------------------------------------------------
- * TypeView — render a `ApiTypeInfo` as JSX with per-token Catppuccin Mocha colors.
+ * TypeView — render a `ApiTypeInfo` as JSX with the code blocks' colours.
  *
  * Two modes:
  *   - `inline`  → single line, truncates with ellipsis. The wrapper carries `title=fullText`
@@ -232,12 +224,6 @@ export const getPropertyChildren = (typeInfo: ApiTypeInfo): PropertyChildren | n
  *   - `pretty`  → wraps; long literal/branch unions break one-per-line so they read like a
  *                 prettier-formatted TS source.
  *
- * Tokens are colored:
- *   - type names  → yellow (`syntax.type`)
- *   - strings     → green  (`syntax.string`)
- *   - numbers     → peach  (`syntax.number`)
- *   - punct, `[]`, `|`, `:` etc. → muted (`syntax.punct`)
- *   - primitives  → text-color
  * -------------------------------------------------------------------------------------------- */
 
 type TypeViewMode = 'inline' | 'pretty';
@@ -254,8 +240,6 @@ const renderLiteral = (value: string | number | boolean): ReactNode => {
 };
 
 const renderPrimitiveType = (name: string): ReactNode => {
-  // `string` / `number` / `boolean` etc. — built-in primitive, blue. Distinct from yellow
-  // (which is reserved for user-defined interfaces / type references).
   return <span style={{ color: tokens.syntax.primitive }}>{name}</span>;
 };
 
@@ -293,8 +277,11 @@ const renderTypeNode = (typeInfo: ApiTypeInfo, mode: TypeViewMode): ReactNode =>
               key: branch.typeName,
               node: <span style={{ color: tokens.syntax.type }}>{branch.typeName}</span>
             }
-          : // Non-typeName branch → discriminator value; render as string literal.
-            { key: branch.label, node: renderLiteral(branch.label) }
+          : // A branch without a type name: its discriminator value, or the type itself (`boolean`).
+            {
+              key: branch.label,
+              node: typeInfo.discriminator ? renderLiteral(branch.label) : renderPrimitiveType(branch.label)
+            }
       ),
       mode
     );

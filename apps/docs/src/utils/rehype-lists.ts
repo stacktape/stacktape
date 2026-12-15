@@ -3,8 +3,8 @@ import type { AstNode, AstParent } from './ast';
 /**
  * Lists drawn by what they hold, decided from the Markdown while the site is built:
  *
- * - bullets that each open with a bold lead ("**Format:** …") become rows of a name and its description
- *   (`.docs-terms`, global.css),
+ * - bullets that each open with a bold lead ("**Format:** …", "For **Python**, use …") become rows of a name and its
+ *   description (`.docs-terms`, global.css),
  * - three or more numbered items that each open with a bold lead become steps, the markup of
  *   `@stacktape/ui-react/steps`,
  * - `<Steps>` with `<Step title="…">` writes such steps by hand, for a step whose instructions are more than a line.
@@ -19,6 +19,8 @@ export function rehypeLists() {
 
 /** Names longer than this stand above their descriptions: beside them they would take half the column. */
 const LONGEST_NAME_BESIDE = 34;
+/** Unless every description is about this short: then both fit on one line. */
+const SHORT_DESCRIPTION = 64;
 const FEWEST_STEPS = 3;
 
 /** Words that open a description and are written in lower case. Any other opening word starts a sentence. */
@@ -62,10 +64,12 @@ const designedList = (node: AstNode): AstNode => {
   const items = leads as Lead[];
   if (node.tagName === 'ol') return items.length < FEWEST_STEPS ? node : stepsOf(items);
   if (items.length < 2 || items.some(({ title, body }) => !title || !body.length)) return node;
-  const longestName = Math.max(...items.map(({ title }) => textOf(element('p', {}, title!)).length));
+  const longest = (parts: AstNode[][]) => Math.max(...parts.map((nodes) => textOf(element('p', {}, nodes)).length));
+  const hasLongNames = longest(items.map(({ title }) => title!)) > LONGEST_NAME_BESIDE;
+  const hasShortText = longest(items.map(({ body }) => body)) <= SHORT_DESCRIPTION;
   return element(
     'ul',
-    { className: ['docs-terms', ...(longestName > LONGEST_NAME_BESIDE ? ['docs-terms--above'] : [])] },
+    { className: ['docs-terms', ...(hasLongNames ? [hasShortText ? 'docs-terms--short' : 'docs-terms--above'] : [])] },
     items.map(({ title, body }) =>
       element('li', {}, [
         element('p', { className: ['docs-terms__name'] }, title!),
@@ -79,9 +83,14 @@ const designedList = (node: AstNode): AstNode => {
 const leadOf = (item: AstNode): Lead | undefined => {
   const blocks = withoutBlanks(childrenOf(item));
   const hasParagraph = isElement(blocks[0], 'p');
-  const [strong, ...rest] = hasParagraph
-    ? withoutBlanks(childrenOf(blocks[0]).slice(0, 1)).concat(childrenOf(blocks[0]).slice(1))
-    : blocks;
+  const line = hasParagraph ? childrenOf(blocks[0]) : childrenOf(item);
+  const pointer = pointerOf(line);
+  if (pointer)
+    return {
+      title: pointer.title,
+      body: hasParagraph ? [element('p', {}, pointer.text), ...blocks.slice(1)] : pointer.text
+    };
+  const [strong, ...rest] = hasParagraph ? withoutBlanks(line.slice(0, 1)).concat(line.slice(1)) : blocks;
   if (!isElement(strong, 'strong')) return undefined;
   const asWritten = { body: blocks };
   const lead = textOf(strong).trimEnd();
@@ -93,6 +102,18 @@ const leadOf = (item: AstNode): Lead | undefined => {
   return {
     title: withoutClosingMark(childrenOf(strong)),
     body: hasParagraph ? [...(text.length ? [element('p', {}, text)] : []), ...blocks.slice(1)] : text
+  };
+};
+
+/** "For **pre-built zips**, use …": what it is for, and where to go. */
+const pointerOf = (line: AstNode[]): { title: AstNode[]; text: AstNode[] } | undefined => {
+  const [opening, strong, next, ...rest] = line;
+  if (opening?.type !== 'text' || String(opening.value).trim() !== 'For' || !isElement(strong, 'strong'))
+    return undefined;
+  if (next?.type !== 'text' || !String(next.value).startsWith(', ')) return undefined;
+  return {
+    title: opened(childrenOf(strong)),
+    text: opened([{ ...next, value: String(next.value).slice(2) }, ...rest])
   };
 };
 
@@ -109,7 +130,7 @@ const opened = (nodes: AstNode[]): AstNode[] => {
   const [first, ...rest] = nodes;
   if (first?.type !== 'text') return nodes;
   const text = String(first.value).trimStart();
-  const word = text.match(/^[a-z]+(?=[\s,])/)?.[0];
+  const word = text.match(/^[a-z]+(?=[\s,-]|$)/)?.[0];
   const value = word && !LOWERCASE_NAMES.has(word) ? text[0].toUpperCase() + text.slice(1) : text;
   return value ? [{ ...first, value }, ...rest] : rest;
 };

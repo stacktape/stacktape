@@ -490,12 +490,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `internalHealthCheck` | no | `ContainerHealthCheck` | - |
 | `logging` | no | `ContainerWorkloadContainerLogging` | - |
-| `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
+| `releaseCommand` | no | `ReleaseCommand \| string` | - |
 | `scaling` | no | `ContainerWorkloadScaling` | - |
 | `secrets` | no | `Array<SecretEnvironmentVar>` | - |
 | `sideContainers` | no | `Array<ServiceHelperContainer>` | - |
 | `stopTimeout` | no | `number` | `30` |
-| `tracing` | no | `TracingOptions \| option-2` | - |
+| `tracing` | no | `TracingOptions \| boolean` | - |
 | `usePrivateSubnetsWithNAT` | no | `boolean` | `false` |
 | `volumeMounts` | no | `Array<ContainerEfsMount>` | - |
 

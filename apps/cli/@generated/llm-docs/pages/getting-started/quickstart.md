@@ -4,11 +4,10 @@ Connect your AWS account in the Stacktape Console, generate a config with `npx s
 
 ## Sign up and connect your AWS account
 
-1. Create an account at [console.stacktape.com](https://console.stacktape.com). The Console is free up to $200 a month of managed AWS spend.
-2. Open **Configuration → AWS accounts** (or **Connect one** on the empty **Projects** page).
-3. Enter an **Account name** your team recognizes (for example, `acme-aws`) and click **Open AWS CloudFormation**.
-4. AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
-5. Return to the Console. Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
+1. **Create an account:** Sign up at [console.stacktape.com](https://console.stacktape.com). The Console is free up to $200 a month of managed AWS spend.
+2. **Open AWS CloudFormation:** Open **Configuration → AWS accounts** (or **Connect one** on the empty **Projects** page). Enter an **Account name** your team recognizes (for example, `acme-aws`) and click **Open AWS CloudFormation**.
+3. **Create the stack in AWS:** AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
+4. **Return to the Console:** Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
 
 
 ## Sign in to the CLI
@@ -21,7 +20,7 @@ npx stacktape login
 
 Choose **Sign in with the browser (Recommended)** (or **Enter API key manually**). Your browser opens the Console's approval page with a verification code. Approve it and select your organization if you belong to more than one. The CLI saves an API key on your machine for future commands.
 
-When your organization has one connected AWS account, `stacktape deploy` and other CLI commands pick it automatically and request temporary credentials through the cross-account IAM role — no local AWS keys are needed. If you have multiple connected accounts, pass `--aws-account <name>` (matching the name from step 1) or save a default with [`npx stacktape defaults set`](/cli/defaults-configure).
+When your organization has one connected AWS account, `stacktape deploy` and other CLI commands pick it automatically and request temporary credentials through the cross-account IAM role — no local AWS keys are needed. If you have multiple connected accounts, pass `--aws-account <name>` (the **Account name** you entered) or save a default with [`npx stacktape defaults set`](/cli/defaults-configure).
 
 ## Run `init` in your app
 
@@ -83,9 +82,9 @@ On a desktop, `init` opens a local setup wizard in your browser (keep the termin
 
 ### Analyze and review
 
-1. Pick an analyzer — Claude Code, Codex (both run on your own plan), or **Stacktape, without AI** (local scan) — and click **Analyze my project**.
-2. On **Review**, compare the proposed architecture diagram and monthly cost estimate (fixed charges vs. usage) with your app. Switch from YAML to TypeScript if you prefer `stacktape.ts`, and try changing the region or database size to see the estimate update.
-3. Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote).
+1. **Pick an analyzer:** Choose Claude Code, Codex (both run on your own plan), or **Stacktape, without AI** (local scan), and click **Analyze my project**.
+2. **Review the setup and its cost:** On **Review**, compare the proposed architecture diagram and monthly cost estimate (fixed charges vs. usage) with your app. Switch from YAML to TypeScript if you prefer `stacktape.ts`, and try changing the region or database size to see the estimate update.
+3. **Save the config:** Click **Save and continue** to write `stacktape.yml` or `stacktape.ts` with `projectName` and `region` set. If `init` finds an existing config, it writes a [separate generated file](/getting-started/configure-your-stack#what-init-wrote).
 
 
 > Screenshot: The setup wizard's Review step for an Express app: a Postgres database, the Express service and a database access server with their monthly prices, choices for database access and sleeping, the architecture diagram, and an estimate of $64 a month plus usage Caption: Review for an Express app with Postgres: prices per resource, choices for this app, the diagram and the monthly total.

@@ -760,9 +760,9 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `deployment` | no | `ContainerWorkloadDeploymentConfig` | - |
 | `enableRemoteSessions` | no | `boolean` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
-| `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
+| `releaseCommand` | no | `ReleaseCommand \| string` | - |
 | `scaling` | no | `ContainerWorkloadScaling` | - |
-| `tracing` | no | `TracingOptions \| option-2` | - |
+| `tracing` | no | `TracingOptions \| boolean` | - |
 | `usePrivateSubnetsWithNAT` | no | `boolean` | `false` |
 
 

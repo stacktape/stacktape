@@ -11,17 +11,15 @@ type KafkaTopicIntegration = {
 
 /** Union choices used by the properties above. */
 type KafkaTopicIntegrationProperties =
-  | "option-1"
-  | "option-2"
-  | "option-3";
+  | object;
 ```
 
 ## Property: `properties`
 
 - Required: yes
-- Type: `option-1 | option-2 | option-3`
+- Type: `{ kafkaClusterName, … } | { mskClusterArn, … } | { customKafkaConfiguration, … }`
 
 Choices:
-- `option-1`. Properties: `kafkaClusterName: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
-- `option-2`. Properties: `mskClusterArn: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
-- `option-3`. Properties: `customKafkaConfiguration: CustomKafkaEventSource`, `vpc?: KafkaEventSourceVpcConfig`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ kafkaClusterName, … }`. Properties: `kafkaClusterName: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ mskClusterArn, … }`. Properties: `mskClusterArn: string`, `topicName: string`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.
+- `{ customKafkaConfiguration, … }`. Properties: `customKafkaConfiguration: CustomKafkaEventSource`, `vpc?: KafkaEventSourceVpcConfig`, `startFrom: string: "earliest" | "latest"`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `consumerGroupId?: string`.

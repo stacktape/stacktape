@@ -756,12 +756,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `loadBalancing` | no | `http-api-gateway \| application-load-balancer \| network-load-balancer` | - |
 | `logging` | no | `ContainerWorkloadContainerLogging` | - |
 | `port` | no | `number` | `3000` |
-| `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
+| `releaseCommand` | no | `ReleaseCommand \| string` | - |
 | `scaling` | no | `ContainerWorkloadScaling` | - |
 | `secrets` | no | `Array<SecretEnvironmentVar>` | - |
 | `sideContainers` | no | `Array<ServiceHelperContainer>` | - |
 | `stopTimeout` | no | `number` | `30` |
-| `tracing` | no | `TracingOptions \| option-2` | - |
+| `tracing` | no | `TracingOptions \| boolean` | - |
 | `useFirewall` | no | `string` | - |
 | `usePrivateSubnetsWithNAT` | no | `boolean` | `false` |
 | `volumeMounts` | no | `Array<ContainerEfsMount>` | - |

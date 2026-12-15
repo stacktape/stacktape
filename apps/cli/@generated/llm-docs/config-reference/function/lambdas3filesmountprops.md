@@ -14,20 +14,20 @@ type LambdaS3FilesMountProps = {
 
 /** Union choices used by the properties above. */
 type LambdaS3FilesMountAccessPointArn =
-  | "option-1"
-  | "option-2";
+  | string
+  | object;
 ```
 
 ## Property: `accessPointArn`
 
 - Required: yes
-- Type: `option-1 | option-2`
+- Type: `string | { Ref, … }`
 
 ARN of an existing S3 Files access point.
 
 Choices:
-- `option-1`
-- `option-2`. Properties: `Ref?: unknown`, `Condition?: unknown`, `Fn::And?: unknown`, `Fn::Base64?: unknown`, `Fn::Equals?: unknown`, `Fn::FindInMap?: unknown`, `Fn::GetAtt?: unknown`, `Fn::GetAZs?: unknown`, `Fn::If?: unknown`, `Fn::ImportValue?: unknown`, `Fn::Join?: unknown`, `Fn::Not?: unknown`, `Fn::Or?: unknown`, `Fn::Select?: unknown`, `Fn::Split?: unknown`, `Fn::Sub?: unknown`.
+- `string`
+- `{ Ref, … }`. Properties: `Ref?: unknown`, `Condition?: unknown`, `Fn::And?: unknown`, `Fn::Base64?: unknown`, `Fn::Equals?: unknown`, `Fn::FindInMap?: unknown`, `Fn::GetAtt?: unknown`, `Fn::GetAZs?: unknown`, `Fn::If?: unknown`, `Fn::ImportValue?: unknown`, `Fn::Join?: unknown`, `Fn::Not?: unknown`, `Fn::Or?: unknown`, `Fn::Select?: unknown`, `Fn::Split?: unknown`, `Fn::Sub?: unknown`.
 
 ## Property: `mountPath`
 
