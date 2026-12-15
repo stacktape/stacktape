@@ -31,7 +31,8 @@
     position: sticky;
     top: calc(var(--w-header-h) + var(--w-gap));
     align-self: start;
-    height: calc(100dvh - var(--w-header-h) - 2 * var(--w-gap) - var(--w-run-head-h) - 16px);
+    /* In a tall window no taller than the usual list beside it, so neither column hangs far below the other. */
+    height: min(calc(100dvh - var(--w-header-h) - 2 * var(--w-gap) - var(--w-run-head-h) - 16px), 680px);
   }
 
   .r-live {
@@ -85,107 +86,84 @@
     line-height: 20px;
   }
 
-  .r-live .w-manage {
-    margin-top: 20px;
+  .w-next.is-alone {
+    margin-top: var(--w-gap);
   }
 
-  /*
-   * The two next steps that matter most, the Console and the coding agent, in a raised card with their icons in the
-   * brand's colour and a larger title. The rest is a flat, outlined list under them. Their buttons stay secondary, so
-   * Open app is still the strongest.
-   */
-  /* A brand-coloured edge, as on the Deploy section that needs attention. */
-  .w-next.is-lead {
-    position: relative;
-  }
-
-  .w-next.is-lead::before {
-    background: var(--w-brand);
-    content: '';
-    inset: 0 auto 0 0;
-    position: absolute;
-    width: 2px;
-  }
-
-  .w-next.is-lead .w-next-icon:not(.is-done) {
-    background: var(--w-brand-soft);
-    color: var(--w-brand-text);
-  }
-
-  .w-next.is-lead .w-next-row h3 {
-    color: var(--w-text-strong);
-    font-size: 15px;
-  }
-
-  .w-next.is-lead .w-next-head .stp-ui-button {
-    --stp-control-height: 34px;
-    --stp-button-padding-x: 14px;
-  }
-
-  .w-next.is-quiet {
-    border: 1px solid var(--w-line);
-  }
-
-  .w-next.is-quiet .w-next-icon:not(.is-done) {
-    background: none;
-    color: var(--w-subtle);
-  }
-
-  .w-next.is-quiet .w-next-row h3 {
-    font-size: 13px;
-  }
-
-  .w-next.is-quiet .w-next-row p {
-    color: var(--w-subtle);
-  }
-
-  /* Outlined and smaller, so the lead rows' buttons stand above them. */
-  .w-next.is-quiet .w-next-head .stp-ui-button--secondary {
-    --stp-control-height: 30px;
-    --stp-button-padding-x: 10px;
-    --stp-button-secondary-surface: transparent;
-    --stp-button-secondary-shadow: inset 0 0 0 1px var(--w-line-strong);
-    --stp-button-secondary-shadow-hover:
-      inset 0 0 0 1px var(--w-line-strong), inset 0 0 0 100px rgba(255, 255, 255, 0.07);
-    --stp-button-secondary-shadow-active:
-      inset 0 0 0 1px var(--w-line-strong), inset 0 0 0 100px rgba(255, 255, 255, 0.12);
-    font-size: 13px;
-  }
-
-  .w-next.is-lead + .w-next.is-quiet {
-    margin-top: 12px;
-  }
-
-  /* All of them are in view on a laptop. */
   @media (min-width: 761px) {
     .r-live .w-live {
-      padding: 4px 24px 14px;
+      padding: 4px 24px 16px;
+    }
+
+    /* On the result card's edges. */
+    .r-live .w-next-row {
+      padding: 16px 24px;
     }
 
     .r-live .w-next-title {
-      margin: 20px 0 10px;
-    }
-
-    .r-live .w-next-row {
-      padding: 12px 20px;
-    }
-
-    .r-live .w-next.is-lead .w-next-row {
-      padding: 16px 20px;
-    }
-
-    .r-live .w-next.is-quiet .w-next-row {
-      padding: 10px 20px;
-    }
-
-    .r-live .w-next-body {
-      gap: 10px;
-      margin-top: 10px;
+      margin: 24px 0 10px;
     }
   }
 
-  .r-remove-secrets {
-    margin: 12px 0 0;
+  /* What a row opens: the commands, each under what it is for. */
+  .w-next-opened {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 4px 0 6px;
+  }
+
+  .w-next-opened .r-command-label {
+    margin-bottom: 6px;
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-next-opened .r-command > p + p {
+    margin: -4px 0 8px;
+  }
+
+  .w-next-opened strong {
+    color: var(--w-text);
+  }
+
+  .r-secret-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .w-next-opened .r-secret-lines > p {
+    margin: 0;
+  }
+
+  /* ── The deploy's log and steps over the page ────────────────────────────────────────────── */
+
+  /* One size whatever is shown, so a tab or a filter never moves it. */
+  .r-logs {
+    --stp-dialog-width: min(1080px, 100vw - 32px);
+
+    height: min(820px, 100vh - 32px);
+  }
+
+  .r-logs .r-logs-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+    background: none;
+  }
+
+  .r-logs .stp-ui-dialog__header {
+    position: static;
+    margin: 0;
+    padding: 22px 64px 12px 20px;
+  }
+
+  .r-logs .stp-ui-dialog__close {
+    top: 18px;
+    right: 16px;
   }
 
   /* ── A deploy the agent is repairing ─────────────────────────────────────────────────────── */
@@ -950,24 +928,12 @@
   }
 
   .r-log-copy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    margin-left: auto;
-    padding: 0 10px;
-    border: none;
-    border-radius: var(--w-radius-chip);
-    background: none;
-    color: var(--w-muted);
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
+    --stp-control-height: 30px;
+    --stp-button-plain-padding-x: 10px;
 
-  .r-log-copy:hover {
-    background: var(--w-hover);
-    color: var(--w-text);
+    margin-left: auto;
+    color: var(--w-muted);
+    font-size: 13px;
   }
 
   .r-log-lines {
@@ -1273,41 +1239,12 @@
     line-height: 20px;
   }
 
-  .w-next-body > .r-command,
-  .r-secret-steps > .r-command {
+  .w-next-opened > .r-command {
     margin-top: 0;
   }
 
   .w-next-body:has(> .w-expand:only-child:not([data-open])) {
     margin-top: 0;
-  }
-
-  /*
-   * Secrets the app runs without for now: the quiet list's last row, its title in the description's grey and not bold,
-   * so it reads as something to remember rather than a step left undone. Its steps open from a disclosure.
-   */
-  .w-next.is-quiet .w-next-row.is-later h3 {
-    color: var(--w-muted);
-    font-weight: 500;
-  }
-
-  .w-next-row.is-later .w-next-head > .w-disclosure {
-    padding: 6px 0;
-  }
-
-  .r-later-secret {
-    display: block;
-  }
-
-  .r-secret-steps {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
-
-  .r-secret-steps > .r-command {
-    width: 100%;
   }
 
   /* In a long alert the mark stands beside the first line. */
@@ -1321,14 +1258,23 @@
 
   /* ── Live and failure ────────────────────────────────────────────────────────────────────── */
 
-  /* What it costs and how long it took: each with its name over it, in columns that wrap whole. */
+  /* What it costs and how long it took, each with its name over it, and at the end of the same line the two links. Too
+   * narrow for both, the links go under the facts. */
+  .r-result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: last baseline;
+    justify-content: space-between;
+    gap: 12px 28px;
+    padding: 16px 0 0;
+    border-top: 1px solid var(--w-line);
+  }
+
   .r-facts {
     display: flex;
     flex-wrap: wrap;
     gap: 12px 36px;
     margin: 0;
-    padding: 16px 0 0;
-    border-top: 1px solid var(--w-line);
   }
 
   .r-facts:empty {
@@ -1343,12 +1289,20 @@
 
   .r-facts dd {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     margin: 2px 0 0;
     color: var(--w-text);
     font-size: 14px;
     line-height: 28px;
+  }
+
+  /* Every value stands on the price's baseline, larger type or not. */
+  .r-facts dd::before {
+    margin-right: -6px;
+    content: '\200b';
+    font-size: 20px;
+    font-weight: 600;
   }
 
   .r-facts .is-price strong {
@@ -1357,17 +1311,12 @@
     font-weight: 600;
   }
 
-  .r-facts .is-link {
-    margin-left: auto;
-  }
-
-  .r-facts .is-link a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--w-brand-text);
+  .r-result-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
     font-size: 13px;
-    line-height: 24px;
+    line-height: 28px;
   }
 
   /* A fix that is a sentence rather than a heading. */
@@ -1555,69 +1504,6 @@
     margin-bottom: 8px;
   }
 
-  /* ── Things to ask a coding agent ────────────────────────────────────────────────────────── */
-
-  .r-prompts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .r-prompt {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    max-width: 100%;
-    min-height: 32px;
-    padding: 5px 10px 5px 12px;
-    border: 1px solid var(--w-line-strong);
-    border-radius: var(--w-radius-small);
-    background: var(--w-code-fill);
-    color: var(--w-text);
-    font: inherit;
-    font-size: 13px;
-    line-height: 18px;
-    text-align: left;
-    cursor: pointer;
-    transition:
-      border-color 120ms var(--w-ease),
-      background 120ms var(--w-ease);
-  }
-
-  .r-prompt:hover {
-    border-color: var(--w-brand-line);
-    background: var(--w-brand-soft);
-  }
-
-  .r-prompt:focus-visible {
-    outline: 2px solid var(--w-brand-line);
-    outline-offset: 1px;
-  }
-
-  .r-prompt-copy {
-    display: inline-flex;
-    flex: none;
-    color: var(--w-faint);
-  }
-
-  .r-prompt:hover .r-prompt-copy {
-    color: var(--w-brand-text);
-  }
-
-  .r-prompt.is-copied .r-prompt-copy {
-    color: var(--w-ok);
-  }
-
-  .r-prompts-note {
-    margin: 10px 0 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
   /* ── Narrow screens: the page scrolls, and the panels take their content's height ───────── */
 
   @media (max-width: 1020px) {
@@ -1648,10 +1534,6 @@
     .w-title.r-live-title {
       font-size: 32px;
       line-height: 40px;
-    }
-
-    .r-facts .is-link {
-      margin-left: 0;
     }
 
     /* A line of the file wraps under itself instead of running out of the panel. */

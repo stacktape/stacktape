@@ -21,7 +21,7 @@ let deployed: Array<{
   connectAwsAccount?: boolean;
 }> = [];
 let signInActions: WizardSignInAction[] = [];
-let consoleActions: Array<'connect' | 'dismiss'> = [];
+let consoleConnects = 0;
 
 const start = async ({
   onAccountBoxShown,
@@ -30,7 +30,7 @@ const start = async ({
   started = [];
   deployed = [];
   signInActions = [];
-  consoleActions = [];
+  consoleConnects = 0;
   server = await startWizardServer({
     initialState: baseState,
     hooks: {
@@ -59,8 +59,8 @@ const start = async ({
       onSignIn: (action) => {
         signInActions.push(action);
       },
-      onConsoleConnection: (action) => {
-        consoleActions.push(action);
+      onConnectConsole: () => {
+        consoleConnects += 1;
       },
       onAccountBoxShown
     },
@@ -187,7 +187,7 @@ describe('showing a repository file', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onFile: async (path) => {
           requested.push(path);
           return { path, status: 'not-shown', reason: 'not-seen' };
@@ -231,7 +231,7 @@ describe('listing the repository tree', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onTree: async () => {
           calls += 1;
           return { files: ['package.json', 'src/index.ts'], truncated: false };
@@ -311,7 +311,7 @@ describe("reading the project's .env values", () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onEnvironmentValues: async () => {
           calls += 1;
           return { file: '.env', values: [{ name: 'DOMAIN', value: 'example.org' }] };
@@ -691,7 +691,7 @@ describe('the sign-up box', () => {
 });
 
 describe('the Console offer after a deploy', () => {
-  it('passes connect and dismiss through, and nothing without the CSRF token', async () => {
+  it('passes connect through, and nothing without the CSRF token', async () => {
     const { origin, token } = await start();
     const { cookie, body } = await handshake(origin, token);
     const post = (action: string, withCsrf = true) =>
@@ -702,11 +702,10 @@ describe('the Console offer after a deploy', () => {
 
     expect((await post('connect', false)).status).toBe(403);
     expect((await post('disconnect')).status).toBe(404);
-    expect(consoleActions).toEqual([]);
+    expect(consoleConnects).toBe(0);
 
     expect((await post('connect')).status).toBe(200);
-    expect((await post('dismiss')).status).toBe(200);
-    expect(consoleActions).toEqual(['connect', 'dismiss']);
+    expect(consoleConnects).toBe(1);
   });
 });
 

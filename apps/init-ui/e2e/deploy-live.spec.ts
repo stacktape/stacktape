@@ -18,7 +18,6 @@ const STEADY_PARTS = [
   '.r-run.is-live > .w-pane',
   'section[aria-label="Live"]',
   '.w-next-row',
-  '.w-manage-head',
   '.w-check-head',
   '.w-deploy-side'
 ].join(', ');
@@ -69,14 +68,12 @@ const expectOpensInPlace = async (page: Page, toggle: Locator) => {
   }
 };
 
-const liveRows = (page: Page) => page.locator('.w-next.is-quiet > .w-next-row');
-
-test('Live: opening the steps, the delete command or a secret moves nothing above it, and a secret that can wait is the quiet last row', async ({
+test('Live: opening a row or the logs moves nothing above it, and a secret that can wait is not asked for again', async ({
   page,
   startWizard
 }) => {
   test.setTimeout(90_000);
-  // The owner's window: the Live page fits it until the deploy's steps open.
+  // The owner's window: the Live page fits it until a row opens.
   await page.setViewportSize({ width: 2560, height: 1305 });
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', gitHost: 'github' });
   await page.goto(wizard.url);
@@ -89,29 +86,26 @@ test('Live: opening the steps, the delete command or a secret moves nothing abov
   await expect(page.getByRole('region', { name: 'Live' })).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(800);
 
-  // A secret the person skipped asks for it with a button; one the Deploy step said can wait comes last, with its
-  // reason, and opens from a quiet disclosure.
-  const skipped = liveRows(page).filter({ hasText: 'Skipped secret' });
-  await expect(skipped).toContainText("STRIPE_SECRET_KEY isn't saved in AWS.");
-  await expect(skipped.locator('.stp-ui-button', { hasText: 'How to add it' })).toBeVisible();
-  const later = liveRows(page).last();
-  await expect(later).toContainText('Optional secret');
-  await expect(later).toContainText("STRIPE_WEBHOOK_SECRET isn't needed yet. Only webhooks need this.");
-  await expect(later).not.toContainText('Skipped');
-  await expect(later.locator('.stp-ui-button')).toHaveCount(0);
-  await expect(liveRows(page).filter({ hasText: 'STRIPE_WEBHOOK_SECRET' })).toHaveCount(1);
-  await later.getByRole('button', { name: 'How to add it' }).click();
-  await expect(later).toContainText("STRIPE_WEBHOOK_SECRET: $Secret('stripe_webhook_secret')");
-  await later.getByRole('button', { name: 'How to add it' }).click();
+  // Needed and skipped comes first; the one the Deploy step said can wait stays on that step's list.
+  const rows = page.locator('.w-next > .w-next-row');
+  const skipped = rows.first();
+  await expect(skipped).toContainText('Add the secret you skipped');
+  await expect(skipped).toContainText("STRIPE_SECRET_KEY isn't set, so parts of your app may not work.");
+  await expect(page.getByText('STRIPE_WEBHOOK_SECRET')).toHaveCount(0);
+  await expect(rows.last()).toContainText('Terminal commands');
 
   const fits = await page.evaluate(
     () => document.documentElement.scrollHeight <= document.documentElement.clientHeight
   );
   expect(fits, 'the Live page fits the window before anything opens, so a scrollbar would come in').toBe(true);
-  await expectOpensInPlace(page, page.getByRole('button', { name: 'View steps and log' }));
   await expectOpensInPlace(page, skipped.getByRole('button', { name: 'How to add it' }));
-  await expectOpensInPlace(page, later.getByRole('button', { name: 'How to add it' }));
-  await expectOpensInPlace(page, page.getByRole('button', { name: /^Delete (command|steps)$/ }));
+  await expectOpensInPlace(page, rows.last().getByRole('button', { name: 'Show commands' }));
+
+  const before = await steadyParts(page);
+  await page.getByRole('button', { name: 'View deployment logs' }).click();
+  await expect(page.getByRole('dialog', { name: 'Deployment logs' })).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await steadyParts(page)).toEqual(before);
 });
 
 test('Deploy: every part that opens moves nothing above it', async ({ page, startWizard }) => {
@@ -333,8 +327,7 @@ test('no field in the wizard is a password field or invites the browser to save 
   await code.press('Enter');
 
   await expect(page.getByRole('heading', { name: 'Your app is live' })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'View steps and log' }).click();
-  await page.getByRole('tab', { name: /^Log/ }).click();
+  await page.getByRole('button', { name: 'View deployment logs' }).click();
   await page.getByRole('searchbox', { name: 'Search deploy log' }).fill('stack');
   await expectNoBrowserOffers(page, 'on Live with the log searched');
 });

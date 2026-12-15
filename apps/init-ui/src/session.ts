@@ -234,7 +234,7 @@ export type WizardState = {
    * status belongs to a deploy that ran without a Console connection, and says how far connecting it has got.
    */
   consoleConnection?:
-    | { status: 'linked' | 'offered' | 'dismissed' | 'signing-in' | 'connecting' | 'connected' }
+    | { status: 'linked' | 'offered' | 'signing-in' | 'connecting' | 'connected' }
     | { status: 'failed'; detail: string };
   /**
    * Connecting the coding agent picked on the Start step to Stacktape, offered once a deploy has succeeded. It changes
@@ -577,7 +577,7 @@ export type Session = {
    * Accept the Console offer after a deploy (sign in when needed, then connect the AWS account), or set it aside.
    * Accepting while signed out starts the sign-in, so the returned state carries its first step.
    */
-  consoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState>;
+  connectConsole: () => Promise<WizardState>;
   answer: (questionId: string, value: string) => Promise<WizardState>;
   /** Replaces the generated configuration with hand-edited text, or goes back to the generated one with `null`. */
   setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
@@ -832,17 +832,13 @@ export const connect = async (): Promise<Session> => {
       void fetch(`/api/account-box/${screen}`, { method: 'POST', headers: { 'x-csrf-token': csrfToken } }).catch(
         () => {}
       ),
-    consoleConnection: async (action) => {
-      const changed = await fetch(`/api/console-connection/${action}`, {
+    connectConsole: async () => {
+      const changed = await fetch('/api/console-connection/connect', {
         method: 'POST',
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!changed.ok) {
-        throw new SessionError(
-          action === 'connect'
-            ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
-            : "Couldn't dismiss the Console prompt. Try again."
-        );
+        throw new SessionError(`Couldn't connect to the Console. Try again, or run ${cli('connect')}.`);
       }
       publish((await changed.json()) as WizardState);
       return current;

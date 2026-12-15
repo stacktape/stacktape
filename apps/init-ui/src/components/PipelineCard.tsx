@@ -87,13 +87,13 @@ export function PipelineCard({
           onClick={() => onWrite(stage, region)}
           variant="secondary"
         >
-          Create {HOST_LABELS[host!] ?? host} file
+          Create file
         </Button>
       }
       description={
         <>
-          Create a local {HOST_NAMES[host!] ?? host} pipeline file to deploy{' '}
-          <span className="wizard-code">{stage}</span> whenever <Branches host={host!} /> changes.
+          {HOST_LABELS[host!] ?? host} deploys <span className="wizard-code">{stage}</span> when{' '}
+          <Branches host={host!} /> changes.
         </>
       }
       icon={<BiGitBranch size={17} />}

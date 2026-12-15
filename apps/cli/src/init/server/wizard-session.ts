@@ -2486,17 +2486,10 @@ export const startWizardSession = async ({
             publish(buildState());
           });
       },
-      onConsoleConnection: async (action) => {
-        // Offered only after an account-free deploy succeeded; anything else has nothing to accept or set aside.
+      onConnectConsole: async () => {
+        // Offered only after an account-free deploy succeeded; anything else has nothing to accept.
         const offer = consoleConnectionState().consoleConnection;
         if (offer === undefined || offer.status === 'linked') return;
-        if (action === 'dismiss') {
-          // A sign-in started from the offer ends with it; a connection already running finishes in the background.
-          if (connection === 'signing-in' && account?.signedIn !== true) signInFlow?.reset();
-          if (connection !== 'connected') connection = 'dismissed';
-          publish(buildState());
-          return;
-        }
         if (connection === 'connecting' || connection === 'connected') return;
         if (account?.signedIn === true) {
           startConnecting();

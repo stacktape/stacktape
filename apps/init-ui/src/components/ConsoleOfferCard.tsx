@@ -24,15 +24,13 @@ const LABEL = 'Stacktape Console';
  *
  * It appears only after the deploy worked, never before or instead of it: the app is live either way, and the Console
  * is one more thing it can have. One button signs in (or creates an account) and connects the AWS
- * account of this machine, so the stage appears as it is, without a redeploy. "Not now" leaves one quiet line with
- * the command for later.
+ * account of this machine, so the stage appears as it is, without a redeploy.
  */
 export function ConsoleOfferCard({
   state,
   stage,
   stageUrl,
   onConnect,
-  onDismiss,
   onSignIn,
   onRecheck,
   isRechecking,
@@ -44,7 +42,6 @@ export function ConsoleOfferCard({
   stageUrl: string;
   /** Accepts the offer. Resolves with the state it led to, which carries the sign-in's first step. */
   onConnect: () => Promise<WizardState | undefined>;
-  onDismiss: () => void;
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
   onRecheck: () => void;
   isRechecking: boolean;
@@ -64,22 +61,6 @@ export function ConsoleOfferCard({
   const inOrganization = organization === undefined ? '' : ` in ${organizationLabel(organization)}`;
   const signedIn = state.stacktapeAccount?.signedIn === true;
 
-  if (offer.status === 'dismissed') {
-    return (
-      <Row
-        description={
-          <>
-            Run <span className="wizard-code">{cli('connect')}</span> later to connect this AWS account. Nothing is
-            redeployed.
-          </>
-        }
-        icon={icon}
-        label={LABEL}
-        title="Stacktape Console"
-      />
-    );
-  }
-
   if (offer.status === 'connected') {
     return (
       <Row
@@ -95,7 +76,7 @@ export function ConsoleOfferCard({
             Open the Console
           </ButtonLink>
         }
-        description={`${stage} and other Stacktape stacks in ${account} are available${inOrganization}. Nothing was redeployed.`}
+        description={`Every Stacktape stack in ${account} is now${inOrganization === '' ? ' there' : inOrganization}.`}
         icon={icon}
         isDone
         label={LABEL}
@@ -104,7 +85,7 @@ export function ConsoleOfferCard({
     );
   }
 
-  const title = 'Manage stacks in the Stacktape Console';
+  const title = 'Connect to the Stacktape Console';
 
   if (offer.status === 'connecting') {
     return (
@@ -169,27 +150,26 @@ export function ConsoleOfferCard({
   return (
     <Row
       action={
-        <span className="w-next-actions">
-          {!isFinishingSignUp && (
-            <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
-              {failed ? 'Try connecting again' : signInError === undefined ? 'Connect to the Console' : 'Try again'}
-            </Button>
-          )}
-          {!isLocked && (
-            <button className="w-link w-small text-[var(--w-muted)]" onClick={onDismiss} type="button">
-              Not now
-            </button>
-          )}
-        </span>
+        isFinishingSignUp ? undefined : (
+          <Button
+            aria-label={failed || signInError !== undefined ? undefined : 'Connect to the Console'}
+            disabled={isLocked}
+            isLoading={isStarting && !isLocked}
+            onClick={connect}
+            variant="secondary"
+          >
+            {failed ? 'Try connecting again' : signInError === undefined ? 'Connect' : 'Try again'}
+          </Button>
+        )
       }
       description={
         failed ? (
           <>
-            Your app is live on AWS, and connecting won't redeploy it. Try again here or run{' '}
-            <span className="wizard-code">{cli('connect')}</span> later to add the IAM role to {account}.
+            Your app is live on AWS, and connecting won't redeploy it. Try again, or run{' '}
+            <span className="wizard-code">{cli('connect')}</span> later.
           </>
         ) : (
-          `Get logs, metrics, costs, deploy history, and Git-push deploys in a web app, free up to $200/month of managed AWS spend. Connecting adds one IAM role to ${account} without redeploying.`
+          'See logs, metrics, and costs in a web app.'
         )
       }
       icon={icon}
@@ -198,9 +178,10 @@ export function ConsoleOfferCard({
         <>
           {failed ? `Couldn't connect ${account} to the Console` : title}
           <InfoTip about="the Stacktape Console" placement="bottom">
-            {signedIn ? '' : 'This opens a new tab to sign in or create an account. '}The Console shows every Stacktape
-            stack in {account}, not only {stage}. Nothing is redeployed. To remove access later, delete the
-            CloudFormation stack it creates in eu-west-1.
+            {signedIn ? '' : 'This opens a new tab to sign in or create an account. '}It's free up to $200/month of
+            managed AWS spend. Connecting adds one IAM role to {account}, and the Console then shows every Stacktape
+            stack there, not only {stage}. Nothing is redeployed. To remove access later, delete the CloudFormation
+            stack it creates in eu-west-1.
           </InfoTip>
         </>
       }
