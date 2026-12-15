@@ -350,6 +350,9 @@ export function App() {
           onAwsProfile={(profile) =>
             void run('aws-profile', () => session.setAwsProfile(profile), "Couldn't switch to that AWS profile.")
           }
+          onAwsConnectedAccount={(name) =>
+            void run('aws-profile', () => session.setAwsConnectedAccount(name), "Couldn't switch to that AWS account.")
+          }
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
           }

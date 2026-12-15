@@ -807,6 +807,43 @@ test('an expired AWS session names the other profiles of this machine', async ({
   await waitForTarget(page);
 });
 
+test('signed in with one connected AWS account, the wizard deploys there without AWS credentials on this machine', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({
+    project: 'go-clean-template',
+    aws: 'no-credentials',
+    connectedAccounts: ['production']
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await expect(page.locator('#deploy-aws')).toContainText('6042 1883 7745');
+  await expect(page.locator('#deploy-aws')).toContainText('Connected to Acme in Stacktape');
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('main')).toContainText('6042 1883 7745');
+});
+
+test('with several connected AWS accounts, nothing deploys until one is chosen', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'go-clean-template', connectedAccounts: ['production', 'staging'] });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await page.getByRole('button', { name: 'choose an AWS account' }).first().click();
+  await page.getByRole('combobox', { name: 'AWS account' }).press('ArrowDown');
+  await page.getByRole('option', { name: /staging/ }).click();
+  await expect(page.locator('#deploy-aws')).toContainText('9381 7265 0413');
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('main')).toContainText('9381 7265 0413');
+});
+
 test("values the project's .env sets are already in their fields, and the ones for this machine are flagged", async ({
   page,
   startWizard
