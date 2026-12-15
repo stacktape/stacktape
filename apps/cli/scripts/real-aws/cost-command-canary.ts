@@ -4,19 +4,17 @@
  *
  * It deploys `_test-stacks/cost-command` (one oversized web service behind an HTTP API, reaching the internet
  * through the stage's own NAT gateways, on a stage marked non-production only by `stackConfig.stageType`) with the
- * source-built CLI and no Stacktape account, sends traffic, and waits until CloudWatch has the hour with the traffic and
- * a few minutes of the quiet hour after it. Then:
- * 1. `stacktape cost` as a user runs it, once for the agent result and once for the text a person reads. The stack is
- *    minutes old, so the rules that need a week of history must say nothing; the Spot finding (no history needed) must
- *    carry its edit and warnings without a saving; the arm64 investigation has no figure; the stage type must come from
- *    the deployed config; the estimate must be the deploy estimate of the deployed config, plausible for eu-west-1 list
- *    prices; the output must not contain the service's environment value.
- * 2. The same scan in-process with the history minimum lowered to zero (a qualification-only option of `runCostRules`;
- *    its amounts belong in no document or example) and a window that ends after the current hour, so the rules see the
- *    data there is: the idle service must get the CPU-only resize with the exact saving of its vCPU line; the NAT
- *    gateways either `ha-ec2` priced below what the gateways cost (when their peaks were read for every hour) or an
- *    investigation without a figure; sleep, when priced, an edit at `stackConfig.sleep` the installed schema accepts;
- *    and the stage total must apply every priced change once, repriced together rather than added up.
+ * source-built CLI and no Stacktape account, sends traffic, and waits until CloudWatch has it. Then:
+ * 1. `stacktape cost` as a user runs it, once for the agent result and once for the text a person reads. The command
+ *    needs a signed-in user, because the rules run in the Console API: it uses the dev API key in
+ *    `apps/cli/.env.local`, and the dev Console API must have the `stageSavings` procedure. The stack is minutes old, so
+ *    the rules that need a week of history must say nothing except that they wait; the Spot finding (no history needed)
+ *    must carry its edit and warnings without a saving; the arm64 investigation has no figure; the stage type must come
+ *    from the deployed config; the estimate must be the deploy estimate of the deployed config, plausible for eu-west-1
+ *    list prices; the output must not contain the service's environment value.
+ * 2. The same reads in-process, up to what the CLI would send: the input must pass the strict schema of the endpoint,
+ *    hold the CPU hours and the priced vCPU line, and not contain the environment value. What the rules say about a
+ *    stage with a week of history is covered by the rule tests in the private Console API.
  * 3. Delete the stack and confirm with AWS that the stack, its deployment bucket and its NAT gateways are gone.
  *
  * Guardrails (docs/testing/live-aws.md): an explicit opt-in; STS must resolve the profile to the expected account; a new
@@ -51,19 +49,19 @@ import { RDSClient } from '@aws-sdk/client-rds';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
-import type { ChangeFinding, Finding, InvestigateFinding } from '@stacktape/cost/findings';
-import { runCostRules } from '@stacktape/cost/rules';
-import { stageCost, stageScenario } from '@stacktape/cost/scenario';
+import { stageSavingsInputSchema } from '@stacktape/console-api/cost-findings';
+import type { ChangeFinding, Finding } from '@stacktape/cost/findings';
+import { costRulesInputOf } from '@stacktape/cost/rules-contract';
 import {
   SCAN_WINDOW_DAYS,
   buildSnapshot,
   metricRequests,
+  metricSubjects,
   priceProducts,
   resolvePrices,
   windowEndFor
 } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
-import { createConfigEditSupport } from '../../src/domain/cost/config-options';
 import { whatIfFeeUsd } from '../../src/domain/cost/fee';
 import { readOnlyGuard } from '../../src/domain/cost/read-only-guard';
 import type { CostAgentResultV1 } from '../../src/domain/cost/report';
@@ -80,6 +78,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { hasDevApiKey } from './source-cli-canary';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -194,8 +193,8 @@ const scanClients = (options: Options): CostScanClients => {
   };
 };
 
-/** The canary runs without a Stacktape account, so no Console stage type applies. */
-const NOT_SIGNED_IN: ConsoleStageTypes = { state: 'not-signed-in' };
+/** The reads the canary makes itself take no stage type from the Console. */
+const NO_CONSOLE_STAGE_TYPES: ConsoleStageTypes = { state: 'not-connected' };
 
 const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
   try {
@@ -234,8 +233,11 @@ const stopActiveChild = (signal: NodeJS.Signals = 'SIGTERM') => {
   }
 };
 
-/** The source CLI with a temporary home: no stored Stacktape login applies, AWS credentials come from the profile. */
-const sourceCliEnvironment = (options: Options, state: State, invocationId: string): Environment => {
+/**
+ * The source CLI with a temporary home: no stored Stacktape login applies, AWS credentials come from the profile. Only a
+ * signed-in run loads the API key in `apps/cli/.env.local`.
+ */
+const sourceCliEnvironment = (options: Options, state: State, invocationId: string, signedIn: boolean): Environment => {
   const developerHome = process.env.HOME ?? homedir();
   const env: Environment = {
     ...process.env,
@@ -249,7 +251,8 @@ const sourceCliEnvironment = (options: Options, state: State, invocationId: stri
     AWS_SDK_LOAD_CONFIG: '1',
     AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'true',
     STP_DISABLE_TELEMETRY: '1',
-    STP_INVOCATION_ID: invocationId
+    STP_INVOCATION_ID: invocationId,
+    ...(!signedIn && { SKIP_LOADING_ENV: '1' })
   };
   for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'STACKTAPE_API_KEY']) {
     delete env[name];
@@ -262,12 +265,15 @@ const runSourceCli = async ({
   state,
   args,
   invocationId,
+  signedIn = false,
   agent = true
 }: {
   options: Options;
   state: State;
   args: string[];
   invocationId: string;
+  /** Signs in with the dev API key; `stacktape cost` needs it, nothing else here does. */
+  signedIn?: boolean;
   /** False runs it as a person would, with the text output delivered as JSON lines. */
   agent?: boolean;
 }) => {
@@ -275,7 +281,7 @@ const runSourceCli = async ({
   const child = Bun.spawn({
     cmd: ['bun', 'run', 'scripts/dev.ts', ...args, ...(agent ? ['--agent'] : ['--outputFormat', 'jsonl'])],
     cwd: CLI_DIRECTORY,
-    env: sourceCliEnvironment(options, state, invocationId),
+    env: sourceCliEnvironment(options, state, invocationId, signedIn),
     stdout: 'pipe',
     stderr: 'pipe',
     detached: true
@@ -398,7 +404,8 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
     options,
     state,
     args: ['cost', ...stackArgs(options)],
-    invocationId: `cost-canary-scan-${Date.now()}`
+    invocationId: `cost-canary-scan-${Date.now()}`,
+    signedIn: true
   });
   assert(!stdout.includes(secret), 'The scan output contains the service environment value.');
   const scan = (isRecord(result?.data) ? result.data.result : undefined) as CostAgentResultV1 | undefined;
@@ -422,6 +429,10 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
       `${ruleId} spoke about a stack minutes old; it must wait for a week of data.`
     );
   }
+  assert(
+    stage.notCheckedYet.some((skip) => skip.ruleId === 'oversized-fargate-service'),
+    'The scan does not say that the service size waits for more history.'
+  );
   const spot = byRule(stage.findings, 'non-production-container-on-demand') as ChangeFinding | undefined;
   assert(spot?.kind === 'change' && spot.monthlySavingUsd === null, 'The Spot finding is missing or carries a saving.');
   assert(
@@ -466,6 +477,7 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
     state,
     args: ['cost', ...stackArgs(options)],
     invocationId: `cost-canary-text-${Date.now()}`,
+    signedIn: true,
     agent: false
   });
   assert(!person.stdout.includes(secret), 'The text output contains the service environment value.');
@@ -490,149 +502,54 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
   };
 };
 
-/**
- * Step 2: the same reads in-process, with the history minimum lowered so the history rules run on real data. Its
- * amounts qualify the rules only; they belong in no document or example.
- */
-const checkHistoryRules = async (options: Options, state: State, report: Record<string, unknown>, secret: string) => {
+/** Step 2: the same reads in-process, up to what the CLI sends to the rules. */
+const checkRulesInput = async (options: Options, state: State, report: Record<string, unknown>, secret: string) => {
   const clients = scanClients(options);
   const [stack] = await listStacktapeStacks(clients, { stage: STAGE, projectName: options.projectName });
   assert(stack, 'The stack list does not include the canary stage.');
   // A window that ends after the current hour, so the minutes of data in it count.
   const takenAt = new Date(windowEndFor(new Date()).getTime() + 3_600_000);
-  const identity = await createClients(options).sts.send(new GetCallerIdentityCommand({}));
   const { facts } = await readStageFacts({
     clients,
     stack,
-    awsAccountId: identity.Account!,
+    awsAccountId: options.expectedAccountId,
     region: options.region,
     takenAt,
     windowDays: SCAN_WINDOW_DAYS,
-    consoleStageTypes: NOT_SIGNED_IN
+    consoleStageTypes: NO_CONSOLE_STAGE_TYPES
   });
   assert(!facts.unreadable.length, `The scan could not read: ${facts.unreadable.join('; ')}.`);
-  const requests = metricRequests(facts);
   const metrics = await readMetrics({
     cloudWatch: clients.cloudWatch,
-    requests,
+    requests: metricRequests(facts),
     windowEnd: windowEndFor(takenAt),
     windowDays: SCAN_WINDOW_DAYS
   });
   assert(!metrics.unreadable.length, `CloudWatch did not return: ${metrics.unreadable.join(', ')}.`);
   const loaded = await loadPriceSnapshot();
   const catalog = await createSnapshotPriceSource(loaded.snapshot).getPrices(priceProducts(facts));
-  const snapshot = buildSnapshot({
-    facts,
-    takenAt,
-    metrics: metrics.series,
-    prices: resolvePrices(catalog, options.region)
-  });
-  assert(!JSON.stringify(snapshot).includes(secret), 'The snapshot contains the service environment value.');
-  const supportsEdit = createConfigEditSupport();
-  const findings = runCostRules(snapshot, { minimumDaysOverride: 0, supportsEdit });
-  // What the rules saw, so a failed assertion below explains itself.
+  const input = costRulesInputOf(
+    buildSnapshot({ facts, takenAt, metrics: metrics.series, prices: resolvePrices(catalog, options.region) })
+  );
+  const sent = JSON.stringify(input);
+  assert(!sent.includes(secret), 'What the CLI sends contains the service environment value.');
+  const parsed = stageSavingsInputSchema.safeParse(JSON.parse(sent));
+  assert(parsed.success, `The endpoint would refuse what the CLI sends: ${String(parsed.error?.message)}.`);
   const hoursWithData = Object.fromEntries(
-    Object.entries(snapshot.metrics).map(([key, series]) => [
-      key,
-      series.values.filter((value) => value !== null).length
-    ])
+    Object.entries(input.metrics).map(([key, series]) => [key, series.values.filter((value) => value !== null).length])
   );
-  report.historyInputs = {
-    services: facts.containerServices.map(
-      ({ resourceName, capacity, desiredCount, autoscaling, sizeSince, cpuVcpu, memoryMiB }) => ({
-        resourceName,
-        capacity,
-        desiredCount,
-        autoscaling,
-        sizeSince,
-        cpuVcpu,
-        memoryMiB
-      })
-    ),
-    natGateways: facts.natGateways,
-    httpApis: facts.httpApis.length,
+  assert(
+    Object.entries(hoursWithData).some(([key, hours]) => key.startsWith(metricSubjects.service('web')) && hours > 0),
+    `The input has no hour of the service's CPU or memory: ${JSON.stringify(hoursWithData)}.`
+  );
+  const vcpuLine = input.priced.lines.find((line) => line.id === 'web:fargate-vcpu');
+  assert(vcpuLine && vcpuLine.quantityPerMonth * vcpuLine.unitPriceUsd > 0, 'The input has no priced vCPU line.');
+  report.rulesInput = {
+    bytes: sent.length,
     hoursWithData,
-    prices: { asOf: loaded.snapshot.createdAt },
-    findings: findings.map(({ ruleId, kind, monthlySavingUsd }) => ({ ruleId, kind, monthlySavingUsd }))
-  };
-
-  // The idle 1 vCPU, 2 GB task: CPU drops to the smallest size that allows 2 GB, memory stays.
-  const resize = byRule(findings, 'oversized-fargate-service') as ChangeFinding | undefined;
-  assert(resize?.kind === 'change', 'An idle 1 vCPU, 2 GB service did not get the CPU resize.');
-  assert(
-    resize.edits.length === 1 &&
-      resize.edits[0]!.path.join('.') === 'resources.web.properties.resources.cpu' &&
-      resize.edits[0]!.set.state === 'present' &&
-      resize.edits[0]!.set.value === 0.25,
-    `The resize edit is not CPU to 0.25 vCPU alone: ${JSON.stringify(resize.edits)}.`
-  );
-  const vcpuLine = stageCost(snapshot).lines.find((line) => line.id === 'web:fargate-vcpu');
-  assert(vcpuLine, 'The stage has no vCPU line for web.');
-  const expectedSaving = vcpuLine.quantityPerMonth * vcpuLine.unitPriceUsd * 0.75;
-  assert(
-    resize.monthlySavingUsd !== null && Math.abs(resize.monthlySavingUsd - expectedSaving) < 0.01,
-    `The resize saving ${resize.monthlySavingUsd} is not three quarters of the vCPU line (${expectedSaving.toFixed(2)}).`
-  );
-
-  // Two quiet gateways: priced as `ha-ec2` when every hour's peaks were read, otherwise worth a look without a figure.
-  const nat = byRule(findings, 'nat-gateway-low-traffic') as ChangeFinding | InvestigateFinding | undefined;
-  assert(nat, 'The NAT gateways got no finding.');
-  assert(
-    nat.warnings.some((warning) => warning.includes('new IP address')) &&
-      typeof nat.evidence.facts.gatewaysMonthlyUsd === 'number',
-    'The NAT finding lacks its evidence or the address warning.'
-  );
-  if (nat.kind === 'change') {
-    const gatewaysUsd = nat.evidence.facts.gatewaysMonthlyUsd as number;
-    assert(
-      nat.edits.length === 1 &&
-        nat.edits[0]!.path.join('.') === 'stackConfig.nat' &&
-        nat.edits[0]!.set.state === 'present' &&
-        nat.edits[0]!.set.value === 'ha-ec2' &&
-        nat.monthlySavingUsd !== null &&
-        nat.monthlySavingUsd > 0 &&
-        nat.monthlySavingUsd < gatewaysUsd,
-      `The NAT change is not ha-ec2 priced below the gateways: ${JSON.stringify({ edits: nat.edits, saving: nat.monthlySavingUsd })}.`
-    );
-  } else {
-    assert(nat.monthlySavingUsd === null && !('edits' in nat), 'The NAT investigation offers an edit or a figure.');
-  }
-
-  // Sleep is priced only with an edit this release accepts; otherwise it is at most an investigation.
-  const sleepFinding = byRule(findings, 'non-production-always-on');
-  assert(
-    !sleepFinding ||
-      sleepFinding.kind === 'investigate' ||
-      (sleepFinding.edits[0]!.path.join('.') === 'stackConfig.sleep' &&
-        supportsEdit({
-          path: ['stackConfig', 'sleep'],
-          value: sleepFinding.edits[0]!.set.state === 'present' ? sleepFinding.edits[0]!.set.value : null
-        })),
-    'Sleep is offered with an edit this release does not accept.'
-  );
-
-  // Every priced change applies once; changes to the same lines are repriced together, never added up.
-  const scenario = stageScenario(snapshot, findings);
-  const together = scenario.before.totalUsd - scenario.after.totalUsd;
-  const priced = findings.filter((finding) => finding.kind === 'change' && finding.monthlySavingUsd !== null);
-  const added = priced.reduce((sum, finding) => sum + finding.monthlySavingUsd!, 0);
-  const largest = Math.max(0, ...priced.map((finding) => finding.monthlySavingUsd!));
-  assert(
-    scenario.applied.toSorted().join() ===
-      priced
-        .map((finding) => finding.key)
-        .toSorted()
-        .join() &&
-      together <= added + 0.01 &&
-      together >= largest - 0.01,
-    `The stage total applies ${scenario.applied.join(', ')}, saving ${together.toFixed(2)} (added up ${added.toFixed(2)}).`
-  );
-  report.historyRules = {
-    note: 'Qualification only: history minimum 0. These amounts belong in no document or example.',
-    findings: findings.map(({ ruleId, kind, monthlySavingUsd, title }) => ({ ruleId, kind, monthlySavingUsd, title })),
-    before: Math.round(scenario.before.totalUsd * 100) / 100,
-    after: Math.round(scenario.after.totalUsd * 100) / 100,
-    skipped: scenario.skipped
+    lines: input.priced.lines.map(({ id }) => id),
+    missingLineIds: input.priced.missingLineIds,
+    pricesAsOf: loaded.snapshot.createdAt
   };
 };
 
@@ -726,6 +643,7 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
       report.cleanup = await cleanup(clients, options, stackName);
       return;
     }
+    assert(await hasDevApiKey(), 'apps/cli/.env.local sets no STACKTAPE_API_KEY, and `stacktape cost` needs one.');
     assert(
       !(await describeStack(clients.cloudFormation, stackName)),
       `Refusing to mutate existing stack ${stackName}.`
@@ -781,7 +699,7 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
             region: options.region,
             takenAt: new Date(),
             windowDays: SCAN_WINDOW_DAYS,
-            consoleStageTypes: NOT_SIGNED_IN
+            consoleStageTypes: NO_CONSOLE_STAGE_TYPES
           })
         ).facts
       : undefined;
@@ -800,7 +718,7 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
     assert(Number(report.okRequests) > 200, `Only ${String(report.okRequests)} of 240 requests succeeded.`);
     await waitForMetrics(clients, service.clusterName, service.serviceName, api.apiId);
     await checkCliScan(options, state, report, secret);
-    await checkHistoryRules(options, state, report, secret);
+    await checkRulesInput(options, state, report, secret);
   } catch (error) {
     bodyError = error;
   } finally {

@@ -92,7 +92,7 @@ i Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
 - **`awakeHours` + `whenIdle`:** adds `afterMinutes` (default `30`) to each awake window to show the floor and maximum sleep time: `from $63/mo (asleep at most 5 h 40 min a day; $86/mo if always awake)`. Preview deploys enable `whenIdle` automatically, so previews with `awakeHours` show this format.
 - **`whenIdle` only or manual sleep:** prints the always-awake price with `less while asleep`, since actual usage hours aren't predictable.
 
-`stacktape cost` prices a deployed stage the same way and adds per-use charges measured over the last 14 days. If some per-use charges aren't measured, the total reads `from $X a month` and lists what was left out.
+[`stacktape cost`](/cli/cost), which needs a free Stacktape account, prices a deployed stage the same way and adds per-use charges measured over the last 14 days. If some per-use charges aren't measured, the total reads `from $X a month` and lists what was left out.
 
 ## The change from the deployed version
 

@@ -31,9 +31,10 @@ Resources get AWS service URLs or the [custom domains](/resources/networking/cus
 | Deploy, update, roll back, and delete stacks | Works | Runs against AWS with your credentials |
 | Dev mode, scripts, bastion tunnels, container sessions | Works | Runs on your machine and in your AWS account |
 | Logs, metrics, secrets, and SSM parameters | Works | Read directly from your AWS account |
-| Local cost estimates (`init`, `deploy`) and [`stacktape cost`](/cli/cost) | Works | Uses bundled AWS list prices and read-only AWS calls |
+| [Cost estimates](/managing-costs/cost-estimates) in `init` and `deploy` | Works | Uses the AWS list prices bundled with the CLI |
 | Alarms in config (`slack`, `ms-teams`, `discord`, `email`, `webhook`) and synthetic tests | Works | CloudWatch alarms and Synthetics run in your AWS account |
 | PR previews from your own CI | Works | Your CI job deploys and deletes stages with your AWS credentials |
+| [Savings for deployed stages](/cli/cost) (`stacktape cost`) | Needs a free account | The rules run on Stacktape's servers; no connected AWS account needed |
 | Shared deploy history, AWS spend dashboards, budgets, team RBAC / SSO | Needs Console | Stored by Stacktape and shared across your organization |
 | `console-channel` and `slack-app` alarm channels, deploy notifications | Needs Console | Delivered by the Console |
 | Uptime checks, error tracking, incidents, incident AI | Needs Console | Console collects and groups results |
@@ -41,7 +42,7 @@ Resources get AWS service URLs or the [custom domains](/resources/networking/cus
 | Console Git deployments and `--runner ec2` | Needs Console | Console receives Git events and triggers runners |
 | Organization guardrails, security reports, audit log | Needs Console | Enforced and stored at the organization level |
 
-Console-only commands (`status`, `stack history`, `whoami`, `org *`, `project *`, `error *`, `incident *`, `alarm export`, `deploy --runner ec2`) ask you to sign in (or fail with `CONSOLE_SIGN_IN_REQUIRED` in non-interactive runs).
+Commands that need an account (`cost`, `status`, `stack history`, `whoami`, `org *`, `project *`, `error *`, `incident *`, `alarm export`, `deploy --runner ec2`) ask you to sign in (or fail with `CONSOLE_SIGN_IN_REQUIRED` in non-interactive runs).
 
 If your config enables a Console-only feature while signed out, validation stops with `CONFIG_NEEDS_CONSOLE` before anything deploys and names the feature to remove.
 
@@ -120,6 +121,8 @@ When signed in, the CLI sends usage statistics and CLI crash reports linked to y
 - **When a command fails:** error code, category, and — for AWS, stack, auth, Stacktape API, or CLI errors — the masked error message (config, code, hook, and build error messages are excluded because they quote your files and output).
 - **When the CLI crashes:** error type, message, stack trace, command name, option names, OS, CPU architecture, runtime version, run ID, and run context (with an error ID you can share with support).
 - **Identity:** random machine ID linked to your user, organization, email, and name (outside CI, earlier anonymous events from the same machine link to your user).
+
+[`stacktape cost`](/cli/cost#what-it-sends-to-stacktape) also sends the names, sizes, and hourly metrics of the resources it checks, because its rules run on Stacktape's servers.
 
 Before error messages or crash reports leave your machine, the CLI masks tokens, credentials, email addresses, IP addresses, AWS account IDs, and home-directory usernames. Messages can still contain resource or file names.
 

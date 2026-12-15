@@ -2,11 +2,13 @@ import { ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
 import type { CostLine } from './findings';
 import { planSleep, unstoppableServiceReason } from './sleep-plan';
 import {
-  COUNTED_METRICS,
   HOURS_PER_MONTH,
   metricKey,
   metricSubjects,
   products,
+  type ContainerServiceFacts,
+  type DatabaseFacts,
+  type DatabaseInstanceFacts,
   type MetricName,
   type MetricSeries,
   type StageSnapshot
@@ -27,10 +29,14 @@ export type PricedStage = {
   missingPrices: string[];
 };
 
-export const lineCostUsd = (line: CostLine) => line.quantityPerMonth * line.unitPriceUsd;
+export const lineCostUsd = (line: Pick<CostLine, 'quantityPerMonth' | 'unitPriceUsd'>) =>
+  line.quantityPerMonth * line.unitPriceUsd;
 
-export const seriesOf = (snapshot: StageSnapshot, subject: string, metric: MetricName): MetricSeries | undefined =>
-  snapshot.metrics[metricKey(subject, metric)];
+export const seriesOf = (
+  snapshot: Pick<StageSnapshot, 'metrics'>,
+  subject: string,
+  metric: MetricName
+): MetricSeries | undefined => snapshot.metrics[metricKey(subject, metric)];
 
 /** Values from the hour that contains `since` on. Without `since`, the whole window. */
 export const valuesSince = (series: MetricSeries | undefined, since?: string | null): Array<number | null> => {
@@ -38,28 +44,6 @@ export const valuesSince = (series: MetricSeries | undefined, since?: string | n
   if (!since) return series.values;
   const first = Math.max(0, Math.floor((Date.parse(since) - Date.parse(series.start)) / (series.periodSeconds * 1000)));
   return series.values.slice(first);
-};
-
-/**
- * The share of hours from `since` on with a datapoint. A series that was not read completely has none: it is absent
- * from the snapshot, and its coverage is 0. Counted metrics (requests, bytes) of a series read completely have no gaps:
- * an hour without a datapoint had nothing to count.
- */
-export const coverageSince = (series: MetricSeries | undefined, metric: MetricName, since?: string | null): number => {
-  const values = valuesSince(series, since);
-  if (!values.length) return 0;
-  if (COUNTED_METRICS.has(metric)) return 1;
-  return values.filter((value) => value !== null).length / values.length;
-};
-
-export const maxOf = (series: MetricSeries | undefined, since?: string | null): number | null => {
-  const values = valuesSince(series, since).filter((value): value is number => value !== null);
-  return values.length ? Math.max(...values) : null;
-};
-
-export const minOf = (series: MetricSeries | undefined, since?: string | null): number | null => {
-  const values = valuesSince(series, since).filter((value): value is number => value !== null);
-  return values.length ? Math.min(...values) : null;
 };
 
 /**
@@ -73,12 +57,24 @@ export const monthlyTotalOf = (series: MetricSeries | undefined, since?: string 
   return (total * HOURS_PER_MONTH) / values.length;
 };
 
+/** What the sleep plan reads of a stage's facts. */
+type SleepPlanFacts = Pick<StageSnapshot, 'bastions' | 'natInstances' | 'natGateways'> & {
+  containerServices: Array<
+    Pick<ContainerServiceFacts, 'resourceName' | 'capacity' | 'daemon' | 'deploymentController'>
+  >;
+  databases: Array<
+    Pick<DatabaseFacts, 'resourceName' | 'kind' | 'serverlessV2' | 'cannotStop'> & {
+      instances: Array<Pick<DatabaseInstanceFacts, 'role'>>;
+    }
+  >;
+};
+
 /**
  * `planSleep` (the plan a deploy writes) on the stage's resources: what a sleep with these `connectTo` and `keepAwake`
  * stops and what it keeps running. A service that is not on Fargate with rolling updates keeps running.
  */
 export const planSleepOf = (
-  snapshot: Pick<StageSnapshot, 'containerServices' | 'databases' | 'bastions' | 'natInstances' | 'natGateways'>,
+  snapshot: SleepPlanFacts,
   connections: NonNullable<StageSnapshot['connections']>,
   whenIdle?: boolean
 ) => {
@@ -118,7 +114,9 @@ export const NAT_INSTANCES_SLEEP_KEY = 'NAT instance';
  * priced on it is never more than the real one. What keeps billing while stopped (storage, Elastic IP addresses) bills
  * all month either way.
  */
-export const sleepAwakeShares = (snapshot: StageSnapshot): Map<string, number | null> => {
+export const sleepAwakeShares = (
+  snapshot: SleepPlanFacts & Pick<StageSnapshot, 'sleepConfigured' | 'existingSleep' | 'connections'>
+): Map<string, number | null> => {
   const shares = new Map<string, number | null>();
   if (!snapshot.sleepConfigured) return shares;
   const names = [

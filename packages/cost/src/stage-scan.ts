@@ -2,7 +2,14 @@ import type { StacktapeConfig } from '@stacktape/config';
 import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import type { ChangeFinding, CostLine, Finding } from './findings';
-import { runCostRules, type RunCostRulesOptions } from './rules';
+import {
+  costRulesInputOf,
+  settleFindings,
+  type ConfigEditProbe,
+  type CostRulesAnswer,
+  type CostRulesInput,
+  type HistorySkip
+} from './rules-contract';
 import { NAT_INSTANCES_SLEEP_KEY, planSleepOf } from './cost-lines';
 import { stageCost, stageScenario, type StageCost, type StageScenario } from './scenario';
 import { estimateWithSleep, sleepAwakeShare } from './sleep-plan';
@@ -586,6 +593,8 @@ export type StageScan<Summary extends PriceSummaryShape = PriceSummaryShape> = {
   snapshot: StageSnapshot;
   /** The rules' findings, each saving aligned with the stage estimate (`alignFindings`). */
   findings: Finding[];
+  /** The rules that said nothing for lack of history. */
+  tooLittleHistory: HistorySkip[];
   /** The scan's own pricing of what is deployed. */
   before: StageCost;
   /** The priced changes applied together and priced once. */
@@ -597,8 +606,10 @@ export type StageScan<Summary extends PriceSummaryShape = PriceSummaryShape> = {
 };
 
 /**
- * Reads the stage, prices it and runs the rules. The stage type is the caller's decision (see `StageTypeDecision`);
- * `rules.supportsEdit` is the caller's check of the config schema its users deploy with.
+ * Reads the stage, prices it and has the rules judge it. The stage type is the caller's decision (see
+ * `StageTypeDecision`). The rules are not in this package: `runRules` sends their input to the Console API (the CLI) or
+ * calls them (the Console). A `runRules` that throws fails the scan, so a scan never reports "no savings" without them.
+ * `supportsEdit` is the caller's check of the config schema its users deploy with.
  */
 export const scanStage = async <Summary extends PriceSummaryShape>({
   send,
@@ -610,7 +621,8 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
   takenAt,
   stageType,
   deployed,
-  rules
+  runRules,
+  supportsEdit
 }: {
   send: CostScanSend;
   priceSource: StagePriceSource;
@@ -622,7 +634,8 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
   takenAt: Date;
   stageType: StageTypeDecision;
   deployed: DeployedConfig;
-  rules: RunCostRulesOptions;
+  runRules: (input: CostRulesInput) => CostRulesAnswer | Promise<CostRulesAnswer>;
+  supportsEdit: (probe: ConfigEditProbe) => boolean;
 }): Promise<StageScan<Summary>> => {
   const { facts, sharedNetwork } = await readStageFacts({
     send,
@@ -672,7 +685,8 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
   if (metrics.unreadable.length) facts.unreadable.push(`${metrics.unreadable.length} of ${requests.length} metrics`);
   const catalog = await priceSource.getPrices(priceProducts(facts));
   const snapshot = buildSnapshot({ facts, takenAt, metrics: metrics.series, prices: resolvePrices(catalog, region) });
-  const ruleFindings = runCostRules(snapshot, rules);
+  const answer = await runRules(costRulesInputOf(snapshot));
+  const ruleFindings = settleFindings(answer.proposed, supportsEdit);
   const before = stageCost(snapshot);
 
   let estimate: CostStageEstimate<Summary>;
@@ -724,6 +738,7 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     facts,
     snapshot,
     findings,
+    tooLittleHistory: answer.tooLittleHistory,
     before,
     scenario,
     estimate,

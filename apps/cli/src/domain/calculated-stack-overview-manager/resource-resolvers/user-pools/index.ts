@@ -144,7 +144,7 @@ export const resolveUserPools = async () => {
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.webAppFirewallAssociation(name),
         resource: getWebACLAssociation(
-          ref(cfLogicalNames.userPool(name)),
+          getAtt(cfLogicalNames.userPool(name), 'Arn'),
           getAtt(cfLogicalNames.webAppFirewallCustomResource(userPoolDefinition.useFirewall), 'Arn')
         ),
         nameChain

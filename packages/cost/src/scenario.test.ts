@@ -1,90 +1,43 @@
 import { describe, expect, test } from 'bun:test';
-import { LONG_AGO, PRICES, allOptions, postgres, series, service, snapshot, withMetric } from './__fixtures__/snapshot';
+import { LONG_AGO, PRICES, postgres, service, snapshot } from './__fixtures__/snapshot';
 import { stageCostLines } from './cost-lines';
 import type { ChangeFinding, Finding } from './findings';
-import { runCostRules } from './rules';
 import { stageCost, stageScenario } from './scenario';
-import {
-  metricRequests,
-  metricSubjects,
-  priceProducts,
-  resolvePrices,
-  smallerDatabaseClass,
-  toHourlySeries,
-  type StageSnapshot
-} from './snapshot';
+import { metricRequests, priceProducts, resolvePrices, smallerDatabaseClass, toHourlySeries } from './snapshot';
 
 const HOURS_PER_MONTH = 720;
 
-const lb = {
-  resourceName: 'web',
-  arn: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/shop-dev/abc',
-  metricDimension: 'app/shop-dev/abc',
-  kind: 'application' as const,
-  createdAt: LONG_AGO
-};
-const officeHours = series((_, at) => {
-  const weekday = at.getUTCDay() >= 1 && at.getUTCDay() <= 5;
-  return weekday && at.getUTCHours() >= 8 && at.getUTCHours() <= 17 ? 400 : 12;
-});
-const lbSubject = metricSubjects.loadBalancer(lb.metricDimension);
-const busyDevStage: StageSnapshot = snapshot({
-  containerServices: [service()],
-  loadBalancers: [lb],
-  metrics: withMetric(
-    withMetric(
-      withMetric(
-        withMetric(
-          withMetric(withMetric({}, lbSubject, 'requests', officeHours), lbSubject, 'redirects', series(null)),
-          lbSubject,
-          'fixedResponses',
-          series(null)
-        ),
-        lbSubject,
-        'loadBalancer4xx',
-        series(null)
-      ),
-      lbSubject,
-      'loadBalancer5xx',
-      series(null)
-    ),
-    metricSubjects.service('api'),
-    'cpuMaxPercent',
-    series(10)
-  )
-});
-
 describe('stageScenario', () => {
-  test('sleep and less CPU on the same service multiply instead of adding up', () => {
-    const findings = runCostRules(busyDevStage, allOptions);
-    const sleep = findings.find((finding) => finding.ruleId === 'non-production-always-on') as ChangeFinding;
-    const resize = findings.find((finding) => finding.ruleId === 'oversized-fargate-service') as ChangeFinding;
-    expect(sleep.monthlySavingUsd).toBeGreaterThan(0);
-    expect(resize.monthlySavingUsd).toBeGreaterThan(0);
-
-    const scenario = stageScenario(busyDevStage, findings);
-    const saved = scenario.before.totalUsd - scenario.after.totalUsd;
-    expect(saved).toBeLessThan(sleep.monthlySavingUsd! + resize.monthlySavingUsd!);
-
-    // Independently: vCPU 1 → 0.25, memory unchanged, awake 5 × (12 hours + 8 minutes of waking before them + 2 of going
-    // to sleep after them) of 168 hours, plus the stage check at 256 MB and the hours in which sleep's one custom metric
-    // publishes.
-    const awake = (5 * (12 + 10 / 60)) / 168;
-    const check = ((HOURS_PER_MONTH * 60) / 5) * 0.25 * 0.0000166667 + (0.3 * (5 * 30)) / 7 / HOURS_PER_MONTH;
-    const serviceAfter = HOURS_PER_MONTH * awake * (0.25 * 0.04048 + 2 * 0.004445);
-    expect(scenario.after.totalUsd).toBeCloseTo(serviceAfter + check + HOURS_PER_MONTH * 0.0252, 2);
-    expect(scenario.skipped).toContainEqual({
-      key: expect.stringContaining('non-production-container-on-demand'),
-      reason: 'no-saving'
-    });
-  });
-
+  const { awsAccountId, region, stackId } = snapshot();
   const synthetic = (key: string, saving: number, effects: ChangeFinding['effects'], group?: string): Finding => ({
-    ...(runCostRules(busyDevStage, allOptions).find((finding) => finding.kind === 'change') as ChangeFinding),
+    kind: 'change',
+    ruleId: 'oversized-fargate-service',
+    ruleVersion: 1,
+    awsAccountId,
+    region,
+    stackId,
+    projectName: 'shop',
+    stackName: 'shop-dev',
+    stage: 'dev',
+    deploymentVersion: '12',
+    title: 'Run api on less.',
+    evidence: { windowDays: 14, coverage: 1, facts: {}, summary: '' },
+    risk: 'needs-approval',
+    warnings: [],
+    edits: [],
     key,
     monthlySavingUsd: saving,
     effects,
     ...(group ? { alternativeGroup: group } : {})
+  });
+
+  test('two changes to one quantity multiply instead of adding up', () => {
+    const scenario = stageScenario(snapshot({ containerServices: [service()] }), [
+      synthetic('sleep', 20, [{ kind: 'scale-quantity', lineId: 'api:fargate-vcpu', factor: 0.5 }]),
+      synthetic('resize', 10, [{ kind: 'scale-quantity', lineId: 'api:fargate-vcpu', factor: 0.25 }])
+    ]);
+    const vcpu = HOURS_PER_MONTH * 0.04048;
+    expect(scenario.before.totalUsd - scenario.after.totalUsd).toBeCloseTo(vcpu * (1 - 0.5 * 0.25), 6);
   });
 
   test('of two alternatives only the larger saving counts', () => {

@@ -44,6 +44,7 @@ import {
   Redis,
   WebService,
   UserAuthPool,
+  WebAppFirewall,
   WorkerService,
   defineConfig
 } from '@stacktape/config-authoring';
@@ -1690,6 +1691,22 @@ describe('user auth pool family', () => {
     await expect(synthesizeClient(`user-auth-pool-invalid-${property}`, { [property]: value })).rejects.toMatchObject({
       code: 'CONFIG_USER_AUTH_POOL_TOKEN_VALIDITY_INVALID',
       category: 'CONFIG_VALIDATION'
+    });
+  });
+
+  test('a firewall is associated with the ARN of the pool, the only identifier AWS WAF accepts', async () => {
+    const template = await synthesizeFamily(
+      'user-auth-pool-firewall',
+      defineConfig(() => {
+        const firewall = new WebAppFirewall({ scope: 'regional' });
+        const auth = new UserAuthPool({ userVerificationType: 'email-code', useFirewall: firewall });
+        return { resources: { firewall, auth } };
+      })
+    );
+    expectReferencesResolve(template);
+    const { logicalId } = onlyResourceOfType(template, 'AWS::Cognito::UserPool');
+    expect(onlyResourceOfType(template, 'AWS::WAFv2::WebACLAssociation').resource.Properties).toMatchObject({
+      ResourceArn: { 'Fn::GetAtt': [logicalId, 'Arn'] }
     });
   });
 

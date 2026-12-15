@@ -2,15 +2,16 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import type { HistorySkip, RunCostRulesOptions } from '@stacktape/cost/rules';
+import type { CostRulesAnswer, CostRulesInput } from '@stacktape/cost/rules-contract';
 import { SCAN_WINDOW_DAYS, metricReadCostUsd } from '@stacktape/cost/snapshot';
-import { errorName, type ScannedStack } from '@stacktape/cost/stage-reads';
+import type { ScannedStack } from '@stacktape/cost/stage-reads';
 import { scanStage as scanStageWith } from '@stacktape/cost/stage-scan';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { createConfigEditSupport } from '@domain-services/cost/config-options';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
 import { withResizePause } from '@domain-services/cost/resize-pause';
+import { checkStageSavings, savingsNotCheckedError } from '@domain-services/cost/savings-check';
 import { createResizeRdsApi } from '@domain-services/database-resize/rds-api';
 import { feeFromPlan } from '@domain-services/cost/fee';
 import {
@@ -64,33 +65,22 @@ export const createCostScanClients = (): CostScanClients => {
 };
 
 /**
- * Signed in, the Console's record of each stage's declared type and the type chosen in the Console, read with a
- * read-only query, and the organization the API key belongs to. The records apply only to a stage in an AWS account
- * that is an active connection of that organization: another account's stage with the same project and stage name is
- * not that stage. Without an account there is none; a failed read makes the stages production.
+ * The signed-in organization, read before anything in AWS: its stages' types and its connected accounts. Without it
+ * the rules cannot run either, so a failed read ends the command.
  */
-const readConsoleStageTypes = async (): Promise<{
-  stageTypesOf: (projectName: string, awsAccountId: string) => ConsoleStageTypes;
-  organizationId: string | null;
-}> => {
-  if (globalStateManager.isAccountFree)
-    return { stageTypesOf: () => ({ state: 'not-signed-in' }), organizationId: null };
+const readOrganization = async () => {
   try {
     await stacktapeTrpcApiManager.init({ apiKey: globalStateManager.apiKey });
     const data = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
     globalStateManager.setCurrentUserAndOrgData(data);
-    return {
-      organizationId: data.organization.id,
-      stageTypesOf: (projectName, awsAccountId) => consoleStageTypesFor({ data, projectName, awsAccountId })
-    };
+    return data;
   } catch (error) {
-    const reason = `could not be read (${errorName(error)})`;
-    return { stageTypesOf: () => ({ state: 'unreadable', reason }), organizationId: null };
+    throw savingsNotCheckedError(error);
   }
 };
 
 /**
- * Signed in, what the organization's plan says about the fee for this scan: the Console's estimate on last month's
+ * What the organization's plan says about the fee for this scan: the Console's estimate on last month's
  * reported spend, applied only when the scanned AWS account is connected to the organization. Null (the what-if is
  * shown) when the Console cannot answer, for example for a member who may not see billing.
  */
@@ -99,11 +89,10 @@ const readPlanFee = async ({
   awsAccountId,
   monthlySavingUsd
 }: {
-  organizationId: string | null;
+  organizationId: string;
   awsAccountId: string;
   monthlySavingUsd: number;
 }) => {
-  if (!organizationId) return null;
   try {
     return feeFromPlan(
       await stacktapeTrpcApiManager.apiClient.organizationFeePlan({ organizationId, awsAccountId, monthlySavingUsd }),
@@ -114,7 +103,10 @@ const readPlanFee = async ({
   }
 };
 
-/** One stage from its stack to its findings and repriced total, with `@stacktape/cost`'s scan, as the Console runs it. */
+/**
+ * One stage from its stack to its findings and repriced total, with `@stacktape/cost`'s scan, as the Console runs it.
+ * `runRules` judges what the scan read; a change stays only when `supportsEdit`, this CLI's config schema, accepts it.
+ */
 export const scanStage = async ({
   clients,
   prices,
@@ -123,7 +115,8 @@ export const scanStage = async ({
   region,
   takenAt,
   consoleStageTypes,
-  rules
+  runRules,
+  supportsEdit
 }: {
   clients: CostScanClients;
   prices: LoadedPriceSnapshot;
@@ -132,11 +125,11 @@ export const scanStage = async ({
   region: string;
   takenAt: Date;
   consoleStageTypes: ConsoleStageTypes;
-  rules: RunCostRulesOptions;
+  runRules: (input: CostRulesInput) => Promise<CostRulesAnswer>;
+  supportsEdit: ReturnType<typeof createConfigEditSupport>;
 }) => {
   const send = costScanSend(clients);
   const deployed = await readDeployedConfig(send, stack);
-  const notCheckedYet: HistorySkip[] = [];
   const scanned = await scanStageWith({
     send,
     priceSource: createSnapshotPriceSource(prices.snapshot),
@@ -148,15 +141,8 @@ export const scanStage = async ({
     takenAt,
     stageType: await decideStageTypeWithMark({ send, stack, deployed, console: consoleStageTypes }),
     deployed,
-    rules: {
-      ...rules,
-      onTooLittleHistory: (skip) => {
-        const known = notCheckedYet.some(
-          ({ ruleId, resourceName }) => ruleId === skip.ruleId && resourceName === skip.resourceName
-        );
-        if (!known) notCheckedYet.push(skip);
-      }
-    }
+    runRules,
+    supportsEdit
   });
   const { snapshot, scenario } = scanned;
   // Words only: whether each priced database move can happen with a short pause.
@@ -175,12 +161,13 @@ export const scanStage = async ({
     applied: scenario.applied,
     findings,
     unreadable: snapshot.unreadable,
-    notCheckedYet
+    notCheckedYet: scanned.tooLittleHistory
   };
   return { stage, snapshot, findings, scenario, metricsRequested: scanned.metricsRequested };
 };
 
 export const commandCost = async (): Promise<CostAgentResultV1> => {
+  const organization = await readOrganization();
   const { args, region } = await initializeLocalReadOnlyAwsCommand();
   const agent = isAgentMode(args);
   if (!agent) {
@@ -191,11 +178,10 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
 
   const clients = createCostScanClients();
   const sts = createReadOnlyClient(STSClient);
-  const [identity, stacks, prices, consoleRead] = await Promise.all([
+  const [identity, stacks, prices] = await Promise.all([
     sts.send(new GetCallerIdentityCommand({})),
     listStacktapeStacks(clients, { stage: args.stage, projectName: args.projectName }),
-    loadPriceSnapshot(),
-    readConsoleStageTypes()
+    loadPriceSnapshot()
   ]);
   const takenAt = new Date();
   if (!agent && stacks.length) {
@@ -204,7 +190,8 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
     );
   }
 
-  const rules: RunCostRulesOptions = { supportsEdit: createConfigEditSupport() };
+  const awsAccountId = identity.Account!;
+  const supportsEdit = createConfigEditSupport();
   let metricsRequested = 0;
   const stages: CostStageResult[] = [];
   // One stage at a time keeps the read rate well inside CloudWatch's and the describe APIs' throttling limits.
@@ -213,11 +200,12 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
       clients,
       prices,
       stack,
-      awsAccountId: identity.Account!,
+      awsAccountId,
       region,
       takenAt,
-      consoleStageTypes: consoleRead.stageTypesOf(stack.projectName, identity.Account!),
-      rules
+      consoleStageTypes: consoleStageTypesFor({ data: organization, projectName: stack.projectName, awsAccountId }),
+      runRules: checkStageSavings,
+      supportsEdit
     });
     metricsRequested += scanned.metricsRequested;
     stages.push(scanned.stage);
@@ -230,8 +218,8 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
       costFee(totals).kind === 'withheld'
         ? null
         : await readPlanFee({
-            organizationId: consoleRead.organizationId,
-            awsAccountId: identity.Account!,
+            organizationId: organization.organization.id,
+            awsAccountId,
             monthlySavingUsd: totals.savingUsd
           }),
     region,
