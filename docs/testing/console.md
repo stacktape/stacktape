@@ -34,6 +34,7 @@ pnpm --filter @stacktape/console-api-app test:db --incident-journey
 pnpm --filter @stacktape/console-api-app test:db --diagram-status
 pnpm --filter @stacktape/console-api-app test:db --alerts
 pnpm --filter @stacktape/console-api-app test:db --uptime
+pnpm --filter @stacktape/console-api-app test:db --team-alerts
 pnpm --filter @stacktape/console-api-app test:db --secrets
 pnpm --filter @stacktape/console-api-app test:db --security
 pnpm --filter @stacktape/console-api-app test:db --security-settings

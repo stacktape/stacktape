@@ -346,6 +346,10 @@ test('without an account a command reports only fixed labels, counts, durations 
       outcome: 'error',
       error_code: 'DEPLOY_FAILED',
       error_category: 'STACK',
+      failed_phase: 'DEPLOY',
+      aws_error_code: 'AccessDenied',
+      // A type from the user's own CloudFormation registry is never named.
+      failed_resource_types: ['AWS::ECS::Service', 'other'],
       duration_ms: expect.any(Number),
       resource_types: ['dynamo-db-table', 'web-service'],
       resource_count: 3,

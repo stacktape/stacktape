@@ -126,6 +126,7 @@ After every command, it sends only these fields:
 - the command name
 - how long the command took
 - whether the command succeeded, and the error code and category if it failed
+- for a failed deploy, the phase that failed, the error code from AWS, such as `AccessDenied`, and the types of the failed AWS resources, such as `AWS::ECS::Service`
 - for `deploy` and `dev`, the types of resources in your config, such as `web-service` or `function`, and how many resources there are
 - the CLI version, the kind of build it is, operating system and CPU architecture
 - your time zone, such as `Europe/Prague`

@@ -99,6 +99,12 @@ export type ProductAnalyticsEventMap = {
     error_code?: string;
     /** The CLI's error category, e.g. `CONFIG` or `UNEXPECTED`. */
     error_category?: string;
+    /** The deployment phase that failed, such as `BUILD_AND_PACKAGE`. */
+    failed_phase?: string;
+    /** The code AWS refused a request with, such as `AccessDenied`. */
+    aws_error_code?: string;
+    /** The CloudFormation types of the resources that failed, such as `AWS::ECS::Service`; `other` for custom types. */
+    failed_resource_types?: string[];
     /** The message the user saw, masked like a crash report. Signed-in users only. */
     error_message?: string;
     arch: string;

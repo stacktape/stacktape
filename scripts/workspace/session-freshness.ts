@@ -18,6 +18,8 @@ export type FreshnessFacts = {
     matchesPointer: boolean;
     behindMain: number;
   };
+  /** Only for maintainers, who have the private Console: whether this shell's CLI runs are kept out of analytics. */
+  telemetryKeptOut?: boolean;
 };
 
 export const describeFreshness = (facts: FreshnessFacts): { summary: string; warnings: string[] } => {
@@ -53,6 +55,11 @@ export const describeFreshness = (facts: FreshnessFacts): { summary: string; war
   if (facts.console && !facts.console.matchesPointer && facts.console.behindMain > 0) {
     warnings.push(
       `apps/console is checked out away from its recorded pointer and is ${facts.console.behindMain} commits behind the Console origin/main. Base Console work on the Console origin/main.`
+    );
+  }
+  if (facts.telemetryKeptOut === false) {
+    warnings.push(
+      'This shell sets neither STP_DISABLE_TELEMETRY=1 nor STP_TELEMETRY_INTERNAL=1, so a released Stacktape CLI run from here counts as a customer in production analytics. Export STP_DISABLE_TELEMETRY=1 before running one, and tell the user that the shell setup (`~/.zshenv`) lost it.'
     );
   }
   return { summary, warnings };
@@ -108,6 +115,7 @@ const collectFacts = (root: string): FreshnessFacts => {
       matchesPointer: consoleHead === pointer,
       behindMain: aheadBehind(consoleRoot, 'HEAD', 'origin/main')[1]
     };
+    facts.telemetryKeptOut = process.env.STP_DISABLE_TELEMETRY === '1' || process.env.STP_TELEMETRY_INTERNAL === '1';
   }
   return facts;
 };
