@@ -39,7 +39,6 @@ Set `streamType` on the [DynamoDB table](/resources/databases/dynamodb) before a
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -58,13 +57,16 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('ordersTable', 'streamArn')
+        streamArn: ordersTable.streamArn
       })
     ]
   });
 
   return {
-    resources: { ordersTable, streamProcessor }
+    resources: {
+      ordersTable,
+      streamProcessor
+    }
   };
 });
 // [!code focus-end]
@@ -101,7 +103,6 @@ If you explicitly set `batchSize` above 10, [set `maxBatchWindowSeconds` to at l
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -120,7 +121,7 @@ export default defineConfig(() => {
     // [!code focus-start]
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('eventsTable', 'streamArn'),
+        streamArn: eventsTable.streamArn,
         batchSize: 500,
         maxBatchWindowSeconds: 30
       })
@@ -129,7 +130,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventsTable, batchProcessor }
+    resources: {
+      eventsTable,
+      batchProcessor
+    }
   };
 });
 `
@@ -164,7 +168,6 @@ By default, throwing an error retries the whole batch. Configure these options t
   DynamoDbTable,
   DynamoDbIntegration,
   SqsQueue,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -185,13 +188,13 @@ export default defineConfig(() => {
     // [!code focus-start]
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('productsTable', 'streamArn'),
+        streamArn: productsTable.streamArn,
         batchSize: 50,
         maxBatchWindowSeconds: 1,
         maximumRetryAttempts: 3,
         bisectBatchOnFunctionError: true,
         onFailure: {
-          arn: $ResourceParam('dlq', 'arn'),
+          arn: dlq.arn,
           type: 'sqs'
         }
       })
@@ -200,7 +203,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { productsTable, dlq, processor }
+    resources: {
+      productsTable,
+      dlq,
+      processor
+    }
   };
 });
 `
@@ -276,7 +283,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 `

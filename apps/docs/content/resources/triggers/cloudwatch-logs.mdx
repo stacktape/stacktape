@@ -54,7 +54,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { logProcessor }
+    resources: {
+      logProcessor
+    }
   };
 });
 // [!code focus-end]
@@ -95,7 +97,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { errorMonitor }
+    resources: {
+      errorMonitor
+    }
   };
 });
 // [!code focus-end]
@@ -151,7 +155,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, logProcessor }
+    resources: {
+      api,
+      logProcessor
+    }
   };
 });
 // [!code focus-end]

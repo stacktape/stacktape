@@ -89,9 +89,7 @@ Keep one typed `stacktape.ts` beside your app code. `stacktape deploy` builds yo
   RdsEnginePostgres, RelationalDatabase, WebService
 } from 'stacktape';
 
-export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, ({ stage }) => {
-  const isProd = stage === 'production';
-
+export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, ({ isProd }) => {
   const mainDb = new RelationalDatabase({
     credentials: { masterUserPassword: $Secret('mainDb', 'password') },
     engine: new RdsEnginePostgres({
@@ -107,7 +105,12 @@ export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, (
     connectTo: [mainDb]
   });
 
-  return { resources: { api, mainDb } };
+  return {
+    resources: {
+      api,
+      mainDb
+    }
+  };
 });`
   }]}
 />

@@ -164,6 +164,18 @@
 .stacktape-code-block[aria-hidden='true'] {
   visibility: hidden;
 }
+/* A config in TypeScript and YAML takes the height of the language shown, since YAML is often much longer. The attribute
+ * on <html> is set before the page is drawn, so a reader of YAML never sees the examples switch. */
+[data-config-languages] .stacktape-code-block[aria-hidden='true'] {
+  display: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[data-language='typescript'] {
+  display: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[data-language='yaml'] {
+  display: block;
+  visibility: visible;
+}
 .stacktape-code-block .shiki {
   width: max-content;
   min-width: 100%;

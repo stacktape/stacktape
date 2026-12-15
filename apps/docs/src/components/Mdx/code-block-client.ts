@@ -6,7 +6,7 @@ type CopyState = 'idle' | 'copied' | 'failed';
 
 // A code example's tabs are the shared tabs, drawn static (DocsCodeBlock). Selecting one shows its panel; the panels
 // share one grid cell, so the next paragraph never moves.
-const selectTab = (group: HTMLElement, tab: HTMLElement) => {
+const showTab = (group: HTMLElement, tab: HTMLElement) => {
   const tabs = [...group.querySelectorAll<HTMLElement>('.stp-code-tabs [role="tab"]')];
   tabs.forEach((each) => {
     const active = each === tab;
@@ -17,6 +17,31 @@ const selectTab = (group: HTMLElement, tab: HTMLElement) => {
   group.querySelectorAll('.stacktape-code-block').forEach((panel, index) => {
     panel.setAttribute('aria-hidden', String(index !== tabs.indexOf(tab)));
   });
+};
+
+/** The language of the config examples, kept for every page. DocsLayout reads the same key before the page is drawn. */
+const CONFIG_LANGUAGE_KEY = 'stacktape-docs-config-language';
+
+const showConfigLanguage = (language: string) => {
+  document.documentElement.dataset.configLanguage = language;
+  document.querySelectorAll<HTMLElement>('.docs-code[data-config-languages]').forEach((group) => {
+    const tabs = group.querySelectorAll<HTMLElement>('.stp-code-tabs [role="tab"]');
+    showTab(group, tabs[language === 'yaml' ? 1 : 0]);
+  });
+};
+
+const selectTab = (group: HTMLElement, tab: HTMLElement) => {
+  if (!group.matches('[data-config-languages]')) return showTab(group, tab);
+  const language = tab.matches(':first-child') ? 'typescript' : 'yaml';
+  // Examples above this one change height too: keep the tab under the pointer.
+  const before = tab.getBoundingClientRect().top;
+  showConfigLanguage(language);
+  window.scrollBy({ top: tab.getBoundingClientRect().top - before, behavior: 'instant' });
+  try {
+    localStorage.setItem(CONFIG_LANGUAGE_KEY, language);
+  } catch {
+    // Storage is blocked: the choice lasts for this page.
+  }
 };
 
 /** The shared copy icon's state: the copy glyph, or the check mark or cross it turns into. */
@@ -91,6 +116,11 @@ const getToken = (target: EventTarget | null) =>
 
 // One set of delegated listeners also handles examples inserted by the API reference and Astro navigation.
 export function setupCodeBlocks() {
+  const showSavedLanguage = () => {
+    if (document.documentElement.dataset.configLanguage === 'yaml') showConfigLanguage('yaml');
+  };
+  showSavedLanguage();
+  document.addEventListener('astro:after-swap', showSavedLanguage);
   const popup = document.createElement('div');
   popup.className = 'twoslash-popup-container stp-pretty-scrollbar';
   popup.id = 'code-hover';

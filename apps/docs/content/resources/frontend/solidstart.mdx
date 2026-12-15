@@ -42,7 +42,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 // [!code focus-end]`
@@ -75,7 +77,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
@@ -104,7 +110,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
@@ -137,11 +147,16 @@ export default defineConfig(() => {
     appDirectory: './apps/web',
     // [!code focus-start]
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
     // [!code focus-end]
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });`
     }
   ]}
@@ -172,7 +187,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
@@ -216,7 +235,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
@@ -255,10 +278,15 @@ export default defineConfig(() => {
 
   const web = new SolidStartWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -287,7 +315,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}

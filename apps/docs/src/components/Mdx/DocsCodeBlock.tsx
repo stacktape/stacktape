@@ -5,8 +5,13 @@ import type { CodeBlockProps } from '../../build/code-block';
 
 export type RenderedTab = { label: string; lang: string; code: string; html: string; popups?: string[] };
 
-// A single example labelled with a file name (`stacktape.ts`) shows that name the way a tab strip shows its tabs.
-const isFileName = (label: string) => /^[\w./-]+\.\w+$/.test(label);
+// A single example labelled with a file name (`stacktape.ts`), or a config YAML cannot express, shows its label the way a
+// tab strip shows its tabs.
+const isShownAlone = (label: string) => /^[\w./-]+\.\w+$/.test(label) || label === 'TypeScript only';
+
+/** A config in both languages: the reader's choice applies to every such example (`code-block-client.ts`). */
+const isConfigInBoth = (tabs: RenderedTab[]) =>
+  tabs.length === 2 && tabs[0].label === 'TypeScript' && tabs[1].label === 'YAML';
 
 /**
  * The Console's copy icon (`@stacktape/ui-react` `CopyIconButton`): it turns into a check mark once the code is on the
@@ -40,14 +45,17 @@ export default function DocsCodeBlock({
   intellisense?: boolean;
   wide?: boolean;
 }) {
-  const fileName = tabs.length === 1 && isFileName(tabs[0].label) ? tabs[0].label : undefined;
-  const hasBar = tabs.length > 1 || fileName !== undefined;
+  const onlyLabel = tabs.length === 1 && isShownAlone(tabs[0].label) ? tabs[0].label : undefined;
+  const hasBar = tabs.length > 1 || onlyLabel !== undefined;
   return (
-    <div className={wide ? 'docs-code stp-wide' : 'docs-code'}>
+    <div
+      className={wide ? 'docs-code stp-wide' : 'docs-code'}
+      data-config-languages={isConfigInBoth(tabs) || undefined}
+    >
       {hasBar && (
         <div className="stp-code-bar">
-          {fileName ? (
-            <span className="stp-code-file">{fileName}</span>
+          {onlyLabel ? (
+            <span className="stp-code-file">{onlyLabel}</span>
           ) : (
             <Tabs
               appearance="underline"

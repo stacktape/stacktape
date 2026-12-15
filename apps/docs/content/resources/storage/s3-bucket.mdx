@@ -43,7 +43,9 @@ export default defineConfig(() => {
   const uploads = new Bucket({});
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 // [!code focus-end]`
@@ -87,7 +89,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assets }
+    resources: {
+      assets
+    }
   };
 });
 // [!code focus-end]`
@@ -136,7 +140,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { publicAssets }
+    resources: {
+      publicAssets
+    }
   };
 });
 // [!code focus-end]`
@@ -175,7 +181,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 // [!code focus-end]`
@@ -209,7 +217,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { spa }
+    resources: {
+      spa
+    }
   };
 });
 // [!code focus-end]`
@@ -272,7 +282,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataLake }
+    resources: {
+      dataLake
+    }
   };
 });
 // [!code focus-end]`
@@ -321,7 +333,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { secureBucket }
+    resources: {
+      secureBucket
+    }
   };
 });
 // [!code focus-end]`
@@ -349,7 +363,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 // [!code focus-end]`
@@ -381,7 +397,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, processor }
+    resources: {
+      uploads,
+      processor
+    }
   };
 });
 // [!code focus-end]`

@@ -1,0 +1,121 @@
+import * as authoring from '@stacktape/config-authoring';
+import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
+import { convertAuthoringConfigToYaml } from '@stacktape/config-authoring/converter';
+import ts from 'typescript';
+
+/**
+ * The YAML version of a TypeScript config example.
+ *
+ * The example runs, and what it returns is written as YAML, so the two tabs cannot drift apart. `stage` and `region` are
+ * placeholders while it runs and become `$Stage()` and `$Region()`. A value that depends on `isProd` is found by running
+ * the example for both and becomes `$IsProd()` or `$IfProd(production, otherwise)`.
+ */
+const PLACEHOLDERS = { 'stage': '$Stage()', 'region': '$Region()' } as const;
+const placeholder = /(?:stage|region)/g;
+const [STAGE, REGION] = Object.keys(PLACEHOLDERS);
+
+type Params = { stage: string; region: string; isProd: boolean };
+type Config = Record<string, unknown>;
+
+const requireStacktape = (name: string) => {
+  if (name === 'stacktape') return authoring;
+  throw new Error(`it imports \`${name}\``);
+};
+
+const loadExample = (code: string): unknown => {
+  const { outputText } = ts.transpileModule(code, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext }
+  });
+  const module = { exports: {} as Config };
+  new Function('require', 'module', 'exports', outputText)(requireStacktape, module, module.exports);
+  return module.exports.default;
+};
+
+const isObject = (value: unknown): value is Config =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const quote = (value: string) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+
+/** A string with placeholders as the directive that builds it: `$Format('db-{}', $Stage())`. */
+const formatDirective = (value: string) => {
+  const names = value.match(placeholder) as (keyof typeof PLACEHOLDERS)[];
+  if (value === names[0]) return PLACEHOLDERS[names[0]];
+  return `$Format(${quote(value.replace(placeholder, '{}'))}, ${names.map((name) => PLACEHOLDERS[name]).join(', ')})`;
+};
+
+const withDirectives = (value: string) => {
+  if (!value.match(placeholder)) return value;
+  // `$Secret('db-<stage>')`: the argument becomes a directive, not the whole value.
+  if (isDirectiveExpression(value)) {
+    return value.replace(/'([^']*)'|"([^"]*)"/g, (argument, single?: string, double?: string) => {
+      const text = single ?? double ?? '';
+      return text.match(placeholder) ? formatDirective(text) : argument;
+    });
+  }
+  return formatDirective(value);
+};
+
+const directiveArgument = (value: unknown, path: string) => {
+  if (typeof value !== 'string') {
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    throw new Error(`\`${path}\` is a different list or object in production`);
+  }
+  const text = withDirectives(value);
+  return isDirectiveExpression(text) ? text : quote(text);
+};
+
+/** One config from the two the example returns, with the values that differ as `$IsProd()` and `$IfProd()`. */
+const merge = (production: unknown, otherwise: unknown, path: string): unknown => {
+  if (Array.isArray(production) && Array.isArray(otherwise) && production.length === otherwise.length) {
+    return production.map((item, index) => merge(item, otherwise[index], `${path}[${index}]`));
+  }
+  if (isObject(production) && isObject(otherwise)) {
+    const keys = Object.keys(production);
+    const different = [...keys, ...Object.keys(otherwise)].find((key) => !(key in production) || !(key in otherwise));
+    if (different) throw new Error(`\`${path}.${different}\` exists only in or only outside production`);
+    return Object.fromEntries(
+      keys
+        // `properties` is optional on every resource and type that has no required setting.
+        .filter((key) => !(key === 'properties' && isObject(production[key]) && !Object.keys(production[key]).length))
+        .map((key) => [key, merge(production[key], otherwise[key], path ? `${path}.${key}` : key)])
+    );
+  }
+  if (production === otherwise) return typeof production === 'string' ? withDirectives(production) : production;
+  if (production === true && otherwise === false) return '$IsProd()';
+  return `$IfProd(${directiveArgument(production, path)}, ${directiveArgument(otherwise, path)})`;
+};
+
+export const isConfigExample = (code: string) =>
+  /\bexport default defineConfig\(/.test(code) && /from ['"]stacktape['"]/.test(code);
+
+/** @throws with the reason when YAML cannot say what the example does. */
+export const configExampleToYaml = (code: string): string => {
+  const config = loadExample(code) as ReturnType<typeof authoring.defineConfig>;
+  const run = (params: Params): Config => {
+    const compiled = config({
+      ...params,
+      projectName: 'my-app',
+      command: 'deploy',
+      awsProfile: 'default',
+      cliArgs: {}
+    } as unknown as Parameters<typeof config>[0]);
+    if (Object.keys(compiled.transforms).length || compiled.finalTransform) {
+      throw new Error('it changes the generated CloudFormation with a function');
+    }
+    return compiled.config as unknown as Config;
+  };
+  const production = run({ stage: STAGE, region: REGION, isProd: true });
+  const otherwise = run({ stage: STAGE, region: REGION, isProd: false });
+
+  // A config that reads the stage itself (`stage === 'staging'`) does something the placeholders did not show.
+  for (const stage of ['production', 'staging', 'dev', 'pr-1']) {
+    const isProd = stage === 'production';
+    const expected = JSON.stringify(isProd ? production : otherwise)
+      .replaceAll(STAGE, stage)
+      .replaceAll(REGION, 'eu-west-1');
+    if (JSON.stringify(run({ stage, region: 'eu-west-1', isProd })) !== expected) {
+      throw new Error('it decides by the name of the stage (for production or not, use `isProd`)');
+    }
+  }
+  return convertAuthoringConfigToYaml(merge(production, otherwise, '') as Config);
+};

@@ -90,7 +90,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     },
@@ -138,7 +142,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainTable } };
+  return {
+    resources: {
+      mainTable
+    }
+  };
 });
 // [!code focus-end]`
     },
@@ -193,7 +201,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { db } };
+  return {
+    resources: {
+      db
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -225,7 +237,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { uploads } };
+  return {
+    resources: {
+      uploads
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -247,6 +263,7 @@ Use a transform when you need to append to an existing array (layers, environmen
 This appends a Lambda layer ARN without overwriting layers Stacktape already configured (a plain override would replace `Layers` completely):
 
 <CodeBlock
+  typescriptOnly
   intellisense
   tabs={[
     {
@@ -271,7 +288,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -283,6 +304,7 @@ export default defineConfig(() => {
 This adds file descriptor limits (`nofile`) to every container in `ApiTaskDefinition`, useful for WebSocket servers and connection pools that hit Linux's default limit:
 
 <CodeBlock
+  typescriptOnly
   intellisense
   tabs={[
     {
@@ -308,7 +330,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -352,7 +378,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       AlertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -434,7 +462,6 @@ Then wire it into your Stacktape config:
   defineConfig,
   LambdaFunction,
   AwsCdkConstruct,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -450,11 +477,16 @@ export default defineConfig(() => {
     entryfilePath: './cdk/monitoring.ts',
     exportName: 'MonitoringDashboard',
     constructProperties: {
-      functionName: $ResourceParam('api', 'name')
+      functionName: api.name
     }
   });
 
-  return { resources: { api, monitoring } };
+  return {
+    resources: {
+      api,
+      monitoring
+    }
+  };
 });
 // [!code focus-end]
 `

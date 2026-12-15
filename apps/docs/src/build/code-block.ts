@@ -2,6 +2,7 @@ import { encode } from 'html-entities';
 import { Marked } from 'marked';
 import type { DecorationItem } from 'shiki';
 import { createTwoslasher } from 'twoslash';
+import { configExampleToYaml, isConfigExample } from './config-yaml.ts';
 import { convertYamlToTypescript } from '../utils/yaml-to-typescript.ts';
 import { highlightCode, normalizeLanguage, prepareCode, type PreparedCode } from './highlight-code.ts';
 import { loadTwoslashFsMap, TWOSLASH_COMPILER_OPTIONS } from './twoslash-types.ts';
@@ -19,16 +20,38 @@ export type CodeBlockProps = {
   wide?: boolean;
   stacktapeConfig?: boolean;
   typescript?: string;
+  /** A config YAML cannot express. Every other config example gets a YAML tab. */
+  typescriptOnly?: boolean;
+};
+
+/** Adds the YAML version of a TypeScript config. An example with its own second tab keeps the tabs it has. */
+const withYaml = (tabs: CodeTab[], { typescriptOnly, intellisense, configExample }: CodeBlockProps): CodeTab[] => {
+  const [tab] = tabs;
+  // The v3 archive's examples have no editor support: this version's classes cannot run them.
+  if (tabs.length !== 1 || !(intellisense || configExample === 'complete') || !isConfigExample(tab.code)) return tabs;
+  if (typescriptOnly) return [{ ...tab, label: 'TypeScript only' }];
+  try {
+    return [
+      { ...tab, label: 'TypeScript' },
+      { label: 'YAML', lang: 'yaml', code: configExampleToYaml(prepareCode(tab.code).code) }
+    ];
+  } catch (error) {
+    throw new Error(
+      `This config example has no YAML version: ${(error as Error).message}. Change the example, or add \`typescriptOnly\` to its <CodeBlock>.\n${tab.code}`,
+      { cause: error }
+    );
+  }
 };
 
 const getTabs = (props: CodeBlockProps): CodeTab[] => {
-  if (props.tabs?.length) return props.tabs;
+  if (props.tabs?.length) return withYaml(props.tabs, props);
   const code = props.code ?? Buffer.from(props.codeBase64 ?? '', 'base64').toString('utf8');
   const lang = normalizeLanguage(props.lang);
   const ts =
     props.typescript ||
     (lang === 'yaml' && (props.intellisense || props.stacktapeConfig) && convertYamlToTypescript(code));
   const tab = { code, lang, label: lang === 'yaml' ? 'YAML' : '' };
+  if (lang === 'typescript') return withYaml([tab], props);
   return ts ? [{ code: ts, lang: 'typescript', label: 'TypeScript' }, tab] : [tab];
 };
 

@@ -43,7 +43,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, orderQueue, api }
+    resources: {
+      uploads,
+      orderQueue,
+      api
+    }
   };
 });
 // [!code focus-end]
@@ -97,7 +101,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { invoiceBucket, processOrder }
+    resources: {
+      invoiceBucket,
+      processOrder
+    }
   };
 });
 // [!code focus-end]`
@@ -157,7 +164,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderQueue, worker }
+    resources: {
+      orderQueue,
+      worker
+    }
   };
 });
 // [!code focus-end]

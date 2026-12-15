@@ -55,7 +55,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -91,7 +93,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -120,7 +124,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -153,7 +159,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -226,7 +234,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -262,7 +272,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -296,7 +308,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -323,7 +337,6 @@ Add the cache to [`connectTo`](/configuration/connecting-resources) to open secu
   Redis,
   LambdaFunction,
   $Secret,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -340,11 +353,14 @@ export default defineConfig(() => {
     }),
     joinDefaultVpc: true,
     connectTo: [cache],
-    environment: { REDIS_URL: $ResourceParam('cache', 'connectionString') }
+    environment: { REDIS_URL: cache.connectionString }
   });
 
   return {
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 // [!code focus-end]`
@@ -390,7 +406,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -427,7 +445,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`

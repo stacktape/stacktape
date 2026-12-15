@@ -25,46 +25,25 @@ A sleeping stage costs less, not nothing. Load balancers, NAT gateways, stopped 
       lang: 'typescript',
       code: `import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
 
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
     resources: { cpu: 0.25, memory: 512 }
   });
+
   return {
     stackConfig: {
       // [!code focus-start]
-      sleep:
-        stage === 'staging'
-          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
-          : undefined
+      sleep: {
+        awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' }
+      }
       // [!code focus-end]
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `stackConfig:
-  # [!code focus-start]
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-  # [!code focus-end]
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512`
     }
   ]}
 />

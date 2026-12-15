@@ -59,7 +59,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: 'GET',
           path: '/users/{id}'
         }
@@ -69,7 +69,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, getUser } };
+  return {
+    resources: {
+      apiGateway,
+      getUser
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -125,7 +130,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/{proxy+}'
         }
@@ -136,7 +141,13 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, usersTable, api } };
+  return {
+    resources: {
+      apiGateway,
+      usersTable,
+      api
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -213,7 +224,12 @@ export default defineConfig(() => {
     timeout: 120
   });
 
-  return { resources: { sessionsTable, cleanup } };
+  return {
+    resources: {
+      sessionsTable,
+      cleanup
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -277,7 +293,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -307,7 +327,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -335,7 +359,11 @@ export default defineConfig(() => {
     runtime: 'nodejs22.x'
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -389,7 +417,7 @@ export default defineConfig(() => {
       {
         type: 'sqs',
         properties: {
-          sqsQueueName: 'jobs',
+          sqsQueueName: jobs,
           batchSize: 10,
           maxBatchWindowSeconds: 30
         }
@@ -397,7 +425,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { jobs, worker } };
+  return {
+    resources: {
+      jobs,
+      worker
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -438,7 +471,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { webhook } };
+  return {
+    resources: {
+      webhook
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -480,7 +517,11 @@ export default defineConfig(() => {
     storage: 2048
   });
 
-  return { resources: { imageProcessor } };
+  return {
+    resources: {
+      imageProcessor
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -512,7 +553,11 @@ export default defineConfig(() => {
     provisionedConcurrency: 3
   });
 
-  return { resources: { checkout } };
+  return {
+    resources: {
+      checkout
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -572,7 +617,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -604,7 +654,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { analyzer } };
+  return {
+    resources: {
+      analyzer
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -642,7 +696,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedFiles',
+          efsFilesystemName: sharedFiles,
           rootDirectory: '/renders',
           mountPath: '/mnt/renders'
         }
@@ -650,7 +704,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { sharedFiles, renderer } };
+  return {
+    resources: {
+      sharedFiles,
+      renderer
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -681,7 +740,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { catalog } };
+  return {
+    resources: {
+      catalog
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -714,7 +777,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -752,7 +819,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { deadLetterQueue, processor } };
+  return {
+    resources: {
+      deadLetterQueue,
+      processor
+    }
+  };
 });
 // [!code focus-end]
 `
@@ -808,7 +880,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 // [!code focus-end]`
     }

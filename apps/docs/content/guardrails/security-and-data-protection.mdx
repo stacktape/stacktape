@@ -56,7 +56,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 // [!code focus-end]`
@@ -96,7 +98,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 // [!code focus-end]`
@@ -146,13 +150,16 @@ export default defineConfig(() => {
 
   const orderQueue = new SqsQueue({
     redrivePolicy: {
-      targetSqsQueueName: 'deadLetterQueue',
+      targetSqsQueueName: deadLetterQueue,
       maxReceiveCount: 3
     }
   });
 
   return {
-    resources: { deadLetterQueue, orderQueue }
+    resources: {
+      deadLetterQueue,
+      orderQueue
+    }
   };
 });
 // [!code focus-end]`
@@ -177,11 +184,14 @@ export default defineConfig(() => {
   const apiFirewall = new WebAppFirewall({ scope: 'regional' });
 
   const loadBalancer = new ApplicationLoadBalancer({
-    useFirewall: 'apiFirewall'
+    useFirewall: apiFirewall
   });
 
   return {
-    resources: { apiFirewall, loadBalancer }
+    resources: {
+      apiFirewall,
+      loadBalancer
+    }
   };
 });
 // [!code focus-end]`
@@ -223,7 +233,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 // [!code focus-end]`

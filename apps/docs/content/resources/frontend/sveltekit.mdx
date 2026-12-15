@@ -43,7 +43,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { frontend }
+    resources: {
+      frontend
+    }
   };
 });
 // [!code focus-end]`
@@ -101,7 +103,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { frontend } };
+  return {
+    resources: {
+      frontend
+    }
+  };
 });`
 }
 ]}
@@ -130,7 +136,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { frontend } };
+  return {
+    resources: {
+      frontend
+    }
+  };
 });`
 }
 ]}
@@ -178,11 +188,16 @@ export default defineConfig(() => {
     appDirectory: './apps/web',
     // [!code focus-start]
     environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
     // [!code focus-end]
   });
 
-  return { resources: { mainDatabase, frontend } };
+  return {
+    resources: {
+      mainDatabase,
+      frontend
+    }
+  };
 });
 `
 }

@@ -149,6 +149,21 @@ const siteJsonLd = isHome ? [
     <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={monoFont} as="font" type="font/woff2" crossorigin />
 
+    <!-- A reader who chose YAML sees the config examples in it from the first paint. A navigation replaces the attributes
+         of <html>, so it runs after each one too. The key is CONFIG_LANGUAGE_KEY in code-block-client.ts. -->
+    <script is:inline>
+    function showSavedConfigLanguage() {
+        try {
+          if (localStorage.getItem('stacktape-docs-config-language') === 'yaml') {
+            document.documentElement.dataset.configLanguage = 'yaml';
+          }
+        } catch {
+          // Storage is blocked: the examples show TypeScript.
+        }
+      }
+      showSavedConfigLanguage();
+      document.addEventListener('astro:after-swap', showSavedConfigLanguage);
+    </script>
     <script>
     import { setupCodeBlocks } from '@/components/Mdx/code-block-client';
       setupCodeBlocks();

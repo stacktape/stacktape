@@ -49,7 +49,9 @@ export default defineConfig(() => {
   const sharedStorage = new EfsFilesystem({});
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 // [!code focus-end]`
@@ -85,7 +87,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { videoStorage }
+    resources: {
+      videoStorage
+    }
   };
 });
 // [!code focus-end]`
@@ -114,7 +118,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 // [!code focus-end]`

@@ -41,7 +41,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { site }
+    resources: {
+      site
+    }
   };
 });
 // [!code focus-end]`
@@ -93,7 +95,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });`
 }
 ]}
@@ -123,7 +129,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });`
 }
 ]}
@@ -158,7 +168,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });`
 }
 ]}
@@ -186,11 +200,16 @@ export default defineConfig(() => {
 
   const site = new AstroWeb({
     // [!code focus-start]
-    useFirewall: 'firewall'
+    useFirewall: firewall
     // [!code focus-end]
   });
 
-  return { resources: { firewall, site } };
+  return {
+    resources: {
+      firewall,
+      site
+    }
+  };
 });`
 }
 ]}
@@ -213,12 +232,17 @@ export default defineConfig(() => {
 
   const site = new AstroWeb({
     // [!code focus-start]
-    connectTo: ['mediaBucket'],
+    connectTo: [mediaBucket],
     environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
     // [!code focus-end]
   });
 
-  return { resources: { mediaBucket, site } };
+  return {
+    resources: {
+      mediaBucket,
+      site
+    }
+  };
 });`
 }
 ]}
@@ -249,7 +273,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });`
 }
 ]}

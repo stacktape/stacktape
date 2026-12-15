@@ -52,7 +52,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { nightlyReport } };
+  return {
+    resources: {
+      nightlyReport
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -97,7 +101,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { trainingJob } };
+  return {
+    resources: {
+      trainingJob
+    }
+  };
 });`
     }
   ]}
@@ -178,7 +186,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { importJob } };
+  return {
+    resources: {
+      importJob
+    }
+  };
 });`
     }
   ]}
@@ -217,7 +229,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { thumbnailJob } };
+  return {
+    resources: {
+      thumbnailJob
+    }
+  };
 });`
     }
   ]}
@@ -262,7 +278,13 @@ export default defineConfig(() => {
     resources: { cpu: 1, memory: 2048 }
   });
 
-  return { resources: { reports, mainDatabase, exportJob } };
+  return {
+    resources: {
+      reports,
+      mainDatabase,
+      exportJob
+    }
+  };
 });`
     }
   ]}
@@ -295,7 +317,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { cleanupJob } };
+  return {
+    resources: {
+      cleanupJob
+    }
+  };
 });`
     }
   ]}

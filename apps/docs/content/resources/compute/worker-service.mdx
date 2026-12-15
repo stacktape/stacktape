@@ -50,7 +50,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 // [!code focus-end]`
@@ -88,7 +90,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -129,7 +135,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -178,7 +188,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -234,7 +248,13 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { jobsQueue, mainDatabase, worker } };
+  return {
+    resources: {
+      jobsQueue,
+      mainDatabase,
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -269,7 +289,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -303,7 +327,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -353,7 +381,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 `
     }
@@ -389,7 +421,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedData',
+          efsFilesystemName: sharedData,
           mountPath: '/mnt/shared',
           rootDirectory: '/workers'
         }
@@ -398,7 +430,12 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { sharedData, worker } };
+  return {
+    resources: {
+      sharedData,
+      worker
+    }
+  };
 });
 `
     }
@@ -428,7 +465,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}
@@ -469,7 +510,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });`
     }
   ]}

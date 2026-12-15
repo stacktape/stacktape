@@ -39,9 +39,7 @@ This example expects `./src/server.ts` to listen on port 3000 (the default). `ap
   JsBundleImagePackaging
 } from 'stacktape';
 
-export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => {
-  const isProduction = stage === 'production';
-
+export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage, isProd }) => {
   const database = new RelationalDatabase({
     credentials: {
       masterUserPassword: $Secret('db-password-' + stage)
@@ -50,8 +48,8 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro',
-        multiAz: isProduction
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
       }
     })
   });
@@ -61,18 +59,21 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
       entryfilePath: './src/server.ts'
     }),
     resources: {
-      cpu: isProduction ? 0.5 : 0.25,
-      memory: isProduction ? 1024 : 512
+      cpu: isProd ? 0.5 : 0.25,
+      memory: isProd ? 1024 : 512
     },
     scaling: {
-      minInstances: isProduction ? 2 : 1,
-      maxInstances: isProduction ? 6 : 1
+      minInstances: isProd ? 2 : 1,
+      maxInstances: isProd ? 6 : 1
     },
     connectTo: [database]
   });
 
   return {
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 `
@@ -81,7 +82,7 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
 />
 
 - **`defineConfig({ projectName, region }, callback)`** sets the default project name and AWS region so commands inside the repo only need `--stage` (you can still override either with `--project` or `--region`).
-- **`({ stage })`** passes the deploy-time stage name into plain TypeScript — conditionals, helpers, and imported modules all work.
+- **`({ stage, isProd })`** are the stage you deploy and whether it counts as production. The rest is plain TypeScript: conditionals, helpers, and imported modules all work. In YAML, use `$Stage()` and `$IfProd(production, otherwise)`.
 - **`connectTo: [database]`** grants `api` network access to `database` and injects connection variables such as `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST`.
 - **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the resources for [`npx stacktape logs`](/cli/logs), Console views, and [`$ResourceParam()`](/configuration/directives).

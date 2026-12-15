@@ -44,12 +44,18 @@ export default defineConfig(() => {
     events: [
       {
         type: 'http-api-gateway',
-        properties: { httpApiGatewayName: 'apiGateway', method: 'POST', path: '/accounts/{accountId}/report' }
+        properties: { httpApiGatewayName: apiGateway, method: 'POST', path: '/accounts/{accountId}/report' }
       }
     ]
   });
   // [!code focus-end]
-  return { resources: { apiGateway, report, api } };
+  return {
+    resources: {
+      apiGateway,
+      report,
+      api
+    }
+  };
 });`
     }
   ]}
@@ -110,7 +116,11 @@ export default defineConfig(() => {
     events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
   });
   // [!code focus-end]
-  return { resources: { nightlySync } };
+  return {
+    resources: {
+      nightlySync
+    }
+  };
 });`
     }
   ]}

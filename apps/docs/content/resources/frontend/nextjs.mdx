@@ -43,7 +43,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 // [!code focus-end]`
@@ -76,7 +78,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -108,7 +114,12 @@ export default defineConfig(() => {
     connectTo: [items]
   });
 
-  return { resources: { items, web } };
+  return {
+    resources: {
+      items,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -139,7 +150,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -175,7 +190,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -203,7 +222,11 @@ export default defineConfig(() => {
     warmServerInstances: 2
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -232,7 +255,11 @@ export default defineConfig(() => {
     useEdgeLambda: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -254,7 +281,11 @@ export default defineConfig(() => {
     streamingEnabled: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -285,10 +316,15 @@ export default defineConfig(() => {
   const web = new NextjsWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
@@ -336,7 +372,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }

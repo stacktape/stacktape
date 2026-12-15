@@ -50,13 +50,16 @@ export default defineConfig(() => {
     memory: 256,
     events: [
       new SnsIntegration({
-        snsTopicName: 'notificationTopic'
+        snsTopicName: notificationTopic
       })
     ]
   });
 
   return {
-    resources: { notificationTopic, logNotification }
+    resources: {
+      notificationTopic,
+      logNotification
+    }
   };
 });
 // [!code focus-end]`
@@ -109,7 +112,7 @@ export default defineConfig(() => {
     }),
     events: [
       new SnsIntegration({
-        snsTopicName: 'orderEvents',
+        snsTopicName: orderEvents,
         filterPolicy: {
           orderType: ['premium', 'enterprise'],
           amount: [{ numeric: ['>=', 1000] }]
@@ -119,7 +122,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderEvents, highValueHandler }
+    resources: {
+      orderEvents,
+      highValueHandler
+    }
   };
 });
 // [!code focus-end]`
@@ -160,7 +166,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { handler }
+    resources: {
+      handler
+    }
   };
 });
 // [!code focus-end]`
@@ -200,16 +208,20 @@ export default defineConfig(() => {
     }),
     events: [
       new SnsIntegration({
-        snsTopicName: 'alerts',
+        snsTopicName: alerts,
         onDeliveryFailure: {
-          sqsQueueName: 'failedDeliveries'
+          sqsQueueName: failedDeliveries
         }
       })
     ]
   });
 
   return {
-    resources: { alerts, failedDeliveries, alertProcessor }
+    resources: {
+      alerts,
+      failedDeliveries,
+      alertProcessor
+    }
   };
 });
 // [!code focus-end]`

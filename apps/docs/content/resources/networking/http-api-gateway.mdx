@@ -66,7 +66,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: 'GET',
         path: '/users'
       })
@@ -74,7 +74,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, getUsers }
+    resources: {
+      myApi,
+      getUsers
+    }
   };
 });
 // [!code focus-end]`
@@ -124,7 +127,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: '*',
         path: '/{proxy+}'
       })
@@ -132,7 +135,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, api }
+    resources: {
+      myApi,
+      api
+    }
   };
 });
 // [!code focus-end]`
@@ -170,7 +176,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`
@@ -200,7 +208,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`
@@ -232,7 +242,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`
@@ -264,7 +276,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`
@@ -300,7 +314,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`
@@ -346,7 +362,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 // [!code focus-end]`

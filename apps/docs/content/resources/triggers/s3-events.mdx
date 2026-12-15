@@ -36,7 +36,6 @@ Run a Lambda function whenever an object is uploaded under `uploads/`:
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -53,7 +52,7 @@ export default defineConfig(() => {
     connectTo: [imagesBucket],
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('imagesBucket', 'arn'),
+        bucketArn: imagesBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'uploads/'
@@ -63,7 +62,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { imagesBucket, processImage }
+    resources: {
+      imagesBucket,
+      processImage
+    }
   };
 });
 // [!code focus-end]
@@ -113,7 +115,6 @@ Pass `$ResourceParam('imagesBucket', 'arn')` for a bucket in the same stack (see
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -129,7 +130,7 @@ export default defineConfig(() => {
     // [!code focus-start]
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('dataBucket', 'arn'),
+        bucketArn: dataBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'imports/',
@@ -141,7 +142,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataBucket, csvProcessor }
+    resources: {
+      dataBucket,
+      csvProcessor
+    }
   };
 });
 `
