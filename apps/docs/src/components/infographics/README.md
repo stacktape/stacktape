@@ -322,7 +322,7 @@ traffic) in `source`. A shape that only explains something, such as an example w
 | `Place`         | Where things are, for scenes made of sheets: "Your repository", "Your machine". Optional teal `tag`.                                         |
 | `Sheet`         | One bounded thing: a file, a stack, a list. A bar with `title` (mono for names) and `meta`. `tone="on"` lights the one the picture is about. |
 | `Flow`, `Arrow` | Parts in order with arrows between them; under 34rem the flow becomes a column and arrows point down. `label`, `note`, `dashed`, `back`.     |
-| `Grid`, `Step`  | Numbered steps (`1`, `2`…) in two columns, one on a phone. Step titles say what happens.                                                     |
+| `Grid`          | Parts side by side that do not lead to each other, in two columns (or `columns={3}`), one on a phone.                                        |
 | `Split`         | Before and after, side by side, each under a tape label; the recommended side in teal.                                                       |
 | `LayerStack`    | A container image's layers as a stack, the base at the bottom; teal for the ones that are built again.                                       |
 | `Rows`          | The list inside a sheet: AWS icon in colour, name, detail, value, status.                                                                    |
