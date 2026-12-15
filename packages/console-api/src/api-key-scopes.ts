@@ -79,6 +79,7 @@ export const API_KEY_PROCEDURE_SCOPES = {
   stackDetails: deploysRead,
   getGitProviderConnectionStatus: deploysRead,
   ec2DeployStatusFromCli: deploysRead,
+  stageSavings: deploysRead,
   canDeploy: deploysWrite,
   awsAccountCredentials: deploysWrite,
   defaultDomainsInfo: deploysWrite,

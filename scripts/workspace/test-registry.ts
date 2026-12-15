@@ -1460,7 +1460,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices the CPU resize, prices the NAT gateways as NAT instances only when their peaks were read for every hour, offers sleep only with an edit the schema accepts, and reprices overlapping changes together.'
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, says which checks wait for a week of history, never prints or sends an environment value, and sends the Console API an input its strict schema accepts.'
   },
   {
     id: 'v3-upgrade-live',
@@ -2500,7 +2500,7 @@ export const lanes: readonly Lane[] = [
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
-      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member.',
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member; and the savings check of stacktape cost, for any role, storing nothing.',
     selections: ['console-database-costs']
   },
   {
@@ -3982,7 +3982,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+      'Finding keys never collide across accounts, regions or recreated stacks; what the savings rules are sent is an exact list of fields; a proposed edit the caller does not support is replaced or dropped; overlapping findings are repriced together instead of summed.'
   },
   {
     id: 'cost-command',
@@ -4026,7 +4026,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads, calls no Console procedure except the read of stage types and the savings check, and prints what the check answers. Signed out, or with the Console unreachable, it stops before any AWS request; when the Console cannot run the check, it fails instead of reporting nothing to save.'
   },
   {
     id: 'cli-setup-token',
@@ -4577,6 +4577,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/rules.test.ts',
       'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/stage-totals.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
@@ -8039,6 +8040,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/rules.test.ts',
       'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/stage-totals.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
@@ -8064,11 +8066,12 @@ export const slices: readonly Slice[] = [
   {
     id: 'cost-findings',
     promise:
-      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
+      'stacktape cost reads a deployed stage without changing it, sends the Console API only what the savings rules read, never reports nothing to save when they did not run, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
     status: 'active',
     journeys: ['J10'],
     paths: [
       'packages/cost/**',
+      'packages/console-api/src/cost-findings.ts',
       'apps/cli/src/domain/cost/**',
       'apps/cli/src/commands/cost/**',
       'apps/cli/tests/cli-process/cost-read-only.spec.ts',
@@ -8078,7 +8081,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'packages/cost/src/cost-lines.test.ts',
       'packages/cost/src/findings.test.ts',
-      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/rules-contract.test.ts',
       'packages/cost/src/scenario.test.ts',
       'packages/cost/src/stage-reads.test.ts',
       'packages/cost/src/stage-scan.test.ts',

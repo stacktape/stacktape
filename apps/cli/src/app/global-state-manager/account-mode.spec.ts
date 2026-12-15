@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { consoleOnlyReason, localSessionUserId } from './account-mode';
+import { consoleOnlyReason, consoleSignInRequiredError, localSessionUserId } from './account-mode';
 
 test.each([
   ['deploy', {}, undefined],
@@ -13,6 +13,18 @@ test.each([
   ['incidents', {}, 'incidents are kept in the Stacktape Console']
 ] as const)('%s %p', (command, args, expected) => {
   expect(consoleOnlyReason({ command, args })).toBe(expected);
+});
+
+test('`cost` says what it does, that a free account is enough, and how to sign in', () => {
+  const error = consoleSignInRequiredError({
+    invocation: 'cost',
+    reason: consoleOnlyReason({ command: 'cost', args: {} })!
+  });
+  expect(error.code).toBe('CONSOLE_SIGN_IN_REQUIRED');
+  expect(error.message).toBe(
+    'stacktape cost needs the Stacktape Console, because the rules that find savings on your deployed stages run there. A free account is enough, and you do not have to connect an AWS account.'
+  );
+  expect(error.hints[0]).toBe('Sign in with `stacktape login`, or set STACKTAPE_API_KEY in CI.');
 });
 
 test.each([

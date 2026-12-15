@@ -62,11 +62,17 @@ export const stageCost = (snapshot: StageSnapshot): StageCost => {
   return summarize(lines, unpriced);
 };
 
+/** What repricing reads of a cost line. */
+type PricedLine = Pick<CostLine, 'id' | 'quantityPerMonth' | 'unitPriceUsd'>;
+
 /**
  * Applies the effects of change findings to cost lines. Quantity factors multiply, so findings that cut the same
  * hours (sleep, a smaller size, Spot) compose instead of adding up. A removed line stays removed.
  */
-export const applyEffects = (lines: CostLine[], findings: Array<Pick<ChangeFinding, 'effects'>>): CostLine[] => {
+export const applyEffects = <Line extends PricedLine = CostLine>(
+  lines: Line[],
+  findings: Array<Pick<ChangeFinding, 'effects'>>
+): Array<Line | CostLine> => {
   const removed = new Set<string>();
   const factors = new Map<string, number>();
   const prices = new Map<string, { unitPriceUsd: number; productName: string }>();
@@ -155,11 +161,4 @@ export const pricedScenario = (
     applied: chosen.map((finding) => finding.key),
     skipped
   };
-};
-
-/** The saving of one finding applied alone, as rules report it. */
-export const savingAloneUsd = (lines: CostLine[], finding: Pick<ChangeFinding, 'effects'>): number => {
-  const before = lines.reduce((sum, line) => sum + lineCostUsd(line), 0);
-  const after = applyEffects(lines, [finding as ChangeFinding]).reduce((sum, line) => sum + lineCostUsd(line), 0);
-  return before - after;
 };

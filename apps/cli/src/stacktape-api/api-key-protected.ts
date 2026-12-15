@@ -68,6 +68,7 @@ import type {
   SyncUptimeChecksParams,
   SyncUptimeChecksResponse
 } from '@stacktape/console-api/api-key';
+import type { StageSavingsParams, StageSavingsResponse } from '@stacktape/console-api/cost-findings';
 import type { RecordSecurityReportParams, RecordSecurityReportResponse } from '@stacktape/console-api/security';
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
 import { createTypedTrpcClient } from './client';
@@ -238,6 +239,10 @@ export class ApiKeyProtectedClient {
 
   organizationFeePlan = async (args: OrganizationFeePlanParams): Promise<OrganizationFeePlanResponse> => {
     return this.#request('organizationFeePlan', () => this.#ensureInitialized().organizationFeePlan.query(args));
+  };
+
+  stageSavings = async (args: StageSavingsParams): Promise<StageSavingsResponse> => {
+    return this.#request('stageSavings', () => this.#ensureInitialized().stageSavings.mutate(args));
   };
 
   defaultDomainsInfo = async (args: DefaultDomainsInfoParams): Promise<DefaultDomainsInfoResponse> => {
