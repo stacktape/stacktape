@@ -55,7 +55,10 @@ import PrivateServiceRoutingPicture from '@/components/infographics/PrivateServi
 import ProvidersConsolePicture from '@/components/infographics/ProvidersConsolePicture.astro';
 import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
 import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
+import SavingsApplyPicture from '@/components/infographics/SavingsApplyPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SlackCardPicture from '@/components/infographics/SlackCardPicture.astro';
+import NewChannelPicture from '@/components/infographics/NewChannelPicture.astro';
 import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
 import SharedLayersPicture from '@/components/infographics/SharedLayersPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
@@ -355,6 +358,7 @@ const stackConfig = {
   <h2 id="savings">Savings</h2>
   <p>{before}</p>
   <SavingsPicture />
+  <SavingsApplyPicture />
   <p>{after}</p>
   <h2 id="sleep">Sleep when unused</h2>
   <p>{before}</p>
@@ -574,6 +578,8 @@ const stackConfig = {
   <h2 id="obs-alert-channels">Alert channels</h2>
   <p>{before}</p>
   <AlertChannelsPicture />
+  <NewChannelPicture />
+  <SlackCardPicture />
   <p>{after}</p>
   <h2 id="obs-channel-rules">Notification rules</h2>
   <p>{before}</p>

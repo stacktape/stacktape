@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { APP_ROOT, contentBodiesWithoutCodeFences } from './canonical-content.ts';
+import { APP_ROOT, contentBodiesWithoutCodeFences, contentHasFence } from './canonical-content.ts';
 import { CLI_COMMAND_REFERENCE_DATA } from '../src/build/cli-generated-inputs.ts';
 
 /**
@@ -44,9 +44,11 @@ const registeredIslands = (): string[] => {
     .filter((name) => /^[A-Z][A-Za-z0-9]*$/.test(name));
 };
 
-/** Capitalized JSX element names used by the corpus, outside fenced code samples. */
+/** Capitalized JSX element names used by the corpus, outside fenced code samples, and `Terminal` (a fence language). */
 const componentsUsedByContent = (): Set<string> => {
   const used = new Set<string>();
+  // The docs build turns ```terminal fences into the Terminal component (`src/utils/remark-code-to-component.ts`).
+  if (contentHasFence('terminal')) used.add('Terminal');
   for (const body of contentBodiesWithoutCodeFences()) {
     for (const match of body.matchAll(/<([A-Z][A-Za-z0-9]*)[\s/>]/g)) used.add(match[1]);
   }

@@ -31,7 +31,9 @@ function codeExamples(source: string): CodeExample[] {
   visit(mdx.parse(body), (node) => {
     const line = node.position?.start.line ?? 1;
     if (node.type === 'code') {
-      examples.push({ code: String(node.value), meta: String(node.meta ?? ''), line: line + 1 });
+      // In a terminal session the CLI starts its output with a header line, `stacktape deploy`, that nobody typed.
+      const code = node.lang === 'terminal' ? node.value.replace(/^stacktape [a-z: -]+$/gm, '') : String(node.value);
+      examples.push({ code, meta: String(node.meta ?? ''), line: line + 1 });
     }
     if ((node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') || node.name !== 'CodeBlock') return;
 
@@ -234,6 +236,11 @@ test('recognizes commands in fences, workflow steps, tabs and installer argument
     '- run: npx stacktape deploy --stage pr-${{ github.event.pull_request.number }} --region us-east-1',
     '~~~',
     '',
+    '```terminal title="acme-shop"',
+    '$ stacktape delete --stage dev --region eu-west-1',
+    'stacktape delete',
+    '```',
+    '',
     '<CodeBlock tabs={[',
     '  { code: `curl -fsSL https://installs.stacktape.com/linux.sh | sh -s -- init --starter-project` },',
     '  { code: `iex "& { $(irm https://installs.stacktape.com/windows.ps1) } init"` }',
@@ -244,6 +251,7 @@ test('recognizes commands in fences, workflow steps, tabs and installer argument
     ['logs', '<resource>', '-s', '{stage}', '-r', '<region>'],
     ['init', '--starter-project'],
     ['deploy', '--stage', 'pr-${{ github.event.pull_request.number }}', '--region', 'us-east-1'],
+    ['delete', '--stage', 'dev', '--region', 'eu-west-1'],
     ['init', '--starter-project'],
     ['init']
   ]);

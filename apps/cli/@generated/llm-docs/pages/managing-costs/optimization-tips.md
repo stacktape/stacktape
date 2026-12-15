@@ -7,6 +7,9 @@ Start in the Console before editing config:
 3. Set [budget alerts](/managing-costs/budgets) and [spend protection](/managing-costs/spend-protection) so spikes surface early.
 
 
+Open a suggestion and click **How to apply** to get the config change and the deploy command for that stage:
+
+
 ## Choose the right compute model
 
 

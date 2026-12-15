@@ -23,3 +23,9 @@ export const contentFiles = (): string[] =>
 /** Page bodies with fenced code blocks removed, so samples cannot be mistaken for MDX markup. */
 export const contentBodiesWithoutCodeFences = (): string[] =>
   contentFiles().map((file) => readFileSync(join(CONTENT_DIR, file), 'utf8').replace(/^```[\s\S]*?^```/gm, ''));
+
+/** Whether a page has a fenced block in this language. */
+export const contentHasFence = (language: string): boolean =>
+  contentFiles().some((file) =>
+    new RegExp(`^\`\`\`${language}\\b`, 'm').test(readFileSync(join(CONTENT_DIR, file), 'utf8'))
+  );

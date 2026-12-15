@@ -6,25 +6,60 @@ The estimate is calculated locally from AWS list prices bundled with the CLI. Yo
 
 ## What a deploy shows
 
-Before confirmation, `stacktape deploy` prints a breakdown like this:
+`stacktape deploy` prints the estimate at the end of the **Build & Package** phase, before it uploads or changes anything:
 
 ```text
-Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
-  Fixed: at least $53/mo
-    db $31/mo (up to $54/mo at its configured maximum)
-    api $21/mo (up to $64/mo at its configured maximum)
-  Change from the deployed version v000012: +$13/mo fixed
-    db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
-  Billed per use:
-    Log data ingested into CloudWatch: $0.57 per GB (api)
-    Log data stored in CloudWatch: $0.03 per GB-month (api)
-    HTTP API requests: $1.11 per 1M requests (api)
-    S3 storage: $0.023 per GB-month (uploads)
-  Billed by others (not priced; see their pricing):
-    mongo: MongoDB Atlas, cluster tier M10
-  Not priced:
-    api: Cloud Map service discovery (a private namespace and one registration per running task)
-    db: backup storage beyond the size of the database
+$ stacktape deploy --stage production --region eu-west-1
+stacktape deploy
+acme-shop / production  · eu-west-1
+
+── Initialize ──────────────────────────────────────────────────────────
+✓ Loading user data — Signed in as Dana Okafor (acme) · 424ms
+✓ Loading AWS credentials — AWS credentials loaded for account acme-production (111122223333) · 611ms
+✓ Loading configuration · 311ms
+✓ Fetching stack data · 901ms
+✓ Loading metadata from AWS — AWS metadata loaded · 751ms
+i Error tracking: on (production stage).
+
+── Build & Package ─────────────────────────────────────────────────────
+  ✓ worker — Lambda bundle · 1.8 MB (412 KB zipped) · 640ms
+  ✓ api — Container image · 82.1 MB · 2.8s
+✓ Packaging workloads — Packaged 2 workloads · 2.8s
+i Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
+    Fixed: at least $53/mo
+      db $31/mo (up to $54/mo at its configured maximum)
+      api $21/mo (up to $64/mo at its configured maximum)
+    Change from the deployed version v000012: +$13/mo fixed
+      db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
+    Billed per use:
+      Log data ingested into CloudWatch: $0.57 per GB (api)
+      Log data stored in CloudWatch: $0.03 per GB-month (api)
+      HTTP API requests: $1.11 per 1M requests (api)
+      S3 storage: $0.023 per GB-month (uploads)
+    Billed by others (not priced; see their pricing):
+      mongo: MongoDB Atlas, cluster tier M10
+    Not priced:
+      api: Cloud Map service discovery (a private namespace and one registration per running task)
+      db: backup storage beyond the size of the database
+i Infrastructure changes: 4 resources to update (plan 01b11a735dfe)
+
+── Upload ──────────────────────────────────────────────────────────────
+  ✓ worker — Artifact uploaded · 381ms
+  ✓ api — Container image uploaded · 1.9s
+✓ Uploading deployment artifacts — Deployment artifacts uploaded · 1.9s
+
+── Deploy ──────────────────────────────────────────────────────────────
+  · 1/4 resource complete — DbInstance
+  · 2/4 resources complete — ApiTaskDefinition
+  · 3/4 resources complete — ApiService
+  · 4/4 resources complete — ApiLogGroup
+✓ CloudFormation update — 4/4 resources · 4 updated · 6m 12s
+
+── Finalize ────────────────────────────────────────────────────────────
+✓ Deleting obsolete artifacts — Obsolete artifacts deleted · 401ms
+
+✓ DEPLOYMENT SUCCESSFUL
+  api: https://api.acme-shop.example
 ```
 
 Stacktape never merges fixed and usage charges into one total, because a combined number would hide what depends on your traffic.
@@ -49,7 +84,8 @@ Stacktape only prices items whose rate and unit are verified against AWS's price
 When [`stackConfig.sleep`](/managing-costs/sleeping-stages) is enabled, **Fixed** counts stoppable resources (container tasks, database instances, NAT instances, bastions) only for awake hours, while always-billing items (load balancers, NAT gateways, database storage, NAT instance public IPv4) count for the full month:
 
 ```text
-  Fixed: $63/mo (asleep 6 h 10 min a day; $86/mo if always awake)
+i Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
+    Fixed: $63/mo (asleep 6 h 10 min a day; $86/mo if always awake)
 ```
 
 - **`awakeHours` only:** deducts sleep time minus the early wake and shutdown time (10 minutes/day for containers only; 19 minutes/day with a stopped database). Partial-week schedules report hours asleep per week.
