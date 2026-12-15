@@ -228,7 +228,7 @@ Create a firewall with `scope: 'regional'`. How you attach it depends on the tar
 |---|---|---|
 | [Application Load Balancer](/resources/networking/application-load-balancer) | `useFirewall` | Protects all ALB traffic |
 | [Web service](/resources/compute/web-service) | `useFirewall` | Protects an ALB-backed web service |
-| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `cloudformationResources` | Define a `WebACLAssociation` with the pool ARN and firewall ARN. Omit `useFirewall` on the pool. |
+| [User Auth Pool](/resources/security/user-auth-pool#firewall) | `useFirewall` | Protects the Hosted UI and the token endpoints |
 
 ### CDN attachment
 
