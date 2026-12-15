@@ -14,7 +14,27 @@ In the Console, these rules are called **Git deployments**:
 - **Push to a branch:** deploys a fixed stage (such as `production`) on every push to one branch.
 - **Pull request opened:** deploys a `pr-<number>` preview stage for every pull request (merge request on GitLab) into one branch, redeploys on new commits, and deletes it when the pull request closes by default.
 
-<GitDeployPicture />
+<Architecture
+  label="GitHub sends a webhook to Stacktape for every push and pull request. Stacktape starts the project's build runner in your AWS account, which deploys two stages there: production from a push to main, and pr-42 from pull request 42."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'prod', in: 'aws', kind: 'place', name: 'production' },
+    { id: 'pr', in: 'aws', kind: 'place', name: 'pr-42' }
+  ]}
+  nodes={[
+    { id: 'git', type: 'code', name: 'GitHub' },
+    { id: 'stp', type: 'api', name: 'Stacktape' },
+    { id: 'runner', in: 'aws', type: 'computer', name: 'Runner', detail: 'EC2', on: true },
+    { id: 'api1', in: 'prod', type: 'web-service', name: 'api', mono: true, copies: 2 },
+    { id: 'api2', in: 'pr', type: 'web-service', name: 'api', mono: true }
+  ]}
+  links={[
+    { from: 'git', to: 'stp', label: 'Webhook' },
+    { from: 'stp', to: 'runner', label: 'Starts' },
+    { from: 'runner', to: 'api1', label: 'Push' },
+    { from: 'runner', to: 'api2', label: 'Pull request' }
+  ]}
+/>
 
 ## When to use
 
@@ -99,14 +119,51 @@ Deleting a Git deployment stops future automatic deploys; stages it already depl
 
 ## What triggers a deployment
 
-<PreviewsPicture />
-
 | Event | Result |
 |-------|--------|
 | Push to a branch with a **Push to a branch** rule | Deploys that rule's stage with the pushed commit (creates the stage if it doesn't exist). |
 | Pull request opened or reopened into a watched branch | Deploys `pr-<number>`. |
 | New commits pushed to that pull request | Redeploys `pr-<number>` with the latest commit. |
 | Pull request merged or closed | Deletes `pr-<number>` if cleanup is enabled; otherwise the stage keeps running. |
+
+A preview costs little while nobody looks at it: it [goes to sleep after 30 minutes without use](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) and wakes on the next visit.
+
+<Timeline
+  label="An example pull request. It opens on Monday at 9:00 and Stacktape deploys the stage pr-42. The stage is awake while people use it, asleep over lunch and overnight, and awake again on Tuesday morning. When the pull request is merged on Tuesday at 13:00, Stacktape deletes pr-42 and production gets the new version."
+  title="An example pull request"
+  scale={32}
+  rows={[
+    {
+      label: 'pr-42',
+      detail: 'Preview stage',
+      mono: true,
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 3 },
+        { from: 3, to: 5, tone: 'off' },
+        { from: 5, to: 8.5, text: 'Awake' },
+        { from: 8.5, to: 24, text: 'Asleep', tone: 'off' },
+        { from: 24, to: 28, text: 'Awake' }
+      ]
+    },
+    {
+      label: 'production',
+      detail: 'Deploys from main',
+      mono: true,
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 28, text: 'Old version', tone: 'off' },
+        { from: 28, to: 32 }
+      ]
+    }
+  ]}
+  ticks={[
+    { at: 0, label: 'Mon 9:00' },
+    { at: 12, label: '21:00' },
+    { at: 24, label: 'Tue 9:00' }
+  ]}
+  marks={[{ at: 28, label: 'Merged' }]}
+/>
 
 If a preview includes a database with `deletionProtection: true`, cleanup fails until you [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close).
 

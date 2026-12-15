@@ -576,7 +576,7 @@ With `joinDefaultVpc: true`, Stacktape creates VPC endpoints for S3 and DynamoDB
 |---|---|---|
 | `ec2` | ~$7/month (1 Stacktape-managed instance) | None |
 | `ha-ec2` | ~$7/month per AZ | Automatic (~1 min outage on instance loss) |
-| `gateway` | ~$32/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
+| `gateway` | ~$36/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
 
 See [VPC and networking](/configuration/connecting-resources#vpc-and-networking) for details. If a workload needs both VPC access and heavy internet egress, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in public subnets avoids NAT costs.
 

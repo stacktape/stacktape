@@ -22,7 +22,9 @@ export const PRICES = {
   postgresGp3GbMonth: 0.127,
   auroraAcuHour: 0.14,
   natGatewayHour: 0.048,
+  natGatewayGb: 0.048,
   t4gNanoHour: 0.0046,
+  diskGp3GbMonth: 0.088,
   logIngestionGb: 0.57,
   dynamoWrite: 0.000000705,
   dynamoWriteUnitHour: 0.000735,
@@ -31,6 +33,21 @@ export const PRICES = {
   valkeyT4gSmallHour: 0.0272,
   upstashCommand: 0.000002
 };
+
+/**
+ * The instance sizes of a build runner, in dollars an hour on demand: us-east-1, from the AWS price list the CLI
+ * estimates costs with (`apps/cli/@generated/aws-price`), on 15 December 2026.
+ */
+export const RUNNER_HOUR = {
+  'm6a.large': { hour: 0.0864, vcpu: 2 },
+  'm6a.xlarge': { hour: 0.1728, vcpu: 4 },
+  'c7a.xlarge': { hour: 0.20528, vcpu: 4 },
+  'c7a.2xlarge': { hour: 0.41056, vcpu: 8 },
+  'c7a.4xlarge': { hour: 0.82112, vcpu: 16 },
+  'c7a.8xlarge': { hour: 1.64224, vcpu: 32 }
+};
+
+export const RUNNER_PRICE_SOURCE = 'AWS list prices in us-east-1, December 2026.';
 
 /** One Fargate task that runs all month, with its public address. */
 export const fargateTaskMonth = ({ cpu, memoryGb }: { cpu: number; memoryGb: number }) =>

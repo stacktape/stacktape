@@ -783,7 +783,7 @@ export default defineConfig(() => {
 
 Containers run in public subnets by default with direct internet egress. Set `usePrivateSubnetsWithNAT: true` only when external APIs require static egress IPs or your security policy forbids public IPs on tasks.
 
-<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
+<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
 
 ## Logging
 

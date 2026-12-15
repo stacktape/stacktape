@@ -146,4 +146,15 @@ With `Canary10Percent5Minutes`, 10% of traffic shifts to the new version for 5 m
 
 In the Console, open **Security → Guardrails** to block deploys that violate rules — such as public SQL/OpenSearch databases, missing database deletion protection or stack termination protection, or unapproved AWS regions. See [Guardrails](/guardrails/overview).
 
-<GuardrailsPicture />
+A deploy that breaks a rule stops before anything changes in AWS:
+
+```terminal title="acme-shop"
+$ stacktape deploy --stage production --region eu-west-1
+[x] GUARDRAIL Error
+
+Blocked by the organization guardrail "Protect databases from deletion". Database `mainDb` must enable
+`deletionProtection`.
+
+Hints:
+  → Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.
+```

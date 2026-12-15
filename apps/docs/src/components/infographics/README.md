@@ -430,7 +430,7 @@ The parts are in `kit/console/`. Those written in `.tsx` are imported by name
 ## Build a picture file
 
 1. Copy the closest picture: `VpcPicture` or `LambdaTriggersPicture` for an architecture, `CodeSwapPicture` for a
-   sequence, `LambdaCostPicture` for a chart with computed numbers, `CodeDeployPicture` for a before/after. Name it
+   sequence, `LambdaCostPicture` for a chart with computed numbers, `SecretsPicture` for a page of the Console. Name it
    `<Subject>Picture.astro`.
 2. Start the file with a comment that says what the picture shows and where each fact comes from (a source file or a
    docs page). Check every label, number and behaviour against the code or the Console source before you draw it.

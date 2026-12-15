@@ -784,7 +784,7 @@ With gradual deployments enabled, containers use a 5-second drain and a 2-second
 
 ## Private subnets
 
-Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $32/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $36/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 <CodeBlock
   intellisense

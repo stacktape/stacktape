@@ -1,0 +1,30 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, RUNNER_HOUR, RUNNER_PRICE_SOURCE } from './list-prices';
+
+/*
+ * What 20 hours of builds a month cost on each instance size of a build runner, without its disks. The sizes are the six
+ * the Console offers (`ci-cd-and-gitops/build-runners.mdx`, "Instance types").
+ */
+const HOURS = 20;
+const bars = Object.entries(RUNNER_HOUR)
+  .map(([label, { hour, vcpu }]) => ({
+    label,
+    mono: true,
+    detail: `${vcpu} vCPU`,
+    value: hour * HOURS,
+    text: dollars(hour * HOURS),
+    on: label === 'c7a.2xlarge'
+  }))
+  .toSorted((a, b) => a.value - b.value);
+---
+
+<Bars
+  label={`What ${HOURS} hours of builds a month cost by instance size: ${bars.map(({ label, text }) => `${label} ${text}`).join(', ')}. The default is c7a.2xlarge.`}
+  title={`${HOURS} hours of builds a month`}
+  meta="The default in teal"
+  unit="$"
+  axis={false}
+  bars={bars}
+  source={`Without the disks. ${RUNNER_PRICE_SOURCE}`}
+/>

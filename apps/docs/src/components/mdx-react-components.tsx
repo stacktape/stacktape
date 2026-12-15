@@ -1,6 +1,6 @@
 import { CliCommandsApiReference } from '@/components/Mdx/CliCommandsApiReference';
 import { ConsoleScreenshot } from '@/components/Mdx/ConsoleScreenshot';
-import { FlowDiagram, ProjectStructure } from '@/components/Mdx/DecisionTree';
+import { ProjectStructure } from '@/components/Mdx/ProjectStructure';
 import { FeatureComparisonTable } from '@/components/Mdx/FeatureComparisonTable';
 import { ErrorCallout, Info, Tip, Warning } from '@/components/Mdx/Highlighter';
 import { MdxImage } from '@/components/Mdx/Image';
@@ -31,7 +31,6 @@ const reactMdxComponents = {
   Error: ErrorCallout,
   Tip,
   ProjectStructure,
-  FlowDiagram,
   FeatureComparisonTable,
   Tab
 };

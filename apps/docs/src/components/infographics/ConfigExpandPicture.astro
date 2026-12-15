@@ -1,59 +1,24 @@
 ---
-import Arrow from './kit/Arrow.astro';
-import Code from './kit/Code.astro';
-import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import Bars from './kit/Bars.astro';
 
 /*
- * "Configure your stack": the page's two declarations and what they become in CloudFormation. A web service runs on
- * ECS Fargate behind an HTTP API Gateway by default, Postgres on RDS; `connectTo` opens the database's port (5432) to
- * `api` only and injects `STP_DATABASE_*` variables (`content/configuration/connecting-resources.mdx`), and Stacktape
- * adds the networking, roles and log groups around them (`content/getting-started/how-stacktape-works.mdx`).
+ * What two resources in a config become in CloudFormation, counted in the template the CLI compiles
+ * (`compileTemplatePreview` in `apps/cli/src/init/template-preview`) for the web service and the private Postgres database
+ * of "Configure your stack", in a stage with its own VPC: 46 resources. `api` 15 and `mainDb` 5 by their owner there; of the
+ * stack's own 26, the 16 below are the VPC, three public subnets with their routes, and the private DNS namespace, and the
+ * other 10 are the roles, the helper Lambda function and what triggers it. Count again when the resolvers change.
  */
-type Props = {
-  project?: string;
-  stage?: string;
-};
-
-const { project = 'my-app', stage = 'dev' } = Astro.props;
 ---
 
-<Figure
-  label={`stacktape.ts declares a Postgres database and an api web service with connectTo database. At deploy time they become the CloudFormation stack ${project}-${stage}: an ECS Fargate service behind an HTTP API Gateway, an RDS Postgres instance, a security group rule that opens port 5432 to api only, and the VPC, IAM roles and CloudWatch log groups around them.`}
->
-  <Flow>
-    <Sheet title="stacktape.ts" mono class="config-expand__file">
-      <Code
-        lines={[
-          'const database = new RelationalDatabase({',
-          '  credentials: { … $Secret(…) },',
-          '  engine: new RdsEnginePostgres(…)',
-          '});',
-          'const api = new WebService({',
-          '  packaging: …,',
-          { text: '  connectTo: [database]', kind: 'on' },
-          '});'
-        ]}
-      />
-    </Sheet>
-    <Arrow label="deploy" mono note="compiles to CloudFormation" />
-    <Sheet title={`${project}-${stage}`} mono meta="CloudFormation stack" tone="on">
-      <Rows
-        rows={[
-          { name: 'api', mono: true, icon: 'web-service', detail: 'ECS Fargate service behind an HTTP API Gateway' },
-          { name: 'database', mono: true, icon: 'relational-database', detail: 'RDS Postgres instance' },
-          { name: 'connectTo', mono: true, detail: 'Port 5432 open to api only, STP_DATABASE_* variables', on: true },
-          { name: 'Around them', detail: 'VPC and subnets, IAM roles, CloudWatch log groups', quiet: true }
-        ]}
-      />
-    </Sheet>
-  </Flow>
-</Figure>
-
-<style>
-:global(.config-expand__file) {
-  flex: 1.45 1 0;
-}
-</style>
+<Bars
+  label="Two resources in your config, the web service api and the Postgres database mainDb, become 46 CloudFormation resources: 15 for api, 5 for mainDb, 16 for the network they share and 10 for roles and Stacktape's helper function."
+  title="Two resources in your config, 46 in CloudFormation"
+  bars={[
+    { label: 'api', mono: true, type: 'web-service', detail: 'Service, HTTP API, logs', value: 15, on: true },
+    { label: 'mainDb', mono: true, type: 'relational-database', detail: 'Instance, firewall, logs', value: 5, on: true },
+    { label: 'The network', type: 'nat-gateway', detail: 'VPC, subnets, routes', value: 16 },
+    { label: 'Shared helpers', type: 'function', detail: 'Roles, a function', value: 10 }
+  ]}
+  axis={false}
+  source="Counted in the template of a production stage, which has its own VPC."
+/>

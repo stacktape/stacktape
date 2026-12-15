@@ -1,17 +1,14 @@
 ---
-import Arrow from './kit/Arrow.astro';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
 
 /*
- * Console Git deployments: a project's rules on its Git deployments list, in the Console's words ("Push to main"
- * deploys a stage, "Pull request into main" deploys `pr-<number>` previews, deleted on close: `ProjectsPage/GitOps/
- * GitOps.tsx`). A push or a pull request makes the project's runner in the reader's AWS account run
- * `stacktape deploy` (`GitOps/HowGitDeploymentsRun.tsx`), which updates the stage's stack there.
+ * A project's Git deployments in the Console, with the two rules most projects have. Title, columns and cells are the
+ * page's own (`ui/src/pages/ProjectsPage/GitOps/GitOps.tsx`).
  */
 type Props = {
   project?: string;
@@ -21,52 +18,20 @@ const { project = 'acme-shop' } = Astro.props;
 ---
 
 <Figure
-  label={`The ${project} project has two Git deployments in the Stacktape Console: a push to main deploys production, and a pull request into main deploys a pr-<number> preview stage that is deleted when the pull request closes. Each deploy runs stacktape deploy on the project's runner in your AWS account, which updates the stacks ${project}-production and ${project}-pr-42.`}
+  label={`The Git deployments of ${project} in the Stacktape Console. A push to main deploys production. A pull request into main deploys pr-<number> previews, with one live now, which are deleted when the pull request closes. Both deploy to the AWS account acme-aws in eu-west-1.`}
 >
-  <Flow>
-    <ConsoleWindow crumbs={[project, 'Git deployments']} class="git-deploy__console">
-      <Rows
-        head={['When', 'Deploys']}
+  <ConsoleWindow crumbs={[project, 'Git deployments']} open>
+    <PageHead title="2 Git deployments">
+      <Button text="New Git deployment" kind="primary" />
+    </PageHead>
+    <Panel>
+      <Table
+        columns={[{ label: 'When' }, { label: 'Deploys', width: 'minmax(0, 1.15fr)', phoneWidth: 'minmax(0, 1.4fr)' }, { label: 'Where', wide: true, width: '5.5rem' }, { label: 'Last deploy', wide: true, width: '6.5rem' }]}
         rows={[
-          { name: 'Push to main', value: 'production' },
-          { name: 'Pull request into main', detail: 'Deleted on close', value: 'pr-<number>' }
+          ['Push to main', 'production', { text: 'acme-aws', detail: 'eu-west-1' }, { status: { tone: 'ok', text: 'Deployed' } }],
+          ['Pull request into main', { text: 'pr-<number> previews', detail: '1 live · deleted on close' }, { text: 'acme-aws', detail: 'eu-west-1' }, { status: { tone: 'busy', text: 'Deploying' } }]
         ]}
       />
-    </ConsoleWindow>
-    <Arrow label="Push or pull request" note="starts the runner" />
-    <Place name="Your AWS account">
-      <Sheet title="Runner" meta="EC2" tone="on">
-        <p class="git-deploy__run"><code>stacktape deploy</code></p>
-      </Sheet>
-      <Sheet>
-        <Rows
-          rows={[
-            { name: `${project}-production`, mono: true, detail: 'Stage production' },
-            { name: `${project}-pr-42`, mono: true, detail: 'Preview of pull request #42' }
-          ]}
-        />
-      </Sheet>
-    </Place>
-  </Flow>
+    </Panel>
+  </ConsoleWindow>
 </Figure>
-
-<style>
-:global(.git-deploy__console) {
-  flex: 1.15 1 0;
-}
-
-.git-deploy__run {
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  background: var(--ig-inset);
-}
-
-.git-deploy__run code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ig-text);
-  font-family: var(--brand-font-mono);
-  font-size: 0.75rem;
-}
-</style>

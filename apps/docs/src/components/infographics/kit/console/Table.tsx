@@ -36,6 +36,8 @@ type Cell =
       /** Any other icon, from `react-icons`. */
       glyph?: IconType;
       status?: StatusData;
+      /** The state goes under the text: what the text names has a problem. */
+      statusUnder?: boolean;
       strong?: boolean;
       mono?: boolean;
       tone?: 'warn' | 'error' | 'on';
@@ -80,6 +82,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
     icon,
     glyph: Glyph,
     status,
+    statusUnder,
     strong,
     mono,
     tone,
@@ -89,6 +92,12 @@ const CellContent = ({ cell }: { cell: Cell }) => {
     share
   } = typeof cell === 'string' ? { text: cell } : cell;
   const afterText = after && <span className="cs-after">{after}</span>;
+  const state = status && (
+    <p>
+      <Status {...status} />
+      {afterText}
+    </p>
+  );
   return (
     <>
       {(icon || Glyph) && (
@@ -98,12 +107,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
         </span>
       )}
       <div className="cs-cell__text">
-        {status && (
-          <p>
-            <Status {...status} />
-            {afterText}
-          </p>
-        )}
+        {!statusUnder && state}
         {share !== undefined && <Share part={share} />}
         {text && (
           <p
@@ -119,6 +123,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
             {!status && afterText}
           </p>
         )}
+        {statusUnder && state}
         {detail && <p className={names('cs-cell__detail', wrap && 'cs-cell__detail--wrap')}>{detail}</p>}
       </div>
     </>

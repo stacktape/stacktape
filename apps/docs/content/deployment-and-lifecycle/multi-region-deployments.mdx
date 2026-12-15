@@ -7,9 +7,33 @@ seoDescription: 'Deploy one Stacktape config to multiple AWS regions for low lat
 
 # Multi-Region Deployments
 
-Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking.
+Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking. You add two things yourself: the DNS records that send users to a region, and the replication between the databases.
 
-<MultiRegionPicture />
+<Architecture
+  label="Users reach Route 53, which sends each of them to one of two regions. eu-west-1 and us-east-1 each have their own stack with a web service api and a database mainDb. Both databases connect to the replication between them, which you set up yourself."
+  zones={[
+    { id: 'eu', kind: 'region', name: 'eu-west-1' },
+    { id: 'us', kind: 'region', name: 'us-east-1' }
+  ]}
+  nodes={[
+    { id: 'users', type: 'user', name: 'Users' },
+    { id: 'dns', type: 'internet', name: 'Route 53', detail: 'You set it up' },
+    { id: 'api1', in: 'eu', type: 'web-service', name: 'api', mono: true },
+    { id: 'db1', in: 'eu', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'api2', in: 'us', type: 'web-service', name: 'api', mono: true },
+    { id: 'db2', in: 'us', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'copy', type: 'stream', name: 'Replication', detail: 'You set it up' }
+  ]}
+  links={[
+    { from: 'users', to: 'dns' },
+    { from: 'dns', to: 'api1', label: 'DNS' },
+    { from: 'dns', to: 'api2' },
+    { from: 'api1', to: 'db1', tone: 'quiet' },
+    { from: 'api2', to: 'db2', tone: 'quiet' },
+    { from: 'db1', to: 'copy', dashed: true },
+    { from: 'db2', to: 'copy', dashed: true }
+  ]}
+/>
 
 Start with a single region plus a [CDN](/resources/networking/cdn) if static asset speed is your main goal. Multi-region multiplies infrastructure spend per region and requires you to configure cross-region data replication and Route 53 routing separately.
 

@@ -218,7 +218,7 @@ export default defineConfig(() => {
 
 ## Avoid unnecessary NAT Gateways
 
-A NAT gateway costs ~$32/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
+A NAT gateway costs ~$36/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
 
 - **`ec2`:** one instance, ~$7/month (~3-minute outage if AWS replaces a failed instance).
 - **`ha-ec2`:** one instance per zone, ~$7/zone/month (~1-minute failover that resets open connections).

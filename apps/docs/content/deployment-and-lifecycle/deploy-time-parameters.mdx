@@ -55,9 +55,7 @@ Directives use the form `$DirectiveName(param1, param2)`, standalone or combined
 | **Config-time** | In the CLI before generating the CloudFormation template (bakes concrete values into the template) | `$Stage`, `$Region`, `$CliArgs`, `$File`, `$FileRaw`, `$Format`, `$GitInfo`, `$AwsAccountId`, `$Profile`, `$StackOutput`, `$Var`, `$This` |
 | **Runtime (CloudFormation-time)** | Inside AWS during stack creation/update via CloudFormation expressions (`Fn::Sub`, `Fn::ImportValue`, Secrets Manager / SSM dynamic references, `Fn::GetAtt` / `Ref`) | `$CfFormat`, `$CfStackOutput`, `$Secret`, `$SsmParam`, `$ResourceParam`, `$CfResourceParam` |
 
-<DirectivePhasesPicture />
-
-During [`stacktape dev`](/local-development/dev-mode-overview), runtime directives resolve locally from AWS or the deployed stack. See [Directives](/configuration/directives) for the full reference.
+During [`stacktape dev`](/local-development/dev-mode-overview), runtime directives resolve locally from AWS or the deployed stack. See [Directives](/configuration/directives#local-vs-runtime-directives) for the order on one deploy and the full reference.
 
 ## Deployment context directives
 

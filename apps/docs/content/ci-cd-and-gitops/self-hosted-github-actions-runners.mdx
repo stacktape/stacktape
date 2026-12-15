@@ -33,13 +33,24 @@ When a GitHub Actions job is queued with the `stacktape` label, the Stacktape Gi
 3. **Registers a single-use JIT runner:** requests a Just-In-Time runner configuration from GitHub with labels `self-hosted`, `linux`, `x64`, and `stacktape`.
 4. **Dispatches over SSM:** launches the ephemeral runner agent inside an isolated Linux user with its own rootless Docker daemon and a job-scoped Stacktape token so Stacktape CLI commands authenticate automatically.
 
-<FlowDiagram steps={[
-  { title: "Workflow queued", description: "GitHub sends a workflow_job webhook with the 'stacktape' label to the Stacktape GitHub App." },
-  { title: "Trust verified", description: "Stacktape checks the private repository, workflow event, and source. Exactly one linked project must have the runner enabled." },
-  { title: "Runner prepared", description: "Stacktape wakes or launches the project's EC2 runner and allocates a background execution slot." },
-  { title: "JIT runner dispatched", description: "A single-use GitHub JIT runner starts via SSM in an isolated user slot and runs your job steps." },
-  { title: "Idle stop", description: "After 15 minutes idle (configurable), the instance hibernates or stops while keeping its EBS cache." }
-]} />
+<Sequence
+  label="1: GitHub tells Stacktape that a job with the stacktape label is queued. 2: Stacktape checks the repository and the workflow. 3: it wakes the EC2 runner in your AWS account and reserves a slot. 4: it gets a single-use runner configuration from GitHub. 5: it starts the runner agent in that slot. 6: the runner takes the job from GitHub and runs it. After 15 minutes idle, 7: the instance stops and keeps its caches."
+  actors={[
+    { id: 'git', name: 'GitHub', type: 'code' },
+    { id: 'stp', name: 'Stacktape', type: 'api' },
+    { id: 'ec2', name: 'EC2 runner', type: 'computer', detail: 'Your AWS account' }
+  ]}
+  messages={[
+    { from: 'git', to: 'stp', text: 'Job queued', detail: 'Webhook' },
+    { from: 'stp', to: 'stp', text: 'Checks the repository' },
+    { from: 'stp', to: 'ec2', text: 'Wakes it', detail: 'Reserves one of two slots' },
+    { from: 'stp', to: 'git', text: 'Asks for a single-use runner' },
+    { from: 'stp', to: 'ec2', text: 'Starts the runner agent', detail: 'Over SSM' },
+    { from: 'ec2', to: 'git', text: 'Takes the job and runs it', tone: 'on' },
+    { pause: '15 minutes idle' },
+    { from: 'ec2', to: 'ec2', text: 'Stops', detail: 'Keeps its caches' }
+  ]}
+/>
 
 ## Setting up
 
@@ -55,7 +66,7 @@ In the Console sidebar, open **Configuration → Runners**, select the project's
 1. Under **GitHub Actions**, turn on **Run jobs on this runner** (if jobs already run on another location, click **Use this runner instead**).
 2. Under **Machine**, adjust **Instance size** (default **Automatic**), **When idle** (default 15 minutes; presets from 5 minutes to 24 hours or **Keep running**), and **Build cache limit** (50 to 2,000 GiB, default 200 GiB), then click **Save changes**.
 
-<RunnerSettingsPicture section="github" />
+[Build runners](/ci-cd-and-gitops/build-runners#runner-configuration) shows the **Settings** tab.
 
 ### Using the runner in a workflow
 

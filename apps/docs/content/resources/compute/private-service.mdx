@@ -532,7 +532,7 @@ export default defineConfig(() => {
 
 By default, tasks run in public subnets with direct internet egress (still with no inbound public endpoint). Set `usePrivateSubnetsWithNAT: true` only if external APIs require static egress IPs or security policy forbids public IPs on containers.
 
-<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
+<Warning>`usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).</Warning>
 
 ## Logging
 

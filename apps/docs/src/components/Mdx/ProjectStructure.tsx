@@ -65,32 +65,3 @@ export function ProjectStructure({ files }: { files: FileNode[] }) {
     </div>
   );
 }
-
-type FlowStep = {
-  title: string;
-  description?: string;
-  icon?: string;
-};
-
-export function FlowDiagram({ steps }: { steps: FlowStep[] }) {
-  return (
-    <div className="my-6 flex flex-col gap-0">
-      {steps.map((step, index) => (
-        <div key={step.title} className="flex items-stretch">
-          <div className="flex flex-col items-center mr-4">
-            <div className="w-[30px] h-[30px] bg-[var(--brand-control)] shadow-[var(--brand-edge)] text-[var(--brand-text)] flex items-center justify-center font-mono font-medium text-[13px] shrink-0">
-              {step.icon || index + 1}
-            </div>
-            {index < steps.length - 1 && (
-              <div className="w-px flex-1 min-h-[20px]" style={{ backgroundColor: colors.line }} />
-            )}
-          </div>
-          <div className={index < steps.length - 1 ? 'pb-5' : undefined}>
-            <p className="font-heading font-semibold tracking-[-0.015em] text-[var(--brand-text)] mb-1">{step.title}</p>
-            {step.description && <p className="text-light-gray text-[0.875rem]">{step.description}</p>}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}

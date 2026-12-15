@@ -543,18 +543,6 @@ const codeBlockToMarkdown = (tabsRaw: string): string | undefined => {
     .join('');
 };
 
-const flowDiagramToMarkdown = (stepsRaw: string): string | undefined => {
-  const steps = parseJsLiteral<Array<{ title?: string; description?: string }>>(stepsRaw);
-  if (!steps) return undefined;
-  const lines = ['\n\n## Flow'];
-  steps.forEach((step, index) => {
-    lines.push(
-      `${index + 1}. **${step.title || `Step ${index + 1}`}**${step.description ? `: ${step.description}` : ''}`
-    );
-  });
-  return `${lines.join('\n')}\n\n`;
-};
-
 const propStringValue = (propsRaw: string, propName: string): string | undefined => {
   const match = propsRaw.match(new RegExp(`\\b${propName}="([^"]*)"`));
   return match?.[1];
@@ -790,12 +778,6 @@ const transformComponents = (body: string): string => {
     }
   );
 
-  result = result.replace(/<FlowDiagram\s+steps=\{(\[[\s\S]*?\])\}\s*\/>/g, (fullMatch, stepsRaw) => {
-    const markdown = flowDiagramToMarkdown(stepsRaw);
-    if (!markdown) throw new Error(`FlowDiagram could not be parsed: ${fullMatch.slice(0, 120)}`);
-    return markdown;
-  });
-
   result = result.replace(/<NavBoxGrid\b[^>]*>([\s\S]*?)<\/NavBoxGrid>/g, (_, children) => {
     const items = children.replace(/<NavBox\b([^>]*)\/>/g, (_navBoxMatch: string, propsRaw: string) =>
       navBoxToMarkdown(propsRaw)
@@ -838,17 +820,6 @@ const transformComponents = (body: string): string => {
         ...(node.children ? render(node.children, depth + 1) : [])
       ]);
     return `\n\n## Project Structure\n\n${render(structure).join('\n')}\n\n`;
-  });
-
-  result = result.replace(/<DecisionTree\s+nodes=\{(\[[\s\S]*?\])\}\s*\/>/g, (_, nodesRaw) => {
-    const nodes = parseJsLiteral<any[]>(nodesRaw);
-    if (!nodes) throw new Error('DecisionTree could not be parsed');
-    const render = (items: any[], depth = 0): string[] =>
-      items.flatMap((node) => [
-        `${'  '.repeat(depth)}- ${[node.question, node.answer, node.result].filter(Boolean).join(' -> ')}`,
-        ...(node.children ? render(node.children, depth + 1) : [])
-      ]);
-    return `\n\n## Decision Tree\n\n${render(nodes).join('\n')}\n\n`;
   });
 
   return result;
