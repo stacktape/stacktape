@@ -121,11 +121,13 @@ export interface WebServiceProps extends SimpleServiceContainer {
 }
 
 
+/** #### Expose the service through an HTTP API Gateway, billed per request. */
 export interface WebServiceHttpApiGatewayLoadBalancing {
   type: HttpApiGateway['type'];
 }
 
 
+/** #### Expose the service through an Application Load Balancer, for a flat monthly price plus usage. */
 export interface WebServiceAlbLoadBalancing {
   type: ApplicationLoadBalancer['type'];
   properties?: WebServiceAlbLoadBalancingProps;
@@ -154,6 +156,7 @@ export interface WebServiceAlbLoadBalancingProps {
 }
 
 
+/** #### Expose the service through a Network Load Balancer, for TCP and TLS traffic. */
 export interface WebServiceNlbLoadBalancing {
   type: NetworkLoadBalancer['type'];
   properties: WebServiceNlbLoadBalancingProps;

@@ -57,9 +57,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 

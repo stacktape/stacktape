@@ -377,6 +377,7 @@ export interface CustomKafkaEventSource {
 }
 
 
+/** #### Authenticate to the Kafka cluster with a username and password. */
 export interface KafkaSASLAuth {
   /**
    * #### The SASL authentication protocol.
@@ -408,6 +409,7 @@ export interface KafkaSASLAuthProps {
 }
 
 
+/** #### Authenticate to the Kafka cluster with a client TLS certificate. */
 export interface KafkaMTLSAuth {
   /**
    * #### The authentication protocol.
@@ -933,6 +935,7 @@ export interface ScheduleIntegrationProps {
 }
 
 
+/** #### Triggers the function when an alarm from the `alarms` section goes off. */
 export interface AlarmIntegration {
   type: 'cloudwatch-alarm';
   properties: AlarmIntegrationProps;
@@ -1176,16 +1179,20 @@ export interface WebSocketApiIntegrationProps {
 }
 
 
-export type WebSocketAuthorizer =
-  | {
-      /** #### Require AWS Signature Version 4 when opening a connection. */
-      type: 'aws-iam';
-    }
-  | {
-      /** #### Call a Lambda REQUEST authorizer when opening a connection. */
-      type: 'lambda';
-      properties: WebSocketLambdaAuthorizerProps;
-    };
+export type WebSocketAuthorizer = WebSocketIamAuthorizer | WebSocketLambdaAuthorizer;
+
+
+export interface WebSocketIamAuthorizer {
+  /** #### Require AWS Signature Version 4 when opening a connection. */
+  type: 'aws-iam';
+}
+
+
+export interface WebSocketLambdaAuthorizer {
+  /** #### Call a Lambda REQUEST authorizer when opening a connection. */
+  type: 'lambda';
+  properties: WebSocketLambdaAuthorizerProps;
+}
 
 
 export interface WebSocketLambdaAuthorizerProps {
@@ -1342,6 +1349,7 @@ export interface NetworkLoadBalancerIntegrationProps {
 // resource references it from `StacktapeConfig` yet, so the npm build used to emit a
 // `Record<string, unknown>` placeholder for it. Owning the authored declaration here replaces that with the
 // real shape; it lives with the other event integrations so `events.d.ts` stays its documentation source.
+/** #### Triggers the function when a message published to AWS IoT matches an SQL rule. */
 export interface IotIntegration {
   type: 'iot';
   properties: IotIntegrationProps;

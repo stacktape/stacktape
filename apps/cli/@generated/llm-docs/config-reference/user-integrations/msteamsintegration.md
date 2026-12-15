@@ -1,5 +1,7 @@
 # MsTeamsIntegration API Reference
 
+Notify a Microsoft Teams channel through an incoming webhook.
+
 ## TypeScript definition
 
 ```typescript

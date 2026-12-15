@@ -155,6 +155,7 @@ export interface AlarmEvaluation {
 }
 
 
+/** #### Triggers an alarm when a run of the durable workflow fails. */
 export interface DurableWorkflowFailedRunsTrigger {
   /**
    * #### Fires when a run of the workflow fails.
@@ -173,6 +174,7 @@ export interface DurableWorkflowFailedRunsTrigger {
 }
 
 
+/** #### Triggers an alarm when a run of the durable workflow exceeds its run timeout. */
 export interface DurableWorkflowTimedOutRunsTrigger {
   /**
    * #### Fires when a run of the workflow exceeds its `runTimeout`.
@@ -190,6 +192,7 @@ export interface DurableWorkflowTimedOutRunsTrigger {
 }
 
 
+/** #### Triggers an alarm when the queue is not empty. Useful for dead-letter queues. */
 export interface SqsQueueNotEmptyTrigger {
   /**
    * #### Fires when the SQS queue has unprocessed messages.
@@ -203,6 +206,7 @@ export interface SqsQueueNotEmptyTrigger {
 }
 
 
+/** #### Triggers an alarm when the number of messages received from the queue crosses the threshold. */
 export interface SqsQueueReceivedMessagesCountTrigger {
   type: 'sqs-queue-received-messages-count';
   properties: SqsQueueReceivedMessagesCountTriggerProps;
@@ -222,6 +226,7 @@ export interface SqsQueueReceivedMessagesCountTriggerProps extends TriggerWithCu
 }
 
 
+/** #### Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold. */
 export interface ApplicationLoadBalancerErrorRateTrigger {
   type: 'application-load-balancer-error-rate';
   properties: ApplicationLoadBalancerErrorRateTriggerProps;
@@ -240,6 +245,7 @@ export interface ApplicationLoadBalancerErrorRateTriggerProps extends TriggerWit
 }
 
 
+/** #### Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold. */
 export interface ApplicationLoadBalancerUnhealthyTargetsTrigger {
   type: 'application-load-balancer-unhealthy-targets';
   properties: ApplicationLoadBalancerUnhealthyTargetsTriggerProps;
@@ -266,6 +272,7 @@ export interface ApplicationLoadBalancerUnhealthyTargetsTriggerProps extends Tri
 }
 
 
+/** #### Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold. */
 export interface HttpApiGatewayErrorRateTrigger {
   type: 'http-api-gateway-error-rate';
   properties: HttpApiGatewayErrorRateTriggerProps;
@@ -280,6 +287,13 @@ export interface HttpApiGatewayErrorRateTriggerProps extends TriggerWithCustomCo
 }
 
 
+/**
+ * #### Triggers an alarm when HTTP API Gateway latency exceeds the threshold.
+ *
+ * ---
+ *
+ * Latency is measured from receiving the request to sending the response.
+ */
 export interface HttpApiGatewayLatencyTrigger {
   type: 'http-api-gateway-latency';
   properties: HttpApiGatewayLatencyTriggerProps;
@@ -298,6 +312,7 @@ export interface HttpApiGatewayLatencyTriggerProps extends TriggerWithCustomComp
 }
 
 
+/** #### Triggers an alarm when the percentage of failed function invocations exceeds the threshold. */
 export interface LambdaErrorRateTrigger {
   type: 'lambda-error-rate';
   properties: LambdaErrorRateTriggerProps;
@@ -312,6 +327,7 @@ export interface LambdaErrorRateTriggerProps extends TriggerWithCustomComparison
 }
 
 
+/** #### Triggers an alarm when function execution time exceeds the threshold (in milliseconds). */
 export interface LambdaDurationTrigger {
   type: 'lambda-duration';
   properties: LambdaDurationTriggerProps;
@@ -330,6 +346,7 @@ export interface LambdaDurationTriggerProps extends TriggerWithCustomComparison,
 }
 
 
+/** #### Triggers an alarm when free database memory falls below the threshold (in MB). */
 export interface RelationalDatabaseFreeMemoryTrigger {
   type: 'database-free-memory';
   properties: RelationalDatabaseFreeMemoryTriggerProps;
@@ -348,6 +365,7 @@ export interface RelationalDatabaseFreeMemoryTriggerProps extends TriggerWithCus
 }
 
 
+/** #### Triggers an alarm when the average time of database read operations exceeds the threshold. */
 export interface RelationalDatabaseReadLatencyTrigger {
   type: 'database-read-latency';
   properties: RelationalDatabaseReadLatencyTriggerProps;
@@ -362,6 +380,7 @@ export interface RelationalDatabaseReadLatencyTriggerProps extends TriggerWithCu
 }
 
 
+/** #### Triggers an alarm when the average time of database write operations exceeds the threshold. */
 export interface RelationalDatabaseWriteLatencyTrigger {
   type: 'database-write-latency';
   properties: RelationalDatabaseWriteLatencyTriggerProps;
@@ -377,6 +396,7 @@ export interface RelationalDatabaseWriteLatencyTriggerProps
 }
 
 
+/** #### Triggers an alarm when database CPU utilization exceeds the threshold. */
 export interface RelationalDatabaseCPUUtilizationTrigger {
   type: 'database-cpu-utilization';
   properties: RelationalDatabaseCPUUtilizationTriggerProps;
@@ -392,6 +412,7 @@ export interface RelationalDatabaseCPUUtilizationTriggerProps
 }
 
 
+/** #### Triggers an alarm when free database storage falls below the threshold (in MB). */
 export interface RelationalDatabaseFreeStorageTrigger {
   type: 'database-free-storage';
   properties: RelationalDatabaseFreeStorageTriggerProps;
@@ -410,6 +431,7 @@ export interface RelationalDatabaseFreeStorageTriggerProps extends TriggerWithCu
 }
 
 
+/** #### Triggers an alarm when the number of database connections exceeds the threshold. */
 export interface RelationalDatabaseConnectionCountTrigger {
   type: 'database-connection-count';
   properties: RelationalDatabaseConnectionCountTriggerProps;

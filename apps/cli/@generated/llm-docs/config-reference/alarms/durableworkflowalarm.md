@@ -40,10 +40,10 @@ type DurableWorkflowAlarmNotificationChannels =
 - Type: `lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs`
 
 Choices:
-- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
-- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
+- `lambda-error-rate` (`LambdaErrorRateTrigger`) — Triggers an alarm when the percentage of failed function invocations exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`) — Triggers an alarm when function execution time exceeds the threshold (in milliseconds).. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`) — Triggers an alarm when a run of the durable workflow fails.
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`) — Triggers an alarm when a run of the durable workflow exceeds its run timeout.
 
 ## Property: `description`
 
@@ -87,10 +87,10 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.

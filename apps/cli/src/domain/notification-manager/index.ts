@@ -68,7 +68,7 @@ class NotificationManager {
     stageType?: 'production' | 'non-production' | 'unset';
   } = {};
 
-  init = async ({ consoleApiAccess = true }: { consoleApiAccess?: boolean } = {}) => {
+  init = async ({ consoleApiAccess }: { consoleApiAccess: boolean }) => {
     this.isInitialized = true;
     this.#hasConsoleApiAccess = consoleApiAccess;
   };

@@ -38,8 +38,8 @@ type HttpApiGatewayAlarmNotificationChannels =
 - Type: `http-api-gateway-error-rate | http-api-gateway-latency`
 
 Choices:
-- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`) — Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`) — Triggers an alarm when HTTP API Gateway latency exceeds the threshold.. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 
 ## Property: `description`
 
@@ -83,10 +83,10 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.

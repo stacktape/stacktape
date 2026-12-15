@@ -901,6 +901,7 @@ export interface LambdaAuthorizer {
 }
 
 
+/** #### Allow only requests signed with AWS credentials that may call the route. */
 export interface IamAuthorizer {
   /**
    * #### AWS IAM authorization

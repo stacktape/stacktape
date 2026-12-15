@@ -1,5 +1,7 @@
 # HighlightLogForwarding API Reference
 
+Forward logs to Highlight.io.
+
 ## TypeScript definition
 
 ```typescript

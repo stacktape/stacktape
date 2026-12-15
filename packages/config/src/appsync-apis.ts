@@ -88,20 +88,26 @@ export interface AppSyncApiProps {
 }
 
 export type AppSyncApiAuthentication =
-  | {
-      /** #### Authenticate AWS workloads with Signature Version 4. */
-      type: 'aws-iam';
-    }
-  | {
-      /** #### Authenticate application users with a Stacktape Cognito user auth pool. */
-      type: 'user-auth-pool';
-      properties: AppSyncUserAuthPoolAuthenticationProps;
-    }
-  | {
-      /** #### Authenticate with a deliberately expiring AppSync API key. */
-      type: 'api-key';
-      properties: AppSyncApiKeyAuthenticationProps;
-    };
+  | AppSyncIamAuthentication
+  | AppSyncUserAuthPoolAuthentication
+  | AppSyncApiKeyAuthentication;
+
+export interface AppSyncIamAuthentication {
+  /** #### Authenticate AWS workloads with Signature Version 4. */
+  type: 'aws-iam';
+}
+
+export interface AppSyncUserAuthPoolAuthentication {
+  /** #### Authenticate application users with a Stacktape Cognito user auth pool. */
+  type: 'user-auth-pool';
+  properties: AppSyncUserAuthPoolAuthenticationProps;
+}
+
+export interface AppSyncApiKeyAuthentication {
+  /** #### Authenticate with a deliberately expiring AppSync API key. */
+  type: 'api-key';
+  properties: AppSyncApiKeyAuthenticationProps;
+}
 
 export interface AppSyncUserAuthPoolAuthenticationProps {
   /** #### Name of the `user-auth-pool` resource that authenticates GraphQL requests. */

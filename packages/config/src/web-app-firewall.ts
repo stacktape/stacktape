@@ -102,6 +102,7 @@ export interface CommonRuleProps {
 }
 
 
+/** #### Check requests against rules maintained by AWS or a vendor. */
 export interface ManagedRuleGroup {
   type: 'managed-rule-group';
   properties: ManagedRuleGroupProps;
@@ -124,6 +125,7 @@ export interface ManagedRuleGroupProps extends CommonRuleProps {
 }
 
 
+/** #### Check requests against a rule group you created in AWS WAF. */
 export interface CustomRuleGroup {
   type: 'custom-rule-group';
   properties: CustomRuleGroupProps;
@@ -142,6 +144,7 @@ export interface CustomRuleGroupProps extends CommonRuleProps {
 }
 
 
+/** #### Limit the number of requests from one IP address in a 5-minute window. */
 export interface RateBasedStatement {
   type: 'rate-based-rule';
   properties: RateBasedStatementProps;

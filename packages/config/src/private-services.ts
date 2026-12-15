@@ -49,6 +49,7 @@ export interface PrivateServiceProps extends SimpleServiceContainer {
 }
 
 
+/** #### How other resources reach the service. */
 export interface PrivateServiceLoadBalancing {
   type: ContainerWorkloadServiceConnectIntegration['type'] | ApplicationLoadBalancer['type'];
 }

@@ -769,11 +769,11 @@ export const initializeStackServicesForDevPhase1 = async () => {
 
   if (isLocalOnlyMode) {
     // Local-only mode: set defaults for stage/region to avoid prompts and API calls
-    if (!globalStateManager.args.stage) {
+    if (!globalStateManager.stage) {
       globalStateManager.args.stage = DEFAULT_LOCAL_STAGE;
     }
-    // A region declared in the config is already among the arguments, so this fallback never replaces it.
-    if (!globalStateManager.args.region && !process.env.AWS_DEFAULT_REGION) {
+    // Both fallbacks come after the config, the environment and the saved defaults.
+    if (!globalStateManager.region) {
       globalStateManager.args.region = DEFAULT_LOCAL_REGION;
     }
   }

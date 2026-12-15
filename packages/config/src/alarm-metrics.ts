@@ -53,6 +53,13 @@ export type ApplicationLoadBalancerMetric =
   | 'ELBAuthUserClaimsSizeExceeded';
 
 
+/**
+ * #### Triggers an alarm based on any Application Load Balancer CloudWatch metric.
+ *
+ * ---
+ *
+ * For example connection counts, request counts or target response times.
+ */
 export interface ApplicationLoadBalancerCustomTrigger {
   type: 'application-load-balancer-custom';
   properties: ApplicationLoadBalancerCustomTriggerProps;

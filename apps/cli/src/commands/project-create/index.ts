@@ -1,30 +1,19 @@
 import { tuiManager } from '@application-services/tui-manager';
-import { ExpectedError } from '@utils/errors';
 import { validateProjectName } from '@utils/validator';
-import { isAgentMode } from '../_utils/agent-mode';
+import { argumentOrPrompt } from '../_utils/argument-or-prompt';
 import { captureCommandArgs, initializeControlPlaneOperation } from '../_utils/initialization';
 
 export const commandProjectCreate = async () => {
   const args = captureCommandArgs();
-  const agentMode = isAgentMode(args);
-  let name = args.projectName?.trim();
-
-  if (agentMode) {
-    if (!name) {
-      throw new ExpectedError('CLI', 'Missing required flag: --project', 'Provide --project <project-name>');
-    }
-  } else if (!name) {
-    name = (
-      await tuiManager.promptText({
+  const name = await argumentOrPrompt({
+    argName: 'projectName',
+    value: args.projectName,
+    ask: () =>
+      tuiManager.promptText({
         message: 'Project name:',
         description: '(use lowercase letters, numbers, and dashes only)'
       })
-    ).trim();
-  }
-
-  if (!name) {
-    throw new ExpectedError('CLI', 'Project name cannot be empty.');
-  }
+  });
 
   validateProjectName(name);
 

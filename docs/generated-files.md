@@ -54,13 +54,17 @@ source of truth; a separate manifest would duplicate paths and task names and co
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `@stacktape/cloudformation`                | `packages/cloudformation/generated/**`                                                                         |
 | `@stacktape/cli`                           | `apps/cli/starter-projects-metadata.json`, `apps/cli/@generated/schemas/**`, `apps/cli/@generated/llm-docs/**` |
-| `@stacktape/cli` (cross-package exception) | `packages/config/generated/config-schema.json`                                                                 |
+| `@stacktape/cli` (cross-package exception) | `packages/config/generated/config-schema.json`, `packages/config-authoring/generated/config-classes.ts`        |
 | `@stacktape/design-tokens`                 | `packages/design-tokens/generated/tokens.css`                                                                  |
 
 The config-schema exception is explicit: its model belongs to `@stacktape/config`, but the current schema compiler also
 provides CLI declaration generation and relies on the CLI's TypeScript program. Do not create a duplicate config
 compiler merely to eliminate the cross-package write. Move it only when one compiler can own both uses and preserve the
 schema byte-for-byte.
+
+`config-classes.ts` maps every position of the configuration model to the TypeScript classes and references it accepts;
+the YAML to TypeScript converter reads it. Its generator walks the model with the CLI's TypeScript program and fails
+when an option has no class, so `generate:check` is also that completeness check.
 
 The VS Code extension build copies that canonical schema into `apps/vscode-extension/dist/config-schema.json`. The copy
 is ignored build output and gives the installed extension an offline fallback; it is not another schema owner.

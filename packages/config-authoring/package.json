@@ -11,6 +11,7 @@
     "./class-config": "./src/class-config.ts",
     "./converter": "./src/converter.ts",
     "./directive-expressions": "./src/directive-expressions.ts",
+    "./reference-targets": "./src/reference-targets.ts",
     "./resource-metadata": "./src/resource-metadata.ts",
     "./tooling": "./src/tooling.ts"
   },

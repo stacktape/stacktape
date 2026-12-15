@@ -1,5 +1,7 @@
 # ClassTransition API Reference
 
+Move objects to a cheaper storage class a number of days after upload.
+
 Resource type: `bucket`
 
 ## TypeScript definition

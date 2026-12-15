@@ -1,5 +1,7 @@
 # DatadogLogForwarding API Reference
 
+Forward logs to Datadog.
+
 ## TypeScript definition
 
 ```typescript

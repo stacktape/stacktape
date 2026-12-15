@@ -49909,6 +49909,8 @@ type AgentCoreToolDefinition = {
 Source: `packages/config/src/alarm-metrics.ts`
 Route: `/config-reference/alarm-metrics`
 
+Triggers an alarm based on any Application Load Balancer CloudWatch metric.
+
 ## TypeScript definition
 
 ```typescript
@@ -50118,23 +50120,23 @@ The metric and threshold that fires this alarm.
 `type` selects what to monitor (error rate, CPU, latency, etc.) and `properties` set the threshold.
 
 Choices:
-- `application-load-balancer-custom` (`ApplicationLoadBalancerCustomTrigger`). Properties: `metric: string: "ActiveConnectionCount" | "AnomalousHostCount" | "ClientTLSNegotiationErrorCount" | "ConsumedLCUs" | "DesyncMitigationMode_NonCompliant_Request_Count" | "DroppedInvalidHeaderRequestCount" | "ELBAuthError" | "ELBAuthFailure" | "ELBAuthLatency" | "ELBAuthRefreshTokenSuccess" | "ELBAuthSuccess" | "ELBAuthUserClaimsSizeExceeded" | "ForwardedInvalidHeaderRequestCount" | "GrpcRequestCount" | "HTTPCode_ELB_3XX_Count" | "HTTPCode_ELB_4XX_Count" | "HTTPCode_ELB_500_Count" | "HTTPCode_ELB_502_Count" | "HTTPCode_ELB_503_Count" | "HTTPCode_ELB_504_Count" | "HTTPCode_ELB_5XX_Count" | "HTTPCode_Target_2XX_Count" | "HTTPCode_Target_3XX_Count" | "HTTPCode_Target_4XX_Count" | "HTTPCode_Target_5XX_Count" | "HTTP_Fixed_Response_Count" | "HTTP_Redirect_Count" | "HTTP_Redirect_Url_Limit_Exceeded_Count" | "HealthyHostCount" | "HealthyStateDNS" | "HealthyStateRouting" | "IPv6ProcessedBytes" | "IPv6RequestCount" | "LambdaInternalError" | "LambdaTargetProcessedBytes" | "LambdaUserError" | "MitigatedHostCount" | "NewConnectionCount" | "NonStickyRequestCount" | "ProcessedBytes" | "RejectedConnectionCount" | "RequestCount" | "RequestCountPerTarget" | "RuleEvaluations" | "TargetConnectionErrorCount" | "TargetResponseTime" | "TargetTLSNegotiationErrorCount" | "UnHealthyHostCount" | "UnhealthyRoutingRequestCount" | "UnhealthyStateDNS" | "UnhealthyStateRouting"`, `threshold: number`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `application-load-balancer-error-rate` (`ApplicationLoadBalancerErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `application-load-balancer-unhealthy-targets` (`ApplicationLoadBalancerUnhealthyTargetsTrigger`). Properties: `thresholdPercent: number`, `onlyIncludeTargets?: Array<string>`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `sqs-queue-received-messages-count` (`SqsQueueReceivedMessagesCountTrigger`). Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`)
-- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
-- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
-- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-write-latency` (`RelationalDatabaseWriteLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-cpu-utilization` (`RelationalDatabaseCPUUtilizationTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-free-storage` (`RelationalDatabaseFreeStorageTrigger`). Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-free-memory` (`RelationalDatabaseFreeMemoryTrigger`). Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-connection-count` (`RelationalDatabaseConnectionCountTrigger`). Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `application-load-balancer-custom` (`ApplicationLoadBalancerCustomTrigger`) — Triggers an alarm based on any Application Load Balancer CloudWatch metric.. Properties: `metric: string: "ActiveConnectionCount" | "AnomalousHostCount" | "ClientTLSNegotiationErrorCount" | "ConsumedLCUs" | "DesyncMitigationMode_NonCompliant_Request_Count" | "DroppedInvalidHeaderRequestCount" | "ELBAuthError" | "ELBAuthFailure" | "ELBAuthLatency" | "ELBAuthRefreshTokenSuccess" | "ELBAuthSuccess" | "ELBAuthUserClaimsSizeExceeded" | "ForwardedInvalidHeaderRequestCount" | "GrpcRequestCount" | "HTTPCode_ELB_3XX_Count" | "HTTPCode_ELB_4XX_Count" | "HTTPCode_ELB_500_Count" | "HTTPCode_ELB_502_Count" | "HTTPCode_ELB_503_Count" | "HTTPCode_ELB_504_Count" | "HTTPCode_ELB_5XX_Count" | "HTTPCode_Target_2XX_Count" | "HTTPCode_Target_3XX_Count" | "HTTPCode_Target_4XX_Count" | "HTTPCode_Target_5XX_Count" | "HTTP_Fixed_Response_Count" | "HTTP_Redirect_Count" | "HTTP_Redirect_Url_Limit_Exceeded_Count" | "HealthyHostCount" | "HealthyStateDNS" | "HealthyStateRouting" | "IPv6ProcessedBytes" | "IPv6RequestCount" | "LambdaInternalError" | "LambdaTargetProcessedBytes" | "LambdaUserError" | "MitigatedHostCount" | "NewConnectionCount" | "NonStickyRequestCount" | "ProcessedBytes" | "RejectedConnectionCount" | "RequestCount" | "RequestCountPerTarget" | "RuleEvaluations" | "TargetConnectionErrorCount" | "TargetResponseTime" | "TargetTLSNegotiationErrorCount" | "UnHealthyHostCount" | "UnhealthyRoutingRequestCount" | "UnhealthyStateDNS" | "UnhealthyStateRouting"`, `threshold: number`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `application-load-balancer-error-rate` (`ApplicationLoadBalancerErrorRateTrigger`) — Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `application-load-balancer-unhealthy-targets` (`ApplicationLoadBalancerUnhealthyTargetsTrigger`) — Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.. Properties: `thresholdPercent: number`, `onlyIncludeTargets?: Array<string>`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `sqs-queue-received-messages-count` (`SqsQueueReceivedMessagesCountTrigger`) — Triggers an alarm when the number of messages received from the queue crosses the threshold.. Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`) — Triggers an alarm when the queue is not empty. Useful for dead-letter queues.
+- `lambda-error-rate` (`LambdaErrorRateTrigger`) — Triggers an alarm when the percentage of failed function invocations exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`) — Triggers an alarm when function execution time exceeds the threshold (in milliseconds).. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`) — Triggers an alarm when a run of the durable workflow fails.
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`) — Triggers an alarm when a run of the durable workflow exceeds its run timeout.
+- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`) — Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`) — Triggers an alarm when HTTP API Gateway latency exceeds the threshold.. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`) — Triggers an alarm when the average time of database read operations exceeds the threshold.. Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-write-latency` (`RelationalDatabaseWriteLatencyTrigger`) — Triggers an alarm when the average time of database write operations exceeds the threshold.. Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-cpu-utilization` (`RelationalDatabaseCPUUtilizationTrigger`) — Triggers an alarm when database CPU utilization exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-free-storage` (`RelationalDatabaseFreeStorageTrigger`) — Triggers an alarm when free database storage falls below the threshold (in MB).. Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-free-memory` (`RelationalDatabaseFreeMemoryTrigger`) — Triggers an alarm when free database memory falls below the threshold (in MB).. Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-connection-count` (`RelationalDatabaseConnectionCountTrigger`) — Triggers an alarm when the number of database connections exceeds the threshold.. Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 
 ## Property: `description`
 
@@ -50192,13 +50194,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -50295,9 +50297,9 @@ type ApplicationLoadBalancerAlarmNotificationChannels =
 - Type: `application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets`
 
 Choices:
-- `application-load-balancer-custom` (`ApplicationLoadBalancerCustomTrigger`). Properties: `metric: string: "ActiveConnectionCount" | "AnomalousHostCount" | "ClientTLSNegotiationErrorCount" | "ConsumedLCUs" | "DesyncMitigationMode_NonCompliant_Request_Count" | "DroppedInvalidHeaderRequestCount" | "ELBAuthError" | "ELBAuthFailure" | "ELBAuthLatency" | "ELBAuthRefreshTokenSuccess" | "ELBAuthSuccess" | "ELBAuthUserClaimsSizeExceeded" | "ForwardedInvalidHeaderRequestCount" | "GrpcRequestCount" | "HTTPCode_ELB_3XX_Count" | "HTTPCode_ELB_4XX_Count" | "HTTPCode_ELB_500_Count" | "HTTPCode_ELB_502_Count" | "HTTPCode_ELB_503_Count" | "HTTPCode_ELB_504_Count" | "HTTPCode_ELB_5XX_Count" | "HTTPCode_Target_2XX_Count" | "HTTPCode_Target_3XX_Count" | "HTTPCode_Target_4XX_Count" | "HTTPCode_Target_5XX_Count" | "HTTP_Fixed_Response_Count" | "HTTP_Redirect_Count" | "HTTP_Redirect_Url_Limit_Exceeded_Count" | "HealthyHostCount" | "HealthyStateDNS" | "HealthyStateRouting" | "IPv6ProcessedBytes" | "IPv6RequestCount" | "LambdaInternalError" | "LambdaTargetProcessedBytes" | "LambdaUserError" | "MitigatedHostCount" | "NewConnectionCount" | "NonStickyRequestCount" | "ProcessedBytes" | "RejectedConnectionCount" | "RequestCount" | "RequestCountPerTarget" | "RuleEvaluations" | "TargetConnectionErrorCount" | "TargetResponseTime" | "TargetTLSNegotiationErrorCount" | "UnHealthyHostCount" | "UnhealthyRoutingRequestCount" | "UnhealthyStateDNS" | "UnhealthyStateRouting"`, `threshold: number`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `application-load-balancer-error-rate` (`ApplicationLoadBalancerErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `application-load-balancer-unhealthy-targets` (`ApplicationLoadBalancerUnhealthyTargetsTrigger`). Properties: `thresholdPercent: number`, `onlyIncludeTargets?: Array<string>`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `application-load-balancer-custom` (`ApplicationLoadBalancerCustomTrigger`) — Triggers an alarm based on any Application Load Balancer CloudWatch metric.. Properties: `metric: string: "ActiveConnectionCount" | "AnomalousHostCount" | "ClientTLSNegotiationErrorCount" | "ConsumedLCUs" | "DesyncMitigationMode_NonCompliant_Request_Count" | "DroppedInvalidHeaderRequestCount" | "ELBAuthError" | "ELBAuthFailure" | "ELBAuthLatency" | "ELBAuthRefreshTokenSuccess" | "ELBAuthSuccess" | "ELBAuthUserClaimsSizeExceeded" | "ForwardedInvalidHeaderRequestCount" | "GrpcRequestCount" | "HTTPCode_ELB_3XX_Count" | "HTTPCode_ELB_4XX_Count" | "HTTPCode_ELB_500_Count" | "HTTPCode_ELB_502_Count" | "HTTPCode_ELB_503_Count" | "HTTPCode_ELB_504_Count" | "HTTPCode_ELB_5XX_Count" | "HTTPCode_Target_2XX_Count" | "HTTPCode_Target_3XX_Count" | "HTTPCode_Target_4XX_Count" | "HTTPCode_Target_5XX_Count" | "HTTP_Fixed_Response_Count" | "HTTP_Redirect_Count" | "HTTP_Redirect_Url_Limit_Exceeded_Count" | "HealthyHostCount" | "HealthyStateDNS" | "HealthyStateRouting" | "IPv6ProcessedBytes" | "IPv6RequestCount" | "LambdaInternalError" | "LambdaTargetProcessedBytes" | "LambdaUserError" | "MitigatedHostCount" | "NewConnectionCount" | "NonStickyRequestCount" | "ProcessedBytes" | "RejectedConnectionCount" | "RequestCount" | "RequestCountPerTarget" | "RuleEvaluations" | "TargetConnectionErrorCount" | "TargetResponseTime" | "TargetTLSNegotiationErrorCount" | "UnHealthyHostCount" | "UnhealthyRoutingRequestCount" | "UnhealthyStateDNS" | "UnhealthyStateRouting"`, `threshold: number`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `application-load-balancer-error-rate` (`ApplicationLoadBalancerErrorRateTrigger`) — Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `application-load-balancer-unhealthy-targets` (`ApplicationLoadBalancerUnhealthyTargetsTrigger`) — Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.. Properties: `thresholdPercent: number`, `onlyIncludeTargets?: Array<string>`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
 
 ## Property: `description`
 
@@ -50341,13 +50343,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -50355,6 +50357,8 @@ Choices:
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.
 
 ## TypeScript definition
 
@@ -50412,6 +50416,8 @@ How to compare the metric value against the threshold.
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.
 
 ## TypeScript definition
 
@@ -50521,10 +50527,10 @@ type DurableWorkflowAlarmNotificationChannels =
 - Type: `lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs`
 
 Choices:
-- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
-- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
+- `lambda-error-rate` (`LambdaErrorRateTrigger`) — Triggers an alarm when the percentage of failed function invocations exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`) — Triggers an alarm when function execution time exceeds the threshold (in milliseconds).. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`) — Triggers an alarm when a run of the durable workflow fails.
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`) — Triggers an alarm when a run of the durable workflow exceeds its run timeout.
 
 ## Property: `description`
 
@@ -50568,13 +50574,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -50621,8 +50627,8 @@ type HttpApiGatewayAlarmNotificationChannels =
 - Type: `http-api-gateway-error-rate | http-api-gateway-latency`
 
 Choices:
-- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`) — Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`) — Triggers an alarm when HTTP API Gateway latency exceeds the threshold.. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 
 ## Property: `description`
 
@@ -50666,13 +50672,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -50680,6 +50686,8 @@ Choices:
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.
 
 ## TypeScript definition
 
@@ -50735,6 +50743,8 @@ How to compare the metric value against the threshold.
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when HTTP API Gateway latency exceeds the threshold.
 
 ## TypeScript definition
 
@@ -50841,8 +50851,8 @@ type LambdaAlarmNotificationChannels =
 - Type: `lambda-error-rate | lambda-duration`
 
 Choices:
-- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
-- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `lambda-error-rate` (`LambdaErrorRateTrigger`) — Triggers an alarm when the percentage of failed function invocations exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`) — Triggers an alarm when function execution time exceeds the threshold (in milliseconds).. Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 
 ## Property: `description`
 
@@ -50886,13 +50896,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -50900,6 +50910,8 @@ Choices:
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when function execution time exceeds the threshold (in milliseconds).
 
 ## TypeScript definition
 
@@ -50967,6 +50979,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the percentage of failed function invocations exceeds the threshold.
 
 ## TypeScript definition
 
@@ -51065,12 +51079,12 @@ type RelationalDatabaseAlarmNotificationChannels =
 - Type: `database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`
 
 Choices:
-- `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-write-latency` (`RelationalDatabaseWriteLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-cpu-utilization` (`RelationalDatabaseCPUUtilizationTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-free-storage` (`RelationalDatabaseFreeStorageTrigger`). Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-free-memory` (`RelationalDatabaseFreeMemoryTrigger`). Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `database-connection-count` (`RelationalDatabaseConnectionCountTrigger`). Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`) — Triggers an alarm when the average time of database read operations exceeds the threshold.. Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-write-latency` (`RelationalDatabaseWriteLatencyTrigger`) — Triggers an alarm when the average time of database write operations exceeds the threshold.. Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-cpu-utilization` (`RelationalDatabaseCPUUtilizationTrigger`) — Triggers an alarm when database CPU utilization exceeds the threshold.. Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-free-storage` (`RelationalDatabaseFreeStorageTrigger`) — Triggers an alarm when free database storage falls below the threshold (in MB).. Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-free-memory` (`RelationalDatabaseFreeMemoryTrigger`) — Triggers an alarm when free database memory falls below the threshold (in MB).. Properties: `thresholdMB: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `database-connection-count` (`RelationalDatabaseConnectionCountTrigger`) — Triggers an alarm when the number of database connections exceeds the threshold.. Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 
 ## Property: `description`
 
@@ -51114,13 +51128,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -51128,6 +51142,8 @@ Choices:
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the number of database connections exceeds the threshold.
 
 ## TypeScript definition
 
@@ -51194,6 +51210,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
 
+Triggers an alarm when database CPU utilization exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript
@@ -51258,6 +51276,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when free database memory falls below the threshold (in MB).
 
 ## TypeScript definition
 
@@ -51326,6 +51346,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
 
+Triggers an alarm when free database storage falls below the threshold (in MB).
+
 ## TypeScript definition
 
 ```typescript
@@ -51393,6 +51415,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
 
+Triggers an alarm when the average time of database read operations exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript
@@ -51457,6 +51481,8 @@ How to aggregate metric values within each period: `avg`, `sum`, `min`, `max`, `
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the average time of database write operations exceeds the threshold.
 
 ## TypeScript definition
 
@@ -51561,8 +51587,8 @@ type SqsQueueAlarmNotificationChannels =
 - Type: `sqs-queue-received-messages-count | sqs-queue-not-empty`
 
 Choices:
-- `sqs-queue-received-messages-count` (`SqsQueueReceivedMessagesCountTrigger`). Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
-- `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`)
+- `sqs-queue-received-messages-count` (`SqsQueueReceivedMessagesCountTrigger`) — Triggers an alarm when the number of messages received from the queue crosses the threshold.. Properties: `thresholdCount: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`) — Triggers an alarm when the queue is not empty. Useful for dead-letter queues.
 
 ## Property: `description`
 
@@ -51606,13 +51632,13 @@ Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and h
 channels are delivered by the Stacktape Console, which keeps their credentials.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ---
 
@@ -51620,6 +51646,8 @@ Choices:
 
 Source: `packages/config/src/alarms.ts`
 Route: `/config-reference/alarms`
+
+Triggers an alarm when the number of messages received from the queue crosses the threshold.
 
 ## TypeScript definition
 
@@ -52070,6 +52098,8 @@ Name of a `web-app-firewall` resource to protect this load balancer from common 
 Source: `packages/config/src/application-load-balancers.ts`
 Route: `/config-reference/application-load-balancer`
 
+Redirect requests that match no integration to another address.
+
 Resource type: `application-load-balancer`
 
 ## TypeScript definition
@@ -52210,6 +52240,28 @@ synthesized template, use the logical ID `MainTableGlobalTable` and the path `Ti
 
 ---
 
+# AppSyncApiKeyAuthentication API Reference
+
+Source: `packages/config/src/appsync-apis.ts`
+Route: `/config-reference/appsync-apis`
+
+## TypeScript definition
+
+```typescript
+import type { AppSyncApiKeyAuthenticationProps } from 'stacktape';
+
+type AppSyncApiKeyAuthentication = {
+  properties: AppSyncApiKeyAuthenticationProps;
+};
+```
+
+## Property: `properties`
+
+- Required: yes
+- Type: `AppSyncApiKeyAuthenticationProps`
+
+---
+
 # AppSyncApiKeyAuthenticationProps API Reference
 
 Source: `packages/config/src/appsync-apis.ts`
@@ -52331,9 +52383,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -52353,7 +52405,7 @@ Route: `/config-reference/appsync-apis`
 ## TypeScript definition
 
 ```typescript
-import type { AppSyncApiLogging, DomainConfiguration } from 'stacktape';
+import type { AppSyncApiKeyAuthentication, AppSyncApiLogging, AppSyncIamAuthentication, AppSyncUserAuthPoolAuthentication, DomainConfiguration } from 'stacktape';
 
 type AppSyncApiProps = {
   /** Authentication required by every GraphQL request. */
@@ -52382,9 +52434,9 @@ Set to `0` only if you intentionally want no resolver-count limit. */
 
 /** Union choices used by the properties above. */
 type AppSyncApiAuthentication =
-  | "aws-iam"
-  | "user-auth-pool"
-  | "api-key";
+  | AppSyncIamAuthentication
+  | AppSyncUserAuthPoolAuthentication
+  | AppSyncApiKeyAuthentication;
 ```
 
 ## Property: `authentication`
@@ -52398,9 +52450,9 @@ Choose IAM for service-to-service APIs, a Stacktape user auth pool for applicati
 for deliberately public and short-lived access. AppSync APIs have one authentication mode in this version.
 
 Choices:
-- `aws-iam`
-- `user-auth-pool`. Properties: `userAuthPoolName: string`.
-- `api-key`. Properties: `expiresAt: string`.
+- `aws-iam` (`AppSyncIamAuthentication`)
+- `user-auth-pool` (`AppSyncUserAuthPoolAuthentication`). Properties: `userAuthPoolName: string`.
+- `api-key` (`AppSyncApiKeyAuthentication`). Properties: `expiresAt: string`.
 
 ## Property: `customDomain`
 
@@ -52471,6 +52523,28 @@ configured Lambda resolver field before deployment.
 - Default: `false`
 
 Trace requests with AWS X-Ray.
+
+---
+
+# AppSyncUserAuthPoolAuthentication API Reference
+
+Source: `packages/config/src/appsync-apis.ts`
+Route: `/config-reference/appsync-apis`
+
+## TypeScript definition
+
+```typescript
+import type { AppSyncUserAuthPoolAuthenticationProps } from 'stacktape';
+
+type AppSyncUserAuthPoolAuthentication = {
+  properties: AppSyncUserAuthPoolAuthenticationProps;
+};
+```
+
+## Property: `properties`
+
+- Required: yes
+- Type: `AppSyncUserAuthPoolAuthenticationProps`
 
 ---
 
@@ -52915,9 +52989,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -53195,9 +53269,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -53486,6 +53560,8 @@ Seconds to wait between retries.
 
 Source: `packages/config/src/buckets.ts`
 Route: `/config-reference/bucket`
+
+Clean up multipart uploads that were never finished.
 
 Resource type: `bucket`
 
@@ -54026,11 +54102,11 @@ Use to control storage costs: expire old files, archive infrequently accessed da
 or clean up incomplete uploads.
 
 Choices:
-- `expiration` (`Expiration`). Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-expiration` (`NonCurrentVersionExpiration`). Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `class-transition` (`ClassTransition`). Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`). Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`). Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `expiration` (`Expiration`) — Delete objects a number of days after upload.. Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-expiration` (`NonCurrentVersionExpiration`) — Delete old object versions a number of days after they become non-current.. Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `class-transition` (`ClassTransition`) — Move objects to a cheaper storage class a number of days after upload.. Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`) — Move old object versions to a cheaper storage class after they become non-current.. Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`) — Clean up multipart uploads that were never finished.. Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
 
 ## Property: `versioning`
 
@@ -54045,6 +54121,8 @@ Keep previous versions of overwritten/deleted objects. Helps recover from mistak
 
 Source: `packages/config/src/buckets.ts`
 Route: `/config-reference/bucket`
+
+Move objects to a cheaper storage class a number of days after upload.
 
 Resource type: `bucket`
 
@@ -54256,6 +54334,8 @@ Tags for matching files. Can be used to target files with `lifecycleRules`.
 Source: `packages/config/src/buckets.ts`
 Route: `/config-reference/bucket`
 
+Delete objects a number of days after upload.
+
 Resource type: `bucket`
 
 ## TypeScript definition
@@ -54359,6 +54439,8 @@ Value
 Source: `packages/config/src/buckets.ts`
 Route: `/config-reference/bucket`
 
+Move old object versions to a cheaper storage class after they become non-current.
+
 Resource type: `bucket`
 
 ## TypeScript definition
@@ -54436,6 +54518,8 @@ Only apply this rule to objects with these tags.
 
 Source: `packages/config/src/buckets.ts`
 Route: `/config-reference/bucket`
+
+Delete old object versions a number of days after they become non-current.
 
 Resource type: `bucket`
 
@@ -54765,6 +54849,8 @@ Disable clean URL normalization (e.g., `/about` → `/about.html`).
 
 Source: `packages/config/src/cdn.ts`
 Route: `/config-reference/cdn`
+
+Serve the matching requests from an S3 bucket.
 
 Resource type: `cdn`
 
@@ -55116,6 +55202,8 @@ Name of a `web-app-firewall` resource to protect this CDN from common web exploi
 Source: `packages/config/src/cdn.ts`
 Route: `/config-reference/cdn`
 
+Serve the matching requests from any other domain.
+
 Resource type: `cdn`
 
 ## TypeScript definition
@@ -55354,6 +55442,8 @@ Name of the `http-api-gateway` resource to route to.
 Source: `packages/config/src/cdn.ts`
 Route: `/config-reference/cdn`
 
+Serve the matching requests from an HTTP API Gateway.
+
 Resource type: `cdn`
 
 ## TypeScript definition
@@ -55402,6 +55492,8 @@ Name of the `function` resource to route to. The function must have `url.enabled
 
 Source: `packages/config/src/cdn.ts`
 Route: `/config-reference/cdn`
+
+Serve the matching requests from a Lambda function with an enabled function URL.
 
 Resource type: `cdn`
 
@@ -55469,6 +55561,8 @@ Explicit origin domain. Only needed if the ALB has no `customDomains` and uses `
 
 Source: `packages/config/src/cdn.ts`
 Route: `/config-reference/cdn`
+
+Serve the matching requests from an Application Load Balancer.
 
 Resource type: `cdn`
 
@@ -55572,11 +55666,11 @@ Where to send matching requests. Can be a bucket, API Gateway, load balancer, La
 If not set, requests go to the default origin (the resource this CDN is attached to).
 
 Choices:
-- `application-load-balancer` (`CdnLoadBalancerRoute`). Properties: `loadBalancerName: string`, `listenerPort?: number`, `originDomainName?: string`.
-- `http-api-gateway` (`CdnHttpApiGatewayRoute`). Properties: `httpApiGatewayName: string`.
-- `function` (`CdnLambdaFunctionRoute`). Properties: `functionName: string`.
-- `custom-origin` (`CdnCustomDomainRoute`). Properties: `domainName: string`, `protocol?: string: "HTTP" | "HTTPS"`, `port?: number`.
-- `bucket` (`CdnBucketRoute`). Properties: `bucketName: string`, `disableUrlNormalization?: boolean`.
+- `application-load-balancer` (`CdnLoadBalancerRoute`) — Serve the matching requests from an Application Load Balancer.. Properties: `loadBalancerName: string`, `listenerPort?: number`, `originDomainName?: string`.
+- `http-api-gateway` (`CdnHttpApiGatewayRoute`) — Serve the matching requests from an HTTP API Gateway.. Properties: `httpApiGatewayName: string`.
+- `function` (`CdnLambdaFunctionRoute`) — Serve the matching requests from a Lambda function with an enabled function URL.. Properties: `functionName: string`.
+- `custom-origin` (`CdnCustomDomainRoute`) — Serve the matching requests from any other domain.. Properties: `domainName: string`, `protocol?: string: "HTTP" | "HTTPS"`, `port?: number`.
+- `bucket` (`CdnBucketRoute`) — Serve the matching requests from an S3 bucket.. Properties: `bucketName: string`, `disableUrlNormalization?: boolean`.
 
 ---
 
@@ -56523,11 +56617,11 @@ Applied to all five buckets. Most useful for the `exports` bucket if you don't w
 snapshot exports accumulating indefinitely.
 
 Choices:
-- `expiration` (`Expiration`). Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-expiration` (`NonCurrentVersionExpiration`). Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `class-transition` (`ClassTransition`). Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`). Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
-- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`). Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `expiration` (`Expiration`) — Delete objects a number of days after upload.. Properties: `daysAfterUpload: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-expiration` (`NonCurrentVersionExpiration`) — Delete old object versions a number of days after they become non-current.. Properties: `daysAfterVersioned: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `class-transition` (`ClassTransition`) — Move objects to a cheaper storage class a number of days after upload.. Properties: `daysAfterUpload: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `non-current-version-class-transition` (`NonCurrentVersionClassTransition`) — Move old object versions to a cheaper storage class after they become non-current.. Properties: `daysAfterVersioned: number`, `storageClass: string: "DEEP_ARCHIVE" | "GLACIER" | "INTELLIGENT_TIERING" | "ONEZONE_IA" | "STANDARD_IA"`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
+- `abort-incomplete-multipart-upload` (`AbortIncompleteMultipartUpload`) — Clean up multipart uploads that were never finished.. Properties: `daysAfterInitiation: number`, `prefix?: string`, `tags?: Array<KeyValuePair>`.
 
 ## Property: `versioning`
 
@@ -59057,7 +59151,7 @@ Choices:
 - `dynamo-db-stream` (`DynamoDbIntegration`) — Triggers a function when items are created, updated, or deleted in a DynamoDB table.. Properties: `streamArn: string`, `maxBatchWindowSeconds?: number`, `batchSize?: number`, `startingPosition?: string`, `maximumRetryAttempts?: number`, `onFailure?: DestinationOnFailure`, `parallelizationFactor?: number`, `bisectBatchOnFunctionError?: boolean`, `reportBatchItemFailures?: boolean`.
 - `s3` (`S3Integration`) — Triggers a function when files are created, deleted, or restored in an S3 bucket.. Properties: `bucketArn: string`, `s3EventType: string: "s3:ObjectCreated:*" | "s3:ObjectCreated:CompleteMultipartUpload" | "s3:ObjectCreated:Copy" | "s3:ObjectCreated:Post" | "s3:ObjectCreated:Put" | "s3:ObjectRemoved:*" | "s3:ObjectRemoved:Delete" | "s3:ObjectRemoved:DeleteMarkerCreated" | "s3:ObjectRestore:*" | "s3:ObjectRestore:Completed" | "s3:ObjectRestore:Post" | "s3:ReducedRedundancyLostObject" | "s3:Replication:*" | "s3:Replication:OperationFailedReplication" | "s3:Replication:OperationMissedThreshold" | "s3:Replication:OperationNotTracked" | "s3:Replication:OperationReplicatedAfterThreshold"`, `filterRule?: S3FilterRule`.
 - `schedule` (`ScheduleIntegration`) — Triggers a function on a recurring schedule (cron jobs, periodic tasks).. Properties: `scheduleRate: string`, `enabled?: boolean`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
-- `cloudwatch-alarm` (`AlarmIntegration`). Properties: `alarmName: string`.
+- `cloudwatch-alarm` (`AlarmIntegration`) — Triggers the function when an alarm from the `alarms` section goes off.. Properties: `alarmName: string`.
 - `cloudwatch-log` (`CloudwatchLogIntegration`) — Triggers a function when new log records appear in a CloudWatch log group.. Properties: `logGroupArn: string`, `filter?: string`.
 - `event-bus` (`EventBusIntegration`) — Triggers a batch job when an event matching a specified pattern is received by an event bus.. Properties: `eventBusArn?: string`, `eventBusName?: string`, `useDefaultBus?: boolean`, `eventPattern: EventBusIntegrationPattern`, `onDeliveryFailure?: EventBusOnDeliveryFailure`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
 
@@ -60022,6 +60116,8 @@ Partner event source name. Only needed for receiving events from third-party Saa
 Source: `packages/config/src/events.ts`
 Route: `/config-reference/events`
 
+Triggers the function when an alarm from the `alarms` section goes off.
+
 ## TypeScript definition
 
 ```typescript
@@ -60435,7 +60531,7 @@ requests with AWS credentials allowed to call `execute-api:Invoke`, and API Gate
 Choices:
 - `cognito` (`CognitoAuthorizer`). Properties: `userPoolName: string`, `identitySources?: Array<string>`.
 - `lambda` (`LambdaAuthorizer`). Properties: `functionName: string`, `iamResponse?: boolean`, `identitySources?: Array<string>`, `cacheResultSeconds?: number`.
-- `aws-iam` (`IamAuthorizer`)
+- `aws-iam` (`IamAuthorizer`) — Allow only requests signed with AWS credentials that may call the route.
 
 ## Property: `payloadFormat`
 
@@ -60824,8 +60920,8 @@ The authentication method for connecting to the Kafka cluster.
 `MTLS`: Authenticate using a client-side TLS certificate.
 
 Choices:
-- `KafkaSASLAuth` (`KafkaSASLAuth`). Properties: `authenticationSecretArn: string`.
-- `KafkaMTLSAuth` (`KafkaMTLSAuth`). Properties: `clientCertificate: string`, `serverRootCaCertificate?: string`.
+- `KafkaSASLAuth` (`KafkaSASLAuth`) — Authenticate to the Kafka cluster with a username and password.. Properties: `authenticationSecretArn: string`.
+- `KafkaMTLSAuth` (`KafkaMTLSAuth`) — Authenticate to the Kafka cluster with a client TLS certificate.. Properties: `clientCertificate: string`, `serverRootCaCertificate?: string`.
 
 ## Property: `bootstrapServers`
 
@@ -61400,7 +61496,7 @@ requests with AWS credentials allowed to call `execute-api:Invoke`, and API Gate
 Choices:
 - `cognito` (`CognitoAuthorizer`). Properties: `userPoolName: string`, `identitySources?: Array<string>`.
 - `lambda` (`LambdaAuthorizer`). Properties: `functionName: string`, `iamResponse?: boolean`, `identitySources?: Array<string>`, `cacheResultSeconds?: number`.
-- `aws-iam` (`IamAuthorizer`)
+- `aws-iam` (`IamAuthorizer`) — Allow only requests signed with AWS credentials that may call the route.
 
 ## Property: `payloadFormat`
 
@@ -61450,6 +61546,8 @@ Subnet IDs through which Lambda's poller can reach the brokers. Multi-AZ placeme
 
 Source: `packages/config/src/events.ts`
 Route: `/config-reference/events`
+
+Authenticate to the Kafka cluster with a client TLS certificate.
 
 ## TypeScript definition
 
@@ -61512,6 +61610,8 @@ You can create secrets using the `stacktape secret set` command.
 
 Source: `packages/config/src/events.ts`
 Route: `/config-reference/events`
+
+Authenticate to the Kafka cluster with a username and password.
 
 ## TypeScript definition
 
@@ -62323,6 +62423,8 @@ Route: `/config-reference/events`
 ## TypeScript definition
 
 ```typescript
+import type { WebSocketIamAuthorizer, WebSocketLambdaAuthorizer } from 'stacktape';
+
 type WebSocketApiIntegrationProps = {
   /** Route key handled by this function, for example `sendMessage`, `$connect`, or `$default`. */
   routeKey: string;
@@ -62336,8 +62438,8 @@ type WebSocketApiIntegrationProps = {
 
 /** Union choices used by the properties above. */
 type WebSocketApiIntegrationAuthorizer =
-  | "aws-iam"
-  | "lambda";
+  | WebSocketIamAuthorizer
+  | WebSocketLambdaAuthorizer;
 ```
 
 ## Property: `routeKey`
@@ -62365,8 +62467,8 @@ Authorizers are supported only on the `$connect` route. Existing connections are
 messages. Use `aws-iam` for SigV4 clients or a Lambda function for application-specific authentication.
 
 Choices:
-- `aws-iam`
-- `lambda`. Properties: `functionName: string`, `identitySources?: Array<string>`.
+- `aws-iam` (`WebSocketIamAuthorizer`)
+- `lambda` (`WebSocketLambdaAuthorizer`). Properties: `functionName: string`, `identitySources?: Array<string>`.
 
 ## Property: `returnResponse`
 
@@ -62382,6 +62484,28 @@ the handler should answer only the calling connection.
 
 For example, a `getStatus` route can return a body of `{ "status": "ready" }` so the requesting client receives
 that JSON as the response message.
+
+---
+
+# WebSocketLambdaAuthorizer API Reference
+
+Source: `packages/config/src/events.ts`
+Route: `/config-reference/events`
+
+## TypeScript definition
+
+```typescript
+import type { WebSocketLambdaAuthorizerProps } from 'stacktape';
+
+type WebSocketLambdaAuthorizer = {
+  properties: WebSocketLambdaAuthorizerProps;
+};
+```
+
+## Property: `properties`
+
+- Required: yes
+- Type: `WebSocketLambdaAuthorizerProps`
 
 ---
 
@@ -62682,9 +62806,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -62943,7 +63067,7 @@ Choices:
 - `dynamo-db-stream` (`DynamoDbIntegration`) — Triggers a function when items are created, updated, or deleted in a DynamoDB table.. Properties: `streamArn: string`, `maxBatchWindowSeconds?: number`, `batchSize?: number`, `startingPosition?: string`, `maximumRetryAttempts?: number`, `onFailure?: DestinationOnFailure`, `parallelizationFactor?: number`, `bisectBatchOnFunctionError?: boolean`, `reportBatchItemFailures?: boolean`.
 - `s3` (`S3Integration`) — Triggers a function when files are created, deleted, or restored in an S3 bucket.. Properties: `bucketArn: string`, `s3EventType: string: "s3:ObjectCreated:*" | "s3:ObjectCreated:CompleteMultipartUpload" | "s3:ObjectCreated:Copy" | "s3:ObjectCreated:Post" | "s3:ObjectCreated:Put" | "s3:ObjectRemoved:*" | "s3:ObjectRemoved:Delete" | "s3:ObjectRemoved:DeleteMarkerCreated" | "s3:ObjectRestore:*" | "s3:ObjectRestore:Completed" | "s3:ObjectRestore:Post" | "s3:ReducedRedundancyLostObject" | "s3:Replication:*" | "s3:Replication:OperationFailedReplication" | "s3:Replication:OperationMissedThreshold" | "s3:Replication:OperationNotTracked" | "s3:Replication:OperationReplicatedAfterThreshold"`, `filterRule?: S3FilterRule`.
 - `schedule` (`ScheduleIntegration`) — Triggers a function on a recurring schedule (cron jobs, periodic tasks).. Properties: `scheduleRate: string`, `enabled?: boolean`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
-- `cloudwatch-alarm` (`AlarmIntegration`). Properties: `alarmName: string`.
+- `cloudwatch-alarm` (`AlarmIntegration`) — Triggers the function when an alarm from the `alarms` section goes off.. Properties: `alarmName: string`.
 - `cloudwatch-log` (`CloudwatchLogIntegration`) — Triggers a function when new log records appear in a CloudWatch log group.. Properties: `logGroupArn: string`, `filter?: string`.
 - `http-api-gateway` (`HttpApiIntegration`) — Triggers a function when an HTTP API Gateway receives a matching request.. Properties: `httpApiGatewayName: string`, `method: string: "*" | "DELETE" | "GET" | "HEAD" | "OPTIONS" | "PATCH" | "POST" | "PUT"`, `path: string`, `authorizer?: cognito | lambda | aws-iam`, `payloadFormat?: string: "1.0" | "2.0"`.
 - `appsync-api` (`AppSyncApiIntegration`) — Resolves one GraphQL field with a Lambda function through AWS AppSync.. Properties: `appsyncApiName: string`, `field: string`.
@@ -65980,9 +66104,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -66412,6 +66536,8 @@ Each shard: 1 MB/s write (1,000 records/s), 2 MB/s read (shared across consumers
 Source: `packages/config/src/log-forwarding.ts`
 Route: `/config-reference/log-forwarding`
 
+Forward logs to Datadog.
+
 ## TypeScript definition
 
 ```typescript
@@ -66467,6 +66593,8 @@ Datadog endpoint. Use the EU URL if your account is in the EU region.
 Source: `packages/config/src/log-forwarding.ts`
 Route: `/config-reference/log-forwarding`
 
+Forward logs to Highlight.io.
+
 ## TypeScript definition
 
 ```typescript
@@ -66521,6 +66649,8 @@ Highlight.io endpoint. Override for self-hosted or regional endpoints.
 
 Source: `packages/config/src/log-forwarding.ts`
 Route: `/config-reference/log-forwarding`
+
+Forward logs to your own HTTPS endpoint.
 
 ## TypeScript definition
 
@@ -66650,9 +66780,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ---
 
@@ -67462,9 +67592,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -68527,6 +68657,8 @@ A separate "warmer" function periodically pings the SSR Lambda. Not available wi
 Source: `packages/config/src/notification-channels.ts`
 Route: `/config-reference/notification-channels`
 
+Notify a channel configured in the Stacktape Console, referenced by its name.
+
 ## TypeScript definition
 
 ```typescript
@@ -69263,6 +69395,8 @@ synthesized template, use the logical ID `MainTableGlobalTable` and the path `Ti
 Source: `packages/config/src/private-services.ts`
 Route: `/config-reference/private-service`
 
+How other resources reach the service.
+
 Resource type: `private-service`
 
 ## TypeScript definition
@@ -69857,9 +69991,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
@@ -71172,9 +71306,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `logTypes`
 
@@ -74144,6 +74278,8 @@ Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must
 Source: `packages/config/src/synthetic-tests.ts`
 Route: `/config-reference/synthetic-tests`
 
+Run a script that makes HTTP calls, without a browser.
+
 ## TypeScript definition
 
 ```typescript
@@ -74213,6 +74349,8 @@ A run fails when the handler throws or a step's response is not a success.
 
 Source: `packages/config/src/synthetic-tests.ts`
 Route: `/config-reference/synthetic-tests`
+
+Run a Playwright script in a real browser.
 
 ## TypeScript definition
 
@@ -74376,8 +74514,8 @@ run's results.
 so runs are faster and cheaper.
 
 Choices:
-- `browser` (`SyntheticBrowserTest`). Properties: `scriptPath: string`.
-- `api` (`SyntheticApiTest`). Properties: `scriptPath: string`.
+- `browser` (`SyntheticBrowserTest`) — Run a Playwright script in a real browser.. Properties: `scriptPath: string`.
+- `api` (`SyntheticApiTest`) — Run a script that makes HTTP calls, without a browser.. Properties: `scriptPath: string`.
 
 ## Property: `environment`
 
@@ -74413,13 +74551,13 @@ Accepts the same channels as alarms and uptime checks: inline `slack`, `ms-teams
 Stacktape Console. Without a channel, failures are still visible in the Console.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `retentionDays`
 
@@ -74834,6 +74972,8 @@ Without eviction, writes fail once the memory limit is reached. Enable this for 
 Source: `packages/config/src/uptime-checks.ts`
 Route: `/config-reference/uptime-checks`
 
+Require the response body to contain a text.
+
 ## TypeScript definition
 
 ```typescript
@@ -74880,6 +75020,8 @@ Matched against the first 512 KB of the response. Requires the `GET` method.
 
 Source: `packages/config/src/uptime-checks.ts`
 Route: `/config-reference/uptime-checks`
+
+Require the response to have one of the listed status codes.
 
 ## TypeScript definition
 
@@ -75070,8 +75212,8 @@ TLS certificate expiry is tracked automatically on every `https://` check and sh
 check's Console page; expiry alerts are planned.
 
 Choices:
-- `status-code` (`StatusCodeAssertion`). Properties: `accepted: Array<number>`.
-- `body-contains` (`BodyContainsAssertion`). Properties: `value: string`.
+- `status-code` (`StatusCodeAssertion`) — Require the response to have one of the listed status codes.. Properties: `accepted: Array<number>`.
+- `body-contains` (`BodyContainsAssertion`) — Require the response body to contain a text.. Properties: `value: string`.
 
 ## Property: `enabled`
 
@@ -75140,9 +75282,9 @@ MS Teams, Discord or a webhook, create the channel in the Console and reference 
 State changes always appear in the Console's monitoring history, even with no channels configured.
 
 Choices:
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `regions`
 
@@ -76624,6 +76766,8 @@ Text of the SMS Cognito sends when verifying a phone number (for example contain
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
 
+Notify a Discord channel through a webhook.
+
 ## TypeScript definition
 
 ```typescript
@@ -76670,6 +76814,8 @@ Create a webhook in your Discord channel settings (Edit Channel → Integrations
 
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
+
+Send the notification by email.
 
 ## TypeScript definition
 
@@ -76725,6 +76871,8 @@ The email address of the sender.
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
 
+Notify a Microsoft Teams channel through an incoming webhook.
+
 ## TypeScript definition
 
 ```typescript
@@ -76771,6 +76919,8 @@ Create an Incoming Webhook connector in your Teams channel settings to get this 
 
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
+
+Notify a Slack channel through the Stacktape Slack app. No bot token in your config.
 
 ## TypeScript definition
 
@@ -76820,6 +76970,8 @@ automatically; invite the app to a private channel first (`/invite
 
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
+
+Notify a Slack channel with the bot token of your own Slack app.
 
 ## TypeScript definition
 
@@ -76878,6 +77030,8 @@ To find the ID: open the channel, click its name, and look at the bottom of the 
 
 Source: `packages/config/src/user-integrations.ts`
 Route: `/config-reference/user-integrations`
+
+Send the notification to your own URL as an HTTP POST request.
 
 ## TypeScript definition
 
@@ -76943,6 +77097,8 @@ If provided, each request includes an `X-Stacktape-Signature` header.
 
 Source: `packages/config/src/web-app-firewall.ts`
 Route: `/config-reference/web-app-firewall`
+
+Check requests against a rule group you created in AWS WAF.
 
 Resource type: `web-app-firewall`
 
@@ -77071,6 +77227,8 @@ HTTP header containing the client IP (e.g., `X-Forwarded-For`).
 Source: `packages/config/src/web-app-firewall.ts`
 Route: `/config-reference/web-app-firewall`
 
+Check requests against rules maintained by AWS or a vendor.
+
 Resource type: `web-app-firewall`
 
 ## TypeScript definition
@@ -77172,6 +77330,8 @@ Save samples of requests matching this rule for inspection in the WAF console.
 
 Source: `packages/config/src/web-app-firewall.ts`
 Route: `/config-reference/web-app-firewall`
+
+Limit the number of requests from one IP address in a 5-minute window.
 
 Resource type: `web-app-firewall`
 
@@ -77427,9 +77587,9 @@ Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-b
 If omitted, Stacktape uses `AWSManagedRulesCommonRuleSet` + `AWSManagedRulesKnownBadInputsRuleSet` by default.
 
 Choices:
-- `managed-rule-group` (`ManagedRuleGroup`). Properties: `vendorName: string`, `excludedRules?: Array<string>`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
-- `custom-rule-group` (`CustomRuleGroup`). Properties: `arn: string`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
-- `rate-based-rule` (`RateBasedStatement`). Properties: `limit: number`, `aggregateBasedOn?: string: "FORWARDED_IP" | "IP"`, `forwardedIPConfig?: ForwardedIPConfig`, `action?: string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `managed-rule-group` (`ManagedRuleGroup`) — Check requests against rules maintained by AWS or a vendor.. Properties: `vendorName: string`, `excludedRules?: Array<string>`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `custom-rule-group` (`CustomRuleGroup`) — Check requests against a rule group you created in AWS WAF.. Properties: `arn: string`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `rate-based-rule` (`RateBasedStatement`) — Limit the number of requests from one IP address in a 5-minute window.. Properties: `limit: number`, `aggregateBasedOn?: string: "FORWARDED_IP" | "IP"`, `forwardedIPConfig?: ForwardedIPConfig`, `action?: string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
 
 ## Property: `sampledRequestsEnabled`
 
@@ -77494,6 +77654,8 @@ synthesized template, use the logical ID `MainTableGlobalTable` and the path `Ti
 
 Source: `packages/config/src/web-services.ts`
 Route: `/config-reference/web-service`
+
+Expose the service through an Application Load Balancer, for a flat monthly price plus usage.
 
 Resource type: `web-service`
 
@@ -77564,6 +77726,8 @@ Seconds before a health check is considered failed.
 
 Source: `packages/config/src/web-services.ts`
 Route: `/config-reference/web-service`
+
+Expose the service through a Network Load Balancer, for TCP and TLS traffic.
 
 Resource type: `web-service`
 
@@ -78011,9 +78175,9 @@ More cost-effective above ~500k requests/day. AWS Free Tier eligible.
 Requires explicit `ports` configuration. Does not support CDN, top-level firewall, or gradual deployments.
 
 Choices:
-- `http-api-gateway` (`WebServiceHttpApiGatewayLoadBalancing`)
-- `application-load-balancer` (`WebServiceAlbLoadBalancing`). Properties: `healthcheckPath?: string`, `healthcheckInterval?: number`, `healthcheckTimeout?: number`.
-- `network-load-balancer` (`WebServiceNlbLoadBalancing`). Properties: `healthcheckPath?: string`, `healthcheckInterval?: number`, `healthcheckTimeout?: number`, `healthCheckProtocol?: string: "HTTP" | "TCP"`, `healthCheckPort?: number`, `ports: Array<WebServiceNlbLoadBalancingPort>`.
+- `http-api-gateway` (`WebServiceHttpApiGatewayLoadBalancing`) — Expose the service through an HTTP API Gateway, billed per request.
+- `application-load-balancer` (`WebServiceAlbLoadBalancing`) — Expose the service through an Application Load Balancer, for a flat monthly price plus usage.. Properties: `healthcheckPath?: string`, `healthcheckInterval?: number`, `healthcheckTimeout?: number`.
+- `network-load-balancer` (`WebServiceNlbLoadBalancing`) — Expose the service through a Network Load Balancer, for TCP and TLS traffic.. Properties: `healthcheckPath?: string`, `healthcheckInterval?: number`, `healthcheckTimeout?: number`, `healthCheckProtocol?: string: "HTTP" | "TCP"`, `healthCheckPort?: number`, `ports: Array<WebServiceNlbLoadBalancingPort>`.
 
 ## Property: `logging`
 
@@ -78226,9 +78390,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 
