@@ -1,0 +1,54 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * One EFS filesystem mounted by several workloads at once: two replicas of a web service in different availability
+ * zones and a Lambda function in the default VPC, each through `volumeMounts` (`efsFilesystemName`, `mountPath`), over
+ * NFS through the mount target Stacktape creates in each availability zone. Sources: the page itself
+ * (`content/resources/storage/efs-filesystem.mdx`, "Mounting to workloads": Lambda functions need
+ * `joinDefaultVpc: true`) and the `volumeMounts` shape in `packages/config/src/efs-filesystem.ts`.
+ */
+---
+
+<Figure
+  label="Two replicas of the web service api, in two availability zones, and the Lambda function thumbnails, which joins the default VPC, all mount the EFS filesystem sharedStorage at /data. They read and write the same files over NFS, through a mount target in each availability zone."
+>
+  <Flow align="center">
+    <Place name="Your VPC">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Replica in eu-west-1a', value: '/data' },
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Replica in eu-west-1b', value: '/data' },
+            { name: 'thumbnails', mono: true, icon: 'function', detail: 'joinDefaultVpc: true', value: '/data' }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="NFS" note="mount target in each zone" />
+    <Sheet title="sharedStorage" mono meta="EFS filesystem" tone="on">
+      <Rows
+        rows={[
+          { name: 'uploads/maria.png', mono: true, detail: 'Written by api' },
+          { name: 'thumbs/maria.png', mono: true, detail: 'Written by thumbnails' }
+        ]}
+      />
+      <p class="efs__note">The same files for every workload, kept across restarts and deploys</p>
+    </Sheet>
+  </Flow>
+</Figure>
+
+<style>
+.efs__note {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+</style>

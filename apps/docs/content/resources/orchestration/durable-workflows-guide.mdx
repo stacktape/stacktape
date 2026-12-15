@@ -17,7 +17,7 @@ A workflow receives its input and a `context`. Put real work inside `context.ste
 - **Zero-cost wait**: `context.wait` and `context.waitForCallback` stop the Lambda invocation. Nothing runs or bills while waiting.
 - **Replay**: when the run resumes (or recovers after a crash, timeout, or retry), Lambda calls your function from the top. Finished steps return their saved checkpoint immediately without running again, and execution resumes at the first unfinished step.
 
-{/* INFOGRAPHIC: Durable workflow checkpoint and replay timeline. Invocation 1: load-user (runs, checkpoint saved) -> send-welcome (runs, checkpoint saved) -> wait('wait-a-day', 1 day) -> Invocation 1 ends ($0 billed while waiting). After 1 day, Invocation 2 starts from top: load-user (returns checkpoint) -> send-welcome (returns checkpoint) -> wait (complete) -> send-tips (runs for real). Caption: Finished steps return saved checkpoints on replay; nothing runs or bills during waits. */}
+<WorkflowReplayPicture />
 
 ```ts
 export const onboarding = async (event: { userId: string }, context: DurableContext) => {
@@ -165,7 +165,7 @@ Answer a waiting callback from the Console, your app, or the CLI:
 
 The Console and CLI look up the waiting callback ID automatically; answering twice fails. Find waiting runs under **Observability → Workflows** or with the **Needs approval** status filter on the **Runs** tab.
 
-{/* SCREENSHOT: Console workflow Run page waiting for approval, showing step timeline and Approve / Reject action buttons */}
+<WorkflowApprovalPicture />
 
 ## Failures and retries
 
@@ -204,7 +204,7 @@ A retry strategy can return `{ shouldRetry: true, pause: true }` (marked experim
 
 Every deploy (including [fast deploys](/deployment-and-lifecycle/code-swap)) publishes a new Lambda version and moves the `stp-live` alias. Active runs stay pinned to the version and environment variables that started them, while new runs use the new version.
 
-{/* INFOGRAPHIC: Workflow version pinning across deploys. Timeline: Deploy v1 publishes Version 1 (stp-live -> v1) -> Run A starts on v1 and waits 7 days -> Deploy v2 publishes Version 2 (stp-live -> v2) -> Run B starts on v2 -> Run A wakes up and finishes on v1 code and env vars. Caption: Safe to refactor steps anytime; in-flight runs stay on the version that started them. */}
+<WorkflowVersionsPicture />
 
 - You can reorder or edit workflow steps safely without breaking runs in progress.
 - A deployed bug fix doesn't affect in-flight runs; stop and rerun them if needed.

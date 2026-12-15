@@ -11,7 +11,7 @@ AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore:
 
 `authorizer` is required on every gateway: either JWT (`{ type: 'jwt', properties: ... }`) or unauthenticated (`{ type: 'none' }`).
 
-{/* INFOGRAPHIC: 3-column flow diagram. Left: One or more `AgentCoreRuntime` agents (`useGateway` injects `STP_AGENTCORE_GATEWAY_URL`) → Middle: `AgentCoreGateway` (MCP endpoint + JWT `authorizer` gate + `GatewayTarget` tool schemas) → Right: Multiple backing `LambdaFunction`s (auto-granted `lambda:InvokeFunction`), one per tool or shared across operations. Caption: "One MCP gateway authenticates callers and routes schema-defined tools to Lambda functions." */}
+<AgentCoreGatewayPicture />
 
 ## When to use
 

@@ -11,7 +11,7 @@ A Stacktape `UserAuthPool` creates an Amazon Cognito user pool, app client, Host
 
 [Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together; SAML and OIDC federation have separate monthly active user rates.
 
-{/* INFOGRAPHIC: Authentication and API protection flow: User -> Cognito Hosted UI / Social Provider (Google, Facebook, Amazon, OIDC) -> issues JWT -> HTTP API Gateway (cognito authorizer validates token; rejects invalid requests with 401) -> Lambda handler. Caption: Cognito issues JWTs and HTTP API Gateway validates them before invoking your code. */}
+<AuthPoolFlowPicture />
 
 ## When to use
 
@@ -94,7 +94,7 @@ Open the user pool in your stage and switch to the **Users** tab (available to D
 - Click **Invite user** to create an account.
 - Open row actions on any user to **Disable** (which also signs them out globally), **Enable**, **Reset password**, edit **Groups**, or **Delete** them.
 
-{/* SCREENSHOT: User Auth Pool resource page in the Stacktape Console on the Users tab showing status filter, email prefix search, user list, and Invite user button */}
+<AuthPoolUsersPicture />
 
 ## Connecting to resources
 

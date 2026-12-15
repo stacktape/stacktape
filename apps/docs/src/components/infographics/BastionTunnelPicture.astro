@@ -1,0 +1,60 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * A tunnel to a private database through a bastion: `stacktape bastion tunnel` on the reader's machine opens an AWS
+ * Systems Manager port-forwarding session to the bastion in the stage's VPC, which forwards to the private database.
+ * The database client then connects to a port on 127.0.0.1.
+ *
+ * Facts from the CLI: the tunnel is an SSM port-forwarding session (`apps/cli/src/utils/ssm-session.ts`), what the
+ * command prints and the `primary` target label (`apps/cli/src/commands/bastion-tunnel/index.ts`,
+ * `apps/cli/src/domain/deployed-stack-overview-manager/index.ts`), a free local port unless `--localTunnelingPort` is
+ * set; the bastion's security group has no inbound rules and its role has `AmazonSSMManagedInstanceCore`
+ * (`apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/bastion/utils.ts`); `t3.micro` by default
+ * (the Bastion Host page). `-s` is the CLI's short flag for `--stage` (`apps/cli/src/config/cli/public-names.ts`): it
+ * keeps the command from wrapping inside `--stage` on a phone.
+ */
+---
+
+<Figure
+  label="stacktape bastion tunnel mainDb opens a tunnel from your machine through AWS Systems Manager to the bastion in your VPC, which forwards it to the private database mainDb. Your database client connects to 127.0.0.1. No SSH keys and no open inbound ports."
+>
+  <Flow align="stretch">
+    <Place name="Your machine" class="bastion__machine">
+      <Terminal
+        command="stacktape bastion tunnel mainDb -s production"
+        lines={[
+          { text: 'Tunnels open (local -> remote):', tone: 'quiet' },
+          { text: 'mainDb primary -->', end: '127.0.0.1:52817', tone: 'on' }
+        ]}
+      />
+      <Sheet title="psql, DBeaver, TablePlus" meta="connect to 127.0.0.1" tone="quiet" />
+    </Place>
+    <Arrow label="AWS Systems Manager" note="No SSH keys, no open ports" />
+    <Place name="Your AWS account" note="the stage's VPC">
+      <Sheet title="bastion" mono meta="EC2 instance" tone="on">
+        <Rows rows={[{ name: 'Forwards the tunnel', detail: 'Inbound rules: none', icon: 'bastion' }]} />
+      </Sheet>
+      <Sheet title="Private resources" meta="not reachable from the internet">
+        <Rows
+          rows={[
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres on RDS' },
+            { name: 'cache', mono: true, icon: 'redis', detail: 'Redis on ElastiCache', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.bastion__machine) {
+  flex: 1.25 1 0;
+}
+</style>

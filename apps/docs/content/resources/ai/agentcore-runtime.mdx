@@ -11,7 +11,7 @@ AgentCore Runtime deploys a container-packaged AI agent on AWS Bedrock AgentCore
 
 Stacktape provisions the IAM execution role (`bedrock:*`, `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, ECR pull, CloudWatch Logs) and injects environment variables for attached tools automatically.
 
-{/* INFOGRAPHIC: Hub-and-spoke architecture diagram of AgentCore Runtime. Left: Callers over `HTTP`, `MCP`, `A2A`, or `AGUI` passing through JWT `authorizer` (or IAM SigV4) → Center: `AgentCoreRuntime` (`linux/arm64` container from ECR, `endpoints`, `idleTimeoutSeconds` / `maxLifetimeSeconds`) → Right top (4 AgentCore tool badges): `useMemory` (`STP_AGENTCORE_MEMORY_ID`), `useGateway` (`STP_AGENTCORE_GATEWAY_URL`), `useBrowser` (`STP_AGENTCORE_BROWSER_ID`), `useCodeInterpreter` (`STP_AGENTCORE_CODE_INTERPRETER_ID`) → Right bottom: Stack resources via `connectTo` (S3, DynamoDB; RDS/Redis switches runtime to VPC mode + NAT). Caption: "One AgentCore Runtime container wires protocols, auth, managed AI tools, and AWS resources." */}
+<AgentCoreRuntimePicture />
 
 ## When to use
 

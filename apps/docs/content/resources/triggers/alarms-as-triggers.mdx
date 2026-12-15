@@ -9,7 +9,7 @@ seoDescription: 'Trigger Lambda functions or durable workflows when a Stacktape 
 
 A `cloudwatch-alarm` trigger invokes a [Lambda function](/resources/compute/lambda-function) or [durable workflow](/resources/compute/durable-workflow) whenever a Stacktape alarm enters the `ALARM` state. Use it to run automated remediation, custom escalation, or correlation logic instead of only sending a notification.
 
-{/* INFOGRAPHIC: Flow comparing standard alerting vs alarm trigger: Resource metric crosses threshold -> CloudWatch Alarm enters ALARM state -> (top path) notificationChannels / Console Alerting -> Channels sends Slack/Email/Webhook alert; (bottom path) EventBridge rule matches CloudWatch Alarm State Change -> invokes Lambda handler or Durable workflow for automated remediation. Caption: Use alarm triggers when crossing a threshold should run code, not just notify a person. */}
+<AlarmTriggerPicture />
 
 ## When to use
 

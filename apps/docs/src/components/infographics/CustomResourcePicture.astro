@@ -1,0 +1,63 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Step from './kit/Step.astro';
+
+/*
+ * One custom resource during a deploy, with the names of the page's basic example: CloudFormation reaches the instance
+ * `apiWebhook`, invokes its definition's Lambda `webhookProvider` with `RequestType`, `ResourceProperties` and a
+ * pre-signed `ResponseURL`, the handler registers the webhook with the external API, and it PUTs the result to
+ * `ResponseURL`. CloudFormation waits for that answer: without it the stack stalls until CloudFormation's own timeout.
+ *
+ * Sources: the page's How it works, Basic example, Event fields, Response format and the warning under the handler
+ * (`Create`, `Update`, `Delete`; `SUCCESS` or `FAILED`; `PhysicalResourceId`, `Data`).
+ */
+---
+
+<Figure
+  label="During a deploy CloudFormation reaches the custom resource instance apiWebhook and invokes the webhookProvider Lambda with RequestType Create, Update or Delete, the instance's resourceProperties and a ResponseURL. The handler calls the external API, then PUTs SUCCESS or FAILED with a PhysicalResourceId and Data to the ResponseURL. CloudFormation waits for that answer before it goes on."
+>
+  <Grid>
+    <Step number={1} title="CloudFormation reaches the instance">
+      <Sheet title="acme-shop-production" mono meta="Deploying">
+        <Rows
+          rows={[
+            { name: 'apiWebhook', mono: true, detail: 'CustomResourceInstance', value: 'Create, Update or Delete' }
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={2} title="It invokes your handler">
+      <Sheet title="webhookProvider" mono meta="Lambda function">
+        <Code
+          lines={[
+            "RequestType: 'Create',",
+            'ResourceProperties: {',
+            "  callbackUrl: 'https://myapp.example.com/webhook'",
+            '},',
+            "ResponseURL: 'https://…'"
+          ]}
+        />
+      </Sheet>
+    </Step>
+    <Step number={3} title="The handler does the work">
+      <Sheet title="api.example.com" mono meta="External API">
+        <Rows rows={[{ name: 'POST /webhooks', mono: true, detail: 'Returns the new webhook ID' }]} />
+      </Sheet>
+    </Step>
+    <Step number={4} title="It answers on ResponseURL" on>
+      <Sheet title="PUT ResponseURL" mono meta="CloudFormation waits for this" tone="on">
+        <Code
+          lines={[
+            { text: "Status: 'SUCCESS', // or 'FAILED'", kind: 'on' },
+            'PhysicalResourceId: webhook.id,',
+            'Data: { webhookId: webhook.id }'
+          ]}
+        />
+      </Sheet>
+    </Step>
+  </Grid>
+</Figure>

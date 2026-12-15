@@ -86,8 +86,6 @@ export default async (event: any) => {
 
 Control how Lambda reads shards with `autoCreateConsumer` or `consumerArn` (cannot set both):
 
-{/* INFOGRAPHIC: Side-by-side comparison of Kinesis consumption modes: Left (Direct polling, default) showing 3 Lambda consumers sharing one shard's read throughput with no extra fee; Right (Enhanced fan-out, autoCreateConsumer: true) showing each consumer with its own dedicated AWS::Kinesis::StreamConsumer pipe per shard for lower latency and isolated throughput. Caption: Keep direct polling for a single consumer; enable enhanced fan-out when multiple consumers share a stream or latency matters. */}
-
 <FeatureComparisonTable
   columns={['Direct polling', 'Enhanced fan-out']}
   features={[

@@ -11,8 +11,6 @@ A `kafka-topic` trigger configures AWS Lambda to poll a Kafka topic and invoke y
 
 Kafka is expensive for ordinary background jobs. Prefer an [SQS queue](/resources/messaging/sqs-queue) or [Kinesis stream](/resources/messaging/kinesis-stream) unless you specifically need the Kafka protocol.
 
-{/* INFOGRAPHIC: Three Kafka sources feeding AWS Lambda: (1) Stacktape MSK Serverless cluster (IAM + auto-created shared Lambda/STS VPC endpoints), (2) Existing Amazon MSK via mskClusterArn (IAM auth, customer VPC networking), (3) Self-managed Kafka via customKafkaConfiguration (SASL/mTLS secret + explicit poller vpc subnets/security groups) -> Event-source poller -> Lambda function (batches of 1–10,000 base64 records, max 840s timeout). Caption: The Lambda event-source poller uses its own VPC networking, separate from your function's joinDefaultVpc setting. */}
-
 ## Choosing a Kafka source
 
 | Source | Config property | Auth | Networking |

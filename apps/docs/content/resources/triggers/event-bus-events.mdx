@@ -9,8 +9,6 @@ seoDescription: 'Trigger functions from EventBridge events. Configure pattern-ba
 
 `EventBusIntegration` creates an Amazon EventBridge rule that routes matching JSON events to a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), [batch job](/resources/compute/batch-job), or [SQS queue](/resources/messaging/sqs-queue).
 
-{/* INFOGRAPHIC: Content-based routing flow showing Event Sources (app services or AWS services) -> EventBridge Bus (custom, default AWS bus, or external ARN) -> eventPattern rule filter (AND across fields, OR within arrays) -> optional payload transform (input / inputPath / inputTransformer) -> Targets (Lambda, Durable workflow, Batch job, SQS) + onDeliveryFailure SQS DLQ. Caption: Producers emit events once and EventBridge patterns decide which targets run and what payload they receive. */}
-
 ## When to use
 
 - **Decoupled domain events:** publish events like `OrderPlaced` or `PaymentFailed` once and let consumers subscribe by pattern.
@@ -79,7 +77,7 @@ export default defineConfig(() => {
 
 Open any custom event bus in your stage in the Stacktape Console and click **Send event**. Enter a **Source**, **Detail type**, and JSON **Detail**. The Console tests your payload against every enabled rule live before sending, shows which targets match, and links straight to their **Logs** once sent.
 
-{/* SCREENSHOT: Event bus resource page in the Stacktape Console with the Send event dialog open, showing live rule match count, matching target links, and Send event button */}
+<SendEventPicture />
 
 ## Choosing the event source
 

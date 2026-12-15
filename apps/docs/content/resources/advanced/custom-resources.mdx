@@ -27,7 +27,7 @@ Skip custom resources when a simpler option fits:
 - **`CustomResourceDefinition`** configures the backing Lambda (packaging, timeout, memory, environment, permissions). On its own, it never runs.
 - **`CustomResourceInstance`** points to a definition by name and passes `resourceProperties` to it. Each instance creates an `AWS::CloudFormation::CustomResource` that invokes the Lambda with `RequestType` set to `Create`, `Update`, or `Delete`. Multiple instances can share one definition.
 
-{/* INFOGRAPHIC: 4-step circular/horizontal CloudFormation custom resource lifecycle. Step 1: CloudFormation reaches `CustomResourceInstance` (Create / Update / Delete) → Step 2: Invokes `CustomResourceDefinition` Lambda with `RequestType`, `ResourceProperties`, and pre-signed `ResponseURL` → Step 3: Handler calls external API (Stripe, DNS, SaaS) → Step 4: Handler PUTs `SUCCESS` or `FAILED` + `PhysicalResourceId` + `Data` (≤ 4,096 B) back to `ResponseURL` so CloudFormation proceeds or fails. Caption: "CloudFormation waits for the handler's PUT to ResponseURL before moving on." */}
+<CustomResourcePicture />
 
 ## Basic example
 

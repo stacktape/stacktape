@@ -1,0 +1,78 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * The Console's Connect dialog for a private database, on its "From your laptop" tab: why a connection string would
+ * time out from a laptop, and the tunnel command for this stage and region, ready to copy.
+ *
+ * Words from the Console (`ui/src/pages/ProjectsPage/StageDetails/Overview/ConnectDialog.tsx`): the dialog title
+ * "Connect to <name>", the three tabs, the paragraph for a database reachable only inside its network, and the command
+ * (`StacktapeCommand`, npm runner by default: `npx stacktape …`, `ui/src/components/Misc/CommandLine.tsx`). The
+ * Connect button is on the resource's page (`ResourceTypeAction.tsx`).
+ *
+ * The kit has no tabs part: the segmented tabs are drawn here.
+ */
+const command = `npx stacktape bastion tunnel mainDb --stage production --region eu-west-1`;
+const tabs = [
+  { text: 'From your app', css: 'connect__tab' },
+  { text: 'From your laptop', css: 'connect__tab connect__tab--on' },
+  { text: 'Run one query', css: 'connect__tab' }
+];
+---
+
+<Figure
+  label="In the Stacktape Console, Connect on the private database mainDb opens the dialog Connect to mainDb. Its From your laptop tab says a connection string would time out from your laptop and gives the command to open a tunnel through a bastion: npx stacktape bastion tunnel mainDb --stage production --region eu-west-1."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'mainDb']} title="Connect to mainDb">
+    <div class="connect__body">
+      <p class="connect__tabs">
+        {tabs.map((tab) => <span class={tab.css}>{tab.text}</span>)}
+      </p>
+      <p class="connect__text">
+        This database accepts connections only from inside its network, so a connection string would time out from your
+        laptop. Open a tunnel through a bastion instead:
+      </p>
+      <Terminal command={command} tone="on" />
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.connect__body {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.25rem 0.75rem 0.875rem;
+}
+
+.connect__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0.125rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+}
+
+.connect__tab {
+  padding: 0.25rem 0.625rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.connect__tab--on {
+  background: rgb(255 255 255 / 8%);
+  color: var(--ig-text);
+}
+
+.connect__text {
+  margin: 0;
+  color: var(--ig-soft);
+  font-size: 0.8125rem;
+}
+</style>

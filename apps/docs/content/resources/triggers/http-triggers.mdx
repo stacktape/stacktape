@@ -11,7 +11,7 @@ HTTP triggers route incoming web requests to [Lambda functions](/resources/compu
 
 Each HTTP request triggers one invocation. For a batch job, the response confirms the job's state machine started and does not wait for completion. After deploying, inspect routes, target health, and traffic on the gateway or load balancer's **Routes** tab in the Stacktape Console.
 
-{/* INFOGRAPHIC: Side-by-side routing comparison: Left (HTTP API Gateway) matching by method + path specificity (/users -> /users/{id} -> /{proxy+}) with built-in Cognito/Lambda/IAM authorizer; Right (Application Load Balancer) evaluating rules by numeric priority (10 -> 20 -> 30) across paths, methods, hosts, headers, query params, and source IPs to Lambda or container ports. Caption: HTTP API Gateway matches by specificity with built-in auth; ALB evaluates rules in numeric priority order across richer HTTP conditions. */}
+<HttpRoutingPicture />
 
 ## Choosing a trigger type
 

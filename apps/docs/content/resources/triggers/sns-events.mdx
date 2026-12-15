@@ -9,8 +9,6 @@ seoDescription: 'Trigger Lambda functions from SNS topics in Stacktape. Configur
 
 An SNS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when a message is published to an [SNS topic](/resources/messaging/sns-topic). Every matching subscriber gets its own copy of the message.
 
-{/* INFOGRAPHIC: Fan-out diagram showing Publisher -> SNS Topic -> three arrows through optional attribute filterPolicy gates to Billing Lambda, Inventory Lambda, and Email Lambda, plus a dashed failure arrow from a subscription to an SQS Dead-Letter Queue (onDeliveryFailure). Caption: "One publish fans out to every matching subscriber; failed deliveries route to an SQS queue." */}
-
 ## When to use
 
 - **Fan-out to multiple consumers**: one order event triggers billing, inventory, and email functions independently without competing for messages.

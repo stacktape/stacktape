@@ -68,8 +68,6 @@ Stacktape creates the EventBridge rule and grants it permission to invoke `daily
 
 `scheduleRate` accepts AWS EventBridge **rate** or **cron** expressions, validated before deploy.
 
-{/* INFOGRAPHIC: 6-field AWS EventBridge cron breakdown diagram showing cron(0 18 ? * MON-FRI *) with labeled boxes for Minutes (0-59), Hours (0-23 UTC), Day of month (1-31 or ?), Month (1-12/JAN-DEC), Day of week (1-7/SUN-SAT or ?), Year (1970-2199), with a highlighted callout: "Set either day-of-month or day-of-week to ? (not * in both) · All times UTC". Caption: "AWS EventBridge cron uses 6 UTC fields, unlike 5-field Unix cron." */}
-
 ### Rate expressions
 
 `rate(value unit)` runs on a fixed interval when exact wall-clock time doesn't matter. `unit` is `minute`, `minutes`, `hour`, `hours`, `day`, or `days` (use the singular unit for `1`).
@@ -101,6 +99,8 @@ cron(minutes hours day-of-month month day-of-week year)
 | Year | 1970–2199 | `, - * /` |
 
 Set either day-of-month or day-of-week to `?`—AWS rejects `*` in both day fields, and rejects 5-field Unix expressions missing the year field.
+
+<CronFieldsPicture />
 
 | Expression | Fires |
 |---|---|

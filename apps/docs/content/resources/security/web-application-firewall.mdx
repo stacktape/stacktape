@@ -11,8 +11,6 @@ A Stacktape `WebAppFirewall` creates an AWS WAFv2 web ACL to filter HTTP/HTTPS t
 
 [AWS WAF pay-as-you-go pricing](https://aws.amazon.com/waf/pricing/) through January 2027 starts at $5/month per web ACL, $1/month per rule or rule group, and $0.60 per million requests inspected. Premium protections cost extra.
 
-{/* INFOGRAPHIC: Two-track diagram contrasting scope: 'cdn' (Web ACL automatically deployed in us-east-1 filtering traffic at CloudFront edge before reaching Static Hosting, SSR apps, or CDN-enabled origins) vs scope: 'regional' (Web ACL in stack region filtering traffic at ALB, ALB-backed Web Service, or Cognito User Auth Pool). Caption: Match the firewall scope to where requests enter AWS. */}
-
 ## When to use
 
 - **Public [ALBs](/resources/networking/application-load-balancer) and [web services](/resources/compute/web-service):** block SQL injection, XSS, and flooding with a `regional` firewall (or a `cdn` firewall behind CloudFront).
@@ -69,7 +67,7 @@ Stacktape supports three rule types: managed rule groups, rate-based rules, and 
 
 Every rule needs a unique `priority` (lower numbers run first) and a `name`.
 
-{/* INFOGRAPHIC: Request evaluation pipeline showing incoming HTTP request passing through Priority 1 (AWSManagedRulesCommonRuleSet) -> Priority 2 (SQLi rule group) -> Priority 10 (Rate-based rule: 2,000 req / 5 min -> 403 Block) -> Fallback defaultAction (Allow or Block). Caption: AWS WAF evaluates rules from lowest priority number to highest and applies defaultAction if none match. */}
+<WafRulesPicture />
 
 ### Managed rule groups
 

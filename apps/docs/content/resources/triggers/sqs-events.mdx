@@ -9,8 +9,6 @@ seoDescription: 'Trigger Lambda functions from SQS queues in Stacktape. Configur
 
 An SQS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when messages arrive in an [SQS queue](/resources/messaging/sqs-queue). Lambda polls the queue and invokes your function when `batchSize` is reached, `maxBatchWindowSeconds` expires, or the 6 MB payload limit is hit.
 
-{/* INFOGRAPHIC: Left-to-right pipeline showing Producer -> SQS Queue -> Lambda Event Source Mapping (knobs: batchSize, maxBatchWindowSeconds, 6 MB limit, maximumConcurrency cap) -> Lambda Handler, branching at the right into two outcomes: Default (error returns whole batch to queue) vs reportBatchItemFailures: true (succeeded messages deleted, only failed messageIds return to queue/DLQ). Caption: "Lambda polls SQS in batches; enable reportBatchItemFailures to retry only failed messages." */}
-
 ## When to use
 
 - **Work queues**: offload background work (image processing, emails, reports) from your API.
@@ -181,6 +179,8 @@ By default, throwing an error returns the entire batch to the queue once the vis
 ### Retrying only the failed messages
 
 Set `reportBatchItemFailures: true` so your handler returns the failed `messageId`s and only those return to the queue; the rest are deleted. For batch jobs, Lambda succeeds as soon as it starts the job's state machine, so a later job failure can't return individual messages.
+
+<SqsBatchFailuresPicture />
 
 <CodeBlock
   intellisense

@@ -64,29 +64,58 @@ import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
 import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import AgentCoreGatewayPicture from '@/components/infographics/AgentCoreGatewayPicture.astro';
+import AgentCoreRuntimePicture from '@/components/infographics/AgentCoreRuntimePicture.astro';
+import AlarmTriggerPicture from '@/components/infographics/AlarmTriggerPicture.astro';
+import AuthPoolFlowPicture from '@/components/infographics/AuthPoolFlowPicture.astro';
+import AuthPoolUsersPicture from '@/components/infographics/AuthPoolUsersPicture.astro';
+import BastionConnectPicture from '@/components/infographics/BastionConnectPicture.astro';
+import BastionTunnelPicture from '@/components/infographics/BastionTunnelPicture.astro';
 import BranchStagesPicture from '@/components/infographics/BranchStagesPicture.astro';
+import BucketObjectsPicture from '@/components/infographics/BucketObjectsPicture.astro';
 import CodeSwapPicture from '@/components/infographics/CodeSwapPicture.astro';
 import ConnectToPicture from '@/components/infographics/ConnectToPicture.astro';
+import CronFieldsPicture from '@/components/infographics/CronFieldsPicture.astro';
 import CustomCiPicture from '@/components/infographics/CustomCiPicture.astro';
+import CustomResourcePicture from '@/components/infographics/CustomResourcePicture.astro';
 import DeployLifecyclePicture from '@/components/infographics/DeployLifecyclePicture.astro';
+import DeploymentScriptPicture from '@/components/infographics/DeploymentScriptPicture.astro';
 import DeployPathsPicture from '@/components/infographics/DeployPathsPicture.astro';
 import DiffPicture from '@/components/infographics/DiffPicture.astro';
 import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
+import EfsSharedPicture from '@/components/infographics/EfsSharedPicture.astro';
 import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
 import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
 import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
+import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
+import KafkaNetworkPicture from '@/components/infographics/KafkaNetworkPicture.astro';
+import KinesisShardsPicture from '@/components/infographics/KinesisShardsPicture.astro';
 import MultiRegionPicture from '@/components/infographics/MultiRegionPicture.astro';
 import ReleaseCommandPicture from '@/components/infographics/ReleaseCommandPicture.astro';
 import RunnerPicture from '@/components/infographics/RunnerPicture.astro';
 import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
+import S3LifecyclePicture from '@/components/infographics/S3LifecyclePicture.astro';
+import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
+import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
+import SharedEmailIdentityPicture from '@/components/infographics/SharedEmailIdentityPicture.astro';
 import SharedNetworkPicture from '@/components/infographics/SharedNetworkPicture.astro';
+import SqsBatchFailuresPicture from '@/components/infographics/SqsBatchFailuresPicture.astro';
+import SqsRetryPicture from '@/components/infographics/SqsRetryPicture.astro';
 import StageDialogPicture from '@/components/infographics/StageDialogPicture.astro';
 import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
 import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
+import StateMachinePicture from '@/components/infographics/StateMachinePicture.astro';
 import TaskContainersPicture from '@/components/infographics/TaskContainersPicture.astro';
+import TemplateMergePicture from '@/components/infographics/TemplateMergePicture.astro';
+import TopicFanOutPicture from '@/components/infographics/TopicFanOutPicture.astro';
 import TrafficShiftPicture from '@/components/infographics/TrafficShiftPicture.astro';
+import TriggerDeliveryPicture from '@/components/infographics/TriggerDeliveryPicture.astro';
+import WafRulesPicture from '@/components/infographics/WafRulesPicture.astro';
 import WebSocketPushPicture from '@/components/infographics/WebSocketPushPicture.astro';
 import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPicture.astro';
+import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
+import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
+import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
@@ -232,6 +261,37 @@ const sections = [
   ['runner', 'Build runner'],
   ['runner-settings', 'Runner settings'],
   ['branch-stages', 'Stacks per branch'],
+  ['trigger-delivery', 'Push and poll triggers'],
+  ['sqs-batch-failures', 'SQS batch failures'],
+  ['s3-trigger-loop', 'S3 trigger loop'],
+  ['cron-fields', 'Cron fields'],
+  ['alarm-trigger', 'Alarm as a trigger'],
+  ['http-routing', 'HTTP routing'],
+  ['sns-fan-out', 'SNS topic fan-out'],
+  ['event-bus-fan-out', 'Event bus fan-out'],
+  ['sqs-retry', 'SQS retries and dead-letter queue'],
+  ['kinesis-shards', 'Kinesis shards and consumers'],
+  ['kafka-network', 'Kafka cluster networking'],
+  ['shared-email-identity', 'Shared email identity'],
+  ['send-event', 'Send event dialog'],
+  ['bastion-tunnel', 'Bastion tunnel'],
+  ['bastion-connect', 'Connect dialog, from your laptop'],
+  ['auth-pool-flow', 'User auth pool protecting an API'],
+  ['auth-pool-users', 'User auth pool Users tab'],
+  ['waf-rules', 'Firewall rule order'],
+  ['workflow-replay', 'Durable workflow replay'],
+  ['workflow-approval', 'Workflow run waiting for approval'],
+  ['workflow-versions', 'Workflow runs keep their version'],
+  ['state-machine', 'State machine'],
+  ['bucket-objects', 'Bucket Objects tab'],
+  ['s3-lifecycle', 'S3 lifecycle rules'],
+  ['efs-shared', 'Shared EFS filesystem'],
+  ['agentcore-runtime', 'AgentCore Runtime'],
+  ['agentcore-gateway', 'AgentCore Gateway'],
+  ['template-merge-cdk', 'CDK construct in the stack'],
+  ['template-merge-raw', 'Raw CloudFormation in the stack'],
+  ['custom-resource', 'Custom resource lifecycle'],
+  ['deployment-script', 'Deployment script triggers'],
   ['kit', 'Kit parts']
 ];
 const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
@@ -716,6 +776,129 @@ const stackConfig = {
   <h2 id="branch-stages">Stacks per branch</h2>
   <p>{before}</p>
   <BranchStagesPicture />
+  <h2 id="trigger-delivery">Push and poll triggers</h2>
+  <p>{before}</p>
+  <TriggerDeliveryPicture />
+  <p>{after}</p>
+  <h2 id="sqs-batch-failures">SQS batch failures</h2>
+  <p>{before}</p>
+  <SqsBatchFailuresPicture />
+  <p>{after}</p>
+  <h2 id="s3-trigger-loop">S3 trigger loop</h2>
+  <p>{before}</p>
+  <S3TriggerLoopPicture />
+  <p>{after}</p>
+  <h2 id="cron-fields">Cron fields</h2>
+  <p>{before}</p>
+  <CronFieldsPicture />
+  <p>{after}</p>
+  <h2 id="alarm-trigger">Alarm as a trigger</h2>
+  <p>{before}</p>
+  <AlarmTriggerPicture />
+  <p>{after}</p>
+  <h2 id="http-routing">HTTP routing</h2>
+  <p>{before}</p>
+  <HttpRoutingPicture />
+  <p>{after}</p>
+  <h2 id="sns-fan-out">SNS topic fan-out</h2>
+  <p>{before}</p>
+  <TopicFanOutPicture kind="sns" />
+  <p>{after}</p>
+  <h2 id="event-bus-fan-out">Event bus fan-out</h2>
+  <p>{before}</p>
+  <TopicFanOutPicture kind="event-bus" />
+  <p>{after}</p>
+  <h2 id="sqs-retry">SQS retries and dead-letter queue</h2>
+  <p>{before}</p>
+  <SqsRetryPicture />
+  <p>{after}</p>
+  <h2 id="kinesis-shards">Kinesis shards and consumers</h2>
+  <p>{before}</p>
+  <KinesisShardsPicture />
+  <p>{after}</p>
+  <h2 id="kafka-network">Kafka cluster networking</h2>
+  <p>{before}</p>
+  <KafkaNetworkPicture />
+  <p>{after}</p>
+  <h2 id="shared-email-identity">Shared email identity</h2>
+  <p>{before}</p>
+  <SharedEmailIdentityPicture />
+  <p>{after}</p>
+  <h2 id="send-event">Send event dialog</h2>
+  <p>{before}</p>
+  <SendEventPicture />
+  <p>{after}</p>
+  <h2 id="workflow-replay">Durable workflow replay</h2>
+  <p>{before}</p>
+  <WorkflowReplayPicture />
+  <p>{after}</p>
+  <h2 id="workflow-approval">Workflow run waiting for approval</h2>
+  <p>{before}</p>
+  <WorkflowApprovalPicture />
+  <p>{after}</p>
+  <h2 id="workflow-versions">Workflow runs keep their version</h2>
+  <p>{before}</p>
+  <WorkflowVersionsPicture />
+  <p>{after}</p>
+  <h2 id="state-machine">State machine</h2>
+  <p>{before}</p>
+  <StateMachinePicture />
+  <p>{after}</p>
+  <h2 id="bucket-objects">Bucket Objects tab</h2>
+  <p>{before}</p>
+  <BucketObjectsPicture />
+  <p>{after}</p>
+  <h2 id="s3-lifecycle">S3 lifecycle rules</h2>
+  <p>{before}</p>
+  <S3LifecyclePicture />
+  <p>{after}</p>
+  <h2 id="efs-shared">Shared EFS filesystem</h2>
+  <p>{before}</p>
+  <EfsSharedPicture />
+  <p>{after}</p>
+  <h2 id="bastion-tunnel">Bastion tunnel</h2>
+  <p>{before}</p>
+  <BastionTunnelPicture />
+  <p>{after}</p>
+  <h2 id="bastion-connect">Connect dialog, from your laptop</h2>
+  <p>{before}</p>
+  <BastionConnectPicture />
+  <p>{after}</p>
+  <h2 id="auth-pool-flow">User auth pool protecting an API</h2>
+  <p>{before}</p>
+  <AuthPoolFlowPicture />
+  <p>{after}</p>
+  <h2 id="auth-pool-users">User auth pool Users tab</h2>
+  <p>{before}</p>
+  <AuthPoolUsersPicture />
+  <p>{after}</p>
+  <h2 id="waf-rules">Firewall rule order</h2>
+  <p>{before}</p>
+  <WafRulesPicture />
+  <p>{after}</p>
+  <h2 id="agentcore-runtime">AgentCore Runtime</h2>
+  <p>{before}</p>
+  <AgentCoreRuntimePicture />
+  <p>{after}</p>
+  <h2 id="agentcore-gateway">AgentCore Gateway</h2>
+  <p>{before}</p>
+  <AgentCoreGatewayPicture />
+  <p>{after}</p>
+  <h2 id="template-merge-cdk">CDK construct in the stack</h2>
+  <p>{before}</p>
+  <TemplateMergePicture source="cdk" />
+  <p>{after}</p>
+  <h2 id="template-merge-raw">Raw CloudFormation in the stack</h2>
+  <p>{before}</p>
+  <TemplateMergePicture source="cloudformation" />
+  <p>{after}</p>
+  <h2 id="custom-resource">Custom resource lifecycle</h2>
+  <p>{before}</p>
+  <CustomResourcePicture />
+  <p>{after}</p>
+  <h2 id="deployment-script">Deployment script triggers</h2>
+  <p>{before}</p>
+  <DeploymentScriptPicture />
   <p>{after}</p>
   <h2 id="kit">Kit parts</h2>
   <p>The isometric diagram at the stage's whole width, and callouts.</p>

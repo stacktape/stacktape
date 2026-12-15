@@ -9,9 +9,9 @@ seoDescription: 'Deploy Amazon SNS topics with Stacktape. Standard and FIFO pub/
 
 Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic delivers a copy to every matching subscriber, including [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), email, SMS, or HTTP endpoints.
 
-[SNS pricing](https://aws.amazon.com/sns/pricing/) has no monthly base fee; you pay per request and delivery protocol (SMS and email carry separate charges).
+<TopicFanOutPicture kind="sns" />
 
-{/* INFOGRAPHIC: SNS fan-out pattern. Left: Publisher service calling Publish once ("order-placed"). Center: SNS Topic (optional filterPolicy on message attributes). Right: Three parallel arrows to Email Lambda, Analytics Lambda, and an SQS Queue buffering a Worker Service. Caption: One publish fans out to independent subscribers; pair with SQS queues when consumers need buffering and independent retries. */}
+[SNS pricing](https://aws.amazon.com/sns/pricing/) has no monthly base fee; you pay per request and delivery protocol (SMS and email carry separate charges).
 
 ## When to use
 

@@ -11,7 +11,7 @@ A Stacktape `EfsFilesystem` creates an encrypted Amazon Elastic File System that
 
 EFS Standard costs ~$0.30/GB/month (no minimum commitment) plus throughput charges based on your throughput mode.
 
-{/* INFOGRAPHIC: Shared VPC storage diagram showing Container replicas (AZ 1, AZ 2) and VPC-connected Lambda functions mounting the same encrypted Amazon EFS filesystem via per-AZ NFS mount targets (reading/writing /mnt/uploads). Caption: Multiple containers and VPC Lambda functions read and write the same POSIX directory concurrently. */}
+<EfsSharedPicture />
 
 ## When to use
 

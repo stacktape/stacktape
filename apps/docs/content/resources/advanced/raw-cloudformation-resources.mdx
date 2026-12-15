@@ -9,7 +9,7 @@ seoDescription: 'Add raw AWS CloudFormation resources to your Stacktape stack wi
 
 The top-level `cloudformationResources` property merges raw AWS CloudFormation resource definitions directly into your stack's template. Use it for AWS services Stacktape doesn't wrap natively, or when migrating an existing CloudFormation stack incrementally.
 
-{/* INFOGRAPHIC: 2-input merge diagram. Top input: `resources` (native Stacktape types → synthesized into CloudFormation resources) + Bottom input: `cloudformationResources` (raw CF definitions passed through verbatim) → Merged into one CloudFormation template (500-resource AWS limit) → Single AWS CloudFormation stack. Caption: "Raw definitions deploy in the same CloudFormation template as your Stacktape resources." */}
+<TemplateMergePicture source="cloudformation" />
 
 ## When to use
 

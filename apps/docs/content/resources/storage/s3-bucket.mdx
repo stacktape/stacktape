@@ -59,7 +59,7 @@ Open any bucket in your stage and switch to the **Objects** tab to manage files 
 - **Download** objects or **Copy 15-minute link** (a temporary signed S3 URL).
 - Click **New folder**, **Upload** (or drag and drop), or **Delete** selected files and folders. Browser uploads and inline text edits talk straight to S3 and require a [CORS](#cors) rule allowing the Console origin.
 
-{/* SCREENSHOT: S3 Bucket resource page in the Stacktape Console on the Objects tab showing folder breadcrumbs, file search, Upload button, and object row actions */}
+<BucketObjectsPicture />
 
 ## Uploading files on deploy
 
@@ -233,7 +233,7 @@ export default defineConfig(() => {
 | `non-current-version-class-transition` | Move old versions to a cheaper `storageClass` (requires versioning) |
 | `abort-incomplete-multipart-upload` | Clean up failed multipart uploads after `daysAfterInitiation` |
 
-{/* INFOGRAPHIC: S3 lifecycle timeline showing Day 0 Upload (S3 Standard) -> Day 7 (abort-incomplete-multipart-upload cleans stuck parts) -> Day 30 (class-transition to STANDARD_IA) -> Day 365 (expiration deletes logs/ objects). Caption: Lifecycle rules lower storage bills and prevent orphaned multipart uploads from accumulating charges. */}
+<S3LifecyclePicture />
 
 <CodeBlock
   intellisense

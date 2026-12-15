@@ -11,7 +11,7 @@ A Stacktape bastion host is an Amazon Linux 2023 EC2 instance inside an Auto Sca
 
 **Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
-{/* INFOGRAPHIC: Architecture flow showing Developer machine (DB GUI or CLI running stacktape bastion tunnel / shell) -> AWS Systems Manager (keyless, no SSH keys) -> Bastion EC2 instance inside VPC -> Private RDS database, Redis cluster, and private ALB. Caption: Traffic tunnels through AWS Systems Manager without exposing private resources or managing SSH keys. */}
+<BastionTunnelPicture />
 
 ## When to use
 
@@ -57,7 +57,7 @@ export default defineConfig(() => {
 
 For a private database or Redis cluster, open the resource in the Stacktape Console, click **Connect**, and select **From your laptop** to copy the exact tunnel command for that stage and region.
 
-{/* SCREENSHOT: Private database Connect dialog in the Stacktape Console on the From your laptop tab showing the generated stacktape bastion tunnel command */}
+<BastionConnectPicture />
 
 From the CLI, run [`bastion tunnel`](/cli/bastion-tunnel) directly:
 

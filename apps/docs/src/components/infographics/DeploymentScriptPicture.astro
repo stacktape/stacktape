@@ -1,0 +1,54 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * The three times a deployment script runs, with the names of the page's examples (`runMigrations`, `cleanup`):
+ * `after:deploy` once the resources it needs are ready (a failing script fails the deploy), `before:delete` during
+ * `stacktape delete` before those resources go (an unhandled error can leave the stack in `DELETE_FAILED`), and on
+ * demand with `stacktape deployment-script run`, which updates the function's code and invokes it.
+ *
+ * Sources: `packages/config/src/deployment-script.ts` (`trigger`); what the command does and prints:
+ * `apps/cli/src/commands/deployment-script-run/index.ts` ("Running deployment script …", "Succeeded. Payload: …") and
+ * `apps/cli/src/commands/_utils/fn-deployment.ts` ("Function packaged", "Function code hot-swapped"); the page's
+ * Trigger behavior section.
+ */
+---
+
+<Figure
+  label="A deployment script runs as a Lambda function at three times. With trigger after:deploy, runMigrations runs once the resources it needs are ready, and the deploy fails if it throws. With before:delete, cleanup runs during stacktape delete before its resources are removed. stacktape deployment-script run updates its code and runs it any time."
+>
+  <Grid columns={3}>
+    <Sheet title="after:deploy" mono meta="stacktape deploy" tone="on">
+      <Rows
+        rows={[
+          { name: 'Resources it needs are ready', quiet: true },
+          { name: 'runMigrations', mono: true, detail: 'Runs in Lambda, in the VPC with joinDefaultVpc' },
+          { name: 'The deploy finishes', detail: 'Or fails, if the script throws' }
+        ]}
+      />
+    </Sheet>
+    <Sheet title="before:delete" mono meta="stacktape delete">
+      <Rows
+        rows={[
+          { name: 'The delete starts', quiet: true },
+          { name: 'cleanup', mono: true, detail: 'Runs before its resources are removed' },
+          { name: 'The stack is deleted', detail: 'An unhandled error stops it' }
+        ]}
+      />
+    </Sheet>
+    <Terminal
+      command="stacktape deployment-script run runMigrations"
+      meta="any time"
+      lines={[
+        { text: 'Function packaged', tone: 'ok' },
+        { text: 'Function code hot-swapped', tone: 'ok' },
+        { text: 'Running deployment script runMigrations', tone: 'quiet' },
+        { text: 'Succeeded. Payload: …', tone: 'on' }
+      ]}
+    />
+  </Grid>
+</Figure>

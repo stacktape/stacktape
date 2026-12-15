@@ -9,8 +9,6 @@ seoDescription: 'Add persistent cross-session memory to AWS Bedrock AgentCore ag
 
 AgentCore Memory provisions a managed persistent memory store (`AWS::BedrockAgentCore::Memory`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useMemory` to inject `STP_AGENTCORE_MEMORY_ID` automatically so your agent can store and recall context across sessions.
 
-{/* INFOGRAPHIC: Diagram showing cross-session memory access. Left: `AgentCoreRuntime` (`useMemory` injects `STP_AGENTCORE_MEMORY_ID`) and `LambdaFunction` (`connectTo` injects `STP_<NAME>_ID` / `_ARN`) reading/writing across Session 1 and Session 2 → Right: `AgentCoreMemory` (`AWS::BedrockAgentCore::Memory`, `eventRetentionDays`: 7–365d, optional `memoryStrategies`, optional customer KMS `encryptionKeyArn`). Caption: "Persist conversation context across sessions without managing a separate database." */}
-
 ## When to use
 
 - **Use AgentCore Memory** when an agent needs cross-session conversation history, customer preferences, or AgentCore memory strategies without designing a database schema.
