@@ -18,6 +18,7 @@ import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
 import type { FileView } from './file-view';
+import { parsePageCrash, type PageCrash } from './page-crash';
 import type { ChangedLines } from './merge-text';
 import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
@@ -361,7 +362,19 @@ export type WizardState = {
   error?: string;
 };
 
+/** What went wrong in front of the user during the session, for its summary (`../telemetry.ts`). */
+export type WizardProblems = {
+  /** The actions that failed at least once, by the name of their route; `analysis` for the scan itself. */
+  failedActions: string[];
+  pageCrashes: number;
+};
+
+/** A page that crashes in a loop says it all in the first few. */
+const MAX_REPORTED_CRASHES = 5;
+
 export type WizardServerHooks = {
+  /** Called when the page reports that it crashed. */
+  onPageCrash?: (crash: PageCrash) => void;
   /** Called when the user answers a question. Returns the state to broadcast afterwards. */
   onAnswer: (uncertaintyId: string, value: string) => Promise<WizardState> | WizardState;
   /**
@@ -516,6 +529,8 @@ export type WizardServer = {
   publish: (state: WizardState) => void;
   /** The state as last published, for anyone summarising the session after the fact. */
   current: () => WizardState;
+  /** What failed in front of the user so far. */
+  problems: () => WizardProblems;
   /** Tell every connected page to reload itself. Used when the bundle on disk changes. */
   publishReload: () => void;
   close: () => Promise<void>;
@@ -570,6 +585,8 @@ export const startWizardServer = async ({
   let revision = 0;
   let state: WizardState = { ...initialState, revision: (revision += 1) };
   const streams = new Set<ServerResponse>();
+  const failedActions = new Set<string>();
+  let pageCrashes = 0;
 
   /**
    * The wizard of the app folder the page went on to. It answers everything from then on, under its own secrets, so
@@ -640,6 +657,7 @@ export const startWizardServer = async ({
   // Every state the page can see leaves through here, and every one of them is numbered. Serving an
   // unnumbered state anywhere would give the page something it cannot order against the rest.
   const publish = (next: WizardState) => {
+    if (next.phase === 'failed') failedActions.add('analysis');
     state = { ...next, revision: (revision += 1) };
     const payload = `data: ${JSON.stringify(state)}\n\n`;
     for (const stream of streams) stream.write(payload);
@@ -693,6 +711,15 @@ export const startWizardServer = async ({
       ) {
         json(response, 403, { error: 'This request did not come from the wizard.' });
         return;
+      }
+
+      // Every action is a POST and answers a failure with a status, so this one place sees them all. 403 and 404 are
+      // requests the wizard did not take.
+      const action = request.method === 'POST' ? /^\/api\/([a-z-]+)/.exec(url.pathname)?.[1] : undefined;
+      if (action !== undefined && action !== 'handshake' && action !== 'page-crash') {
+        response.once('finish', () => {
+          if (response.statusCode >= 400 && ![401, 403, 404].includes(response.statusCode)) failedActions.add(action);
+        });
       }
 
       // The handshake: the page arrives with the one-time token, spends it, and receives a cookie
@@ -835,6 +862,22 @@ export const startWizardServer = async ({
         response.write(`data: ${JSON.stringify(state)}\n\n`);
         streams.add(response);
         request.on('close', () => streams.delete(response));
+        return;
+      }
+
+      // The page reports its own crash. It is answered whatever becomes of the report: a page that just broke has
+      // nothing to do about that.
+      if (url.pathname === '/api/page-crash' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'This request did not come from the wizard.' });
+          return;
+        }
+        const crash = parsePageCrash(await readBody(request).then(JSON.parse, () => undefined));
+        if (crash !== undefined) {
+          pageCrashes += 1;
+          if (pageCrashes <= MAX_REPORTED_CRASHES) hooks.onPageCrash?.(crash);
+        }
+        json(response, 200, {});
         return;
       }
 
@@ -1498,6 +1541,7 @@ export const startWizardServer = async ({
     url: `http://127.0.0.1:${port}/#token=${secrets.handshakeToken}`,
     publish,
     current: () => state,
+    problems: () => ({ failedActions: [...failedActions].sort(), pageCrashes }),
     close,
     whenClosed,
     handle

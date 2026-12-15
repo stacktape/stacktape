@@ -61,6 +61,7 @@ import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate, type S
 import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
 import { createWizardSignIn, type WizardSignInDependencies, type WizardSignInFlow } from './wizard-sign-in';
 import { readSeenFile, seenFilePaths } from './file-view';
+import type { PageCrash } from './page-crash';
 import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
@@ -249,8 +250,11 @@ export const startWizardSession = async ({
   nearbyApps,
   nearbyAppKinds,
   openFolder,
+  onPageCrash,
   estimateCost = estimateMonthlyCost
 }: {
+  /** Called when the page reports that it crashed. */
+  onPageCrash?: (crash: PageCrash) => void;
   projectName: string;
   /** Shown on the first screen so the user can see exactly which directory will be read. */
   repositoryPath?: string;
@@ -1589,6 +1593,7 @@ export const startWizardSession = async ({
     ...(watchStatic === undefined ? {} : { watchStatic }),
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     hooks: {
+      ...(onPageCrash === undefined ? {} : { onPageCrash }),
       onRecheck: async () => {
         // Cleared first, so the page shows "checking…" rather than yesterday's answer while it waits.
         identity = undefined;

@@ -26,7 +26,7 @@ const collector = (status = 200) => {
   });
 
   const run = async (
-    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'exception' | 'hint' | 'workflow',
+    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'page-crash' | 'exception' | 'hint' | 'workflow',
     disabled = false,
     {
       account = 'signed-in',
@@ -51,9 +51,11 @@ const collector = (status = 200) => {
             : []),
         mode === 'init'
           ? join(import.meta.dir, '../init/telemetry-init.fixture.ts')
-          : mode === 'workflow'
-            ? join(import.meta.dir, '../aws/durable-executions-privacy.fixture.ts')
-            : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
+          : mode === 'page-crash'
+            ? join(import.meta.dir, '../init/telemetry-page-crash.fixture.ts')
+            : mode === 'workflow'
+              ? join(import.meta.dir, '../aws/durable-executions-privacy.fixture.ts')
+              : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
         mode
       ],
       {
@@ -427,6 +429,52 @@ test("every event from Stacktape's own machines is marked internal, crash report
       ['init_completed', true],
       ['$exception', true]
     ]);
+  } finally {
+    stop();
+  }
+});
+
+test('a crash of the init page is an exception with our code places, and without an account nothing of the project', async () => {
+  const { requests, run, stop } = collector();
+  try {
+    expect(await run('page-crash', false, { account: 'account-free' })).toBe('crash-reported');
+    const [event] = eventsIn(requests);
+    expect(event).toMatchObject({
+      event: '$exception',
+      distinct_id: 'synthetic-install-id',
+      properties: {
+        app: 'cli',
+        environment: 'test',
+        mechanism: 'init_page',
+        screen: 'review',
+        page_stopped: true,
+        $process_person_profile: false,
+        $exception_list: [
+          {
+            type: 'TypeError',
+            value: 'The init page crashed on "review"',
+            stacktrace: {
+              frames: [
+                { function: 'renderRoot', filename: 'init-ui/assets/index.js', lineno: 4 },
+                { function: 'ReviewList', filename: 'init-ui/assets/index.js', lineno: 9 }
+              ]
+            }
+          }
+        ]
+      }
+    });
+    expect(requests[0]!.body).not.toContain('customer');
+    expect(requests[0]!.body).not.toContain('127.0.0.1');
+
+    // Signed in, the message comes too: crash reports are part of what signed-in users are told about.
+    requests.length = 0;
+    await run('page-crash');
+    expect(JSON.stringify(eventsIn(requests)[0]!.properties.$exception_list)).toContain('Cannot read properties');
+
+    requests.length = 0;
+    await run('page-crash', false, { account: 'account-free-before-notice' });
+    await run('page-crash', true);
+    expect(requests).toHaveLength(0);
   } finally {
     stop();
   }

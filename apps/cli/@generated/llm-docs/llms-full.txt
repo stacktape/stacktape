@@ -18105,11 +18105,13 @@ After every command, it sends only these fields:
 
 When `stacktape init` ends, it also sends how the session went:
 
-- how far it got, such as whether the config was written or the deploy worked, and the error code of a failed deploy
+- how far it got, such as whether the config was written or the deploy worked, which of the wizard's actions failed, and the error code of a failed deploy
 - the types of frameworks, dependencies, existing deployment tools and resources it found or suggested, such as `express` or `postgres`
 - how many services, decisions, open questions and changed answers there were
 - the options you chose: coding agent, capacity, availability, data protection and database access
 - how long the analysis and the deploy took, and whether repairs and the local try-out worked
+
+If the `stacktape init` page in your browser crashes, the CLI sends the type of the error, the places in Stacktape's own page code where it happened, and which screen was open.
 
 When the CLI prints a hint about the Console, it sends which hint it was.
 

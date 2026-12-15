@@ -7,6 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
+import { allowCrashReports } from './crash-report';
 import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
@@ -551,6 +552,7 @@ export const connect = async (): Promise<Session> => {
   if (!response.ok) throw new LinkUsedError();
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
+  allowCrashReports(csrfToken);
   setCliCommand(state.cliCommand ?? 'stacktape');
   let current = state;
   const listeners = new Set<(next: WizardState) => void>();

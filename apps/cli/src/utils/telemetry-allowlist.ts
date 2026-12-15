@@ -47,6 +47,9 @@ export const ACCOUNT_FREE_TELEMETRY_FIELDS = {
     'data_protection',
     'database_access',
     'reached',
+    'analysis_failure',
+    'failed_actions',
+    'page_crashes',
     'frameworks',
     'dependency_kinds',
     'resource_types',
@@ -145,4 +148,4 @@ export const TELEMETRY_NOTICE_VERSION = 2;
 
 /** What the first-run notice says; it is shown once, before anything is sent. */
 export const TELEMETRY_NOTICE =
-  'Stacktape sends anonymous usage data to improve the CLI: the command, how long it took, how it ended (for a failure: the error code and category, the AWS error code, the deployment phase and the types of the failed AWS resources), the types and number of resources you deploy, how `stacktape init` went and what types of things it found, which Console hints you saw, the CLI version, your OS, architecture and time zone, whether it runs in a terminal, CI, a hosted workspace or a coding agent, and random IDs of this install and run. It never sends names or IDs of your projects, stacks, stages or AWS accounts, and never paths, configuration or error messages. Your approximate location (country and city) is derived from your IP address, which is not stored. If you sign in later, this data is linked to your user. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';
+  'Stacktape sends anonymous usage data to improve the CLI: the command, how long it took, how it ended (for a failure: the error code and category, the AWS error code, the deployment phase and the types of the failed AWS resources), the types and number of resources you deploy, how `stacktape init` went, what types of things it found and where its page crashed, which Console hints you saw, the CLI version, your OS, architecture and time zone, whether it runs in a terminal, CI, a hosted workspace or a coding agent, and random IDs of this install and run. It never sends names or IDs of your projects, stacks, stages or AWS accounts, and never paths, configuration or error messages. Your approximate location (country and city) is derived from your IP address, which is not stored. If you sign in later, this data is linked to your user. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';
