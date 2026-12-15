@@ -58,6 +58,7 @@ import { createProjectOrUseConcurrent } from './project-creation';
 import { loadPersistedState, savePersistedState } from './utils';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
+import { isInternalRun } from '@utils/telemetry-context';
 import { selectAwsCredentialProfile } from './credential-source';
 import { loadApiKey, storeApiKey } from './credential-store';
 import { consumeRunnerCredentials, rememberEnvironmentApiKey } from './runner-credentials';
@@ -243,6 +244,10 @@ export class GlobalStateManager {
     this.systemId = persistedSystemId || generateUuid();
     if (!persistedSystemId) {
       await this.saveSystemId();
+    }
+    if (!this.persistedState.internalMachine && isInternalRun()) {
+      this.persistedState.internalMachine = true;
+      await savePersistedState(this.persistedState).catch(() => undefined);
     }
     rememberEnvironmentApiKey(runnerCredentials.apiKey);
     this.apiKey = runnerCredentials.apiKey || (await this.loadStoredApiKey());

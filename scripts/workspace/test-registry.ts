@@ -2345,6 +2345,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-uptime']
   },
   {
+    id: 'console-database-team-alerts',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--team-alerts'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/team-alerts-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'One Slack message for each stuck customer, from 3.7.1 and 4.x operation reports, dead runners and failed AWS connections, through HTTP/PostgreSQL and the real Slack SDK.',
+    selections: ['console-database-team-alerts']
+  },
+  {
     id: 'console-database-incident-journey',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--incident-journey'],
     level: 'api-db',

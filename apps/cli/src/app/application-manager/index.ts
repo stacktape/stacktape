@@ -2,6 +2,7 @@ import { stacktapeConsoleUrl } from 'src/config/params';
 import { pendingOperations } from '../command-lifecycle/pending-operations';
 import type { CleanupHookFunction } from './types';
 import { globalStateManager } from '@application-services/global-state-manager';
+import { operationSession } from '@application-services/operation-manager';
 import { tuiManager, UserCancelledError } from '@application-services/tui-manager';
 import { IS_TELEMETRY_DISABLED } from '@config';
 import { propertyFromObjectOrNull } from '@utils/misc';
@@ -130,7 +131,7 @@ class ApplicationManager {
     }
     const stacktapeError = normalizeCliError(err);
     this.cancelPendingPromises(stacktapeError);
-    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError });
+    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError, thrown: err });
     if (!(stacktapeError instanceof CliError) && !IS_TELEMETRY_DISABLED) {
       const errorTrackingId = await timeAsync('telemetry:report-error', () =>
         reportErrorToPostHog({
@@ -243,17 +244,29 @@ class ApplicationManager {
   private reportTelemetryEvent = ({
     outcome,
     error,
+    thrown,
     waitForDelivery
   }: {
     outcome: string;
     error?: ReturnType<typeof normalizeCliError>;
+    /** What `error` was made from, when they differ. */
+    thrown?: unknown;
     waitForDelivery?: boolean;
   }) => {
     if (!IS_TELEMETRY_DISABLED) {
       return timeAsync('telemetry:report', () =>
         reportTelemetryEvent({
           outcome,
-          ...(error ? { error: { category: error.details.errorType, message: error.message } } : {}),
+          ...(error
+            ? {
+                error: {
+                  category: error.details.errorType,
+                  message: error.message,
+                  thrown: thrown ?? error,
+                  phase: operationSession.store.getSnapshot().currentPhase
+                }
+              }
+            : {}),
           args: propertyFromObjectOrNull(globalStateManager, 'args'),
           command: propertyFromObjectOrNull(globalStateManager, 'command'),
           invocationId: propertyFromObjectOrNull(globalStateManager, 'invocationId'),

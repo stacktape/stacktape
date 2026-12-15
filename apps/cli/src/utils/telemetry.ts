@@ -23,6 +23,7 @@ import { getTimeZone, toAccountFreeTelemetryProperties } from '@utils/telemetry-
 import {
   detectCiProvider,
   getConfigResourceProperties,
+  getFailureProperties,
   getRunContextProperties,
   hasReportableErrorMessage,
   isInternalRun,
@@ -82,7 +83,9 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
               ? sanitizeExceptionTelemetryValue(restoreExecutableFramePaths(event.properties))
               : sanitizeTelemetryValue(event.properties)) as object),
             // Here rather than where events are built, so that no event can miss it.
-            ...(isInternalRun() ? { internal: true } : {})
+            ...(isInternalRun({ rememberedOnMachine: globalStateManager.persistedState?.internalMachine })
+              ? { internal: true }
+              : {})
           }
         } as typeof event)
       : null
@@ -221,9 +224,10 @@ export const reportTelemetryEvent = async ({
   outcome: string;
   /**
    * The failure the user saw. Its message is sent only for a signed-in user, masked like a crash report, and only for
-   * categories that do not quote the user's configuration, code or command output.
+   * categories that do not quote the user's configuration, code or command output. `thrown` is the error as it was
+   * thrown, which names the AWS error code, and `phase` the deployment phase it ended.
    */
-  error?: { category: string; message: string };
+  error?: { category: string; message: string; thrown?: unknown; phase?: string };
   args: StacktapeArgs;
   command: StacktapeCommand;
   invocationId: string;
@@ -241,6 +245,7 @@ export const reportTelemetryEvent = async ({
     ...(normalizedOutcome === 'error' && error
       ? {
           error_category: error.category,
+          ...getFailureProperties({ error: error.thrown, phase: error.phase }),
           ...(hasReportableErrorMessage(error.category)
             ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
             : {})
