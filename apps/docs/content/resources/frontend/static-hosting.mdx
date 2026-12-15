@@ -230,9 +230,9 @@ export default defineConfig(() => {
 
 During `stacktape dev`:
 
-- Stacktape resolves `injectEnvironment` (a `$ResourceParam()` of a function or container points at its local dev URL) and passes them to `dev.command` as environment variables.
+- Stacktape resolves the values in `injectEnvironment` and passes them to `dev.command` as environment variables. For a function or container named `api`, `api.url` points at its local dev URL.
 - It also writes a managed block (`# >>> stacktape dev` … `# <<< stacktape dev <<<`) into `.env.local` in the dev `workingDirectory`, preserving your own lines. If another stage's dev session already owns that block, the second session passes its values as environment variables only.
-- Prefix variables as your bundler expects (for example `VITE_API_URL: $ResourceParam('api', 'url')` for Vite's `import.meta.env.VITE_API_URL`). A hosting bucket has no `connectTo`, so it never receives database credentials automatically.
+- Prefix variables as your bundler expects (for example `VITE_API_URL: api.url` for Vite's `import.meta.env.VITE_API_URL`). A hosting bucket has no `connectTo`, so it never receives database credentials automatically.
 
 ## Routing
 

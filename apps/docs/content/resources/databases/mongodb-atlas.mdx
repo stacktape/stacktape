@@ -141,7 +141,7 @@ Create the password secret on the **Secrets** page in the Console (**New secret*
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, MongoDbAtlasCluster } from 'stacktape';
+      code: `import { defineConfig, MongoDbAtlasCluster, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
@@ -149,7 +149,7 @@ export default defineConfig(() => {
     clusterTier: 'M10',
     adminUserCredentials: {
       userName: 'admin',
-      password: "$Secret('mongo-admin-password')"
+      password: $Secret('mongo-admin-password')
     }
   });
 
@@ -368,7 +368,7 @@ export default defineConfig(() => {
 
 ## Referenceable parameters
 
-Reference outputs with [`$ResourceParam()`](/configuration/referenceable-parameters), such as `$ResourceParam('mainDb', 'connectionString')`.
+Use `mainDb.connectionString` to [reference the connection string](/configuration/referenceable-parameters) in `stacktape.ts`.
 
 <ReferenceableParams resource="mongo-db-atlas-cluster" />
 

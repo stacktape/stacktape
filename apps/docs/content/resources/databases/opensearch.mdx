@@ -263,7 +263,7 @@ export default defineConfig(() => {
 
 ## Connecting to other resources
 
-Adding the domain to `connectTo` grants `es:ESHttp*` on `${arn}/*`, opens port `443` in `scoping-workloads-in-vpc` mode, and injects `STP_[RESOURCE_NAME]_DOMAIN_ENDPOINT` and `STP_[RESOURCE_NAME]_ARN`. Use `$ResourceParam('search', 'domainEndpoint')` if your app expects a custom variable name. Sign HTTP requests with AWS Signature V4.
+Adding the domain to `connectTo` grants `es:ESHttp*` on `${arn}/*`, opens port `443` in `scoping-workloads-in-vpc` mode, and injects `STP_[RESOURCE_NAME]_DOMAIN_ENDPOINT` and `STP_[RESOURCE_NAME]_ARN`. Use `search.domainEndpoint` if your app expects a custom variable name. Sign HTTP requests with AWS Signature V4.
 
 <CodeBlock
   intellisense
@@ -296,7 +296,7 @@ export default defineConfig(() => {
     }),
     connectTo: [search],
     environment: {
-      OPENSEARCH_ENDPOINT: "$ResourceParam('search', 'domainEndpoint')"
+      OPENSEARCH_ENDPOINT: search.domainEndpoint
     }
   });
 
