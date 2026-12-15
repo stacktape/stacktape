@@ -1,3 +1,4 @@
+import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -91,23 +92,28 @@ const printStackDetails = ({
 
 export const commandInfoStack = async () => {
   const { apiClient, args } = await initializeControlPlaneOperation();
-  const { stackName, projectName, stage, region, awsAccount } = args;
-
-  const resolvedStackName = resolveInfoStackName({ stackName, projectName, stage });
+  const defaults = globalStateManager.persistedState?.cliArgsDefaults;
+  // The region and the saved defaults count as well as the flags, as in every command that works with a stack.
+  const { region, stage } = globalStateManager;
+  const resolvedStackName = resolveInfoStackName({
+    stackName: args.stackName,
+    projectName: args.projectName || defaults?.projectName,
+    stage
+  });
 
   const details = await apiClient.stackDetails({
     stackName: resolvedStackName,
-    region: region!,
-    awsAccountName: awsAccount
+    region: region,
+    awsAccountName: args.awsAccount || defaults?.awsAccount
   });
   const result = buildInfoStackAgentResult({
     stackName: resolvedStackName,
-    region: region!,
+    region: region,
     details
   });
 
   if (!isAgentMode(args)) {
-    printStackDetails({ stackName: resolvedStackName, region: region!, details: result });
+    printStackDetails({ stackName: resolvedStackName, region: region, details: result });
   }
 
   return result;

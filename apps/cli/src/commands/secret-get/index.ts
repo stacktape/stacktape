@@ -3,21 +3,14 @@ import { isJson } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { isAgentMode } from '../_utils/agent-mode';
 import { loadUserCredentials } from '../_utils/initialization';
-import { requireSecretName } from '../_utils/secret-input';
+import { resolveSecretName } from '../_utils/secret-input';
 
 export const commandSecretGet = async () => {
   const { args } = await loadUserCredentials();
-  const agentMode = isAgentMode(args);
-  let secretName: string;
-
-  if (agentMode) {
-    secretName = requireSecretName(args.secretName);
-  } else {
-    secretName = await tuiManager.promptText({
-      message: 'Secret name:',
-      description: '(name of the AWS Secrets Manager secret to retrieve)'
-    });
-  }
+  const secretName = await resolveSecretName({
+    secretName: args.secretName,
+    description: '(name of the AWS Secrets Manager secret to retrieve)'
+  });
 
   const spinner = tuiManager.createSpinner({ text: 'Retrieving secret' });
   const secretValue = await awsSdkManager.secrets.get({ secretId: secretName });
@@ -38,7 +31,7 @@ export const commandSecretGet = async () => {
     value
   };
 
-  if (!agentMode) {
+  if (!isAgentMode(args)) {
     const valueStr = typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
     tuiManager.printBox({
       title: 'Secret',

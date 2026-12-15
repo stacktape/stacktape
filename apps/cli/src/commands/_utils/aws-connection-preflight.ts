@@ -16,6 +16,7 @@ import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-ap
 import { tuiManager } from '@application-services/tui-manager';
 import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
+import { canAskForConfirmation } from './agent-mode';
 import { openBrowser } from './browser';
 
 const detectLocalAwsCredentials = async (): Promise<{
@@ -234,13 +235,8 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
   // If user has connected accounts, we're good - let normal flow handle account selection
   if (currentUserAndOrgData.connectedAwsAccounts.length > 0) {
     await globalStateManager.selectAwsAccountFromLocalCredentials();
-    // If multiple accounts and neither --awsAccount nor local credentials chose one, prompt to select
-    if (
-      currentUserAndOrgData.connectedAwsAccounts.length > 1 &&
-      !globalStateManager.args.awsAccount &&
-      !globalStateManager.awsAccountFromLocalCredentials
-    ) {
-      if (!process.stdout.isTTY) {
+    if (currentUserAndOrgData.connectedAwsAccounts.length > 1 && !globalStateManager.hasChosenAwsAccount) {
+      if (!canAskForConfirmation()) {
         throw stpErrors.e67({
           organizationName: currentUserAndOrgData.organization.name,
           connectedAwsAccounts: currentUserAndOrgData.connectedAwsAccounts

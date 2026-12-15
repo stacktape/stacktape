@@ -256,7 +256,7 @@ export const commandDelete = async () => {
   await codeSwapOperation('delete');
   await config.loadGlobalConfig();
   config.validateGuardrails({ hasConfig: !!config.config });
-  await notification.init();
+  await notification.init({ consoleApiAccess: !globalStateManager.isAccountFree });
 
   const stackName = stackContext.stackName;
 
