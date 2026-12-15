@@ -180,7 +180,7 @@ test('signing in that moves the deploy to a connected AWS account starts nothing
   await openModal(page, await startWizard({ ...SIGNED_OUT, connectedAccounts: ['acme-production'] }));
   await finish(await openWindow(page, 'Continue with Google'), 'Signed in, one organization');
   await expect(page.locator('#deploy-aws')).toContainText('Connected to Acme in Stacktape', { timeout: 15_000 });
-  const said = page.getByText('Signing in changed the AWS account to acme-production. Nothing is deployed yet.');
+  const said = page.getByText('Nothing is deployed yet: signing in changed the AWS account to acme-production.');
   await expect(said.filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
   await expect(modal(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Deploy to dev' }).click();

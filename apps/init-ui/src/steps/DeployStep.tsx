@@ -687,7 +687,7 @@ export function DeployStep({
   ) : !isReady ? (
     waitingText
   ) : movedTo !== undefined && movedTo === account && !isWorking ? (
-    `Signing in changed the AWS account to ${identity?.available === true ? (identity.connectedAccount ?? groupedAccount(account)) : ''}. Nothing is deployed yet.`
+    `Nothing is deployed yet: signing in changed the AWS account to ${identity?.available === true ? (identity.connectedAccount ?? groupedAccount(account)) : ''}.`
   ) : wasLetGo && !isWorking ? (
     // Leaving can come before, during or after the saving: only what AWS holds by now is called saved.
     `Nothing was deployed because you left before it started.${plan.entries.length > 0 && plan.entries.every((entry) => inAws.has(entry.name)) ? ' Your secrets were saved.' : ''}`

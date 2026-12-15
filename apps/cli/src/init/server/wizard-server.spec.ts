@@ -414,6 +414,16 @@ describe('problems for the session summary', () => {
     running.publish({ ...baseState, phase: 'failed' });
     expect(running.problems().failedActions).toEqual(['analysis', 'write']);
   });
+
+  it('names a sign-in or a connection that failed after its request was answered, and nothing of why', async () => {
+    const { server: running } = await start();
+    const why = 'jane@acme.io may not do that';
+    running.publish({ ...baseState, awsSignIn: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, awsKeys: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, consoleConnection: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, signIn: { step: 'signed-out', error: { code: 'failed', message: why } } });
+    expect(running.problems().failedActions).toEqual(['aws-keys', 'aws-sign-in', 'console-connection', 'sign-in']);
+  });
 });
 
 describe('answering a question', () => {

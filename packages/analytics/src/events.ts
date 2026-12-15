@@ -242,7 +242,11 @@ export type ProductAnalyticsEventMap = {
     reached: 'opened' | 'analysis_failed' | 'analysed' | 'reviewed' | 'written' | 'deploy_failed' | 'deployed';
     /** `analysis_failed` only: why, as far as a fixed label can say. */
     analysis_failure?: 'agent_limit' | 'agent_exited' | 'other';
-    /** Which of the wizard's actions failed at least once, such as `write` or `deploy`; `analysis` for the scan. */
+    /**
+     * Which of the wizard's actions failed at least once, such as `write` or `deploy`; `analysis` for the scan. Signing
+     * in to Stacktape or AWS and connecting the AWS account are `sign-in`, `aws-sign-in`, `aws-sso`, `aws-keys` and
+     * `console-connection`.
+     */
     failed_actions?: string[];
     /** How many times the wizard's page crashed. Each crash is also an `$exception` of its own. */
     page_crashes?: number;
