@@ -669,7 +669,7 @@ Cognito custom attribute schemas cannot easily be changed after creation. Finali
 
 ## Firewall
 
-Attach a regional [web application firewall](/resources/security/web-application-firewall) to rate-limit or filter Hosted UI and token requests. The current CLI passes the pool ID to AWS WAF when you set `useFirewall`. WAF requires the pool ARN, so omit `useFirewall` and define the [CloudFormation association](/resources/advanced/raw-cloudformation-resources) with `auth.arn` and `firewall.arn`.
+Attach a regional [web application firewall](/resources/security/web-application-firewall) with `useFirewall` to rate-limit or filter requests to the Hosted UI and the token endpoints. The firewall needs `scope: 'regional'`.
 
 <CodeBlock
   intellisense
@@ -677,7 +677,7 @@ Attach a regional [web application firewall](/resources/security/web-application
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, UserAuthPool, WebAppFirewall, cfnResource } from 'stacktape';
+      code: `import { defineConfig, UserAuthPool, WebAppFirewall } from 'stacktape';
 
 export default defineConfig(() => {
   // [!code focus-start]
@@ -686,22 +686,17 @@ export default defineConfig(() => {
   });
 
   const auth = new UserAuthPool({
-    userVerificationType: 'email-code'
+    userVerificationType: 'email-code',
+    useFirewall: firewall
   });
+  // [!code focus-end]
 
   return {
     resources: {
       firewall,
       auth
-    },
-    cloudformationResources: {
-      AuthWebAclAssociation: cfnResource('AWS::WAFv2::WebACLAssociation', {
-        ResourceArn: auth.arn,
-        WebACLArn: firewall.arn
-      })
     }
   };
-  // [!code focus-end]
 });`
     }
   ]}
