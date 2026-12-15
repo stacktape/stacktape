@@ -181,11 +181,12 @@ Attach a `cognito` authorizer to an [HTTP API Gateway](/resources/networking/htt
   LambdaFunction,
   HttpApiGateway,
   HttpApiIntegration,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  CognitoAuthorizer
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const auth = new UserAuthPool({
     userVerificationType: 'email-code'
   });
@@ -202,15 +203,13 @@ export default defineConfig(() => {
         httpApiGatewayName: gateway,
         method: 'GET',
         path: '/me',
-        authorizer: {
-          type: 'cognito',
-          properties: {
-            userPoolName: auth
-          }
-        }
+        authorizer: new CognitoAuthorizer({
+          userPoolName: auth
+        })
       })
     ]
   });
+  // [!code focus-end]
 
   return {
     resources: {
@@ -219,8 +218,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -261,10 +259,10 @@ Every `identityProviders` entry requires `clientId` and `clientSecret`. Store cr
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, UserAuthPool } from 'stacktape';
+      code: `import { defineConfig, UserAuthPool, $Secret } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
     enableHostedUi: true,
@@ -272,21 +270,21 @@ export default defineConfig(() => {
     identityProviders: [
       {
         type: 'Google',
-        clientId: "$Secret('google-credentials', 'clientId')",
-        clientSecret: "$Secret('google-credentials', 'clientSecret')"
+        clientId: $Secret('google-credentials', 'clientId'),
+        clientSecret: $Secret('google-credentials', 'clientSecret')
       }
     ],
     callbackURLs: ['https://myapp.com/auth/callback'],
     logoutURLs: ['https://myapp.com/logged-out']
   });
+  // [!code focus-end]
 
   return {
     resources: {
       auth
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -297,7 +295,7 @@ export default defineConfig(() => {
 
 ## Lambda hooks
 
-`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers and adds invoke permissions automatically. Use [`$ResourceParam`](/configuration/referenceable-parameters) for functions in the same stack:
+`hooks` attaches [Lambda function](/resources/compute/lambda-function) ARNs to Cognito lifecycle triggers and adds invoke permissions automatically. For a function in the same stack, pass its [`arn`](/configuration/referenceable-parameters), as in `postConfirmation: createProfile.arn`.
 
 | Hook | When it runs | Common use case |
 |---|---|---|
@@ -318,15 +316,10 @@ export default defineConfig(() => {
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import {
-  defineConfig,
-  UserAuthPool,
-  LambdaFunction,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+      code: `import { defineConfig, UserAuthPool, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const createProfile = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/create-profile.ts'
@@ -336,9 +329,10 @@ export default defineConfig(() => {
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
     hooks: {
-      postConfirmation: "$ResourceParam('createProfile', 'arn')"
+      postConfirmation: createProfile.arn
     }
   });
+  // [!code focus-end]
 
   return {
     resources: {
@@ -346,8 +340,7 @@ export default defineConfig(() => {
       auth
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -521,13 +514,32 @@ By default, Stacktape enables admin password, custom, user password, SRP, and re
 | `readAttributes` | Attributes returned in tokens and `GetUser` |
 | `writeAttributes` | Attributes users can modify themselves (keep `custom:role` admin-only) |
 
-```typescript
-new UserAuthPool({
-  allowedAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
-  readAttributes: ['email', 'name'],
-  writeAttributes: ['name']
-});
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, UserAuthPool } from 'stacktape';
+
+export default defineConfig(() => {
+  // [!code focus-start]
+  const auth = new UserAuthPool({
+    allowedAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+    readAttributes: ['email', 'name'],
+    writeAttributes: ['name']
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      auth
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 ## Token lifetimes
 
@@ -567,18 +579,38 @@ export default defineConfig(() => {
 
 Before v4, Cognito read `accessTokenValiditySeconds` and `idTokenValiditySeconds` in hours (1–24). Values from 1 to 24 still deploy as hours with a CLI warning; switch them to seconds (`1` becomes `3600`). Because v4 sets `TokenValidityUnits` to seconds for access/ID tokens and days for refresh tokens, any `overrides` entry that sets `AccessTokenValidity` or `IdTokenValidity` in hours must also specify its unit:
 
-```yaml
-resources:
-  auth:
-    type: user-auth-pool
-    properties:
-      userVerificationType: email-code
-    overrides:
-      AuthUserPoolClient:
-        AccessTokenValidity: 2
-        TokenValidityUnits:
-          AccessToken: hours
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, UserAuthPool } from 'stacktape';
+
+export default defineConfig(() => {
+  const auth = new UserAuthPool({
+    userVerificationType: 'email-code',
+    // [!code focus-start]
+    overrides: {
+      AuthUserPoolClient: {
+        AccessTokenValidity: 2,
+        TokenValidityUnits: {
+          AccessToken: 'hours'
+        }
+      }
+    }
+    // [!code focus-end]
+  });
+
+  return {
+    resources: {
+      auth
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 ## Custom attributes
 
@@ -637,7 +669,7 @@ Cognito custom attribute schemas cannot easily be changed after creation. Finali
 
 ## Firewall
 
-Attach a regional [web application firewall](/resources/security/web-application-firewall) (`scope: 'regional'`) via `useFirewall` to rate-limit or filter Hosted UI and token requests. The current CLI writes the pool ID into `ResourceArn`, so include the `AuthWebAclAssociation` override below (verify the logical ID with [`stacktape synth`](/cli/synth) if you rename `auth`):
+Attach a regional [web application firewall](/resources/security/web-application-firewall) to rate-limit or filter Hosted UI and token requests. The current CLI passes the pool ID to AWS WAF when you set `useFirewall`. WAF requires the pool ARN, so omit `useFirewall` and define the [CloudFormation association](/resources/advanced/raw-cloudformation-resources) with `auth.arn` and `firewall.arn`.
 
 <CodeBlock
   intellisense
@@ -645,30 +677,32 @@ Attach a regional [web application firewall](/resources/security/web-application
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, UserAuthPool, WebAppFirewall } from 'stacktape';
+      code: `import { defineConfig, UserAuthPool, WebAppFirewall, cfnResource } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const firewall = new WebAppFirewall({
     scope: 'regional'
   });
 
   const auth = new UserAuthPool({
-    userVerificationType: 'email-code',
-    useFirewall: firewall,
-    overrides: {
-      AuthWebAclAssociation: { ResourceArn: "$ResourceParam('auth', 'arn')" }
-    }
+    userVerificationType: 'email-code'
   });
 
   return {
     resources: {
       firewall,
       auth
+    },
+    cloudformationResources: {
+      AuthWebAclAssociation: cfnResource('AWS::WAFv2::WebACLAssociation', {
+        ResourceArn: auth.arn,
+        WebACLArn: firewall.arn
+      })
     }
   };
-});
-// [!code focus-end]`
+  // [!code focus-end]
+});`
     }
   ]}
 />

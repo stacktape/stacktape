@@ -120,18 +120,19 @@ All four managed tools, JWT auth, and a DynamoDB table via `connectTo` (injectin
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
   DynamoDbTable,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const agentMemory = new AgentCoreMemory({
     eventRetentionDays: 60
   });
 
   const toolGateway = new AgentCoreGateway({
     description: 'Gateway for support operations',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -176,6 +177,7 @@ export default defineConfig(() => {
     },
     environment: { AI_MODEL: 'anthropic.claude-sonnet-4-20250514' }
   });
+  // [!code focus-end]
 
   return {
     resources: {
@@ -188,7 +190,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -209,7 +210,7 @@ export default defineConfig(() => {
 
 Each item in `endpoints` creates an `AWS::BedrockAgentCore::RuntimeEndpoint` (pass a string name or an object with `name`, optional `description`, and optional `runtimeVersion` to pin a version). Omitting `endpoints` creates one `default` endpoint; when set, include at least one unique name.
 
-`$ResourceParam()` parameters `endpointName` and `endpointArn` resolve to the `default` endpoint if present, otherwise to the first entry in `endpoints`.
+`myAgent.endpointName` and `myAgent.endpointArn` resolve to the `default` endpoint if present, otherwise to the first entry in `endpoints`.
 
 <CodeBlock
   intellisense
@@ -248,7 +249,7 @@ export default defineConfig(() => {
 
 ## Tool integrations
 
-Reference managed AgentCore tools in the same stack by their resource key; Stacktape injects each variable automatically:
+Pass each managed tool to the runtime using its resource variable. Stacktape injects the corresponding environment variable automatically.
 
 | Property | Resource | Injected variable |
 |----------|----------|-------------------|
@@ -269,14 +270,15 @@ Reference managed AgentCore tools in the same stack by their resource key; Stack
   AgentCoreGateway,
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const toolGateway = new AgentCoreGateway({
     description: 'MCP tool gateway for support tools',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -298,6 +300,7 @@ export default defineConfig(() => {
     useCodeInterpreter: codeRunner,
     endpoints: ['chat']
   });
+  // [!code focus-end]
 
   return {
     resources: {
@@ -307,13 +310,12 @@ export default defineConfig(() => {
       myAgent
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
 
-`toolGateway` uses `authorizer: { type: 'none' }` here only for brevity; use JWT auth and define `tools` in production (see [AgentCore Gateway](/resources/ai/agentcore-gateway)).
+`toolGateway` uses `new AgentCoreGatewayNoAuthorizer()` here only for brevity. Use JWT auth and define `tools` in production (see [AgentCore Gateway](/resources/ai/agentcore-gateway)).
 
 ## Lifecycle
 
@@ -504,10 +506,10 @@ Pass runtime variables in `environment` (merged with `STP_*` variables from `con
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, AgentCoreRuntime, DockerfilePackaging } from 'stacktape';
+      code: `import { defineConfig, AgentCoreRuntime, DockerfilePackaging, $Secret } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
+  // [!code focus-start]
   const myAgent = new AgentCoreRuntime({
     packaging: new DockerfilePackaging({
       buildContextPath: './agent'
@@ -517,17 +519,17 @@ export default defineConfig(() => {
     environment: {
       AI_MODEL: 'anthropic.claude-sonnet-4-20250514',
       MAX_TOKENS: '4096',
-      API_KEY: "$Secret('my-api-key')"
+      API_KEY: $Secret('my-api-key')
     }
   });
+  // [!code focus-end]
 
   return {
     resources: {
       myAgent
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -590,7 +592,7 @@ See [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for c
 
 ## Referenceable parameters
 
-Available via [`$ResourceParam()`](/configuration/directives):
+Use `myAgent.id` in TypeScript or [`$ResourceParam('myAgent', 'id')`](/configuration/directives) in YAML.
 
 | Parameter | Description |
 |-----------|-------------|
