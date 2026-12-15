@@ -8,8 +8,8 @@ import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import { resourceOrder } from '../part-names';
 import type { ConfigTextEdit, RepositoryTree, Session, WizardState } from '../session';
-import { ReviewBill, ReviewPicture, ReviewRegion, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
-import { billOrder } from '../steps/review-costs';
+import { ReviewBill, ReviewPicture, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
+import { billOrder, roughly } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, splitMonthly, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
 import { buildTree } from './file-tree';
@@ -48,7 +48,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * resource joins it when it is found, with its price, over the project's file tree (`TreeWindow`), which shows that the
  * project is being read. On the right is the picture (`ReviewPicture`): each resource is drawn when it is found, where
  * it will stay. When the analysis is over, the resources it added join one at a time, lit in the list and in the
- * picture, over the tree standing still. Then the tree fades out, and the region, the choices and the total come in.
+ * picture, over the tree standing still. Then the tree fades out, and the choices and the total come in.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -64,7 +64,6 @@ export function Workspace({
   onFormatChange,
   onSetting,
   onDecision,
-  onRegion,
   onConfigText,
   onContinue,
   onReturn,
@@ -85,7 +84,6 @@ export function Workspace({
   onFormatChange: (format: 'yaml' | 'typescript') => void;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
-  onRegion: (region: string) => void;
   /** Resolves once the CLI has the text. */
   onConfigText: (edit: ConfigTextEdit) => Promise<unknown>;
   onContinue: () => void;
@@ -262,7 +260,7 @@ export function Workspace({
   }, [phase, find, finishReveal]);
 
   // What changes size when the files are gone glides there. Side by side, that is the bill's lower edge, which moves
-  // to make room for the region's other lines and the choices; stacked, the page makes room for Review's lines and tabs
+  // to make room for the bill's other lines and the choices; stacked, the page makes room for Review's lines and tabs
   // over the picture.
   const leftRef = useRef<HTMLDivElement>(null);
   const topBefore = useRef(0);
@@ -409,12 +407,13 @@ export function Workspace({
   const total =
     scanned !== undefined && scannedMonthly !== undefined ? (
       <BarPrice
-        amount={scannedMonthly.amount ?? scanned.monthly}
+        amount={scannedMonthly.amount === undefined ? scanned.monthly : roughly(scannedMonthly.amount)}
         suffix={scannedMonthly.amount === undefined ? undefined : monthlySuffix(scannedMonthly.usage)}
       />
     ) : (
       <MonthlyPrice
         details={phase === 'review' ? <ReviewTotal resources={resources} state={state} stories={stories} /> : undefined}
+        isRough
         state={state}
         suffix={monthlySuffix}
       />
@@ -442,21 +441,6 @@ export function Workspace({
       </Button>
     ) : null;
 
-  // Where the app runs, a choice for the whole page: in the head, beside the title (under it, stacked), so it stays
-  // whichever view is shown.
-  const region =
-    phase === 'review' ? (
-      <ReviewRegion
-        isBroken={isBlocked}
-        isLocked={isLocked}
-        onRegion={(next) => {
-          draft.flush();
-          onRegion(next);
-        }}
-        state={state}
-      />
-    ) : null;
-
   return (
     <>
       <div
@@ -470,11 +454,12 @@ export function Workspace({
           {phase === 'review' ? (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
-                {summarise(state, { external: false, resources })}
+              <p className="ws-head-line ws-summary">
+                <span className="ws-summary-text" title={summarise(state, { external: false, resources })}>
+                  {summarise(state, { external: false, resources })}
+                </span>
+                <span className="ws-receipt">{receipt}</span>
               </p>
-              <p className="ws-head-side ws-receipt">{receipt}</p>
-              {region}
             </>
           ) : (
             // The reveal keeps the scan's head, its clock stopped: the resources the analysis added are joining the list.

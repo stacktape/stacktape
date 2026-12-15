@@ -60,24 +60,19 @@ export const regionOptions = (value: string): SelectOption<string>[] => {
 export function RegionPicker({
   value,
   onChange,
-  isDisabled = false,
-  hideLabel = false,
-  width
+  isDisabled = false
 }: {
   value: string;
   onChange: (region: string) => void;
   isDisabled?: boolean;
-  /** For a row that names the setting itself; the select keeps "Region" as its accessible name. */
-  hideLabel?: boolean;
-  width?: string | number;
 }) {
   const options = regionOptions(value);
 
   return (
     <Select
       disabled={isDisabled}
-      hideLabel={hideLabel}
-      {...(width === undefined ? {} : { width })}
+      // The row names the setting itself; the select keeps "Region" as its accessible name.
+      hideLabel
       label="Region"
       leading={<RegionFlag region={value} />}
       // The list is short enough to show whole. Without room for all of it below, it opens upwards instead of being

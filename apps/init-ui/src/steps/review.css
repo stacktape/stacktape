@@ -179,34 +179,6 @@
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
 
-  /* ── Where it runs: in the page's head, its name before it ─────────────────────────────────── */
-
-  .rv-region {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    animation: ws-fade-in 240ms var(--w-ease) backwards;
-  }
-
-  .rv-region-name {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .rv-region-control {
-    --stp-control-height: 36px;
-
-    width: 256px;
-    min-width: 0;
-  }
-
   /* The list's head: its name, and while the analysis runs what it found so far. */
   .rv-place {
     display: grid;

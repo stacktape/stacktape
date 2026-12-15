@@ -414,8 +414,8 @@ export function TotalDetails({
         </p>
       )}
       <p>
-        AWS list prices in {estimate.region}
-        {notIncluded !== undefined && <> · {notIncluded} not included</>}
+        AWS list prices in {estimate.region}. You can change the region on the Deploy step.
+        {notIncluded !== undefined && <> {notIncluded} not included.</>}
       </p>
       {estimate.usage && (
         <p>AWS bills requests, data sent to visitors, and growing storage separately based on usage.</p>
