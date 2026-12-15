@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as tar from 'tar';
@@ -285,6 +285,14 @@ childProcess.execSync = (command) => {
       expect(new Set(requested), `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
         new Set([`/stacktape/stacktape/releases/download/${version}/${host.archive}`])
       );
+    }
+    // A package folder the user can't write to (installed with sudo): the first run creates ~/.stacktape/bin itself.
+    if (process.platform !== 'win32') {
+      await chmod(join(packageDir, 'bin'), 0o555);
+      const { platform, arch, ldd } = hosts[0];
+      const env = { HOST_PLATFORM: platform, HOST_ARCH: arch, HOST_LDD: ldd };
+      expect((await launch({ preload, packageDir, home, env })).stderr).toContain('HTTP 404');
+      await chmod(join(packageDir, 'bin'), 0o755);
     }
     // Every host maps to a published archive, and every published archive has a host.
     expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);

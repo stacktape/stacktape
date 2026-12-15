@@ -7,4 +7,4 @@ export const AGENT_SETUP_PROMPT = `Set up Stacktape for this project.
 2. Show me the resources it proposes and what each one is for.
 3. Do not deploy or change AWS until I say so.
 Documentation written for agents: https://docs.stacktape.com/llms.txt
-To use Stacktape's tools directly, run \`npx stacktape mcp add\`.`;
+To use Stacktape's tools directly, run \`npm install -g stacktape\`, then \`stacktape mcp add\`.`;

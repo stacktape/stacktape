@@ -46,12 +46,13 @@ export type AgentSetupResult = {
  */
 export const setUpCodingAgents = async ({
   agents,
-  cwd = process.cwd()
+  cwd = process.cwd(),
+  serverCommand = resolveServerCommand()
 }: {
   agents: CodingAgent[];
   cwd?: string;
+  serverCommand?: ResolvedServerCommand;
 }): Promise<AgentSetupResult> => {
-  const serverCommand = resolveServerCommand();
   const outcomes: AgentOutcome[] = [];
 
   for (const agent of agents) {
