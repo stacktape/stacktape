@@ -139,25 +139,43 @@ export const deployCommandLine = (request: DeployRequest): string =>
     awsAccount: request.awsAccount
   });
 
+type AddressParam = 'url' | 'cdnCustomDomainUrls' | 'cdnUrl';
+
 /**
  * Read one typed resource URL after a successful deploy.
  *
  * The wizard used to scrape URL-looking strings from raw build output. Repository-controlled output
  * can print any URL it likes, so that turns “Live now” into a phishing surface. `param:get` resolves
- * the deployed stack's typed `url` parameter instead, under the same exact stack target.
+ * the deployed stack's typed parameters instead, under the same exact stack target.
+ *
+ * A static site has no `url`, only the address of its CDN. Its custom domain comes first, as in the deploy summary.
  */
-export const readResourceUrl = async ({
-  request,
-  spawnChild = spawn,
-  timeoutMs = 30_000,
-  terminate = terminateChild
-}: {
+export const readResourceUrl = async (lookup: ResourceUrlLookup): Promise<string | undefined> => {
+  const main = await readAddressParam({ ...lookup, paramName: 'url' });
+  if (!main.missing) return main.url;
+  const [customDomain, cdn] = await Promise.all([
+    readAddressParam({ ...lookup, paramName: 'cdnCustomDomainUrls' }),
+    readAddressParam({ ...lookup, paramName: 'cdnUrl' })
+  ]);
+  return customDomain.url ?? cdn.url;
+};
+
+type ResourceUrlLookup = {
   request: ResourceUrlRequest;
   spawnChild?: typeof spawn;
   /** Keeps a post-deploy convenience lookup from holding a successful wizard open forever. */
   timeoutMs?: number;
   terminate?: (child: ChildProcess) => void;
-}): Promise<string | undefined> => {
+};
+
+/** `missing` means that this type of resource has no such parameter. Any other failed lookup only has no URL. */
+const readAddressParam = async ({
+  request,
+  paramName,
+  spawnChild = spawn,
+  timeoutMs = 30_000,
+  terminate = terminateChild
+}: ResourceUrlLookup & { paramName: AddressParam }): Promise<{ url?: string; missing?: boolean }> => {
   const self = resolveSelfCommand();
   const child = spawnChild(
     self.command,
@@ -173,7 +191,7 @@ export const readResourceUrl = async ({
       '--resourceName',
       request.resourceName,
       '--paramName',
-      'url',
+      paramName,
       ...(request.profile === undefined ? [] : ['--profile', request.profile]),
       ...(request.awsAccount === undefined ? [] : ['--awsAccount', request.awsAccount]),
       '--agent'
@@ -211,25 +229,26 @@ export const readResourceUrl = async ({
     child.on('error', () => finish(1));
     child.on('close', (code) => finish(code ?? 1));
   });
-  if (exitCode !== 0) return undefined;
 
-  const terminalResults: Array<{ ok?: unknown; data?: { result?: unknown } }> = [];
+  const terminalResults: Array<{ ok?: unknown; code?: unknown; data?: { result?: unknown } }> = [];
   for (const line of output.split(/\r?\n/)) {
     try {
-      const event = JSON.parse(line) as { type?: unknown; ok?: unknown; data?: { result?: unknown } };
+      const event = JSON.parse(line) as (typeof terminalResults)[number] & { type?: unknown };
       if (event.type === 'result') terminalResults.push(event);
     } catch {
       // Not JSONL. Raw child output is untrusted and never becomes a URL.
     }
   }
-  if (terminalResults.length !== 1) return undefined;
+  if (terminalResults.length !== 1) return {};
   const terminal = terminalResults[0]!;
-  if (terminal.ok !== true || typeof terminal.data?.result !== 'string') return undefined;
+  if (terminal.code === 'RESOURCE_PARAMETER_NOT_REFERENCEABLE') return { missing: true };
+  if (exitCode !== 0 || terminal.ok !== true || typeof terminal.data?.result !== 'string') return {};
   try {
-    const url = new URL(terminal.data.result);
-    return url.protocol === 'https:' ? url.toString() : undefined;
+    // Several custom domains come as one comma-separated value.
+    const url = new URL(terminal.data.result.split(', ')[0]!);
+    return url.protocol === 'https:' ? { url: url.toString() } : {};
   } catch {
-    return undefined;
+    return {};
   }
 };
 
