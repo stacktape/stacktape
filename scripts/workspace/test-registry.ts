@@ -4965,6 +4965,8 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/cli/src/init/server/repair-loop.spec.ts',
       'apps/cli/src/init/server/security.spec.ts',
+      'apps/cli/src/init/telemetry.spec.ts',
+      'apps/cli/src/init/server/page-crash.spec.ts',
       'apps/cli/src/init/server/wizard-server.spec.ts',
       'apps/cli/src/init/server/wizard-session.spec.ts',
       'apps/init-ui/src/decisions.spec.ts',
@@ -6381,6 +6383,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/stacktape-app-names-database.test.ts',
+      'apps/console/api/scripts/team-alerts-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
@@ -6762,6 +6765,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
       'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/src/previews/pull-request-event-proxy.test.ts',
       'apps/console/api/src/previews/asleep-rate.test.ts',
       'apps/console/api/src/previews/sleep-metric.test.ts',
       'apps/console/api/scripts/preview-lifecycle-database.test.ts',
@@ -6916,6 +6920,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/billing-database.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/flexible-months.test.ts',
       'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -7219,6 +7224,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/slack-app/actions.test.ts',
       'apps/console/api/src/services/slack-app/budget-card.test.ts',
       'apps/console/api/src/services/slack-app/client.test.ts',
+      'apps/console/api/src/services/team-alerts.test.ts',
       'apps/console/api/src/services/slack-app/evidence.test.ts',
       'apps/console/api/src/services/slack-app/ignore-modal.test.ts',
       'apps/console/api/src/services/slack-app/render-actions.test.ts',
