@@ -1,12 +1,16 @@
 /**
- * What one comparison page is made of. A page is a data file in `compare/data` that fills this shape; the dynamic page
- * `pages/compare/[slug].astro` renders any of them. A part that a page leaves out is not drawn.
+ * What one comparison page is made of: Stacktape against one competitor. A page is a data file in `compare/data` that
+ * fills this shape; the dynamic page `pages/compare/[slug].astro` renders any of them. A part that a page leaves out is
+ * not drawn.
  *
  * In a line of copy, what stands between backticks is code.
  */
 
 /** A headline with one phrase on the teal tape. `tape` must be a part of `text`; without it the headline is plain. */
 export type Title = { text: string; tape?: string };
+
+/** A short name with one line about it. */
+export type Point = { title: string; line: string };
 
 export type Cell = {
   text: string;
@@ -16,23 +20,31 @@ export type Cell = {
   detail?: string;
 };
 
-/** A row of a table that compares the platforms. Columns are counted from Stacktape, which is 0. */
+export type Side = 'own' | 'rival';
+
+/** A row of a table that compares the two products. */
 export type FactRow = {
   label: string;
   own: Cell;
-  rivals: Cell[];
-  /** The columns that are better in this row. A row that depends on the buyer, or is a plain fact, names none. */
-  better?: number[];
+  rival: Cell;
+  /** The better one in this row. A row that depends on the buyer, or is a plain fact, names none. */
+  better?: Side;
 };
 
 /** A month's bill on one platform. */
 export type Bill = { aws: number; fee: number };
 
-/** One size of the modeled app, with its bill in every column. */
-export type Size = { name: string; own: Bill; rivals: Bill[] };
+/** One size of the modeled app, with its bill on both platforms. */
+export type Size = { name: string; own: Bill; rival: Bill };
 
 /** A config file shown whole, with a line on what it holds. */
 export type ConfigFile = { file: string; code: string; caption: string };
+
+/** One step from a config to what runs on AWS, on both platforms. `inAws` says which of the two boxes is in the account. */
+export type EngineStep = { label: string; own: Point; rival: Point; inAws: Record<Side, boolean> };
+
+/** What happens to a container in one step. `task` draws an outline around the steps in a new task and in the old ones. */
+export type PathStep = { text: string; task?: 'new' | 'old' };
 
 export type ComparePage = {
   slug: string;
@@ -42,29 +54,56 @@ export type ComparePage = {
   modified: string;
   /** The day the prices were checked, as the page prints it. */
   checked: string;
-  /** The names over the columns of every table: Stacktape, then one competitor or two in the order the page keeps. */
-  names: { own: string; rivals: string[] };
+  /** The names over the columns of every table. */
+  names: Record<Side, string>;
 
   hero: {
     title: Title;
     lede: string;
-    /** What each product is, in one or two sentences, in column order. */
-    fits: { title: string; line: string }[];
+    numbers: { value: string; line: string }[];
     disclosure: string;
-    actions: { cli: string; cost: string };
   };
 
-  facts: { title: Title; opener?: string; rows: FactRow[]; note?: string };
+  /** The underlying technology: from the file a developer writes to the resources, and what a failure leaves behind. */
+  engine?: {
+    title: Title;
+    /** The name of the area behind the boxes that are in the customer's account. */
+    zone: string;
+    steps: EngineStep[];
+    outcome: Omit<EngineStep, 'inAws'>;
+    /** When the competitor described its engine, where that was long ago. */
+    date?: string;
+    facts: Point[];
+    rivalBetter: string;
+  };
 
-  /** The same app on every platform. */
-  app: {
+  /** Measured deploys. The seconds are never copy: `app` names the benchmark's app, and the page reads them from there. */
+  speed?: {
+    title: Title;
+    opener: string;
+    unit: string;
+    charts: { title: string; app: string }[];
+    /** The condition Stacktape's time was measured under. */
+    ownNote: string;
+    measured: string;
+    link: string;
+    path: { title: string; own: PathStep[]; rival: PathStep[] };
+    limits: string;
+  };
+
+  facts: { title: Title; groups: { title: string; rows: FactRow[] }[]; note?: string };
+
+  /** What else Stacktape has, without a word on the competitor. */
+  also?: { title: Title; items: Point[] };
+
+  /** The same app on both platforms. */
+  app?: {
     title: Title;
     opener: string;
     own: ConfigFile;
     rival?: ConfigFile;
     /** A competitor that is set up from priced parts instead of a file. */
     parts?: { name: string; unit: string; items: { name: string; price: string }[]; caption: string };
-    run: { title: string; rows: FactRow[] };
   };
 
   cost: {
@@ -77,25 +116,17 @@ export type ComparePage = {
     assumptions: { title: string; body: string };
   };
 
-  /** Short parts, each a title and a paragraph. */
-  more: { title: string; body: string }[];
+  /** When the competitor is the better choice. */
+  rivalWins: { title: Title; items: string[] };
 
   migrate: {
     title: Title;
     steps: string[];
-    /** The names of the same thing: a column per competitor, then Stacktape's, then what to check. */
+    /** The names of the same thing: the competitor's, Stacktape's, then what to check. */
     map: { columns: string[]; rows: string[][] };
   };
 
-  /** When a competitor is the better choice. */
-  rivalWins: { title: Title; items: string[] };
-
   faq: { title: string; items: { q: string; a: string }[] };
 
-  closing: {
-    title: Title;
-    line: string;
-    actions: { signUp: string; cli: string };
-    sources: { line: string; links: { label: string; href: string }[] };
-  };
+  sources: { title: string; links: { label: string; href: string }[] };
 };

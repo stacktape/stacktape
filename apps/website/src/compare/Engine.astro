@@ -1,0 +1,378 @@
+---
+import { splitAt } from './copy';
+import Head from './Head.astro';
+import Text from './Text.astro';
+import type { ComparePage, Point, Side } from './types';
+
+/*
+ * The underlying technology as a picture: two lanes side by side, each from the file a developer writes down to the
+ * resources on AWS, with the same steps in the same rows so a reader compares across. The tinted area behind some of
+ * the boxes is the customer's AWS account, and which boxes stand in it is the point of the picture. Under a hairline,
+ * apart from the steps, is what happens when a deploy goes wrong.
+ *
+ * Every lane is an ordered list of text on one grid, so the picture needs no description. Where two lanes do not fit
+ * beside each other they stand one after the other, with the steps' names over their boxes.
+ *
+ * Below the picture: what Stacktape's way gives, as short points, and the competitor's own advantage on a card.
+ */
+type Props = { engine: NonNullable<ComparePage['engine']> } & Pick<ComparePage, 'names'>;
+
+const { engine, names } = Astro.props;
+const { title, zone, steps, outcome, date, facts, rivalBetter } = engine;
+
+/** The runs of neighbouring steps that are in the account: each is one tinted area. Rows are counted from 1. */
+const zonesOf = (side: Side) => {
+  const zones: { from: number; to: number }[] = [];
+  steps.forEach(({ inAws }, index) => {
+    if (!inAws[side]) return;
+    const last = zones.at(-1);
+    if (last?.to === index) last.to = index + 1;
+    else zones.push({ from: index + 1, to: index + 1 });
+  });
+  return zones;
+};
+const isFile = ({ title: name }: Point) => /^[\w-]+\.\w+$/.test(name);
+const lanes = (['own', 'rival'] as const).map((side) => ({
+  side,
+  name: names[side],
+  zones: zonesOf(side),
+  steps: steps.map((step) => ({ label: step.label, node: step[side], inAws: step.inAws[side] })),
+  outcome: { label: outcome.label, node: outcome[side] }
+}));
+const better = splitAt(rivalBetter, ': ');
+---
+
+<section class="cn pr__part" aria-labelledby="technology">
+  <div class="pr__frame">
+    <Head id="technology" {title} />
+    <div class="cn__picture" style={`--cn-steps: ${steps.length}`}>
+      {
+        lanes.map(({ side, name, zones, steps: laneSteps, outcome: laneOutcome }) => (
+          <div class:list={['cn__lane', `cn__lane--${side}`]}>
+            <h3>{name}</h3>
+            {zones.map(({ from, to }) => (
+              <p class="cn__zone" style={`grid-row: ${from + 1} / ${to + 2}`} aria-hidden="true">
+                {zone}
+              </p>
+            ))}
+            <ol>
+              {laneSteps.map(({ label, node, inAws }) => (
+                <li>
+                  <p class="cn__label">{label}</p>
+                  <div class="cn__box">
+                    <p class:list={['cn__title', isFile(node) && 'pr-mono']}>{node.title}</p>
+                    <p>
+                      <Text text={node.line} />
+                    </p>
+                    {inAws && <span class="sr-only">{zone}</span>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div class="cn__outcome">
+              <p class="cn__label">{laneOutcome.label}</p>
+              <div class="cn__box">
+                <p class="cn__title">{laneOutcome.node.title}</p>
+                <p>
+                  <Text text={laneOutcome.node.line} />
+                </p>
+              </div>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+    {date && <p class="cn__date">{date}</p>}
+    <ul class="cn__facts">
+      {
+        facts.map(({ title: name, line }) => (
+          <li>
+            <h3>{name}</h3>
+            <p>
+              <Text text={line} />
+            </p>
+          </li>
+        ))
+      }
+      <li class="cn__rival pr-card">
+        <h3>{better.before}</h3>
+        {
+          better.after && (
+            <p>
+              <Text text={better.after} />
+            </p>
+          )
+        }
+      </li>
+    </ul>
+  </div>
+</section>
+
+<style>
+  /* The steps' names, then the two lanes. A row is a step in both lanes; the gap between two rows holds the line. */
+  .cn__picture {
+    --cn-gap: 2.75rem;
+    --cn-inset: clamp(0.75rem, 1.4cqi, 1.25rem);
+    display: grid;
+    grid-template-columns: 10.5rem repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto repeat(var(--cn-steps), auto) auto;
+    column-gap: clamp(1.25rem, 2.4cqi, 2.25rem);
+  }
+
+  .cn__lane {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cn__lane--own {
+    --cn-line: var(--brand-teal);
+    grid-column: 1 / 3;
+    grid-template-columns: subgrid;
+  }
+
+  .cn__lane--rival {
+    --cn-line: #5d6868;
+    grid-column: 3;
+  }
+
+  .cn__lane > h3 {
+    grid-row: 1;
+    grid-column: -2 / -1;
+    padding-inline: var(--cn-inset);
+    padding-block-end: 1rem;
+    color: var(--brand-text);
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
+  }
+
+  .cn__lane > ol {
+    display: grid;
+    grid-row: 2 / -2;
+    grid-column: 1 / -1;
+    grid-template-rows: subgrid;
+    grid-template-columns: subgrid;
+  }
+
+  .cn__lane li,
+  .cn__outcome {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .cn__lane li {
+    position: relative;
+  }
+
+  .cn__lane li + li {
+    padding-block-start: var(--cn-gap);
+  }
+
+  .cn__label {
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  /* The steps' names stand once, before Stacktape's lane; the competitor's list has them for a screen reader. */
+  .cn__lane--rival .cn__label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cn__box {
+    position: relative;
+    grid-column: -2 / -1;
+    align-self: stretch;
+    margin-inline: var(--cn-inset);
+    padding: 0.875rem 1.125rem;
+    border: 1px solid var(--pr-sheet-border);
+    background: var(--pr-sheet);
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+
+  .cn__title {
+    color: var(--brand-text);
+    font: 600 1.0625rem / 1.4 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cn__title.pr-mono {
+    font: 500 0.9375rem / 1.5rem var(--home-mono);
+    letter-spacing: 0;
+  }
+
+  /* The line from a step's box down to the next one, with its point. */
+  .cn__lane li + li .cn__box::before,
+  .cn__lane li + li .cn__box::after {
+    position: absolute;
+    inset-inline-start: 50%;
+    content: '';
+  }
+
+  .cn__lane li + li .cn__box::before {
+    inset-block: calc(-1 * var(--cn-gap)) calc(100% + 1px);
+    inline-size: 1px;
+    background: var(--cn-line);
+  }
+
+  .cn__lane li + li .cn__box::after {
+    inset-block-end: calc(100% + 2px);
+    inline-size: 7px;
+    block-size: 7px;
+    border: solid var(--cn-line);
+    border-width: 0 1px 1px 0;
+    translate: calc(-50% + 0.5px) 0;
+    rotate: 45deg;
+  }
+
+  /* The customer's AWS account: a tinted area behind its boxes, named in its upper corner. */
+  .cn__zone {
+    grid-column: -2 / -1;
+    margin-block: calc(var(--cn-gap) - 2rem) -0.875rem;
+    padding: 0.4375rem var(--cn-inset);
+    border: 1px solid color-mix(in srgb, var(--brand-teal), transparent 72%);
+    background: color-mix(in srgb, var(--brand-teal), transparent 91%);
+    color: color-mix(in srgb, var(--brand-teal), var(--brand-text) 45%);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+
+  /* An outcome is no step: it stands apart, under a hairline across the picture. */
+  .cn__outcome {
+    grid-row: -2;
+    margin-block-start: 2.375rem;
+    padding-block-start: 1.5rem;
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .cn__outcome .cn__box {
+    border-color: var(--pr-border);
+    background: none;
+  }
+
+  .cn__lane--rival .cn__outcome {
+    /* The hairline runs on over the gap between the lanes. */
+    margin-inline-start: calc(-1 * clamp(1.25rem, 2.4cqi, 2.25rem));
+    padding-inline-start: clamp(1.25rem, 2.4cqi, 2.25rem);
+  }
+
+  .cn__date {
+    margin-block-start: 1rem;
+    padding-inline-end: clamp(0.75rem, 1.4cqi, 1.25rem);
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-align: end;
+  }
+
+  .cn__facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(1.75rem, 3cqi, 2.5rem) clamp(2rem, 4.5cqi, 4.5rem);
+    margin-block-start: clamp(2.5rem, 5cqi, 4rem);
+  }
+
+  .cn__facts li {
+    padding-block-start: 1.125rem;
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .cn__facts h3 {
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .cn__facts p {
+    margin-block-start: 0.375rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  /* The competitor's own advantage stands on a card, apart from Stacktape's points. */
+  .cn__facts .cn__rival {
+    padding: 1.0625rem 1.25rem 1.125rem;
+  }
+
+  @container (max-width: 60rem) {
+    .cn__facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* The lanes one after the other, each with its steps' names over the boxes. */
+  @container (max-width: 48rem) {
+    .cn__picture {
+      --cn-gap: 2.25rem;
+      --cn-inset: 0.75rem;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      row-gap: 3rem;
+    }
+
+    .cn__lane:nth-child(n) {
+      grid-row: auto;
+      grid-column: 1;
+      grid-template-rows: auto repeat(var(--cn-steps), auto) auto;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cn__lane > h3 {
+      padding-inline: 0;
+    }
+
+    .cn__lane li,
+    .cn__outcome {
+      align-content: start;
+    }
+
+    /* A step's name stands in the gap over its box, left of the line; the account's name stands right of it. */
+    .cn__lane li + li {
+      padding-block-start: calc(var(--cn-gap) - 1.5rem);
+    }
+
+    .cn__lane .cn__label:nth-child(n) {
+      position: static;
+      inline-size: auto;
+      block-size: 1.5rem;
+      padding-inline: var(--cn-inset);
+      clip-path: none;
+      font-size: 0.8125rem;
+      line-height: 1.125rem;
+    }
+
+    .cn__zone {
+      margin-block: calc(var(--cn-gap) - 1.875rem) -0.75rem;
+      padding-block: 0.375rem;
+      text-align: end;
+    }
+
+    .cn__lane--rival .cn__outcome {
+      margin-inline-start: 0;
+      padding-inline-start: 0;
+    }
+
+    .cn__date {
+      text-align: start;
+    }
+  }
+
+  @container (max-width: 40rem) {
+    .cn__facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

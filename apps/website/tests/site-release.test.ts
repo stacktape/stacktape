@@ -229,19 +229,38 @@ test('the reference post renders every blog component at build time', () => {
   assert.doesNotMatch(html, /shiki/i);
 });
 
-test('the comparison page is indexable, carries its structured data and has its numbers in tables', () => {
-  const html = readFileSync(join(directory, 'compare/stacktape-vs-flightcontrol-ravion/index.html'), 'utf8');
-  assert.match(
-    html,
-    /<link rel="canonical" href="https:\/\/stacktape\.com\/compare\/stacktape-vs-flightcontrol-ravion\/?">/
-  );
-  assert.doesNotMatch(html, /<meta name="robots"/);
-  const data = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(
-    ([, json]) => JSON.parse(json ?? '') as { '@type': string; dateModified?: string }
-  );
-  assert.deepEqual(data.map((item) => item['@type']).toSorted(), ['Article', 'BreadcrumbList']);
-  assert.equal(data.find((item) => item['@type'] === 'Article')?.dateModified, '2026-12-15');
-  assert.equal(html.match(/<table/g)?.length, 4);
-  assert.match(html, /Prices checked 15 December 2026/);
-  assert.match(readFileSync(join(directory, 'sitemap.xml'), 'utf8'), /\/compare\/stacktape-vs-flightcontrol-ravion/);
+const COMPARISONS = [
+  { slug: 'stacktape-vs-flightcontrol', rival: 'Flightcontrol' },
+  { slug: 'stacktape-vs-ravion', rival: 'Ravion' }
+];
+
+test('a comparison page is indexable, carries its structured data and has its numbers in tables', () => {
+  const sitemap = readFileSync(join(directory, 'sitemap.xml'), 'utf8');
+  for (const { slug } of COMPARISONS) {
+    const html = readFileSync(join(directory, 'compare', slug, 'index.html'), 'utf8');
+    assert.match(html, new RegExp(`<link rel="canonical" href="https://stacktape\\.com/compare/${slug}/?">`));
+    assert.doesNotMatch(html, /<meta name="robots"/);
+    const data = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(
+      ([, json]) => JSON.parse(json ?? '') as { '@type': string; dateModified?: string }
+    );
+    assert.deepEqual(data.map((item) => item['@type']).toSorted(), ['Article', 'BreadcrumbList']);
+    assert.equal(data.find((item) => item['@type'] === 'Article')?.dateModified, '2026-12-16');
+    // Seven groups of features, the monthly cost and the names of the same things.
+    assert.equal(html.match(/<table/g)?.length, 9, slug);
+    assert.match(html, /Prices checked 16 December 2026/);
+    assert.match(sitemap, new RegExp(`/compare/${slug}/?<`));
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
+    assert.equal(new Set(ids).size, ids.length, `${slug} has an id twice`);
+  }
+});
+
+test('a comparison page speaks of one competitor and sends nobody to the docs', () => {
+  for (const { slug } of COMPARISONS) {
+    const html = readFileSync(join(directory, 'compare', slug, 'index.html'), 'utf8');
+    const main = /<main[\s\S]*<\/main>/.exec(html)?.[0] ?? '';
+    assert.ok(main.includes('</h1>'), slug);
+    assert.doesNotMatch(main, /docs\.stacktape\.com/, slug);
+    for (const { rival } of COMPARISONS.filter((other) => other.slug !== slug))
+      assert.doesNotMatch(html, new RegExp(rival, 'i'), `${slug} names ${rival}`);
+  }
 });

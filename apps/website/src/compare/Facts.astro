@@ -1,31 +1,175 @@
 ---
+import { factRow } from './copy';
 import Head from './Head.astro';
 import Table from './Table.astro';
 import type { ComparePage } from './types';
 
 /*
- * Everything checkable in one table of short values: the rows where Stacktape is better first, the plain facts next,
- * the rows where a competitor is better last. The better cells of a row are bright; a check or a cross only ever
- * means yes or no.
+ * Everything checkable in short values, in groups on one card. Inside a group the rows where Stacktape is better come
+ * first, then the plain facts, then the rows where the competitor is better. The column names stay in view under the
+ * site's header.
+ *
+ * A group is a <details>. On a phone the first two are open and the others wait closed, with their number of rows; on a
+ * wider screen all of them are open and their names are plain headings. The page is sent with every group open, so
+ * nothing is missing without the script, which runs before the first paint.
  */
 type Props = Pick<ComparePage, 'facts' | 'names'>;
 
 const { facts, names } = Astro.props;
 ---
 
-<section class="pr__part" aria-labelledby="facts">
+<section class="cf pr__part" aria-labelledby="facts">
   <div class="pr__frame">
-    <Head id="facts" title={facts.title} opener={facts.opener} even />
-    <Table
-      caption={facts.title.text}
-      note={facts.note}
-      columns={['', names.own, ...names.rivals]}
-      rows={facts.rows.map(({ label, own, rivals, better }) => ({
-        cells: [{ text: label }, own, ...rivals],
-        better: better?.map((column) => column + 1)
-      }))}
-      compare
-      lit={1}
-    />
+    <Head id="facts" title={facts.title} />
+    <div class="cf__card pr-card">
+      <p class="cf__names" aria-hidden="true">
+        <span></span><span>{names.own}</span><span>{names.rival}</span>
+      </p>
+      {
+        facts.groups.map(({ title, rows }) => (
+          <details class="cf__group" open>
+            <summary>
+              <h3>{title}</h3>
+              <span aria-hidden="true">{rows.length}</span>
+            </summary>
+            <Table caption={title} columns={['', names.own, names.rival]} rows={rows.map(factRow)} compare group lit={1} />
+          </details>
+        ))
+      }
+      {facts.note && <p class="cf__note">{facts.note}</p>}
+    </div>
+    <script is:inline>
+      (() => {
+        const groups = document.querySelectorAll('.cf__group');
+        const wide = matchMedia('(min-width: 48rem)');
+        const set = () =>
+          groups.forEach((group, index) => {
+            group.open = wide.matches || index < 2;
+            group.firstElementChild.tabIndex = wide.matches ? -1 : 0;
+          });
+        set();
+        wide.addEventListener('change', set);
+      })();
+    </script>
   </div>
 </section>
+
+<style>
+  .cf__card {
+    /* Where the column names stop under the site's header. */
+    --cmp-top: calc(4.25rem + 1px);
+    --cf-cell-x: clamp(1rem, 1.8cqi, 1.5rem);
+    container-type: inline-size;
+  }
+
+  /* The column names, at the widths of the tables under them (`Table.astro`). */
+  .cf__names {
+    position: sticky;
+    z-index: 2;
+    inset-block-start: var(--cmp-top);
+    display: grid;
+    grid-template-columns: 34% 33% 33%;
+    border-block-end: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+    color: var(--brand-text);
+    font: 600 0.9375rem / 1.4 var(--brand-font-heading);
+    letter-spacing: -0.015em;
+  }
+
+  .cf__names span {
+    padding: 0.75rem var(--cf-cell-x);
+  }
+
+  .cf__names span:nth-child(2) {
+    background: rgb(255 255 255 / 3%);
+    box-shadow: inset 0 2px 0 var(--brand-teal);
+  }
+
+  .cf__group + .cf__group {
+    border-block-start: 1px solid var(--pr-border);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1.5rem var(--cf-cell-x) 0.75rem;
+    border-block-end: 1px solid var(--pr-border);
+    background: rgb(255 255 255 / 2%);
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary h3 {
+    flex: 1;
+    color: var(--brand-text);
+    font: 700 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cf__note {
+    padding: 0.875rem var(--cf-cell-x);
+    border-block-start: 1px solid var(--pr-border);
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  /* All groups are open: their names are headings and nothing can be closed. */
+  @media (min-width: 48rem) {
+    summary {
+      pointer-events: none;
+    }
+
+    summary span {
+      display: none;
+    }
+  }
+
+  /* A phone: rows to open, each with its number of rows and the site's grey plus. */
+  @media (width < 48rem) {
+    .cf__names {
+      display: none;
+    }
+
+    summary {
+      min-block-size: 3.25rem;
+      padding-block: 0.75rem;
+      border-block-end: 0;
+      background: none;
+      cursor: pointer;
+    }
+
+    details[open] > summary {
+      border-block-end: 1px solid var(--pr-border);
+    }
+
+    summary span {
+      color: var(--home-quiet);
+      font-size: 0.875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    summary::after {
+      flex: none;
+      inline-size: 1ch;
+      color: var(--home-quiet);
+      font: 500 1.125rem / 1 var(--home-mono);
+      content: '+';
+    }
+
+    details[open] > summary::after {
+      content: '−';
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .cf__card {
+      --cmp-top: 3.5rem;
+    }
+  }
+</style>

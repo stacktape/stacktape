@@ -3,17 +3,17 @@ import { dollars } from '../pricing/fee';
 import type { Bill, ComparePage } from './types';
 
 /*
- * A month's total for each size of the app, as bars to one dollar scale: a group per size, and in every group the same
- * products in the same order. A bar has two parts, the AWS bill (the product's colour, dimmed) and the platform fee
- * (the full colour), and its total stands at its end. Stacktape is teal, the others are greys; every bar carries its
+ * A month's total for each size of the app, as bars to one dollar scale: a group per size, and in every group
+ * Stacktape's over the competitor's. A bar has two parts, the AWS bill (the product's colour, dimmed) and the platform fee
+ * (the full colour), and its total stands at its end. Stacktape is teal and the competitor grey; every bar carries its
  * product's name, so colour is never the only key. The table under the chart has the same numbers.
  */
 type Props = Pick<ComparePage, 'names'> & Pick<ComparePage['cost'], 'chart' | 'sizes'>;
 
 const { names, chart, sizes } = Astro.props;
 const total = ({ aws, fee }: Bill) => aws + fee;
-const products = [names.own, ...names.rivals];
-const groups = sizes.map(({ name, own, rivals }) => ({ name, bills: [own, ...rivals] }));
+const products = [names.own, names.rival];
+const groups = sizes.map(({ name, own, rival }) => ({ name, bills: [own, rival] }));
 const longest = Math.max(...groups.flatMap(({ bills }) => bills.map(total)));
 const legend = [
   { name: chart.aws, part: 'aws' },
@@ -75,10 +75,6 @@ const legend = [
 
   .cc--1 {
     --cc-tone: #a9b4b4;
-  }
-
-  .cc--2 {
-    --cc-tone: #707c7c;
   }
 
   .cc__aws {

@@ -1,4 +1,5 @@
 ---
+import { factRow } from './copy';
 import CostChart from './CostChart.astro';
 import Head from './Head.astro';
 import Table from './Table.astro';
@@ -25,12 +26,9 @@ const { chart, sizes, table, notes, assumptions } = cost;
     <Table
       class="co__table"
       caption={chart.title}
-      note={`${chart.title}. Prices checked ${checked}`}
-      columns={[table.corner, names.own, ...names.rivals]}
-      rows={table.rows.map(({ label, own, rivals, better }) => ({
-        cells: [{ text: label }, own, ...rivals],
-        better: better?.map((column) => column + 1)
-      }))}
+      note={`${chart.title}. Prices checked ${checked}.`}
+      columns={[table.corner, names.own, names.rival]}
+      rows={table.rows.map(factRow)}
       compare
       lit={1}
     />

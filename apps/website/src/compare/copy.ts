@@ -1,10 +1,13 @@
-import type { Cell, Title } from './types';
+import type { Cell, FactRow, Title } from './types';
+
+/** A page's copy: slot ids and their text. */
+export type Copy = Record<string, string>;
 
 /**
  * A page's copy is one JSON file that maps slot ids to text, so a correction is a change to one value. This returns
  * the reader a data file uses to place those slots; a slot that is missing stops the build.
  */
-export const slots = (copy: Record<string, string>) => (id: string) => {
+export const slots = (copy: Copy) => (id: string) => {
   const text = copy[id];
   if (text === undefined) throw new Error(`Comparison copy has no slot "${id}".`);
   return text;
@@ -12,8 +15,9 @@ export const slots = (copy: Record<string, string>) => (id: string) => {
 
 /** A headline as the site's section head takes it: the words before the tape, on it and after it. */
 export const titleParts = ({ text, tape }: Title) => {
-  const at = tape ? text.indexOf(tape) : -1;
-  if (!tape || at < 0) return { before: text, taped: '', after: '' };
+  if (!tape) return { before: text, taped: '', after: '' };
+  const at = text.indexOf(tape);
+  if (at < 0) throw new Error(`The headline "${text}" does not have the phrase for its tape, "${tape}".`);
   return { before: text.slice(0, at), taped: tape, after: text.slice(at + tape.length) };
 };
 
@@ -35,4 +39,18 @@ export const cell = (text: string): Cell => {
   if (!answer) return { text };
   const [, word, rest = ''] = answer;
   return { mark: word === 'Yes' ? 'yes' : 'no', text: rest.charAt(0).toUpperCase() + rest.slice(1) };
+};
+
+/** A row as a table takes it: its name, Stacktape's value and the competitor's, and which of these cells is better. */
+export const factRow = ({ label, own, rival, better }: FactRow) => ({
+  cells: [{ text: label }, own, rival],
+  ...(better && { better: better === 'own' ? 1 : 2 })
+});
+
+/** A sentence in two where `separator` first stands in it, the second part as a sentence of its own. */
+export const splitAt = (text: string, separator: string) => {
+  const at = text.indexOf(separator);
+  if (at < 0) return { before: text, after: '' };
+  const after = text.slice(at + separator.length);
+  return { before: text.slice(0, at), after: after.charAt(0).toUpperCase() + after.slice(1) };
 };

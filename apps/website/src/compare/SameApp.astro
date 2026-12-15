@@ -1,23 +1,22 @@
 ---
 import Head from './Head.astro';
-import Table from './Table.astro';
 import type { ComparePage } from './types';
 import Text from './Text.astro';
 
 /*
- * The same app on every platform. The files a developer writes stand side by side, whole and equally tall, each with a
- * line about it at its foot. A competitor that is set up from priced parts has them in a strip under the files. Then
- * what each platform leaves running in the AWS account.
+ * The same app on both platforms. The files a developer writes stand side by side, whole and equally tall, each with a
+ * line about it at its foot. A competitor that is set up from priced parts has them as a list in place of its file, as
+ * short as it is.
  *
  * Where two files do not fit beside each other, one shows at a time and their names are the two tabs. The tabs are
  * radio buttons, so they need no script.
  *
  * The code is set in two tones, as on the home page, without the colours of a syntax theme.
  */
-type Props = Pick<ComparePage, 'app' | 'names'>;
+type Props = { app: NonNullable<ComparePage['app']> };
 
-const { app, names } = Astro.props;
-const { own, rival, parts, run } = app;
+const { app } = Astro.props;
+const { own, rival, parts } = app;
 /** A line of code as parts, with its quoted values told apart. A quoted key of a JSON file is no value. */
 const tones = (line: string) =>
   line
@@ -33,7 +32,7 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
 <section class="ca pr__part" aria-labelledby="same-app">
   <div class="pr__frame">
     <Head id="same-app" title={app.title} opener={app.opener} even />
-    <div class:list={['ca__files', files.length > 1 && 'ca__files--pair']}>
+    <div class:list={['ca__files', files.length > 1 && 'ca__files--pair', parts && 'ca__files--parts']}>
       {
         files.length > 1 && (
           <div class="ca__tabs pr-mono" role="radiogroup" aria-labelledby="same-app">
@@ -61,35 +60,26 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
           </figure>
         ))
       }
+      {
+        parts && (
+          <figure class="ca__parts pr-sheet">
+            <p class="ca__bar pr-mono">
+              <span>{parts.name}</span>
+              <span>{parts.unit}</span>
+            </p>
+            <ul class="pr-mono">
+              {parts.items.map(({ name, price }) => (
+                <li>
+                  <span>{name}</span>
+                  <b>{price}</b>
+                </li>
+              ))}
+            </ul>
+            <figcaption><Text text={parts.caption} /></figcaption>
+          </figure>
+        )
+      }
     </div>
-    {
-      parts && (
-        <figure class="ca__parts pr-sheet">
-          <p class="ca__bar pr-mono">
-            <span>{parts.name}</span>
-            <span>{parts.unit}</span>
-          </p>
-          <ul class="pr-mono">
-            {parts.items.map(({ name, price }) => (
-              <li>
-                <span>{name}</span>
-                <b>{price}</b>
-              </li>
-            ))}
-          </ul>
-          <figcaption><Text text={parts.caption} /></figcaption>
-        </figure>
-      )
-    }
-
-    <h3 class="ca__sub">{run.title}</h3>
-    <Table
-      caption={run.title}
-      columns={['', names.own, ...names.rivals]}
-      rows={run.rows.map(({ label, own: ours, rivals }) => ({ cells: [{ text: label }, ours, ...rivals] }))}
-      compare
-      lit={1}
-    />
   </div>
 </section>
 
@@ -168,27 +158,23 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
     font-style: normal;
   }
 
-  /* The parts in one strip. Every cell draws the lines before and over it; the strip cuts off the ones on its edge. */
-  .ca__parts {
-    margin-block-start: 1rem;
-  }
-
+  /* The parts: a line each, its name and its price. */
   .ca__parts ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    overflow: hidden;
+    padding: 0.5rem 1.125rem;
   }
 
   .ca__parts li {
-    display: grid;
-    gap: 0.25rem;
-    margin: -1px 0 0 -1px;
-    padding: 0.875rem 1.125rem;
-    border: solid var(--pr-hair);
-    border-width: 1px 0 0 1px;
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.625rem;
     color: var(--brand-text);
     font-size: 0.8125rem;
     line-height: 1.5;
+  }
+
+  .ca__parts li + li {
+    border-block-start: 1px solid var(--pr-hair);
   }
 
   .ca__parts b {
@@ -197,12 +183,15 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
     font-variant-numeric: tabular-nums;
   }
 
-  .ca__sub {
-    margin-block: clamp(2.75rem, 5cqi, 4rem) 1.125rem;
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
+  /* The list of parts is as tall as its lines, at the top beside the file. */
+  .ca__files--parts {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .ca__files--parts .ca__file {
+    grid-template-rows: auto;
+    grid-row: auto;
   }
 
   /* The widest frame has room for a larger size without cutting a line. */
@@ -268,10 +257,9 @@ const files = [own, ...(rival ? [rival] : [])].map(({ file, code, caption }) => 
     }
   }
 
-  /* A phone: the parts two by two. */
-  @container (max-width: 40rem) {
-    .ca__parts ul {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  @container (max-width: 60rem) {
+    .ca__files--parts {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

@@ -1,0 +1,177 @@
+---
+import { ctaPlacement, getConsoleUrl, type MarketingPlacement } from '@stacktape/analytics/marketing';
+import { CommandBox } from '../../../brand/CommandBox';
+import '../../start-command.css';
+import PhoneStart from '../../heroes/label/PhoneStart.astro';
+import { CLOSING } from './ending';
+
+/*
+ * The way to start, beside the words that lead to it (the slot): the command on a dark card on the right, its right
+ * edge under the home hero card's, and the teal Copy button as the one bright control. Signing up on the web is a grey
+ * button under the words, apart from the card, whose last line says that the command needs no sign-up. A phone cannot
+ * run the command: its card holds only "Sign up".
+ *
+ * The home page's closing uses it, and the hero of a comparison page. It stands in a `home-section`, inside an element
+ * that is a size container.
+ */
+type Props = { placement: MarketingPlacement };
+
+const { placement } = Astro.props;
+const { commandLabel, note, web, phone } = CLOSING;
+---
+
+<div class="start home-command" {...ctaPlacement(placement)}>
+  <div class="start__words"><slot /></div>
+  <div class="start__card">
+    <PhoneStart class="start__phone" note={phone.note} {placement} />
+    <div class="start__command start__wide">
+      <CommandBox client:media="(width > 40rem)" label={commandLabel} preselect={false} />
+    </div>
+    <p class="start__note start__wide">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+        <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"></path>
+      </svg>
+      {note}
+    </p>
+  </div>
+  <p class="start__web start__wide">
+    <span>{web.before}</span>
+    <a href={getConsoleUrl({ path: '/sign-up', source: 'website', placement })}>{web.label}</a>
+  </p>
+</div>
+
+<style>
+  /* The hero's start command (`../../start-command.css`), a step smaller. */
+  .start {
+    --home-command-quiet: var(--home-quiet);
+    --home-command-mono: var(--home-mono);
+    --home-command-size: clamp(0.9375rem, 3.4cqi, 1.0625rem);
+    --home-command-copy-padding: clamp(0.875rem, 4.4cqi, 1.25rem);
+    --home-command-copy-size: 0.9375rem;
+    /* The hero's two columns: the card is as wide as the hero's and ends at the same edge. */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(36rem, 42cqi);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'words card'
+      'web card';
+    column-gap: clamp(3rem, 6cqi, 6rem);
+  }
+
+  .start__words {
+    grid-area: words;
+  }
+
+  /* The hero's card: a dark panel a step above the page, lit along its upper edge. */
+  .start__card {
+    --start-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    grid-area: card;
+    align-self: center;
+    --start-control: 3rem;
+    --home-command-control: var(--start-control);
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: linear-gradient(180deg, #1c2222, #171c1c);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%),
+      0 32px 64px -24px rgb(0 0 0 / 70%);
+  }
+
+  .start__command {
+    padding: var(--start-pad);
+  }
+
+  /* The reassurance closes the card, under a hairline, as in the hero. */
+  .start__note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.875rem var(--start-pad);
+    border-block-start: 1px solid var(--home-line);
+    color: var(--home-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .start__note svg {
+    flex: none;
+    color: var(--brand-teal);
+  }
+
+  .start__web {
+    grid-area: web;
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    margin-block-start: clamp(1.25rem, 2.2cqi, 1.75rem);
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  /* "Sign up" is a grey control: Copy stays the card's one teal thing. */
+  .start__web a {
+    display: inline-flex;
+    align-items: center;
+    block-size: 2.25rem;
+    padding-inline: 1rem;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.875rem / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .start__web a:hover {
+    box-shadow: var(--brand-edge), var(--brand-control-hover);
+  }
+
+  .start__web a:active {
+    box-shadow: var(--brand-edge), var(--brand-control-active);
+  }
+
+  .start__web a:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* One column: the words, then the card under them, no wider than it is beside the headline. */
+  @container (max-width: 60rem) {
+    .start {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas:
+        'words'
+        'card'
+        'web';
+    }
+
+    .start__card {
+      inline-size: 100%;
+      max-inline-size: 36rem;
+      margin-block-start: 2rem;
+    }
+  }
+
+  .start :global(.start__phone) {
+    display: none;
+  }
+
+  /* A phone: the card holds only "Sign up". */
+  @media (max-width: 40rem) {
+    .start .start__wide {
+      display: none;
+    }
+
+    .start :global(.start__phone) {
+      display: revert;
+    }
+
+    .start__card {
+      --phone-start-pad: 1.125rem;
+      --phone-start-line: var(--home-line);
+      --phone-start-soft: var(--home-soft);
+      margin-block-start: 1.5rem;
+    }
+  }
+</style>

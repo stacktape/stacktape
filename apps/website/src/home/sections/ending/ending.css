@@ -1,0 +1,43 @@
+/* The shared section values (`../section.css`) under this section's names, and its own. */
+.end {
+  --end-gutter: var(--home-gutter);
+  --end-font: var(--home-font);
+  --end-mono: var(--home-mono);
+  --end-soft: var(--home-soft);
+  --end-quiet: var(--home-quiet);
+  --end-line: var(--home-line);
+}
+
+/* Each part stands in the site's frame under a hairline, with the sections' space above and below. */
+.end .end__part {
+  border-block-start: 1px solid var(--end-line);
+}
+
+.end .end__frame {
+  container-type: inline-size;
+  inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--end-gutter));
+  margin-inline: auto;
+  padding-block: var(--home-section-pad);
+}
+
+/* The small quiet title of the first two parts. */
+.end .end__label {
+  margin-block-end: var(--home-head-gap);
+  color: var(--end-quiet);
+  font: 600 0.875rem / 1.3 var(--brand-font-heading);
+}
+
+/* One of two renderings shows: the wide one, or the phone's. */
+.end .end-phone {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .end .end-wide {
+    display: none !important;
+  }
+
+  .end .end-phone {
+    display: revert;
+  }
+}

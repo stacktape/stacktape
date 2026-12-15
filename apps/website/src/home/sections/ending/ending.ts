@@ -3,7 +3,6 @@
  * call to action. All of it comes from the home page this one replaced (its `Proof.astro`, `Questions.astro` and
  * `Closing.astro`) and from the label hero; nothing is added.
  */
-import { getConsoleUrl } from '@stacktape/analytics/marketing';
 
 /**
  * The live page's three quotes, word for word. Receipts leads: its quote is the most specific and Receipts is still a
@@ -101,8 +100,7 @@ export const CLOSING = {
   note: 'No sign-up or AWS keys required.',
   web: {
     before: 'Or use the Console',
-    label: 'Sign up',
-    href: getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_closing' })
+    label: 'Sign up'
   },
   /** A phone cannot run the command, so there the closing offers only "Sign up". */
   phone: {

@@ -3,17 +3,20 @@ import type { GetStaticPaths } from 'astro';
 import BrandHead from '../../brand/BrandHead.astro';
 import SiteFooter from '../../brand/SiteFooter.astro';
 import SiteHeader from '../../brand/SiteHeader.astro';
-import Closing from '../../compare/Closing.astro';
+import Also from '../../compare/Also.astro';
 import Cost from '../../compare/Cost.astro';
+import Engine from '../../compare/Engine.astro';
 import Facts from '../../compare/Facts.astro';
 import Hero from '../../compare/Hero.astro';
 import Migrate from '../../compare/Migrate.astro';
-import More from '../../compare/More.astro';
 import { COMPARE_PAGES } from '../../compare/pages';
 import Questions from '../../compare/Questions.astro';
 import RivalWins from '../../compare/RivalWins.astro';
 import SameApp from '../../compare/SameApp.astro';
+import Sources from '../../compare/Sources.astro';
+import Speed from '../../compare/Speed.astro';
 import type { ComparePage } from '../../compare/types';
+import Closing from '../../home/sections/ending/Closing.astro';
 import '../../home/sections/scale.css';
 import '../../home/sections/section.css';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -22,7 +25,8 @@ import '../../pricing/pricing.css';
 /*
  * A comparison page, "Stacktape vs X", in the pricing page's language (`pricing/pricing.css`). Each page is one data
  * file in `compare/data`, listed in `compare/pages.ts`; this file draws any of them, part by part, in one order.
- * Everything is HTML from the server: the tables are tables and the chart has its numbers in a table.
+ * Everything is HTML from the server: the tables are tables and the cost chart has its numbers in a table. The last part
+ * is the home page's own closing call to action.
  */
 export const getStaticPaths = (() =>
   COMPARE_PAGES.map((page) => ({ params: { slug: page.slug }, props: { page } }))) satisfies GetStaticPaths;
@@ -67,23 +71,33 @@ const structuredData = [
     }
   </Fragment>
   <SiteHeader />
-  <main class="pr home-section cmp">
-    <Hero hero={page.hero} />
-    <Facts facts={page.facts} names={page.names} />
-    <More more={page.more} />
-    <SameApp app={page.app} names={page.names} />
-    <Cost cost={page.cost} names={page.names} checked={page.checked} />
-    <RivalWins rivalWins={page.rivalWins} />
-    <Migrate migrate={page.migrate} />
-    <Questions faq={page.faq} />
-    <Closing closing={page.closing} />
+  <main class="cmp">
+    <div class="pr home-section">
+      <Hero hero={page.hero} />
+      {page.engine && <Engine engine={page.engine} names={page.names} />}
+      {page.speed && <Speed speed={page.speed} names={page.names} />}
+      <Facts facts={page.facts} names={page.names} />
+      {page.also && <Also also={page.also} />}
+      {page.app && <SameApp app={page.app} />}
+      <Cost cost={page.cost} names={page.names} checked={page.checked} />
+      <RivalWins rivalWins={page.rivalWins} />
+      <Migrate migrate={page.migrate} />
+      <Questions faq={page.faq} />
+      <Sources sources={page.sources} />
+    </div>
+    <div class="end home-section"><Closing placement="content" /></div>
   </main>
   <SiteFooter />
 </BaseLayout>
 
 <style is:global>
   /* A comparison page has more parts than the pricing page, and most are a table or a card: less room between them. */
-  .pr.cmp {
+  .cmp .pr {
     --pr-section-pad: clamp(3.5rem, 6.5vw, 6rem);
+  }
+
+  /* The home page's closing stands in the same frame as the parts before it. */
+  .cmp .end {
+    --site-width: 88rem;
   }
 </style>

@@ -1,0 +1,62 @@
+---
+import type { ComparePage } from './types';
+
+/* Where the page's facts come from: a quiet line and its links, before the closing call to action. */
+type Props = { sources: ComparePage['sources'] };
+
+const { title, links } = Astro.props.sources;
+---
+
+<section class="cz pr__part" aria-labelledby="sources">
+  <div class="pr__frame">
+    <h2 id="sources">{title}</h2>
+    <ul>
+      {
+        links.map(({ label, href }) => (
+          <li>
+            <a class="pr-link" {href} rel="noopener">
+              {label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .cz .pr__frame {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.75rem clamp(2rem, 4.5cqi, 4.5rem);
+    padding-block: clamp(2rem, 3.5vw, 3rem);
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+
+  h2 {
+    color: var(--home-quiet);
+    font: inherit;
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem 1.5rem;
+  }
+
+  .cz .pr-link {
+    color: var(--home-soft);
+    text-decoration-color: rgb(255 255 255 / 22%);
+  }
+
+  .cz .pr-link:hover {
+    color: var(--brand-text);
+  }
+
+  @media (width < 64rem) {
+    .cz .pr__frame {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

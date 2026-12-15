@@ -64,3 +64,20 @@ export const findGroup = (comparisonId: string, viewId: string, app: string) => 
   if (!comparison || !group) throw new Error(`No benchmark group ${comparisonId}/${viewId}/${app}`);
   return { comparison, group };
 };
+
+/** One tool's row in a bar chart of a measured group. */
+export type BarRow = { tool: string; name: string; seconds: number; own: boolean };
+
+/** One measured group as the rows of a bar chart, fastest first. */
+export const rowsOf = (comparisonId: string, viewId: string, app: string): BarRow[] =>
+  findGroup(comparisonId, viewId, app)
+    .group.values.map(({ tool, median }) => ({
+      tool,
+      name: toolName(BENCHMARKS, tool),
+      seconds: median,
+      own: tool === 'stacktape'
+    }))
+    .sort((a, b) => a.seconds - b.seconds);
+
+/** `4.1`, `63.0`: a median as the benchmark publishes it. */
+export const seconds = (value: number) => value.toFixed(1);

@@ -1,0 +1,137 @@
+---
+import { seconds, type BarRow } from '../../benchmarks';
+
+/*
+ * Measured deploy times as bars, fastest first: a tool's name, its bar on the line every bar starts on, and its
+ * seconds after the bar. Stacktape's row is the bright one and its bar the only teal. Charts that stand together share
+ * a `ceiling`, the longest time of all of them, so a bar in one compares with a bar in another.
+ *
+ * The parent sets the sizes: `--bars-row`, `--bars-name` (the names' column), `--bars-text`, `--bars-title`,
+ * `--bars-bar`, `--bars-value` (the room after the longest bar), `--bars-figure` (Stacktape's seconds),
+ * `--bars-head-gap` and `--bars-axis`.
+ */
+type Props = {
+  name: string;
+  /** What was deployed, and the same for a narrow chart. */
+  what?: string;
+  brief?: string;
+  /** The condition Stacktape's time was measured under. */
+  note?: string | null;
+  rows: BarRow[];
+  ceiling: number;
+  /** For a parent that plays the chart: how long one measured second takes, in seconds. */
+  pace?: number;
+};
+
+const { name, what, brief, note, rows, ceiling, pace } = Astro.props;
+const summary = `${[name, what].filter(Boolean).join(', ')}. Seconds until new code is live: ${rows
+  .map((row) => `${row.name}${row.own && note ? ` ${note}` : ''} ${seconds(row.seconds)}`)
+  .join(', ')}.`;
+---
+
+<div role="img" aria-label={summary}>
+  <p class="bars__head">
+    <b>{name}</b>
+    {what && <span>{what}</span>}
+    {brief && <span class="bars__brief">{brief}</span>}
+  </p>
+  <ol>
+    {
+      rows.map((row) => (
+        <li
+          class:list={['bars__row', row.own && 'bars__row--own']}
+          style={`--bars-share: ${(row.seconds / ceiling).toFixed(4)}${pace ? `; --bars-time: ${(row.seconds * pace).toFixed(2)}s` : ''}`}
+        >
+          <span class="bars__name">{row.name}</span>
+          <span class="bars__track">
+            <i class="bars__bar" />
+            <span class="bars__value">
+              <b>{seconds(row.seconds)}</b> s{row.own && note ? <small>{note}</small> : null}
+            </span>
+          </span>
+        </li>
+      ))
+    }
+  </ol>
+</div>
+
+<style>
+  /* What was deployed: its kind, and what exactly. */
+  .bars__head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-block-end: var(--bars-head-gap, 0.375rem);
+    overflow: hidden;
+    color: var(--home-quiet);
+    font-size: var(--bars-text, 0.75rem);
+    white-space: nowrap;
+  }
+
+  .bars__head b {
+    color: var(--brand-text);
+    font-size: var(--bars-title, 0.8125rem);
+    font-weight: 600;
+  }
+
+  .bars__brief {
+    display: none;
+  }
+
+  .bars__row {
+    display: grid;
+    grid-template-columns: var(--bars-name, 5.375rem) minmax(0, 1fr);
+    align-items: center;
+    block-size: var(--bars-row, 1.75rem);
+    color: var(--home-quiet);
+    font-size: var(--bars-text, 0.75rem);
+    white-space: nowrap;
+  }
+
+  .bars__track {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    block-size: 100%;
+    border-inline-start: 1px solid var(--bars-axis);
+  }
+
+  /* A bar is as long as its seconds, and leaves room after the longest one for its number. */
+  .bars__bar {
+    flex: none;
+    inline-size: calc((100% - var(--bars-value, 3.25rem)) * var(--bars-share));
+    block-size: var(--bars-bar, 0.5rem);
+    background: #3a4343;
+    transform-origin: 0 50%;
+  }
+
+  .bars__value b {
+    font-weight: 400;
+  }
+
+  /* Stacktape's row: its name bright, its bar teal, its seconds the chart's one figure. */
+  .bars__row--own .bars__name {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .bars__row--own .bars__bar {
+    background: var(--brand-teal);
+  }
+
+  .bars__row--own .bars__value {
+    color: var(--home-soft);
+  }
+
+  .bars__row--own .bars__value b {
+    color: var(--brand-text);
+    font: 700 var(--bars-figure, 1.0625rem) / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .bars__value small {
+    margin-inline-start: 0.5rem;
+    color: var(--home-quiet);
+    font-size: var(--bars-text, 0.75rem);
+  }
+</style>

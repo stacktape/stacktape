@@ -3,6 +3,7 @@
   "minLines": 10,
   "reporters": ["console"],
   "ignore": [
+    "**/src/compare/data/*.copy.json",
     "**/*.iam.json",
     "**/*.identity.json",
     "**/*.svg",

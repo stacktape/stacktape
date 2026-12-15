@@ -4,12 +4,16 @@ import type { Cell } from './types';
 
 /*
  * A table on a card. The first cell of a row is its header. A value can open with a drawn check or cross, which only
- * ever means yes or no, and can have a quiet second line. The better cells of a row are bright, the others stay soft.
+ * ever means yes or no, and can have a quiet second line. The better cell of a row is bright on a tint, teal in
+ * Stacktape's column and grey in the competitor's, and the other one steps back; where neither is better both are soft.
  * One column can be lit from top to bottom: Stacktape's, so it is found again in every table of the page.
  *
- * A `compare` table has a column for the rows' names and one for each product, at the same widths in every table. On a
- * phone a `stack` table sets each row as a short block, a line per column with its name left and its value right, and
- * a `scroll` table keeps its columns and scrolls sideways inside its card.
+ * A `compare` table has a column for the rows' names and one for each product, at the same widths in every table. A
+ * `group` is one of several such tables that stand on one card under shared column names (`Facts.astro`).
+ *
+ * On a phone a `stack` table sets each row as a short block, a line per column with its name left and its value right.
+ * A row of marks alone stays one line, under the column names. A `scroll` table keeps its columns and scrolls sideways
+ * inside its card.
  */
 type Props = {
   /** What the table is, for a screen reader. */
@@ -18,9 +22,11 @@ type Props = {
   note?: string;
   /** The column names. An empty first name leaves the corner over the row headers empty. */
   columns: string[];
-  rows: { cells: Cell[]; better?: number[] }[];
+  /** `better` is the column of the better value. */
+  rows: { cells: Cell[]; better?: number }[];
   phone?: 'stack' | 'scroll';
   compare?: boolean;
+  group?: boolean;
   /** Columns set in the mono face: names of resources and modules. */
   mono?: number[];
   /** The column on a lighter ground under a teal line. */
@@ -35,18 +41,39 @@ const {
   rows,
   phone = 'stack',
   compare = false,
+  group = false,
   mono = [],
   lit,
   class: className
 } = Astro.props;
 const kind = (column: number) => [mono.includes(column) && 'cmp-table__mono', lit === column && 'cmp-table__lit'];
 const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path: 'M4 4l8 8M12 4l-8 8', word: 'No' } };
+/** Whether a row's values are nothing but marks. */
+const onlyMarks = ({ cells }: Props['rows'][number]) => cells.slice(1).every(({ mark, text }) => mark && !text);
 ---
 
-<div class:list={['cmp-table pr-card', `cmp-table--${phone}`, compare && 'cmp-table--compare', className]}>
+<div
+  class:list={[
+    'cmp-table',
+    `cmp-table--${phone}`,
+    compare && 'cmp-table--compare',
+    group ? 'cmp-table--group' : 'pr-card',
+    rows.some(onlyMarks) && 'cmp-table--marks',
+    className
+  ]}
+>
   <div class="cmp-table__window">
     <table>
       <caption class="sr-only">{caption}</caption>
+      {
+        compare && (
+          <colgroup>
+            {columns.map((_, column) => (
+              <col style={`inline-size: ${column === 0 ? 34 : 33}%`} />
+            ))}
+          </colgroup>
+        )
+      }
       <thead>
         <tr>
           {
@@ -64,20 +91,20 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
       </thead>
       <tbody>
         {
-          rows.map(({ cells, better }) => (
-            <tr>
-              {cells.map(({ text, mark, detail }, column) =>
+          rows.map((row) => (
+            <tr class:list={[row.better !== undefined && 'cmp-table__decided', onlyMarks(row) && 'cmp-table__marks']}>
+              {row.cells.map(({ text, mark, detail }, column) =>
                 column === 0 ? (
                   <th scope="row" class:list={kind(column)}>
                     <Text {text} />
                   </th>
                 ) : (
                   <td
-                    class:list={[...kind(column), better?.includes(column) && 'cmp-table__better']}
+                    class:list={[...kind(column), row.better === column && 'cmp-table__better']}
                     data-column={columns[column]}
                   >
                     <div class="cmp-table__value">
-                      {better?.includes(column) && <span class="sr-only">Better here: </span>}
+                      {row.better === column && <span class="sr-only">Better here: </span>}
                       {mark && (
                         <>
                           <svg
@@ -158,21 +185,27 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
     color: var(--home-soft);
   }
 
-  /* The row names take a little more than a product's column, and every product the same. */
-  .cmp-table--compare :is(th, td):first-child {
-    inline-size: 28%;
+  .cmp-table__lit {
+    background: rgb(255 255 255 / 3%);
   }
 
-  tbody :is(.cmp-table__better, .cmp-table__mono.cmp-table__lit) {
+  tbody .cmp-table__mono.cmp-table__lit {
     color: var(--brand-text);
   }
 
-  .cmp-table__better {
+  /* The better value is bright on a tint and the other one steps back, so a glance down the table finds the wins. */
+  .cmp-table__decided td {
+    color: var(--home-quiet);
+  }
+
+  .cmp-table__decided .cmp-table__better {
+    background: rgb(255 255 255 / 7%);
+    color: var(--brand-text);
     font-weight: 500;
   }
 
-  .cmp-table__lit {
-    background: rgb(255 255 255 / 3%);
+  .cmp-table__decided .cmp-table__better.cmp-table__lit {
+    background: color-mix(in srgb, var(--brand-teal), transparent 88%);
   }
 
   thead .cmp-table__lit {
@@ -200,7 +233,7 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
     margin-block-start: calc((1lh - 16px) / 2);
   }
 
-  .cmp-table__yes {
+  .cmp-table__lit .cmp-table__yes {
     color: var(--brand-teal);
   }
 
@@ -213,6 +246,21 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
     color: var(--home-quiet);
     font-size: 0.8125rem;
     font-weight: 400;
+  }
+
+  /* A group of a longer table has its column names on the card, above all the groups. */
+  .cmp-table--group {
+    --cmp-cell-y: 0.6875rem;
+  }
+
+  @container (min-width: 44.01rem) {
+    .cmp-table--group thead {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   .cmp-table__note {
@@ -228,7 +276,6 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
   .cmp-table--scroll .cmp-table__window {
     overflow-x: auto;
   }
-
 
   /* A phone: a table of values sets each row as a block, a line per column: its name left, the value right. */
   @container (max-width: 44rem) {
@@ -291,6 +338,57 @@ const MARKS = { yes: { path: 'M3 8.5l3.2 3.2L13 4.8', word: 'Yes' }, no: { path:
       flex-direction: row-reverse;
       align-items: baseline;
       gap: 0.75rem;
+    }
+
+    /* The better value needs no tint here: it is bright beside its name, and its name with it. */
+    .cmp-table--stack .cmp-table__better::before {
+      color: var(--home-soft);
+    }
+
+    /* A row of marks is one line: its name, then the marks under the column names, which stay in view. */
+    .cmp-table--stack.cmp-table--marks thead {
+      position: sticky;
+      z-index: 1;
+      display: block;
+      inset-block-start: var(--cmp-top, 0);
+      inline-size: auto;
+      block-size: auto;
+      clip-path: none;
+      background: var(--pr-surface);
+    }
+
+    .cmp-table--stack :is(thead tr, .cmp-table__marks):nth-child(n) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 4.5rem 5.5rem;
+      align-items: center;
+    }
+
+    .cmp-table--stack thead tr {
+      padding: 0.5rem var(--cmp-cell-x);
+      border-block-end: 1px solid var(--pr-border);
+    }
+
+    .cmp-table--stack thead tr > :is(th, td) {
+      padding: 0;
+      border: 0;
+      background: none;
+      box-shadow: none;
+      color: var(--home-soft);
+      font-size: 0.75rem;
+      text-align: center;
+    }
+
+    .cmp-table--stack .cmp-table__marks th {
+      margin: 0;
+    }
+
+    .cmp-table--stack .cmp-table__marks td:nth-child(n) {
+      justify-content: center;
+      padding: 0;
+    }
+
+    .cmp-table--stack .cmp-table__marks td::before {
+      content: none;
     }
 
     /* Names are short: their columns are as wide as the longest one, so more of them show before scrolling. */

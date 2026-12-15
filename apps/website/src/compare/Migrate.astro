@@ -5,13 +5,12 @@ import type { ComparePage } from './types';
 import Text from './Text.astro';
 
 /*
- * A move that can be undone: three numbered steps, then the names of the same things on each platform with what to
- * check before the switch. The map ends with Stacktape's names and the checks, whatever stands before them.
+ * A move that can be undone: three numbered steps, then the names of the same things on both platforms with what to
+ * check before the switch.
  */
 type Props = { migrate: ComparePage['migrate'] };
 
 const { title, steps, map } = Astro.props.migrate;
-const own = map.columns.length - 2;
 ---
 
 <section class="cg pr__part" aria-labelledby="migrate">
@@ -37,8 +36,8 @@ const own = map.columns.length - 2;
       columns={map.columns}
       rows={map.rows.map((cells) => ({ cells: cells.map((text) => ({ text })) }))}
       phone="scroll"
-      mono={map.columns.map((_, column) => column).slice(0, own + 1)}
-      lit={own}
+      mono={[0, 1]}
+      lit={1}
     />
   </div>
 </section>

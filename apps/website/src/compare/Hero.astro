@@ -1,25 +1,24 @@
 ---
-import { ButtonLink } from '@stacktape/ui-react/button';
+import Start from '../home/sections/ending/Start.astro';
 import Label from '../home/sections/infrastructure/Label.astro';
 import { titleParts } from './copy';
-import { OPEN_SOURCE_CLI } from './links';
 import type { ComparePage } from './types';
 
 /*
- * The answer in the first screen: the names, how the products differ, and under that what each product is, as equal
- * cards in one row. The line under the cards says who wrote the page and when its facts were checked.
+ * The answer in the first screen: the names, what Stacktape is and the home page's way to start, then three numbers in
+ * one row. The line under the lede says who wrote the page and when its facts were checked.
  *
- * The headline carries the part's piece of teal tape and "Deploy with the free CLI" is its one teal button.
+ * The headline carries the part's piece of teal tape and the card's Copy is its one teal button.
  */
 type Props = { hero: ComparePage['hero'] };
 
-const { title, lede, fits, disclosure, actions } = Astro.props.hero;
+const { title, lede, numbers, disclosure } = Astro.props.hero;
 const { before, taped, after } = titleParts(title);
 ---
 
 <section class="ch" aria-labelledby="ch-title">
   <div class="pr__frame">
-    <header class="ch__head">
+    <Start placement="content">
       <h1 id="ch-title" class="ch__title">
         {before}
         {
@@ -32,22 +31,18 @@ const { before, taped, after } = titleParts(title);
         {after}
       </h1>
       <p class="ch__lede">{lede}</p>
-      <p class="ch__actions">
-        <ButtonLink variant="primary" className="brand-button" href={OPEN_SOURCE_CLI}>{actions.cli}</ButtonLink>
-        <ButtonLink variant="secondary" className="brand-button" href="#cost">{actions.cost}</ButtonLink>
-      </p>
-    </header>
-    <ul class="ch__fits">
+      <p class="ch__disclosure">{disclosure}</p>
+    </Start>
+    <ul class="ch__numbers">
       {
-        fits.map(({ title: name, line }) => (
-          <li class="ch__fit pr-card">
-            <h2>{name}</h2>
-            <p>{line}</p>
+        numbers.map(({ value, line }) => (
+          <li>
+            <b>{value}</b>
+            <span>{line}</span>
           </li>
         ))
       }
     </ul>
-    <p class="ch__disclosure">{disclosure}</p>
   </div>
 </section>
 
@@ -58,7 +53,7 @@ const { before, taped, after } = titleParts(title);
   }
 
   .ch .pr__frame {
-    padding-block-start: clamp(3.5rem, 7vw, 5.5rem);
+    padding-block-start: clamp(2.75rem, 7vw, 5.5rem);
   }
 
   .ch__title {
@@ -76,74 +71,92 @@ const { before, taped, after } = titleParts(title);
   }
 
   .ch__lede {
-    max-inline-size: 43em;
+    max-inline-size: 36em;
     margin-block-start: clamp(1rem, 1.8cqi, 1.5rem);
     color: var(--home-soft);
-    font-size: clamp(1.0625rem, 1.5cqi, 1.25rem);
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .ch__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-block-start: clamp(1.5rem, 2.6cqi, 2rem);
-  }
-
-  .ch__actions :global(.brand-button) {
-    font-family: var(--brand-font-heading);
-  }
-
-  /* What each product is: cards of the same size in one row, two or three of them. */
-  .ch__fits {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    gap: 1rem;
-    margin-block-start: clamp(2.5rem, 5cqi, 4rem);
-  }
-
-  .ch__fit {
-    padding: clamp(1.25rem, 2.2cqi, 1.75rem);
-  }
-
-  .ch__fit h2 {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-  }
-
-  .ch__fit p {
-    margin-block-start: 0.625rem;
-    color: var(--home-soft);
-    font-size: 1rem;
+    font-size: clamp(1.0625rem, 1.5cqi, 1.1875rem);
     line-height: 1.5;
     text-wrap: pretty;
   }
 
   .ch__disclosure {
-    margin-block-start: 1.25rem;
+    margin-block-start: 0.875rem;
     color: var(--home-quiet);
     font-size: 0.875rem;
     line-height: 1.5;
+    text-wrap: pretty;
   }
 
+  /* Three numbers in one row, ruled by hairlines. They are no cards: the start card is the only one up here. */
+  .ch__numbers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-block-start: clamp(2.5rem, 5cqi, 4.5rem);
+    border-block-start: 1px solid var(--home-line);
+  }
+
+  .ch__numbers li {
+    --ch-gap: clamp(1.25rem, 2.6cqi, 2.25rem);
+    padding-block-start: 1.5rem;
+    padding-inline-end: var(--ch-gap);
+  }
+
+  .ch__numbers li + li {
+    padding-inline-start: var(--ch-gap);
+    border-inline-start: 1px solid var(--home-line);
+  }
+
+  .ch__numbers b {
+    display: block;
+    color: var(--brand-text);
+    font: 700 var(--home-figure-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .ch__numbers span {
+    display: block;
+    max-inline-size: 22em;
+    margin-block-start: 0.5rem;
+    color: var(--home-soft);
+    font-size: 1rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  /* One column of words over the card: the numbers stand one under the other, the value left and its line right. */
   @container (max-width: 44rem) {
-    .ch__fits {
-      grid-auto-flow: row;
-      gap: 0.75rem;
+    .ch__numbers {
+      grid-template-columns: minmax(0, 1fr);
+      margin-block-start: 2rem;
     }
 
-    /* Taped names can be longer than a phone is wide: the tape is as wide as its longest word and takes two lines. */
+    .ch__numbers li {
+      display: grid;
+      grid-template-columns: 8.25rem minmax(0, 1fr);
+      gap: 1rem;
+      align-items: baseline;
+      padding: 0.875rem 0;
+    }
+
+    .ch__numbers li + li {
+      padding-inline-start: 0;
+      border-block-start: 1px solid var(--home-line);
+      border-inline-start: 0;
+    }
+
+    .ch__numbers b {
+      font-size: 1.25rem;
+    }
+
+    .ch__numbers span {
+      margin-block-start: 0;
+      font-size: 0.9375rem;
+    }
+
+    /* A taped name can be longer than a phone is wide: it takes its own line, and as many as it has words. */
     .ch :global(.ch__claim) {
-      inline-size: min-content;
       margin-inline-start: 0;
       white-space: normal;
-    }
-
-    .ch__actions :global(.brand-button) {
-      flex: 1 1 14rem;
     }
   }
 </style>

@@ -1,0 +1,293 @@
+---
+import { BENCHMARKS, rowsOf, seconds } from '../home/benchmarks';
+import BarChart from '../home/sections/deployments/BarChart.astro';
+import Head from './Head.astro';
+import type { ComparePage, PathStep } from './types';
+
+/*
+ * The measured time of a code change to containers: two charts of the published medians on one sheet and one scale, the
+ * home page's bars at a larger size. A competitor that was not measured gets no bar and no number. What connects it to
+ * the charts is the mechanism under them: what happens to the containers on a code change, step by step, on both
+ * platforms. An outline around steps is a task: Stacktape does all of it in the one that is running, and a competitor
+ * starts new ones and stops the old ones.
+ */
+type Props = { speed: NonNullable<ComparePage['speed']> } & Pick<ComparePage, 'names'>;
+
+const { speed, names } = Astro.props;
+const { path } = speed;
+const charts = speed.charts.map(({ title, app }) => ({
+  name: title,
+  rows: rowsOf('container-deploy', 'code-change', app)
+}));
+const ceiling = Math.max(...charts.flatMap(({ rows }) => rows.map((row) => row.seconds)));
+
+const tools = Object.values(BENCHMARKS.tools);
+if (speed.measured.includes(`${names.rival} was not measured`) && tools.includes(names.rival))
+  throw new Error(`The page says that ${names.rival} was not measured, and the benchmark has it.`);
+const own = charts[0]?.rows.find((row) => row.own);
+if (!own || !speed.title.text.includes(`${seconds(own.seconds)} s`))
+  throw new Error(`The headline "${speed.title.text}" does not have the benchmark's time.`);
+
+/** Neighbouring steps in the same task, as one part of the path. */
+const tasksOf = (steps: PathStep[]) => {
+  const tasks: { task?: PathStep['task']; steps: string[] }[] = [];
+  for (const { text, task } of steps) {
+    const last = tasks.at(-1);
+    if (last && last.task === task) last.steps.push(text);
+    else tasks.push({ task, steps: [text] });
+  }
+  return tasks;
+};
+const paths = [
+  { side: 'own', name: names.own, count: path.own.length, tasks: tasksOf(path.own) },
+  { side: 'rival', name: names.rival, count: path.rival.length, tasks: tasksOf(path.rival) }
+];
+---
+
+<section class="cv pr__part" aria-labelledby="speed">
+  <div class="pr__frame">
+    <Head id="speed" title={speed.title} opener={speed.opener} even />
+    <div class="cv__sheet pr-card">
+      {
+        charts.map((chart) => (
+          <div class="cv__chart">
+            <BarChart {...chart} note={speed.ownNote} {ceiling} />
+          </div>
+        ))
+      }
+      <p class="cv__source">
+        <span>{speed.unit}</span>
+        <span>{speed.measured}</span>
+        <a class="pr-link" href={BENCHMARKS.source} rel="noopener">{speed.link}</a>
+      </p>
+    </div>
+    <div class="cv__path pr-card">
+      <h3>{path.title}</h3>
+      {
+        paths.map(({ side, name, count, tasks }) => (
+          <div class={`cv__row cv__row--${side}`}>
+            <h4>{name}</h4>
+            <ol style={`--cv-steps: ${count}`}>
+              {tasks.map(({ task, steps }) => (
+                <li class:list={['cv__task', task && `cv__task--${task}`]} style={`--cv-span: ${steps.length}`}>
+                  {steps.map((step) => (
+                    <p>{step}</p>
+                  ))}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))
+      }
+      <p class="cv__limits">{speed.limits}</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* The two charts side by side with a hairline between them, and the source under both. */
+  .cv__sheet {
+    --cv-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    --bars-axis: var(--pr-border-lit);
+    --bars-row: 2.25rem;
+    --bars-name: 6.75rem;
+    --bars-text: 0.875rem;
+    --bars-title: 1.0625rem;
+    --bars-bar: 0.75rem;
+    --bars-value: 4rem;
+    --bars-figure: 1.375rem;
+    --bars-head-gap: 0.75rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cv__chart {
+    padding: var(--cv-pad);
+  }
+
+  .cv__chart + .cv__chart {
+    border-inline-start: 1px solid var(--pr-hair);
+  }
+
+  .cv__chart :global(.bars__head b) {
+    font-family: var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cv__source {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 0.25rem 1rem;
+    padding: 0.875rem var(--cv-pad);
+    border-block-start: 1px solid var(--pr-border);
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .cv__source .pr-link {
+    margin-inline-start: auto;
+    color: var(--home-soft);
+  }
+
+  /* What happens to the containers: a row per platform, its steps from left to right on one set of columns. */
+  .cv__path {
+    --cv-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    margin-block-start: 1rem;
+    padding: var(--cv-pad) var(--cv-pad) 0;
+  }
+
+  .cv__path h3 {
+    color: var(--brand-text);
+    font: 600 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cv__row {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    align-items: center;
+    margin-block-start: 1rem;
+  }
+
+  h4 {
+    color: var(--home-soft);
+    font: 600 0.9375rem / 1.4 var(--brand-font-heading);
+    letter-spacing: -0.015em;
+  }
+
+  .cv__row--own h4 {
+    color: var(--brand-text);
+  }
+
+  .cv__row ol {
+    --cv-gap: 2.25rem;
+    display: grid;
+    grid-template-columns: repeat(var(--cv-steps), minmax(0, 1fr));
+    column-gap: var(--cv-gap);
+  }
+
+  /* A task: its steps inside one outline. A step in no task stands on the card. */
+  .cv__task {
+    position: relative;
+    display: grid;
+    grid-column: span var(--cv-span);
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-block-size: 3.5rem;
+    border: 1px solid transparent;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.35;
+  }
+
+  .cv__task p {
+    position: relative;
+    padding: 0.625rem 1rem;
+    text-wrap: balance;
+  }
+
+  @container (min-width: 48.01rem) {
+    .cv__row--rival .cv__task:not(.cv__task--new, .cv__task--old) p {
+      padding-inline-start: 0;
+    }
+  }
+
+  .cv__row--own .cv__task {
+    border-color: color-mix(in srgb, var(--brand-teal), transparent 35%);
+    background: color-mix(in srgb, var(--brand-teal), transparent 91%);
+    color: var(--brand-text);
+  }
+
+  .cv__task--new {
+    border-color: var(--pr-border-lit);
+    background: rgb(255 255 255 / 3%);
+  }
+
+  .cv__task--old {
+    border-color: var(--pr-border-lit);
+    border-style: dashed;
+  }
+
+  /* The arrow to a step from the one before it, in the gap between them. */
+  .cv__task + .cv__task::before,
+  .cv__task p + p::before {
+    position: absolute;
+    inset-block-start: calc(50% - 0.5rem);
+    inset-inline-end: calc(100% + (var(--cv-gap) - 1rem) / 2);
+    inline-size: 1rem;
+    block-size: 1rem;
+    background: var(--home-quiet);
+    mask: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="%23000" stroke-width="1.5"%3E%3Cpath d="M1 8h13M9.5 3.5 14 8l-4.5 4.5"/%3E%3C/svg%3E')
+      center / contain no-repeat;
+    content: '';
+  }
+
+  .cv__row--own .cv__task p + p::before {
+    background: var(--brand-teal);
+  }
+
+  .cv__limits {
+    margin: 1.25rem calc(-1 * var(--cv-pad)) 0;
+    padding: 0.875rem var(--cv-pad);
+    border-block-start: 1px solid var(--pr-border);
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  @container (max-width: 60rem) {
+    .cv__row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5rem;
+    }
+  }
+
+  /* One chart over the other, and the steps from top to bottom. */
+  @container (max-width: 48rem) {
+    .cv__sheet {
+      --bars-row: 2rem;
+      --bars-value: 3.75rem;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cv__chart + .cv__chart {
+      border-block-start: 1px solid var(--pr-hair);
+      border-inline-start: 0;
+    }
+
+    .cv__source .pr-link {
+      margin-inline-start: 0;
+    }
+
+    .cv__row + .cv__row {
+      margin-block-start: 1.5rem;
+    }
+
+    .cv__row ol {
+      --cv-gap: 1.75rem;
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--cv-gap);
+    }
+
+    .cv__task:nth-child(n) {
+      grid-column: 1;
+      row-gap: var(--cv-gap);
+      min-block-size: 0;
+      padding-block: 0.125rem;
+    }
+
+    .cv__task p:nth-child(n) {
+      padding: 0.375rem 0.875rem;
+    }
+
+    .cv__task + .cv__task::before,
+    .cv__task p + p::before {
+      inset-block-start: calc(-1 * (var(--cv-gap) + 1rem) / 2);
+      inset-inline: 0.875rem auto;
+      rotate: 90deg;
+    }
+  }
+</style>

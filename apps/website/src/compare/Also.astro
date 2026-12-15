@@ -1,0 +1,74 @@
+---
+import Head from './Head.astro';
+import type { ComparePage } from './types';
+
+/*
+ * What else Stacktape has: short items, each a name and one line, in a grid ruled by hairlines on one card, as the
+ * competitor's advantages are. Nothing here speaks of the competitor.
+ */
+type Props = { also: NonNullable<ComparePage['also']> };
+
+const { title, items } = Astro.props.also;
+---
+
+<section class="cs pr__part" aria-labelledby="also">
+  <div class="pr__frame">
+    <Head id="also" {title} />
+    <ul class="cs__items pr-card">
+      {
+        items.map(({ title: name, line }) => (
+          <li>
+            <h3>{name}</h3>
+            <p>{line}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .cs__items {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: hidden;
+  }
+
+  .cs__items li {
+    /* Every cell draws the lines after and under it; the card cuts off the ones on its own edge. */
+    margin: 0 -1px -1px 0;
+    padding: clamp(1.125rem, 1.8cqi, 1.5rem) clamp(1.25rem, 2.2cqi, 1.75rem);
+    border-block-end: 1px solid var(--pr-hair);
+    border-inline-end: 1px solid var(--pr-hair);
+  }
+
+  h3 {
+    color: var(--brand-text);
+    font: 600 1.0625rem / 1.35 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cs__items p {
+    margin-block-start: 0.25rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  @container (max-width: 60rem) {
+    .cs__items {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 40rem) {
+    .cs__items {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cs__items li {
+      padding-block: 0.875rem;
+    }
+  }
+</style>

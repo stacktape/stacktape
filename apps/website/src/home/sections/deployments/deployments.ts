@@ -6,7 +6,7 @@
  * (`apps/docs/content/resources/databases/relational-database.mdx`). Everything else is the sample project of the page,
  * `acme/shop`, and is an illustration.
  */
-import { BENCHMARKS, findGroup, toolName } from '../../benchmarks';
+import { BENCHMARKS, rowsOf } from '../../benchmarks';
 
 export const HEADLINE = { taped: 'Fastest', plain: 'deployments and CI' };
 
@@ -14,20 +14,6 @@ export const OPENER = {
   frame: "A code change shouldn't wait for an infrastructure deploy.",
   claim: 'Stacktape skips CloudFormation on code-only deploys for both ECS containers and Lambda functions.'
 };
-
-/** One measured group as the rows of a bar chart, fastest first. */
-const rowsOf = (comparisonId: string, viewId: string, app: string) =>
-  findGroup(comparisonId, viewId, app)
-    .group.values.map(({ tool, median }) => ({
-      tool,
-      name: toolName(BENCHMARKS, tool),
-      seconds: median,
-      own: tool === 'stacktape'
-    }))
-    .sort((a, b) => a.seconds - b.seconds);
-
-/** `4.1`, `63.0`: a median as the benchmark publishes it. */
-export const seconds = (value: number) => value.toFixed(1);
 
 const [firstRun] = BENCHMARKS.runs;
 const lastRun = BENCHMARKS.runs[BENCHMARKS.runs.length - 1];
