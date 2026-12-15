@@ -11,7 +11,25 @@ AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore:
 
 Every gateway requires an `authorizer`. Choose `AgentCoreGatewayJwtAuthorizer` for JWT authentication or `AgentCoreGatewayNoAuthorizer` for unauthenticated access.
 
-<AgentCoreGatewayPicture />
+<Architecture
+  label="An AgentCore runtime and any other MCP client call the gateway toolGateway over MCP. With a JWT authorizer the gateway checks the caller's token against your identity provider. It then invokes the Lambda function of the tool: orderFn for orders, inventoryFn for inventory."
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'agent', in: 'aws', type: 'agentcore-runtime', name: 'myAgent', mono: true, detail: 'useGateway' },
+    { id: 'client', type: 'computer', name: 'MCP client', detail: 'Outside AWS' },
+    { id: 'gateway', in: 'aws', type: 'agentcore-gateway', name: 'toolGateway', mono: true, detail: 'One MCP address', on: true },
+    { id: 'orders', in: 'aws', type: 'function', name: 'orderFn', mono: true, detail: 'getOrder, cancelOrder' },
+    { id: 'inventory', in: 'aws', type: 'function', name: 'inventoryFn', mono: true, detail: 'checkStock' },
+    { id: 'idp', in: 'aws', type: 'user-auth-pool', name: 'User pool', detail: 'Or another OIDC\nprovider' }
+  ]}
+  links={[
+    { from: 'agent', to: 'gateway', label: 'MCP' },
+    { from: 'client', to: 'gateway', label: 'MCP' },
+    { from: 'gateway', to: 'orders', label: 'orders' },
+    { from: 'gateway', to: 'inventory', label: 'inventory' },
+    { from: 'gateway', to: 'idp', label: 'Checks JWT', tone: 'quiet', dashed: true }
+  ]}
+/>
 
 ## When to use
 

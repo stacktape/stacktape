@@ -1,0 +1,41 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, HOURS_A_MONTH, loadBalancerMonth, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What stands in front of a web service, by requests a month: an HTTP API (`http-api-gateway`, billed by request) against
+ * an application load balancer (its hours, two public addresses and capacity units, LCUs). One LCU covers 25 new
+ * connections a second; the chart counts each request as a new connection, the most a load balancer can cost for small
+ * responses (1 GB an hour, the other measure, is more than 10 KB for each of them).
+ */
+const apiPerMillion = 1_000_000 * PRICES.httpApiRequest;
+const balancerPerMillion = (1_000_000 / (25 * 3600)) * PRICES.loadBalancerCapacityHour;
+const api = (millions: number) => millions * apiPerMillion;
+const balancer = (millions: number) => loadBalancerMonth + millions * balancerPerMillion;
+const crossing = loadBalancerMonth / (apiPerMillion - balancerPerMillion);
+const end = 60;
+---
+
+<LineChart
+  label={`What stands in front of a web service, a month. An HTTP API costs nothing without requests, ${dollars(api(10))} at 10 million requests and ${dollars(api(end))} at ${end} million. An application load balancer costs ${dollars(balancer(0))} without requests and ${dollars(balancer(end))} at ${end} million. They cost the same at about ${Math.round(crossing)} million requests a month.`}
+  title={`A load balancer costs less above ${Math.round(crossing)} million requests a month`}
+  meta="Without the containers"
+  unit="$"
+  x={{
+    to: end,
+    title: 'Requests a month',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 15, label: '15 million' },
+      { at: 30, label: '30 million' },
+      { at: 45, label: '45 million' },
+      { at: end, label: `${end} million` }
+    ]
+  }}
+  marks={[{ at: crossing, label: `The same at ${Math.round(crossing)} million` }]}
+  series={[
+    { name: 'HTTP API', points: [[0, 0], [end, api(end)]], text: `${dollars(api(end))} a month` },
+    { name: 'Load balancer', points: [[0, balancer(0)], [end, balancer(end)]], text: `${dollars(balancer(end))} a month`, color: 'grey' }
+  ]}
+  source={`Application load balancer with two public addresses, a new connection for each request, responses under 10 KB. Data transfer out is extra for both. ${PRICE_SOURCE}`}
+/>

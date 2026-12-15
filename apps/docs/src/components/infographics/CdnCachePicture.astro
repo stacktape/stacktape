@@ -11,21 +11,10 @@ import type { Row } from './kit/types';
 /*
  * The CDN tab of a website resource in the Console: the "Serving" panel with the distribution's state, the addresses
  * it serves and "Clear cache", and "Recent cache clears" under it. The words are the Console's
- * (`ui/src/pages/ProjectsPage/StageDetails/Cdn/CdnView.tsx`), and so are the tabs of each resource type
- * (`ui/src/pages/ProjectsPage/StageDetails/Overview/resource-tabs.ts`: website and web-framework tabs, with CDN added
- * before Settings).
+ * (`ui/src/pages/ProjectsPage/StageDetails/Cdn/CdnView.tsx`), and so are the tabs of a web framework resource
+ * (`ui/src/pages/ProjectsPage/StageDetails/Overview/resource-tabs.ts`, with CDN added before Settings).
  */
-type Props = {
-  /** The resource type, which decides the tabs. */
-  type: 'hosting-bucket' | 'nextjs-web';
-  name?: string;
-};
-
-const { type, name = 'web' } = Astro.props;
-const tabsByType = {
-  'hosting-bucket': ['Overview', 'Metrics', 'CDN', 'Settings', 'Outputs', 'AWS'],
-  'nextjs-web': ['Overview', 'Logs', 'Metrics', 'CDN', 'Settings', 'Outputs', 'AWS']
-};
+const tabs = ['Overview', 'Logs', 'Metrics', 'CDN', 'Settings', 'Outputs', 'AWS'];
 
 const serving = [
   { label: 'Your domain', value: 'www.acme-shop.com' },
@@ -39,9 +28,9 @@ const clears: Row[] = [
 ---
 
 <Figure
-  label={`The CDN tab of the ${type} resource ${name} in the Stacktape Console. The Serving panel says the CDN is up to date, lists the custom domain and the CloudFront address, and has a Clear cache button. Recent cache clears lists one clear of two paths in progress and one of everything that finished.`}
+  label="The CDN tab of the nextjs-web resource web in the Stacktape Console. The Serving panel says the CDN is up to date, lists the custom domain and the CloudFront address, and has a Clear cache button. Recent cache clears lists one clear of two paths in progress and one of everything that finished."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', name]} tabs={tabsByType[type]} tab="CDN" open>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'web']} tabs={tabs} tab="CDN" open>
     <Panel title="Serving">
       <Button slot="actions" text="Clear cache" />
       <p class="cs-intro">

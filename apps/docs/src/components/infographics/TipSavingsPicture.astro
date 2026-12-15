@@ -1,6 +1,6 @@
 ---
 import Bars from './kit/Bars.astro';
-import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, loadBalancerMonth, PRICE_SOURCE, PRICES } from './list-prices';
 import { AWAKE_HOURS } from './sleep-week';
 
 /*
@@ -39,7 +39,7 @@ const changes = [
     before: medium,
     after: month(PRICES.postgresT4gSmallHour)
   },
-  { label: 'No load balancer', detail: 'HTTP API instead', before: month(PRICES.loadBalancerHour), after: 0 },
+  { label: 'No load balancer', detail: 'HTTP API instead', before: loadBalancerMonth, after: 0 },
   { label: 'arm64', detail: 'one container', before: task, after: armTask }
 ].toSorted((a, b) => b.before - b.after - (a.before - a.after));
 const bars = changes.map(({ label, detail, before, after }) => ({

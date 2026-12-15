@@ -13,7 +13,32 @@ You write steps with AWS's SDK (`@aws/durable-execution-sdk-js` or `aws-durable-
 
 **Pricing:** Lambda compute plus AWS's charge per step/wait (~$8 per million operations) and ~$0.70/month fixed monitoring. Waiting costs zero compute. See [Pricing](#pricing).
 
-<DurableRunPicture />
+The [onboarding workflow](#long-workflow-a-wait-and-an-approval) below takes days, but its code runs for seconds:
+
+<Timeline
+  label="A run of the onboarding workflow over four days. load-user and send-welcome run on day 0. The run then waits a day, and after that for manager-approval until day 3, and no code runs in that time. When someone approves it, send-tips runs. A deploy on day 2 does not change the run: it finishes on the version it started with."
+  title="One run of onboarding"
+  scale={4}
+  rows={[
+    { label: 'load-user', mono: true, spans: [{ from: 0, to: 0.06, text: 'Result saved' }] },
+    { label: 'send-welcome', mono: true, spans: [{ from: 0.06, to: 0.12, text: 'Result saved' }] },
+    { label: 'wait-a-day', mono: true, spans: [{ from: 0.12, to: 1.12, text: 'No compute', tone: 'wait' }] },
+    {
+      label: 'manager-approval',
+      mono: true,
+      spans: [{ from: 1.12, to: 3, text: 'No compute', tone: 'wait' }]
+    },
+    { label: 'send-tips', mono: true, spans: [{ from: 3, to: 3.06, text: 'Runs' }] }
+  ]}
+  ticks={[
+    { at: 0, label: '0' },
+    { at: 1, label: 'Day 1' },
+    { at: 2, label: 'Day 2' },
+    { at: 3, label: 'Day 3' }
+  ]}
+  marks={[{ at: 2.2, label: 'You deploy', tone: 'quiet' }]}
+  note="The deploy on day 2 doesn't change this run. It finishes on the code it started with."
+/>
 
 ## When to use
 

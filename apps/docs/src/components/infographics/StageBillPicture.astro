@@ -1,6 +1,6 @@
 ---
 import Share from './kit/Share.astro';
-import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, loadBalancerMonth, PRICE_SOURCE, PRICES } from './list-prices';
 
 /*
  * What the monthly bill of a small production stage is made of, at list prices: the resources that bill by the hour
@@ -8,15 +8,14 @@ import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from '
  */
 const database = 2 * (PRICES.postgresT4gMediumHour * HOURS_A_MONTH + 50 * PRICES.postgresGp3GbMonth);
 const containers = 2 * fargateTaskMonth({ cpu: 1, memoryGb: 2 });
-const loadBalancer = PRICES.loadBalancerHour * HOURS_A_MONTH;
 const functions = 1_000_000 * (PRICES.lambdaRequest + 0.1 * PRICES.lambdaGbSecond);
 const logs = 10 * PRICES.logIngestionGb;
 const perUse = functions + logs;
-const total = database + containers + loadBalancer + perUse;
+const total = database + containers + loadBalancerMonth + perUse;
 ---
 
 <Share
-  label={`An example production stage costs ${dollars(total)} a month. The Postgres database with a standby is ${dollars(database)}, two containers ${dollars(containers)} and the load balancer ${dollars(loadBalancer)}, all billed by the hour. A million function calls and 10 GB of logs are only ${dollars(perUse)}.`}
+  label={`An example production stage costs ${dollars(total)} a month. The Postgres database with a standby is ${dollars(database)}, two containers ${dollars(containers)} and the load balancer ${dollars(loadBalancerMonth)}, all billed by the hour. A million function calls and 10 GB of logs are only ${dollars(perUse)}.`}
   title="What a small production stage costs"
   meta="Example"
   total={`${dollars(total)} a month`}
@@ -24,7 +23,7 @@ const total = database + containers + loadBalancer + perUse;
   parts={[
     { name: 'Database', value: database, text: dollars(database), detail: 't4g.medium with a standby, 50 GB' },
     { name: 'Containers', value: containers, text: dollars(containers), detail: '2 tasks, 1 vCPU and 2 GB' },
-    { name: 'Load balancer', value: loadBalancer, text: dollars(loadBalancer), detail: 'Its hours' },
+    { name: 'Load balancer', value: loadBalancerMonth, text: dollars(loadBalancerMonth), detail: 'With 2 public addresses' },
     { name: 'Billed by use', value: perUse, text: dollars(perUse), detail: '1M function calls, 10 GB logs', rest: true }
   ]}
   source={PRICE_SOURCE}

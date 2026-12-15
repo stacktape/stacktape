@@ -17,7 +17,22 @@ A workflow receives its input and a `context`. Put real work inside `context.ste
 - **Zero-cost wait**: `context.wait` and `context.waitForCallback` stop the Lambda invocation. Nothing runs or bills while waiting.
 - **Replay**: when the run resumes (or recovers after a crash, timeout, or retry), Lambda calls your function from the top. Finished steps return their saved checkpoint immediately without running again, and execution resumes at the first unfinished step.
 
-<WorkflowReplayPicture />
+<Sequence
+  label="The first invocation runs load-user and send-welcome, and AWS saves each result. At wait-a-day the invocation ends. A day later AWS calls the function again from the top. load-user and send-welcome return their saved results without running, and send-tips, the first unfinished step, runs."
+  actors={[
+    { id: 'code', name: 'Your workflow', type: 'durable-workflow', detail: 'Lambda function' },
+    { id: 'aws', name: 'Saved steps', type: 'dynamo-db-table', detail: 'Kept by AWS' }
+  ]}
+  messages={[
+    { pause: 'First invocation' },
+    { from: 'code', to: 'aws', text: 'load-user', mono: true, detail: 'Runs, saves its result' },
+    { from: 'code', to: 'aws', text: 'send-welcome', mono: true, detail: 'Runs, saves its result' },
+    { from: 'code', to: 'aws', text: 'wait-a-day', mono: true, detail: 'The invocation ends' },
+    { pause: 'A day later: second invocation, from the top' },
+    { from: 'aws', to: 'code', text: 'load-user, send-welcome', mono: true, detail: 'Saved results, the steps don\'t run', tone: 'reply' },
+    { from: 'code', to: 'aws', text: 'send-tips', mono: true, detail: 'Runs, saves its result', tone: 'on' }
+  ]}
+/>
 
 ```ts
 export const onboarding = async (event: { userId: string }, context: DurableContext) => {

@@ -66,7 +66,26 @@ export default defineConfig(() => {
 
 Reference the resource name under `edgeFunctions` on your [CDN](/resources/networking/cdn) (`onRequest`, `onResponse`, `onOriginRequest`, `onOriginResponse`). Keep cache rules, origins, and custom domains on the CDN resource.
 
-<EdgeHooksPicture />
+The viewer hooks run on every request. The origin hooks run only when CloudFront has no cached copy:
+
+<Sequence
+  label="The first visitor requests /pricing. onRequest runs, CloudFront has no copy, onOriginRequest runs before the request goes to the origin, onOriginResponse before the response is cached, and onResponse before the visitor gets it. The next visitor requests the same page: onRequest runs, CloudFront answers from its cache, and onResponse runs. The origin hooks do not run."
+  actors={[
+    { id: 'visitor', name: 'Visitor', type: 'user' },
+    { id: 'cdn', name: 'CloudFront', type: 'cloudfront', detail: 'Cache' },
+    { id: 'origin', name: 'Origin', type: 'bucket', detail: 'A bucket, API or service' }
+  ]}
+  messages={[
+    { pause: 'The first visitor: no cached copy' },
+    { from: 'visitor', to: 'cdn', text: 'onRequest', mono: true, detail: 'Before the cache lookup', tone: 'on' },
+    { from: 'cdn', to: 'origin', text: 'onOriginRequest', mono: true, detail: 'Before the origin', tone: 'on' },
+    { from: 'origin', to: 'cdn', text: 'onOriginResponse', mono: true, detail: 'Before it is cached', tone: 'on' },
+    { from: 'cdn', to: 'visitor', text: 'onResponse', mono: true, detail: 'Before the visitor gets it', tone: 'on' },
+    { pause: 'The next visitor: cached' },
+    { from: 'visitor', to: 'cdn', text: 'onRequest', mono: true, tone: 'on' },
+    { from: 'cdn', to: 'visitor', text: 'onResponse', mono: true, tone: 'on' }
+  ]}
+/>
 
 ## Runtime limits
 
