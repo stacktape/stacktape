@@ -15,6 +15,7 @@ export function Row({
   action,
   label,
   isDone = false,
+  className,
   children
 }: {
   icon: ReactNode;
@@ -25,6 +26,7 @@ export function Row({
   label?: string;
   /** It is set up: the icon's square shows a check instead. */
   isDone?: boolean;
+  className?: string | undefined;
   children?: ReactNode;
 }) {
   const content = (
@@ -42,7 +44,7 @@ export function Row({
     </>
   );
   return (
-    <li className="w-next-row">
+    <li className={`w-next-row${className === undefined ? '' : ` ${className}`}`}>
       <span aria-hidden className={`w-next-icon${isDone ? ' is-done' : ''}`}>
         {isDone ? <BiCheck size={18} /> : icon}
       </span>

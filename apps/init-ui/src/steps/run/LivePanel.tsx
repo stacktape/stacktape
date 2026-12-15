@@ -2,7 +2,7 @@ import { hasSeparateSite, STAGE_SLEEP_DECISION } from '@stacktape/config-inferen
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { BiBot, BiCheck, BiChevronRight, BiCodeAlt, BiCopy, BiData, BiKey, BiLinkExternal } from 'react-icons/bi';
 import { ConsoleOfferCard } from '../../components/ConsoleOfferCard';
 import { Expand } from '../../components/Expand';
@@ -12,7 +12,7 @@ import { Row } from '../../components/RowList';
 import { DECISION_COPY } from '../../decisions';
 import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
-import { leftOutSecrets } from '../../secrets-model';
+import { leftOutByKind, leftOutSecrets, type LeftOutSecret } from '../../secrets-model';
 import type { AccessKey, SignInRequest, WizardState } from '../../session';
 import { fileSleepOf, sleepOffReason } from '../../stage-sleep';
 import { estimateOf } from '../review-costs';
@@ -74,8 +74,7 @@ export function LivePanel({
   const savedSecrets = state.secrets?.set.length ?? 0;
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
-  const leftOut = leftOutSecrets(state);
-  const [showSecretSteps, setShowSecretSteps] = useState(false);
+  const { canWait, skipped } = leftOutByKind(leftOutSecrets(state));
   const isProtected = deletionProtectedResources(resources, target.stage).length > 0;
   // A deploy that ran signed in is in the Console already, so it is a way to look at the app, not a next step.
   const isInConsole = (state.consoleConnection?.status ?? 'linked') === 'linked';
@@ -241,46 +240,19 @@ export function LivePanel({
             )}
           </Row>
         )}
-        {leftOut.length > 0 && (
-          <Row
-            action={
-              <Button
-                aria-controls="secret-steps"
-                aria-expanded={showSecretSteps}
-                onClick={() => setShowSecretSteps(!showSecretSteps)}
-                variant="secondary"
-              >
-                How to add {leftOut.length === 1 ? 'it' : 'them'}
-              </Button>
-            }
+        {skipped.length > 0 && (
+          <LeftOutRow
             description={
               <>
-                <CodeNames names={leftOut.map(({ variable }) => variable)} />{' '}
-                {leftOut.length === 1 ? "isn't" : "aren't"} saved in AWS.
+                <CodeNames names={skipped.map(({ variable }) => variable)} />{' '}
+                {skipped.length === 1 ? "isn't" : "aren't"} saved in AWS.
               </>
             }
-            icon={<BiKey size={17} />}
-            title={leftOut.length === 1 ? 'Skipped secret' : `${leftOut.length} skipped secrets`}
-          >
-            <Expand id="secret-steps" isOpen={showSecretSteps}>
-              <div className="r-secret-steps">
-                <LabelledCommand
-                  command={leftOut
-                    .map(({ name }) => secretCommand(name, target.region, target.awsAccount, target.profile))
-                    .join('\n')}
-                  copyLabel="Copy command to store the secret"
-                  label="Save the value in AWS Secrets Manager (the command asks for it):"
-                />
-                <p>
-                  Add this to your app's <span className="w-code">environment</span> in{' '}
-                  <span className="w-code">{target.configPath}</span>, then deploy again:
-                </p>
-                {leftOut.map(({ name, variable }) => (
-                  <span className="w-code" key={name}>{`${variable}: $Secret('${name}')`}</span>
-                ))}
-              </div>
-            </Expand>
-          </Row>
+            id="secret-steps"
+            secrets={skipped}
+            target={target}
+            title={skipped.length === 1 ? 'Skipped secret' : `${skipped.length} skipped secrets`}
+          />
         )}
         {state.gitHost !== undefined && (
           <PipelineCard
@@ -305,6 +277,21 @@ export function LivePanel({
             label={`Delete the stack${dataResources(resources).length > 0 ? ' and its data' : ''}${isProtected ? ' (turn off deletion protection first)' : ''}:`}
           />
         </Row>
+        {/* Not a step left undone: the Deploy step said the app runs without these, so they come last, quietly. */}
+        {canWait.length > 0 && (
+          <LeftOutRow
+            description={canWait.map(({ name, variable, reason }) => (
+              <span className="r-later-secret" key={name}>
+                <span className="w-code">{variable}</span> {reason}
+              </span>
+            ))}
+            id="later-secret-steps"
+            isLater
+            secrets={canWait}
+            target={target}
+            title="Add when you need it"
+          />
+        )}
       </ul>
       <p className="r-live-terminal">
         {isStopped ? (
@@ -322,6 +309,79 @@ export function LivePanel({
 
       <ManageDeployment context={context} model={model} state={state} update={update} />
     </div>
+  );
+}
+
+/**
+ * Secrets the configuration leaves out, as one next-step row with the steps to add them under it. `isLater`: the app
+ * runs without them for now, so the row is quieter and opens its steps from a disclosure rather than a button.
+ */
+function LeftOutRow({
+  id,
+  title,
+  description,
+  secrets,
+  target,
+  isLater = false
+}: {
+  id: string;
+  title: string;
+  description: ReactNode;
+  secrets: readonly LeftOutSecret[];
+  target: ReturnType<typeof stackTarget>;
+  isLater?: boolean;
+}) {
+  const [showSteps, setShowSteps] = useState(false);
+  const label = `How to add ${secrets.length === 1 ? 'it' : 'them'}`;
+  return (
+    <Row
+      action={
+        isLater ? (
+          <button
+            aria-controls={id}
+            aria-expanded={showSteps}
+            className="w-disclosure"
+            onClick={() => setShowSteps(!showSteps)}
+            type="button"
+          >
+            <BiChevronRight aria-hidden className="w-chevron" size={16} />
+            {label}
+          </button>
+        ) : (
+          <Button
+            aria-controls={id}
+            aria-expanded={showSteps}
+            onClick={() => setShowSteps(!showSteps)}
+            variant="secondary"
+          >
+            {label}
+          </Button>
+        )
+      }
+      className={isLater ? 'is-later' : undefined}
+      description={description}
+      icon={<BiKey size={17} />}
+      title={title}
+    >
+      <Expand id={id} isOpen={showSteps}>
+        <div className="r-secret-steps">
+          <LabelledCommand
+            command={secrets
+              .map(({ name }) => secretCommand(name, target.region, target.awsAccount, target.profile))
+              .join('\n')}
+            copyLabel="Copy command to store the secret"
+            label="Save the value in AWS Secrets Manager (the command asks for it):"
+          />
+          <p>
+            Add this to your app's <span className="w-code">environment</span> in{' '}
+            <span className="w-code">{target.configPath}</span>, then deploy again:
+          </p>
+          {secrets.map(({ name, variable }) => (
+            <span className="w-code" key={name}>{`${variable}: $Secret('${name}')`}</span>
+          ))}
+        </div>
+      </Expand>
+    </Row>
   );
 }
 

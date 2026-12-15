@@ -1282,6 +1282,23 @@
     margin-top: 0;
   }
 
+  /*
+   * Secrets the app runs without for now: the quiet list's last row, its title in the description's grey and not bold,
+   * so it reads as something to remember rather than a step left undone. Its steps open from a disclosure.
+   */
+  .w-next.is-quiet .w-next-row.is-later h3 {
+    color: var(--w-muted);
+    font-weight: 500;
+  }
+
+  .w-next-row.is-later .w-next-head > .w-disclosure {
+    padding: 6px 0;
+  }
+
+  .r-later-secret {
+    display: block;
+  }
+
   .r-secret-steps {
     display: flex;
     flex-direction: column;

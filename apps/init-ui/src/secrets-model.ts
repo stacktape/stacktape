@@ -331,6 +331,20 @@ export const leftOutSecrets = (state: WizardState): LeftOutSecret[] => {
   });
 };
 
+/**
+ * The secrets left out, as Live lists them. `canWait`: the Deploy step gave a reason the app runs without them, kept
+ * here as its first sentence ("Only webhooks need this."). `skipped`: left out although nothing says the app runs
+ * without them.
+ */
+export const leftOutByKind = (
+  leftOut: readonly LeftOutSecret[]
+): { canWait: Array<LeftOutSecret & { reason: string }>; skipped: LeftOutSecret[] } => ({
+  canWait: leftOut.flatMap((secret) =>
+    secret.reason === undefined ? [] : [{ ...secret, reason: firstSentence(secret.reason) }]
+  ),
+  skipped: leftOut.filter((secret) => secret.reason === undefined)
+});
+
 /** A value from the project's `.env`, as the CLI read it for this page. */
 export type EnvironmentValues = { file: string; values: ReadonlyMap<string, string> };
 

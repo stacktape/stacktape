@@ -350,6 +350,15 @@
     scroll-padding-bottom: calc(var(--w-bar-space, 0px) + 16px);
   }
 
+  /*
+   * On the pages the window scrolls (Deploy, Live, the failures), the scrollbar's room is kept while nothing scrolls:
+   * otherwise a part that opens and makes the page taller brings the scrollbar in, the page gets narrower, and its
+   * centred column jumps sideways. A scrollbar that lies over the page (macOS, phones) takes no room anyway.
+   */
+  html:has(.w-main.is-form, .w-main > .r-run.is-live) {
+    scrollbar-gutter: stable;
+  }
+
   /* The CLI has stopped: the page can be read, and nothing on it works or moves. */
   .w-main.is-frozen > * {
     opacity: 0.4;
